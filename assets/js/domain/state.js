@@ -7,6 +7,7 @@ const WorkTimeDomainState = (() => {
       { start: 720, end: 810 },
       { start: 1050, end: 1080 },
     ];
+  const TIME_TEMPLATE_LIMIT = 6;
   const SCHEMA = 3,
     KEY = "worktime-local-v1";
   /** Copy JSON-compatible state for a detached candidate or preview. */
@@ -45,6 +46,7 @@ const WorkTimeDomainState = (() => {
     DEFAULT_START,
     DEFAULT_END,
     DEFAULT_BREAKS,
+    TIME_TEMPLATE_LIMIT,
     SCHEMA,
     KEY,
     cloneState,

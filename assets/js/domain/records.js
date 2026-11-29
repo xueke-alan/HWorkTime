@@ -18,11 +18,17 @@ const WorkTimeDomainRecords = (() => {
       (!record.end || record.nextDay === oa.nextDay)
     );
   }
-  /** @param {WorkDay} day */
-  function manualSource(day) {
+  /** @param {WorkDay} day @param {boolean} [includeEditorDrafts] Include drafts that only set next-day or repeat incomplete OA clocks. */
+  function manualSource(day, includeEditorDrafts = false) {
     // A draft can shadow an earlier manual record whose clocks were cleared.
-    if (matchesIncompleteOA(day.draft, day.oa)) return null;
-    return day.draft || day.actual || day.estimate;
+    const draft = day.draft;
+    if (
+      !includeEditorDrafts &&
+      (matchesIncompleteOA(draft, day.oa) ||
+        (draft?.nextDay && !draft.start && !draft.end))
+    )
+      return null;
+    return draft || day.actual || day.estimate;
   }
   /** @param {WorkDay} [day] @returns {WorkEffectiveRecord|null} */
   function effectiveRecord(day = {}, includeEstimate = false) {
@@ -70,26 +76,35 @@ const WorkTimeDomainRecords = (() => {
    * Build an editing candidate without mutating the existing day or OA source.
    * @param {WorkDay} old
    * @param {{start:string,end:string,nextDay:boolean,leaveMinutes:number}} input Validated form values; empty clocks are allowed.
+   * @param {{manualOnly?:boolean}} [options] Compare and edit the manual source independently of OA.
    * @returns {WorkDay}
    */
-  function editedDay(old, { start, end, nextDay, leaveMinutes }) {
+  function editedDay(
+    old,
+    { start, end, nextDay, leaveMinutes },
+    { manualOnly = false } = {},
+  ) {
     const day = { ...old, leaveMinutes },
       record = { start, end, nextDay, effectiveMinutes: null },
       oa = old.oa;
     /** @type {Partial<WorkManualRecord>} */
-    const current = effectiveRecord(old, true) || {};
+    const current =
+      (manualOnly ? manualSource(old, true) : effectiveRecord(old, true)) || {};
     if (
-      !matchesIncompleteOA(old.draft, oa) &&
+      (manualOnly || !matchesIncompleteOA(old.draft, oa)) &&
       start === (current.start || "") &&
       end === (current.end || "") &&
       nextDay === !!current.nextDay
     )
       return day;
-    if (matchesIncompleteOA(record, oa)) {
+    if (
+      (manualOnly && !start && !end && !nextDay) ||
+      (!manualOnly && matchesIncompleteOA(record, oa))
+    ) {
       delete day.draft;
       delete day.actual;
       delete day.estimate;
-      delete day.sourcePriority;
+      if (!manualOnly) delete day.sourcePriority;
     } else if (complete(record)) {
       delete day.draft;
       if (

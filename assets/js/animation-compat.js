@@ -20,10 +20,11 @@
   }
   // An optional document-timeline timestamp synchronizes independently timed
   // tracks. Existing callers keep the browser's default start behavior.
-  function animate(element, frames, options, startTime) {
+  function animate(element, frames, options, startTime, hold = false) {
     let nativeAnimation,
       timer,
       settled = false,
+      released = false,
       resolve;
     const finished = new Promise((done) => {
       resolve = done;
@@ -33,18 +34,30 @@
       settled = true;
       clearTimeout(timer);
       // Release fill effects as well as animations interrupted by a fallback timeout.
+      if (!hold) release();
+      resolve();
+    }
+    function release() {
+      if (released) return;
+      released = true;
       try {
         nativeAnimation?.cancel();
       } catch {
         /* Optional browser API. */
       }
-      resolve();
+      complete();
     }
     try {
       if (typeof element.animate !== "function")
         throw Error("Animation unavailable");
       nativeAnimation = element.animate(frames, options);
-      if (Number.isFinite(startTime)) nativeAnimation.startTime = startTime;
+      if (Number.isFinite(startTime)) {
+        try {
+          nativeAnimation.startTime = startTime;
+        } catch {
+          // Optional clock alignment must not cancel an otherwise valid effect.
+        }
+      }
       timer = setTimeout(
         complete,
         (options.delay || 0) + options.duration + 100,
@@ -57,7 +70,7 @@
     }
     return {
       finished,
-      cancel: complete,
+      cancel: release,
       progress: () =>
         nativeAnimation?.effect?.getComputedTiming()?.progress ?? 0,
     };
@@ -109,6 +122,9 @@
     preference,
     listen,
     animate,
+    // The caller writes the final pose before releasing the native fill.
+    animateHeld: (element, frames, options, startTime) =>
+      animate(element, frames, options, startTime, true),
     decode,
     workspaceMotion,
   };

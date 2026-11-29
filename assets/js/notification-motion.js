@@ -1,11 +1,82 @@
 /* Animate newly visible notices and opening the notification panel, not routine text updates. */
 (() => {
   const reduced = WorkTimeApp.ui.animationCompat.preference(),
-    panel = document.getElementById("editorInfo");
+    panel = document.getElementById("editorInfo"),
+    empty = document.getElementById("notificationEmpty");
   let unlisten;
   let visible = new WeakMap(),
-    observer = null;
+    observer = null,
+    emptyShown = null,
+    emptyGeneration = 0;
   const animations = new Set();
+  const emptyAnimations = new Set();
+  function cancelEmptyAnimations() {
+    for (const animation of emptyAnimations) animation.cancel();
+    emptyAnimations.clear();
+  }
+  function settleEmpty() {
+    emptyGeneration++;
+    // Apply display before releasing the exit animation's transparent fill.
+    empty.classList.toggle("hidden", !emptyShown);
+    cancelEmptyAnimations();
+  }
+  function animateEmpty(element, frames, options) {
+    const animation = WorkTimeApp.ui.animationCompat.animate(
+      element,
+      frames,
+      options,
+    );
+    emptyAnimations.add(animation);
+    animation.finished.then(() => emptyAnimations.delete(animation));
+    return animation;
+  }
+  function setEmpty(shown, replay = false) {
+    if (shown === emptyShown && !replay) return;
+    const wasHidden = empty.classList.contains("hidden");
+    emptyShown = shown;
+    const generation = ++emptyGeneration;
+    if (
+      !observer ||
+      document.hidden ||
+      reduced.matches ||
+      panel.hidden ||
+      panel.classList.contains("hidden") ||
+      document.documentElement.classList.contains("app-loading") ||
+      (!shown && wasHidden)
+    ) {
+      settleEmpty();
+      return;
+    }
+    if (shown) {
+      cancelEmptyAnimations();
+      empty.classList.remove("hidden");
+      const parts = [
+        ".notification-empty-icon",
+        ".notification-empty-title",
+        ".notification-empty-description",
+      ].map((selector) => empty.querySelector(selector));
+      const opacities = parts.map(
+        (element) => getComputedStyle(element).opacity,
+      );
+      parts.forEach((element, index) => {
+        animateEmpty(element, [{ opacity: 0 }, { opacity: opacities[index] }], {
+          duration: 300,
+          delay: 300 + index * 90,
+          easing: "cubic-bezier(0.2, 0.65, 0.3, 1)",
+          fill: "both",
+        });
+      });
+    } else {
+      // Keep any staggered entrance running beneath the whole-state fade.
+      animateEmpty(empty, [{ opacity: 1 }, { opacity: 0 }], {
+        duration: 180,
+        easing: "ease-out",
+        fill: "both",
+      }).finished.then(() => {
+        if (generation === emptyGeneration) settleEmpty();
+      });
+    }
+  }
   function enter(element) {
     if (
       !observer ||
@@ -30,7 +101,9 @@
     panel
       .querySelectorAll(".info-notification:not(.feedback-notice)")
       .forEach((element) => {
-        const shown = !element.classList.contains("hidden");
+        const shown =
+          !element.classList.contains("hidden") &&
+          !element.classList.contains("notification-dismissed");
         if (shown && !visible.get(element)) enter(element);
         visible.set(element, shown);
       });
@@ -43,10 +116,16 @@
     animations.clear();
   }
   function motionPreference() {
-    if (reduced.matches) cancelAnimations();
+    if (reduced.matches) {
+      cancelAnimations();
+      settleEmpty();
+    }
   }
   function visibilityChanged() {
-    if (document.hidden) cancelAnimations();
+    if (document.hidden) {
+      cancelAnimations();
+      settleEmpty();
+    }
   }
   function mount() {
     if (document.documentElement.dataset.appState === "failed") return;
@@ -70,16 +149,20 @@
     unlisten = null;
     document.removeEventListener("visibilitychange", visibilityChanged);
     cancelAnimations();
+    settleEmpty();
   }
   WorkTimeApp.ui.notificationMotion = {
     mount,
     dispose,
-    reveal: () =>
+    setEmpty,
+    reveal: () => {
+      if (emptyShown) setEmpty(true, true);
       panel
         .querySelectorAll(
-          ".info-notification:not(.hidden):not(.feedback-notice)",
+          ".info-notification:not(.hidden):not(.notification-dismissed):not(.feedback-notice)",
         )
-        .forEach(enter),
+        .forEach(enter);
+    },
   };
   mount();
 })();

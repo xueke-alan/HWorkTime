@@ -230,6 +230,8 @@ WorkTimeApp.ui.createWorkspace = function ({
   window,
   sidebarPanels,
   notifications,
+  getSaveFailureMessage = () => () =>
+    WorkTimeApp.i18n.t("storageNotice.saveFailed"),
   renderStats,
   renderCalendar,
   renderEditor,
@@ -254,12 +256,12 @@ WorkTimeApp.ui.createWorkspace = function ({
       tabs.parentElement.style.setProperty("--sidebar-tabs-height", value);
     }
   }
-  function render() {
+  function render({ animateEditorUpdate = false } = {}) {
     if (disposed) return;
     notifications.renderOAStaleNotice();
     renderStats();
     renderCalendar();
-    renderEditor();
+    renderEditor({ animateUpdate: animateEditorUpdate });
     renderAgenda();
     notifications.updateNotificationEmptyState();
   }
@@ -271,6 +273,7 @@ WorkTimeApp.ui.createWorkspace = function ({
     model.batchAnchor = null;
     model.batchInput = null;
     model.batchDraft = null;
+    model.batchStaged = [];
     model.batchPreview = null;
     renderStats();
     renderCalendar();
@@ -302,6 +305,7 @@ WorkTimeApp.ui.createWorkspace = function ({
     },
     dispose() {
       disposed = true;
+      WorkTimeApp.ui.overtimeApplication?.close();
       observer?.disconnect();
       observer = null;
       disposeFooter?.();
@@ -323,11 +327,12 @@ WorkTimeApp.ui.createWorkspace = function ({
       const dialog = $(id);
       dialog.showModal();
     },
-    saveFeedback(saved, message) {
+    saveFeedback(saved, message, error) {
       if (disposed) return;
       notifications.toast(
-        saved ? message : WorkTimeApp.i18n.t("copy.571aab1f15"),
-        saved ? "countdown" : "error",
+        saved ? message : getSaveFailureMessage(error),
+        saved ? "countdown" : "warning",
+        saved ? "feedbackTitle" : "errorTitle",
       );
     },
     reload() {

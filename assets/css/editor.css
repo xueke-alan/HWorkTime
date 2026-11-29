@@ -1,146 +1,43 @@
 /* Residual shared-file rules restored to their component owner. */
-#editorInfo {
-  --notice-gutter: 18px;
-  padding-inline: var(--notice-gutter);
-}
-#editorInfo .info-notification {
-  display: flex;
-  flex: none;
-  min-width: 0;
-  width: calc(100% + 2 * var(--notice-gutter));
-  margin-inline: calc(-1 * var(--notice-gutter));
-  padding: 10px var(--notice-gutter);
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  color: var(--theme-text-strong, #25463f);
-}
-#editorInfo .tone-info {
-  background: var(--theme-surface-subtle, #eaf4ef);
-}
-#editorInfo .tone-warning {
-  background: #fff5df;
-}
-#editorInfo .tone-error {
-  background: #fcece9;
-}
-#editorInfo .tone-countdown {
-  background: #eaf1ff;
-}
-#editorInfo .tone-countdown.tone-error {
-  background: #fcece9;
-  color: #a4423e;
-}
-#editorInfo .notification-icon {
-  flex: none;
-}
-#editorInfo .notification-icon svg {
-  display: block;
-}
-#editorInfo .notification-body {
-  flex: 1;
-  min-width: 0;
-}
-#editorInfo .ring-track {
-  opacity: 0.24;
-}
-#editorInfo .ring-progress {
-  stroke-dasharray: 59.69;
-  stroke-dashoffset: 0;
-  transform: rotate(-90deg);
-  transform-origin: 12px 12px;
-  animation: ring-drain 3s linear forwards;
-}
-#editorInfo .ring-count {
-  fill: currentColor;
-  stroke: none;
-  text-anchor: middle;
-  dominant-baseline: central;
-  font-family: var(--font-feedback);
-}
-@media (min-width: 1800px) and (min-height: 900px) {
-  #editorInfo {
-    --notice-gutter: 22px;
-  }
-}
-@media (max-width: 1150px) {
-  #editorInfo {
-    --notice-gutter: 20px;
-  }
-}
-@media (max-width: 540px) {
-  #editorInfo {
-    --notice-gutter: 18px;
-  }
-}
-#editorInfo {
-  gap: 0;
-}
-#editorInfo .feedback-list {
-  gap: 0;
-}
-#editorInfo .feedback-list .info-notification + .info-notification,
-#editorInfo .feedback-list:not(:empty) ~ .info-notification:not(.hidden),
-#editorInfo
-  > .info-notification:not(.hidden)
-  ~ .info-notification:not(.hidden) {
-  border-top: 1px solid var(--theme-border-soft, #d5e0da);
-}
-#editorInfo .ring-count {
-  font-size: 12px;
-  font-weight: 800;
-}
-#editorInfo .info-notification {
-  align-items: flex-start;
-  gap: 7px;
-  padding-block: 8px;
-  font-size: 11px;
-  line-height: 1.35;
-}
-#editorInfo .notification-icon {
-  width: 17px;
-  height: 1lh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-#editorInfo .notification-icon svg {
-  width: 17px;
-  height: 17px;
-  /* Align the icon optically with the text in its first line box. */
-  transform: translateY(-0.08em);
-}
-#editorInfo .notification-body {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-#editorInfo #timeAnomalyNotice .notification-body {
-  white-space: normal;
-}
-
 #editorInfo .notification-empty {
   flex: 1;
-  min-height: 160px;
+  min-height: min-content;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 28px 18px;
-  color: var(--theme-text-muted, #8aa098);
+  padding: 1rem 0;
   text-align: center;
 }
-#editorInfo .notification-empty svg {
-  width: 58px;
-  height: 58px;
-  fill: currentColor;
-  stroke: none;
-  stroke-width: 1.4;
+#editorInfo .notification-empty-icon {
+  display: block;
+  flex: none;
+  width: 4.571429rem;
+  height: 4.571429rem;
+  margin: 0 auto 1rem;
+  color: var(--accent);
+  opacity: 0.6;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-#editorInfo .notification-empty span {
-  font-size: 13px;
+#editorInfo .notification-empty-title {
+  margin: 0;
+  color: var(--accent);
+  font-size: 1.714286rem;
+  font-weight: 700;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+#editorInfo .notification-empty-description {
+  margin: 0.8rem 0 0;
+  color: var(--muted);
+  font-size: var(--text-small);
+  line-height: 1.45;
+  text-wrap: balance;
 }
 body .template-fill {
   font-size: var(--text-small);
@@ -167,9 +64,6 @@ body .notification-empty {
   body #editorInfo .notification-icon svg {
     width: 1.25em;
     height: 1.25em;
-  }
-  body #editorInfo .notification-empty span {
-    font-size: 1rem;
   }
 }
 .editor {
@@ -349,10 +243,6 @@ body .notification-empty {
 .batch-editor-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
   width: 100%;
   padding: 9px 12px;
-}
-.editor-mode-form {
-  margin: 0;
-  min-width: 0;
 }
 .batch-inline-form .batch-overtime-calculator {
   margin-top: 12px;
@@ -663,77 +553,8 @@ body .notification-empty {
   position: relative;
   align-self: end;
 }
-.leave-inline-error:empty { display: none; }
 body .editor #dayForm .day-action-row { position: relative; }
 body .editor #dayForm .day-action-row #dayLeaveArea { position: static; }
-body .editor #dayForm .day-action-row.is-leave-editing > :not(#dayLeaveArea) {
-  pointer-events: none;
-}
-body .editor #dayForm .day-action-row.is-leave-animating { overflow: hidden; }
-body .editor #dayForm .is-leave-animating #dayLeaveToggle {
-  position: relative;
-  z-index: 3;
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-}
-body .editor #dayForm .is-leave-editing #dayLeaveToggle {
-  pointer-events: none;
-}
-body .editor #dayForm .leave-inline {
-  position: absolute;
-  inset: auto auto 0 0;
-  width: 100%;
-  height: var(--control-height);
-  box-sizing: border-box;
-  overflow: hidden;
-  border-radius: var(--ui-radius);
-  z-index: 2;
-}
-body .editor #dayForm .leave-inline-content {
-  flex-wrap: nowrap;
-  white-space: nowrap;
-  min-height: 0 !important;
-  box-sizing: border-box;
-}
-body .editor #dayForm .leave-inline #dayLeave {
-  flex: 1 1 0;
-  min-width: 0;
-  width: 0;
-  min-height: 0 !important;
-  padding: 0;
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  background: transparent;
-  color: var(--ink);
-  appearance: textfield;
-}
-.leave-inline #dayLeave::-webkit-inner-spin-button,
-.leave-inline #dayLeave::-webkit-outer-spin-button { appearance: none; margin: 0; }
-body .editor #dayForm .leave-inline-unit {
-  flex: none;
-  font-size: var(--text-small);
-  color: var(--muted);
-}
-body .editor #dayForm .leave-inline button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).icon-only {
-  flex: 0 0 calc(var(--control-height) - 0.4rem);
-  width: calc(var(--control-height) - 0.4rem) !important;
-  min-width: 0 !important;
-  height: calc(var(--control-height) - 0.4rem) !important;
-  min-height: 0 !important;
-  padding: 0;
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-  color: var(--ui-text, var(--ink));
-}
-body .editor #dayForm .leave-inline button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).icon-only:hover {
-  border-color: var(--ui-accent, var(--accent));
-  background: var(--ui-surface, var(--paper));
-}
-body .editor #dayForm .leave-inline .ui-icon { width: 1.2rem; height: 1.2rem; }
 @media (min-width: 1800px) and (min-height: 900px) {
   #dayForm .time-fields {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 40px 40px;
@@ -820,7 +641,7 @@ body .editor #dayForm .leave-inline .ui-icon { width: 1.2rem; height: 1.2rem; }
 .editor-info {
   padding: 0 18px 16px;
   border-top: 1px solid var(--theme-border-soft, #e1eae4);
-  background: var(--theme-surface-paper, #f6faf7);
+  background: transparent;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -1163,7 +984,7 @@ body #batchCalculateEnd {
 .editor #batchForm .batch-calc-fields {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--input-height);
 }
-body #dayForm .time-fields .nextday-toggle,
+body #dayForm .time-fields .nextday-toggle:not(:where(.day-time-range .nextday-toggle)),
 body #batchForm .batch-time-fields input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)),
 body #batchForm .batch-time-fields .nextday-toggle {
   height: var(--input-height) !important;
@@ -1175,7 +996,7 @@ body #dayForm .time-fields .clock-input:not(:where(.editor .ant-input,.editor .a
   min-height: var(--input-height) !important;
   max-height: var(--input-height) !important;
 }
-body #dayForm .time-fields .nextday-toggle,
+body #dayForm .time-fields .nextday-toggle:not(:where(.day-time-range .nextday-toggle)),
 body #batchForm .batch-time-fields .nextday-toggle {
   width: var(--input-height) !important;
   min-width: var(--input-height) !important;
@@ -1308,13 +1129,6 @@ body #dayPreview .preview-totals small {
   display: flex;
   justify-content: flex-end;
 }
-#plannedOvertimeToggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.357143rem;
-  font-size: var(--text-small);
-  padding: 0.428571rem 0.714286rem;
-}
 .editor .day-action-row #plannedOvertimeArea {
   margin-top: 0;
   margin-right: auto;
@@ -1331,20 +1145,6 @@ body #dayPreview .preview-totals small {
 }
 .editor .day-action-row {
   align-items: center;
-}
-.editor .day-action-row #plannedOvertimeToggle {
-  padding-inline: 0.571429rem;
-}
-
-#plannedOvertimeToggle[aria-pressed="true"] {
-  color: var(--amber);
-  background: #fff1d9;
-  border-color: #e6c58b;
-}
-#plannedOvertimeToggle[aria-pressed="true"]:hover {
-  color: var(--amber);
-  background: #ffe8bd;
-  border-color: #d6ad67;
 }
 body .editor .editor-actions.day-action-row button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
   height: var(--control-height) !important;
@@ -1472,27 +1272,6 @@ body .editor .day-action-row #dayLeaveArea {
   flex: 0 0 auto;
   align-self: end;
 }
-body .editor #dayLeaveToggle {
-  width: auto;
-  min-width: 0;
-  max-width: none;
-  padding-inline: 0.714286rem;
-  display: inline-flex;
-  gap: 0.357143rem;
-}
-body .editor #dayLeaveToggle .ui-icon {
-  width: 1.142857rem;
-  height: 1.142857rem;
-}
-body .editor #dayLeaveToggle[aria-pressed="true"] {
-  color: var(--red);
-  background: #fbeeea;
-  border-color: #e6b8b2;
-}
-body .editor #dayLeaveToggle[aria-expanded="true"] {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(var(--theme-rgb, 21, 126, 104), 0.078431);
-}
 body .editor #editorInfo[hidden] {
   display: none !important;
 }
@@ -1542,23 +1321,6 @@ body .editor #dayForm .day-action-row #dayLeaveArea {
   align-self: center;
   line-height: 1;
 }
-body
-  .editor
-  #dayForm
-  .day-action-row
-  :is(#plannedOvertimeToggle, #clearManual, #sourceOpen) {
-  box-sizing: border-box;
-  height: var(--control-height) !important;
-  min-height: var(--control-height) !important;
-  max-height: var(--control-height) !important;
-  margin-block: 0;
-  border-width: 1px;
-  line-height: 1;
-  font-size: var(--text-small);
-  gap: 0.357143rem;
-  align-items: center;
-  justify-content: center;
-}
 body .editor .editor-mode-header {
   min-height: 2.428571rem;
   align-items: center;
@@ -1597,12 +1359,6 @@ body #dayPreview .preview-employment strong {
 }
 body #dayPreview .preview-period > span { white-space: nowrap; }
 body #dayPreview .preview-period > span:first-child { grid-column: span 2; }
-
-body .editor #dayForm :is(#dayLeaveToggle, #plannedOvertimeToggle) > .ui-icon {
-  width: 1.142857rem;
-  height: 1.142857rem;
-  justify-self: start;
-}
 /* Calculation settings replace the right editor without covering the calendar. */
 body .workspace > .editor .settings-view-hidden { display: none !important; }
 body .workspace > .editor.is-settings-open { overflow: hidden; }
@@ -1626,8 +1382,6 @@ body .workspace > .editor #settingsDialog.settings-sidebar-pane[open] {
 /* Keep the daily actions on one row as the sidebar becomes narrower. */
 body .editor #dayForm .day-action-row { flex-wrap: nowrap; }
 body .editor #dayForm .day-action-row :is(#dayLeaveArea, #plannedOvertimeArea) { flex: 1 1 0; min-width: 0; justify-content: flex-start; }
-body .editor #dayForm .day-action-row :is(#dayLeaveToggle, #plannedOvertimeToggle) { width: min(8rem, 100%); min-width: 0; max-width: 100%; padding-inline: 0.4rem; }
-body .editor #dayForm .day-action-row :is(#clearManual, #sourceOpen) { flex: 0 0 auto; min-width: 0; padding-inline: 0.5rem; gap: 0.25rem; white-space: nowrap; }
 body .editor #settingsDialog .dialog-head {
   flex: none;
   padding: 1rem;
@@ -1869,7 +1623,7 @@ body #dayPreview .preview-values > :is(strong, small) { line-height: 1; }
 body #dayPreview #expectedDays { flex-basis: 3.4ch; width: 3.4ch; }
 
 /* Shared rhythm for calculation settings and batch editing. */
-body .editor :is(#settingsForm, #batchForm, #dayForm) {
+body .editor :is(#settingsForm, #batchForm) {
   --section-spacing: 1rem;
   --field-spacing: 0.428571rem;
   --row-spacing: 0.571429rem;
@@ -1984,23 +1738,6 @@ body .editor .time-template-header {
   gap: var(--template-header-gap);
   flex: none;
 }
-.template-share-buttons {
-  --control-height: var(--template-header-height);
-  display: inline-flex;
-  align-items: center;
-  width: auto;
-  flex: none;
-  height: var(--control-height);
-  overflow: visible;
-}
-.template-share-buttons::after {
-  content: "";
-  flex: none;
-  width: 1px;
-  height: 1rem;
-  margin-inline-start: var(--template-header-gap);
-  background: var(--control-border);
-}
 body .editor .time-template-header .template-header-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
   border: 0 !important;
   background: transparent !important;
@@ -2009,24 +1746,9 @@ body .editor .time-template-header .template-header-actions button:not(:where(.e
 body .editor .time-template-header .template-header-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):hover:not(:disabled) {
   color: var(--ui-accent, var(--accent));
 }
-body .editor .time-template-header .template-share-buttons button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
-  --control-height: var(--template-header-height);
-  flex: none;
-  width: var(--template-header-width) !important;
-  min-width: var(--template-header-width) !important;
-  max-width: var(--template-header-width) !important;
-  padding: 0;
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none;
-}
 body .editor .time-template-header .template-header-actions .ui-icon {
   width: var(--icon-size);
   height: var(--icon-size);
-}
-body .editor .time-template-header :is(#dayImportTemplates, #batchImportTemplates) > .ui-icon {
-  width: calc(var(--icon-size) + 4px);
-  height: calc(var(--icon-size) + 4px);
 }
 body .editor .time-template-header :is(#addTimeTemplate, #batchAddTimeTemplate) > .ui-icon {
   width: calc(var(--icon-size) + 4px);
@@ -2083,7 +1805,6 @@ body .editor #dayForm .day-action-row {
   padding-top: var(--section-spacing);
   border-top: 1px solid var(--line);
 }
-body .editor :is(#dayForm, #batchForm) .editor-preview { margin-bottom: var(--section-spacing); }
 
 body .editor #personalSettingsForm {
   margin: 0;
@@ -2119,9 +1840,6 @@ body .editor #dayForm .day-action-row {
   grid-template-columns: var(--day-action-columns);
   gap: 0.357143rem;
 }
-body .editor #dayForm .day-action-row :is(#clearManual, #sourceOpen) {
-  padding-inline: 0.285714rem;
-}
 body .editor #dayForm .day-action-row :is(#dayLeaveArea, #plannedOvertimeArea) {
   grid-column: 1;
   grid-row: 1;
@@ -2136,171 +1854,14 @@ body .editor #dayForm .day-action-row :is(#dayLeaveArea, #plannedOvertimeArea):i
   pointer-events: none;
   transition-delay: 0s, 180ms;
 }
-body .editor #dayForm .day-action-row #clearManual {
-  grid-area: 1 / 2;
-}
-body .editor #dayForm .day-action-row #sourceOpen {
-  grid-area: 1 / 3;
-}
-body .editor #dayForm .day-action-row :is(#dayLeaveToggle, #plannedOvertimeToggle, #clearManual, #sourceOpen) {
-  width: 100%;
-  min-width: 0;
-  max-width: none;
-}
 /* Fill the leave slot while retaining the shared inline editor alignment. */
-body .editor #dayForm .day-action-row :is(#dayLeaveToggle, #plannedOvertimeToggle) {
-  padding-inline: 0.357143rem;
-}
-body .editor #dayForm .day-action-row #dayLeaveToggle[aria-expanded="true"] {
-  width: 100%;
-}
-body .editor #dayForm .day-action-row.is-leave-open > :not(#dayLeaveArea) {
-  opacity: 0;
-}
 body .editor #dayForm .day-action-row > button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
   transition: opacity 180ms ease;
-}
-body .editor #dayForm #dayLeaveToggle {
-  position: relative;
-  z-index: 3;
-  max-width: none;
-  background: transparent;
-  border-color: var(--control-border);
-  box-shadow: none;
-}
-body .editor #dayForm #dayLeaveToggle[aria-pressed="false"]:hover:not(:disabled) {
-  border-color: var(--theme-border, #aecdbf);
-}
-body .editor #dayForm #dayLeaveToggle[aria-pressed="true"] {
-  color: var(--red);
-  background: #fbeeea;
-  border-color: #e6b8b2;
-}
-body .editor #dayForm #dayLeaveToggle[aria-pressed="true"][aria-expanded="true"] {
-  background: transparent;
-}
-body .editor #dayForm #dayLeaveToggle > .ui-icon {
-  position: static;
-  opacity: 1;
-  transform: none;
-}
-body .editor #dayForm #dayLeaveLabel {
-  grid-column: 2;
-  min-width: 0;
-  width: 100%;
-  text-align: center;
-  transition: opacity 150ms ease;
-}
-body .editor #dayForm .is-leave-open #dayLeaveLabel { opacity: 0; }
-body .editor #dayForm .leave-inline-content :is(#dayLeaveFull, #dayLeaveDone) {
-  transition: opacity 180ms ease, background-color 180ms ease;
-}
-body .editor #dayForm .leave-inline-content :is(#dayLeaveFull, #dayLeaveDone) > * {
-  transition: opacity 180ms ease, transform 180ms ease;
-}
-body .editor #dayForm .day-action-row:not(.is-leave-open) .leave-inline-content :is(#dayLeaveFull, #dayLeaveDone) {
-  opacity: 0;
-}
-body .editor #dayForm .day-action-row:not(.is-leave-open) .leave-inline-content :is(#dayLeaveFull, #dayLeaveDone) > * {
-  opacity: 0;
-  transform: translateY(0.3rem);
-}
-body .editor #dayForm .leave-inline {
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  contain: none;
-  visibility: visible;
-  transition: visibility 0s;
-}
-body .editor #dayForm .leave-inline.hidden {
-  display: block !important;
-  visibility: hidden;
-  pointer-events: none;
-  transition-delay: 240ms;
-}
-body .editor #dayForm .leave-inline-content {
-  display: grid;
-  grid-template-columns: var(--day-action-columns);
-  gap: 0.357143rem;
-  height: var(--control-height) !important;
-  padding: 0;
-  align-items: center;
-}
-body .editor #dayForm .leave-input-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-self: start;
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  height: var(--control-height);
-  overflow: hidden;
-  box-sizing: border-box;
-  border: 0;
-  border-radius: var(--ui-radius);
-  background: transparent;
-}
-body .editor #dayForm .leave-inline #dayLeave {
-  position: absolute;
-  inset-inline: 0;
-  width: 100%;
-  box-sizing: border-box;
-  height: calc(var(--control-height) - 2px) !important;
-  padding-inline: 1.5rem;
-  text-align: center;
-  font-family: var(--font-numeric);
-  font-size: 1rem;
-  font-weight: 600;
-  opacity: 0;
-  transition: opacity 180ms ease;
-}
-body .editor #dayForm .leave-inline-unit {
-  position: absolute;
-  right: 10px;
-  padding: 0;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 180ms ease;
-}
-body .editor #dayForm .is-leave-open :is(#dayLeave, .leave-inline-unit) {
-  opacity: 1;
-}
-body .editor #dayForm .leave-inline :is(#dayLeaveFull, #dayLeaveDone) {
-  width: 100%;
-  min-width: 0;
-  height: var(--control-height) !important;
-  padding: 0 0.285714rem;
-  white-space: nowrap;
-}
-body .editor #dayForm #dayLeaveDone {
-  background: var(--accent-light);
-  border-color: var(--accent);
-  color: var(--accent);
-  box-shadow: none;
-}
-body .editor #dayForm #dayLeaveDone:hover {
-  background: color-mix(in srgb, var(--accent) 14%, var(--paper));
 }
 body #dayPreview .preview-totals strong small { display: inline; margin: 0; font-size: 0.75em; }
 body #dayPreview #previewAverage { margin-top: 0.15rem; }
 
 /* Accessible appearance picker, using the existing sidebar's scrolling body. */
-body .editor #dayForm .day-action-row #plannedOvertimeToggle {
-  width: 100%;
-  min-width: 0;
-  white-space: nowrap;
-}
-body .editor #dayForm #clearManual.is-planned-reset {
-  color: var(--muted);
-  background: transparent;
-  border-color: var(--line);
-}
-body .editor #dayForm #clearManual.is-planned-reset:hover {
-  background: color-mix(in srgb, var(--muted) 8%, var(--paper));
-  border-color: var(--muted);
-}
 
 .theme-settings { border: 0; margin: 0; padding: 0; min-width: 0; }
 .theme-settings legend { padding-block: 0; padding-inline-end: 0; }
@@ -2308,30 +1869,6 @@ body .editor #dayForm #clearManual.is-planned-reset:hover {
 
 .theme-save-notice { margin-top: 0.85rem; color: var(--ui-text, var(--ink)); }
 .theme-save-notice:empty { display: none; }
-
-/* Template sharing uses the same successful-copy ripple as calendar backup. */
-.template-share-icon-slot {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-:is(#dayShareTemplates, #batchShareTemplates).is-copying .template-share-icon-slot::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: currentColor;
-  border-radius: 50%;
-  pointer-events: none;
-  animation: backup-ripple 450ms ease-out both;
-}
-
-body .editor #dayForm #plannedOvertimeToggle:disabled {
-  color: var(--muted);
-  background: var(--paper);
-  border-color: var(--line);
-  cursor: default;
-}
 
 /* One settings surface owns navigation and keeps inactive drafts mounted. */
 body .editor #settingsPane[hidden],
@@ -2416,55 +1953,6 @@ body .editor #batchForm .batch-editor-actions {
   padding-bottom: 0;
 }
 body .editor #batchForm .batch-editor-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) { gap: 0.214286rem; }
-/* Both modes share the same footer geometry, independently of their copy. */
-body .editor .editor-footer {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  flex: none;
-  margin-top: auto;
-  padding-block-start: calc(var(--section-spacing) + var(--action-control-height) / 2);
-}
-body .editor :is(#dayForm, #batchForm) .editor-footer .day-action-row {
-  --day-action-columns: minmax(0, 4fr) repeat(2, minmax(0, 3fr));
-  grid-template-columns: var(--day-action-columns);
-  gap: 0.357143rem;
-  margin: 0 0 var(--section-spacing);
-  padding: calc(var(--section-spacing) + var(--action-control-height) / 2) 0 0;
-  border-top: 1px solid transparent;
-}
-body .editor :is(#dayForm, #batchForm) .editor-footer::before {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  inset-block-start: calc(var(--section-spacing) * 1.5 + var(--action-control-height));
-  height: 1px;
-  background: var(--line);
-  pointer-events: none;
-}
-
-body .editor :is(#dayForm, #batchForm) .editor-footer .day-action-row button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-}
-body .editor .editor-footer .day-action-row .button-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-body .editor :is(#dayForm, #batchForm) .editor-preview {
-  box-sizing: border-box;
-  block-size: 9.5rem;
-  flex: none;
-  overflow: auto;
-  margin: 0 0 var(--section-spacing);
-  padding: 0.857143rem;
-  border: 1px solid color-mix(in srgb, var(--accent) 14%, white);
-  border-radius: var(--ui-radius);
-  background: color-mix(in srgb, var(--accent) 4%, white);
-  box-shadow: 0 2px 8px rgba(var(--theme-rgb, 32, 59, 54), 0.019608);
-}
 #batchError:empty { display: none; }
 
 .batch-preview-card .batch-selection-count { display: block; padding: 0; margin: 0 0 .5rem; color: var(--muted); font-size: var(--text-small); font-weight: 500; }

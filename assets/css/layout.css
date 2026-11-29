@@ -66,6 +66,19 @@ footer {
   height: 100%;
   pointer-events: none;
   z-index: 0;
+  opacity: 0;
+}
+/* Let the homepage finish entering before its decorative field fades in. */
+html:not(.app-loading):not(.app-revealing) #particleBg.is-visible {
+  animation: topo-background-in 600ms ease-out both;
+}
+@keyframes topo-background-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 .wrap {
   position: relative;
@@ -117,9 +130,9 @@ body footer {
     gap: 0.857143rem;
   }
   body .workspace {
-    /* Desktop sidebars keep the same content density at 1080p and 1440p. */
-    --summary-sidebar-width: 288px;
-    --editor-sidebar-width: 320px;
+    /* Keep 1080p widths; grow gently up to 320px / 360px at 2560px. */
+    --summary-sidebar-width: clamp(288px, calc(5vw + 192px), 320px);
+    --editor-sidebar-width: clamp(320px, calc(6.25vw + 200px), 360px);
     grid-template-columns: var(--summary-sidebar-width) minmax(0, 1fr) var(--editor-sidebar-width);
     gap: 1.142857rem;
     --column-header-height: 4.857143rem;

@@ -3,10 +3,56 @@
   "use strict";
   let previous = new WeakMap();
   const history = new Map(),
-    active = new Map();
+    active = new Map(),
+    cleanup = new Set();
   const reduced = WorkTimeApp.ui.animationCompat.preference();
   let unlisten;
   let disposed = true;
+  let cleanupTimer = null,
+    cleanupIdle = null;
+  function cancelCleanup() {
+    clearTimeout(cleanupTimer);
+    cleanupTimer = null;
+    if (cleanupIdle !== null) globalThis.cancelIdleCallback(cleanupIdle);
+    cleanupIdle = null;
+  }
+  function scheduleCleanup() {
+    if (!cleanup.size || cleanupTimer !== null || cleanupIdle !== null) return;
+    // Let the terminal animation frame paint before touching any digit DOM.
+    cleanupTimer = setTimeout(() => {
+      cleanupTimer = null;
+      if (typeof globalThis.requestIdleCallback === "function")
+        cleanupIdle = globalThis.requestIdleCallback(flushCleanup, {
+          timeout: 250,
+        });
+      else flushCleanup();
+    }, 32);
+  }
+  function flushCleanup(deadline) {
+    cleanupIdle = null;
+    let count = 0;
+    for (const track of cleanup) {
+      if (count && (count >= 16 || (deadline && deadline.timeRemaining() < 2)))
+        break;
+      finish(track);
+      count++;
+    }
+    scheduleCleanup();
+  }
+  function complete(track) {
+    const entry = active.get(track);
+    if (!entry || entry.finished) return;
+    entry.finished = true;
+    track.removeEventListener("animationend", entry.end);
+    track.removeEventListener("animationcancel", entry.end);
+    clearTimeout(entry.timer);
+    // Small persistent clocks can keep their clipped outgoing row until the
+    // next update/settle, avoiding a second DOM/style change after the roll.
+    if (entry.retainCompleted) return;
+    // CSS already exposes the resting state. Cleanup must not share its frame.
+    cleanup.add(track);
+    scheduleCleanup();
+  }
   function finish(track) {
     const entry = active.get(track);
     if (!entry) return;
@@ -24,12 +70,14 @@
       "number-sign-out",
     );
     active.delete(track);
+    cleanup.delete(track);
+    if (!cleanup.size) cancelCleanup();
   }
   function start(track) {
     const entry = active.get(track);
-    if (!entry || entry.timer !== null) return;
+    if (!entry || entry.finished || entry.timer !== null) return;
     track.style.animationPlayState = "running";
-    entry.timer = setTimeout(() => finish(track), entry.duration + 100);
+    entry.timer = setTimeout(() => complete(track), entry.duration + 100);
   }
   function set(
     element,
@@ -44,6 +92,8 @@
       animateWhole = false,
       animateWholeOnLengthChange = false,
       preserveText = false,
+      clockParts = false,
+      retainCompleted = false,
       integerDigits = 0,
       retainIntegerWidth = false,
       digitAlign = "right",
@@ -77,6 +127,8 @@
       animateWhole,
       animateWholeOnLengthChange,
       preserveText,
+      clockParts,
+      retainCompleted,
       integerDigits,
       retainIntegerWidth,
       digitAlign,
@@ -163,18 +215,33 @@
           if (animate && Boolean(before) !== Boolean(after)) {
             sign.classList.add(after ? "number-sign-in" : "number-sign-out");
             const end = (event) => {
-              if (event.target === sign) finish(sign);
+              if (event.target === sign) complete(sign);
             };
             sign.addEventListener("animationend", end);
             sign.addEventListener("animationcancel", end);
             sign.style.animationPlayState = "paused";
-            active.set(sign, { end, timer: null, duration: 240 });
+            active.set(sign, {
+              end,
+              timer: null,
+              duration: 240,
+              retainCompleted,
+            });
             pending.push(sign);
           }
           visual.append(sign);
         }
       }
-      const digits = rollWhole ? [number] : [...number];
+      // Hours and minutes share two fixed-width slots. A single placeholder
+      // letter stays centered as it rolls into or out of its two-digit value.
+      const clock =
+        clockParts && !rollWhole && /^(?:\d{2}:\d{2}|H:M)$/.test(number);
+      const digits = rollWhole
+        ? [number]
+        : clock
+          ? number.split(/(:)/)
+          : [...number];
+      const oldClock = clock ? oldValue.split(/(:)/) : [];
+      const rollingDigits = clock ? /[\dHM]/ : /[\d_]/;
       // Keep missing columns on the side required by the view's alignment.
       // Accessible text still contains only the formatted number.
       if (padding) {
@@ -184,8 +251,11 @@
       }
       for (const [index, digit] of digits.entries()) {
         if (reserveSign && index === 0 && leadingNumber?.[1]) continue;
-        if (!rollWhole && digit !== "" && !/\d/.test(digit)) {
+        // Clock placeholders occupy digit columns and roll into filled times.
+        if (!rollWhole && digit !== "" && !rollingDigits.test(digit)) {
           const punctuation = document.createElement("span");
+          if (clock && digit === ":")
+            punctuation.className = "summary-number-clock-separator";
           punctuation.textContent = digit === " " ? "\u00a0" : digit;
           visual.append(punctuation);
           continue;
@@ -201,19 +271,24 @@
               : oldDot + (numberIndex - newDot);
         const before = rollWhole
           ? oldValue
-          : /\d/.test(oldValue[oldIndex] || "")
-            ? oldValue[oldIndex]
-            : retainIntegerWidth
-              ? ""
-              : "0";
+          : clock
+            ? oldClock[index] || ""
+            : /[\d_]/.test(oldValue[oldIndex] || "")
+              ? oldValue[oldIndex]
+              : retainIntegerWidth
+                ? ""
+                : "0";
         const column = document.createElement("span");
         column.className = "summary-number-column";
+        if (clock) column.classList.add("summary-number-clock-part");
         if (rollWhole) column.classList.add("summary-number-word");
         const track = document.createElement("span");
         track.className = "summary-number-track";
         const row = (text) => {
           const item = document.createElement("span");
           item.className = "summary-number-digit";
+          if (text === "H" || text === "M")
+            item.classList.add("summary-number-placeholder");
           // Empty blocks use their bottom edge as a baseline. Keep a text line
           // even for blank slots so adjacent digits never jump vertically.
           item.textContent = text || "\u00a0";
@@ -235,7 +310,7 @@
           outgoing.classList.add("summary-number-outgoing");
           track.append(finalRow, outgoing);
           const end = (event) => {
-            if (event.target === track) finish(track);
+            if (event.target === track) complete(track);
           };
           track.addEventListener("animationend", end);
           track.addEventListener("animationcancel", end);
@@ -245,6 +320,7 @@
             outgoing,
             timer: null,
             duration: 400 + delay,
+            retainCompleted,
           });
           pending.push(track);
         } else track.append(finalRow);

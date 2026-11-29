@@ -1,6 +1,8 @@
-import Input from "antd/es/input";
+import TimeInput from "../components/TimeInput";
+import DateInput from "../components/DateInput";
+import Label from "../components/Label";
 import { NumberField } from "./number-field";
-import SettingsTabs from "./SettingsTabs";
+import SettingsSwitcher from "./SettingsTabs";
 import { SidebarHeader } from "./SidebarLayout";
 import Button from "antd/es/button";
 import PreferenceFields, { CalendarMascotSetting } from "./PreferenceFields";
@@ -20,14 +22,7 @@ export default function SettingsPane() {
             我的设置
           </h2>
         </SidebarHeader>
-        <div
-          className="settings-tabs settings-tab-commands"
-          hidden
-          aria-label="我的设置"
-          data-i18n-aria-label="copy.165118b1d4"
-          data-ui="tablist"
-          role="tablist"
-        >
+        <div className="settings-tabs settings-tab-commands" hidden>
           <Button
             id="settingsGeneralTab"
             htmlType="button"
@@ -65,14 +60,13 @@ export default function SettingsPane() {
             个人信息
           </Button>
         </div>
-        <SettingsTabs />
+        <SettingsSwitcher />
         <section
           id="pageSettingsPane"
           className="settings-tab-panel"
-          role="tabpanel"
           tabIndex={0}
           hidden
-          aria-labelledby="settingsGeneralTab"
+          aria-labelledby="settingsGeneralTabLabel"
         >
           <div className="page-settings-body">
             <PreferenceFields />
@@ -123,10 +117,9 @@ export default function SettingsPane() {
         <section
           id="settingsDialog"
           className="settings-tab-panel"
-          role="tabpanel"
           tabIndex={0}
           hidden
-          aria-labelledby="settingsWorkTab"
+          aria-labelledby="settingsWorkTabLabel"
         >
           <form id="settingsForm">
             <div className="dialog-body">
@@ -144,16 +137,11 @@ export default function SettingsPane() {
                       >
                         标准上班时间
                       </label>
-                      <Input
+                      <TimeInput
+                        enterUsesPlaceholder
                         id="standardStart"
-                        pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]"
                         required
                         defaultValue="08:00"
-                        className="clock-input hw-field"
-                        inputMode="numeric"
-                        maxLength={5}
-                        autoComplete="off"
-                        spellCheck={false}
                       />
                     </div>
                     <div className="field" data-ui="field">
@@ -163,16 +151,11 @@ export default function SettingsPane() {
                       >
                         标准下班时间
                       </label>
-                      <Input
+                      <TimeInput
+                        enterUsesPlaceholder
                         id="standardEnd"
-                        pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]"
                         required
                         defaultValue="17:30"
-                        className="clock-input hw-field"
-                        inputMode="numeric"
-                        maxLength={5}
-                        autoComplete="off"
-                        spellCheck={false}
                       />
                     </div>
                     <Button
@@ -216,91 +199,51 @@ export default function SettingsPane() {
                   >
                     动态加班要求
                   </p>
-                  <div className="field settings-requirement">
+                  <div className="settings-requirement-labels">
                     <label
                       htmlFor="overtimeRequirement0"
                       data-i18n-text='{"0":"copy.2c342e954b"}'
                     >
                       0天
                     </label>
-                    <NumberField
-                      id="overtimeRequirement0"
-
-                      min={0}
-                      max={24}
-                      step={0.1}
-                      precision={1}
-                      required
-                      className="hw-field number-input"
-                    />
-                  </div>
-                  <div className="field settings-requirement">
                     <label
                       htmlFor="overtimeRequirement1"
                       data-i18n-text='{"0":"copy.5afaef2c3f"}'
                     >
                       1天
                     </label>
-                    <NumberField
-                      id="overtimeRequirement1"
-
-                      min={0}
-                      max={24}
-                      step={0.1}
-                      precision={1}
-                      className="hw-field number-input"
-                    />
-                  </div>
-                  <div className="field settings-requirement">
                     <label
                       htmlFor="overtimeRequirement2"
                       data-i18n-text='{"0":"copy.f9683b03e7"}'
                     >
                       2天
                     </label>
-                    <NumberField
-                      id="overtimeRequirement2"
-
-                      min={0}
-                      max={24}
-                      step={0.1}
-                      precision={1}
-                      className="hw-field number-input"
-                    />
-                  </div>
-                  <div className="field settings-requirement">
                     <label
                       htmlFor="overtimeRequirement3"
                       data-i18n-text='{"0":"copy.b30a92c957"}'
                     >
                       3天
                     </label>
-                    <NumberField
-                      id="overtimeRequirement3"
-
-                      min={0}
-                      max={24}
-                      step={0.1}
-                      precision={1}
-                      className="hw-field number-input"
-                    />
-                  </div>
-                  <div className="field settings-requirement">
                     <label
                       htmlFor="overtimeRequirement4"
                       data-i18n-text='{"0":"copy.6c966a6bf6"}'
                     >
                       ≥4天
                     </label>
-                    <NumberField
-                      id="overtimeRequirement4"
-
-                      min={0}
-                      max={24}
-                      step={0.1}
-                      precision={1}
-                      className="hw-field number-input"
-                    />
+                  </div>
+                  <div className="settings-requirement-inputs">
+                    {[0, 1, 2, 3, 4].map((day) => (
+                      <NumberField
+                        key={day}
+                        id={`overtimeRequirement${day}`}
+                        variant="borderless"
+                        min={0}
+                        max={24}
+                        step={0.1}
+                        precision={1}
+                        required
+                      />
+                    ))}
                   </div>
                 </section>
               </div>
@@ -311,10 +254,9 @@ export default function SettingsPane() {
         <section
           id="personalSettingsPane"
           className="settings-tab-panel"
-          role="tabpanel"
           tabIndex={0}
           hidden
-          aria-labelledby="settingsPersonalTab"
+          aria-labelledby="settingsPersonalTabLabel"
         >
           <div className="page-settings-body">
             <form
@@ -323,27 +265,32 @@ export default function SettingsPane() {
               data-i18n-aria-label="copy.c241ef1b93"
             >
               <div className="settings-employment">
-                <div className="field" data-ui="field">
-                  <label
-                    htmlFor="employmentDate"
-                    data-i18n-text='{"0":"copy.9bf4a979d8"}'
-                  >
-                    入职日期
-                  </label>
-                  <Input
+                <Label
+                  htmlFor="employmentDate"
+                  labelId="employmentDateLabel"
+                  descriptionId="employmentDateDescription"
+                  title={
+                    <span data-i18n-text='{"0":"copy.9bf4a979d8"}'>
+                      入职日期
+                    </span>
+                  }
+                  description={
+                    <span
+                      id="personalSettingsError"
+                      className="warnings"
+                      role="alert"
+                    />
+                  }
+                >
+                  <DateInput
                     id="employmentDate"
-                    data-hint-text="分段填写年月日，支持自动补零和跳段，也可粘贴 2000-9-9 或 20000909"
-                    data-i18n-hint-text="copy.3e413a048b"
-                    className="clock-input date-entry hw-field"
-                    inputMode="numeric"
-                    maxLength={10}
-                    autoComplete="off"
-                    spellCheck={false}
-                    type="text"
+                    aria-labelledby="employmentDateLabel"
+                    aria-describedby="employmentDateDescription"
+                    min="1900-01-01"
+                    max="9999-12-31"
                     placeholder="YYYY-MM-DD"
-                    pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}"
                   />
-                </div>
+                </Label>
                 <div className="field" data-ui="field">
                   <label
                     id="workCityLabel"
@@ -356,11 +303,6 @@ export default function SettingsPane() {
                   <div id="workCityField" />
                 </div>
               </div>
-              <p
-                id="personalSettingsError"
-                className="warnings"
-                role="alert"
-              ></p>
             </form>
             {development && (
               <>

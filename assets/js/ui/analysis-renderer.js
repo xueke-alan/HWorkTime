@@ -6,6 +6,17 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
   onFrame,
 }) {
   const motionPreference = WorkTimeApp.ui.animationCompat.preference();
+  const phases = {
+    exitEnd: 220,
+    backgroundStart: 140,
+    backgroundSwap: 300,
+    backgroundEnd: 500,
+    revealStart: 400,
+    end: 1100,
+    stagger: 300,
+  };
+  const smooth = (p) => p * p * (3 - 2 * p);
+  const easeOut = (p) => 1 - Math.pow(1 - p, 3);
   const feedbackAnimations = new Map();
   function feedback(element, entering = true) {
     feedbackAnimations.get(element)?.cancel();
@@ -32,32 +43,44 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
   let frame = 0,
     jobs = [],
     cleanups = [],
+    metricCleanups = [],
     textAnimations = [],
     motionStart = 0,
     animateUpdate = false,
     styleSnapshots = new WeakMap(),
     gridRanges = new WeakMap(),
-    dateRanges = new WeakMap();
+    dateRanges = new WeakMap(),
+    enteringRanges = new WeakSet(),
+    enteringStreaks = new WeakSet(),
+    revealColumns = new Map();
   const canAnimate = () =>
     !motionPreference.matches &&
     !window.document.hidden &&
     typeof window.Element.prototype.animate === "function";
-  function stopMotion(finish = true) {
+  function stopMotion(finish = true, settleMetrics = true) {
     window.cancelAnimationFrame(frame);
     frame = 0;
-    if (finish) jobs.forEach((job) => job.paint(1));
-    if (finish) WorkTimeApp.ui.numbers.settle($("analysisMetrics"));
+    if (finish)
+      jobs.forEach((job) => {
+        if (job.progress < 1) job.paint(1);
+      });
+    // Natural chart completion must not truncate staggered digits or change
+    // their final DOM. Explicit stops/updates release the bounded metric rows.
+    if (settleMetrics) {
+      WorkTimeApp.ui.numbers.settle($("analysisMetrics"));
+      metricCleanups.splice(0).forEach((cleanup) => cleanup());
+    }
     jobs = [];
     cleanups.splice(0).forEach((cleanup) => cleanup(finish));
     textAnimations.splice(0).forEach((animation) => animation.cancel());
     delete $("analysisPage").dataset.animating;
   }
-  function queue(paint, delay = 100, duration = 400) {
+  function queue(paint, delay = 100, duration = 400, easing = easeOut) {
     if (!animateUpdate) {
       paint(1);
       return;
     }
-    jobs.push({ paint, delay, duration, progress: 0 });
+    jobs.push({ paint, delay, duration, progress: 0, easing });
     paint(0);
   }
   function runMotion() {
@@ -81,13 +104,13 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
           Math.min(1, (now - motionStart - job.delay) / job.duration),
         );
         if (elapsed !== job.progress) {
-          job.paint(1 - Math.pow(1 - elapsed, 3));
+          job.paint(job.easing(elapsed));
           job.progress = elapsed;
         }
         if (elapsed < 1) complete = false;
       }
       onFrame();
-      if (complete) stopMotion();
+      if (complete) stopMotion(true, false);
       else frame = window.requestAnimationFrame(tick);
     };
     frame = window.requestAnimationFrame(tick);
@@ -131,6 +154,76 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
       element.dataset.minute ||
       element.dataset.lane ||
       (element.dataset.date ? element.dataset.date.slice(8) : index));
+  const isPlaceholder = (value) => value === "-" || value === "—";
+  const isCarryLane = (element) =>
+    element.matches(".analysis-lane") && element.dataset.lane === "carry";
+  function ancestor(element, selector) {
+    for (let node = element; node; node = node.parentElement)
+      if (node.matches?.(selector)) return node;
+    return null;
+  }
+  const isAxis = (element) =>
+    !!ancestor(
+      element,
+      ".analysis-lane, .analysis-date, .analysis-day, .analysis-longest-band, .analysis-longest-underline",
+    );
+  const phase = (paint, start, end) => queue(paint, start, end - start, smooth);
+  function revealStart(element) {
+    const range = ancestor(element, ".analysis-range"),
+      ordinal =
+        revealColumns.get(range?.dataset.segmentDate || range?.dataset.date) ||
+        0;
+    return (
+      phases.revealStart +
+      Math.round(
+        phases.stagger *
+          Math.max(
+            0,
+            Math.min(1, ordinal / Math.max(1, revealColumns.size - 1)),
+          ),
+      )
+    );
+  }
+  function slideCarryLane(element, entering) {
+    const from = element.hasAttribute("transform")
+      ? Number(
+          element
+            .getAttribute("transform")
+            ?.match(/translate\(0\s+(-?[\d.]+)\)/)?.[1] || 0,
+        )
+      : entering
+        ? -16
+        : 0;
+    const opacity =
+      entering && !element.style.opacity
+        ? 0
+        : Number(window.getComputedStyle(element).opacity);
+    if (!entering) {
+      element.dataset.exiting = "true";
+      element.setAttribute("aria-hidden", "true");
+      element.style.pointerEvents = "none";
+    }
+    phase(
+      (p) => {
+        element.setAttribute(
+          "transform",
+          `translate(0 ${from + ((entering ? 0 : -16) - from) * p})`,
+        );
+        element.style.opacity = String(
+          entering ? opacity + (1 - opacity) * p : opacity * (1 - p),
+        );
+      },
+      phases.backgroundStart,
+      phases.backgroundEnd,
+    );
+    cleanups.push((finish) => {
+      if (!entering && finish) element.remove();
+      else if (finish) {
+        element.removeAttribute("transform");
+        element.style.removeProperty("opacity");
+      }
+    });
+  }
   function gridPosition(lane, minute) {
     const cached = gridRanges.get(lane);
     if (cached) {
@@ -138,7 +231,9 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
         cached.y0 +
         ((minute - cached.first) / (cached.last - cached.first)) *
           (cached.y1 - cached.y0);
-      return y;
+      // New ranges enter beside the closest boundary. Extrapolating an entire
+      // day through a narrow morning scale would start ticks far offscreen.
+      return Math.max(cached.y0 - 24, Math.min(cached.y1 + 24, y));
     }
     const grids = [
       ...lane.querySelectorAll(":scope > .analysis-grid:not([data-exiting])"),
@@ -147,19 +242,14 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
     const first = grids[0],
       last = grids.at(-1),
       y0 = Number(first.querySelector("line").getAttribute("y1")),
-      y1 = Number(last.querySelector("line").getAttribute("y1")),
-      value =
-        y0 +
-        ((minute - Number(first.dataset.minute)) /
-          (Number(last.dataset.minute) - Number(first.dataset.minute))) *
-          (y1 - y0);
+      y1 = Number(last.querySelector("line").getAttribute("y1"));
     gridRanges.set(lane, {
       first: Number(first.dataset.minute),
       last: Number(last.dataset.minute),
       y0,
       y1,
     });
-    return value;
+    return gridPosition(lane, minute);
   }
   function datePosition(container, index) {
     let range = dateRanges.get(container);
@@ -168,7 +258,10 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
         child.matches(".analysis-date:not([data-exiting])"),
       );
       if (labels.length < 2) return null;
-      const first = labels[0],
+      // Only dates after the first column share a width. Keep exact geometry
+      // for retained dates and extrapolate entering/exiting month-end dates
+      // using the final two columns, never the fixed first column.
+      const first = labels.at(-2),
         last = labels.at(-1),
         ordinal = (label) => Number(label.dataset.key.slice(5)),
         position = (label) => Number(label.getAttribute("x")),
@@ -179,12 +272,27 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
         start: position(first),
         step,
         width: step,
+        dates: new Map(
+          labels.map((label) => [ordinal(label), position(label)]),
+        ),
+        widths: new Map(
+          [...container.children]
+            .filter((child) =>
+              child.matches(".analysis-day:not([data-exiting])"),
+            )
+            .map((day) => [
+              Number(day.dataset.date.slice(8)) - 1,
+              Number(day.getAttribute("width")),
+            ]),
+        ),
       };
       dateRanges.set(container, range);
     }
     return {
-      position: range.start + (index - range.first) * range.step,
-      width: range.width,
+      position:
+        range.dates.get(index) ??
+        range.start + (index - range.first) * range.step,
+      width: range.widths.get(index) ?? range.width,
     };
   }
   function moveDateLabel(element, layout, delay, entering) {
@@ -234,7 +342,7 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
       element.setAttribute(name, after);
       return;
     }
-    queue((p) => {
+    const paint = (p) => {
       let index = 0;
       element.setAttribute(
         name,
@@ -243,9 +351,15 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
           return String(from[n] + (to[n] - from[n]) * p);
         }),
       );
-    }, delay);
+    };
+    if (isAxis(element))
+      phase(paint, phases.backgroundStart, phases.backgroundEnd);
+    else queue(paint, delay);
   }
   function styleTransition(element, property, before, after, delay) {
+    const legend = element.matches(".analysis-legend-conditional"),
+      duration = legend ? 220 : 400;
+    if (legend) delay = 0;
     if (before === after) {
       element.style.removeProperty(property);
       return;
@@ -254,20 +368,20 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
       window.CSS.supports("color", before) &&
       window.CSS.supports("color", after)
     ) {
-      queue(
-        (p) =>
-          element.style.setProperty(
-            property,
-            "color-mix(in oklab, " +
-              before +
-              " " +
-              (1 - p) * 100 +
-              "%, " +
-              after +
-              ")",
-          ),
-        delay,
-      );
+      const paint = (p) =>
+        element.style.setProperty(
+          property,
+          "color-mix(in oklab, " +
+            before +
+            " " +
+            (1 - p) * 100 +
+            "%, " +
+            after +
+            ")",
+        );
+      if (isAxis(element))
+        phase(paint, phases.backgroundStart, phases.backgroundEnd);
+      else queue(paint, delay, duration);
     } else if (
       /^-?[\d.]+(?:px)?$/.test(before) &&
       /^-?[\d.]+(?:px)?$/.test(after)
@@ -275,26 +389,27 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
       const a = parseFloat(before),
         b = parseFloat(after),
         unit = after.endsWith("px") ? "px" : "";
-      queue(
-        (p) => element.style.setProperty(property, a + (b - a) * p + unit),
-        delay,
-      );
+      const paint = (p) =>
+        element.style.setProperty(property, a + (b - a) * p + unit);
+      if (isAxis(element))
+        phase(paint, phases.backgroundStart, phases.backgroundEnd);
+      else queue(paint, delay, duration);
     } else return;
     cleanups.push((finish) => {
       if (finish) element.style.removeProperty(property);
     });
   }
-  // Sweep across dates while sharing one start time for each day's marks.
-  function rangeDelay(element, delay) {
-    return element.matches(".analysis-range")
-      ? delay + Math.max(0, Number(element.dataset.date.slice(8)) - 1) * 6
-      : delay;
+  function isConditionalLegend(container, item) {
+    return (
+      container.id === "analysisTimelineLegend" &&
+      item.dataset.state === "future"
+    );
   }
   const legendStyles = ["width", "margin-inline-start", "transform", "opacity"];
   function clearLegendStyles(element) {
     legendStyles.forEach((name) => element.style.removeProperty(name));
   }
-  function revealFutureLegend(element, entering) {
+  function revealLegend(element, entering) {
     const currentWidth = element.getBoundingClientRect().width,
       savedWidth = element.style.width,
       gap =
@@ -334,14 +449,173 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
     delay = 100,
     inheritedStyleChange = false,
   ) {
+    if (
+      element.matches?.(".analysis-longest-band, .analysis-longest-underline")
+    ) {
+      const line = element.matches(".analysis-longest-underline"),
+        start = Number(element.getAttribute(line ? "x1" : "x")),
+        end = line
+          ? Number(element.getAttribute("x2"))
+          : start + Number(element.getAttribute("width")),
+        targetWidth = line
+          ? Number(target.getAttribute("x2")) -
+            Number(target.getAttribute("x1"))
+          : Number(target.getAttribute("width")),
+        offset = Number(
+          element
+            .getAttribute("transform")
+            ?.match(/translate\(([-\d.e+]+)[ ,]/)?.[1] || 0,
+        );
+      if (
+        animateUpdate &&
+        targetWidth > 0 &&
+        (end === start || enteringStreaks.has(element))
+      ) {
+        const plot = ancestor(element, ".analysis-plot"),
+          left =
+            Number(
+              plot?.querySelector(".analysis-grid line")?.getAttribute("x1"),
+            ) || 0,
+          targetStart = Number(target.getAttribute(line ? "x1" : "x")),
+          from =
+            end > start
+              ? start + offset - targetStart
+              : left - targetStart - targetWidth;
+        // Set the final width before entering the clipped date area. Repeated
+        // updates resume the same slide from its current visible position.
+        for (const attribute of target.attributes)
+          element.setAttribute(attribute.name, attribute.value);
+        element.style.removeProperty("opacity");
+        enteringStreaks.add(element);
+        phase(
+          (p) => {
+            element.setAttribute("transform", `translate(${from * (1 - p)} 0)`);
+          },
+          phases.backgroundStart,
+          phases.backgroundEnd,
+        );
+        cleanups.push((finish) => {
+          if (!finish) return;
+          enteringStreaks.delete(element);
+          element.removeAttribute("transform");
+        });
+        return;
+      }
+      enteringStreaks.delete(element);
+      if (animateUpdate && targetWidth === 0 && end > start) {
+        const plot = ancestor(element, ".analysis-plot"),
+          left =
+            Number(
+              plot?.querySelector(".analysis-grid line")?.getAttribute("x1"),
+            ) || 0,
+          destination = left - end,
+          distance = destination - offset,
+          fadeDistance = Math.min(24, end - start, Math.abs(distance)),
+          opacity = Number(window.getComputedStyle(element).opacity);
+        // Preserve the band's geometry until it is invisible. Its underline
+        // takes the same path, including when an exit is interrupted.
+        phase(
+          (p) => {
+            const remaining = Math.abs(distance) * (1 - p),
+              fade = fadeDistance
+                ? Math.max(0, 1 - remaining / fadeDistance)
+                : p;
+            element.setAttribute(
+              "transform",
+              `translate(${offset + distance * p} 0)`,
+            );
+            // Hold opacity until the trailing edge is within 24px of leaving.
+            element.style.opacity = String(opacity * (1 - smooth(fade)));
+          },
+          phases.backgroundStart,
+          phases.backgroundEnd,
+        );
+        cleanups.push((finish) => {
+          if (!finish) return;
+          for (const attribute of target.attributes)
+            element.setAttribute(attribute.name, attribute.value);
+          element.removeAttribute("transform");
+          element.style.removeProperty("opacity");
+        });
+        return;
+      }
+      // Resume a returning band from its currently visible position.
+      if (offset) {
+        element.setAttribute(line ? "x1" : "x", String(start + offset));
+        if (line) element.setAttribute("x2", String(end + offset));
+        element.removeAttribute("transform");
+      }
+    }
+    if (element.matches?.(".analysis-rest-bands")) {
+      if (!animateUpdate) {
+        element.replaceChildren(
+          ...[...target.children].map((band) => band.cloneNode(true)),
+        );
+        return;
+      }
+      if (!inheritedStyleChange && element.isEqualNode(target)) return;
+      // Keep old and new month backgrounds in separate layers: overlaps between
+      // their different column widths must never look like a growing band.
+      const outgoing = element.cloneNode(false);
+      outgoing.setAttribute("class", "analysis-rest-bands-outgoing");
+      outgoing.removeAttribute("data-key");
+      outgoing.append(...element.childNodes);
+      const incoming = [...target.children].map((child) =>
+        child.cloneNode(true),
+      );
+      element.replaceChildren(...incoming, outgoing);
+      phase(
+        (p) => {
+          outgoing.style.opacity = String(1 - p);
+        },
+        phases.backgroundStart,
+        phases.backgroundSwap,
+      );
+      incoming.forEach((band) => {
+        const opacity = Number(window.getComputedStyle(band).opacity);
+        // All geometry is final before the first visible frame. Only opacity
+        // changes, and every old band is hidden before any new band appears.
+        phase(
+          (p) => {
+            band.style.opacity = String(opacity * p);
+          },
+          phases.backgroundSwap,
+          phases.backgroundEnd,
+        );
+      });
+      cleanups.push((finish) => {
+        if (finish) {
+          outgoing.remove();
+          incoming.forEach((band) => band.style.removeProperty("opacity"));
+        }
+      });
+      return;
+    }
     if (element.matches?.(".analysis-plot")) datePosition(element, 0);
-    const rangeChanged =
-      element.matches?.(".analysis-range") && !element.isEqualNode(target);
-    delay = rangeDelay(element, delay);
+    // Freeze the outgoing scale before inserted ticks or attribute animations
+    // change its first/last positions during reconciliation.
+    if (element.matches?.(".analysis-lane")) gridPosition(element, 0);
+    const rangeChanged = element.matches?.(".analysis-range");
+    if (animateUpdate && rangeChanged && element.style.opacity) {
+      // A date revived during its exit has opacity on the group. Transfer that
+      // visible alpha to its marks before removing the old exit layer's style.
+      const opacity = Number(window.getComputedStyle(element).opacity);
+      for (const mark of element.querySelectorAll(
+        ".analysis-connector, .analysis-point, .analysis-point-alternate, .analysis-halo",
+      )) {
+        const snapshot = styleSnapshots.get(mark),
+          value =
+            Number(snapshot?.opacity ?? window.getComputedStyle(mark).opacity) *
+            opacity;
+        mark.style.opacity = String(value);
+        styleSnapshots.set(mark, { ...snapshot, opacity: String(value) });
+      }
+      element.style.removeProperty("opacity");
+    }
     if (
       animateUpdate &&
       element.matches?.(
-        ".analysis-connector, .analysis-point, .analysis-point-alternate, .analysis-halo, .analysis-rest-band",
+        ".analysis-connector, .analysis-point, .analysis-point-alternate, .analysis-halo",
       ) &&
       (inheritedStyleChange || !element.isEqualNode(target))
     ) {
@@ -371,25 +645,35 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
         afterStyle = properties.map((name) =>
           targetStyle.getPropertyValue(name),
         );
-      // Marks and rest-day bands change geometry only while fully hidden.
-      queue((p) => {
-        const elapsed = 1 - Math.cbrt(1 - p),
-          incoming = elapsed >= 0.5,
-          visibility = incoming
-            ? Math.max(0, (elapsed - 0.55) / 0.45)
-            : Math.max(0, 1 - elapsed / 0.45),
-          easedVisibility = visibility * visibility * (3 - 2 * visibility),
-          values = incoming ? afterStyle : beforeStyle;
-        applyAttributes(incoming ? target : before);
-        properties.forEach((name, index) =>
-          element.style.setProperty(
-            name,
-            name === "opacity"
-              ? String(Number(values[index]) * easedVisibility)
-              : values[index],
-          ),
-        );
-      }, delay);
+      const entering = enteringRanges.has(ancestor(element, ".analysis-range"));
+      const start = revealStart(element);
+      // All old dates leave together. New marks use final geometry and a bounded
+      // date stagger, with every date completing on the same 1100ms frame.
+      queue(
+        (p) => {
+          const elapsed = p * phases.end,
+            incoming = elapsed >= phases.exitEnd,
+            visibility = incoming
+              ? Math.max(0, (elapsed - start) / (phases.end - start))
+              : entering
+                ? 0
+                : Math.max(0, 1 - elapsed / phases.exitEnd),
+            easedVisibility = smooth(visibility),
+            values = incoming ? afterStyle : beforeStyle;
+          applyAttributes(incoming ? target : before);
+          properties.forEach((name, index) =>
+            element.style.setProperty(
+              name,
+              name === "opacity"
+                ? String(Number(values[index]) * easedVisibility)
+                : values[index],
+            ),
+          );
+        },
+        0,
+        phases.end,
+        (p) => p,
+      );
       cleanups.push((finish) => {
         if (transition) element.style.transition = transition;
         else element.style.removeProperty("transition");
@@ -404,7 +688,7 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
       if (
         animateUpdate &&
         before !== after &&
-        (before === "—" || after === "—")
+        (isPlaceholder(before) || isPlaceholder(after))
       ) {
         WorkTimeApp.ui.numbers.settle(element);
         const incoming = window.document.createElement("span"),
@@ -433,12 +717,14 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
         // incoming row owns layout; the old placeholder cannot widen it.
         // Match numeric metrics: values enter from above when replacing a dash,
         // and the dash enters from below when the values are cleared.
-        const direction = before === "—" ? -1 : 1;
+        const direction = isPlaceholder(before) ? -1 : 1;
         queue((p) => {
           incoming.style.transform = `translateY(${direction * (1 - p) * 100}%)`;
           outgoing.style.transform = `translateY(${-direction * p * 100}%)`;
         }, 0);
-        cleanups.push(() => element.replaceChildren(...incoming.childNodes));
+        metricCleanups.push(() =>
+          element.replaceChildren(...incoming.childNodes),
+        );
         return;
       }
     }
@@ -448,11 +734,40 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
         previous = element.dataset.value;
       const rolling =
         animateUpdate && previous !== undefined && previous !== value;
+      if (rolling && (isPlaceholder(previous) || isPlaceholder(value))) {
+        WorkTimeApp.ui.numbers.settle(element);
+        const incoming = window.document.createElement("span"),
+          outgoing = window.document.createElement("span");
+        incoming.className = "analysis-value-row";
+        outgoing.className = "analysis-value-row analysis-value-outgoing";
+        outgoing.setAttribute("aria-hidden", "true");
+        outgoing.append(...element.childNodes);
+        WorkTimeApp.ui.numbers.set(element, value, {
+          animateInitial: false,
+          motion: false,
+        });
+        incoming.append(...element.childNodes);
+        element.append(incoming, outgoing);
+        element.classList.add("analysis-value-rolling");
+        element.dataset.value = value;
+        const direction = isPlaceholder(previous) ? -1 : 1;
+        // Both complete rows use their final alignment from the first frame.
+        // Removing the outgoing row cannot resize or reposition the dash.
+        queue((p) => {
+          incoming.style.transform = `translateY(${direction * (1 - p) * 100}%)`;
+          outgoing.style.transform = `translateY(${-direction * p * 100}%)`;
+        }, 0);
+        metricCleanups.push(() => {
+          element.replaceChildren(...incoming.childNodes);
+          element.classList.remove("analysis-value-rolling");
+        });
+        return;
+      }
       WorkTimeApp.ui.numbers.set(element, value, {
         animateInitial: false,
-        animateWhole: previous === "—" || value === "—",
         motion: Boolean(rolling),
         deferAnimation: Boolean(rolling),
+        retainCompleted: true,
       });
       element.dataset.value = value;
       if (rolling && previous !== value) queue(() => {}, 0);
@@ -469,9 +784,14 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
         element.style.removeProperty(property);
     const styleChanged =
       inheritedStyleChange ||
-      ["class", "data-state", "data-active"].some(
+      ["class", "data-state", "data-active", "data-workday"].some(
         (name) => element.getAttribute(name) !== target.getAttribute(name),
       );
+    if (
+      element.hasAttribute("data-exiting") &&
+      !target.hasAttribute("data-exiting")
+    )
+      element.style.removeProperty("pointer-events");
     const needsStyle =
       animateUpdate &&
       (styleChanged ||
@@ -485,13 +805,15 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
             ".analysis-point, .analysis-point-alternate, .analysis-halo, .analysis-connector",
           )
         ? ["fill", "stroke"]
-        : element.matches?.(".analysis-marker-shape")
-          ? ["opacity"]
-          : element.matches?.(".analysis-day")
+        : element.matches?.(".analysis-date")
+          ? ["fill"]
+          : element.matches?.(".analysis-marker-shape")
             ? ["opacity"]
-            : element.matches?.(".analysis-grid line")
+            : element.matches?.(".analysis-day, .analysis-legend-conditional")
               ? ["opacity"]
-              : [];
+              : element.matches?.(".analysis-grid line")
+                ? ["opacity"]
+                : [];
     if (element.style.opacity && !properties.includes("opacity"))
       properties.push("opacity");
     const snapshot = styleSnapshots.get(element),
@@ -509,8 +831,24 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
         !target.hasAttribute(attribute.name) &&
         attribute.name !== "style" &&
         attribute.name !== "open"
-      )
-        element.removeAttribute(attribute.name);
+      ) {
+        if (
+          animateUpdate &&
+          attribute.name === "transform" &&
+          isCarryLane(element)
+        ) {
+          interpolateAttribute(
+            element,
+            "transform",
+            attribute.value,
+            "translate(0 0)",
+            delay,
+          );
+          cleanups.push((finish) => {
+            if (finish) element.removeAttribute("transform");
+          });
+        } else element.removeAttribute(attribute.name);
+      }
     for (const attribute of target.attributes) {
       const before = element.getAttribute(attribute.name);
       if (before === attribute.value) continue;
@@ -566,7 +904,12 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
     }
     const old = new Map(
       [...element.children]
-        .filter((child) => !child.hasAttribute("data-exiting"))
+        .filter(
+          (child) =>
+            !child.hasAttribute("data-exiting") ||
+            isAxis(child) ||
+            child.matches(".analysis-range"),
+        )
         .map((child, index) => [keyFor(child, index), child]),
     );
     [...target.children].forEach((child, index) => {
@@ -576,13 +919,9 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
         old.delete(key);
         if (element.children[index] !== existing)
           element.insertBefore(existing, element.children[index] || null);
-        if (
-          element.id === "analysisTimelineLegend" &&
-          child.dataset.state === "future" &&
-          existing.style.width
-        ) {
+        if (isConditionalLegend(element, child) && existing.style.width) {
           if (animateUpdate) {
-            revealFutureLegend(existing, false);
+            revealLegend(existing, false);
             return;
           }
           clearLegendStyles(existing);
@@ -594,6 +933,20 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
           ? gridPosition(element, Number(added.dataset.minute))
           : null;
         element.insertBefore(added, element.children[index] || null);
+        if (animateUpdate && added.matches(".analysis-rest-bands")) {
+          added.replaceChildren();
+          syncNode(added, child, delay);
+          return;
+        }
+        if (animateUpdate && added.matches(".analysis-range")) {
+          enteringRanges.add(added);
+          syncNode(added, child, delay, true);
+          return;
+        }
+        if (animateUpdate && isCarryLane(added)) {
+          slideCarryLane(added, true);
+          return;
+        }
         if (
           animateUpdate &&
           added.matches(".analysis-date, .analysis-day, .analysis-grid")
@@ -635,37 +988,25 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
           if (numeric.matches(".analysis-metric-value"))
             syncNode(numeric, numeric.cloneNode(true), delay);
         if (animateUpdate) {
-          if (
-            element.id === "analysisTimelineLegend" &&
-            child.dataset.state === "future"
-          ) {
-            revealFutureLegend(added, true);
+          if (isConditionalLegend(element, child)) {
+            revealLegend(added, true);
             return;
           }
           const opacity = child.hasAttribute("opacity")
             ? Number(child.getAttribute("opacity"))
-            : child.matches(".analysis-rest-band")
-              ? 0.025
+            : child.matches(".analysis-rest-band, .analysis-legend-conditional")
+              ? Number(window.getComputedStyle(added).opacity)
               : child.matches('.analysis-marker-shape[data-active="false"]')
                 ? 0
                 : child.matches('.analysis-marker-shape[data-state="future"]')
                   ? 0.4
                   : 1;
-          queue(
-            (p) => {
-              added.style.opacity = String(p * opacity);
-            },
-            added.matches(
-              ".analysis-range, .analysis-rest-band, .analysis-longest-band",
-            )
-              ? rangeDelay(added, delay) + 220
-              : delay,
-            added.matches(
-              ".analysis-range, .analysis-rest-band, .analysis-longest-band",
-            )
-              ? 180
-              : 400,
-          );
+          const paint = (p) => {
+            added.style.opacity = String(p * opacity);
+          };
+          if (isAxis(added))
+            phase(paint, phases.backgroundStart, phases.backgroundEnd);
+          else queue(paint, delay);
           cleanups.push((finish) => {
             if (finish) added.style.removeProperty("opacity");
           });
@@ -673,11 +1014,11 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
       }
     });
     for (const removed of old.values()) {
-      if (
-        animateUpdate &&
-        element.id === "analysisTimelineLegend" &&
-        removed.dataset.state === "future"
-      ) {
+      if (animateUpdate && isCarryLane(removed)) {
+        slideCarryLane(removed, false);
+        continue;
+      }
+      if (animateUpdate && isConditionalLegend(element, removed)) {
         const width = removed.getBoundingClientRect().width,
           opacity = Number(window.getComputedStyle(removed).opacity),
           gap = parseFloat(window.getComputedStyle(element).columnGap) || 0;
@@ -732,18 +1073,16 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
       removed.removeAttribute("tabindex");
       removed.style.pointerEvents = "none";
       const opacity = Number(window.getComputedStyle(removed).opacity);
-      queue(
-        (p) => {
-          removed.style.opacity = String(opacity * (1 - p));
-        },
-        rangeDelay(removed, delay),
-        removed.matches(
-          ".analysis-range, .analysis-rest-band, .analysis-longest-band",
-        )
-          ? 180
-          : 400,
-      );
-      cleanups.push(() => removed.remove());
+      const paint = (p) => {
+        removed.style.opacity = String(opacity * (1 - p));
+      };
+      if (removed.matches(".analysis-range")) phase(paint, 0, phases.exitEnd);
+      else if (isAxis(removed))
+        phase(paint, phases.backgroundStart, phases.backgroundEnd);
+      else queue(paint, delay);
+      cleanups.push((finish) => {
+        if (finish) removed.remove();
+      });
     }
   }
   function syncMarkup(container, markup, delay = 100) {
@@ -752,7 +1091,7 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
     dateRanges = new WeakMap();
     if (animateUpdate)
       for (const element of container.querySelectorAll(
-        ".analysis-point, .analysis-point-alternate, .analysis-halo, .analysis-connector, .analysis-day, .analysis-marker-shape, .analysis-rest-band, .analysis-longest-band, .analysis-grid line, [style*='opacity']",
+        ".analysis-point, .analysis-point-alternate, .analysis-halo, .analysis-connector, .analysis-date, .analysis-day, .analysis-marker-shape, .analysis-rest-band, .analysis-longest-band, .analysis-grid line, .analysis-legend-conditional, [style*='opacity']",
       )) {
         const style = window.getComputedStyle(element);
         styleSnapshots.set(
@@ -770,6 +1109,20 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
       }
     const target = container.cloneNode(false);
     target.innerHTML = markup;
+    // Rank the occupied columns so sparse records start revealing promptly.
+    // Midnight continuations share the delay of their visible calendar column.
+    revealColumns = new Map(
+      [
+        ...new Set(
+          [...target.querySelectorAll(".analysis-range")].map(
+            (range) => range.dataset.segmentDate || range.dataset.date,
+          ),
+        ),
+      ]
+        .sort()
+        .map((date, index) => [date, index]),
+    );
+    enteringRanges = new WeakSet();
     syncNode(container, target, delay);
   }
 

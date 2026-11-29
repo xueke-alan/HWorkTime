@@ -26,6 +26,7 @@ function spriteIcon(id: string) {
 }
 
 export const CheckIcon = spriteIcon("#icon-check");
+export const ChecksIcon = spriteIcon("#icon-checks");
 export const SpinnerIcon = spriteIcon("#icon-progress-activity");
 export const ArrowCircleUpRightIcon = spriteIcon("#icon-arrow-circle-up-right");
 export const ArrowCounterClockwiseIcon = spriteIcon("#icon-restart-alt");
@@ -44,6 +45,7 @@ export const CaretLeftIcon = spriteIcon("#icon-chevron-left");
 export const CaretRightIcon = spriteIcon("#icon-chevron-right");
 export const ChartBarIcon = spriteIcon("#icon-bar-chart");
 export const ChartLineUpIcon = spriteIcon("#icon-calendar-analysis");
+export const CirclesRelationIcon = spriteIcon("#icon-circles-relation");
 export const FloppyDiskIcon = spriteIcon("#icon-restore");
 export const FireIcon = spriteIcon("#icon-local-fire-department");
 export const FolderIcon = spriteIcon("#icon-folder");
@@ -51,9 +53,13 @@ export const GearSixIcon = spriteIcon("#icon-settings");
 export const HeartIcon = spriteIcon("#icon-heart");
 export const HourglassMediumIcon = spriteIcon("#icon-hourglass-pause");
 export const LineVerticalIcon = spriteIcon("#icon-line-vertical");
+export const DeviceDesktopDownIcon = spriteIcon("#icon-device-desktop-down");
+export const ListDetailsIcon = spriteIcon("#icon-list-details");
 export const MagnifyingGlassIcon = spriteIcon("#icon-search");
 export const MapPinSimpleAreaIcon = spriteIcon("#icon-map-pin-simple-area");
 export const PauseIcon = spriteIcon("#icon-pause");
+export const PencilPlusIcon = spriteIcon("#icon-pencil-plus");
+export const DatabaseDownIcon = spriteIcon("#icon-database-down");
 export const PlayIcon = spriteIcon("#icon-play-arrow");
 export const PlusCircleIcon = spriteIcon("#icon-plus-circle");
 export const QuestionIcon = spriteIcon("#icon-help");
@@ -69,6 +75,7 @@ export const TrashIcon = spriteIcon("#icon-delete-outline");
 
 export const CloseIcon = spriteIcon("#icon-close");
 export const InfoIcon = spriteIcon("#icon-info");
+export const InnerShadowLeftIcon = spriteIcon("#icon-inner-shadow-left");
 export const ErrorIcon = spriteIcon("#icon-error");
 export const WarningIcon = spriteIcon("#icon-warning");
 export const MoreIcon = spriteIcon("#icon-more-horiz");

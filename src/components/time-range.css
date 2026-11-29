@@ -1,0 +1,196 @@
+body .editor .day-time-range {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1fr) 12px minmax(0, 1fr)
+    calc(var(--input-height) - 2px);
+  column-gap: 0;
+  overflow: hidden;
+  align-items: center;
+  min-width: 0;
+  height: var(--input-height);
+  box-sizing: border-box;
+  border: 1px solid var(--control-border);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  transition:
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+body .editor .day-time-range:hover {
+  border-color: var(--ui-accent);
+}
+body .editor .day-time-range:focus-within {
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-accent) 15%, transparent);
+}
+body .editor .day-time-range .time-input {
+  --time-height: calc(var(--input-height) - 2px);
+  --time-inline-padding: 6px;
+  display: block;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+body .editor .day-time-range .day-end-entry .time-input {
+  --time-inline-padding-end: 16px;
+}
+/* The hidden full clock fixes the suffix position independently of drafts. */
+body .editor .day-end-nextday {
+  position: absolute;
+  inset-inline-start: calc(50% - 5px);
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font: 700 16px/22px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  visibility: hidden;
+  pointer-events: none;
+}
+body .editor .day-end-nextday::after {
+  content: "+1";
+  position: absolute;
+  inset-inline-start: calc(100% + 2px);
+  top: calc(-0.4em + 4px);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(2px);
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease,
+    visibility 0s linear 160ms;
+}
+body
+  .editor
+  .day-time-range:has(.nextday-control input:checked)
+  .day-end-nextday::after {
+  visibility: visible;
+  opacity: 1;
+  transform: translateY(0);
+  transition-delay: 0s;
+}
+body .editor .day-time-range:has(.time-input[data-error="true"]) {
+  border-color: var(--red);
+}
+body .editor .day-time-range:has(.time-input[data-error="true"]):focus-within {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 15%, transparent);
+}
+body .editor .day-time-range .day-time-separator {
+  width: 12px;
+  height: 12px;
+}
+body .editor .day-time-range .nextday-control {
+  position: relative;
+  height: 100%;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 0;
+}
+body .editor .day-time-range .nextday-control::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 9px;
+  width: 1px;
+  background: var(--control-border);
+  pointer-events: none;
+  z-index: 1;
+}
+body .editor .day-time-range .nextday-control > .nextday-toggle {
+  position: relative;
+  width: calc(var(--input-height) - 2px);
+  min-width: 0;
+  height: calc(var(--input-height) - 2px);
+  min-height: 0;
+  border: 0;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  border-start-end-radius: calc(var(--ui-radius) - 1px);
+  border-end-end-radius: calc(var(--ui-radius) - 1px);
+  background: transparent;
+  box-shadow: none;
+  transition: color 160ms ease;
+}
+body .editor .day-time-range .nextday-control > .nextday-toggle .ui-icon {
+  position: relative;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+}
+body .editor .day-time-range .nextday-control > .nextday-toggle::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border-radius: 4px;
+  pointer-events: none;
+  background: transparent;
+  transition: background-color 160ms ease;
+}
+body
+  .editor
+  .day-time-range
+  .nextday-control
+  > .nextday-toggle[aria-pressed="true"] {
+  background: transparent;
+  box-shadow: none;
+}
+body
+  .editor
+  .day-time-range
+  .nextday-control
+  > .nextday-toggle[aria-pressed="true"]:not(:disabled) {
+  color: var(--ui-on-accent, #fff);
+}
+body
+  .editor
+  .day-time-range
+  .nextday-control
+  > .nextday-toggle[aria-pressed="true"]:not(:disabled)::before {
+  background: var(--theme-accent-deep, var(--accent));
+}
+body
+  .editor
+  .day-time-range
+  .nextday-control
+  > .nextday-toggle:not([aria-pressed="true"]):not(:disabled):is(
+    :hover,
+    :focus-visible
+  ) {
+  color: var(--ui-accent);
+}
+body
+  .editor
+  .day-time-range
+  .nextday-control
+  > .nextday-toggle:not([aria-pressed="true"]):not(:disabled):is(
+    :hover,
+    :focus-visible
+  )::before {
+  background: color-mix(in srgb, var(--ui-accent) 12%, var(--ui-surface));
+}
+body
+  .editor
+  .day-time-range
+  .nextday-control
+  > .nextday-toggle[aria-pressed="true"]:not(:disabled):is(
+    :hover,
+    :focus-visible
+  )::before {
+  background: color-mix(
+    in srgb,
+    var(--theme-accent-deep, var(--accent)) 85%,
+    var(--ui-surface)
+  );
+}
+@media (prefers-reduced-motion: reduce) {
+  body .editor .day-time-range,
+  body .editor .day-time-range .nextday-control > .nextday-toggle,
+  body .editor .day-time-range .nextday-control > .nextday-toggle::before,
+  body .editor .day-end-nextday::after {
+    transition: none;
+  }
+}

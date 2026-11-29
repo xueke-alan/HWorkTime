@@ -1,5 +1,4 @@
 import Tabs from "antd/es/tabs";
-import Button from "antd/es/button";
 import { useLayoutEffect, useRef } from "react";
 import { mountView } from "../mount-view";
 
@@ -76,8 +75,9 @@ export function FunctionTabs({
   const host = useRef<HTMLDivElement>(null);
   const functionTabs = tabs.filter((tab) => !tab.divider);
   const dateEntry = tabs.find((tab) => tab.divider);
+  const hasActiveTab = functionTabs.some((tab) => tab.id === active);
   useLayoutEffect(() => {
-    for (const tab of functionTabs) {
+    for (const tab of tabs) {
       const node = host.current!.querySelector<HTMLElement>(
         '[data-node-key="' + tab.id + '"] [role="tab"]',
       );
@@ -95,6 +95,7 @@ export function FunctionTabs({
     <div ref={host} className="function-tabs-host">
       <Tabs
         className="function-tabs"
+        data-has-active-tab={hasActiveTab}
         size="small"
         activeKey={active === dateEntry?.id ? "" : active}
         tabPlacement="bottom"
@@ -107,18 +108,21 @@ export function FunctionTabs({
         }))}
       />
       {dateEntry && (
-        <Button
-          id={"date-tab-" + dateEntry.id}
-          type="text"
-          htmlType="button"
-          className="date-info-trigger"
-          data-tab={dateEntry.id}
-          data-hint-text={dateEntry.label}
+        <Tabs
+          className="function-tabs date-info-tabs"
+          data-has-active-tab={active === dateEntry.id}
+          size="small"
+          activeKey={active === dateEntry.id ? active : ""}
+          tabPlacement="bottom"
           aria-label={dateEntry.label}
-          aria-controls={dateEntry.controls}
-          aria-pressed={active === dateEntry.id}
-          icon={<FunctionIcon tab={dateEntry} />}
-          onClick={() => activate(dateEntry.id)}
+          tabBarGutter={0}
+          onTabClick={activate}
+          items={[
+            {
+              key: dateEntry.id,
+              label: <FunctionIcon tab={dateEntry} />,
+            },
+          ]}
         />
       )}
     </div>
@@ -137,6 +141,7 @@ export function renderWorkspaceTabs(
   host: HTMLElement,
   tabs: WorkspaceTab[] | null,
   activate: (id: string) => void = () => {},
+  active?: string,
 ) {
   let entry = roots.get(host);
   if (!tabs) {
@@ -145,11 +150,17 @@ export function renderWorkspaceTabs(
     return;
   }
   if (!entry) {
-    entry = { view: mountView(host), tabs, activate, active: "notifications" };
+    entry = {
+      view: mountView(host),
+      tabs,
+      activate,
+      active: active ?? "notifications",
+    };
     roots.set(host, entry);
   }
   entry.tabs = tabs;
   entry.activate = activate;
+  if (active !== undefined) entry.active = active;
   const current = entry;
   const render = () =>
     current.view.render(

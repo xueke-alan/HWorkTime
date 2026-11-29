@@ -5,42 +5,404 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
   const { model, document, window, element: $, actions } = options;
   const { isDevelopmentEnabled } = WorkTimeApp;
   const scope = new AbortController();
-  const trigger = document.createElement("button");
-  trigger.id = "agendaMode";
-  trigger.type = "button";
-  trigger.hidden = !isDevelopmentEnabled();
-  trigger.setAttribute("aria-pressed", "false");
-  $("analysisToggle").after(trigger);
+  const triggerHost = document.createElement("span");
+  triggerHost.className = "hw-btn-mount";
+  $("analysisToggle").after(triggerHost);
+  const trigger = WorkTimeApp.ui.native.createButton(
+    triggerHost,
+    {
+      id: "agendaMode",
+      hidden: !isDevelopmentEnabled(),
+      "aria-pressed": "false",
+    },
+    scope.signal,
+  );
   const yearViewToggle = document.createElement("div");
   yearViewToggle.id = "yearViewToggle";
+  yearViewToggle.setAttribute("data-workspace-function", "year");
   yearViewToggle.hidden = true;
-  $("batchToggle").after(yearViewToggle);
+  $("batchToggle").closest("[data-workspace-function]").after(yearViewToggle);
   let yearControlDisabled = false;
+  let yearDisplayMounted = false;
+  let yearDisplayValue = model.yearViewMode;
+  const toolbarSlot = $("batchToggle").closest(".agenda-toolbar-slot");
+  const toolbarRegion = toolbarSlot.closest(".workspace-context-actions");
+  const toolbarDivider = toolbarRegion.querySelector(
+    ".workspace-action-divider",
+  );
+  const toolbarStyles = new WeakMap();
+  let toolbarShown = null,
+    toolbarWanted = null,
+    toolbarTask = null,
+    toolbarAnimation = null,
+    toolbarDividerAnimation = null,
+    toolbarSequence = 0,
+    toolbarStarted = false;
+  function restoreToolbarStyle(control) {
+    const previous = toolbarStyles.get(control);
+    if (!previous) return;
+    for (const property of ["opacity", "transform", "transition"]) {
+      if (previous[property])
+        control.style.setProperty(property, previous[property]);
+      else control.style.removeProperty(property);
+    }
+    toolbarStyles.delete(control);
+  }
+  function prepareToolbarStyle(control) {
+    if (!toolbarStyles.has(control))
+      toolbarStyles.set(control, {
+        opacity: control.style.opacity,
+        transform: control.style.transform,
+        transition: control.style.transition,
+      });
+    control.style.transition = "none";
+    control.style.opacity = "0";
+    control.style.transform = "translateX(12px)";
+    control.inert = true;
+  }
+  function animateToolbarDivider(entering, duration, easing) {
+    prepareToolbarStyle(toolbarDivider);
+    toolbarDivider.style.opacity = entering ? "1" : "0";
+    toolbarDivider.style.transform = entering ? "scaleY(1)" : "scaleY(0)";
+    toolbarDividerAnimation = WorkTimeApp.ui.animationCompat.animate(
+      toolbarDivider,
+      [
+        {
+          opacity: entering ? 0 : 1,
+          transform: entering ? "scaleY(0)" : "scaleY(1)",
+        },
+        {
+          opacity: entering ? 1 : 0,
+          transform: toolbarDivider.style.transform,
+        },
+      ],
+      { duration, easing, fill: "both" },
+    );
+    return toolbarDividerAnimation.finished;
+  }
+  function paintToolbarControl(control, entering = false) {
+    for (const child of toolbarSlot.children)
+      if (child !== control && child.contains(document.activeElement)) {
+        WorkTimeApp.ui.workspaceViews.focusMenu();
+        break;
+      }
+    if (control && entering) prepareToolbarStyle(control);
+    // One parent value gates the complete subtree. A React refresh of a button
+    // cannot expose an inactive icon by resetting its own hidden/style props.
+    toolbarSlot.dataset.activeFunction =
+      control?.getAttribute("data-workspace-function") || "none";
+    for (const child of toolbarSlot.children) {
+      const inactive = child !== control;
+      if (child.hidden !== inactive) child.hidden = inactive;
+      if (child.inert !== (inactive || entering))
+        child.inert = inactive || entering;
+      if (child.getAttribute("aria-hidden") !== String(inactive))
+        child.setAttribute("aria-hidden", String(inactive));
+      if (inactive || !entering) restoreToolbarStyle(child);
+    }
+    if (toolbarRegion.hidden !== !control) toolbarRegion.hidden = !control;
+    restoreToolbarStyle(toolbarDivider);
+  }
+  function renderContextToolbar(control) {
+    if (scope.signal.aborted) return Promise.resolve();
+    control = control?.closest("[data-workspace-function]") || null;
+    toolbarWanted = control;
+    if (!toolbarStarted) {
+      toolbarStarted = true;
+      toolbarShown = control;
+      paintToolbarControl(control);
+      return Promise.resolve();
+    }
+    if (toolbarTask) return toolbarTask;
+    if (toolbarShown === control) {
+      paintToolbarControl(control);
+      return Promise.resolve();
+    }
+    if (
+      document.hidden ||
+      WorkTimeApp.ui.animationCompat.preference().matches
+    ) {
+      toolbarShown = control;
+      paintToolbarControl(control);
+      return Promise.resolve();
+    }
+    const sequence = toolbarSequence;
+    const valid = () => sequence === toolbarSequence && !scope.signal.aborted;
+    const work = (async () => {
+      toolbarSlot.dataset.transitioning = "true";
+      const timing = WorkTimeApp.ui.motion.calendar;
+      while (valid() && toolbarShown !== toolbarWanted) {
+        const outgoing = toolbarShown,
+          incoming = toolbarWanted;
+        const animated =
+          !document.hidden &&
+          !WorkTimeApp.ui.animationCompat.preference().matches;
+        if (outgoing) {
+          if (outgoing.contains(document.activeElement))
+            WorkTimeApp.ui.workspaceViews.focusMenu();
+          outgoing.inert = true;
+        }
+        if (animated && WorkTimeApp.ui.motion.afterCalendarPaint)
+          await WorkTimeApp.ui.motion.afterCalendarPaint();
+        if (!valid()) return;
+        if (animated && outgoing) {
+          prepareToolbarStyle(outgoing);
+          toolbarAnimation = WorkTimeApp.ui.animationCompat.animate(
+            outgoing,
+            [
+              { opacity: 1, transform: "translateX(0px)" },
+              { opacity: 0, transform: "translateX(12px)" },
+            ],
+            {
+              duration: timing.analysisLeaveDuration,
+              easing: "cubic-bezier(0.4, 0, 1, 1)",
+              fill: "both",
+            },
+          );
+          // Keep the separator when another function takes this slot. When
+          // leaving it empty, finish its fade before hiding the whole region.
+          await Promise.all([
+            toolbarAnimation.finished,
+            !incoming
+              ? animateToolbarDivider(
+                  false,
+                  timing.analysisLeaveDuration,
+                  "cubic-bezier(0.4, 0, 1, 1)",
+                )
+              : Promise.resolve(),
+          ]);
+        }
+        if (!valid()) return;
+        // The exiting fill may now be released, but its base opacity is zero.
+        // Hide it before exposing the prepared incoming control. No clones.
+        paintToolbarControl(incoming, animated && !!incoming);
+        toolbarShown = incoming;
+        if (animated && incoming) {
+          toolbarAnimation = WorkTimeApp.ui.animationCompat.animate(
+            incoming,
+            [
+              { opacity: 0, transform: "translateX(12px)" },
+              { opacity: 1, transform: "translateX(0px)" },
+            ],
+            {
+              duration: timing.analysisEnterDuration,
+              easing: timing.easing,
+              fill: "both",
+            },
+          );
+          // Match the resting pose before native fill is released. The active
+          // effect still owns both opacity and transform throughout its entry.
+          incoming.style.opacity = "1";
+          incoming.style.transform = "translateX(0px)";
+          await Promise.all([
+            toolbarAnimation.finished,
+            !outgoing
+              ? animateToolbarDivider(
+                  true,
+                  timing.analysisEnterDuration,
+                  timing.easing,
+                )
+              : Promise.resolve(),
+          ]);
+        }
+        if (!valid()) return;
+        toolbarAnimation = null;
+        toolbarDividerAnimation = null;
+        paintToolbarControl(incoming);
+      }
+    })();
+    toolbarTask = work
+      .catch(() => {
+        if (!valid()) return;
+        toolbarShown = toolbarWanted;
+        paintToolbarControl(toolbarShown);
+      })
+      .finally(() => {
+        if (!valid()) return;
+        toolbarTask = null;
+        delete toolbarSlot.dataset.transitioning;
+        if (toolbarShown !== toolbarWanted)
+          return renderContextToolbar(toolbarWanted);
+      });
+    return toolbarTask;
+  }
+  let yearModeTimer = null,
+    yearModeWaitComplete = null,
+    yearModeSequence = 0,
+    yearModeRunning = false,
+    yearModeTask = null,
+    yearModeWanted = model.yearViewMode,
+    yearModeDelayResolve = null;
+  function waitYearMode(milliseconds) {
+    return new Promise((resolve) => {
+      yearModeDelayResolve = resolve;
+      yearModeTimer = window.setTimeout(() => {
+        yearModeTimer = null;
+        yearModeDelayResolve = null;
+        resolve();
+      }, milliseconds);
+    });
+  }
+  function stopYearModeMotion() {
+    yearModeSequence++;
+    window.clearTimeout(yearModeTimer);
+    yearModeTimer = null;
+    yearModeDelayResolve?.();
+    yearModeDelayResolve = null;
+    yearModeRunning = false;
+    yearModeTask = null;
+    yearModeWanted = model.yearViewMode;
+    delete yearViewToggle.dataset.transitioning;
+    yearModeWaitComplete?.();
+    clearYearModePaint();
+  }
+  function clearYearModePaint() {
+    $("yearCalendar").classList.remove("is-mode-transition");
+    $("yearPage").classList.remove("is-year-mode-transition");
+  }
+  function waitYearModePaint(duration) {
+    const effects =
+      [
+        ...($("yearCalendar").getAnimations?.({ subtree: true }) || []),
+        ...($("yearWatermark").getAnimations?.() || []),
+        ...($("yearPage").getAnimations?.() || []),
+      ].filter((effect) =>
+        effect.transitionProperty === "transform"
+          ? effect.effect?.target?.classList.contains("year-day-number")
+          : ["color", "background-color", "opacity", "visibility"].includes(
+              effect.transitionProperty,
+            ),
+      ) || [];
+    return new Promise((resolve) => {
+      let timer,
+        settled = false;
+      const complete = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        if (yearModeWaitComplete === complete) yearModeWaitComplete = null;
+        resolve();
+      };
+      yearModeWaitComplete = complete;
+      timer = window.setTimeout(
+        complete,
+        duration + (effects.length ? 100 : 0),
+      );
+      if (effects.length)
+        Promise.all(
+          effects.map((effect) => effect.finished.catch(() => {})),
+        ).then(complete);
+    });
+  }
+  function paintYearMode(mode) {
+    const detail = mode === "calendar";
+    $("yearCalendar").classList.toggle("year-calendar-detail", detail);
+    $("calendarFoot").classList.toggle("is-inactive", detail);
+    $("calendarFoot").setAttribute("aria-hidden", String(detail));
+    $("yearLegend").classList.toggle("is-inactive", detail);
+    $("yearLegend").setAttribute("aria-hidden", String(detail));
+    $("yearWatermark").classList.remove("is-mode-transition");
+    $("yearWatermark").classList.toggle("is-visible", detail);
+    document.dispatchEvent(new Event("worktime:yearviewchange"));
+  }
+  function runYearModes() {
+    if (yearModeTask) return yearModeTask;
+    const task = runYearModeTransition();
+    yearModeTask = task;
+    void task
+      .finally(() => {
+        if (yearModeTask === task) yearModeTask = null;
+      })
+      .catch(() => {});
+    return task;
+  }
+  async function runYearModeTransition() {
+    if (yearModeRunning) return;
+    yearModeRunning = true;
+    const sequence = yearModeSequence;
+    const valid = () =>
+      !scope.signal.aborted && model.yearMode && sequence === yearModeSequence;
+    try {
+      while (valid() && yearModeWanted !== model.yearViewMode) {
+        while (
+          valid() &&
+          ($("panelContent").classList.contains("is-attendance-transition") ||
+            $("yearCalendar").dataset.transitioning === "true")
+        )
+          await waitYearMode(16);
+        if (!valid() || yearModeWanted === model.yearViewMode) return;
+        yearViewToggle.dataset.transitioning = "true";
+        const mode = yearModeWanted;
+        model.yearViewMode = mode;
+        yearDisplayValue = mode;
+        document.dispatchEvent(new Event("worktime:yearviewselect"));
+        const animated =
+          !document.hidden &&
+          !WorkTimeApp.ui.animationCompat.preference().matches;
+        if (!valid()) return;
+        const grid = $("yearCalendar");
+        const motion = WorkTimeApp.ui.motion.calendar;
+        // Commit the source pose before changing endpoint variables. Only the
+        // retained card interiors animate; no snapshots or layout reads.
+        if (animated) {
+          grid.classList.add("is-mode-transition");
+          $("yearPage").classList.add("is-year-mode-transition");
+          if (WorkTimeApp.ui.motion.afterCalendarPaint)
+            await WorkTimeApp.ui.motion.afterCalendarPaint();
+          if (!valid()) return;
+        } else clearYearModePaint();
+        paintYearMode(mode);
+        if (animated) {
+          await waitYearModePaint(
+            mode === "calendar"
+              ? motion.yearDisplayEnterDuration
+              : motion.yearDisplayLeaveDuration,
+          );
+        }
+        if (!valid()) return;
+        // Keep the transition rules armed until this page is left. Removing
+        // them here invalidates every retained date again at the final frame.
+        // Completion only releases the page queue. ToolbarSegmented owns its
+        // thumb lifecycle and waits for this returned task before reversing.
+      }
+    } finally {
+      if (sequence === yearModeSequence) {
+        yearModeRunning = false;
+        delete yearViewToggle.dataset.transitioning;
+      }
+    }
+  }
+  function selectYearMode(mode) {
+    let transition = Promise.resolve();
+    actions.requestSettingsExit(() => {
+      if (scope.signal.aborted || yearControlDisabled || !model.yearMode)
+        return;
+      // Replace only the queued destination. Never cancel a running thumb or
+      // annual-surface animation, including when the current radio is clicked.
+      yearModeWanted = mode;
+      transition = runYearModes().catch(() => {
+        clearYearModePaint();
+        if (!scope.signal.aborted && model.yearMode)
+          paintYearMode(model.yearViewMode);
+      });
+    });
+    return transition;
+  }
   function renderYearDisplay(disabled = false) {
+    if (yearDisplayMounted && yearControlDisabled === disabled) {
+      if (yearDisplayValue !== model.yearViewMode) {
+        yearDisplayValue = model.yearViewMode;
+        document.dispatchEvent(new Event("worktime:yearviewselect"));
+      }
+      return;
+    }
+    yearDisplayMounted = true;
+    yearDisplayValue = model.yearViewMode;
     yearControlDisabled = disabled;
     WorkTimeApp.ui.workspaceViews.YearDisplay(yearViewToggle, {
       getValue: () => model.yearViewMode,
       disabled,
-      onChange: (mode) =>
-        actions.requestSettingsExit(() => {
-          if (
-            scope.signal.aborted ||
-            yearControlDisabled ||
-            mode === model.yearViewMode
-          )
-            return;
-          actions.finishCalendarNavigation();
-          if (!model.yearMode) return;
-          model.yearViewMode = mode;
-          const detail = mode === "calendar";
-          $("calendar").classList.remove("is-year-navigating");
-          $("calendar").classList.toggle("year-calendar-detail", detail);
-          $("yearLegend").classList.toggle("is-inactive", detail);
-          $("yearLegend").setAttribute("aria-hidden", String(detail));
-          $("yearWatermark").classList.add("is-mode-transition");
-          $("yearWatermark").classList.toggle("is-visible", detail);
-          document.dispatchEvent(new Event("worktime:yearviewchange"));
-        }),
+      onChange: selectYearMode,
     });
   }
   let controller, loading, requested;
@@ -48,6 +410,7 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
   const viewSelectionDelay = 150;
   function selectWorkspaceView(view) {
     if (view === "agenda" && !isDevelopmentEnabled()) return Promise.resolve();
+    WorkTimeApp.ui.overtimeApplication?.close();
     const request = (requested = {});
     const startsAt = window.performance.now() + viewSelectionDelay;
     const isCurrent = () =>
@@ -76,11 +439,13 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
         .script("assets/js/ui/agenda-feature.min.js")
         .then(() => {
           if (scope.signal.aborted) return;
-          trigger.remove();
+          WorkTimeApp.ui.native.destroyButton(trigger);
+          triggerHost.remove();
           controller = WorkTimeApp.ui.createAgenda({
             ...options,
             yearViewToggle,
             renderYearDisplay,
+            renderContextToolbar,
           });
           controller.bind();
         })
@@ -91,25 +456,46 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
     return loading;
   };
   function renderToolbar() {
-    if (controller) controller.renderToolbar()?.();
+    if (!model.yearMode) stopYearModeMotion();
+    let transition;
+    if (controller) transition = controller.renderToolbar();
     else {
-      yearViewToggle.hidden = !model.yearMode;
-      $("batchToggle").hidden = model.yearMode;
       if (model.yearMode) renderYearDisplay();
       trigger.disabled = model.batchMode;
+      transition = renderContextToolbar(
+        model.analysisMode
+          ? null
+          : model.yearMode
+            ? yearViewToggle
+            : $("batchToggle"),
+      );
     }
-    const key =
-      !model.yearMode && model.month === model.today.slice(0, 7)
+    const todayHint = model.yearMode
+      ? "calendarHint.thisYear"
+      : model.month === model.today.slice(0, 7)
         ? "calendarHint.today"
         : "calendarHint.thisMonth";
-    $("todayButton").setAttribute("data-i18n-aria-label", key);
-    $("todayButton").setAttribute("aria-label", WorkTimeApp.i18n.t(key));
+    $("todayButton").setAttribute("data-i18n-aria-label", todayHint);
+    $("todayButton").setAttribute("aria-label", WorkTimeApp.i18n.t(todayHint));
+    return transition;
   }
   function render() {
     if (controller) controller.render();
     else renderToolbar();
   }
   async function bind() {
+    // Mount the hidden segmented control during startup too. First year entry
+    // updates an existing root instead of constructing Ant Design controls.
+    renderYearDisplay();
+    document.addEventListener(
+      "worktime:attendance-request",
+      () => {
+        // Leaving the year clears later mode requests but lets the current
+        // surface finish; attendance waits for that surface before it starts.
+        yearModeWanted = model.yearViewMode;
+      },
+      { signal: scope.signal },
+    );
     WorkTimeApp.ui.selectWorkspaceView = selectWorkspaceView;
     window.addEventListener(
       "hashchange",
@@ -128,9 +514,7 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
     document.addEventListener(
       "click",
       (event) => {
-        const command = event.target.closest?.(
-          "#agendaMode,#analysisToggle,#batchToggle",
-        );
+        const command = event.target.closest?.("#agendaMode,#analysisToggle");
         if (controller || !command || command.disabled) return;
         if (command.id === "agendaMode" && !isDevelopmentEnabled()) return;
         event.preventDefault();
@@ -157,13 +541,25 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
     prepareAgendaArchive: () => controller?.prepareAgendaArchive(),
     dispose() {
       scope.abort();
+      toolbarSequence++;
+      stopYearModeMotion();
+      toolbarAnimation?.cancel();
+      toolbarDividerAnimation?.cancel();
+      for (const control of toolbarSlot.children) restoreToolbarStyle(control);
+      delete toolbarSlot.dataset.transitioning;
       if (WorkTimeApp.ui.selectWorkspaceView === selectWorkspaceView)
         delete WorkTimeApp.ui.selectWorkspaceView;
-      trigger.remove();
+      WorkTimeApp.ui.native.destroyButton(trigger);
+      triggerHost.remove();
       controller?.dispose();
       WorkTimeApp.ui.workspaceViews.dispose(yearViewToggle);
       yearViewToggle.remove();
       $("batchToggle").hidden = false;
+      $("batchToggle").inert = false;
+      $("batchToggle").setAttribute("aria-hidden", "false");
+      paintToolbarControl(
+        $("batchToggle").closest("[data-workspace-function]"),
+      );
     },
   };
 };

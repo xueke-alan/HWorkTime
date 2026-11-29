@@ -18,11 +18,7 @@ body .agenda-mode .panel-head .calendar-toolbar-actions { width: auto; flex: non
 }
 body .calendar-toolbar-actions .agenda-toolbar-slot > button { grid-area: 1 / 1; justify-self: end; margin: 0; }
 .workspace-tool-buttons { position: relative; }
-.workspace-tool-buttons > .workspace-context-actions,
-.workspace-context-actions > .agenda-toolbar-slot { overflow: visible; }
-.workspace-tool-buttons > .agenda-toolbar-outgoing { position: absolute; box-sizing: border-box; margin: 0; }
-.agenda-toolbar-slot > [hidden] { display: none !important; }
-.agenda-toolbar-outgoing { pointer-events: none !important; }
+.workspace-tool-buttons > .workspace-context-actions { overflow: visible; }
 .agenda-toolbar-divider { flex: 0 0 1px; width: 1px; height: 16px; background: var(--line); margin-inline: 3px; }
 /* Anchor the permanent actions when the leading mode action collapses. */
 @media (max-width: 850px) {
@@ -45,7 +41,6 @@ body .agenda-mode .editor { position: relative; display: flex; flex-direction: c
 .agenda-critical { margin: 0 18px 12px; padding: 10px; background: #fcece9; color: #a4423e; font-size: 12px; overflow-wrap: anywhere; max-height: 100px; overflow: auto; flex: none; }
 .agenda-summary .agenda-expand { --button-font-size: var(--text-small); --control-height: 2.142857rem; margin-top: 0.714286rem; }
 #agendaOverview > h2 { margin-bottom: 18px; }
-.agenda-mode #batchToggle { display: none !important; }
 body .agenda-mode .editor  .date-info-area { display: none; }
 body .agenda-mode .editor.agenda-auxiliary-open  .date-info-area { display: flex; position: absolute; z-index: 12; bottom: calc(var(--agenda-tabs-height, 32px) - 1px); inset-inline: 0; height: calc(max(var(--date-info-height), var(--date-info-min-height)) + 20px); max-height: calc(100% - 160px); min-height: 0; border: 0; border-top: 1px solid var(--theme-border-soft, var(--line)); border-radius: var(--ui-radius) var(--ui-radius) 0 0; background: var(--theme-surface-paper, #f6faf7); box-shadow: 0 -6px 20px rgb(23 60 52 / 8%); }
 /* Preserve the information area's content height with a 20px grip strip. */
@@ -138,15 +133,16 @@ body .calendar.agenda-week-view[data-agenda-filtered] > .day[data-agenda-week] {
   left: calc(var(--agenda-row-column) * (100% + var(--agenda-column-gap, 7px)) / var(--agenda-row-count));
 }
 .weekdays.agenda-single-weekdays { position: relative; align-items: center; padding-top: 12px; padding-bottom: 7px; min-height: 41px; }
-.weekdays:has(> .agenda-workday-switch) { position: relative; }
-.weekdays.agenda-single-weekdays > span { line-height: 22px; }
-.weekdays > span[hidden], .weekdays > .agenda-workday-switch[hidden] { display: none; }
-.weekdays .agenda-workday-switch {
+.weekdays:has(> .agenda-workday-control) { position: relative; }
+.weekdays.agenda-single-weekdays > [data-weekday] { line-height: 22px; }
+.weekdays > [data-weekday][hidden], .weekdays .agenda-workday-control[hidden], .weekdays .agenda-workday-switch[hidden] { display: none !important; }
+.weekdays > .agenda-workday-control { position: absolute; right: 12px; top: 12px; }
+.weekdays .agenda-workday-control .agenda-workday-switch {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   justify-self: center; min-width: 0; width: auto; height: 22px; min-height: 22px;
   padding: 0 3px; border: 0; border-radius: var(--ui-radius); background: transparent;
   box-shadow: none; color: var(--ui-muted, var(--theme-text-muted, #87968c)); font: inherit;
-  cursor: pointer; position: absolute; right: 12px; top: 12px;
+  cursor: pointer; position: relative; inset: auto;
 }
 .agenda-workday-switch .ui-icon { width: 20px; height: 20px; transition: transform 360ms var(--motion-ease); transform-origin: center; }
 .agenda-workday-switch[aria-checked="true"] .ui-icon { transform: rotate(180deg); }

@@ -19,13 +19,6 @@ WorkTimeApp.ui.secondary.settings = function (options) {
     originalDraft = "",
     preferredRange = null,
     pendingLeave = null;
-  function showSettings() {
-    if (model.batchMode) {
-      if (model.batchSaving) return;
-      actions.leaveBatch();
-    }
-    actions.open("settingsDialog");
-  }
 
   function refreshSettings() {
     if (hasScheduleDraft()) return;
@@ -74,8 +67,14 @@ WorkTimeApp.ui.secondary.settings = function (options) {
     });
   }
   function loadSchedule(schedule) {
-    $("standardStart").value = schedule.workStart;
-    $("standardEnd").value = schedule.workEnd;
+    WorkTimeApp.ui.workspaceViews.setTimeValue(
+      $("standardStart"),
+      schedule.workStart,
+    );
+    WorkTimeApp.ui.workspaceViews.setTimeValue(
+      $("standardEnd"),
+      schedule.workEnd,
+    );
     const fmt = (m) => C.pad(Math.floor(m / 60)) + ":" + C.pad(m % 60);
     const rows = Array.from(
       { length: Math.max(2, schedule.breaks.length) },
@@ -234,7 +233,7 @@ WorkTimeApp.ui.secondary.settings = function (options) {
     )
       return;
     const target = event.target.closest(
-      "#calendar .day[data-date], #calendar [data-year-date], #prevMonth, #nextMonth, #todayButton, #monthTitle, #agendaMode, #batchToggle, #restore, #restoreStorage, #initializeStorage, #analysisToggle, .notification-tab, .tool-card, .vocabulary-mini-expand",
+      "#calendar .day[data-date], #calendar [data-year-date], #prevMonth, #nextMonth, #todayButton, #monthTitle, #agendaMode, #batchToggle, #restore, #analysisToggle, .notification-tab, .tool-card, .vocabulary-mini-expand",
     );
     if (!target) return;
     const keepSettings = target.matches(
@@ -304,7 +303,6 @@ WorkTimeApp.ui.secondary.settings = function (options) {
     rangeController.bind();
     originalDraft = rawDraft();
     events.listen($("settingsPane"), "settings-open", refreshSettings);
-    events.handler($("setupButton"), "onclick", showSettings);
 
     for (let i = 0; i < 5; i++)
       events.listen($("overtimeRequirement" + i), "blur", (event) => {

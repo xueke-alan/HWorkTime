@@ -1,0 +1,162 @@
+.time-input {
+  --time-height: 36px;
+  --time-color: var(--ui-text, #243b36);
+  --time-background: var(--ui-surface, #fff);
+  --time-border: var(--ui-border, #c7d7cf);
+  --time-accent: var(--ui-accent, #16765e);
+  --time-danger: var(--ui-danger, #ae3340);
+  --time-radius: var(--ui-radius, 4px);
+  --time-placeholder: color-mix(
+    in srgb,
+    var(--time-color) 25%,
+    var(--time-background)
+  );
+  position: relative;
+  display: inline-block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: var(--time-height);
+  border: 1px solid var(--time-border);
+  border-radius: var(--time-radius);
+  background: var(--time-background);
+  color: var(--time-color);
+  font-family: var(--font-ui, inherit);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
+  text-align: center;
+  vertical-align: middle;
+  transition:
+    border-color 150ms,
+    box-shadow 150ms;
+}
+.time-input[data-size="small"] {
+  --time-height: 24px;
+}
+.time-input[data-size="middle"] {
+  --time-height: 32px;
+}
+.time-input:hover:not([data-disabled="true"]) {
+  border-color: var(--time-accent);
+}
+.time-input:focus-within {
+  border-color: var(--time-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--time-accent) 15%, transparent);
+}
+.time-input[data-variant="filled"] {
+  background: color-mix(in srgb, var(--time-color) 5%, var(--time-background));
+}
+.time-input[data-variant="borderless"] {
+  border-color: transparent;
+}
+.time-input[data-status="warning"] {
+  border-color: var(--ui-notice-text, #896428);
+}
+.time-input[data-error="true"] {
+  border-color: var(--time-danger);
+}
+.time-input[data-error="true"]:focus-within {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--time-danger) 15%, transparent);
+}
+.time-input [data-error="true"] {
+  color: var(--time-danger);
+}
+.time-input[data-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.time-input-display {
+  position: absolute;
+  inset-inline-start: var(
+    --time-inline-padding-start,
+    var(--time-inline-padding, 8px)
+  );
+  inset-inline-end: var(
+    --time-inline-padding-end,
+    var(--time-inline-padding, 8px)
+  );
+  top: 50%;
+  transform: translateY(-50%);
+  line-height: inherit;
+  white-space: pre;
+  pointer-events: none;
+  direction: ltr;
+}
+.time-input-display > [data-selected="true"] {
+  background-image: linear-gradient(
+    to right,
+    transparent var(--time-selection-start),
+    color-mix(in srgb, var(--time-accent) 25%, var(--time-background))
+      var(--time-selection-start),
+    color-mix(in srgb, var(--time-accent) 25%, var(--time-background))
+      var(--time-selection-end),
+    transparent var(--time-selection-end)
+  );
+}
+/* Native field and mirror share metrics. Isolate from legacy global input rules. */
+body
+  .time-input
+  > input.time-input-native[data-time-input][type="text"][dir="ltr"] {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 100% !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  margin: 0;
+  padding: 0 !important;
+  padding-inline-start: var(
+    --time-inline-padding-start,
+    var(--time-inline-padding, 8px)
+  ) !important;
+  padding-inline-end: var(
+    --time-inline-padding-end,
+    var(--time-inline-padding, 8px)
+  ) !important;
+  border: 0 !important;
+  border-radius: inherit !important;
+  outline: none;
+  box-shadow: none;
+  background: transparent !important;
+  color: transparent !important;
+  caret-color: var(--time-color);
+  font: inherit !important;
+  font-variant-numeric: inherit;
+  letter-spacing: normal;
+  line-height: inherit;
+  text-align: inherit !important;
+  cursor: inherit;
+}
+body .time-input > input.time-input-native::placeholder {
+  color: var(--time-placeholder);
+  opacity: 1;
+}
+/* The input only supplies editing/clipboard semantics, never a second glyph. */
+body .time-input > input.time-input-native::selection {
+  color: transparent !important;
+  background: transparent !important;
+}
+@media (forced-colors: active) {
+  .time-input-display {
+    display: none;
+  }
+  body
+    .time-input
+    > input.time-input-native[data-time-input][type="text"][dir="ltr"] {
+    color: CanvasText !important;
+  }
+  body .time-input > input.time-input-native::selection {
+    color: HighlightText !important;
+    background: Highlight !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .time-input {
+    transition: none;
+  }
+}

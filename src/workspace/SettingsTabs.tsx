@@ -1,21 +1,28 @@
-import Tabs from "antd/es/tabs";
 import { useLayoutEffect, useState } from "react";
 import { useLanguage } from "../ApplicationTheme";
+import ToolbarSegmented from "./ToolbarSegmented";
 
 const items = [
   { key: "settingsGeneralTab", label: "settings.general" },
   { key: "settingsWorkTab", label: "settings.work" },
   { key: "settingsPersonalTab", label: "copy.c241ef1b93" },
-];
-export default function SettingsTabs() {
+] as const;
+
+type Setting = (typeof items)[number]["key"];
+
+function getSelectedSetting(): Setting {
+  const selected = document.querySelector(
+    '.settings-tab-commands [aria-selected="true"]',
+  );
+  return items.find(({ key }) => key === selected?.id)?.key ?? items[0].key;
+}
+
+export default function SettingsSwitcher() {
   useLanguage();
-  const [active, setActive] = useState(items[0].key);
+  const [active, setActive] = useState<Setting>(items[0].key);
   useLayoutEffect(() => {
     const commands = document.querySelector(".settings-tab-commands")!;
-    const sync = () => {
-      const selected = commands.querySelector('[aria-selected="true"]');
-      if (selected) setActive(selected.id);
-    };
+    const sync = () => setActive(getSelectedSetting());
     const observer = new MutationObserver(sync);
     observer.observe(commands, {
       subtree: true,
@@ -26,20 +33,23 @@ export default function SettingsTabs() {
     return () => observer.disconnect();
   }, []);
   return (
-    <Tabs
-      className="settings-option-tabs toolbar-tabs"
-      activeKey={active}
-      tabPlacement="top"
-      tabBarGutter={0}
-      items={items.map((item) => ({
-        key: item.key,
-        label: (
-          <span data-settings-tab={item.key}>
-            {WorkTimeApp.i18n.t(item.label)}
-          </span>
-        ),
-      }))}
-      onChange={(id) => document.getElementById(id)?.click()}
-    />
+    <div className="settings-option-bar">
+      <ToolbarSegmented<Setting>
+        className="settings-option-switcher"
+        aria-labelledby="pageSettingsTitle"
+        aria-controls="pageSettingsPane settingsDialog personalSettingsPane"
+        value={active}
+        getValue={getSelectedSetting}
+        options={items.map(({ key, label }) => ({
+          value: key,
+          label: (
+            <span id={`${key}Label`} data-settings-tab={key}>
+              {WorkTimeApp.i18n.t(label)}
+            </span>
+          ),
+        }))}
+        onChange={(id) => document.getElementById(id)?.click()}
+      />
+    </div>
   );
 }

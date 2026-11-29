@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const postcss = require("postcss");
-const root = path.resolve(__dirname, "../../..");
+const root = path.resolve(process.argv[2] || path.join(__dirname, "../../.."));
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 function sources(directory) {
   return fs
@@ -98,7 +98,7 @@ for (const locale of locales) {
   );
   for (const viewportWidth of [320, 760, 1280]) {
     const svg = graphics.chart(data, viewportWidth, 420);
-    assert(svg.includes('<line x1="112"'));
+    assert(svg.includes('<line x1="56"'));
     assert(!/NaN|Infinity/.test(svg));
     for (const [, coordinate] of svg.matchAll(/\b(?:x|x1|x2|cx)="([\d.-]+)"/g))
       assert(
@@ -106,6 +106,27 @@ for (const locale of locales) {
         `${locale}: coordinate ${coordinate}`,
       );
     assert.equal(graphics.chart(data, viewportWidth, 420), svg);
+  }
+  for (const [end, inset] of [
+    [1200, 56],
+    [1425, 56],
+    [1430, 56],
+    [1500, 56],
+  ]) {
+    const month = { ...data, chartDays: [{ ...day, end }] };
+    assert.equal(graphics.chartInset(month), inset);
+    for (const viewportWidth of [760, 1000, 1280]) {
+      const svg = graphics.chart(month, viewportWidth, 420);
+      assert(svg.includes(`<line x1="${inset}"`));
+      const labels = [
+        ...svg.matchAll(/<text x="([\d.]+)"[^>]*text-anchor="start">/g),
+      ];
+      assert.ok(labels.length > 0);
+      assert.ok(
+        labels.every(([, x]) => Number(x) === 0),
+        `${locale}: time labels align with the cards at the page inset`,
+      );
+    }
   }
 }
 

@@ -192,6 +192,9 @@ WorkTimeApp.services.vocabularyIdle = (() => {
       !composing &&
       !nativeDragging &&
       !layoutDragging &&
+      !document.querySelector(
+        '.is-attendance-transition,#yearViewToggle[data-transitioning="true"],#yearCalendar[data-transitioning="true"]',
+      ) &&
       !modelTasks.size &&
       ![...pointers.values()].some((pointer) => pointer.dragging) &&
       !WorkTimeApp.services.vocabularySpeech?.active
@@ -454,7 +457,9 @@ WorkTimeApp.services.vocabularyIdle = (() => {
     );
   }
   function activity(event) {
-    if (["beforeinput", "input"].includes(event.type)) {
+    if (["click", "keydown"].includes(event.type)) {
+      defer();
+    } else if (["beforeinput", "input"].includes(event.type)) {
       if (editing(event.target)) defer();
     } else if (event.type === "compositionstart") {
       if (editing(event.target)) {
@@ -465,6 +470,7 @@ WorkTimeApp.services.vocabularyIdle = (() => {
       composing = false;
       defer();
     } else if (event.type === "pointerdown") {
+      defer();
       pointers.set(event.pointerId, {
         x: event.clientX,
         y: event.clientY,
@@ -541,6 +547,8 @@ WorkTimeApp.services.vocabularyIdle = (() => {
     }
   }
   const events = [
+    "click",
+    "keydown",
     "beforeinput",
     "input",
     "compositionstart",

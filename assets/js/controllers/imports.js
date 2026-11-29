@@ -19,10 +19,11 @@ WorkTimeApp.ui.secondary.imports = function (options) {
   let preview = null;
   let disposed = false;
   let importParseTimer = null;
-  let resultsMode = "history";
   let inputRevision = 0;
   let importSaving = false;
   let historyCleanup = null;
+  let historyRead = null;
+  let historyRevision = 0;
   function anomalyReason(record) {
     if (!record.start && !record.end)
       return WorkTimeApp.i18n.t("copy.afaa05cdc4");
@@ -46,34 +47,70 @@ WorkTimeApp.ui.secondary.imports = function (options) {
       date: record.date,
       time:
         time + (record.nextDay ? WorkTimeApp.i18n.t("copy.c751037c58") : ""),
-      restDay: restDay ? WorkTimeApp.i18n.t("copy.743a4ad0dd") : "",
+      restDay:
+        restDay && !record.start && !record.end
+          ? WorkTimeApp.i18n.t("copy.743a4ad0dd")
+          : "",
       anomaly: restDay ? "" : anomalyReason(record),
     };
   }
   function recordCells(record) {
-    const statusClass = record.restDay
-      ? "import-record-rest-day"
-      : "import-record-anomaly";
     return (
-      "<strong>" +
+      '<strong class="import-record-date">' +
       esc(record.date.replace(/-/g, "/")) +
-      "</strong><span>" +
-      esc(record.time) +
-      '</span><span class="' +
-      statusClass +
+      (record.anomaly
+        ? '<span class="import-record-anomaly" role="img" tabindex="0" data-hint="detail" aria-label="' +
+          esc(record.anomaly) +
+          '" data-hint-text="' +
+          esc(record.anomaly) +
+          '"><svg class="ui-icon" aria-hidden="true"><use href="#icon-warning" /></svg></span>'
+        : "") +
+      '</strong><span class="' +
+      (record.restDay ? "import-record-rest-day" : "import-record-time") +
       '">' +
-      esc(record.restDay || record.anomaly) +
+      esc(record.restDay || record.time) +
       "</span>"
     );
   }
-  function animateResults(mode) {
-    if (mode === resultsMode) return;
-    resultsMode = mode;
-    if ($("importDialog").open)
-      WorkTimeApp.ui.motion?.play(
-        $("importResultsTitle").closest(".sidebar-import-history"),
-        mode === "results" ? "motion-sidebar-forward" : "motion-sidebar-back",
-      );
+  function stopResultsTransition() {
+    WorkTimeApp.ui.sidebarTransition?.finish();
+    view.historyTransitioning = false;
+  }
+  function transitionResults(mode, paint) {
+    const transition = WorkTimeApp.ui.sidebarTransition;
+    const to = $(
+      mode === "history" ? "importHistoryPage" : "importResultsPage",
+    );
+    const scope = to.parentElement;
+    const commit = () => {
+      if (mode === "history") paint();
+      view.historyMode = mode === "history";
+      if (mode === "results") discardImportHistory();
+    };
+    const prepareHistory = () => {
+      if (mode === "history" && !view.historyMode && view.historyVisible)
+        beginImportHistory();
+    };
+    if (!transition || !$("importDialog").open) {
+      prepareHistory();
+      if (mode === "results") paint();
+      commit();
+      transition?.reset(scope, to);
+      return;
+    }
+    transition.transition({
+      scope,
+      to,
+      direction: mode === "history" ? -1 : 1,
+      prepare() {
+        prepareHistory();
+        if (mode === "results") {
+          paint();
+          $("importResultsContent").scrollTop = 0;
+        }
+      },
+      commit,
+    });
   }
   function resetImportInput() {
     inputRevision++;
@@ -85,17 +122,17 @@ WorkTimeApp.ui.secondary.imports = function (options) {
     const summary = $("importSummary");
     summary.dataset.state = status;
     summary.setAttribute("aria-busy", String(status === "pending"));
-    $("importDetails").classList.toggle(
-      "hidden",
-      status !== "success" && status !== "warning",
-    );
   }
   function scheduleImportParse() {
-    invalidatePreview(!$("pasteText").value.trim());
+    const hasInput = !!$("pasteText").value.trim();
+    invalidatePreview(!hasInput);
+    refreshMergeAvailability();
+    if (!hasInput) return;
     setImportParseStatus("pending");
     importParseTimer = setTimeout(parseImport, 250);
   }
   function invalidatePreview(showHistory = true) {
+    cancelHistoryAction();
     clearTimeout(importParseTimer);
     importParseTimer = null;
     setImportParseStatus("idle");
@@ -104,16 +141,13 @@ WorkTimeApp.ui.secondary.imports = function (options) {
     const summary = $("importSummary");
     summary.textContent = WorkTimeApp.i18n.t("copy.8b76d80fc7");
     summary.removeAttribute("data-hint-text");
-    $("importWarnings").textContent = "";
     if (showHistory) {
-      $("importTable").classList.add("hidden");
-      view.rows = [];
-      view.choices = {};
-      $("importResultsTitle").textContent =
-        WorkTimeApp.i18n.t("copy.dc71cd204d");
-      $("importHistoryList").classList.remove("hidden");
+      transitionResults("history", () => {
+        $("importWarnings").textContent = "";
+        view.rows = [];
+        view.historyCountMode = true;
+      });
       renderImportHistory();
-      animateResults("history");
     }
   }
   function showImportParseError(message, detail) {
@@ -133,6 +167,14 @@ WorkTimeApp.ui.secondary.imports = function (options) {
     );
   }
   function parseImport(preparedPlan) {
+    const motion = WorkTimeApp.ui.sidebarTransition;
+    if (motion?.locked) {
+      const revision = inputRevision;
+      motion.defer("import-parse", () =>
+        parseImport(revision === inputRevision ? preparedPlan : undefined),
+      );
+      return;
+    }
     invalidatePreview(false);
     const year = clock.year(),
       sources = [];
@@ -162,7 +204,6 @@ WorkTimeApp.ui.secondary.imports = function (options) {
         return;
       }
       preview = plan;
-      $("importWarnings").textContent = warningText;
       $("importSummary").textContent =
         WorkTimeApp.i18n.t("copy.19b361b64c") +
         records.length +
@@ -173,7 +214,6 @@ WorkTimeApp.ui.secondary.imports = function (options) {
         WorkTimeApp.i18n.t("copy.2f47bca658");
       $("importSummary").dataset.hintText =
         warningText || $("importSummary").textContent;
-      view.choices = {};
       const describedRows = rows.map(({ record, result, old }) => ({
         ...describeRecord(record),
         conflict: result.conflict
@@ -190,22 +230,24 @@ WorkTimeApp.ui.secondary.imports = function (options) {
           : "",
         manual: !!model.state.days[record.date]?.actual,
       }));
-      view.rows = describedRows;
-      $("importTable").classList.remove("hidden");
-      $("importHistoryList").classList.add("hidden");
-      $("importResultsTitle").textContent =
-        WorkTimeApp.i18n.t("copy.2dc2565cb9");
-      animateResults("results");
       const abnormalDates = new Set(
         describedRows
           .filter((row) => row.conflict || row.anomaly)
           .map((row) => row.date),
       );
-      $("importHistoryCount").textContent =
+      const resultCountText =
         rows.length +
         WorkTimeApp.i18n.t("copy.0d19dbc09e") +
         abnormalDates.size +
         WorkTimeApp.i18n.t("copy.8fc2846555");
+      transitionResults("results", () => {
+        view.rows = describedRows;
+        $("importWarnings").textContent = warningText;
+        $("importResultsTitle").textContent =
+          WorkTimeApp.i18n.t("copy.2dc2565cb9");
+        view.resultsCountText = resultCountText;
+        view.historyCountMode = false;
+      });
       $("commitImport").disabled = importSaving;
       setImportParseStatus(
         warnings.length || rows.some((x) => x.result.conflict)
@@ -241,109 +283,427 @@ WorkTimeApp.ui.secondary.imports = function (options) {
       model.month = focusDate.slice(0, 7);
       model.selected = model.calendarSelected = focusDate;
     }
-    actions.render();
+    actions.render({ animateEditorUpdate: true });
     renderImportHistory();
     return result;
   }
-  const dialogs = WorkTimeApp.ui.confirmations,
-    removal = dialogs.removal;
   let importToDelete = null;
-  async function renderImportHistory() {
-    try {
-      await historyCleanup;
-      await hydrateImports();
-    } catch (error) {
-      actions.toast(WorkTimeApp.i18n.message(error.message), "error");
-      return;
-    }
+  function cancelHistoryAction() {
+    if (view.actionBusy || view.mergeBusy) return;
+    view.historyAction = null;
+    importToDelete = null;
+  }
+  function canRequestHistoryAction() {
+    return (
+      !view.mergeBusy &&
+      !view.actionBusy &&
+      !importSaving &&
+      !preview &&
+      !disposed &&
+      view.historyMode &&
+      !$("pasteText").value.trim()
+    );
+  }
+  function requestMergeHistory() {
+    if (!canRequestHistoryAction() || !view.canMerge) return;
+    importToDelete = null;
+    const needsMerge = application.canMergeImportsByMonth();
+    view.historyAction = {
+      kind: needsMerge ? "merge" : "classified",
+      message: WorkTimeApp.i18n.t(
+        needsMerge ? "import.mergePrompt" : "import.mergeUnchanged",
+      ),
+    };
+  }
+  function refreshMergeAvailability() {
     if (disposed) return;
+    view.canMerge =
+      view.historyLoadStatus === "ready" &&
+      !importSaving &&
+      !preview &&
+      !$("pasteText").value.trim();
+  }
+  function resetImportHistory(status) {
+    historyRevision++;
+    historyRead = null;
+    const release = WorkTimeApp.ui.holdImportRecords?.();
+    try {
+      view.historyCardCount = model.state.imports.length;
+      view.historySession = (view.historySession || 0) + 1;
+      view.history = [];
+      view.historyValidDates = null;
+      view.historyRevealed = false;
+      view.historyPresented = false;
+      view.historySkeletonElapsed = false;
+      view.historyLoadError = "";
+      view.historyLoadStatus = status;
+      view.canMerge = false;
+    } finally {
+      release?.();
+    }
+  }
+  function discardImportHistory() {
+    resetImportHistory("idle");
+  }
+  function beginImportHistory() {
+    resetImportHistory("loading");
+    return renderImportHistory(true);
+  }
+  function renderImportHistory(entering = false) {
+    if (disposed) return Promise.resolve();
+    view.historyCardCount = model.state.imports.length;
+    if (!view.historyVisible || (!view.historyMode && !entering))
+      return Promise.resolve();
+    if (historyRead) return historyRead;
+    if (!model.state.imports.length) {
+      publishImportHistory();
+      return Promise.resolve();
+    }
+    const needsHydration = model.state.imports.some((log) => log._lazy);
+    const needsLoad = view.historyLoadStatus !== "ready" || needsHydration;
+    if (needsLoad) view.historyLoadStatus = "loading";
+    view.historyLoadError = "";
+    const revision = historyRevision;
+    const current = () =>
+      !disposed && revision === historyRevision && view.historyVisible;
+    const read = (async () => {
+      // Join opening-time cleanup before loading this visit's data. A hidden or
+      // superseded visit must not repopulate the count-only presentation state.
+      await Promise.resolve();
+      await historyCleanup;
+      if (!current()) return;
+      await WorkTimeApp.ui.sidebarTransition?.whenIdle?.();
+      if (!current()) return;
+      if (needsLoad) await hydrateImports();
+      await WorkTimeApp.ui.sidebarTransition?.whenIdle?.();
+      if (!current()) return;
+      publishImportHistory();
+    })()
+      .catch(() => {
+        if (!current()) return;
+        view.historyLoadError = WorkTimeApp.i18n.t("import.historyLoadFailed");
+        view.historyLoadStatus = "error";
+        refreshMergeAvailability();
+      })
+      .finally(() => {
+        if (historyRead === read) historyRead = null;
+      });
+    historyRead = read;
+    return read;
+  }
+  function publishImportHistory() {
     const logs = WorkTimeApp.domain.observations.recentImports(
       model.state.imports,
     );
-    const dates = new Set(
-      logs.flatMap((log) => importIndex.describe(log).acceptedDates),
-    );
-    if (!preview)
-      $("importHistoryCount").textContent = WorkTimeApp.i18n.t(
-        "import.historyTotals",
-        { imports: logs.length, dates: dates.size },
+    const entries = logs
+      .map((log) => {
+        const description = importIndex.describe(log);
+        const dates = description.acceptedDates.length
+          ? description.acceptedDates
+          : description.rawDates;
+        return { log, description, dates };
+      })
+      // Stable ties retain import chronology without changing domain replay.
+      .sort(
+        (a, b) =>
+          (b.dates.at(-1) || "").localeCompare(a.dates.at(-1) || "") ||
+          (b.dates[0] || "").localeCompare(a.dates[0] || ""),
       );
-    view.history = logs.map((log) => {
-      const dates = importIndex.describe(log).rawDates;
+    const dates = new Set(
+      entries.flatMap(({ description }) => description.acceptedDates),
+    );
+    // This load's calculations are shared across cards, never retained as a
+    // presentation cache. Repeated imports of one month used to rewalk its days.
+    const working = new Map(),
+      monthly = new Map();
+    const isWorkday = (date) => {
+      if (!working.has(date))
+        working.set(
+          date,
+          C.calendarInfo(date, model.state.days[date] || {}).work,
+        );
+      return working.get(date);
+    };
+    const countMonthWorkdays = (dates) => {
+      let count = 0;
+      for (const month of new Set(dates.map((date) => date.slice(0, 7)))) {
+        if (!monthly.has(month)) {
+          let total = 0;
+          const [first, last] = C.monthBounds(month);
+          const cursor = C.localDate(first);
+          while (C.dateKey(cursor) <= last) {
+            if (isWorkday(C.dateKey(cursor))) total++;
+            cursor.setDate(cursor.getDate() + 1);
+          }
+          monthly.set(month, total);
+        }
+        count += monthly.get(month);
+      }
+      return count;
+    };
+    const formatter = new Intl.DateTimeFormat(WorkTimeApp.i18n.locale, {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+    const history = entries.map(({ log, description, dates }) => {
+      const range = dates.length
+        ? dates[0].replaceAll("-", "/") +
+          " - " +
+          dates.at(-1).replaceAll("-", "/")
+        : WorkTimeApp.i18n.t("copy.0cee9f5104");
+      const accepted = description.acceptedDates;
+      const month = accepted[0]?.slice(0, 7);
+      const bounds = month ? C.monthBounds(month) : null;
+      const completeMonth =
+        bounds &&
+        accepted[0] === bounds[0] &&
+        accepted.at(-1) === bounds[1] &&
+        accepted.length === Number(bounds[1].slice(-2));
       return {
         id: log.id,
         count: log.count,
-        range: dates.length
-          ? dates[0].replaceAll("-", "/") +
-            " - " +
-            dates.at(-1).replaceAll("-", "/")
-          : WorkTimeApp.i18n.t("copy.0cee9f5104"),
-        when: new Date(log.at).toLocaleString(WorkTimeApp.i18n.locale, {
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        }),
+        workdays: countMonthWorkdays(dates),
+        recordedWorkdays: description.acceptedDates.filter(isWorkday).length,
+        title: completeMonth ? month.replace("-", "/") : range,
+        range,
+        when: formatter.format(new Date(log.at)),
       };
     });
+    const release = WorkTimeApp.ui.holdImportRecords?.();
+    try {
+      view.historyValidDates = dates.size;
+      view.history = history;
+      view.historyCardCount = model.state.imports.length;
+      view.historyLoadError = "";
+      view.historyLoadStatus = "ready";
+      refreshMergeAvailability();
+    } finally {
+      release?.();
+    }
   }
   function openImportHistory() {
-    if ($("importDialog").open && !historyCleanup)
-      historyCleanup = application.deduplicateImports().finally(() => {
-        historyCleanup = null;
-      });
-    void renderImportHistory();
+    view.historyVisible = true;
+    if ($("importDialog").open && !historyCleanup) {
+      const cleanup = Promise.resolve()
+        .then(() => {
+          if (!disposed && view.historyVisible)
+            return WorkTimeApp.ui.sidebarTransition?.whenIdle?.();
+        })
+        .then(() => {
+          if (!disposed && view.historyVisible)
+            return application.deduplicateImports();
+        })
+        .finally(() => {
+          if (historyCleanup === cleanup) historyCleanup = null;
+        });
+      historyCleanup = cleanup;
+    }
+    if (view.historyMode) void beginImportHistory();
+    else discardImportHistory();
+  }
+  async function mergeImportHistory() {
+    if (view.historyAction?.kind !== "merge" || !canRequestHistoryAction())
+      return;
+    view.mergeBusy = true;
+    const input = $("pasteText");
+    const inputDisabled = input.disabled;
+    input.disabled = true;
+    try {
+      await historyCleanup;
+      const result = await application.mergeImportsByMonth();
+      if (disposed) return;
+      if (!result.persisted) {
+        view.historyAction = {
+          kind: "merge",
+          message: WorkTimeApp.i18n.t("import.mergeFailed"),
+          error: true,
+        };
+        return;
+      }
+      if (result.applied) {
+        actions.render();
+        if ($("sourceDialog").open)
+          await showSources(detailDate ?? model.selected);
+      }
+      view.historyAction = null;
+    } catch {
+      if (!disposed)
+        view.historyAction = {
+          kind: "merge",
+          message: WorkTimeApp.i18n.t("import.mergeFailed"),
+          error: true,
+        };
+    } finally {
+      input.disabled = inputDisabled;
+      if (!disposed) {
+        view.mergeBusy = false;
+        await renderImportHistory();
+      }
+    }
+  }
+  async function confirmHistoryAction() {
+    if (view.historyAction?.kind === "merge") return mergeImportHistory();
+    if (
+      view.historyAction?.kind !== "delete" ||
+      !importToDelete ||
+      !canRequestHistoryAction()
+    )
+      return;
+    view.actionBusy = true;
+    const deletion = view.historyAction;
+    const input = $("pasteText"),
+      inputDisabled = input.disabled;
+    input.disabled = true;
+    try {
+      const commit = await application.removeImport(importToDelete);
+      if (disposed) return;
+      const result = commit.impact;
+      importToDelete = null;
+      view.historyAction = null;
+      if (!result.removed) {
+        actions.toast(WorkTimeApp.i18n.t("copy.38e1e768da"), "error");
+        return;
+      }
+      actions.render({ animateEditorUpdate: true });
+      await renderImportHistory();
+      if (!commit.persisted)
+        actions.saveFeedback(false, undefined, commit.error);
+    } catch (error) {
+      if (!disposed) {
+        const message = WorkTimeApp.i18n.message(error.message);
+        if (importToDelete)
+          view.historyAction = { ...deletion, message, error: true };
+        else actions.toast(message, "error");
+      }
+    } finally {
+      input.disabled = inputDisabled;
+      if (!disposed) view.actionBusy = false;
+    }
   }
   let detailId = null;
-  async function showImportDetail(id, valid = () => true) {
-    try {
-      await hydrateImports();
-    } catch (error) {
-      actions.toast(WorkTimeApp.i18n.message(error.message), "error");
+  let detailDate = null;
+  let detailRevision = 0;
+  let renderedDetail = null;
+  function revealSourceRecord() {
+    const row = $("sourceBody").querySelector('article[aria-current="true"]');
+    if (!row) return;
+    const list = row.parentElement;
+    const rowBox = row.getBoundingClientRect();
+    const listTop = list.getBoundingClientRect().top + list.clientTop;
+    const listHeight = list.clientHeight;
+    if (
+      !listHeight ||
+      (rowBox.top >= listTop &&
+        rowBox.top + rowBox.height <= listTop + listHeight)
+    )
       return;
-    }
-    if (disposed || !valid()) return;
-    const log = model.state.imports.find((log) => log.id === id);
-    if (!log) return;
-    detailId = id;
-    const pane = $("sourceDialog");
-    pane.classList.add("import-detail-view");
-    pane.classList.remove("import-detail-raw");
-    pane.querySelector("h2").innerHTML =
-      "<span>" +
-      esc(
-        new Date(log.at).toLocaleString(WorkTimeApp.i18n.locale, {
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        }),
-      ) +
-      WorkTimeApp.i18n.t("copy.b336d19181");
-    const records = log.records.map(describeRecord);
-    $("sourceBody").innerHTML =
-      '<div class="import-detail-toolbar"><span class="muted">' +
-      records.length +
-      WorkTimeApp.i18n.t("copy.0d19dbc09e") +
-      records.filter((record) => record.anomaly).length +
-      WorkTimeApp.i18n.t("copy.6827141ae0") +
-      '<div class="import-parsed-list">' +
-      records
-        .map((record) => "<article>" + recordCells(record) + "</article>")
-        .join("") +
-      (records.length ? "" : WorkTimeApp.i18n.t("copy.dafb4362f7")) +
-      "</div>" +
-      WorkTimeApp.i18n.t("copy.ae4748b462") +
-      WorkTimeApp.i18n.t("copy.d7f42a424c") +
-      esc(log.sources.map((source) => source.raw).join("\n\n")) +
-      "</textarea></div>";
-    $("sourceBody").scrollTop = 0;
+    const rowCenter = rowBox.top + rowBox.height / 2;
+    const listCenter = listTop + listHeight / 2;
+    const top = list.scrollTop + rowCenter - listCenter;
+    list.scrollTo({ top, behavior: "smooth" });
   }
-  async function showSources(valid = () => true) {
+  async function showImportDetail(
+    id,
+    { date = null, valid = () => true } = {},
+  ) {
+    const revision = ++detailRevision;
+    try {
+      await hydrateImports();
+    } catch (error) {
+      actions.toast(WorkTimeApp.i18n.message(error.message), "error");
+      return;
+    }
+    if (disposed || revision !== detailRevision || !valid()) return false;
+    const log = model.state.imports.find((log) => log.id === id);
+    if (!log) return false;
+    detailId = id;
+    detailDate = date;
+    const paint = () => {
+      if (disposed || revision !== detailRevision || !valid()) return;
+      const pane = $("sourceDialog");
+      const locale = WorkTimeApp.i18n.locale;
+      const oa = date ? model.state.days[date]?.oa : null;
+      let target = oa
+        ? log.records.findLastIndex(
+            (record) =>
+              record.date === date &&
+              record.start === oa.start &&
+              record.end === oa.end &&
+              !!record.nextDay === !!oa.nextDay,
+          )
+        : -1;
+      if (target === -1 && date)
+        target = log.records.findIndex((record) => record.date === date);
+      if (
+        pane.open &&
+        renderedDetail?.log === log &&
+        renderedDetail.target === target &&
+        renderedDetail.locale === locale
+      ) {
+        if (!pane.inert) revealSourceRecord();
+        return;
+      }
+      pane.classList.add("import-detail-view");
+      pane.classList.remove("import-detail-raw");
+      pane.querySelector("h2").innerHTML =
+        "<span>" +
+        esc(
+          new Date(log.at).toLocaleString(locale, {
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          }),
+        ) +
+        "</span>";
+      const records = log.records.map(describeRecord);
+      const body = $("sourceBody");
+      body.innerHTML =
+        '<div class="import-detail-toolbar"><span class="muted">' +
+        records.length +
+        WorkTimeApp.i18n.t("copy.0d19dbc09e") +
+        records.filter((record) => record.anomaly).length +
+        WorkTimeApp.i18n.t("copy.6827141ae0") +
+        '<div class="import-parsed-list">' +
+        records
+          .map(
+            (record, index) =>
+              '<article data-left-motion-row=""' +
+              (index === target ? ' aria-current="true"' : "") +
+              ">" +
+              recordCells(record) +
+              "</article>",
+          )
+          .join("") +
+        (records.length ? "" : WorkTimeApp.i18n.t("copy.dafb4362f7")) +
+        "</div>" +
+        WorkTimeApp.i18n.t("copy.ae4748b462") +
+        WorkTimeApp.i18n.t("copy.d7f42a424c") +
+        esc(log.sources.map((source) => source.raw).join("\n\n")) +
+        "</textarea></div>";
+      body
+        .querySelectorAll(
+          ".import-detail-toolbar, .import-detail-raw-label, .import-detail-raw-field, :scope > p",
+        )
+        .forEach((element) => {
+          element.setAttribute("data-left-motion-row", "");
+        });
+      body.scrollTop = 0;
+      renderedDetail = { log, target, locale };
+      if (pane.open && !pane.inert) revealSourceRecord();
+    };
+    if (WorkTimeApp.ui.sidebarTransition)
+      WorkTimeApp.ui.sidebarTransition.defer("source-detail", paint);
+    else paint();
+    return true;
+  }
+  async function showSources(date, valid = () => true) {
     try {
       await hydrateImports();
     } catch (error) {
@@ -351,23 +711,23 @@ WorkTimeApp.ui.secondary.imports = function (options) {
       return;
     }
     if (disposed || !valid()) return;
-    const day = model.state.days[model.selected] || {},
-      logs = importIndex.logsForDate(model.state.imports, model.selected),
+    const day = model.state.days[date] || {},
+      logs = importIndex.logsForDate(model.state.imports, date),
       log =
         model.state.imports.find((item) => item.id === day.oa?.importId) ||
         logs
           .slice()
           .reverse()
           .find((item) =>
-            importIndex.describe(item).acceptedDates.includes(model.selected),
+            importIndex.describe(item).acceptedDates.includes(date),
           ) ||
         logs.at(-1);
     if (!log) {
       actions.toast(WorkTimeApp.i18n.t("copy.184ad4d4ad"));
       return;
     }
-    await showImportDetail(log.id, valid);
-    if (!disposed && valid()) actions.open("sourceDialog");
+    const ready = await showImportDetail(log.id, { date, valid });
+    if (ready && !disposed && valid()) actions.open("sourceDialog");
   }
   function editOALink() {
     $("oaLinkInput").value = model.state.oaUrl || "";
@@ -408,27 +768,58 @@ WorkTimeApp.ui.secondary.imports = function (options) {
     if (bound) return;
     bound = true;
     disposed = false;
+    view.historyCardCount = model.state.imports.length;
+    view.retryHistory = () => {
+      void beginImportHistory();
+    };
+    view.merge = requestMergeHistory;
+    view.confirmHistoryAction = confirmHistoryAction;
+    view.cancelHistoryAction = cancelHistoryAction;
     events.listen(document, "worktime:languagechange", () => {
       if ($("importDialog").open) {
-        const choices = { ...view.choices };
         parseImport();
-        if (preview) view.choices = choices;
-      } else renderImportHistory();
-      if ($("sourceDialog").open && detailId) showImportDetail(detailId);
+      } else if (view.historyLoadStatus === "ready") renderImportHistory();
+      if ($("sourceDialog").open && detailId)
+        showImportDetail(detailId, { date: detailDate });
     });
-    events.listen($("importDialog"), "close", resetImportInput);
+    events.listen($("importDialog"), "close", () => {
+      if ($("importDialog").open) return;
+      view.historyVisible = false;
+      if (view.historyLoadStatus !== "idle") discardImportHistory();
+      resetImportInput();
+    });
+    events.listen($("sourceDialog"), "close", () => {
+      if ($("sourceDialog").open) return;
+      if ($("importDialog").open && !view.historyVisible) {
+        view.historyVisible = true;
+        if (view.historyMode) void beginImportHistory();
+      }
+    });
     events.listen($("importDialog"), "sidebar-open", openImportHistory);
-    events.handler($("importHistoryList"), "onclick", async (e) => {
+    events.listen($("sourceDialog"), "sidebar-entered", revealSourceRecord);
+    events.listen($("importDialog"), "sidebar-hide", () => {
+      view.historyVisible = false;
+      discardImportHistory();
+    });
+    // Each history visit remounts its list. Delegate from the permanent page
+    // so the new cards retain both detail and delete interactions.
+    events.handler($("importHistoryPage"), "onclick", async (e) => {
+      const remove = e.target.closest("[data-delete-import]"),
+        detail = remove ? null : e.target.closest("[data-view-import]");
+      if (!remove && !detail) return;
+      if (view.mergeBusy || view.actionBusy) return;
       await hydrateImports();
-      const view = e.target.closest("[data-view-import]"),
-        remove = e.target.closest("[data-delete-import]");
-      if (view) {
+      if (!canRequestHistoryAction()) return;
+      if (detail) {
+        view.historyVisible = false;
+        cancelHistoryAction();
         const log = model.state.imports.find(
-          (item) => item.id === view.dataset.viewImport,
+          (item) => item.id === detail.dataset.viewImport,
         );
         if (!log) return;
-        showImportDetail(log.id);
-        actions.open("sourceDialog");
+        const valid = () => $("importDialog").open && canRequestHistoryAction();
+        const ready = await showImportDetail(log.id, { valid });
+        if (ready && !disposed && valid()) actions.open("sourceDialog");
         return;
       }
       if (!remove) return;
@@ -439,38 +830,20 @@ WorkTimeApp.ui.secondary.imports = function (options) {
       importToDelete = log.id;
       const previewState = actions.clone(model.state),
         impact = C.deleteImport(previewState, log.id);
-      removal.summary = WorkTimeApp.i18n.t("import.deleteSummary", {
-        date: new Date(log.at).toLocaleString(WorkTimeApp.i18n.locale),
-        sources: log.sources.map((s) => s.name).join(", "),
-        affected: impact.affected,
-        restored: impact.restored,
-        cleared: impact.cleared,
-      });
-      actions.open("deleteImportDialog");
+      const description = importIndex.describe(log);
+      const dates = description.acceptedDates.length
+        ? description.acceptedDates
+        : description.rawDates;
+      view.historyAction = {
+        kind: "delete",
+        dateRange: dates.length
+          ? { start: dates[0], end: dates.at(-1) }
+          : undefined,
+        message: WorkTimeApp.i18n.t("import.deleteSummary", {
+          affected: impact.affected,
+        }),
+      };
     });
-    removal.onClose = () => {
-      importToDelete = null;
-    };
-    removal.confirm = async () => {
-      if (!importToDelete || removal.busy) return;
-      removal.busy = true;
-      try {
-        const commit = await application.removeImport(importToDelete);
-        const result = commit.impact;
-        importToDelete = null;
-        dialogs.close(removal);
-        if (!result.removed) {
-          actions.toast(WorkTimeApp.i18n.t("copy.38e1e768da"));
-          return;
-        }
-        const saved = commit.persisted;
-        actions.render();
-        renderImportHistory();
-        actions.saveFeedback(saved, WorkTimeApp.i18n.t("copy.5986f6bd33"));
-      } finally {
-        removal.busy = false;
-      }
-    };
     events.handler($("oaLinkForm"), "onsubmit", async (event) => {
       event.preventDefault();
       try {
@@ -499,10 +872,8 @@ WorkTimeApp.ui.secondary.imports = function (options) {
       const plan = preview;
       const revision = inputRevision;
       const processed = plan.rows.length;
-      const acceptedRecords = WorkTimeApp.services.imports.acceptedRecords(
-        plan,
-        (row, i) => view.choices[i] || "new",
-      );
+      const acceptedRecords =
+        WorkTimeApp.services.imports.acceptedRecords(plan);
       importSaving = true;
       $("commitImport").disabled = true;
       try {
@@ -533,13 +904,27 @@ WorkTimeApp.ui.secondary.imports = function (options) {
           actions.toast(WorkTimeApp.i18n.message(error.message), "error");
       } finally {
         importSaving = false;
-        if (!disposed) $("commitImport").disabled = !preview?.rows.length;
+        if (!disposed) {
+          $("commitImport").disabled = !preview?.rows.length;
+          refreshMergeAvailability();
+        }
       }
     });
   }
   function dispose() {
-    dialogs.close(removal);
-    removal.onClose = removal.confirm = undefined;
+    detailRevision++;
+    renderedDetail = null;
+    stopResultsTransition();
+    view.merge = undefined;
+    view.mergeBusy = false;
+    view.canMerge = false;
+    view.historyVisible = false;
+    discardImportHistory();
+    view.retryHistory = undefined;
+    view.historyAction = null;
+    view.actionBusy = false;
+    view.confirmHistoryAction = view.cancelHistoryAction = undefined;
+    importToDelete = null;
     events.dispose();
     bound = false;
     disposed = true;

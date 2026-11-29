@@ -1,0 +1,147 @@
+.date-input {
+  --date-height: 36px;
+  --date-color: var(--ui-text, #243b36);
+  --date-background: var(--ui-surface, #fff);
+  --date-border: var(--ui-border, #c7d7cf);
+  --date-accent: var(--ui-accent, #16765e);
+  --date-danger: var(--ui-danger, #ae3340);
+  --date-radius: var(--ui-radius, 4px);
+  --date-placeholder: color-mix(
+    in srgb,
+    var(--date-color) 25%,
+    var(--date-background)
+  );
+  position: relative;
+  display: inline-block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: var(--date-height);
+  border: 1px solid var(--date-border);
+  border-radius: var(--date-radius);
+  background: var(--date-background);
+  color: var(--date-color);
+  font-family: var(--font-ui, inherit);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
+  text-align: center;
+  vertical-align: middle;
+  transition:
+    border-color 150ms,
+    box-shadow 150ms;
+}
+.date-input[data-size="small"] {
+  --date-height: 24px;
+}
+.date-input[data-size="middle"] {
+  --date-height: 32px;
+}
+.date-input:hover:not([data-disabled="true"]) {
+  border-color: var(--date-accent);
+}
+.date-input:focus-within {
+  border-color: var(--date-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--date-accent) 15%, transparent);
+}
+.date-input[data-variant="filled"] {
+  background: color-mix(in srgb, var(--date-color) 5%, var(--date-background));
+}
+.date-input[data-variant="borderless"] {
+  border-color: transparent;
+}
+.date-input[data-status="warning"] {
+  border-color: var(--ui-notice-text, #896428);
+}
+.date-input[data-error="true"] {
+  border-color: var(--date-danger);
+}
+.date-input[data-error="true"]:focus-within {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--date-danger) 15%, transparent);
+}
+.date-input [data-error="true"] {
+  color: var(--date-danger);
+}
+.date-input[data-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.date-input-display {
+  position: absolute;
+  inset-inline: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  line-height: inherit;
+  white-space: pre;
+  pointer-events: none;
+  direction: ltr;
+}
+.date-input-display > [data-selected="true"] {
+  background-image: linear-gradient(
+    to right,
+    transparent var(--date-selection-start),
+    color-mix(in srgb, var(--date-accent) 25%, var(--date-background))
+      var(--date-selection-start),
+    color-mix(in srgb, var(--date-accent) 25%, var(--date-background))
+      var(--date-selection-end),
+    transparent var(--date-selection-end)
+  );
+}
+/* Native field and mirror share metrics. Isolate from legacy global input rules. */
+body
+  .date-input
+  > input.date-input-native[data-date-input][type="text"][dir="ltr"] {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 100% !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  margin: 0;
+  padding: 0 8px !important;
+  border: 0 !important;
+  border-radius: inherit !important;
+  outline: none;
+  box-shadow: none;
+  background: transparent !important;
+  color: transparent !important;
+  caret-color: var(--date-color);
+  font: inherit !important;
+  font-variant-numeric: inherit;
+  letter-spacing: normal;
+  line-height: inherit;
+  text-align: inherit !important;
+  cursor: inherit;
+}
+body .date-input > input.date-input-native::placeholder {
+  color: var(--date-placeholder);
+  opacity: 1;
+}
+/* The input only supplies editing/clipboard semantics, never a second glyph. */
+body .date-input > input.date-input-native::selection {
+  color: transparent !important;
+  background: transparent !important;
+}
+@media (forced-colors: active) {
+  .date-input-display {
+    display: none;
+  }
+  body
+    .date-input
+    > input.date-input-native[data-date-input][type="text"][dir="ltr"] {
+    color: CanvasText !important;
+  }
+  body .date-input > input.date-input-native::selection {
+    color: HighlightText !important;
+    background: Highlight !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .date-input {
+    transition: none;
+  }
+}

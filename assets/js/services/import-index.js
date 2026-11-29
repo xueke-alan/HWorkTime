@@ -36,7 +36,10 @@ WorkTimeApp.services.importIndex = (() => {
         dates = new Map();
         indexedLogs = logs.slice();
         for (const log of logs)
-          for (const key of describe(log).rawDates) {
+          for (const key of new Set([
+            ...describe(log).rawDates,
+            ...describe(log).acceptedDates,
+          ])) {
             if (!dates.has(key)) dates.set(key, []);
             dates.get(key).push(log);
           }

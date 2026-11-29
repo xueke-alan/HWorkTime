@@ -21,6 +21,7 @@ export default function TimeTemplates({
   return items.map((item) => (
     <Compact
       key={item.id}
+      size="middle"
       className="time-template-chip"
       data-ui="group"
       role="group"

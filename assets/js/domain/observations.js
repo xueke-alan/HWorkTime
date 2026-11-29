@@ -75,6 +75,75 @@ const WorkTimeDomainObservations = (() => {
       .reverse()
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   }
+  /** Build monthly logs from accepted records only. Never replay raw evidence.
+   * @param {WorkImportLog[]} imports
+   */
+  function mergeImportsByMonth(imports) {
+    const ordered = imports
+      .map((log, position) => ({ log, position }))
+      .sort(
+        (a, b) =>
+          Date.parse(a.log.at) - Date.parse(b.log.at) ||
+          a.position - b.position,
+      );
+    /** @type {Map<string, {header:WorkImportLog,winners:Map<string,{log:WorkImportLog,index:number,sourceIndex:number}>}>} */
+    const months = new Map();
+    for (const { log } of ordered)
+      log.records.forEach((record, index) => {
+        const month = record.date.slice(0, 7);
+        if (!months.has(month))
+          months.set(month, { header: log, winners: new Map() });
+        const group = months.get(month);
+        group.header = log;
+        const sourceIndex = log.sources.findIndex(
+          (source) =>
+            source.name === record.source && source.raw.includes(record.raw),
+        );
+        group.winners.set(record.date, { log, index, sourceIndex });
+      });
+    const occupied = new Set(imports.map((log) => log.id));
+    return [...months.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([month, { header, winners }]) => {
+        const origins = [...winners.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([, origin]) => origin);
+        const singleMonth = header.records.every((record) =>
+          record.date.startsWith(month + "-"),
+        );
+        let id = header.id;
+        if (!singleMonth) {
+          id += ":month:" + month;
+          while (occupied.has(id)) id += ":merged";
+        }
+        occupied.add(id);
+        const records = origins.map(({ log, index }) => {
+          const record = { ...log.records[index] };
+          delete record.importId;
+          return record;
+        });
+        const sources = origins.map(({ log, index, sourceIndex }) => ({
+          ...log.sources[sourceIndex],
+          name: log.records[index].source,
+          raw: log.records[index].raw,
+        }));
+        const log = {
+          ...header,
+          id,
+          year: Number(month.slice(0, 4)),
+          records,
+          sources,
+          count: records.length,
+        };
+        delete log._lazy;
+        return { log, origins, headerId: header.id };
+      })
+      .sort(
+        (a, b) =>
+          Date.parse(a.log.at) - Date.parse(b.log.at) ||
+          a.log.records[0].date.localeCompare(b.log.records[0].date),
+      );
+  }
   function redundantImports(imports, canRemove) {
     const byTime = recentImports(imports);
     const position = new Map(imports.map((log, index) => [log.id, index]));
@@ -269,6 +338,7 @@ const WorkTimeDomainObservations = (() => {
     compactOAState,
     importKey,
     recentImports,
+    mergeImportsByMonth,
     redundantImports,
     parseText,
     mergeObservation,

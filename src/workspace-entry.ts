@@ -2,6 +2,7 @@ import * as native from "./dom";
 import { createElement } from "react";
 import Workspace from "./WorkWorkspace";
 import { calendarCells } from "./workspace/CalendarGrid";
+import { renderYearCalendar } from "./workspace/YearCalendar";
 import { mountTimetable } from "./agenda/Timetable";
 import { mountView } from "./mount-view";
 import { renderGameMenu, mountGameToolbar } from "./games/menu";
@@ -11,13 +12,16 @@ import { renderAnalysisSidebar } from "./analysis/sidebar";
 import { renderAnalysisHover, positionAnalysisHover } from "./analysis/hover";
 import { renderAnalysisMetrics, afterAnalysisRender } from "./analysis/metrics";
 import { confirmations } from "./imports/confirmations";
-import { records } from "./imports/records";
+import { records, holdImportRecords } from "./imports/records";
 import { renderWorkspaceTabs } from "./workspace/tabs";
 import { workspaceViews } from "./workspace/views";
+import { overtimeApplication } from "./overtime/state";
 export async function mountWorkspace(signal?: AbortSignal) {
+  WorkTimeApp.ui.overtimeApplication = overtimeApplication;
   WorkTimeApp.ui.loadGameViews = async () =>
     (await import("./games/session-views")).registerSessionViews();
   WorkTimeApp.ui.calendarCells = calendarCells;
+  WorkTimeApp.ui.renderYearCalendar = renderYearCalendar;
   WorkTimeApp.ui.mountTimetable = mountTimetable;
   WorkTimeApp.ui.loadVocabularyViews = async () => {
     const [pages, navigation] = await Promise.all([
@@ -60,6 +64,7 @@ export async function mountWorkspace(signal?: AbortSignal) {
     return toolbar.mountReaderToolbar;
   };
   WorkTimeApp.ui.importRecords = records;
+  WorkTimeApp.ui.holdImportRecords = holdImportRecords;
   WorkTimeApp.ui.mountGameToolbar = mountGameToolbar;
   WorkTimeApp.ui.mountPlayback = mountPlayback;
   WorkTimeApp.ui.mountToolDirectory = mountToolDirectory;

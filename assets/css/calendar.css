@@ -17,6 +17,61 @@
 }
 .panel-content {
   position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  isolation: isolate;
+}
+.panel-content > :is(.month-page, .year-page, .analysis-page) {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+}
+.month-page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+}
+/* Inactive calendar pages keep their layout. Do not use display:none,
+   visibility:hidden or content-visibility to park these drawing surfaces. */
+.panel-content > :is(.month-page, .year-page) {
+  contain: layout paint style;
+  opacity: 0;
+  z-index: 0;
+  will-change: transform, opacity;
+}
+.panel-content > :is(.month-page, .year-page)[data-active="true"] {
+  opacity: 1;
+  z-index: 1;
+}
+.panel-content.is-attendance-preparing
+  > :is(.month-page, .year-page).is-attendance-outgoing {
+  opacity: 1;
+}
+/* The native entry fills from zero, then releases to the active page's opacity
+   of one. A toolbar still finishing must never expose a hidden resting page. */
+.panel-content.is-attendance-preparing
+  > :is(.month-page, .year-page).is-attendance-incoming {
+  opacity: 0;
+}
+@media (min-width: 1151px) {
+  .panel-content > :is(.month-page, .year-page) {
+    contain: size layout paint style;
+  }
+}
+@media (max-width: 1150px) {
+  .panel-content > :is(.month-page, .year-page)[data-active="false"] {
+    contain: size layout paint style;
+  }
+  /* Mobile pages retain their natural document height. The old page's size is
+     cached by ResizeObserver before a click, so its grid cannot stretch. */
+  .panel-content > .is-attendance-outgoing {
+    block-size: var(--attendance-page-height, 100%);
+    align-self: start;
+  }
 }
 .calendar .day > .calendar-today-attention {
   position: absolute;
@@ -25,7 +80,8 @@
   border-radius: inherit;
   pointer-events: none;
   background: color-mix(in srgb, var(--accent, #439e7f) 6%, transparent);
-  box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--accent, #439e7f) 40%, transparent);
+  box-shadow: inset 0 0 0 3px
+    color-mix(in srgb, var(--accent, #439e7f) 40%, transparent);
   opacity: 0;
   animation: calendar-today-attention 800ms ease-out;
 }
@@ -37,8 +93,13 @@
   display: none;
 }
 @keyframes calendar-today-attention {
-  0%, 100% { opacity: 0; }
-  30% { opacity: 1; }
+  0%,
+  100% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
 }
 .panel-head {
   --month-item-gap: 0.714286rem;
@@ -152,7 +213,12 @@ body .editor .analysis-sidebar-header {
 }
 .day {
   isolation: isolate;
+  --day-selection-border: color-mix(in srgb, var(--theme-edge, #439e7f) 85%, var(--paper, white));
+  --day-selection-surface: color-mix(in srgb, var(--theme-edge, #439e7f) 12%, var(--day-surface, var(--paper, white)));
+  --day-hover-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme-edge, #439e7f) 30%, transparent);
+  --day-selection-shadow: inset 0 0 0 1px var(--theme-edge, #439e7f);
   border: 1px solid var(--theme-border-soft, #e6ede8);
+  box-shadow: inset 0 0 0 1px transparent;
   color: var(--ink);
   font-weight: 500;
   min-height: 115px;
@@ -163,15 +229,6 @@ body .editor .analysis-sidebar-header {
   gap: 5px;
   position: relative;
   overflow: hidden;
-}
-.day.selected {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-  background: var(--theme-surface-subtle, #f0f7f1);
-}
-.day.batchselected {
-  background: var(--theme-surface-subtle, #eaf0ff);
-  border-color: var(--theme-border, #8295ce);
 }
 .day.today .daynum {
   width: 24px;
@@ -227,6 +284,9 @@ body .editor .analysis-sidebar-header {
   font-size: 0.857143em;
   font-weight: 400;
 }
+.dayhours > .day-total-hours:not(.day-planned-hours) + .day-overtime {
+  margin-inline-start: 0.5em;
+}
 .dayhours .day-overtime > .summary-number-value,
 .dayhours .day-total-hours:not(.day-planned-hours) {
   display: inline-flex;
@@ -243,7 +303,6 @@ body .editor .analysis-sidebar-header {
 body .calendar .day-average-value {
   position: relative;
   top: 2px;
-  inset-inline-end: 16px;
   display: inline-flex;
   align-items: baseline;
   vertical-align: top;
@@ -266,6 +325,19 @@ body .calendar .day-average-value .summary-number-column {
 body .calendar .daytime,
 body .calendar .day-time-value {
   color: #62666d;
+}
+body .calendar .day-time-value.day-time-placeholder {
+  color: var(--clock-placeholder);
+}
+/* Each letter is centered in the same two-digit slot as its clock value. */
+body .calendar .day-time-value .summary-number-clock-part {
+  flex: 0 0 2ch;
+  width: 2ch;
+  min-width: 2ch;
+}
+/* Keep rolling clock digits on the same baseline as the range separator. */
+body .calendar .day-time-value > .summary-number {
+  vertical-align: baseline;
 }
 body .calendar .day-total-hours:not(.day-planned-hours),
 body .calendar .dayhours .day-overtime {
@@ -380,7 +452,11 @@ body .calendar .worktime-corner.is-short {
   }
 }
 .panel-head {
-  background: linear-gradient(110deg, #fff, var(--column-header-background, #fafcfb));
+  background: linear-gradient(
+    110deg,
+    #fff,
+    var(--column-header-background, #fafcfb)
+  );
   border-color: var(--ui-border, var(--theme-border-soft, #edf1ee));
 }
 .month-title {
@@ -407,7 +483,7 @@ body .calendar .worktime-corner.is-short {
   color: var(--theme-text-muted, #87968c);
   font-weight: 500;
 }
-.weekdays span:nth-child(n + 6) {
+.weekdays > [data-weekday]:nth-child(n + 6) {
   color: var(--theme-text-faint, #a3aea7);
 }
 .day {
@@ -423,24 +499,25 @@ body .calendar .worktime-corner.is-short {
   background: var(--theme-surface-paper, #f4faf6);
   border-color: var(--theme-border, #bfd7c8);
 }
+@media (hover: hover) {
+  .calendar > .day:not(.selected):not(.batchselected):hover:not(:disabled):not([aria-disabled="true"]) {
+    box-shadow: var(--day-hover-shadow);
+  }
+}
 .day.restday {
   --day-surface: color-mix(in srgb, var(--accent) 4%, var(--paper));
   background: var(--day-surface);
   border-color: var(--theme-border-soft, #e6ede8);
 }
 .day.selected,
-.day.selected:hover {
-  border-color: var(--theme-edge, #439e7f);
-  background: var(--theme-surface-subtle, #edf7f1);
-  box-shadow: inset 0 0 0 1px var(--theme-edge, #439e7f);
-}
+.day.selected:hover,
 .day.batchselected,
 .day.batchselected:hover {
-  background: var(--theme-surface-subtle, #edf2ff);
-  border-color: var(--theme-border, #91a6d8);
-  box-shadow: inset 0 0 0 1px var(--theme-edge, #91a6d8);
+  border-color: var(--day-selection-border);
+  background: var(--day-selection-surface);
+  box-shadow: var(--day-selection-shadow);
 }
-.day:has(.dayhours):not(.selected):not(.batchselected):not(.restday) {
+.day:has(> .dayhours):not(.selected):not(.batchselected):not(.restday) {
   background: #fcfefd;
 }
 .daynum {
@@ -459,32 +536,49 @@ body .calendar .worktime-corner.is-short {
 .daytime {
   color: var(--theme-text-muted, #75897d);
 }
-body .calendar .day-time-value.manual-time {
+body .calendar .day-time-value.manual-time,
+body .calendar .day-next-day.manual-time {
   color: var(--amber);
+}
+.calendar .day-time-end {
+  display: inline-block;
+  white-space: nowrap;
+}
+.calendar .day-next-day {
+  display: inline-block;
+  white-space: nowrap;
+}
+.calendar .day-next-day[aria-hidden="true"] {
+  visibility: hidden;
 }
 .record-source-dot {
   display: inline-block;
-  width: 0.85em;
-  height: 0.85em;
+  width: max(16px, 1.25em);
+  height: max(16px, 1.25em);
   aspect-ratio: 1;
   flex: none;
   margin-left: 7px;
   background: none;
   border: 0;
   box-shadow: none;
-  vertical-align: calc(-0.03em - 1px);
+  vertical-align: -0.22em;
+  fill: none;
 }
 .record-source-dot.manual {
-  fill: #e58a2b;
+  color: #c87318;
+}
+.icon-sprite #icon-pencil-plus > g,
+.icon-sprite #icon-database-down > g {
+  stroke-width: 2.5;
 }
 .record-source-dot.oa {
-  fill: #19876b;
+  color: #19876b;
 }
 .record-source-dot + .record-source-dot {
   margin-left: 3px;
 }
 .record-source-dot.oa.secondary {
-  fill: #78b9a8;
+  color: #78b9a8;
 }
 /* Separate card selection and source controls, with no nested buttons. */
 .calendar .day > .day-select,
@@ -512,14 +606,15 @@ body .calendar .day-time-value.manual-time {
   z-index: 3;
 }
 .calendar .day .source-toggle {
+  --source-icon-size: max(16px, 1.25em);
   position: relative;
   display: inline-block;
-  width: calc(1.53em + 3px);
-  height: 0.85em;
+  width: calc(var(--source-icon-size) * 1.75 + 3px);
+  height: var(--source-icon-size);
   min-width: 0;
   min-height: 0;
   margin-left: 7px;
-  vertical-align: calc(-0.03em - 1px);
+  vertical-align: -0.22em;
   z-index: 3;
   pointer-events: auto;
   padding: 0;
@@ -536,18 +631,21 @@ body .calendar .day-time-value.manual-time {
 }
 .calendar .day .source-toggle > .record-source-dot {
   position: absolute;
-  top: 0;
+  bottom: 0;
   left: 0;
   margin: 0;
-  transform-origin: left center;
+  transform-origin: left bottom;
 }
 .calendar .day .source-toggle.oa > .manual,
 .calendar .day .source-toggle.manual > .oa {
-  transform: translateX(calc(100% + 3px)) scale(0.8);
+  transform: translateX(calc(var(--source-icon-size) + 3px)) scale(0.75);
 }
 .calendar .day .source-toggle.oa > .oa,
 .calendar .day .source-toggle.manual > .manual {
   transform: translateX(0);
+}
+body .calendar .day-time-end + :is(.record-source-dot, .source-toggle) {
+  margin-left: 3px;
 }
 .dayhours {
   color: var(--theme-text-strong, #255d49);
@@ -644,13 +742,26 @@ body .calendar .day-footer:not(:has(.day-average:not(:empty))) {
 body .calendar .day-footer:not(:has(.day-average:not(:empty))) .daystatus {
   grid-row: 1;
 }
-body .calendar .day-footer:not(:has(.day-status-tags:not(:empty), .worktime-corner)) {
+body
+  .calendar
+  .day-footer:not(:has(.day-status-tags:not(:empty), .worktime-corner)) {
   grid-template-rows: auto;
 }
-body .calendar .day-footer .daystatus:not(:has(.day-status-tags:not(:empty), .worktime-corner)) {
+body
+  .calendar
+  .day-footer
+  .daystatus:not(:has(.day-status-tags:not(:empty), .worktime-corner)) {
   display: none;
 }
-body .calendar .day-footer:not(:has(.day-status-tags:not(:empty), .worktime-corner, .day-average:not(:empty))) {
+body
+  .calendar
+  .day-footer:not(
+    :has(
+      .day-status-tags:not(:empty),
+      .worktime-corner,
+      .day-average:not(:empty)
+    )
+  ) {
   display: none;
 }
 .calendar-foot {
@@ -856,14 +967,6 @@ body .calendar .day-footer:not(:has(.day-status-tags:not(:empty), .worktime-corn
 .day[data-holiday]:hover {
   background-color: var(--holiday-base);
 }
-.day[data-holiday].selected {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-.day[data-holiday].batchselected {
-  border-color: #8295ce;
-  box-shadow: inset 0 0 0 1px #8295ce;
-}
 :where(.workspace:not(.agenda-mode)) .calendar .day.adjacent {
   border: 1px solid var(--theme-border-soft, #e6ede8);
   --day-opacity: 0.4;
@@ -871,22 +974,11 @@ body .calendar .day-footer:not(:has(.day-status-tags:not(:empty), .worktime-corn
   pointer-events: none;
   cursor: default;
 }
-.day.adjacent .daynum small,
-.daynum .calendar-month-suffix-outgoing {
+.day.adjacent .daynum small {
   margin-left: 4px;
   font-size: 10px;
   font-weight: 500;
   color: var(--muted);
-}
-.calendar-month-suffix-host {
-  position: relative;
-}
-.calendar-month-suffix-outgoing {
-  position: absolute;
-  left: 100%;
-  bottom: 0;
-  white-space: nowrap;
-  pointer-events: none;
 }
 .day[data-holiday="元旦"] {
   --holiday-base: #f0f7fc;
@@ -946,12 +1038,13 @@ body .calendar .day-footer:not(:has(.day-status-tags:not(:empty), .worktime-corn
 .day.full-leave::before {
   content: "";
   position: absolute;
-  inset: auto 0 0 auto;
+  /* Live cards and ID-free month snapshots share the same left anchor. */
+  inset: auto auto 0.5rem 0.5rem;
   width: 95px;
   aspect-ratio: 1;
-  max-width: 88%;
+  max-width: calc(100% - clamp(32px, 3.5vw, 56px) - 1.5rem);
   background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2096%2096%22%3E%3Ccircle%20cx%3D%2276%22%20cy%3D%2220%22%20r%3D%2210%22%20fill%3D%22%23e5ddf0%22%2F%3E%3Cpath%20d%3D%22M14%2043q23-34%2047%200Z%22%20fill%3D%22%23dfd3ee%22%2F%3E%3Cpath%20d%3D%22M37%2025q-8%205-8%2018m8-18q8%205%208%2018M37%2044v34%22%20fill%3D%22none%22%20stroke%3D%22%23c5b5da%22%20stroke-width%3D%221.7%22%2F%3E%3Cpath%20d%3D%22m47%2051%2012%2019h22M51%2078l8-8m12%200%208%208M59%2070l-6-14h16%22%20fill%3D%22none%22%20stroke%3D%22%23c5b5da%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M10%2087q24-8%2073-1%22%20fill%3D%22none%22%20stroke%3D%22%23ded3ea%22%20stroke-width%3D%222%22%2F%3E%3C%2Fsvg%3E");
-  background-position: bottom right;
+  background-position: bottom left;
   background-repeat: no-repeat;
   background-size: contain;
   opacity: 0.7;
@@ -1037,11 +1130,11 @@ body .calendar .day-footer:not(:has(.day-status-tags:not(:empty), .worktime-corn
 .day-average:not(:empty) {
   position: relative;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
   text-align: right;
   align-items: flex-end;
-  gap: 3px;
+  gap: 2px;
   margin-top: -2px;
   padding-top: 2px;
 }
@@ -1061,7 +1154,24 @@ body .calendar .day-lunar::before {
 .day-average > span {
   white-space: nowrap;
 }
+.day-average > .day-average-trend {
+  --calendar-trend-stroke: 2.5;
+  position: relative;
+  top: 1px;
+  display: block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+}
+/* Set the stroke on the symbol's drawing group, which owns the SVG stroke.
+   The custom property inherits from each use, leaving other instances at 2. */
+.icon-sprite
+  :is(#icon-chevrons-up, #icon-chevrons-down, #icon-horizontal-rule)
+  > g {
+  stroke-width: var(--calendar-trend-stroke, 2);
+}
 .day-average .day-average-value.below-target,
+.day-average:has(> .day-average-value.below-target) > .day-average-trend,
 .day-average.batch-average-affected:has(> .day-average-value.below-target) {
   color: #d13b32;
 }
@@ -1224,10 +1334,16 @@ body :is(.settings-button-group, .calendar-view-button-group) {
   box-shadow: var(--control-shadow);
 }
 /* The shared frame follows the same hover color as standalone controls. */
-body :is(.settings-button-group, .calendar-view-button-group):has(button:hover:not(:disabled)) {
+body
+  :is(.settings-button-group, .calendar-view-button-group):has(
+    button:hover:not(:disabled)
+  ) {
   border-color: var(--ui-hover-border, var(--theme-border, #aecdbf));
 }
-body .panel-head :is(.settings-button-group, .calendar-view-button-group) button {
+body
+  .panel-head
+  :is(.settings-button-group, .calendar-view-button-group)
+  button {
   /* Child controls stretch inside one shared border instead of ordinary fixed-height geometry. */
   border: 0;
   border-radius: 0 !important;
@@ -1237,16 +1353,30 @@ body .panel-head :is(.settings-button-group, .calendar-view-button-group) button
   max-height: none !important;
   box-shadow: none;
 }
-body .panel-head :is(.settings-button-group, .calendar-view-button-group) button + button {
+body
+  .panel-head
+  :is(.settings-button-group, .calendar-view-button-group)
+  button
+  + button {
   border-left: var(--ui-stroke) solid var(--ui-border, var(--control-border));
 }
-body .panel-head :is(.settings-button-group, .calendar-view-button-group) button:first-child {
-  border-radius: max(0px, calc(var(--ui-button-radius) - var(--ui-stroke))) 0 0 max(0px, calc(var(--ui-button-radius) - var(--ui-stroke))) !important;
+body
+  .panel-head
+  :is(.settings-button-group, .calendar-view-button-group)
+  button:first-child {
+  border-radius: max(0px, calc(var(--ui-button-radius) - var(--ui-stroke))) 0 0
+    max(0px, calc(var(--ui-button-radius) - var(--ui-stroke))) !important;
 }
-body .panel-head :is(.settings-button-group, .calendar-view-button-group) button:last-child {
-  border-radius: 0 max(0px, calc(var(--ui-button-radius) - var(--ui-stroke))) max(0px, calc(var(--ui-button-radius) - var(--ui-stroke))) 0 !important;
+body
+  .panel-head
+  :is(.settings-button-group, .calendar-view-button-group)
+  button:last-child {
+  border-radius: 0 max(0px, calc(var(--ui-button-radius) - var(--ui-stroke)))
+    max(0px, calc(var(--ui-button-radius) - var(--ui-stroke))) 0 !important;
 }
-body :is(.settings-button-group, .calendar-view-button-group) button:focus-visible {
+body
+  :is(.settings-button-group, .calendar-view-button-group)
+  button:focus-visible {
   outline: 0;
 }
 @media (min-width: 1800px) and (min-height: 820px) and (max-height: 1050px) {
@@ -1264,7 +1394,10 @@ body .panel-head .calendar-toolbar-actions button.ui-button.primary {
   border-color: var(--ui-border, var(--control-border));
   color: var(--toolbar-icon-color);
 }
-body .panel-head .calendar-toolbar-actions button.ui-button.primary:hover:not(:disabled) {
+body
+  .panel-head
+  .calendar-toolbar-actions
+  button.ui-button.primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--ui-accent, var(--accent)) 14%, white);
   border-color: var(--ui-border, var(--control-border));
   color: var(--toolbar-icon-color);
@@ -1334,6 +1467,9 @@ body .day-average {
 }
 body .calendar .day-total-hours:not(.day-planned-hours) {
   font-size: 0.857143em;
+  /* Enlarge 12px to 14px while preserving the line height and top alignment. */
+  transform: scale(1.166667);
+  transform-origin: left top;
 }
 body .daytime {
   white-space: normal;
@@ -1366,9 +1502,12 @@ body .workspace .day {
 body .month-controls .month-title {
   --month-label-width: 2ch;
   --month-title-gap: min(var(--year-month-gap), var(--month-item-gap));
-  --month-title-padding: calc(0.428571rem + var(--month-item-gap) - var(--month-title-gap));
+  --month-title-padding: calc(
+    0.428571rem + var(--month-item-gap) - var(--month-title-gap)
+  );
   --month-title-width: calc(
-    4ch + var(--month-label-width, 2ch) + 0.5em + 2 * (var(--month-title-gap) + var(--month-title-padding))
+    4ch + var(--month-label-width, 2ch) + 0.5em + 2 *
+      (var(--month-title-gap) + var(--month-title-padding))
   );
   justify-content: flex-start;
   min-width: 0;
@@ -1422,6 +1561,13 @@ body .year-month-label > :is(.year-month-year, .year-month-month) {
 body .month-controls .month-title {
   overflow: hidden;
 }
+body
+  .month-controls
+  .month-title
+  > :is(.month-title-year, .month-title-divider, .month-title-month) {
+  position: relative;
+  top: 1px;
+}
 body .month-controls .month-title > :is(.month-title-year, .month-title-month) {
   transform: translateX(0);
   transition: transform 360ms var(--motion-ease);
@@ -1440,15 +1586,21 @@ body .month-controls .month-title > .month-title-month {
     opacity 360ms var(--motion-ease),
     visibility 0s;
 }
-body .month-controls .month-title:is([data-year-title-target="true"], .is-year-title:not([data-year-title-target])) {
-  --year-month-divider-x: calc(var(--month-label-width, 2ch) / 2 + 0.25em + var(--month-title-gap));
+body .month-controls .month-title.is-year-title {
+  --year-month-divider-x: calc(
+    var(--month-label-width, 2ch) / 2 + 0.25em + var(--month-title-gap)
+  );
 }
-body .month-controls .month-title:is([data-year-title-target="true"], .is-year-title:not([data-year-title-target])) >
-  :is(.month-title-year, .month-title-month) {
+body
+  .month-controls
+  .month-title.is-year-title
+  > :is(.month-title-year, .month-title-month) {
   transform: translateX(var(--year-month-divider-x));
 }
-body .month-controls .month-title:is([data-year-title-target="true"], .is-year-title:not([data-year-title-target])) >
-  :is(.month-title-divider, .month-title-month) {
+body
+  .month-controls
+  .month-title.is-year-title
+  > :is(.month-title-divider, .month-title-month) {
   opacity: 0;
   visibility: hidden;
   transition-delay: 0s, 0s, 0s, 360ms;
@@ -1508,33 +1660,32 @@ body
   background: color-mix(in srgb, var(--day-surface) 92%, var(--day-tone));
   border-color: var(--theme-border, #bfd7c8);
 }
-body .calendar .day.weekend:not([data-holiday]):not(.full-leave):not(.selected):not(.batchselected) {
+body
+  .calendar
+  .day.weekend:not([data-holiday]):not(.full-leave):not(.selected):not(
+    .batchselected
+  ) {
   border-color: var(--day-edge);
 }
-body .calendar .day.weekend:not([data-holiday]):not(.full-leave):not(.selected):not(.batchselected):hover {
+body
+  .calendar
+  .day.weekend:not([data-holiday]):not(.full-leave):not(.selected):not(
+    .batchselected
+  ):hover {
   border-color: #c2c2c2;
 }
 body
   .calendar
   .day:is([data-holiday], .weekend, .full-leave):is(.selected, .batchselected),
-body .calendar .day:is([data-holiday], .weekend, .full-leave):is(.selected, .batchselected):hover {
-  background: var(--day-surface);
-  border-color: var(--theme-edge, #439e7f);
-  box-shadow: inset 0 0 0 1px var(--theme-edge, #439e7f);
-}
 body
   .calendar
   .day:is([data-holiday], .weekend, .full-leave):is(
     .selected,
     .batchselected
   ):hover {
-  background: color-mix(in srgb, var(--day-surface) 94%, var(--day-tone));
-}
-/* Selection borders follow the shared calendar state, independent of date type. */
-body .calendar .day:is([data-holiday], .weekend, .full-leave).batchselected,
-body .calendar .day:is([data-holiday], .weekend, .full-leave).batchselected:hover {
-  border-color: var(--theme-border, #91a6d8);
-  box-shadow: inset 0 0 0 1px var(--theme-edge, #91a6d8);
+  background: var(--day-selection-surface);
+  border-color: var(--day-selection-border);
+  box-shadow: var(--day-selection-shadow);
 }
 body .calendar .day:is([data-holiday], .weekend, .full-leave):focus-visible {
   outline: 0;
@@ -1612,7 +1763,9 @@ body .calendar-footer .legend {
 }
 body .month-controls .month-title {
   cursor: pointer;
-  transition: width 360ms var(--motion-ease), background 0.15s;
+  transition:
+    width 360ms var(--motion-ease),
+    background 0.15s;
   border-radius: var(--ui-button-radius);
 }
 body .month-controls .month-title:hover {
@@ -1621,7 +1774,7 @@ body .month-controls .month-title:hover {
 body .month-controls .month-title:focus-visible {
   outline: 0;
 }
-body .workspace .calendar.year-calendar {
+body .workspace .year-calendar {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-auto-rows: max-content;
@@ -1646,25 +1799,37 @@ body .workspace .calendar.year-calendar {
   line-height: 1;
   opacity: 0;
   pointer-events: none;
-  transform: translate(-50%, -50%) scale(0.92);
-  transition: none;
+  transform: translate(-50%, -50%);
+  transition:
+    opacity 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 280ms;
   visibility: hidden;
   white-space: nowrap;
 }
 .year-watermark.is-visible {
   opacity: 0.055;
-  transform: translate(-50%, -50%) scale(1);
-  transition: none;
+  transition-delay: 0s;
   visibility: visible;
 }
-.year-watermark.is-mode-transition {
-  transition: opacity 180ms ease-out, transform 180ms var(--motion-ease),
-    visibility 0s linear 180ms;
+.year-watermark .summary-number {
+  display: block;
+  letter-spacing: inherit;
 }
-.year-watermark.is-mode-transition.is-visible {
-  transition-delay: 0s;
+.year-watermark .summary-number-visual {
+  display: flex;
 }
-.calendar.year-calendar {
+.year-watermark
+  :is(.summary-number, .summary-number-visual, .summary-number-track, .summary-number-digit) {
+  line-height: 1;
+}
+.year-watermark
+  :is(.summary-number-visual, .summary-number-column, .summary-number-digit) {
+  height: 1em;
+}
+.year-watermark .summary-number-column {
+  width: calc(1ch + 0.045em);
+}
+.year-calendar {
   position: relative;
   z-index: 1;
 }
@@ -1685,20 +1850,41 @@ body .workspace .calendar.year-calendar {
   font-weight: 600;
   color: var(--theme-text-muted, #81958b);
   line-height: 24px;
-  margin: 0 0 6px;
+  margin: 0 0 11px;
 }
 .year-month-number {
+  --year-month-marker-inset: 10px;
+  position: relative;
   display: inline-flex;
   align-items: center;
   min-height: 28px;
-  padding: 2px 10px;
-  border-radius: 4px;
-  color: color-mix(in srgb, currentColor 65%, var(--theme-text-strong, var(--ui-text, var(--ink))));
+  padding-block: 2px;
+  padding-inline-start: var(--year-month-marker-inset);
+  padding-inline-end: calc(var(--year-month-marker-inset) + 28px);
+  color: color-mix(
+    in srgb,
+    currentColor 65%,
+    var(--theme-text-strong, var(--ui-text, var(--ink)))
+  );
   white-space: nowrap;
-  transition: background-color 180ms ease-out;
 }
-.year-month[aria-current="true"] .year-month-number {
-  background-color: var(--ui-highlight, var(--accent-light));
+.year-month:not([aria-current="true"]) .year-month-number {
+  color: color-mix(in srgb, var(--theme-text-muted, #81958b) 75%, transparent);
+}
+.year-month-marker {
+  position: absolute;
+  inset-inline-end: var(--year-month-marker-inset);
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  color: var(--ui-accent, currentColor);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%);
+  transition: opacity 180ms ease-in-out;
+}
+.year-month[aria-current="true"] .year-month-marker {
+  opacity: 1;
 }
 .year-month:focus-visible {
   outline: none;
@@ -1715,15 +1901,25 @@ body .workspace .calendar.year-calendar {
   color: var(--theme-text-muted, #637f70);
   opacity: 1;
   visibility: visible;
-  transition: opacity 180ms ease-out, visibility 0s;
+  transition: none;
+}
+.year-calendar.is-mode-transition .year-month-stats {
+  transition:
+    opacity 180ms ease-out,
+    visibility 0s;
 }
 .year-calendar-detail .year-month-stats {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
+}
+.year-calendar.is-mode-transition.year-calendar-detail .year-month-stats {
   transition-delay: 0s, 180ms;
 }
 .year-days {
+  --year-number-shift: 0%;
+  --year-number-scale: 1;
+  --year-detail-opacity: 0;
   --year-card-height: 34px;
   --year-detail-stack: 26px;
   --year-note-height: 10px;
@@ -1739,7 +1935,9 @@ body .workspace .calendar.year-calendar {
 body .year-day {
   --year-card-background: var(--year-heat-bg, transparent);
   position: relative;
-  display: block;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
   min-width: 0;
   width: 100%;
   height: var(--year-card-height);
@@ -1792,13 +1990,40 @@ body .calendar-footer .year-legend {
   max-width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
-  transition: opacity 180ms ease-out, visibility 0s;
 }
-body .calendar-footer .year-legend.is-inactive {
+body .calendar-footer :is(.calendar-foot, .year-legend) {
+  transition:
+    opacity 180ms ease-out,
+    visibility 0s;
+}
+body .calendar-footer :is(.calendar-foot, .year-legend).is-inactive {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
   transition-delay: 0s, 180ms;
+}
+/* Native page fades own the footer opacity. Preparation retains the old
+   content; the zero base is needed only while its outgoing fill is released. */
+body
+  .calendar-footer[data-attendance-transition]
+  :is(#calendarFoot, #yearLegend) {
+  transition: none !important;
+}
+body
+  .calendar-footer[data-attendance-transition="leaving"]
+  :is(#calendarFoot, #yearLegend) {
+  opacity: 0;
+}
+/* Year navigation exchanges both text and scale while the cells are hidden.
+   Removing the phase after entry leaves exactly the same resting opacity. */
+body .calendar-footer[data-year-transition] :is(#calendarFoot, #yearLegend) {
+  transition: opacity 280ms var(--motion-ease);
+}
+body
+  .calendar-footer[data-year-transition="leaving"]
+  :is(#calendarFoot, #yearLegend) {
+  opacity: 0;
+  transition-duration: 180ms;
 }
 .year-legend span {
   display: inline-flex;
@@ -1806,12 +2031,12 @@ body .calendar-footer .year-legend.is-inactive {
   gap: 4px;
 }
 @media (max-width: 1300px) {
-  body .workspace .calendar.year-calendar {
+  body .workspace .year-calendar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 540px) {
-  body .workspace .calendar.year-calendar {
+  body .workspace .year-calendar {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
   }
@@ -1847,96 +2072,192 @@ body button.year-day:hover:not(:disabled) {
   );
   filter: none;
 }
-/* The decorative tracks line up with the live buttons. Movement and fading
-   composite once per month layer, including when a switch is reversed. */
-.year-ink, .year-heat-labels, .year-day-layer, .year-detail-colors {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  grid-template-columns: inherit;
-  grid-auto-rows: inherit;
-  gap: inherit;
-  pointer-events: none;
+/* One semantic date control owns its colour, number and optional notes.
+   Both display modes share the same grid and never insert overlay grids. */
+.year-page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
-.year-ink { transition: opacity 130ms ease-out; }
-.year-ink.is-outgoing { opacity: 0; transition-duration: 90ms; }
-.year-ink.is-entering { animation: year-ink-enter 130ms ease-out; }
-@keyframes year-ink-enter {
-  from { opacity: .25; }
-  to { opacity: 1; }
+.year-calendar {
+  flex: 1;
+  min-height: 0;
 }
-.year-heat-labels { transition: opacity 180ms ease-out; }
-.year-calendar-detail .year-heat-labels { opacity: 0; }
-.year-heat-labels > span {
+.year-page.is-year-mode-transition {
+  transition: background-color 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.year-day-number {
+  position: relative;
+  top: 1px;
+  grid-area: 1 / 1 / -1 / -1;
+  align-self: stretch;
+  min-height: 0;
+  min-width: 0;
   display: grid;
   place-items: center;
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  line-height: 1.05;
   color: color-mix(in srgb, var(--year-heat-ink) 28%, transparent);
-  transition: color 160ms ease-out;
+  pointer-events: none;
+  /* Keep the same compositing path at rest and in flight so the final frame
+     does not hand scaled date text back to a different rasterization path. */
+  transform: translate3d(0, var(--year-number-shift), 0)
+    scale(var(--year-number-scale));
+  transform-origin: center;
+  transition: color 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.year-month:is(:hover, :focus-within) .year-heat-labels > span,
-.year-heat-labels > .is-today {
+.year-calendar:not(.year-calendar-detail)
+  .year-month:is(:hover, :focus-within)
+  .year-day-number,
+.year-calendar:not(.year-calendar-detail) .year-day.is-today .year-day-number {
   color: var(--year-heat-ink);
 }
-.year-day-layer {
-  opacity: 0;
-  transition: opacity 180ms ease-out, transform 180ms var(--motion-ease);
+.year-calendar-detail .year-month:is(:hover, :focus-within) .year-day-number {
+  color: var(--theme-text-strong, #273830);
 }
-.year-day-layer > span { min-width: 0; }
-.year-calendar-detail .year-detail-cells:not(:empty) {
-  opacity: 1;
-  transform: none;
+.year-calendar-detail .year-day-number {
+  color: var(--theme-text, #35453e);
+}
+.year-calendar-detail .year-days {
+  --year-number-shift: -20%;
+  --year-number-scale: 0.9;
+  --year-detail-opacity: 1;
 }
 .year-detail-cell {
   position: relative;
-  border: 1px solid transparent;
-  border-radius: var(--ui-radius);
-  background-clip: padding-box;
+  top: -2px;
+  grid-area: 2 / 1 / 3 / 2;
+  align-self: start;
+  min-height: 0;
+  min-width: 0;
+  max-height: 100%;
+  overflow: hidden;
+  opacity: var(--year-detail-opacity);
+  pointer-events: none;
+  transition: none;
 }
-.year-detail-colors {
-  opacity: 0;
+/* Interpolate the actual painted properties, not inherited custom properties.
+   Both modes retain the same number, note and badge nodes and geometry. */
+html:not(.app-loading) body .year-calendar.is-mode-transition .year-day {
+  transition:
+    background-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease-out,
+    box-shadow 180ms ease-out;
+}
+.year-calendar.is-mode-transition .year-day-number {
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1) 80ms,
+    color 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.year-calendar.is-mode-transition.year-calendar-detail .year-day-number {
+  transition-delay: 0s, 0s;
+}
+.year-calendar.is-mode-transition :is(.year-detail-cell, .year-day-badge) {
+  transition: opacity 120ms ease-out;
+}
+.year-calendar.is-mode-transition.year-calendar-detail .year-detail-cell {
+  transition: opacity 220ms ease-out 60ms;
+}
+.year-calendar.is-mode-transition.year-calendar-detail .year-day-badge {
+  transition: opacity 180ms ease-out 80ms;
+}
+.year-calendar.is-mode-transition .year-day-number::after {
   transition: opacity 180ms ease-out;
 }
-.year-calendar-detail .year-detail-colors { opacity: 1; }
-.year-calendar-detail.is-year-navigating .year-day { --year-card-background: transparent; }
-.year-detail-colors > span {
-  border: 1px solid transparent;
-  border-radius: var(--ui-radius);
-  background-clip: padding-box;
+.year-calendar.is-mode-transition
+  .year-day:disabled
+  :is(.year-day-number, .year-detail-cell) {
+  transition: none;
 }
-.year-detail-colors > .is-workday { background-color: var(--theme-surface-soft, #edf4f0); }
-.year-detail-colors > .is-weekend { background-color: color-mix(in srgb, #dce8e3 74%, white); }
-.year-detail-colors > .is-holiday { background-color: color-mix(in srgb, #f4e7d6 68%, white); }
-.year-detail-colors > .is-makeup { background-color: color-mix(in srgb, #dfece4 74%, white); }
-.year-detail-cells { transform: translateY(4px); }
-.year-detail-cells > span, body button.year-day {
-  font-weight: 600;
-  line-height: 1.05;
-  font-variant-numeric: tabular-nums;
+.year-calendar:is(
+    .is-year-cells-leaving,
+    .is-year-cells-hidden,
+    .is-year-cells-entering
+  )
+  :is(.year-day-number, .year-day-note-track) {
+  transition: none;
 }
-.year-heat-labels > .is-today { position: relative; }
-.year-heat-labels > .is-today::after {
+.year-calendar:is(
+  .is-year-cells-leaving,
+  .is-year-cells-entering,
+  .is-year-cells-hidden
+) {
+  pointer-events: none;
+}
+.year-calendar.is-year-cells-hidden .year-day {
+  opacity: 0;
+}
+@property --year-cell-progress {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+.year-calendar:is(.is-year-cells-leaving, .is-year-cells-entering) .year-days {
+  /* Overscan only into the 3px gutters, covering fractional grid rounding. */
+  mask-size: calc((100% - 18px) / 7 + 1px) calc((100% - 15px) / 6 + 1px);
+  mask-repeat: no-repeat;
+}
+.year-calendar.is-year-cells-leaving .year-days {
+  animation: year-cell-leave var(--year-cell-duration, 304ms) linear both;
+}
+.year-calendar.is-year-cells-entering .year-days {
+  animation: year-cell-enter var(--year-cell-duration, 364ms) linear both;
+}
+@keyframes year-cell-leave {
+  from {
+    --year-cell-progress: 0;
+  }
+  to {
+    --year-cell-progress: 1;
+  }
+}
+@keyframes year-cell-enter {
+  from {
+    --year-cell-progress: 0;
+  }
+  to {
+    --year-cell-progress: 1;
+  }
+}
+.year-calendar-detail .year-day.is-workday {
+  --year-card-background: var(--theme-surface-soft, #edf4f0);
+}
+.year-calendar-detail .year-day.is-weekend {
+  --year-card-background: color-mix(in srgb, #dce8e3 74%, white);
+}
+.year-calendar-detail .year-day.is-holiday {
+  --year-card-background: color-mix(in srgb, #f4e7d6 68%, white);
+}
+.year-calendar-detail .year-day.is-makeup {
+  --year-card-background: color-mix(in srgb, #dfece4 74%, white);
+}
+.year-calendar-detail .year-day:disabled {
+  --year-card-background: transparent;
+}
+.year-day.is-today .year-day-number::after {
   content: "";
   position: absolute;
-  bottom: 5px;
+  /* The retained number wrapper spans the cell in both display modes. */
+  top: calc(50% + 0.55em + 1px);
   left: 50%;
   width: 10px;
   max-width: calc(100% - 6px);
   height: 2px;
   border-radius: var(--ui-radius);
   background: currentColor;
+  opacity: calc(1 - var(--year-detail-opacity));
   transform: translateX(-50%);
 }
-.year-detail-cell {
-  padding-top: calc((var(--year-card-height) - var(--year-detail-stack)) / 2);
-  color: var(--theme-text, #35453e);
-  font-size: 12px;
-}
-.year-detail-cells > .is-today {
-  color: var(--red);
+.year-day.is-today .year-day-number {
   font-weight: 700;
+}
+.year-calendar-detail .year-day.is-today .year-day-number {
+  color: var(--red);
 }
 .year-detail-cell[data-note]::after {
   content: attr(data-note);
@@ -1945,10 +2266,11 @@ body button.year-day:hover:not(:disabled) {
 }
 .year-detail-cell[data-note]::after,
 .year-day-note {
-  position: absolute;
-  inset-inline: 1px;
-  bottom: calc((var(--year-card-height) - var(--year-detail-stack)) / 2 + 1px);
+  position: relative;
+  display: block;
+  width: 100%;
   height: var(--year-note-height);
+  max-height: 100%;
   overflow: hidden;
   font-size: 9px;
   line-height: var(--year-note-height);
@@ -1966,7 +2288,9 @@ body button.year-day:hover:not(:disabled) {
 }
 .year-day-note-track > span {
   display: block;
+  flex: 0 0 var(--year-note-height);
   height: var(--year-note-height);
+  line-height: var(--year-note-height);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1981,6 +2305,7 @@ body button.year-day:hover:not(:disabled) {
   font-weight: 700;
   line-height: 1;
   letter-spacing: 0;
+  opacity: var(--year-detail-opacity);
 }
 .year-day-badge.is-rest {
   color: #a1443d;
@@ -1991,9 +2316,16 @@ body button.year-day:hover:not(:disabled) {
   background: #dbeee5;
 }
 @media (max-width: 540px) {
-  .year-detail-cell { font-size: 13px; }
-  .year-detail-cell[data-note]::after, .year-day-note { font-size: 10px; }
-  .year-day-badge { font-size: 8px; }
+  .year-day-number {
+    font-size: 13px;
+  }
+  .year-detail-cell[data-note]::after,
+  .year-day-note {
+    font-size: 10px;
+  }
+  .year-day-badge {
+    font-size: 8px;
+  }
 }
 
 body .calendar-footer .year-legend > span {
@@ -2038,7 +2370,10 @@ body .calendar-footer .year-scale > :is(.year-min, .year-max) {
   opacity: 1;
   transition: opacity 260ms ease;
 }
-body .calendar-footer .year-scale > :is(.year-min, .year-max)[aria-hidden="true"] {
+body
+  .calendar-footer
+  .year-scale
+  > :is(.year-min, .year-max)[aria-hidden="true"] {
   opacity: 0;
 }
 body .calendar-footer .year-scale > .year-min {
@@ -2067,6 +2402,9 @@ body .calendar .daytime-content {
   max-width: 100%;
 }
 body .calendar .day-planned-label {
+  /* Match the visible baseline of the rolling clock digits in the same row. */
+  position: relative;
+  top: 2px;
   flex: none;
   font-size: 14px;
   font-weight: 500;
@@ -2087,6 +2425,7 @@ body .calendar .dayhours:has(.day-planned-summary) {
 body .calendar .day-planned-summary {
   position: static;
   box-sizing: border-box;
+  padding-top: 4px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -2094,7 +2433,8 @@ body .calendar .day-planned-summary {
   width: 100%;
   min-width: 0;
 }
-body .calendar .calendar-planned-outgoing {
+body .calendar .calendar-planned-outgoing,
+body .calendar .calendar-day-content-outgoing {
   position: absolute;
   z-index: 1;
   pointer-events: none;
@@ -2206,15 +2546,18 @@ body .calendar .day-date .daynum {
 }
 body .calendar .day.today .day-date .daynum {
   width: calc(var(--date-circle-size) + 3px);
-  padding-right: 1px;
   border-radius: 5px;
 }
 body .calendar .day-date .daynum-text {
-  display: inline-block;
-  line-height: 1.3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  /* HarmonyOS digits sit slightly above the font's vertical midpoint. */
+  transform: translateY(0.03em);
 }
 body .calendar .day-date .daynum-text > .summary-number {
-  vertical-align: baseline;
+  display: flex;
   font-variant-numeric: inherit;
 }
 body .calendar .day-date .daynum-text .summary-number-column {
@@ -2222,10 +2565,10 @@ body .calendar .day-date .daynum-text .summary-number-column {
 }
 /* Date markers need a full label row when a desktop cell is too narrow. */
 @container calendar-panel (min-width: 700px) {
-  body .calendar .day:has(.date-markers) .daytop {
+  body .calendar .day:has(> .daytop .date-markers) .daytop {
     flex-wrap: wrap;
   }
-  body .calendar .day:has(.date-markers) .daykind {
+  body .calendar .day:has(> .daytop .date-markers) .daykind {
     flex: none;
     max-width: 100%;
     margin-left: auto;
@@ -2250,7 +2593,6 @@ body .calendar .day-date .daynum-text .summary-number-column {
 @media (1800px <= width < 2100px) and (min-height: 900px) {
   body .calendar .day.today .day-date .daynum {
     width: calc(var(--date-circle-size) + 4px);
-    padding-right: 0;
   }
 }
 @media (max-width: 540px) {
@@ -2260,60 +2602,196 @@ body .calendar .day-date .daynum-text .summary-number-column {
   body .calendar .day-date {
     gap: 4px;
   }
-  body .calendar .day:has(.payday-icon) .daytop {
+  body .calendar .day:has(> .daytop .payday-icon) .daytop {
     flex-wrap: wrap;
   }
 }
-/* Size against the stationary panel, including six-week months in every row. */
+/* Calendar density follows the viewport without querying its own flex/grid
+   ancestor or cascading measured heights through hundreds of date controls. */
 @media (min-width: 1151px) {
-  .panel-content-viewport:has(.year-calendar) {
-    container-type: size;
-  }
-  body .workspace .calendar.year-calendar {
+  body .workspace .year-calendar {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    align-content: space-evenly;
-    gap: 8px 14px;
+    grid-template-rows: repeat(3, minmax(0, 1fr));
+    align-content: stretch;
+    align-items: stretch;
+    overflow: hidden;
+    gap: 20px 14px;
     padding-block: 8px;
   }
   .year-month {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
     padding-block: 4px;
   }
   .year-days {
-    --year-card-height: clamp(24px, calc((100cqh - 204px) / 18), 56px);
-    --year-detail-stack: min(var(--year-card-height), clamp(28px, calc(var(--year-card-height) - 6px), 40px));
+    --year-card-height: clamp(18px, calc((100dvh - 360px) / 18), 56px);
+    --year-detail-stack: min(
+      var(--year-card-height),
+      clamp(28px, calc(var(--year-card-height) - 6px), 40px)
+    );
     --year-note-height: clamp(8px, calc(var(--year-card-height) - 24px), 14px);
+    min-height: 0;
+    grid-template-rows: repeat(6, minmax(0, 1fr));
+    grid-auto-rows: auto;
   }
-  .year-heat-labels > span {
-    font-size: clamp(12px, calc(var(--year-card-height) * 0.375), 18px);
+  body .year-days > button.year-day {
+    height: 100%;
+    min-height: 0;
+    max-height: none;
   }
-  .year-detail-cell {
-    font-size: clamp(11px, calc(var(--year-card-height) * 0.4 - 0.6px), 18px);
+  .year-day-number {
+    font-size: clamp(11px, calc(var(--year-card-height) * 0.32), 15px);
   }
   .year-detail-cell[data-note]::after,
   .year-day-note {
-    font-size: clamp(9px, calc(var(--year-card-height) * 0.27), 13px);
+    font-size: clamp(8px, calc(var(--year-card-height) * 0.23), 11px);
   }
 }
-.calendar .day > :is(.calendar-weather-icon, .calendar-weather-outgoing) {
+@media (min-width: 1151px) and (max-width: 1599px) {
+  .year-month h3 {
+    min-width: 0;
+  }
+  .year-month-number {
+    --year-month-marker-inset: 6px;
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 16px;
+  }
+  .year-month-stats {
+    flex-direction: column;
+    flex-shrink: 0;
+    gap: 0;
+    font-size: 10px;
+    line-height: 12px;
+  }
+  /* Narrow desktop cells retain legible dates; colour marks and the date's
+     accessible description carry the holiday/makeup status without overlap. */
+  .year-day-badge {
+    top: 1px;
+    right: 1px;
+    width: 3px;
+    height: 3px;
+    padding: 0;
+    overflow: hidden;
+    text-indent: -999px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+}
+.calendar
+  .day
+  :is(
+    .calendar-weather-icon,
+    .calendar-weather-outgoing,
+    .overtime-application-trigger
+  ) {
   position: absolute;
   right: 0.5rem;
   bottom: 0.5rem;
   width: clamp(32px, 3.5vw, 56px);
   height: clamp(32px, 3.5vw, 56px);
+}
+.calendar .day > :is(.calendar-weather-icon, .calendar-weather-outgoing) {
   pointer-events: none;
   z-index: 0;
   fill: currentColor;
   color: var(--theme-text-muted, #458b83);
   opacity: 0.4;
   filter: opacity(1);
-  transition: filter 180ms var(--motion-ease);
+  transition: filter 280ms ease-in-out;
 }
-:is(.calendar-weather-icon, .calendar-weather-outgoing) img { display: block; width: 100%; height: 100%; }
-.calendar.is-batch-editing .day > :is(.calendar-weather-icon, .calendar-weather-outgoing) {
+:is(.calendar-weather-icon, .calendar-weather-outgoing) img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.calendar .day .overtime-application-trigger {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+  padding: 1px;
+  border: 1px solid color-mix(in srgb, var(--ui-text) 12%, transparent);
+  border-radius: var(--ui-radius, 8px);
+  background: color-mix(in srgb, var(--ui-surface) 36%, transparent);
+  color: color-mix(in srgb, var(--ui-text) 78%, var(--ui-surface));
+  font: inherit;
+  font-size: clamp(9px, 0.9vw, 12px);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 4;
+  transition:
+    opacity 280ms ease-in-out,
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+.calendar .day .overtime-application-trigger svg {
+  width: calc(clamp(16px, 1.5vw, 24px) - 2px);
+  height: calc(clamp(16px, 1.5vw, 24px) - 2px);
+  flex-shrink: 0;
+}
+.calendar .day .overtime-application-trigger:hover {
+  border-color: color-mix(in srgb, var(--ui-text) 24%, transparent);
+  background: color-mix(in srgb, var(--ui-surface) 75%, transparent);
+  color: var(--ui-text);
+}
+.calendar .day .overtime-application-trigger:active {
+  border-color: color-mix(in srgb, var(--ui-text) 32%, transparent);
+  background: color-mix(in srgb, var(--ui-text) 8%, var(--ui-surface));
+}
+.calendar .day:is(:hover, :has(:focus-visible)) .overtime-application-trigger {
+  opacity: 1;
+  pointer-events: auto;
+}
+.calendar
+  .day.has-overtime-application:is(:hover, :has(:focus-visible))
+  > :is(.calendar-weather-icon, .calendar-weather-outgoing) {
+  filter: opacity(0);
+}
+.calendar .day .overtime-application-trigger:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+@media (hover: none) {
+  .calendar .day .overtime-application-trigger {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .calendar
+    .day.has-overtime-application
+    > :is(.calendar-weather-icon, .calendar-weather-outgoing) {
+    filter: opacity(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .calendar
+    .day
+    :is(
+      .overtime-application-trigger,
+      .calendar-weather-icon,
+      .calendar-weather-outgoing
+    ) {
+    transition: none;
+  }
+}
+.calendar.is-batch-editing
+  .day
+  > :is(.calendar-weather-icon, .calendar-weather-outgoing) {
   filter: opacity(0);
 }
 /* Soft holiday scenery and motifs extend beneath text and weather. */
-.calendar .day[data-holiday]:not([data-holiday="国庆"]):not(.full-leave)::after {
+.calendar
+  .day[data-holiday]:not([data-holiday="国庆"]):not(.full-leave)::after {
   content: "";
   position: absolute;
   inset: auto 0 0;
@@ -2322,14 +2800,6 @@ body .calendar .day-date .daynum-text .summary-number-column {
   opacity: 0.55;
   pointer-events: none;
   z-index: -1;
-}
-/* Keep leave artwork at the left, clear of weather. */
-#calendar .day.full-leave::before {
-  left: 0.5rem;
-  right: auto;
-  bottom: 0.5rem;
-  background-position: bottom left;
-  max-width: calc(100% - clamp(32px, 3.5vw, 56px) - 1.5rem);
 }
 body .calendar .day:is(.planned-overtime-day, .rest-overtime):not(.full-leave) {
   background-color: var(--day-surface);
@@ -2384,7 +2854,17 @@ body .panel-head .calendar-view-button-group button.icon-only {
   padding: 0;
   gap: 0;
 }
-body .panel-head .calendar-toolbar-actions :is(#batchToggle, #settingsOpen, #restore, #personalSettingsOpen, #pageSettingsOpen) .ui-icon,
+body
+  .panel-head
+  .calendar-toolbar-actions
+  :is(
+    #batchToggle,
+    #settingsOpen,
+    #restore,
+    #personalSettingsOpen,
+    #pageSettingsOpen
+  )
+  .ui-icon,
 body .panel-head #todayButton.icon-only .ui-icon {
   width: 1.285714rem;
   height: 1.285714rem;
@@ -2416,19 +2896,21 @@ body .calendar.is-batch-editing > .day.batch-eligible:not(.batchselected) {
   border-color: var(--theme-border, #aecdbf);
 }
 body .calendar.is-batch-editing > .day.batchselected {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  border-color: var(--day-selection-border);
+  box-shadow: var(--day-selection-shadow);
 }
 .calendar.is-batch-sweeping {
   user-select: none;
 }
 @media (hover: hover) {
-  body .calendar.is-batch-editing > .day.batch-eligible:not(.batchselected):hover {
+  body
+    .calendar.is-batch-editing
+    > .day.batch-eligible:not(.batchselected):hover {
     border-color: color-mix(in srgb, var(--accent) 45%, white);
   }
   body .calendar.is-batch-editing > .day.batch-eligible.batchselected:hover {
-    border-color: color-mix(in srgb, var(--accent) 90%, black);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 90%, black);
+    border-color: var(--day-selection-border);
+    box-shadow: var(--day-selection-shadow);
   }
 }
 /* Unavailable batch dates do not respond to pointer hover. */
@@ -2457,30 +2939,150 @@ body .calendar .date-markers {
   overflow: hidden;
   border-radius: 50%;
 }
-body .calendar .date-markers > .payday-icon {
+body .calendar .date-marker-track {
+  display: block;
+  width: 100%;
+  height: 100%;
+  flex: none;
   pointer-events: none;
-  position: absolute;
-  inset: 0;
+}
+body .calendar .date-marker-track > .payday-icon {
   width: 100%;
   height: 100%;
 }
-body .calendar .date-markers > .payday-icon:not(:first-child) {
-  opacity: 0;
+body .calendar .event-icon {
+  --date-marker-background: #f3e7d4;
 }
-/* The two marker types share a six-second cycle, holding each for three seconds.
-   CSS keeps API failures harmless and follows preference changes while open. */
-body .calendar .date-markers:has(> :nth-child(2)) > .payday-icon {
-  --marker-shift: 35%;
-  animation: date-marker-cycle 6s ease-in-out -6s infinite;
+/* Hold each event for 2.7s, then scroll for 0.3s. The final copy makes
+   the loop seamless. Six event kinds bound the possible track sizes. */
+body .calendar .date-marker-track[data-count="2"] {
+  animation: date-marker-scroll-2 6s ease-in-out infinite;
 }
-body .calendar .date-markers:has(> :nth-child(2)) > .payday-icon:nth-child(2) {
-  animation-delay: -3s;
+@keyframes date-marker-scroll-2 {
+  0%,
+  45% {
+    transform: translateY(-0%);
+  }
+  50%,
+  95% {
+    transform: translateY(-100%);
+  }
+  100% {
+    transform: translateY(-200%);
+  }
 }
-@keyframes date-marker-cycle {
-  0%, 44% { opacity: 1; transform: translateY(0); }
-  50% { opacity: 0; transform: translateY(calc(-1 * var(--marker-shift))); }
-  94% { opacity: 0; transform: translateY(var(--marker-shift)); }
-  100% { opacity: 1; transform: translateY(0); }
+body .calendar .date-marker-track[data-count="3"] {
+  animation: date-marker-scroll-3 9s ease-in-out infinite;
+}
+@keyframes date-marker-scroll-3 {
+  0%,
+  30% {
+    transform: translateY(-0%);
+  }
+  33.333333%,
+  63.333333% {
+    transform: translateY(-100%);
+  }
+  66.666667%,
+  96.666667% {
+    transform: translateY(-200%);
+  }
+  100% {
+    transform: translateY(-300%);
+  }
+}
+body .calendar .date-marker-track[data-count="4"] {
+  animation: date-marker-scroll-4 12s ease-in-out infinite;
+}
+@keyframes date-marker-scroll-4 {
+  0%,
+  22.5% {
+    transform: translateY(-0%);
+  }
+  25%,
+  47.5% {
+    transform: translateY(-100%);
+  }
+  50%,
+  72.5% {
+    transform: translateY(-200%);
+  }
+  75%,
+  97.5% {
+    transform: translateY(-300%);
+  }
+  100% {
+    transform: translateY(-400%);
+  }
+}
+body .calendar .date-marker-track[data-count="5"] {
+  animation: date-marker-scroll-5 15s ease-in-out infinite;
+}
+@keyframes date-marker-scroll-5 {
+  0%,
+  18% {
+    transform: translateY(-0%);
+  }
+  20%,
+  38% {
+    transform: translateY(-100%);
+  }
+  40%,
+  58% {
+    transform: translateY(-200%);
+  }
+  60%,
+  78% {
+    transform: translateY(-300%);
+  }
+  80%,
+  98% {
+    transform: translateY(-400%);
+  }
+  100% {
+    transform: translateY(-500%);
+  }
+}
+body .calendar .date-marker-track[data-count="6"] {
+  animation: date-marker-scroll-6 18s ease-in-out infinite;
+}
+@keyframes date-marker-scroll-6 {
+  0%,
+  15% {
+    transform: translateY(-0%);
+  }
+  16.666667%,
+  31.666667% {
+    transform: translateY(-100%);
+  }
+  33.333333%,
+  48.333333% {
+    transform: translateY(-200%);
+  }
+  50%,
+  65% {
+    transform: translateY(-300%);
+  }
+  66.666667%,
+  81.666667% {
+    transform: translateY(-400%);
+  }
+  83.333333%,
+  98.333333% {
+    transform: translateY(-500%);
+  }
+  100% {
+    transform: translateY(-600%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body .calendar .date-markers > .date-marker-track {
+    animation: none;
+    transform: none;
+  }
+}
+.calendar-navigation-columns > #calendar .date-marker-track {
+  animation-play-state: paused;
 }
 
 /* Keep complete metrics and date markers readable in seven narrow columns. */
@@ -2491,7 +3093,10 @@ body .calendar .date-markers:has(> :nth-child(2)) > .payday-icon:nth-child(2) {
   body .calendar .dayhours {
     font-size: 0.714286rem;
   }
-  body .calendar .dayhours :is(.day-overtime, .day-total-hours:not(.day-planned-hours)) {
+  body
+    .calendar
+    .dayhours
+    :is(.day-overtime, .day-total-hours:not(.day-planned-hours)) {
     font-size: 1em;
   }
   body .calendar .day-average {
@@ -2516,27 +3121,24 @@ body .calendar .date-markers:has(> :nth-child(2)) > .payday-icon:nth-child(2) {
 .calendar .day-footer > :is(.day-average, .daystatus) {
   transition: opacity 180ms var(--motion-ease);
 }
-.calendar.is-batch-editing .day.batch-eligible:not(.batchselected) > :is(.daytime, .dayhours),
-.calendar.is-batch-editing .day.batch-eligible:not(.batchselected) .day-footer > :is(.day-average, .daystatus) {
+.calendar.is-batch-editing
+  .day.batch-eligible:not(.batchselected)
+  > :is(.daytime, .dayhours),
+.calendar.is-batch-editing
+  .day.batch-eligible:not(.batchselected)
+  .day-footer
+  > :is(.day-average, .daystatus) {
   opacity: 0.3;
 }
-.calendar.is-batch-editing .day.batch-eligible .day-footer > .day-average.batch-average-affected {
+.calendar.is-batch-editing
+  .day.batch-eligible
+  .day-footer
+  > .day-average.batch-average-affected {
   opacity: 1;
 }
 .calendar .day-average.batch-average-affected {
-  display: grid;
-  grid-template-columns: max-content;
-  align-items: center;
-}
-.calendar .day-average.batch-average-affected > .day-average-value {
-  grid-column: 1;
-  grid-row: 1;
-}
-@container calendar-panel (max-width: 699px) {
-  .calendar .day-average {
-    display: grid;
-    grid-template-columns: max-content;
-  }
+  display: flex;
+  align-items: flex-end;
 }
 body .calendar.is-batch-editing > .day[aria-disabled="true"] {
   --day-opacity: 0.3;
@@ -2560,23 +3162,13 @@ body #monthTitle[aria-disabled="true"] {
   animation: none !important;
   transition: none !important;
 }
-/* Keep this layer out of the flex layout, including on holidays and leave days. */
-.calendar .day > .calendar-day-content-outgoing {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  pointer-events: none;
-}
-.calendar-day-content-outgoing * {
-  pointer-events: none !important;
-}
 
 /* A retained selection remains recognizable on the month grid's adjacent dates. */
 .workspace:not(.agenda-mode) .calendar .day.adjacent.selected {
   --day-opacity: 1;
   opacity: 1;
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  border-color: var(--day-selection-border);
+  box-shadow: var(--day-selection-shadow);
 }
 
 /* Keep page travel on composited layers; discard these hints with the snapshot. */
@@ -2585,6 +3177,19 @@ body #monthTitle[aria-disabled="true"] {
 }
 .calendar-navigation-copy {
   will-change: transform;
+}
+/* Month travel moves weekday columns inside the stationary grids. */
+/* Each moving layer keeps its original month's complete layout and crop.
+   The live grid stays still, so transforms never enlarge its scroll area. */
+.calendar-month-column {
+  position: absolute;
+  overflow: clip;
+  contain: layout paint;
+  pointer-events: none;
+}
+/* Class changes during a month redraw must follow their column's clock. */
+html:not(.app-loading) body .calendar-navigation-columns > #calendar > .day {
+  transition: none;
 }
 
 .calendar-navigation-copy .day > .agenda-card-items {
@@ -2644,15 +3249,22 @@ body .calendar-footer:has(.year-legend:not(.hidden)) .site-footer-status {
   body .calendar-footer:has(.site-music-controls:not([hidden])) {
     grid-template-columns: auto minmax(0, 1fr);
   }
-  body .calendar-footer:has(.site-music-controls:not([hidden])):has(.year-legend:not(.hidden)) {
+  body
+    .calendar-footer:has(.site-music-controls:not([hidden])):has(
+      .year-legend:not(.hidden)
+    ) {
     grid-template-columns: auto auto minmax(0, 1fr);
   }
 }
 
 /* Year overview sidebar is available before lazy analysis styles load. */
 body .editor.is-year-view #dayEditor,
-body .editor.is-year-view #batchBar { display: none !important; }
-.year-analysis-sidebar[hidden] { display: none !important; }
+body .editor.is-year-view #batchBar {
+  display: none !important;
+}
+.year-analysis-sidebar[hidden] {
+  display: none !important;
+}
 .year-analysis-sidebar {
   flex: none;
   min-height: 0;
@@ -2689,7 +3301,9 @@ body .editor .year-analysis-header > h2 {
   letter-spacing: normal;
 }
 @media (max-width: 699px) {
-  body .editor .year-analysis-header > h2 { font-size: 1.285714rem; }
+  body .editor .year-analysis-header > h2 {
+    font-size: 1.285714rem;
+  }
 }
 .year-analysis-cards {
   display: grid;
@@ -2707,20 +3321,47 @@ body .editor .year-analysis-header > h2 {
   min-height: 104px;
   padding: 16px 14px;
 }
-.year-analysis-cards > .card:first-child { grid-column: 1 / -1; }
-.year-analysis-cards .card-label { display: block; min-width: 0; font-size: var(--ui-font-size, 15px); font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
-.year-analysis-cards .metric { margin: 0; line-height: 1.2; font-size: clamp(20px, 2.1vw, 27px); overflow-wrap: anywhere; }
+.year-analysis-cards > .card:first-child {
+  grid-column: 1 / -1;
+}
+.year-analysis-cards .card-label {
+  display: block;
+  min-width: 0;
+  font-size: var(--ui-font-size, 15px);
+  font-weight: 650;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.year-analysis-cards .metric {
+  margin: 0;
+  line-height: 1.2;
+  font-size: clamp(20px, 2.1vw, 27px);
+  overflow-wrap: anywhere;
+}
 .year-analysis-cards > .card.average-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
   color: var(--ui-text, var(--ink));
-  background: var(--theme-surface-subtle, color-mix(in srgb, var(--ui-accent, var(--accent)) 4%, white));
+  background: var(
+    --theme-surface-subtle,
+    color-mix(in srgb, var(--ui-accent, var(--accent)) 4%, white)
+  );
   border-color: var(--ui-border, var(--theme-border-soft, var(--line)));
   box-shadow: none;
 }
-.year-analysis-cards > .card.average-card::after { display: none; }
-.year-analysis-cards > .card.average-card .card-label { align-self: start; color: var(--ui-muted, var(--muted)); }
-.year-analysis-cards > .card.average-card .metric { align-self: end; min-width: 0; font-size: clamp(34px, 3vw, 42px); text-align: right; }
+.year-analysis-cards > .card.average-card::after {
+  display: none;
+}
+.year-analysis-cards > .card.average-card .card-label {
+  align-self: start;
+  color: var(--ui-muted, var(--muted));
+}
+.year-analysis-cards > .card.average-card .metric {
+  align-self: end;
+  min-width: 0;
+  font-size: clamp(34px, 3vw, 42px);
+  text-align: right;
+}
 /* Emphasize dates, workday ordinals, planned hours and daily averages. */
 body .calendar .day,
 body .calendar .day * {

@@ -5,6 +5,12 @@
   let frame = 0;
   let numberTimer = null;
   let finishWaiting = null;
+  let splashAnimation = null;
+  let splashTimer = null;
+  let finishSplashWait = null;
+  let delayTimer = null;
+  let finishDelay = null;
+  let homeTimer = null;
   const prefetchAbort = new AbortController();
   let prefetchRetried = false;
   function prefetch() {
@@ -47,6 +53,32 @@
       if (!disposed) callback();
     });
   }
+  function finishSplash() {
+    clearTimeout(splashTimer);
+    splashTimer = null;
+    const animation = splashAnimation;
+    splashAnimation = null;
+    animation?.cancel();
+    const resolve = finishSplashWait;
+    finishSplashWait = null;
+    resolve?.();
+  }
+  function fadeSplash(splash) {
+    return new Promise((resolve) => {
+      finishSplashWait = resolve;
+      try {
+        splashAnimation = splash.animate([{ opacity: 1 }, { opacity: 0 }], {
+          duration: 300,
+          easing: "ease-out",
+          fill: "forwards",
+        });
+        void splashAnimation.finished.then(finishSplash, finishSplash);
+        splashTimer = setTimeout(finishSplash, 530);
+      } catch {
+        finishSplash();
+      }
+    });
+  }
   function dispose() {
     if (disposed) return;
     disposed = true;
@@ -56,27 +88,63 @@
     clearTimeout(numberTimer);
     numberTimer = null;
     clearTimeout(window.appRevealFallback);
+    clearTimeout(delayTimer);
+    clearTimeout(homeTimer);
+    delayTimer = homeTimer = null;
+    finishDelay?.();
+    finishDelay = null;
+    finishSplash();
+    document.documentElement.classList.remove(
+      "app-revealing",
+      "app-splash-hidden",
+    );
     document.removeEventListener("DOMContentLoaded", ready);
     document.removeEventListener("worktime:failed", dispose);
     removeEventListener("pagehide", dispose);
     finishWaiting?.();
   }
   const reveal = () => {
-    schedule(() => {
-      document
-        .querySelectorAll(".workspace>.panel,main.wrap>footer")
-        .forEach((element, index) =>
-          WorkTimeApp.ui.motion?.play(element, "motion-startup", index * 45),
-        );
-      document.documentElement.classList.remove("app-loading");
-      WorkTimeApp.ui.secondaryControllers?.afterIntro();
-      prefetch();
+    schedule(async () => {
+      clearTimeout(window.appRevealFallback);
+      const root = document.documentElement;
+      const splash = document.getElementById("startupSplash");
+      const animate =
+        root.classList.contains("app-loading") &&
+        !!splash?.animate &&
+        !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (animate) {
+        // Keep the actual homepage hidden until the splash is gone and the
+        // requested pause has elapsed; its display:contents host cannot fade.
+        await fadeSplash(splash);
+        if (disposed) return;
+        root.classList.add("app-splash-hidden");
+        await new Promise((resolve) => {
+          finishDelay = resolve;
+          delayTimer = setTimeout(() => {
+            delayTimer = null;
+            finishDelay = null;
+            resolve();
+          }, 100);
+        });
+        if (disposed) return;
+        root.classList.add("app-revealing");
+      }
+      root.classList.remove("app-loading", "app-splash-hidden");
+      const afterIntro = () => {
+        if (disposed) return;
+        homeTimer = null;
+        root.classList.remove("app-revealing");
+        WorkTimeApp.ui.background?.reveal();
+        WorkTimeApp.ui.secondaryControllers?.afterIntro();
+        prefetch();
+      };
+      if (animate) homeTimer = setTimeout(afterIntro, 350);
+      else afterIntro();
       numberTimer = setTimeout(() => {
         numberTimer = null;
         if (!disposed) WorkTimeApp.ui.numbers?.reveal();
       }, 200);
       WorkTimeApp.ui.notificationMotion?.reveal();
-      clearTimeout(window.appRevealFallback);
     });
   };
   async function ready() {

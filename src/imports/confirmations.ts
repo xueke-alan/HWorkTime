@@ -25,26 +25,14 @@ export const { state: restore, useSnapshot: useRestore } =
     backupBusy: false,
     showRetry: false,
   });
-export const { state: removal, useSnapshot: useRemoval } =
-  controllerState<Confirmation>({
-    visible: false,
-    summary: "",
-    busy: false,
-  });
 export const { state: reload, useSnapshot: useReload } = controllerState<{
   confirm: (() => void) | null;
 }>({ confirm: null });
 export const confirmations = {
   restore,
-  removal,
   reload,
   open(id: string) {
-    const state =
-      id === "restoreDialog"
-        ? restore
-        : id === "deleteImportDialog"
-          ? removal
-          : null;
+    const state = id === "restoreDialog" ? restore : null;
     if (!state) return false;
     state.visible = true;
     return true;

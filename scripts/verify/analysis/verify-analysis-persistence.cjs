@@ -144,7 +144,7 @@ async function verify() {
       );
       assert.match(
         await page.locator("#analysisSidebarScope").textContent(),
-        /手录.*已纳入/s,
+        /有效记录1 d/,
       );
       await page.reload();
       await ready(page);
@@ -171,7 +171,7 @@ async function verify() {
       assert.equal(await page.locator("#analysisManual").count(), 0);
       assert.equal(
         await page.locator("#monthTitle").getAttribute("aria-label"),
-        "本月作息",
+        "切换到年视图",
       );
       await selectWorkspaceCommand(page, "calendar");
       await analysis(page, false);

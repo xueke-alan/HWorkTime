@@ -81,7 +81,11 @@ const WorkTimeDomainBatch = (() => {
       }
     return days === state.days ? state : { ...state, days };
   }
-  return { resetBatchDay, applyBatchChanges };
+  /** Replay the session against the latest state before preview or atomic save. */
+  function applyBatchOperations(state, operations) {
+    return operations.reduce(applyBatchChanges, state);
+  }
+  return { resetBatchDay, applyBatchChanges, applyBatchOperations };
 })();
 
 WorkTimeApp.domain.batch = WorkTimeDomainBatch;

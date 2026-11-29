@@ -30,6 +30,28 @@ import "./styles/tokens.css";
 const borderRadius = 8;
 const buttonRadius = 5;
 
+const lightDangerButton = {
+  colorError: "#ae5966",
+  colorErrorHover: "#a95262",
+  colorErrorActive: "#a14d5d",
+  colorErrorBg: "#fffbfc",
+  colorErrorBgFilledHover: "#fff9fa",
+  colorErrorBgActive: "#fef8f9",
+  colorErrorOutline: "#ae596626",
+  dangerColor: "#ffffff",
+};
+
+const darkDangerButton = {
+  colorError: "#d18b92",
+  colorErrorHover: "#db98a0",
+  colorErrorActive: "#c87d85",
+  colorErrorBg: "#2c2024",
+  colorErrorBgFilledHover: "#312327",
+  colorErrorBgActive: "#34252a",
+  colorErrorOutline: "#d18b9226",
+  dangerColor: "#241719",
+};
+
 const locales: Record<string, typeof zhCN> = {
   "zh-CN": zhCN,
   "zh-TW": zhTW,
@@ -148,6 +170,7 @@ export function ApplicationTheme({ children }: PropsWithChildren) {
       },
       components: {
         Button: {
+          ...(dark ? darkDangerButton : lightDangerButton),
           borderRadius: buttonRadius,
           borderRadiusSM: buttonRadius,
           borderRadiusLG: buttonRadius,
@@ -196,7 +219,7 @@ export function ApplicationTheme({ children }: PropsWithChildren) {
         addIcon: <PlusIcon size="1em" />,
         removeIcon: <CloseIcon size="1em" />,
       }}
-      tag={{ closeIcon: <CloseIcon size="1em" /> }}
+      tag={{ closable: false, closeIcon: <CloseIcon size="1em" /> }}
       spin={{
         indicator: <SpinnerIcon size="1em" className="tabler-spinner" />,
       }}

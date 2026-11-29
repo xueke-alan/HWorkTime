@@ -1,6 +1,6 @@
-import Button from "antd/es/button";
+import Btn from "../components/Btn";
 import ToolbarSegmented from "./ToolbarSegmented";
-import { useLayoutEffect, useRef, useReducer, useState } from "react";
+import { useLayoutEffect, useRef, useReducer } from "react";
 import {
   CalendarTimeIcon,
   ChartLineUpIcon,
@@ -16,6 +16,24 @@ import { useLanguage } from "../ApplicationTheme";
 import "../styles/menubar.css";
 export type WorkspaceView = "calendar" | "analysis" | "agenda";
 
+function currentWorkspaceView(): WorkspaceView | "" {
+  if (
+    document.getElementById("analysisToggle")?.getAttribute("aria-pressed") ===
+    "true"
+  )
+    return "analysis";
+  if (
+    WorkTimeApp.isDevelopmentEnabled() &&
+    document.getElementById("agendaMode")?.getAttribute("aria-pressed") ===
+      "true"
+  )
+    return "agenda";
+  return document.getElementById("monthTitle")?.getAttribute("aria-pressed") ===
+    "true"
+    ? ""
+    : "calendar";
+}
+
 export default function WorkspaceMenubar() {
   useLanguage();
   const { t } = WorkTimeApp.i18n;
@@ -25,20 +43,25 @@ export default function WorkspaceMenubar() {
   const batchToggle = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   const settingsToggle = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   const [, refresh] = useReducer((n: number) => n + 1, 0);
-  const [pending, setPending] = useState<{ view: WorkspaceView } | null>(null);
   useLayoutEffect(() => {
     const bar = header.current!;
     const months = bar.querySelector<HTMLElement>(".month-controls")!;
     const views = viewControl.current!;
     const size = new ResizeObserver((entries) => {
       const entry = entries.find((entry) => entry.target === bar);
-      if (entry)
-        bar
+      if (entry) {
+        const editor = bar
           .closest<HTMLElement>(".workspace")
-          ?.style.setProperty(
-            "--workspace-toolbar-height",
-            entry.borderBoxSize[0].blockSize + "px",
-          );
+          ?.querySelector<HTMLElement>(":scope > .editor");
+        const height = entry.borderBoxSize[0].blockSize + "px";
+        // This inherited token reaches thousands of calendar descendants.
+        // Rewriting the same value invalidates their styles on every resize.
+        if (
+          editor?.style.getPropertyValue("--workspace-toolbar-height") !==
+          height
+        )
+          editor?.style.setProperty("--workspace-toolbar-height", height);
+      }
       bar.toggleAttribute(
         "data-views-inline",
         views.getBoundingClientRect().top <
@@ -81,21 +104,7 @@ export default function WorkspaceMenubar() {
     "agendaMode",
   ) as HTMLButtonElement | null;
   const development = WorkTimeApp.isDevelopmentEnabled();
-  const yearMode =
-    document.getElementById("monthTitle")?.getAttribute("aria-pressed") ===
-    "true";
-  const current =
-    analysis?.getAttribute("aria-pressed") === "true"
-      ? "analysis"
-      : development && agenda?.getAttribute("aria-pressed") === "true"
-        ? "agenda"
-        : yearMode
-          ? ""
-          : "calendar";
-  const selectedView =
-    pending?.view === "agenda" && !development
-      ? current
-      : (pending?.view ?? current);
+  const current = currentWorkspaceView();
   const batchPressed =
     batchToggle.current?.getAttribute("aria-pressed") === "true";
   const settingsPressed =
@@ -148,7 +157,8 @@ export default function WorkspaceMenubar() {
       <header ref={header} className="workspace-header panel-head">
         <div className="workspace-header-controls">
           <div className="row month-controls" data-ui="toolbar">
-            <Button
+            <Btn
+              iconSize={20}
               size="large"
               id="prevMonth"
               data-action-hint=""
@@ -158,10 +168,12 @@ export default function WorkspaceMenubar() {
               htmlType="button"
               icon={<CaretLeftIcon size="1em" />}
             />
-            <Button
+            <Btn
+              iconSize={20}
               size="large"
               htmlType="button"
               id="monthTitle"
+              layout="content"
               type="text"
               data-action-hint="calendarHint.yearView"
               tabIndex={0}
@@ -186,8 +198,9 @@ export default function WorkspaceMenubar() {
                 className="month-title-month year-month-month"
                 data-number-motion=""
               ></span>
-            </Button>
-            <Button
+            </Btn>
+            <Btn
+              iconSize={20}
               size="large"
               id="nextMonth"
               data-action-hint=""
@@ -197,7 +210,8 @@ export default function WorkspaceMenubar() {
               htmlType="button"
               icon={<CaretRightIcon size="1em" />}
             />
-            <Button
+            <Btn
+              iconSize={20}
               size="large"
               id="todayButton"
               data-action-hint=""
@@ -213,22 +227,16 @@ export default function WorkspaceMenubar() {
             controlRef={viewControl}
             className="workspace-views"
             aria-label={t("workspace.views")}
-            value={selectedView}
+            value={current}
+            getValue={currentWorkspaceView}
             options={options.map(({ value, label, icon: Icon, disabled }) => ({
               value,
               icon: <Icon size="1em" aria-hidden="true" />,
               label: <span data-view={value}>{label}</span>,
               disabled,
             }))}
-            onChange={async (view) => {
-              if (!view) return;
-              const request = { view };
-              setPending(request);
-              try {
-                await WorkTimeApp.ui.selectWorkspaceView?.(view);
-              } finally {
-                setPending((latest) => (latest === request ? null : latest));
-              }
+            onChange={(view) => {
+              if (view) return WorkTimeApp.ui.selectWorkspaceView?.(view);
             }}
           />
           <div
@@ -238,27 +246,34 @@ export default function WorkspaceMenubar() {
           >
             <div className="workspace-context-actions agenda-toolbar-region">
               <div className="agenda-toolbar-slot">
-                <Button
-                  ref={batchToggle}
-                  size="large"
-                  color={batchPressed ? "primary" : "default"}
-                  variant={batchPressed ? "solid" : "outlined"}
-                  id="batchToggle"
-                  data-action-hint=""
-                  htmlType="button"
-                  aria-label="批量填写"
-                  aria-pressed="false"
-                  data-hint-text="批量填写"
-                  data-i18n-aria-label="copy.3f712eac83"
-                  data-i18n-hint-text="copy.3f712eac83"
-                  className="hw-button ui-button icon-only"
-                  icon={<StackIcon size="1em" />}
-                />
+                <div
+                  className="workspace-function-item"
+                  data-workspace-function="month"
+                >
+                  <Btn
+                    iconSize={20}
+                    ref={batchToggle}
+                    size="large"
+                    color={batchPressed ? "primary" : "default"}
+                    variant={batchPressed ? "solid" : "outlined"}
+                    id="batchToggle"
+                    data-action-hint=""
+                    htmlType="button"
+                    aria-label="批量填写"
+                    aria-pressed="false"
+                    data-hint-text="批量填写"
+                    data-i18n-aria-label="copy.3f712eac83"
+                    data-i18n-hint-text="copy.3f712eac83"
+                    className="hw-button ui-button icon-only"
+                    icon={<StackIcon size="1em" />}
+                  />
+                </div>
               </div>
               <span className="workspace-action-divider" aria-hidden="true" />
             </div>
             <div className="workspace-permanent-actions">
-              <Button
+              <Btn
+                iconSize={20}
                 size="large"
                 id="restore"
                 data-action-hint="calendarHint.importBackup"
@@ -270,7 +285,8 @@ export default function WorkspaceMenubar() {
                 className="hw-button ui-button icon-only"
                 icon={<FloppyDiskIcon size="1em" />}
               />
-              <Button
+              <Btn
+                iconSize={20}
                 ref={settingsToggle}
                 size="large"
                 color={settingsPressed ? "primary" : "default"}
@@ -296,7 +312,8 @@ export default function WorkspaceMenubar() {
           className="workspace-command-host"
           aria-hidden="true"
         >
-          <Button
+          <Btn
+            iconSize={20}
             id="analysisToggle"
             data-action-hint=""
             htmlType="button"

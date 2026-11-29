@@ -4,7 +4,34 @@ type ShowWaveEffect = NonNullable<ConfigProviderProps["wave"]>["showEffect"];
 
 const activeWaves = new WeakMap<HTMLElement, () => void>();
 
+function transparent(color: string) {
+  return (
+    color === "transparent" ||
+    /^rgba\([^)]*,\s*0(?:\.0+)?\s*\)$/.test(color) ||
+    /\/\s*0(?:\.0+)?%?\s*\)$/.test(color)
+  );
+}
+
+function buttonWaveDisabled(target: HTMLElement) {
+  // Text/link variants stay wave-free even when hover adds a temporary fill.
+  if (target.matches(".ant-btn-variant-text, .ant-btn-variant-link"))
+    return true;
+  const style = getComputedStyle(target);
+  if (style.backgroundImage !== "none" || !transparent(style.backgroundColor))
+    return false;
+  // CSS can turn an outlined Ant button into a bare icon/text action.
+  return ["top", "right", "bottom", "left"].every(
+    (side) =>
+      parseFloat(style.getPropertyValue(`border-${side}-width`)) === 0 ||
+      ["none", "hidden"].includes(
+        style.getPropertyValue(`border-${side}-style`),
+      ) ||
+      transparent(style.getPropertyValue(`border-${side}-color`)),
+  );
+}
+
 export const showInsetWave: ShowWaveEffect = (target, { component, event }) => {
+  if (component === "Button" && buttonWaveDisabled(target)) return;
   if (component === "Checkbox" && !target.querySelector("input")?.checked)
     return;
   playInsetWave(target, event);

@@ -1,0 +1,10 @@
+.analysis-next-day {
+  position: relative;
+  top: -0.55em;
+  margin-inline-start: 2px;
+  font-size: 0.6em;
+  font-weight: 600;
+  line-height: 0;
+  vertical-align: baseline;
+  white-space: nowrap;
+}

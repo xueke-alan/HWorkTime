@@ -161,7 +161,7 @@ const { chromium } = require("playwright");
       await inspect("batch-populated");
       await page.locator("#batchCancel").click();
       await page.locator("#importOpen").click();
-      for (const button of ["#addTimeTemplate", "#dayImportTemplates"]) {
+      for (const button of ["#addTimeTemplate"]) {
         await clickSettingsControl(page, button);
         await inspect(button.slice(1));
         await page.locator("dialog:modal [data-close]").first().click();

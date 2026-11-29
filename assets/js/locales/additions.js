@@ -1,5 +1,825 @@
 "use strict";
 (() => {
+  const keys = [
+    "clearMonth",
+    "clearMonthTitle",
+    "clearMonthDescription",
+    "clearMonthConfirm",
+    "clearMonthDone",
+  ];
+  const labels = {
+    "zh-CN": [
+      "清空全部",
+      "清空全部手录数据？",
+      "将清空当月手录的上下班时间、次日标记和草稿。",
+      "确认清空",
+      "{month} 的手动工时已清空",
+    ],
+    "zh-TW": [
+      "清空全部",
+      "清空全部手動輸入資料？",
+      "將清空當月手動輸入的上下班時間、次日標記和草稿。",
+      "確認清空",
+      "{month} 的手動工時已清空",
+    ],
+    "zh-HK": [
+      "清空全部",
+      "清空全部手動輸入資料？",
+      "將清空當月手動輸入的上下班時間、翌日標記和草稿。",
+      "確認清空",
+      "{month} 的手動工時已清空",
+    ],
+    en: [
+      "Clear all",
+      "Clear all manual entries?",
+      "This will clear the selected month’s manual clock times, next-day flags and drafts.",
+      "Confirm clear",
+      "Manual hours for {month} cleared",
+    ],
+    ja: [
+      "すべて消去",
+      "手入力データをすべて消去しますか？",
+      "対象月の手入力の出退勤時刻、翌日フラグ、下書きを消去します。",
+      "消去する",
+      "{month} の手入力の勤務時間を消去しました",
+    ],
+    ko: [
+      "모두 지우기",
+      "수동 입력 데이터를 모두 지울까요?",
+      "선택한 달에 수동으로 입력한 출퇴근 시간, 다음 날 표시 및 초안을 지웁니다.",
+      "지우기 확인",
+      "{month}의 수동 근무 시간을 지웠습니다",
+    ],
+  };
+  for (const [language, values] of Object.entries(labels))
+    keys.forEach((key, index) => {
+      WorkTimeApp.data.locales[language]["editor." + key] = values[index];
+    });
+})();
+for (const [language, label] of Object.entries({
+  "zh-CN": "打卡时间",
+  "zh-TW": "打卡時間",
+  "zh-HK": "打卡時間",
+  en: "Punch times",
+  ja: "出退勤時刻",
+  ko: "출퇴근 시간",
+}))
+  WorkTimeApp.data.locales[language]["editor.punchTimes"] = label;
+for (const [language, labels] of Object.entries({
+  "zh-CN": ["导入数据", "手动录入", "暂无导入数据", "无数据"],
+  "zh-TW": ["匯入資料", "手動輸入", "暫無匯入資料", "無資料"],
+  "zh-HK": ["匯入資料", "手動輸入", "暫無匯入資料", "無資料"],
+  en: ["Imported data", "Manual entry", "No imported data", "No data"],
+  ja: ["インポートデータ", "手入力", "インポートデータなし", "データなし"],
+  ko: ["가져온 데이터", "수동 입력", "가져온 데이터 없음", "데이터 없음"],
+})) {
+  ["importedData", "manualData", "noImportedData", "noData"].forEach(
+    (key, index) => {
+      WorkTimeApp.data.locales[language]["editor." + key] = labels[index];
+    },
+  );
+}
+// Storage notices keep the cause and next step in two short lines.
+(() => {
+  const keys = [
+    "multipleWindows",
+    "unavailable",
+    "full",
+    "slow",
+    "readFailed",
+    "corrupt",
+    "unsupported",
+    "externalUpdate",
+    "saveFailed",
+    "recoveryFailed",
+  ];
+  const labels = {
+    "zh-CN": [
+      "其他窗口正在编辑，保存已暂停。\n请关闭其他 HWorkTime 页面。",
+      "浏览器存储不可用，请检查权限。\n重新打开前请先备份当前修改。",
+      "存储空间不足，修改尚未保存。\n请先备份，再释放空间。",
+      "保存超时，修改尚未保存。\n请先备份，稍后重试。",
+      "无法读取数据，请先备份修改。\n再重新打开页面。",
+      "数据无法读取，当前为临时数据。\n请从备份菜单恢复。",
+      "数据版本较新，请先更新应用。",
+      "其他页面已更新数据。\n请备份本页修改后重新打开。",
+      "修改尚未保存。\n请先备份并检查存储权限。",
+      "暂时无法恢复保存。\n请备份当前修改后重新打开。",
+    ],
+    "zh-TW": [
+      "其他視窗正在編輯，儲存已暫停。\n請關閉其他 HWorkTime 頁面。",
+      "瀏覽器儲存無法使用，請檢查權限。\n重新開啟前請先備份修改。",
+      "儲存空間不足，修改尚未儲存。\n請先備份，再釋放空間。",
+      "儲存逾時，修改尚未儲存。\n請先備份，稍後再試。",
+      "無法讀取資料，請先備份修改。\n再重新開啟頁面。",
+      "資料無法讀取，目前為暫存資料。\n請從備份選單還原。",
+      "資料版本較新，請先更新應用程式。",
+      "其他頁面已更新資料。\n請備份本頁修改後重新開啟。",
+      "修改尚未儲存。\n請先備份並檢查儲存權限。",
+      "暫時無法恢復儲存。\n請備份目前修改後重新開啟。",
+    ],
+    "zh-HK": [
+      "其他視窗正在編輯，儲存已暫停。\n請關閉其他 HWorkTime 頁面。",
+      "瀏覽器儲存無法使用，請檢查權限。\n重新開啟前請先備份修改。",
+      "儲存空間不足，修改尚未儲存。\n請先備份，再釋放空間。",
+      "儲存逾時，修改尚未儲存。\n請先備份，稍後再試。",
+      "無法讀取資料，請先備份修改。\n再重新開啟頁面。",
+      "資料無法讀取，目前為暫存資料。\n請從備份選單還原。",
+      "資料版本較新，請先更新應用程式。",
+      "其他頁面已更新資料。\n請備份本頁修改後重新開啟。",
+      "修改尚未儲存。\n請先備份並檢查儲存權限。",
+      "暫時無法恢復儲存。\n請備份目前修改後重新開啟。",
+    ],
+    en: [
+      "Saving paused: another window is editing.\nClose other HWorkTime pages.",
+      "Storage unavailable. Check permissions.\nBack up changes before reopening.",
+      "Storage full. Changes are not saved.\nBack up, then free up space.",
+      "Saving timed out. Changes are not saved.\nBack up and try again later.",
+      "Saved data could not be read.\nBack up changes before reopening.",
+      "Showing temporary data.\nRestore a copy from the backup menu.",
+      "Newer data version. Update HWorkTime.",
+      "Another page saved newer data.\nBack up this window, then reopen.",
+      "Changes are not saved.\nBack up and check storage permissions.",
+      "Saving could not resume.\nBack up changes, then reopen.",
+    ],
+    ja: [
+      "別のウィンドウが編集中のため保存を停止中です。\n他の HWorkTime ページを閉じてください。",
+      "保存領域にアクセスできません。権限を確認し、\n開き直す前に変更をバックアップしてください。",
+      "空き容量不足のため未保存です。\nバックアップ後に空き容量を確保してください。",
+      "保存がタイムアウトし、変更は未保存です。\nバックアップ後に再度お試しください。",
+      "保存データを読み込めません。\n変更をバックアップして開き直してください。",
+      "一時データを表示しています。\nバックアップメニューから復元してください。",
+      "新しい形式のデータです。アプリを更新してください。",
+      "別のページで新しいデータが保存されました。\n変更をバックアップして開き直してください。",
+      "変更は未保存です。\nバックアップし、保存権限を確認してください。",
+      "保存を再開できません。\n変更をバックアップして開き直してください。",
+    ],
+    ko: [
+      "다른 창에서 편집 중이라 저장을 중지했습니다.\n다른 HWorkTime 페이지를 닫아 주세요.",
+      "저장소에 접근할 수 없습니다. 권한을 확인하세요.\n다시 열기 전에 변경 내용을 백업하세요.",
+      "저장 공간이 부족해 저장되지 않았습니다.\n백업한 다음 여유 공간을 확보하세요.",
+      "저장 시간이 초과되어 저장되지 않았습니다.\n백업한 다음 나중에 다시 시도하세요.",
+      "저장된 데이터를 읽을 수 없습니다.\n변경 내용을 백업한 다음 다시 여세요.",
+      "임시 데이터를 표시하고 있습니다.\n백업 메뉴에서 사본을 복원하세요.",
+      "최신 버전의 데이터입니다. 앱을 업데이트하세요.",
+      "다른 페이지에서 새 데이터를 저장했습니다.\n현재 변경 내용을 백업한 다음 다시 여세요.",
+      "변경 내용이 저장되지 않았습니다.\n백업한 다음 저장 권한을 확인하세요.",
+      "저장을 재개할 수 없습니다.\n변경 내용을 백업한 다음 다시 여세요.",
+    ],
+  };
+  for (const [language, values] of Object.entries(labels))
+    keys.forEach((key, index) => {
+      WorkTimeApp.data.locales[language]["storageNotice." + key] =
+        values[index];
+    });
+})();
+// Persistent notification headings; descriptions retain their existing copy.
+(() => {
+  const keys = [
+    "storageTitle",
+    "timeTitle",
+    "oaTitle",
+    "setupTitle",
+    "yearTitle",
+    "feedbackTitle",
+    "errorTitle",
+    "warningTitle",
+    "summary",
+    "errors",
+    "warnings",
+    "notices",
+  ];
+  const labels = {
+    "zh-CN": [
+      "存储异常",
+      "打卡时间异常",
+      "导入待更新",
+      "作息待完善",
+      "节假日提示",
+      "操作通知",
+      "操作未完成",
+      "操作提醒",
+      "通知统计",
+      "错误",
+      "警告",
+      "通知",
+    ],
+    "zh-TW": [
+      "儲存異常",
+      "打卡時間異常",
+      "匯入待更新",
+      "作息待完善",
+      "假日提示",
+      "操作通知",
+      "操作未完成",
+      "操作提醒",
+      "通知統計",
+      "錯誤",
+      "警告",
+      "通知",
+    ],
+    "zh-HK": [
+      "儲存異常",
+      "打卡時間異常",
+      "匯入待更新",
+      "作息待完善",
+      "假期提示",
+      "操作通知",
+      "操作未完成",
+      "操作提醒",
+      "通知統計",
+      "錯誤",
+      "警告",
+      "通知",
+    ],
+    en: [
+      "Storage issue",
+      "Check attendance times",
+      "Update OA data",
+      "Complete schedule settings",
+      "Holiday data notice",
+      "Activity update",
+      "Action incomplete",
+      "Action reminder",
+      "Notification counts",
+      "Errors",
+      "Warnings",
+      "Notices",
+    ],
+    ja: [
+      "保存に関する問題",
+      "打刻時刻の異常",
+      "OA データの更新が必要です",
+      "勤務設定を完了してください",
+      "祝日データのお知らせ",
+      "操作のお知らせ",
+      "操作が完了しませんでした",
+      "操作の注意事項",
+      "通知の件数",
+      "エラー",
+      "警告",
+      "通知",
+    ],
+    ko: [
+      "저장 문제",
+      "출퇴근 시간 이상",
+      "OA 데이터 업데이트 필요",
+      "근무 설정을 완료해 주세요",
+      "공휴일 데이터 안내",
+      "작업 알림",
+      "작업 미완료",
+      "작업 주의 사항",
+      "알림 개수",
+      "오류",
+      "경고",
+      "알림",
+    ],
+  };
+  for (const [language, values] of Object.entries(labels))
+    keys.forEach((key, index) => {
+      WorkTimeApp.data.locales[language]["notifications." + key] =
+        values[index];
+    });
+})();
+for (const [language, [all, noMatches, clearNonErrors]] of Object.entries({
+  "zh-CN": ["全部", "暂无此类通知", "清除非错误通知"],
+  "zh-TW": ["全部", "暫無此類通知", "清除非錯誤通知"],
+  "zh-HK": ["全部", "暫無此類通知", "清除非錯誤通知"],
+  en: [
+    "All",
+    "No notifications in this category",
+    "Clear non-error notifications",
+  ],
+  ja: ["すべて", "この種類の通知はありません", "エラー以外の通知を削除"],
+  ko: ["전체", "이 유형의 알림이 없습니다", "오류 이외의 알림 삭제"],
+})) {
+  WorkTimeApp.data.locales[language]["notifications.all"] = all;
+  WorkTimeApp.data.locales[language]["notifications.noMatches"] = noMatches;
+  WorkTimeApp.data.locales[language]["notifications.clearNonErrors"] =
+    clearNonErrors;
+}
+// The notification empty state shares the countdown's calm, centered treatment.
+for (const [language, label] of Object.entries({
+  "zh-CN": "一切正常",
+  "zh-TW": "一切正常",
+  "zh-HK": "一切正常",
+  en: "All clear",
+  ja: "すべて正常です",
+  ko: "모두 정상이에요",
+})) {
+  WorkTimeApp.data.locales[language]["notifications.allClear"] = label;
+}
+// Small calendar celebrations use the same event data in cards and tooltips.
+(() => {
+  const keys = [
+    "winter-solstice",
+    "winter-solsticeNote",
+    "autumn-tea",
+    "autumn-teaNote",
+    "holiday-eve",
+    "holiday-eveShort",
+    "holiday-eveVacation",
+    "holiday-eveNote",
+    "holiday-eveAtLeastNote",
+    "holiday-eveLeave",
+    "milestone",
+    "milestoneNote",
+  ];
+  const labels = {
+    "zh-CN": [
+      "冬至",
+      "记得吃饺子",
+      "秋天第一杯奶茶",
+      "立秋，来杯奶茶",
+      "长假前夕",
+      "小长假前夕",
+      "度假前夕",
+      "明天开始，休息 {days} 天",
+      "明天开始，至少休息 {days} 天",
+      "含请假 {leaveDays} 天",
+      "入职第 {count} 天",
+      "自然日累计，含入职当天",
+    ],
+    "zh-TW": [
+      "冬至",
+      "記得吃餃子",
+      "秋天第一杯奶茶",
+      "立秋，來杯奶茶",
+      "長假前夕",
+      "小長假前夕",
+      "度假前夕",
+      "明天開始，休息 {days} 天",
+      "明天開始，至少休息 {days} 天",
+      "含請假 {leaveDays} 天",
+      "到職第 {count} 天",
+      "按日曆天數計，含到職當天",
+    ],
+    "zh-HK": [
+      "冬至",
+      "記得吃餃子",
+      "秋天第一杯奶茶",
+      "立秋，來杯奶茶",
+      "長假前夕",
+      "小長假前夕",
+      "度假前夕",
+      "明天開始，休息 {days} 天",
+      "明天開始，至少休息 {days} 天",
+      "含請假 {leaveDays} 天",
+      "入職第 {count} 天",
+      "按日曆天數計，含入職當天",
+    ],
+    en: [
+      "Winter solstice",
+      "Time for dumplings",
+      "Autumn's first milk tea",
+      "Start of Autumn · Tea time",
+      "Before a long break",
+      "Before a short break",
+      "Before a vacation",
+      "A {days}-day break starts tomorrow",
+      "At least {days} days off from tomorrow",
+      "Includes {leaveDays} leave days",
+      "Day {count} since joining",
+      "Calendar days · First day included",
+    ],
+    ja: [
+      "冬至",
+      "餃子をどうぞ",
+      "秋の最初のミルクティー",
+      "立秋にミルクティーを",
+      "大型連休の前日",
+      "短い連休の前日",
+      "バカンス前日",
+      "明日から{days}連休",
+      "明日から{days}日以上の連休",
+      "休暇{leaveDays}日を含む",
+      "入社から {count} 日目",
+      "入社日を含む暦日で集計",
+    ],
+    ko: [
+      "동지",
+      "만두를 즐겨 보세요",
+      "가을 첫 밀크티",
+      "입추에는 밀크티 한 잔",
+      "긴 연휴 전날",
+      "짧은 연휴 전날",
+      "휴가 전날",
+      "내일부터 {days}일 연휴",
+      "내일부터 {days}일 이상 연휴",
+      "휴가 {leaveDays}일 포함",
+      "입사 {count}일째",
+      "입사일 포함, 달력 일수 기준",
+    ],
+  };
+  for (const [language, values] of Object.entries(labels))
+    keys.forEach((key, index) => {
+      WorkTimeApp.data.locales[language]["calendarMarker." + key] =
+        values[index];
+    });
+})();
+for (const [language, label] of Object.entries({
+  "zh-CN": "跨日衔接",
+  "zh-TW": "跨日銜接",
+  "zh-HK": "跨日銜接",
+  en: "Overnight continuation",
+  ja: "日付をまたぐ継続",
+  ko: "자정을 넘겨 이어짐",
+})) {
+  WorkTimeApp.data.locales[language]["analysis.midnightContinuation"] = label;
+}
+// Overtime application fields, template guidance and recoverable errors.
+for (const [language, label] of Object.entries({
+  "zh-CN": "申报表",
+  "zh-TW": "申報表",
+  "zh-HK": "申報表",
+  en: "Form",
+  ja: "申請書",
+  ko: "신청서",
+})) {
+  WorkTimeApp.data.locales[language]["overtime.form"] = label;
+}
+(() => {
+  const keys = [
+    "title",
+    "back",
+    "name",
+    "department",
+    "officeLocation",
+    "overtimePeriod",
+    "start",
+    "end",
+    "overtimeContent",
+    "averageHours",
+    "requirementScreenshot",
+    "pasteHint",
+    "chooseImage",
+    "replaceImage",
+    "removeImage",
+    "loadTemplate",
+    "download",
+    "noTemplate",
+    "templateHelp",
+    "templateHint",
+    "storageWarning",
+    "required",
+    "invalidPeriod",
+    "invalidHours",
+    "templateRequired",
+    "invalidTemplate",
+    "unknownPlaceholder",
+    "screenshotCell",
+    "missingScreenshot",
+    "invalidImage",
+    "exportFailed",
+  ];
+  const rows = {
+    "zh-CN": [
+      "申报加班",
+      "返回日期编辑",
+      "名字",
+      "部门",
+      "办公地点",
+      "申报加班时间段",
+      "开始",
+      "结束",
+      "加班内容",
+      "平均工时（小时）",
+      "加班需求截图",
+      "点击此区域后粘贴图片，或选择 PNG、JPEG、WebP 图片（最多 20 MB）。",
+      "选择图片",
+      "替换图片",
+      "移除图片",
+      "载入模板",
+      "下载申请表",
+      "尚未载入模板",
+      "模板占位符说明",
+      "在 .xlsx 单元格中填写下列英文占位符。截图占位符须独占单元格；可合并单元格扩大图片区域，图片会等比例放入。",
+      "部分本地缓存无法读取或保存，当前页面仍可填写和下载；下次可能需要重新输入或载入模板。",
+      "请填写全部字段并添加需求截图。",
+      "请填写有效的起止时间，结束时间必须晚于开始时间。",
+      "请输入有效的平均工时数字。",
+      "请先载入 Excel 模板。",
+      "模板无效，请选择不超过 20 MB、未加密的 .xlsx 文件。",
+      "模板包含未知占位符，请按占位符说明修改后重新载入。",
+      "截图占位符必须独占一个可见单元格或合并区域。",
+      "模板中缺少 {{requirementScreenshot}} 截图占位符。",
+      "无法读取图片，请选择不超过 20 MB 的 PNG、JPEG 或 WebP 图片。",
+      "申请表生成失败，请检查模板后重试。",
+    ],
+    en: [
+      "Apply for overtime",
+      "Back to day editor",
+      "Name",
+      "Department",
+      "Office location",
+      "Overtime period",
+      "Start",
+      "End",
+      "Overtime details",
+      "Average hours",
+      "Overtime request screenshot",
+      "Focus here to paste an image, or choose a PNG, JPEG or WebP image (up to 20 MB).",
+      "Choose image",
+      "Replace image",
+      "Remove image",
+      "Load template",
+      "Download form",
+      "No template loaded",
+      "Template placeholders",
+      "Use these English placeholders in .xlsx cells. The screenshot placeholder must occupy its own cell; merge cells for a larger image area. Images retain their aspect ratio.",
+      "Some local data could not be read or saved. You can still fill in and download this form; you may need to enter values or load a template again next time.",
+      "Complete all fields and add a screenshot.",
+      "Enter valid start and end times. The end must be after the start.",
+      "Enter a valid number for average hours.",
+      "Load an Excel template first.",
+      "Invalid template. Choose an unencrypted .xlsx file up to 20 MB.",
+      "The template contains an unknown placeholder. Check the placeholder guide and reload it.",
+      "The screenshot placeholder must occupy its own visible cell or merged area.",
+      "The template needs a {{requirementScreenshot}} placeholder.",
+      "Could not read the image. Choose a PNG, JPEG or WebP image up to 20 MB.",
+      "Could not generate the form. Check the template and retry.",
+    ],
+    "zh-TW": [
+      "申報加班",
+      "返回日期編輯",
+      "名字",
+      "部門",
+      "辦公地點",
+      "申報加班時段",
+      "開始",
+      "結束",
+      "加班內容",
+      "平均工時（小時）",
+      "加班需求截圖",
+      "點選此區域後貼上圖片，或選擇 PNG、JPEG、WebP 圖片（最多 20 MB）。",
+      "選擇圖片",
+      "替換圖片",
+      "移除圖片",
+      "載入範本",
+      "下載申請表",
+      "尚未載入範本",
+      "範本預留位置說明",
+      "在 .xlsx 儲存格中填入下列英文預留位置。截圖預留位置須獨佔儲存格；可合併儲存格擴大圖片區域，圖片會等比例放入。",
+      "部分本機快取無法讀取或儲存，目前仍可填寫和下載；下次可能需要重新輸入或載入範本。",
+      "請填寫全部欄位並加入需求截圖。",
+      "請填寫有效的起訖時間，結束時間必須晚於開始時間。",
+      "請輸入有效的平均工時數字。",
+      "請先載入 Excel 範本。",
+      "範本無效，請選擇不超過 20 MB、未加密的 .xlsx 檔案。",
+      "範本包含未知預留位置，請依說明修改後重新載入。",
+      "截圖預留位置必須獨佔可見儲存格或合併區域。",
+      "範本缺少 {{requirementScreenshot}} 截圖預留位置。",
+      "無法讀取圖片，請選擇不超過 20 MB 的 PNG、JPEG 或 WebP 圖片。",
+      "申請表產生失敗，請檢查範本後重試。",
+    ],
+    "zh-HK": [
+      "申報加班",
+      "返回日期編輯",
+      "名字",
+      "部門",
+      "辦公地點",
+      "申報加班時段",
+      "開始",
+      "結束",
+      "加班內容",
+      "平均工時（小時）",
+      "加班需求截圖",
+      "點選此區域後貼上圖片，或選擇 PNG、JPEG、WebP 圖片（最多 20 MB）。",
+      "選擇圖片",
+      "替換圖片",
+      "移除圖片",
+      "載入範本",
+      "下載申請表",
+      "尚未載入範本",
+      "範本佔位符說明",
+      "在 .xlsx 儲存格中填入下列英文佔位符。截圖佔位符須獨佔儲存格；可合併儲存格擴大圖片區域，圖片會等比例放入。",
+      "部分本機快取無法讀取或儲存，目前仍可填寫和下載；下次可能需要重新輸入或載入範本。",
+      "請填寫全部欄位並加入需求截圖。",
+      "請填寫有效的起止時間，結束時間必須晚於開始時間。",
+      "請輸入有效的平均工時數字。",
+      "請先載入 Excel 範本。",
+      "範本無效，請選擇不超過 20 MB、未加密的 .xlsx 檔案。",
+      "範本包含未知佔位符，請依說明修改後重新載入。",
+      "截圖佔位符必須獨佔可見儲存格或合併區域。",
+      "範本缺少 {{requirementScreenshot}} 截圖佔位符。",
+      "無法讀取圖片，請選擇不超過 20 MB 的 PNG、JPEG 或 WebP 圖片。",
+      "申請表產生失敗，請檢查範本後重試。",
+    ],
+    ja: [
+      "残業申請",
+      "日付の編集に戻る",
+      "名前",
+      "部署",
+      "勤務場所",
+      "申請する残業時間帯",
+      "開始",
+      "終了",
+      "残業内容",
+      "平均時間（時間）",
+      "残業依頼の画像",
+      "ここを選択して画像を貼り付けるか、PNG・JPEG・WebP を選択してください（最大20 MB）。",
+      "画像を選択",
+      "画像を差し替え",
+      "画像を削除",
+      "テンプレート読込",
+      "申請書をダウンロード",
+      "テンプレート未読込",
+      "プレースホルダーの説明",
+      ".xlsx のセルに以下の英語のプレースホルダーを入力します。画像用はセル単独で配置してください。セルを結合すると画像領域を広げられます。縦横比は保持されます。",
+      "一部のローカルデータを読み取りまたは保存できませんでした。入力とダウンロードは可能ですが、次回は再入力やテンプレートの再読込が必要になる場合があります。",
+      "すべての項目を入力し、画像を追加してください。",
+      "有効な開始・終了日時を入力してください。終了は開始より後にしてください。",
+      "平均時間に有効な数値を入力してください。",
+      "先に Excel テンプレートを読み込んでください。",
+      "無効なテンプレートです。暗号化されていない20 MB以下の .xlsx を選択してください。",
+      "不明なプレースホルダーがあります。説明を確認して再読込してください。",
+      "画像用プレースホルダーは表示されるセルまたは結合領域に単独で配置してください。",
+      "{{requirementScreenshot}} プレースホルダーが必要です。",
+      "画像を読み込めません。20 MB以下の PNG・JPEG・WebP を選択してください。",
+      "申請書を生成できませんでした。テンプレートを確認して再試行してください。",
+    ],
+    ko: [
+      "초과 근무 신청",
+      "날짜 편집으로 돌아가기",
+      "이름",
+      "부서",
+      "근무 장소",
+      "신청 초과 근무 기간",
+      "시작",
+      "종료",
+      "초과 근무 내용",
+      "평균 근무 시간",
+      "초과 근무 요청 이미지",
+      "여기를 선택하여 이미지를 붙여넣거나 PNG, JPEG, WebP 이미지를 선택하세요(최대 20 MB).",
+      "이미지 선택",
+      "이미지 교체",
+      "이미지 제거",
+      "템플릿 불러오기",
+      "신청서 다운로드",
+      "템플릿 없음",
+      "템플릿 자리표시자 안내",
+      ".xlsx 셀에 아래 영문 자리표시자를 입력하세요. 이미지 자리표시자는 셀 하나를 단독으로 사용해야 합니다. 셀을 병합하면 이미지 영역이 커집니다. 이미지 비율은 유지됩니다.",
+      "일부 로컬 데이터를 읽거나 저장하지 못했습니다. 입력과 다운로드는 가능하지만 다음에 다시 입력하거나 템플릿을 불러와야 할 수 있습니다.",
+      "모든 항목을 입력하고 이미지를 추가하세요.",
+      "올바른 시작 및 종료 시간을 입력하세요. 종료 시간은 시작 시간보다 늦어야 합니다.",
+      "평균 시간에 올바른 숫자를 입력하세요.",
+      "먼저 Excel 템플릿을 불러오세요.",
+      "잘못된 템플릿입니다. 암호화되지 않은 20 MB 이하의 .xlsx 파일을 선택하세요.",
+      "알 수 없는 자리표시자가 있습니다. 안내를 확인하고 다시 불러오세요.",
+      "이미지 자리표시자는 표시되는 셀 또는 병합 영역을 단독으로 사용해야 합니다.",
+      "{{requirementScreenshot}} 자리표시자가 필요합니다.",
+      "이미지를 읽을 수 없습니다. 20 MB 이하의 PNG, JPEG 또는 WebP 이미지를 선택하세요.",
+      "신청서를 생성하지 못했습니다. 템플릿을 확인하고 다시 시도하세요.",
+    ],
+  };
+  for (const [language, values] of Object.entries(rows))
+    keys.forEach((key, index) => {
+      WorkTimeApp.data.locales[language]["overtime." + key] = values[index];
+    });
+})();
+(() => {
+  const rows = {
+    "zh-CN": [
+      "分类",
+      "已按月合并为 {months} 次导入，共 {dates} 个有效日期",
+      "已按月份分类",
+      "合并保存失败，原记录已保留，请重试",
+      "知道了",
+    ],
+    en: [
+      "Classify",
+      "Merged into {months} monthly imports with {dates} valid dates.",
+      "Already classified by month.",
+      "Could not save the merge. Original records were kept. Please retry.",
+      "OK",
+    ],
+    "zh-TW": [
+      "分類",
+      "已按月合併為 {months} 次匯入，共 {dates} 個有效日期",
+      "已按月份分類",
+      "合併儲存失敗，原記錄已保留，請重試",
+      "知道了",
+    ],
+    "zh-HK": [
+      "分類",
+      "已按月合併為 {months} 次匯入，共 {dates} 個有效日期",
+      "已按月份分類",
+      "合併儲存失敗，原記錄已保留，請重試",
+      "知道了",
+    ],
+    ko: [
+      "분류",
+      "월별 가져오기 {months}개, 유효 날짜 {dates}개로 병합했습니다.",
+      "이미 월별로 분류되어 있습니다.",
+      "병합 결과를 저장하지 못했습니다. 원본 기록은 유지됩니다. 다시 시도하세요.",
+      "확인",
+    ],
+    ja: [
+      "分類",
+      "月別の取込{months}件、有効な日付{dates}日分に統合しました。",
+      "すでに月別に分類されています。",
+      "統合結果を保存できませんでした。元の記録は保持されています。再試行してください。",
+      "OK",
+    ],
+  };
+  for (const [
+    language,
+    [merge, success, unchanged, failed, acknowledge],
+  ] of Object.entries(rows))
+    Object.assign(WorkTimeApp.data.locales[language], {
+      "import.merge": merge,
+      "import.mergeSuccess": success,
+      "import.mergeUnchanged": unchanged,
+      "import.mergeFailed": failed,
+      "import.acknowledge": acknowledge,
+    });
+})();
+(() => {
+  const rows = {
+    "zh-CN": [
+      "按月合并导入记录？\n重复日期保留最新记录。",
+      "确认合并",
+      "导入记录已删除。",
+    ],
+    "zh-TW": [
+      "按月合併匯入記錄？\n重複日期保留最新記錄。",
+      "確認合併",
+      "匯入記錄已刪除。",
+    ],
+    "zh-HK": [
+      "按月合併匯入記錄？\n重複日期保留最新記錄。",
+      "確認合併",
+      "匯入記錄已刪除。",
+    ],
+    en: [
+      "Merge imports by month?\nKeep the latest record for duplicate dates.",
+      "Confirm merge",
+      "Import deleted.",
+    ],
+    ja: [
+      "取込を月別に統合しますか？\n重複する日付は最新の記録を残します。",
+      "統合を確認",
+      "取込を削除しました。",
+    ],
+    ko: [
+      "가져오기 기록을 월별로 병합할까요?\n중복 날짜는 최신 기록을 유지합니다.",
+      "병합 확인",
+      "가져오기 기록을 삭제했습니다.",
+    ],
+  };
+  for (const [language, [prompt, confirm, deleted]] of Object.entries(rows))
+    Object.assign(WorkTimeApp.data.locales[language], {
+      "import.mergePrompt": prompt,
+      "import.confirmMerge": confirm,
+      "import.deleteSuccess": deleted,
+    });
+})();
+(() => {
+  const rows = {
+    "zh-CN": ["导入历史读取失败，请重试。", "暂无导入历史"],
+    "zh-TW": ["匯入歷史讀取失敗，請重試。", "暫無匯入歷史"],
+    "zh-HK": ["匯入歷史讀取失敗，請重試。", "暫無匯入歷史"],
+    en: ["Could not load import history. Please retry.", "No import history"],
+    ja: [
+      "取込履歴を読み込めませんでした。再試行してください。",
+      "取込履歴はありません",
+    ],
+    ko: [
+      "가져오기 기록을 불러오지 못했습니다. 다시 시도하세요.",
+      "가져오기 기록이 없습니다",
+    ],
+  };
+  for (const [language, [failed, empty]] of Object.entries(rows))
+    Object.assign(WorkTimeApp.data.locales[language], {
+      "import.historyLoadFailed": failed,
+      "import.historyEmpty": empty,
+    });
+})();
+(() => {
+  const labels = {
+    "zh-CN": "工作日记录：{recorded}/{count}",
+    "zh-TW": "工作日記錄：{recorded}/{count}",
+    "zh-HK": "工作日記錄：{recorded}/{count}",
+    en: "Workday records: {recorded}/{count}",
+    ja: "営業日の記録：{recorded}/{count}",
+    ko: "근무일 기록: {recorded}/{count}",
+  };
+  for (const [language, label] of Object.entries(labels))
+    WorkTimeApp.data.locales[language]["import.monthWorkdays"] = label;
+})();
+(() => {
+  const labels = {
+    "zh-CN": "导入时间：{time}",
+    "zh-TW": "匯入時間：{time}",
+    "zh-HK": "匯入時間：{time}",
+    en: "Imported at: {time}",
+    ja: "取込日時：{time}",
+    ko: "가져온 시간: {time}",
+  };
+  for (const [language, label] of Object.entries(labels))
+    WorkTimeApp.data.locales[language]["import.importedAt"] = label;
+})();
+(() => {
   const labels = {
     "zh-CN": ["经典黑", "樱花粉"],
     "zh-TW": ["經典黑", "櫻花粉"],
@@ -917,7 +1737,7 @@ for (const [language, labels] of Object.entries({
   en: [
     "Routine insights",
     "This month",
-    "Focus dates",
+    "Focus",
     "Data scope",
     "{value} min",
     "Arrivals span {start}\nDepartures span {end}.",
@@ -931,7 +1751,7 @@ for (const [language, labels] of Object.entries({
     "Complete records will reveal monthly patterns.",
     "Workdays",
     "Effective hours",
-    "Vs. avg. workday end",
+    "Vs. avg. end",
     "Future manual plan",
     "Excluded from observed totals",
     "Breaks deducted",
@@ -1030,6 +1850,161 @@ for (const [language, labels] of Object.entries({
     WorkTimeApp.data.locales[language]["analysis." + key] = labels[index];
   });
 }
+for (const [language, labels] of Object.entries({
+  "zh-CN": ["上班时间差", "下班时间差", "推迟 {value}", "提前 {value}"],
+  "zh-TW": ["上班時間差", "下班時間差", "推遲 {value}", "提前 {value}"],
+  "zh-HK": ["上班時間差", "下班時間差", "推遲 {value}", "提前 {value}"],
+  en: ["Start spread", "End spread", "{value} later", "{value} earlier"],
+  ja: ["出勤時刻の幅", "退勤時刻の幅", "{value} 遅い", "{value} 早い"],
+  ko: ["출근 시각 차이", "퇴근 시각 차이", "{value} 늦음", "{value} 빠름"],
+})) {
+  [
+    "sidebarArrivalSpread",
+    "sidebarDepartureSpread",
+    "sidebarLater",
+    "sidebarEarlier",
+  ].forEach((key, index) => {
+    WorkTimeApp.data.locales[language]["analysis." + key] = labels[index];
+  });
+}
+for (const [language, labels] of Object.entries({
+  "zh-CN": [
+    "本月工作日最晚下班记录。",
+    "本月工作日最早下班记录。",
+    "休息日有加班记录。",
+    "本月最近一条工作日记录。",
+    "当前唯一可供分析的完整记录。",
+    "查看当天作息，与本月平均对照。",
+    "未来日期的计划记录。",
+  ],
+  "zh-TW": [
+    "本月工作日最晚下班紀錄。",
+    "本月工作日最早下班紀錄。",
+    "休息日有加班紀錄。",
+    "本月最近一筆工作日紀錄。",
+    "目前唯一可供分析的完整紀錄。",
+    "檢視當天作息，與本月平均對照。",
+    "未來日期的計畫紀錄。",
+  ],
+  "zh-HK": [
+    "本月工作日最晚下班記錄。",
+    "本月工作日最早下班記錄。",
+    "休息日有加班記錄。",
+    "本月最近一筆工作日記錄。",
+    "目前唯一可供分析的完整記錄。",
+    "查看當天作息，與本月平均對照。",
+    "未來日期的計劃記錄。",
+  ],
+  en: [
+    "Latest workday departure this month.",
+    "Earliest workday departure this month.",
+    "Overtime recorded on a rest day.",
+    "Most recent workday record this month.",
+    "The only complete record available.",
+    "Compare this day's routine with the monthly average.",
+    "A planned record for a future date.",
+  ],
+  ja: [
+    "今月の勤務日で最も遅い退勤の記録です。",
+    "今月の勤務日で最も早い退勤の記録です。",
+    "休日出勤の記録があります。",
+    "今月の最新の勤務日記録です。",
+    "分析できる唯一の完全な記録です。",
+    "当日の勤務を今月の平均と比較します。",
+    "今後の日付の予定記録です。",
+  ],
+  ko: [
+    "이번 달 근무일 중 가장 늦은 퇴근 기록입니다.",
+    "이번 달 근무일 중 가장 이른 퇴근 기록입니다.",
+    "휴일에 초과근무 기록이 있습니다.",
+    "이번 달 가장 최근의 근무일 기록입니다.",
+    "분석 가능한 유일한 완전한 기록입니다.",
+    "이날의 근무 패턴을 월평균과 비교합니다.",
+    "향후 날짜의 예정 기록입니다.",
+  ],
+})) {
+  [
+    "focusReasonLatest",
+    "focusReasonEarliest",
+    "focusReasonRest",
+    "focusReasonRecent",
+    "focusReasonOnly",
+    "focusReasonSelected",
+    "focusReasonPlanned",
+  ].forEach((key, index) => {
+    WorkTimeApp.data.locales[language]["analysis." + key] = labels[index];
+  });
+}
+for (const [language, labels] of Object.entries({
+  "zh-CN": [
+    "跨日加班，累计加班 {value}。",
+    "记录中加班最多，累计 {value}。",
+    "上下班时间和平时差别较大。",
+    "当日加班 {overtime}，有效工时 {hours}。",
+    "上班时间和平时差别较大。",
+    "下班时间和平时差别较大。",
+  ],
+  "zh-TW": [
+    "跨日加班，累計加班 {value}。",
+    "紀錄中加班最多，累計 {value}。",
+    "上下班時間和平時差別較大。",
+    "當日加班 {overtime}，有效工時 {hours}。",
+    "上班時間和平時差別較大。",
+    "下班時間和平時差別較大。",
+  ],
+  "zh-HK": [
+    "跨日加班，累計加班 {value}。",
+    "記錄中加班最多，累計 {value}。",
+    "上下班時間和平時差別較大。",
+    "當日加班 {overtime}，有效工時 {hours}。",
+    "上班時間和平時差別較大。",
+    "下班時間和平時差別較大。",
+  ],
+  en: [
+    "Overnight work with {value} of overtime.",
+    "Most overtime in the records: {value}.",
+    "Arrival and departure times were quite different from usual.",
+    "Overtime: {overtime}; effective hours: {hours}.",
+    "Arrival time was quite different from usual.",
+    "Departure time was quite different from usual.",
+  ],
+  ja: [
+    "日をまたぐ勤務で、残業は {value} です。",
+    "記録の中で最も長い残業：{value}。",
+    "出勤と退勤の時刻が、普段と大きく異なります。",
+    "当日の残業は {overtime}、実働時間は {hours} です。",
+    "出勤時刻が、普段と大きく異なります。",
+    "退勤時刻が、普段と大きく異なります。",
+  ],
+  ko: [
+    "다음 날까지 근무했으며 초과근무는 {value}입니다.",
+    "기록 중 가장 긴 초과근무: {value}.",
+    "출근과 퇴근 시각이 평소와 크게 달랐습니다.",
+    "당일 초과근무 {overtime}, 실근무 시간 {hours}.",
+    "출근 시각이 평소와 크게 달랐습니다.",
+    "퇴근 시각이 평소와 크게 달랐습니다.",
+  ],
+})) {
+  [
+    "focusReasonOvernight",
+    "focusReasonOvertime",
+    "focusReasonRoutine",
+    "focusReasonWorkload",
+    "focusReasonRoutineStart",
+    "focusReasonRoutineEnd",
+  ].forEach((key, index) => {
+    WorkTimeApp.data.locales[language]["analysis." + key] = labels[index];
+  });
+}
+for (const [language, label] of Object.entries({
+  "zh-CN": "连续上班第 {days} 天。",
+  "zh-TW": "連續上班第 {days} 天。",
+  "zh-HK": "連續上班第 {days} 天。",
+  en: "Day {days} of consecutive work.",
+  ja: "連続勤務 {days} 日目です。",
+  ko: "연속 근무 {days}일째입니다.",
+}))
+  WorkTimeApp.data.locales[language]["analysis.focusReasonConsecutive"] = label;
 for (const [language, label] of Object.entries({
   "zh-CN": "拖动右端调整结束日期",
   "zh-TW": "拖曳右端調整結束日期",
@@ -1079,6 +2054,17 @@ for (const [language, labels] of Object.entries({
 })) {
   WorkTimeApp.data.locales[language]["batch.autoSelect"] = labels[0];
   WorkTimeApp.data.locales[language]["batch.autoSelectHint"] = labels[1];
+}
+for (const [language, [quickSelect, inputMode]] of Object.entries({
+  "zh-CN": ["快速选择", "切换输入模式"],
+  "zh-TW": ["快速選取", "切換輸入模式"],
+  "zh-HK": ["快速選擇", "切換輸入模式"],
+  en: ["Quick selection", "Switch input mode"],
+  ja: ["クイック選択", "入力モードの切り替え"],
+  ko: ["빠른 선택", "입력 모드 전환"],
+})) {
+  WorkTimeApp.data.locales[language]["batch.quickSelect"] = quickSelect;
+  WorkTimeApp.data.locales[language]["batch.inputMode"] = inputMode;
 }
 for (const [language, labels] of Object.entries({
   "zh-CN": ["工时差值", "工时差值"],
@@ -1874,7 +2860,7 @@ for (const [language, text] of Object.entries({
   const messages = {
     "zh-CN": [
       "作息趋势",
-      "实际记录",
+      "系统记录",
       "班次基准",
       "21:00 后",
       "加班分布",
@@ -1891,7 +2877,7 @@ for (const [language, text] of Object.entries({
     ],
     "zh-TW": [
       "作息趨勢",
-      "實際紀錄",
+      "系統紀錄",
       "班次基準",
       "21:00 後",
       "加班分布",
@@ -1908,7 +2894,7 @@ for (const [language, text] of Object.entries({
     ],
     "zh-HK": [
       "作息趨勢",
-      "實際記錄",
+      "系統記錄",
       "班次基準",
       "21:00 後",
       "加班分布",
@@ -1925,7 +2911,7 @@ for (const [language, text] of Object.entries({
     ],
     en: [
       "Routine trends",
-      "Observed",
+      "System records",
       "Scheduled",
       "After 21:00",
       "Overtime rhythm",
@@ -1942,7 +2928,7 @@ for (const [language, text] of Object.entries({
     ],
     ja: [
       "勤務時刻の推移",
-      "実際の記録",
+      "システム記録",
       "所定時刻",
       "21:00 より後",
       "残業の分布",
@@ -1959,7 +2945,7 @@ for (const [language, text] of Object.entries({
     ],
     ko: [
       "출퇴근 추이",
-      "실제 기록",
+      "시스템 기록",
       "정규 시간",
       "21:00 이후",
       "초과근무 분포",
@@ -2635,38 +3621,38 @@ for (const [language, value] of Object.entries({
 (() => {
   const rows = {
     "zh-CN": [
-      "删除 {date} 导入的“{sources}”？将更新 {affected} 个日期，其中 {restored} 个恢复其他导入记录，{cleared} 个清除此批记录。",
-      "共 {imports} 次导入 · {dates} 个有效日期",
+      "删除这次导入？\n涉及 {affected} 个日期。",
+      "共 {imports} 条记录 · {dates} 个有效日期",
       "未解析到任何考勤数据",
       "重复考勤已合并，保留最新一次导入",
     ],
     en: [
-      "Delete “{sources}”, imported {date}? This updates {affected} dates: {restored} restored from other imports and {cleared} cleared from this batch.",
-      "{imports} imports · {dates} valid dates",
+      "Delete this import?\n{affected} dates affected.",
+      "{imports} records · {dates} valid dates",
       "No attendance data found",
       "Duplicate attendance records merged. The latest import was kept.",
     ],
     "zh-TW": [
-      "刪除 {date} 匯入的「{sources}」？將更新 {affected} 個日期，其中 {restored} 個還原其他匯入記錄，{cleared} 個清除此批記錄。",
-      "共 {imports} 次匯入 · {dates} 個有效日期",
+      "刪除這次匯入？\n涉及 {affected} 個日期。",
+      "共 {imports} 條記錄 · {dates} 個有效日期",
       "未解析到任何考勤資料",
       "重複出勤記錄已合併，保留最新一次匯入",
     ],
     "zh-HK": [
-      "刪除 {date} 匯入的「{sources}」？將更新 {affected} 個日期，其中 {restored} 個還原其他匯入記錄，{cleared} 個清除此批記錄。",
-      "共 {imports} 次匯入 · {dates} 個有效日期",
+      "刪除這次匯入？\n涉及 {affected} 個日期。",
+      "共 {imports} 條記錄 · {dates} 個有效日期",
       "未解析到任何考勤資料",
       "重複考勤記錄已合併，保留最新一次匯入",
     ],
     ko: [
-      "{date}에 가져온 ‘{sources}’을 삭제할까요? {affected}개 날짜가 갱신됩니다. {restored}개는 다른 가져오기 기록으로 복원되고, {cleared}개는 이 묶음에서 제거됩니다.",
-      "가져오기 {imports}회 · 유효 날짜 {dates}개",
+      "이 가져오기를 삭제할까요?\n{affected}개 날짜에 영향을 줍니다.",
+      "기록 {imports}개 · 유효 날짜 {dates}개",
       "근태 데이터를 찾지 못했습니다",
       "중복 근태 기록을 합쳐 가장 최근에 가져온 기록을 남겼습니다.",
     ],
     ja: [
-      "{date}に取り込んだ「{sources}」を削除しますか？{affected}日分を更新し、{restored}日分は別の取込から復元、{cleared}日分はこの取込から消去します。",
-      "取込{imports}件・有効な日付{dates}日分",
+      "この取込を削除しますか？\n{affected}日分が対象です。",
+      "記録{imports}件・有効な日付{dates}日分",
       "解析できる勤怠データがありません",
       "重複する勤怠記録をまとめ、最新の取込を残しました。",
     ],
@@ -2680,6 +3666,22 @@ for (const [language, value] of Object.entries({
       "import.historyTotals": totals,
       "import.noAttendanceData": noAttendanceData,
       "import.duplicateBatch": duplicateBatch,
+    });
+})();
+
+(() => {
+  const rows = {
+    "zh-CN": ["共 {count} 条记录", "{count} 个有效日期"],
+    "zh-TW": ["共 {count} 條記錄", "{count} 個有效日期"],
+    "zh-HK": ["共 {count} 條記錄", "{count} 個有效日期"],
+    en: ["{count} records", "{count} valid dates"],
+    ja: ["記録{count}件", "有効な日付{count}日分"],
+    ko: ["기록 {count}개", "유효 날짜 {count}개"],
+  };
+  for (const [language, [records, dates]] of Object.entries(rows))
+    Object.assign(WorkTimeApp.data.locales[language], {
+      "import.historyRecords": records,
+      "import.historyDates": dates,
     });
 })();
 
@@ -2727,9 +3729,9 @@ for (const [language, value] of Object.entries({
 // Compact headings and supporting copy for the structured source tooltip.
 (() => {
   const rows = {
-    "zh-CN": ["OA 优先", "手录优先", "缺失时间由手录补齐"],
-    "zh-TW": ["OA 優先", "手動記錄優先", "缺少時間由手動記錄補齊"],
-    "zh-HK": ["OA 優先", "手動記錄優先", "缺少時間由手動記錄補齊"],
+    "zh-CN": ["导入优先", "手录优先", "缺失时间由手录补齐"],
+    "zh-TW": ["匯入優先", "手動記錄優先", "缺少時間由手動記錄補齊"],
+    "zh-HK": ["匯入優先", "手動記錄優先", "缺少時間由手動記錄補齊"],
     en: [
       "OA first",
       "Manual first",
@@ -2750,26 +3752,26 @@ for (const [language, value] of Object.entries({
 (() => {
   const rows = {
     "zh-CN": [
-      "OA 优先，缺失时间由手录补齐",
+      "导入优先，缺失时间由手录补齐",
       "仅使用手录数据",
       "点击切换为手录优先",
-      "点击切换为 OA 优先",
+      "点击切换为导入优先",
       "上班时间由手录补齐",
       "下班时间由手录补齐",
     ],
     "zh-TW": [
-      "OA 優先，缺少時間由手動記錄補齊",
+      "匯入優先，缺少時間由手動記錄補齊",
       "僅使用手動記錄",
       "點擊切換為手動優先",
-      "點擊切換為 OA 優先",
+      "點擊切換為匯入優先",
       "上班時間由手動記錄補齊",
       "下班時間由手動記錄補齊",
     ],
     "zh-HK": [
-      "OA 優先，缺少時間由手動記錄補齊",
+      "匯入優先，缺少時間由手動記錄補齊",
       "僅使用手動記錄",
       "點擊切換為手動優先",
-      "點擊切換為 OA 優先",
+      "點擊切換為匯入優先",
       "上班時間由手動記錄補齊",
       "下班時間由手動記錄補齊",
     ],
@@ -3943,10 +4945,10 @@ for (const [language, labels] of Object.entries({
     "加班占比变化",
     "累计加班变化",
     "无变化",
-    "推迟 {value} 分",
-    "提前 {value} 分",
-    "+{value} 百分点",
-    "−{value} 百分点",
+    "+{value} min",
+    "−{value} min",
+    "+{value}%",
+    "−{value}%",
     "+{value}",
     "−{value}",
     "{start}—{end} · {count} 条有效工作日记录",
@@ -3968,10 +4970,10 @@ for (const [language, labels] of Object.entries({
     "加班占比變化",
     "累計加班變化",
     "無變化",
-    "推遲 {value} 分",
-    "提前 {value} 分",
-    "+{value} 百分點",
-    "−{value} 百分點",
+    "+{value} min",
+    "−{value} min",
+    "+{value}%",
+    "−{value}%",
     "+{value}",
     "−{value}",
     "{start}—{end} · {count} 筆有效工作日紀錄",
@@ -3993,10 +4995,10 @@ for (const [language, labels] of Object.entries({
     "加班佔比變化",
     "累計加班變化",
     "無變化",
-    "推遲 {value} 分",
-    "提前 {value} 分",
-    "+{value} 百分點",
-    "−{value} 百分點",
+    "+{value} min",
+    "−{value} min",
+    "+{value}%",
+    "−{value}%",
     "+{value}",
     "−{value}",
     "{start}—{end} · {count} 筆有效工作日紀錄",
@@ -4018,10 +5020,10 @@ for (const [language, labels] of Object.entries({
     "Overtime share",
     "Total overtime",
     "No change",
-    "{value} min later",
-    "{value} min earlier",
-    "+{value} pp",
-    "−{value} pp",
+    "+{value} min",
+    "−{value} min",
+    "+{value}%",
+    "−{value}%",
     "+{value}",
     "−{value}",
     "{start}–{end} · {count} valid workday records",
@@ -4043,10 +5045,10 @@ for (const [language, labels] of Object.entries({
     "残業日割合の差",
     "残業合計の差",
     "変化なし",
-    "{value} 分遅い",
-    "{value} 分早い",
-    "+{value} ポイント",
-    "−{value} ポイント",
+    "+{value} min",
+    "−{value} min",
+    "+{value}%",
+    "−{value}%",
     "+{value}",
     "−{value}",
     "{start}～{end} · 有効な勤務日記録 {count} 件",
@@ -4068,10 +5070,10 @@ for (const [language, labels] of Object.entries({
     "초과 근무 비율 변화",
     "초과 근무 합계 변화",
     "변화 없음",
-    "{value}분 늦음",
-    "{value}분 빠름",
-    "+{value}%p",
-    "−{value}%p",
+    "+{value} min",
+    "−{value} min",
+    "+{value}%",
+    "−{value}%",
     "+{value}",
     "−{value}",
     "{start}–{end} · 유효 근무일 기록 {count}건",
@@ -4243,9 +5245,9 @@ for (const [language, label] of Object.entries({
 }
 
 for (const [language, labels] of Object.entries({
-  "zh-CN": ["年视图", "当月", "当日", "导入备份", "设置", "关闭设置"],
-  "zh-TW": ["年檢視", "當月", "當日", "匯入備份", "設定", "關閉設定"],
-  "zh-HK": ["年視圖", "當月", "當日", "匯入備份", "設定", "關閉設定"],
+  "zh-CN": ["年视图", "当月", "今日", "导入备份", "设置", "关闭设置", "今年"],
+  "zh-TW": ["年檢視", "當月", "今日", "匯入備份", "設定", "關閉設定", "今年"],
+  "zh-HK": ["年視圖", "當月", "今日", "匯入備份", "設定", "關閉設定", "今年"],
   en: [
     "Year view",
     "This month",
@@ -4253,6 +5255,7 @@ for (const [language, labels] of Object.entries({
     "Import backup",
     "Settings",
     "Close settings",
+    "This year",
   ],
   ja: [
     "年表示",
@@ -4261,8 +5264,17 @@ for (const [language, labels] of Object.entries({
     "バックアップの読み込み",
     "設定",
     "設定を閉じる",
+    "今年",
   ],
-  ko: ["연간 보기", "이번 달", "오늘", "백업 가져오기", "설정", "설정 닫기"],
+  ko: [
+    "연간 보기",
+    "이번 달",
+    "오늘",
+    "백업 가져오기",
+    "설정",
+    "설정 닫기",
+    "올해",
+  ],
 })) {
   [
     "yearView",
@@ -4271,6 +5283,7 @@ for (const [language, labels] of Object.entries({
     "importBackup",
     "settings",
     "closeSettings",
+    "thisYear",
   ].forEach((key, index) => {
     WorkTimeApp.data.locales[language]["calendarHint." + key] = labels[index];
   });
@@ -4723,9 +5736,9 @@ for (const [key, values] of Object.entries({
     "저장할 {count}일 · {time}\n신규 {added}일 · 보완 {completed}일 · 완전한 기록 교체 {replaced}일",
   ],
   manualHelp: [
-    "预览中，保存后更新手动记录；OA 优先时仍按现有规则合并显示。",
-    "預覽中，儲存後更新手動記錄；OA 優先時仍按現有規則合併顯示。",
-    "預覽中，儲存後更新手動記錄；OA 優先時仍按現有規則合併顯示。",
+    "预览中，保存后更新手动记录；导入优先时仍按现有规则合并显示。",
+    "預覽中，儲存後更新手動記錄；匯入優先時仍按現有規則合併顯示。",
+    "預覽中，儲存後更新手動記錄；匯入優先時仍按現有規則合併顯示。",
     "Preview only. Saving updates manual records; OA priority and merging still apply.",
     "プレビューです。保存で手動記録を更新します。OA優先と統合規則は維持されます。",
     "미리보기입니다. 저장 시 수동 기록을 갱신하며 OA 우선순위와 병합 규칙은 유지됩니다.",
@@ -4842,9 +5855,9 @@ for (const [key, values] of Object.entries({
   countcompleted: ["补全", "補全", "補全", "Completed", "補完", "보완"],
   countreplaced: ["替换", "取代", "取代", "Replaced", "置換", "교체"],
   previewNote: [
-    "保存后生效，OA 优先规则不变。",
-    "儲存後生效，OA 優先規則不變。",
-    "儲存後生效，OA 優先規則不變。",
+    "保存后生效，导入优先规则不变。",
+    "儲存後生效，匯入優先規則不變。",
+    "儲存後生效，匯入優先規則不變。",
     "Preview only · OA priority unchanged.",
     "保存後に反映。OA優先は維持。",
     "저장 후 반영 · OA 우선순위 유지.",
@@ -5052,3 +6065,82 @@ for (const [language, values] of Object.entries({
     });
   }
 })();
+
+// Structured calendar marker details share labels across supported languages.
+for (const [language, labels] of Object.entries({
+  "zh-CN": ["日期", "原定日期", "提前 {days} 天"],
+  "zh-TW": ["日期", "原定日期", "提前 {days} 天"],
+  "zh-HK": ["日期", "原定日期", "提前 {days} 天"],
+  en: ["Date", "Scheduled date", "Paid {days} days early"],
+  ja: ["日付", "当初の予定日", "{days}日前倒し"],
+  ko: ["날짜", "예정일", "{days}일 조기 지급"],
+})) {
+  ["date", "scheduled", "advance"].forEach((key, index) => {
+    WorkTimeApp.data.locales[language]["calendarMarker." + key] = labels[index];
+  });
+}
+
+// Batch edits remain in the session until the final confirmation.
+for (const [key, values] of Object.entries({
+  stageShort: ["暂存", "暫存", "暫存", "Stage", "仮保存", "임시 저장"],
+  stageAction: [
+    "暂存当前填写并继续选择下一批",
+    "暫存目前填寫並繼續選擇下一批",
+    "暫存目前填寫並繼續選擇下一批",
+    "Stage these entries and select the next batch",
+    "現在の入力を仮保存して次の日付を選択",
+    "현재 입력을 임시 저장하고 다음 날짜 선택",
+  ],
+  staged: [
+    "已暂存，请选择下一批；点击确认后统一保存。",
+    "已暫存，請選擇下一批；點擊確認後統一儲存。",
+    "已暫存，請選擇下一批；點擊確認後統一儲存。",
+    "Staged. Select another batch, then confirm to save all changes.",
+    "仮保存しました。次の日付を選択し、最後に確定して保存してください。",
+    "임시 저장했어요. 다음 날짜를 선택하고 마지막에 확인을 눌러 모두 저장하세요.",
+  ],
+  deletionStaged: [
+    "删除已暂存，点击确认后生效。",
+    "刪除已暫存，點擊確認後生效。",
+    "刪除已暫存，點擊確認後生效。",
+    "Deletion staged. Confirm to save changes.",
+    "削除を仮保存しました。確定すると反映されます。",
+    "삭제를 임시 저장했어요. 확인을 누르면 반영돼요.",
+  ],
+  stagedCount: [
+    "已暂存 {count} 天，确认后保存，取消将丢弃全部修改。",
+    "已暫存 {count} 天，確認後儲存，取消將捨棄全部修改。",
+    "已暫存 {count} 天，確認後儲存，取消將捨棄全部修改。",
+    "{count} days staged. Confirm saves; Cancel discards all changes.",
+    "{count}日分を仮保存中。確定で保存、キャンセルですべての変更を破棄。",
+    "{count}일 임시 저장 중. 확인하면 저장하고 취소하면 모든 변경을 버려요.",
+  ],
+  previewNote: [
+    "点击确认后统一保存，取消将丢弃本次全部修改。导入优先规则不变。",
+    "點擊確認後統一儲存，取消將捨棄本次全部修改。匯入優先規則不變。",
+    "點擊確認後統一儲存，取消將捨棄本次全部修改。匯入優先規則不變。",
+    "Confirm saves all changes; Cancel discards this session. OA priority unchanged.",
+    "確定ですべて保存、キャンセルですべて破棄。OA優先は維持。",
+    "확인하면 모두 저장하고 취소하면 모든 변경을 버려요. OA 우선순위는 유지돼요.",
+  ],
+})) {
+  ["zh-CN", "zh-TW", "zh-HK", "en", "ja", "ko"].forEach((language, index) => {
+    WorkTimeApp.data.locales[language]["batch." + key] = values[index];
+  });
+}
+
+// Compact legend text keeps the full status wording available in hints.
+for (const [language, catalog] of Object.entries(WorkTimeApp.data.locales)) {
+  for (const [key, label] of Object.entries({
+    manualRecord: "Manual data",
+    workedOvertime: "Overtime",
+    restOvertime: "Rest-day OT",
+    streak: "OT streak",
+    recorded: "No overtime",
+    missing: "No record",
+    future: "Upcoming",
+  })) {
+    catalog["analysis.legend." + key] =
+      language === "en" ? label : catalog["analysis." + key];
+  }
+}

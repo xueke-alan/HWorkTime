@@ -5,6 +5,7 @@ import Tag from "antd/es/tag";
 import type { TooltipRef } from "antd/es/tooltip";
 import { useLayoutEffect, useRef } from "react";
 import { hover, type HoverView } from "./hover";
+import NextDayMarker from "./NextDayMarker";
 import "../styles/analysis-hover.css";
 
 // The global 8px radii exceed the arrow's half-height and flatten its tip.
@@ -50,6 +51,7 @@ export function AnalysisHoverContent({ view }: { view: HoverView }) {
               }
             >
               {row.value}
+              {row.next && <NextDayMarker />}
             </span>
           ),
         }))}

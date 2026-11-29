@@ -1001,12 +1001,17 @@ async function verifyLayout() {
                     "sourceOpen",
                   ];
               const footer = document.querySelector(
-                batch ? "#batchForm .editor-footer" : "#dayForm .editor-footer",
+                batch
+                  ? "#batchForm .batch-footer"
+                  : "#dayForm .day-editor-footer",
               );
-              const divider =
-                footer.getBoundingClientRect().top +
-                parseFloat(getComputedStyle(footer, "::before").top) -
-                host.top;
+              const divider = batch
+                ? footer.getBoundingClientRect().top +
+                  parseFloat(getComputedStyle(footer, "::before").top) -
+                  host.top
+                : footer
+                    .querySelector(".day-action-row")
+                    .getBoundingClientRect().top - host.top;
               return [
                 ...ids.map((id) => {
                   const box = document
@@ -1029,15 +1034,15 @@ async function verifyLayout() {
           const overtime = await geometry(true);
           await page.locator("#batchCancel").click();
           const returned = await geometry(false);
-          for (const [mode, actual] of Object.entries({
-            direct,
-            overtime,
-            returned,
-          })) {
-            for (let index = 0; index < normal.length; index++)
+          // Each page owns its geometry; only compare states of the same page.
+          for (const [mode, actual, expected] of [
+            ["overtime", overtime, direct],
+            ["returned", returned, normal],
+          ]) {
+            for (let index = 0; index < expected.length; index++)
               for (const key of ["x", "y", "width", "height"])
                 assert.ok(
-                  Math.abs(actual[index][key] - normal[index][key]) < 1,
+                  Math.abs(actual[index][key] - expected[index][key]) < 1,
                   JSON.stringify({
                     language,
                     width,
@@ -1045,7 +1050,7 @@ async function verifyLayout() {
                     mode,
                     index,
                     key,
-                    normal,
+                    expected,
                     actual,
                   }),
                 );

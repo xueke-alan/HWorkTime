@@ -1,10 +1,29 @@
-import Button from "antd/es/button";
+import { useLayoutEffect } from "react";
 import AnalysisMetrics from "../analysis/AnalysisMetrics";
 import AnalysisHover from "../analysis/AnalysisHover";
 import CalendarGrid from "./CalendarGrid";
 import CalendarSourceHint from "./CalendarSourceHint";
+import YearCalendar from "./YearCalendar";
 
 export default function CalendarPanel() {
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver((entries) => {
+      // Desktop tracks size themselves; the cached height is only needed when
+      // a naturally sized mobile page leaves the shared grid.
+      if (window.matchMedia("(min-width: 1151px)").matches) return;
+      for (const entry of entries) {
+        const page = entry.target as HTMLElement;
+        const height =
+          entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height;
+        const value = height + "px";
+        if (page.style.getPropertyValue("--attendance-page-height") !== value)
+          page.style.setProperty("--attendance-page-height", value);
+      }
+    });
+    for (const id of ["monthPage", "yearPage"])
+      observer.observe(document.getElementById(id)!);
+    return () => observer.disconnect();
+  }, []);
   return (
     <>
       <section className="panel" data-ui="panel">
@@ -34,41 +53,10 @@ export default function CalendarPanel() {
                   <AnalysisHover />
                 </div>
                 <div className="analysis-legends">
-                  <span className="analysis-chart-legend">
-                    <span>
-                      <i className="analysis-legend-dot" aria-hidden="true"></i>
-                      <span data-i18n-text='{"0":"analysis.observed"}'>
-                        实际记录
-                      </span>
-                    </span>
-                    <span>
-                      <i
-                        className="analysis-legend-dot analysis-legend-manual"
-                        aria-hidden="true"
-                      ></i>
-                      <span data-i18n-text='{"0":"analysis.manualRecord"}'>
-                        含手录数据
-                      </span>
-                    </span>
-                    <span>
-                      <i
-                        className="analysis-legend-dot analysis-legend-rest-overtime"
-                        aria-hidden="true"
-                      ></i>
-                      <span data-i18n-text='{"0":"analysis.restOvertime"}'>
-                        休息日加班
-                      </span>
-                    </span>
-                    <span>
-                      <i
-                        className="analysis-legend-late"
-                        aria-hidden="true"
-                      ></i>
-                      <span data-i18n-text='{"0":"analysis.lateMark"}'>
-                        21:00 后
-                      </span>
-                    </span>
-                  </span>
+                  <span
+                    id="analysisChartLegend"
+                    className="analysis-chart-legend"
+                  ></span>
                   <div
                     id="analysisTimelineLegend"
                     className="analysis-timeline-legend"
@@ -76,21 +64,54 @@ export default function CalendarPanel() {
                 </div>
               </div>
             </section>
-            <div className="weekdays">
-              <span data-i18n-text='{"0":"calendar.weekday.mon"}'>一</span>
-              <span data-i18n-text='{"0":"calendar.weekday.tue"}'>二</span>
-              <span data-i18n-text='{"0":"calendar.weekday.wed"}'>三</span>
-              <span data-i18n-text='{"0":"calendar.weekday.thu"}'>四</span>
-              <span data-i18n-text='{"0":"calendar.weekday.fri"}'>五</span>
-              <span data-i18n-text='{"0":"calendar.weekday.sat"}'>六</span>
-              <span data-i18n-text='{"0":"calendar.weekday.sun"}'>日</span>
-            </div>
-            <CalendarGrid />
-            <div
-              id="yearWatermark"
-              className="year-watermark"
-              aria-hidden="true"
-            ></div>
+            <section id="monthPage" className="month-page" data-active="true">
+              <div className="weekdays">
+                <span
+                  data-weekday=""
+                  data-i18n-text='{"0":"calendar.weekday.mon"}'
+                >
+                  一
+                </span>
+                <span
+                  data-weekday=""
+                  data-i18n-text='{"0":"calendar.weekday.tue"}'
+                >
+                  二
+                </span>
+                <span
+                  data-weekday=""
+                  data-i18n-text='{"0":"calendar.weekday.wed"}'
+                >
+                  三
+                </span>
+                <span
+                  data-weekday=""
+                  data-i18n-text='{"0":"calendar.weekday.thu"}'
+                >
+                  四
+                </span>
+                <span
+                  data-weekday=""
+                  data-i18n-text='{"0":"calendar.weekday.fri"}'
+                >
+                  五
+                </span>
+                <span
+                  data-weekday=""
+                  data-i18n-text='{"0":"calendar.weekday.sat"}'
+                >
+                  六
+                </span>
+                <span
+                  data-weekday=""
+                  data-i18n-text='{"0":"calendar.weekday.sun"}'
+                >
+                  日
+                </span>
+              </div>
+              <CalendarGrid />
+            </section>
+            <YearCalendar />
           </div>
         </div>
       </section>

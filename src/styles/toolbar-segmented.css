@@ -4,6 +4,12 @@
   --ant-segmented-item-color: var(--toolbar-icon-color);
   --ant-segmented-item-hover-color: var(--toolbar-icon-color);
   --ant-segmented-item-selected-color: var(--toolbar-icon-color);
+  --ant-segmented-item-hover-bg: color-mix(
+    in srgb,
+    var(--control-hover) 65%,
+    var(--ui-surface)
+  );
+  --ant-segmented-item-active-bg: var(--ant-segmented-item-hover-bg);
   display: inline-flex;
   height: var(--control-height, 40px);
   box-sizing: border-box;
@@ -19,9 +25,13 @@
   display: flex;
   gap: var(--toolbar-segmented-space);
   height: 100%;
+  isolation: isolate;
 }
 .toolbar-segmented.ant-segmented .ant-segmented-item {
   position: relative;
+  /* Share the group's paint layers instead of the library's translateZ(0)
+     stacking context, which can place an option's hover above the thumb. */
+  transform: none;
   display: inline-flex;
   align-items: center;
   height: 100%;
@@ -37,13 +47,14 @@
 .toolbar-segmented.ant-segmented .ant-segmented-item::after {
   content: "";
   position: absolute;
+  z-index: 0;
   display: block;
   inset: var(--toolbar-segmented-space) 0;
   width: auto;
   height: auto;
   overflow: visible;
   border-radius: inherit;
-  background: color-mix(in srgb, var(--control-hover) 65%, var(--ui-surface));
+  background: var(--ant-segmented-item-hover-bg);
   opacity: 0;
   pointer-events: none;
   transition: opacity 180ms ease;
@@ -56,34 +67,75 @@
 }
 /* The library swaps the resting selection for its moving thumb. Paint both
    with identical insets so the handoff never changes the highlight's shape. */
-.toolbar-segmented.ant-segmented .ant-segmented-item-selected::before,
+.toolbar-segmented.ant-segmented .ant-segmented-item::before,
 .toolbar-segmented.ant-segmented .ant-segmented-thumb::before {
   content: "";
   position: absolute;
+  z-index: 1;
   inset: var(--toolbar-segmented-space) 0;
   border-radius: inherit;
   background: color-mix(in srgb, var(--ui-highlight) 94%, var(--ui-accent));
-  opacity: 1;
+  opacity: 0;
   pointer-events: none;
   transition: none;
 }
+.toolbar-segmented.ant-segmented .ant-segmented-item-selected::before,
+.toolbar-segmented.ant-segmented .ant-segmented-thumb::before {
+  opacity: 1;
+}
+/* Keep the old highlight painted while selection clears for the annual view.
+   Ordinary option changes still hand off immediately to the library thumb. */
+.toolbar-segmented.ant-segmented:not(:has(.ant-segmented-item-selected-text))
+  .ant-segmented-item::before {
+  transition: opacity 180ms ease;
+}
 .toolbar-segmented.ant-segmented .ant-segmented-thumb {
+  z-index: 1;
+  pointer-events: none;
   background: transparent;
   box-shadow: none;
   border-radius: var(--ui-button-radius);
 }
-.toolbar-segmented.ant-segmented .ant-segmented-item:has(input:focus-visible) {
-  outline: 2px solid var(--ui-accent);
-  outline-offset: -2px;
+/* CSSMotion settles on the first end event. One animation keeps travel and
+   resizing on the same clock instead of independently ending transitions. */
+.toolbar-segmented.ant-segmented .ant-segmented-thumb-motion-appear-active {
+  transition: none;
+  animation: toolbar-segmented-slide 300ms var(--motion-ease) both;
+}
+@keyframes toolbar-segmented-slide {
+  from {
+    transform: translateX(var(--thumb-start-left));
+    width: var(--thumb-start-width);
+  }
+  to {
+    transform: translateX(var(--thumb-active-left));
+    width: var(--thumb-active-width);
+  }
+}
+/* CSSMotion clears its inline pose before a passive effect removes the thumb
+   and restores the selected item. Hold the destination through that handoff. */
+.toolbar-segmented.ant-segmented
+  .ant-segmented-thumb:not(.ant-segmented-thumb-motion) {
+  width: var(--thumb-active-width);
+  transform: translateX(var(--thumb-active-left));
+  transition: none;
 }
 .toolbar-segmented.ant-segmented .ant-segmented-item-disabled {
   color: var(--ui-muted);
   cursor: not-allowed;
+}
+/* Fade disabled paint separately so the option cannot trap its label in a
+   stacking context below the moving selection. Hover < selection < content. */
+.toolbar-segmented.ant-segmented
+  .ant-segmented-item-disabled
+  .ant-segmented-item-label,
+.toolbar-segmented.ant-segmented
+  .ant-segmented-item-disabled.ant-segmented-item-selected::before {
   opacity: 0.45;
 }
 .toolbar-segmented .ant-segmented-item .ant-segmented-item-label {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;

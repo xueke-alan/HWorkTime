@@ -927,7 +927,7 @@ async function verify() {
         await page.locator("#batchToggle").click();
         await page.locator("#addTimeTemplate").click();
         await englishText(page, "template editor");
-        await page.locator('[data-close="timeTemplateDialog"]').first().click();
+        await page.locator("#cancelTimeTemplate").click();
         await page.locator("#importOpen").click();
         await page
           .locator("#pasteText")

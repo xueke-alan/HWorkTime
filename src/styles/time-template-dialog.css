@@ -1,0 +1,20 @@
+body .editor .template-time-fields {
+  margin-block-start: 12px;
+}
+body .editor #timeTemplateForm :is(label, h3) {
+  color: var(--ui-muted, var(--muted));
+  font-size: 12px;
+  font-weight: 600;
+}
+body .editor #timeTemplateTimeTitle {
+  margin: 0 0 6px;
+}
+body .editor #timeTemplateName[aria-invalid="true"] {
+  border-color: var(--ui-danger);
+}
+body .editor #timeTemplateError:not(:empty) {
+  margin-block-start: 8px;
+  color: var(--ui-danger);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

@@ -1,5 +1,5 @@
+import TimeInput, { setTimeValue } from "../../components/TimeInput";
 import Button from "antd/es/button";
-import Input from "antd/es/input";
 import { TrashIcon } from "../../tabler-icons";
 import type { MouseEvent } from "react";
 export interface BreakRow {
@@ -11,7 +11,7 @@ function clear(event: MouseEvent<HTMLButtonElement>) {
     .closest(".breakrow")
     ?.querySelectorAll("input");
   if (!inputs?.length) return;
-  for (const input of Array.from(inputs)) input.value = "";
+  for (const input of Array.from(inputs)) setTimeValue(input, "");
   inputs[0].dispatchEvent(new Event("input", { bubbles: true }));
 }
 export default function BreakFields({
@@ -27,27 +27,20 @@ export default function BreakFields({
 }) {
   return rows.map((row, index) => (
     <div key={index} className="breakrow">
-      <Input
+      <TimeInput
+        enterUsesPlaceholder
         key={"start-" + row.start}
         aria-label={startLabel}
-        placeholder="12:00"
         defaultValue={row.start}
-        className="clock-input hw-field breakstart"
-        inputMode="numeric"
-        maxLength={5}
-        autoComplete="off"
-        spellCheck={false}
+        className="breakstart"
       />
-      <Input
+      <TimeInput
+        enterUsesPlaceholder
+        allow24HourEnd
         key={"end-" + row.end}
         aria-label={endLabel}
-        placeholder="13:00"
         defaultValue={row.end}
-        className="clock-input hw-field breakend"
-        inputMode="numeric"
-        maxLength={5}
-        autoComplete="off"
-        spellCheck={false}
+        className="breakend"
       />
       <Button
         aria-label={clearLabel}

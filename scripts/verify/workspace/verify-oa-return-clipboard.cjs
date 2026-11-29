@@ -285,13 +285,25 @@ const entry = pathToFileURL(
     await page.evaluate(() => window.resolveClipboard());
     await page.waitForTimeout(300);
     assert.equal(await input.inputValue(), "");
-    // The left entry also arms a single return read; unrelated text stays out.
+    // Returning after a left entry or a footer shortcut never reads.
     await page.evaluate(() => {
       window.deferClipboard = false;
-      window.clipboardText = "unrelated clipboard text";
+      window.clipboardText = "10/11\n08:00\n18:00";
       window.oaFocused = false;
       window.dispatchEvent(new Event("blur"));
     });
+    const beforeManual = await page.evaluate(() => window.readCount);
+    await resume();
+    await page.locator("#oaShortcut").click();
+    await resume();
+    assert.equal(await page.evaluate(() => window.readCount), beforeManual);
+    assert.equal(await input.inputValue(), "");
+    assert.equal(await notice.isVisible(), false);
+    // A right entry still rejects unrelated clipboard text.
+    await page.evaluate(() => {
+      window.clipboardText = "unrelated clipboard text";
+    });
+    await site.evaluate((button) => button.click());
     const beforeInvalid = await page.evaluate(() => window.readCount);
     await resume();
     await page.waitForFunction(
@@ -302,16 +314,7 @@ const entry = pathToFileURL(
     assert.equal(await notice.isVisible(), false);
     await page.evaluate(() => document.querySelector("#importDialog").close());
     await page.locator("#importOpen").click();
-    await page.evaluate(() => {
-      window.clipboardText = "10/11\n08:00\n18:00";
-      window.oaFocused = false;
-      window.dispatchEvent(new Event("blur"));
-    });
-    await resume();
-    await page.waitForFunction(() =>
-      document.querySelector("#pasteText").value.includes("10/11"),
-    );
-    await notice.waitFor();
+    await input.fill("10/11\n08:00\n18:00");
     await page.locator("#importDetails").waitFor();
     await input.fill("111");
     const parseError = page.locator('#importSummary[data-state="error"]');

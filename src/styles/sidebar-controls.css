@@ -36,19 +36,35 @@ body .editor .ant-input-number-input::-webkit-outer-spin-button {
   appearance: none;
   margin: 0;
 }
-body .editor .ant-input.clock-input {
-  text-align: center;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: normal;
-}
-body .editor .ant-input.date-entry {
-  font-size: 14px;
+body .editor .date-input {
+  --date-border: var(--control-border);
 }
 body .editor .ant-input[aria-invalid="true"] {
   border-color: var(--red);
 }
-body .editor .ant-btn {
+/* Time inputs and the adjacent overnight button use the same theme border. */
+body .editor .time-input {
+  --time-border: var(--control-border);
+}
+/* The use instance inherits its stroke weight from the button's saved state. */
+.icon-sprite #icon-sun-moon > g {
+  stroke-width: var(--nextday-icon-stroke-width, 2);
+}
+body .ant-btn.nextday-toggle[aria-pressed="true"]:not(:disabled) {
+  --nextday-icon-stroke-width: 3;
+  color: var(--ui-on-accent, #fff);
+  border-color: var(--theme-accent-deep, var(--accent));
+  background: var(--theme-accent-deep, var(--accent));
+}
+body .editor .ant-btn.nextday-toggle:not([aria-pressed="true"]) {
+  --ant-btn-border-color: var(--control-border);
+}
+body
+  .editor
+  .ant-btn.nextday-toggle:not([aria-pressed="true"]):not(:hover):not(:active) {
+  background: transparent;
+}
+body .editor .ant-btn:not(:where(.day-action-group .ant-btn)) {
   height: 36px;
   flex-shrink: 0;
   box-shadow: none;
@@ -67,16 +83,20 @@ body .editor .ant-btn:is(.ant-btn-variant-text, .ant-btn-variant-link) {
 body .editor .ant-btn.danger:not(:disabled) {
   color: var(--red);
 }
-body .editor .ant-btn[aria-pressed="true"] {
+body
+  .editor
+  .ant-btn[aria-pressed="true"]:not(:where(.day-action-group .ant-btn)) {
   color: var(--accent);
   border-color: var(--accent);
   background: var(--accent-light);
 }
 body
   .editor
-  .ant-btn:not(.ant-btn-dangerous):not(.ant-btn-primary):not(.ant-btn-text):not(
-    .ant-btn-link
-  ):not([aria-pressed="true"]) {
+  .ant-btn:not(.ant-btn-color-dangerous):not(.ant-btn-primary):not(
+    .ant-btn-text
+  ):not(.ant-btn-link):not([aria-pressed="true"]):not(
+    :where(.day-action-group .ant-btn)
+  ) {
   border-color: var(--control-border);
 }
 body .editor .ant-btn:is(.icon-only, .nextday-toggle) {
@@ -130,9 +150,47 @@ body .editor .editor-time-fields {
   gap: 8px;
   align-items: end;
 }
-body .editor #settingsForm .settings-requirement label {
-  padding: 0;
+body .editor :is(.settings-requirement-labels, .settings-requirement-inputs) {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+body .editor .settings-requirement-labels {
+  align-items: end;
+  padding-inline: 1px;
+}
+body .editor .settings-requirement-labels > label {
+  color: var(--muted);
   font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+body .editor .settings-requirement-inputs {
+  height: var(--input-height);
+  overflow: hidden;
+  border: 1px solid var(--control-border);
+  border-radius: var(--ui-radius);
+  background: var(--paper);
+}
+body .editor .settings-requirement-inputs > .sidebar-number-field {
+  border-radius: 0;
+}
+body
+  .editor
+  .settings-requirement-inputs
+  > .sidebar-number-field
+  + .sidebar-number-field {
+  border-inline-start: 1px solid var(--control-border);
+}
+body .editor .settings-requirement-inputs > .sidebar-number-field:focus-within {
+  outline: none;
+  background: var(--control-hover);
+}
+body .editor .settings-requirement-inputs .ant-input-number-input {
+  height: 100%;
+  padding: 0 4px;
+  font-weight: 600;
 }
 body .editor #breaksList {
   display: grid;
@@ -145,6 +203,13 @@ body .editor .settings-employment,
 body .editor .settings-select-row {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+body .editor #employmentDateDescription:has(> #personalSettingsError:empty) {
+  display: none;
+}
+body .editor #employmentDateDescription > #personalSettingsError {
+  margin: 0;
+  white-space: normal;
 }
 body .editor .schedule-editing-date {
   margin-top: 12px;
@@ -200,19 +265,229 @@ body .editor .calendar-mascot-setting {
   min-height: 36px;
 }
 body .editor .time-template-area {
-  --template-edit-width: 36px;
+  --template-control-height: 32px;
+  --template-edit-width: 24px;
   margin-top: 16px;
   padding-top: 16px;
   border-top: 1px solid var(--line);
 }
+body .editor #dayForm .day-imported-data > .day-schedule {
+  margin: 8px 0 0;
+  padding-inline: 0;
+}
+body .editor :is(#dayForm, #batchForm) .day-data-section {
+  flex: none;
+  min-width: 0;
+}
+body .editor :is(#dayForm, #batchForm) .day-data-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1;
+}
+body .editor .day-data-title .day-data-icon {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  /* SVG baselines sit on the viewport edge; its visible stroke ends above it.
+     Match that stroke to the title glyphs instead of their line-box bottom. */
+  position: relative;
+  top: 2px;
+}
+body .editor .time-template-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding-inline: 0;
+  line-height: 1;
+}
+body .editor .time-template-title .time-template-icon {
+  position: relative;
+  /* Keyframes has more bottom whitespace than the source icons. Align its
+     visible strokes, rather than the SVG viewport, with the title glyphs. */
+  top: 5px;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  color: #c87318;
+}
+body .editor :is(#dayForm, #batchForm) .time-fields {
+  grid-template-columns: minmax(0, 1fr) var(--input-height);
+  gap: 8px;
+  align-items: center;
+}
+body .editor :is(#dayForm, #batchForm) .time-fields .nextday-control {
+  justify-self: end;
+}
+body .editor .day-time-separator {
+  display: block;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+body .editor #dayForm .day-imported-data {
+  margin-bottom: 12px;
+}
+body .editor #dayForm .day-imported-data::after {
+  content: "";
+  display: block;
+  width: 80%;
+  margin: 12px auto 0 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+body .editor .day-imported-stage {
+  display: grid;
+  align-items: center;
+}
+body .editor .day-imported-clocks {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+body .editor .day-imported-range {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+body .editor .day-imported-range .day-imported-source-button.ant-btn {
+  --icon-size-button: 18px;
+  --ant-btn-bg-color-hover: transparent;
+  --ant-btn-bg-color-active: transparent;
+  --ant-btn-text-color-hover: var(--ui-accent, var(--accent));
+  --ant-btn-text-color-active: var(--ant-btn-text-color);
+  width: 18px;
+  min-width: 18px;
+  height: 18px;
+  margin-inline-start: 8px;
+  padding: 0;
+  translate: 0 4px;
+}
+body .editor .day-imported-source-button.ant-btn[hidden] {
+  display: none;
+}
+body .editor .day-imported-source-button.ant-btn:hover {
+  --ant-btn-text-color-active: var(--ant-btn-text-color-hover);
+}
+body .editor .day-imported-source-button.ant-btn:not(:hover, :focus-visible) {
+  --ant-btn-text-color: var(--muted);
+}
+body .editor .day-imported-clocks sup {
+  align-self: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+body .editor .day-imported-clock.is-placeholder,
+body .editor .day-imported-clock.is-placeholder + .day-imported-separator {
+  color: var(--clock-placeholder);
+}
+body .editor .day-imported-clock .summary-number-clock-part {
+  flex: 0 0 2ch;
+  width: 2ch;
+  min-width: 2ch;
+}
+body .editor .day-imported-clock > .summary-number {
+  vertical-align: baseline;
+}
+body .editor .day-imported-clock .summary-number-clock-separator {
+  position: relative;
+  top: -1px;
+  margin-inline: 1px;
+}
+body .editor .day-imported-no-data {
+  position: relative;
+  top: -1px;
+  flex: none;
+  margin-inline-start: 12px;
+  color: var(--clock-placeholder);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 240ms ease,
+    visibility 0s linear;
+}
+body .editor .day-imported-no-data.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  transition-delay: 0s, 240ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  body .editor #dayImportedNoData {
+    transition: none;
+  }
+}
+body .editor #dayImportedNext[hidden] {
+  display: none;
+}
+/* Keep just the two import clocks composited at rest. Their final transform
+   matches the rolling keyframe, avoiding a rasterization handoff at the end. */
+@media (prefers-reduced-motion: no-preference) {
+  body .editor .day-imported-clock .summary-number-track {
+    transform: translate3d(0, 0, 0);
+    will-change: transform;
+  }
+  body .editor .day-imported-clock .number-roll-up {
+    animation-name: day-import-clock-up;
+  }
+  body .editor .day-imported-clock .number-roll-down {
+    animation-name: day-import-clock-down;
+  }
+}
+@keyframes day-import-clock-up {
+  from {
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes day-import-clock-down {
+  from {
+    transform: translate3d(0, -100%, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
 body .editor .template-header-actions {
-  --template-header-height: 36px;
-  --template-header-width: 36px;
-  --icon-size: 18px;
+  --template-header-height: 28px;
+  --template-header-width: 28px;
+  --icon-size: 16px;
+  /* Match the visible center of the baseline-aligned template title. */
+  position: relative;
+  top: 4px;
+}
+body .editor .template-header-actions .ant-btn {
+  width: var(--template-header-width);
+  min-width: var(--template-header-width);
+  height: var(--template-header-height);
+  padding: 0;
+}
+body
+  .editor
+  .time-template-header
+  .template-header-actions
+  :is(#addTimeTemplate, #batchAddTimeTemplate)
+  > .ui-icon {
+  width: var(--icon-size);
+  height: var(--icon-size);
 }
 body .editor .time-template-header {
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 body .editor .time-template-header h3 {
   font-size: 12px;
@@ -220,33 +495,34 @@ body .editor .time-template-header h3 {
   color: var(--muted);
 }
 body .editor .time-template-area .time-template-list {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+  width: 100%;
 }
 body .editor .time-template-area .time-template-chip {
-  width: auto;
+  width: 100%;
+  min-width: 0;
   max-width: 100%;
   border: 0;
   border-radius: 4px;
   box-shadow: none;
   background: transparent;
 }
-body .editor .time-template-chip .template-fill {
-  flex: 1;
+body .editor .time-template-chip .ant-btn {
+  height: var(--template-control-height);
+}
+body .editor .time-template-chip .template-edit.icon-only {
+  width: var(--template-edit-width) !important;
+  min-width: var(--template-edit-width) !important;
+  max-width: var(--template-edit-width) !important;
+  flex: 0 0 var(--template-edit-width);
 }
 body .editor .time-template-chip .template-fill {
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-body .editor .editor-footer {
-  gap: 12px;
-}
-body .editor .day-action-row {
-  gap: 8px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
 }
 body
   .editor
@@ -268,104 +544,6 @@ body .editor .calc-preview {
   font-size: 12px;
   line-height: 1.6;
 }
-body .editor :is(#dayForm, #batchForm) .editor-preview {
-  block-size: auto;
-  min-block-size: 132px;
-  padding: 0;
-  border-color: var(--control-border);
-  border-radius: 4px;
-  box-shadow: none;
-}
-body .editor #dayPreview .ant-card-body {
-  padding: 12px 15px;
-}
-body .editor #dayForm #dayPreview {
-  min-block-size: 0;
-  margin-block-end: 0;
-  border-radius: var(--workspace-panel-radius, var(--ui-radius));
-  background: var(--theme-surface-subtle, var(--ui-surface));
-}
-body .editor #dayPreview .preview-day {
-  height: auto;
-  min-height: 0;
-  max-height: none;
-  color: var(--ui-muted, var(--muted));
-  font-size: 12px;
-  line-height: 1.5;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-body .editor #dayPreview .preview-day.has-daily-metrics > span {
-  display: flex;
-  flex: 1;
-  justify-content: space-between;
-  gap: 12px;
-}
-body .editor #dayPreview .preview-day strong {
-  color: var(--ui-accent);
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1.4;
-}
-body .editor #dayPreview .preview-period {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 12px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-color: var(--theme-border-soft, var(--line));
-  font-size: 12px;
-  line-height: 1.5;
-}
-body .editor #dayPreview .preview-period > span {
-  white-space: normal;
-}
-body .editor #dayPreview .preview-totals {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  margin-top: 10px;
-}
-body .editor #dayPreview .preview-totals > span {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 4px;
-  padding: 0;
-  color: var(--ui-muted, var(--muted));
-  font-size: 12px;
-  line-height: 1.5;
-}
-body .editor #dayPreview .preview-values {
-  margin: 0;
-}
-body .editor #dayPreview .preview-totals strong {
-  width: auto;
-  flex-basis: auto;
-  color: var(--ui-text);
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.25;
-  font-variant-numeric: tabular-nums;
-}
-body .editor #dayPreview #previewAverage {
-  margin: 0;
-  color: var(--ui-accent);
-}
-body .editor .day-action-row .ant-btn {
-  width: 100%;
-  min-width: 0;
-  padding-inline: 8px;
-}
-body .editor #editorInfo .info-notification:has(> .ant-alert) {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-body .editor .sidebar-notice-body,
 body .editor .notification-body {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -434,7 +612,7 @@ body
   outline: none;
   box-shadow: none;
 }
-body .editor .tools-cards .tool-card:is(:hover, :focus-visible) .tool-logo {
+body .editor .tools-cards .tool-card:hover .tool-logo {
   box-shadow: 0 0 0 3px
     color-mix(in srgb, var(--ui-accent, var(--accent)) 15%, var(--ui-surface));
 }
@@ -451,15 +629,11 @@ body
   .editor
   .game-menu-list
   .ant-btn.game-menu-entry:is(:hover, :focus-visible, :active) {
+  color: var(--game-menu-entry-color);
+  background: var(--game-menu-entry-background);
   border: 0;
   outline: none;
   box-shadow: none;
-}
-body
-  .editor
-  .game-menu-list
-  .ant-btn.game-menu-entry:hover:not([aria-pressed="true"]) {
-  background: var(--control-hover);
 }
 body .editor :is(.reader-book-open, .vocabulary-mini-expand) {
   height: auto;

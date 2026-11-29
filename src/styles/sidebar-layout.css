@@ -106,6 +106,7 @@ body .editor .sidebar-header #editorDate .calendar-date-divider {
   transform: none;
 }
 body .editor > .sidebar-content {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
@@ -119,10 +120,6 @@ body .editor .editor-content {
   min-height: 0;
   overflow: auto;
   padding: 15px;
-}
-body .editor #dayEditor {
-  flex: 1;
-  min-height: 100%;
 }
 body .editor #analysisSidebar {
   margin: 0;
@@ -149,34 +146,66 @@ body .editor #personalSettingsForm .personal-settings-fields {
 body .editor .settings-tab-commands[hidden] {
   display: none !important;
 }
-body .editor .settings-option-tabs {
+body .editor .settings-option-bar {
+  display: flex;
   flex: none;
   padding-inline: 15px;
-  color: var(--ink);
-  font-family: var(--font-ui);
 }
-body .editor .settings-option-tabs > .ant-tabs-nav {
-  margin: 0;
-}
-body .editor .settings-option-tabs > .ant-tabs-content-holder {
-  display: none;
-}
-body .editor .settings-option-tabs .ant-tabs-nav-list {
+body .editor .settings-option-switcher.ant-segmented {
+  --toolbar-segmented-space: 6px;
+  position: relative;
   width: 100%;
+  height: calc(var(--control-height, 40px) + 5px);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: linear-gradient(var(--line), var(--line)) bottom / 100% 1px
+    no-repeat;
+  box-shadow: none;
 }
-body .editor .settings-option-tabs .ant-tabs-tab {
+body .editor .settings-option-switcher .ant-segmented-group {
+  gap: 0;
+}
+body .editor .settings-option-switcher .ant-segmented-item {
   flex: 1 1 0;
   min-width: 0;
-  justify-content: center;
-  padding: 10px 8px;
-  font-size: 14px;
 }
-body .editor .settings-option-tabs .ant-tabs-tab-active .ant-tabs-tab-btn {
-  color: var(--ui-accent);
-  text-shadow: none;
+body .editor .settings-option-switcher .ant-segmented-item-label {
+  width: 100%;
 }
-body .editor .settings-option-tabs .ant-tabs-ink-bar {
-  background: var(--ui-accent);
+body .editor .settings-option-switcher .ant-segmented-item::before,
+body .editor .settings-option-switcher .ant-segmented-item::after,
+body .editor .settings-option-switcher .ant-segmented-thumb::before {
+  inset: var(--toolbar-segmented-space);
+}
+body .editor .settings-option-switcher::after {
+  content: "";
+  position: absolute;
+  inset: auto auto 0 0;
+  width: calc(100% / 3);
+  height: 1px;
+  background: color-mix(in srgb, var(--ui-accent) 45%, transparent);
+  pointer-events: none;
+  transform: translateX(var(--settings-indicator-offset, 0%));
+}
+body
+  .editor
+  .settings-option-switcher:has(
+    .ant-segmented-item-selected-text:nth-child(2 of .ant-segmented-item)
+  ) {
+  --settings-indicator-offset: 100%;
+}
+body
+  .editor
+  .settings-option-switcher:has(
+    .ant-segmented-item-selected-text:nth-child(3 of .ant-segmented-item)
+  ) {
+  --settings-indicator-offset: 200%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body .editor .settings-option-switcher::after {
+    transition: transform 400ms ease;
+  }
 }
 body .editor > .sidebar-functions {
   /* Keep the original content height; the synchronized Tabs height is extra. */
@@ -206,34 +235,36 @@ body .editor.is-vocabulary-open .date-info-area > #toolsPanel {
   padding-inline: 0;
 }
 body .editor .date-context-header {
-  padding-inline: 15px;
+  padding: 12px 15px;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+body .editor .date-context-date {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 28px;
+  font-variant-numeric: tabular-nums;
 }
 body .editor .date-context-header::after {
   inset-inline: 15px;
 }
 body .editor .date-context-switch {
   min-width: 0;
-  max-width: 50%;
+  max-width: 100%;
+  margin-inline-start: auto;
 }
-body .editor .date-context-switch > label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-body .editor .date-context-select-trigger {
-  min-width: 90px;
-  width: 100%;
+body .editor .date-context-segmented .ant-segmented-item-label {
+  font-size: 14px;
 }
 body .editor .notification-tabs {
   flex: none;
   display: block;
   min-height: 0;
   box-sizing: border-box;
-  padding: 0 4px;
+  padding: 0;
   overflow: hidden;
-  background: var(--theme-surface-paper);
+  border-top: 1px solid var(--line);
+  background: transparent;
 }
 .function-tabs-host,
 .function-tabs.ant-tabs {
@@ -268,8 +299,8 @@ body .editor .function-tabs .ant-tabs-nav-list {
   height: 100%;
 }
 body .editor .function-tabs.ant-tabs > .ant-tabs-nav .ant-tabs-tab {
-  flex: 0 0 32px;
-  width: 32px;
+  flex: 0 0 40px;
+  width: 40px;
   height: 100%;
   box-sizing: border-box;
   justify-content: center;
@@ -304,35 +335,48 @@ body .editor .function-tabs .notification-tab::after {
   width: 14px;
   height: 14px;
 }
+body
+  .editor
+  .function-tabs
+  .ant-tabs-tab:not(.ant-tabs-tab-active):hover
+  .notification-tab {
+  color: var(--ui-accent);
+  background: var(
+    --theme-surface-soft,
+    color-mix(in srgb, var(--accent) 7%, var(--paper))
+  );
+}
 body .editor .function-tabs .ant-tabs-tab-active .notification-tab {
   color: var(--ui-accent);
-  background: var(--theme-surface-subtle);
+  background: var(
+    --theme-surface-active,
+    color-mix(in srgb, var(--accent) 16%, var(--paper))
+  );
 }
-.function-tabs .ant-tabs-ink-bar {
-  background: var(--ui-accent);
+body .editor .function-tabs .ant-tabs-ink-bar {
+  height: 1px;
+  background: color-mix(in srgb, var(--ui-accent) 45%, transparent);
 }
-body .editor .notification-tabs .date-info-trigger {
-  flex: 0 0 32px;
-  width: 32px;
-  min-width: 0;
-  height: 100%;
+/* Only the group containing the current view shows an indicator. */
+body .editor .function-tabs[data-has-active-tab="false"] .ant-tabs-ink-bar {
+  display: none;
+}
+body .editor .function-tabs.date-info-tabs {
+  flex: 0 0 40px;
+  width: 40px;
   margin-inline-start: auto;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  color: var(--muted);
-  background: transparent;
-  box-shadow: none;
 }
-body .editor .notification-tabs .date-info-trigger[aria-pressed="true"] {
-  color: var(--ui-accent);
-  background: var(--theme-surface-subtle);
-}
-body .editor.is-vocabulary-open:not(.is-page-settings-open) > .sidebar-content {
+body
+  .editor.is-vocabulary-open:not(.is-page-settings-open):not(
+    .is-overtime-application-open
+  )
+  > .sidebar-content {
   display: none;
 }
 body
-  .editor.is-vocabulary-open:not(.is-page-settings-open)
+  .editor.is-vocabulary-open:not(.is-page-settings-open):not(
+    .is-overtime-application-open
+  )
   > .sidebar-functions {
   flex: 1;
 }

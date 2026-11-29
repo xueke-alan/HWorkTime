@@ -20,12 +20,13 @@
   position: absolute;
   inset: 0;
   z-index: 5;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.7rem;
-  padding: 1rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: max-content max-content max-content;
+  align-content: center;
+  justify-items: center;
+  gap: 0;
+  padding: 1rem 15px;
   background: color-mix(in srgb, var(--paper) 95%, transparent);
   pointer-events: none;
   opacity: 0;
@@ -48,32 +49,58 @@
 .game-idle-cover.is-visible.is-initial {
   transition: none;
 }
-.game-idle-time {
+.game-idle-icon {
+  display: block;
+  width: 4.571429rem;
+  height: 4.571429rem;
+  margin: 0 0 1rem;
   color: var(--accent);
-  font: 700 2.857143rem / 1.2 var(--font-countdown);
+  opacity: 0.6;
+}
+.game-idle-time {
+  --number-row-height: 1.2em;
+  display: block;
+  height: var(--number-row-height);
+  margin: 0;
+  color: var(--accent);
+  font: 700 2.285714rem / 1.2 var(--font-countdown);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.035em;
   white-space: nowrap;
 }
-.game-idle-date {
-  color: var(--muted);
-  font-size: var(--text-small);
-  line-height: 1.5;
-  text-align: center;
+.game-idle-time .summary-number {
+  display: block;
+  line-height: 1.2;
+}
+.game-idle-time .summary-number-visual {
+  display: flex;
+}
+.game-idle-time .summary-number-visual,
+.game-idle-time .summary-number-column,
+.game-idle-time .summary-number-digit {
+  height: var(--number-row-height);
+  line-height: 1.2;
+}
+.game-idle-time .summary-number-track {
+  line-height: 1.2;
 }
 .game-idle-motto {
   --motto-fade-duration: 500ms;
-  display: grid;
+  position: relative;
   width: 100%;
-  color: var(--theme-accent-deep, color-mix(in srgb, var(--accent) 70%, black));
-  font-size: 1.142857rem;
-  font-weight: 700;
-  line-height: 2;
+  /* Center using one line; wrapped copy continues below without moving the clock. */
+  height: 1.45em;
+  margin-top: 0.8rem;
+  overflow: visible;
+  color: var(--muted);
+  font-size: var(--text-small);
+  font-weight: 400;
+  line-height: 1.45;
   text-align: center;
 }
 .game-idle-motto-item {
-  grid-area: 1 / 1;
-  align-self: start;
+  position: absolute;
+  inset: 0 0 auto;
   white-space: pre-line;
   overflow-wrap: anywhere;
   opacity: 0;

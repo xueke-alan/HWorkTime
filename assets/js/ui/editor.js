@@ -10,12 +10,145 @@ WorkTimeApp.ui.createEditor = function (options) {
     getView,
     renderTimeTemplates,
     timeAnomaly,
-    isFullLeave,
     numbers,
   } = options;
 
   let previewMarkup = null,
-    editorDateParts = null;
+    editorDateParts = null,
+    paintedDate = null,
+    paintedSignature = null,
+    paintedHasData = false,
+    sourceBadgePulse = null,
+    pendingUpdate = null,
+    disposed = false;
+
+  function editorSignature() {
+    const state = getState(),
+      { selected, today } = getView(),
+      day = state.days[selected] || {},
+      record = C.effectiveRecord(day, true) || day.oa || {},
+      start = selected.slice(0, 7) + "-01";
+    return JSON.stringify([
+      selected,
+      today,
+      record.start || "",
+      record.end || "",
+      !!record.nextDay,
+      record.effectiveMinutes,
+      C.manualSource(day, true),
+      day.oa && [day.oa.start, day.oa.end, !!day.oa.nextDay],
+      day.leaveMinutes || 0,
+      !!day.oa,
+      !!(
+        day.actual ||
+        day.estimate ||
+        day.draft ||
+        day.note ||
+        day.kind ||
+        day.sourcePriority
+      ),
+      !!day.plannedOvertime,
+      C.calendarInfo(selected, day).work,
+      C.scheduleForDate(state, selected),
+      state.personal.employmentDate,
+      C.attendanceHoursThrough(state, start, selected),
+      C.cumulativeAverageOvertime(state, start, selected)[selected]
+        .averageMinutes,
+    ]);
+  }
+  function stopEditorUpdate() {
+    const pending = pendingUpdate;
+    pendingUpdate = null;
+    if (!pending) return;
+    if (pending.opacity) pending.form.style.opacity = pending.opacity;
+    else pending.form.style.removeProperty("opacity");
+    pending.animation?.cancel();
+    pending.form.inert = pending.inert;
+  }
+  function editorHasData() {
+    const day = getState().days[getView().selected] || {},
+      record = C.effectiveRecord(day, true) || day.oa || {},
+      manual = C.manualSource(day, true);
+    return !!(
+      record.start ||
+      record.end ||
+      record.effectiveMinutes != null ||
+      manual?.start ||
+      manual?.end ||
+      day.leaveMinutes ||
+      day.plannedOvertime
+    );
+  }
+  function renderEditor({ animateUpdate = false } = {}) {
+    if (disposed) return;
+    const signature = editorSignature(),
+      hasData = editorHasData(),
+      appearing = !paintedHasData && hasData,
+      form = $("dayForm"),
+      changed =
+        paintedSignature !== signature &&
+        (paintedSignature !== null || hasData),
+      compat = WorkTimeApp.ui.animationCompat,
+      animate =
+        animateUpdate &&
+        changed &&
+        !document.hidden &&
+        !document.documentElement.classList.contains("app-loading") &&
+        form.getClientRects().length > 0 &&
+        getComputedStyle(form).visibility === "visible" &&
+        compat &&
+        !compat.preference().matches;
+    // An ordinary refresh after importing must not cancel the in-flight reveal.
+    if (pendingUpdate?.signature === signature) return;
+    const opacity = animate ? getComputedStyle(form).opacity : "1";
+    stopEditorUpdate();
+    if (!animate) {
+      paintEditor();
+      paintedSignature = signature;
+      paintedHasData = hasData;
+      return;
+    }
+    const pending = {
+      form,
+      signature,
+      opacity: form.style.opacity,
+      inert: form.inert,
+      animation: null,
+    };
+    pendingUpdate = pending;
+    form.inert = true;
+    const reveal = () => {
+      if (pendingUpdate !== pending) return;
+      // Only this live update may paint; navigation/disposal cancels stale work.
+      form.style.opacity = "0";
+      paintEditor();
+      paintedSignature = signature;
+      paintedHasData = hasData;
+      pending.animation = compat.animate(
+        form,
+        [{ opacity: 0 }, { opacity: 1 }],
+        { duration: 300, easing: "ease-out", fill: "both" },
+      );
+      if (pending.opacity) form.style.opacity = pending.opacity;
+      else form.style.removeProperty("opacity");
+      form.inert = pending.inert;
+      void pending.animation.finished.then(() => {
+        if (pendingUpdate === pending) stopEditorUpdate();
+      });
+    };
+    if (appearing) {
+      reveal();
+      return;
+    }
+    // Keep the outgoing terminal pose underneath the native effect as well.
+    form.style.opacity = "0";
+    pending.animation = compat.animate(form, [{ opacity }, { opacity: 0 }], {
+      duration: 120,
+      easing: "ease-out",
+      fill: "forwards",
+    });
+    void pending.animation.finished.then(reveal);
+  }
   function updatePreview(html) {
     const next = document.createElement("template");
     next.innerHTML = html;
@@ -67,6 +200,13 @@ WorkTimeApp.ui.createEditor = function (options) {
     if (element.textContent !== text) element.textContent = text;
   }
   function updateResetDayButton(day) {
+    const monthClear = WorkTimeApp.ui.workspaceViews.monthManualClear;
+    monthClear.month = getView().month;
+    monthClear.disabled = !Object.entries(getState().days).some(
+      ([date, record]) =>
+        date.slice(0, 7) === monthClear.month &&
+        (record.actual || record.estimate || record.draft),
+    );
     const button = $("clearManual");
     button.disabled =
       !day.actual &&
@@ -103,21 +243,120 @@ WorkTimeApp.ui.createEditor = function (options) {
     button.disabled = past || recorded;
     button.setAttribute("aria-pressed", String(planned && !recorded));
     button.setAttribute("aria-label", label);
-    button.querySelector(".button-label").textContent = label;
-    button
-      .querySelector("use")
-      .setAttribute(
-        "href",
-        recorded ? "#icon-check" : planned ? "#icon-close" : "#icon-today",
-      );
+    WorkTimeApp.ui.workspaceViews.dayActions.overtimeLabel = label;
+    WorkTimeApp.ui.workspaceViews.dayActions.overtimeActive =
+      planned && !recorded;
+    WorkTimeApp.ui.workspaceViews.dayActions.overtimeIcon = recorded
+      ? "#icon-check"
+      : planned
+        ? "#icon-close"
+        : "#icon-today";
   }
-  function renderEditor() {
+  function stopSourceBadgePulse() {
+    const pulse = sourceBadgePulse;
+    if (!pulse) return;
+    sourceBadgePulse = null;
+    pulse.animation.cancel();
+    pulse.badge.removeAttribute("data-pulsing");
+  }
+  function pulseSourceBadge(badge) {
+    const icon = badge.querySelector(".day-source-badge");
+    const document = badge.ownerDocument;
+    const window = document.defaultView;
+    const compat = WorkTimeApp.ui.animationCompat;
+    if (
+      !icon ||
+      !window ||
+      !compat ||
+      document.hidden ||
+      document.documentElement.classList.contains("app-loading") ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ||
+      !icon.getClientRects().length ||
+      window.getComputedStyle(icon).visibility !== "visible"
+    )
+      return;
+    badge.setAttribute("data-pulsing", "");
+    const beatEasing = "cubic-bezier(0.16, 1, 0.3, 1)";
+    const animation = compat.animate(
+      icon,
+      [
+        { scale: "1", offset: 0, easing: "ease-out" },
+        { scale: "0.94", offset: 0.0625, easing: beatEasing },
+        { scale: "1.3", offset: 0.175, easing: "ease-in-out" },
+        { scale: "0.98", offset: 0.35, easing: beatEasing },
+        { scale: "1.18", offset: 0.45, easing: "ease-in-out" },
+        { scale: "0.985", offset: 0.65, easing: beatEasing },
+        { scale: "1.09", offset: 0.75, easing: "ease-out" },
+        { scale: "1", offset: 0.875 },
+        { scale: "1", offset: 1 },
+      ],
+      { duration: 640 },
+    );
+    const pulse = { badge, animation };
+    sourceBadgePulse = pulse;
+    void animation.finished.then(() => {
+      if (sourceBadgePulse === pulse) stopSourceBadgePulse();
+    });
+  }
+  function updateSourceBadge(day) {
+    const record = C.effectiveRecord(day, true),
+      source =
+        record &&
+        (record.start || record.end || record.effectiveMinutes != null)
+          ? record.manual
+            ? "manual"
+            : "oa"
+          : "",
+      badge = $("daySourceBadge");
+    const previous = badge.getAttribute("data-source") || "";
+    if (source !== previous) {
+      stopSourceBadgePulse();
+      badge.setAttribute("data-motion", previous && source ? "travel" : "fade");
+      // Keep the last position and color while fading out. Newly appearing
+      // badges settle at their destination before opacity starts changing.
+      if (source) badge.setAttribute("data-position", source);
+    }
+    badge.setAttribute("data-source", source);
+    badge.setAttribute("aria-hidden", String(!source));
+    badge.setAttribute(
+      "aria-label",
+      source ? WorkTimeApp.i18n.t("source." + source + "Title") : "",
+    );
+  }
+  function paintEditor() {
     const state = getState();
     const { selected } = getView();
-    closeLeavePanel();
+    const dateChanged = paintedDate !== null && paintedDate !== selected;
+    paintedDate = selected;
+    const badge = $("daySourceBadge");
+    const previousSource = dateChanged && badge.getAttribute("data-source");
+    if (dateChanged) stopSourceBadgePulse();
+    closeLeavePanel(false, true);
     const day = state.days[selected] || {},
-      r = C.effectiveRecord(day, true) || day.oa || {},
+      r = C.manualSource(day, true) || {},
       info = C.calendarInfo(selected, day);
+    updateSourceBadge(day);
+    for (const [id, value] of [
+      ["dayImportedStart", day.oa?.start],
+      ["dayImportedEnd", day.oa?.end],
+    ]) {
+      const clock = $(id);
+      clock.classList.toggle("is-placeholder", !value);
+      numbers.set(clock, value || "H:M", {
+        animateInitial: false,
+        preserveText: true,
+        clockParts: true,
+        retainCompleted: true,
+      });
+    }
+    $("dayImportedNext").hidden = !(day.oa?.end && day.oa.nextDay);
+    const hasImportedClocks = !!(day.oa?.start || day.oa?.end);
+    $("sourceOpen").hidden = !hasImportedClocks;
+    $("dayImportedNoData").classList.toggle("is-hidden", hasImportedClocks);
+    $("dayImportedNoData").setAttribute(
+      "aria-hidden",
+      String(hasImportedClocks),
+    );
     const editorDate = $("editorDate");
     if (!editorDateParts) {
       editorDate.innerHTML = WorkTimeApp.ui.headerDateMarkup(selected, esc, {
@@ -142,15 +381,13 @@ WorkTimeApp.ui.createEditor = function (options) {
       motion,
     });
     const schedule = C.scheduleForDate(state, selected);
-    $("dayStart").placeholder = schedule.workStart;
-    $("dayEnd").placeholder = schedule.workEnd;
     const description = WorkTimeApp.ui.scheduleDescription(schedule);
     if ($("daySchedule").textContent !== description)
       $("daySchedule").textContent = description;
-    $("dayStart").value = r.start || "";
-    $("dayEnd").value = r.end || "";
+    WorkTimeApp.ui.workspaceViews.setTimeValue($("dayStart"), r.start || "");
+    WorkTimeApp.ui.workspaceViews.setTimeValue($("dayEnd"), r.end || "");
     $("dayNext").checked = !!r.nextDay;
-    WorkTimeApp.ui.workspaceViews.setNumberValue(
+    WorkTimeApp.ui.workspaceViews.setNumericValue(
       $("dayLeave"),
       C.hours(day.leaveMinutes || 0),
     );
@@ -158,11 +395,11 @@ WorkTimeApp.ui.createEditor = function (options) {
       C.scheduleForDate(state, selected).standardMinutes,
     );
     updateResetDayButton(day);
-    $("sourceOpen").disabled = !day.oa;
     updatePlannedOvertime(day, info);
     renderTimeTemplates();
-    WorkTimeApp.ui.fieldErrors.clear($("dayError"));
     previewDay();
+    if (previousSource && previousSource === badge.getAttribute("data-source"))
+      pulseSourceBadge(badge);
     WorkTimeApp.services.countdown.setState(state);
     WorkTimeApp.services.weather?.setCity(state.personal.workCity);
     WorkTimeApp.ui.dateInfo.setDate(selected);
@@ -175,7 +412,8 @@ WorkTimeApp.ui.createEditor = function (options) {
     const start = $("dayStart").value,
       end = $("dayEnd").value,
       nextDay = $("dayNext").checked,
-      leaveHours = Number($("dayLeave").value || 0);
+      leaveHours =
+        WorkTimeApp.ui.workspaceViews.getNumericValue($("dayLeave")) ?? 0;
     if (
       [start, end].some(
         (time) => time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time),
@@ -183,23 +421,30 @@ WorkTimeApp.ui.createEditor = function (options) {
     )
       throw Error(WorkTimeApp.i18n.t("copy.f311d6abc7"));
     if (
-      $("dayLeave").validity.badInput ||
+      ["invalid", "incomplete"].includes(
+        WorkTimeApp.ui.workspaceViews.validateNumericValue($("dayLeave"))
+          .status,
+      ) ||
       !Number.isFinite(leaveHours) ||
       leaveHours < 0 ||
       Math.round(leaveHours * 60) >
         C.scheduleForDate(state, selected).standardMinutes
     )
       throw Error(WorkTimeApp.i18n.t("copy.dfb8e4501a"));
-    return C.editedDay(state.days[selected] || {}, {
-      start,
-      end,
-      nextDay,
-      leaveMinutes: Math.round(leaveHours * 60),
-    });
+    return C.editedDay(
+      state.days[selected] || {},
+      {
+        start,
+        end,
+        nextDay,
+        leaveMinutes: Math.round(leaveHours * 60),
+      },
+      { manualOnly: true },
+    );
   }
   function previewDay() {
     const state = getState();
-    const { selected, today } = getView();
+    const { selected } = getView();
     updateLeaveButton();
     $("dayNextToggle").setAttribute(
       "aria-pressed",
@@ -207,12 +452,6 @@ WorkTimeApp.ui.createEditor = function (options) {
     );
     try {
       const day = formDay(),
-        c = C.calculate(
-          selected,
-          day,
-          C.scheduleForDate(state, selected),
-          true,
-        ),
         anomaly = timeAnomaly(day),
         totals = C.attendanceHoursThrough(
           state,
@@ -226,37 +465,8 @@ WorkTimeApp.ui.createEditor = function (options) {
           selected,
           day,
         )[selected].averageMinutes;
-      $("dayEnd").setAttribute("aria-invalid", String(!!anomaly));
-      const hasDailyMetrics =
-        !anomaly && state.settings.configured && c.minutes !== null;
-      const daily = anomaly
-        ? WorkTimeApp.i18n.t("editor.timeIssue", {
-            end: esc(anomaly.end),
-            start: esc(anomaly.start),
-          }) +
-          (c.work && !isFullLeave(day)
-            ? WorkTimeApp.i18n.t("copy.bed1305fb6")
-            : "")
-        : !c.work &&
-            ((day.plannedOvertime && selected >= today) || c.overtime > 0)
-          ? WorkTimeApp.i18n.t("short.preview.ot")
-          : !c.work && c.minutes === null
-            ? WorkTimeApp.i18n.t("copy.743a4ad0dd")
-            : !state.settings.configured
-              ? WorkTimeApp.i18n.t("copy.dd61e8801a")
-              : c.minutes === null
-                ? isFullLeave(day)
-                  ? WorkTimeApp.i18n.t("copy.feb728221b") +
-                    WorkTimeApp.i18n.duration(day.leaveMinutes) +
-                    WorkTimeApp.i18n.t("copy.47fb6325b4")
-                  : WorkTimeApp.i18n.t("copy.f8d57c4f0d")
-                : '<span class="preview-attendance" data-hint-text="' +
-                  esc(WorkTimeApp.i18n.t("copy.7a26926ed7")) +
-                  '">' +
-                  esc(WorkTimeApp.i18n.t("copy.7a26926ed7")) +
-                  "<strong>" +
-                  WorkTimeApp.i18n.number(Number(c.attendance.toFixed(4))) +
-                  " d</strong></span>";
+      updateSourceBadge(day);
+      WorkTimeApp.ui.workspaceViews.setTimeError($("dayEnd"), !!anomaly);
       let employment = "",
         employmentDays = null;
       const progress = C.employmentDay(state.personal.employmentDate, selected);
@@ -282,35 +492,33 @@ WorkTimeApp.ui.createEditor = function (options) {
           "</span>";
       }
       const html =
-        '<div class="preview-day' +
-        (hasDailyMetrics
-          ? " has-daily-metrics"
-          : c.minutes === null
-            ? " is-empty"
-            : "") +
-        '" data-hint-text="' +
-        esc(daily.replace(/<[^>]*>/g, "")) +
-        '">' +
-        daily +
-        '</div><div class="preview-period"><span data-hint-text="' +
+        '<div class="preview-period"><span class="preview-range" data-hint-text="' +
         esc(
           WorkTimeApp.i18n.t("editor.through", {
             date: WorkTimeApp.i18n.date(selected),
           }),
         ) +
-        '">' +
-        esc(
-          WorkTimeApp.i18n.t("short.preview.through", {
-            date: WorkTimeApp.i18n.date(selected, { year: undefined }),
-          }),
-        ) +
-        "</span>" +
+        '"><span id="previewYear" data-number-motion></span> ' +
+        '<span id="previewStartMonth" data-number-motion></span>/1 - ' +
+        '<span id="previewEndMonth" data-number-motion></span>/' +
+        '<span id="previewEndDay" data-number-motion></span></span>' +
         employment +
         WorkTimeApp.i18n.t("copy.6b11e50b8e");
       if (previewMarkup !== html) {
         updatePreview(html);
         previewMarkup = html;
       }
+      const [year, month, date] = selected.split("-");
+      for (const [id, value] of [
+        ["previewYear", Number(year)],
+        ["previewStartMonth", Number(month)],
+        ["previewEndMonth", Number(month)],
+        ["previewEndDay", Number(date)],
+      ])
+        numbers.set($(id), value, {
+          animateInitial: false,
+          animateWholeOnLengthChange: true,
+        });
       for (const [id, value, format] of [
         [
           "expectedHours",
@@ -339,39 +547,46 @@ WorkTimeApp.ui.createEditor = function (options) {
       updateText("dayPreviewBody", WorkTimeApp.i18n.message(e.message));
     }
   }
-  function setLeavePanel(open, focus = false) {
+  function setLeavePanel(open, focus = false, instant = false) {
     const panel = $("dayLeavePanel"),
       toggle = $("dayLeaveToggle"),
-      row = $("dayLeaveArea").closest(".day-action-row");
-    panel.classList.toggle("hidden", !open);
-    panel.inert = !open;
-    row.classList.toggle("is-leave-editing", open);
-    row.classList.toggle("is-leave-open", open);
+      normal = $("dayDefaultActions");
+    // Update the logical state before hiding a focused input can fire blur.
     toggle.setAttribute("aria-expanded", String(open));
+    panel.inert = !open;
+    normal.inert = open;
     toggle.inert = open;
-    for (const child of row.children)
-      child.inert =
-        (open && child !== $("dayLeaveArea")) ||
-        child.matches(".is-unavailable, .is-past-date");
-    if (!open && focus) toggle.focus({ preventScroll: true });
+    for (const child of normal.children)
+      child.inert = open || child.matches(".is-unavailable, .is-past-date");
+    WorkTimeApp.ui.workspaceViews.transitionDayActions(
+      normal,
+      panel,
+      open,
+      () => {
+        panel.hidden = !open;
+        normal.hidden = open;
+        if (open) {
+          $("dayLeave").focus({ preventScroll: true });
+          $("dayLeave").select();
+        } else if (focus) toggle.focus({ preventScroll: true });
+      },
+      instant,
+    );
   }
   function openLeavePanel() {
+    if ($("dayLeaveToggle").disabled) return;
     setLeavePanel(true);
   }
-  function closeLeavePanel(focus = false) {
+  function closeLeavePanel(focus = false, instant = false) {
     if ($("dayLeaveToggle").getAttribute("aria-expanded") === "true") {
-      setLeavePanel(false, focus);
+      setLeavePanel(false, focus, instant);
       const { selected } = getView();
-      WorkTimeApp.ui.workspaceViews.setNumberValue(
+      WorkTimeApp.ui.workspaceViews.setNumericValue(
         $("dayLeave"),
         C.hours(getState().days[selected]?.leaveMinutes || 0),
       );
-      WorkTimeApp.ui.fieldErrors.clearRelated(
-        $("dayError"),
-        $("dayLeaveError"),
-      );
       previewDay();
-    }
+    } else if (instant) setLeavePanel(false, focus, true);
     $("dayLeaveToggle").setAttribute("aria-expanded", "false");
   }
   function updateLeaveButton() {
@@ -380,7 +595,8 @@ WorkTimeApp.ui.createEditor = function (options) {
     const emptyLabel = WorkTimeApp.i18n.t(
       selected < today ? "editor.supplementLeave" : "copy.7697b2ac1b",
     );
-    const hours = Number($("dayLeave").value || 0),
+    const hours =
+        WorkTimeApp.ui.workspaceViews.getNumericValue($("dayLeave")) ?? 0,
       hasLeave = Number.isFinite(hours) && hours > 0,
       canLeave = C.calendarInfo(selected, state.days[selected] || {}).work;
     const area = $("dayLeaveArea");
@@ -392,19 +608,17 @@ WorkTimeApp.ui.createEditor = function (options) {
       hasLeave &&
       Math.round(hours * 60) ===
         C.scheduleForDate(state, selected).standardMinutes;
-    updateText(
-      "dayLeaveLabel",
-      hasLeave
-        ? fullDay
-          ? WorkTimeApp.i18n.t("copy.8912376175")
-          : WorkTimeApp.i18n.t("copy.326f400f75") + hours + " h"
-        : emptyLabel,
-    );
+    WorkTimeApp.ui.workspaceViews.dayActions.leaveLabel = hasLeave
+      ? fullDay
+        ? WorkTimeApp.i18n.t("copy.8912376175")
+        : WorkTimeApp.i18n.t("copy.326f400f75") + hours + " h"
+      : emptyLabel;
+    WorkTimeApp.ui.workspaceViews.dayActions.leaveActive = canLeave && hasLeave;
     $("dayLeaveToggle").disabled = !canLeave;
     $("dayLeave").disabled = !canLeave;
     $("dayLeaveFull").disabled = !canLeave;
     $("dayLeaveDone").disabled = !canLeave;
-    if (!canLeave) closeLeavePanel();
+    if (!canLeave) closeLeavePanel(false, true);
     $("dayLeaveToggle").setAttribute(
       "aria-pressed",
       String(canLeave && hasLeave),
@@ -421,6 +635,14 @@ WorkTimeApp.ui.createEditor = function (options) {
     );
   }
   return {
+    dispose() {
+      disposed = true;
+      stopEditorUpdate();
+      stopSourceBadgePulse();
+      WorkTimeApp.ui.workspaceViews.cancelDayActionsTransition(
+        $("dayDefaultActions"),
+      );
+    },
     updateResetDayButton,
     updatePlannedOvertime,
     renderEditor,

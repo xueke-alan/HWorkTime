@@ -6,6 +6,7 @@ interface Row {
 export interface SidebarView {
   month: string;
   observation: string;
+  observationMetrics: Row[];
   context: string;
   live: "polite" | "off";
   choices: { date: string; label: string }[];
@@ -13,12 +14,12 @@ export interface SidebarView {
   focus: null | {
     title: string;
     kind: string;
+    reason: string;
     times: { next: boolean; clock: string }[];
     rows: Row[];
     source: string;
   };
   scope: Row[];
-  comparison: string;
 }
 export const sidebar = controllerState<{ value?: SidebarView }>({});
 export function renderAnalysisSidebar(view: SidebarView) {

@@ -27,7 +27,7 @@ export interface BooksProps {
   dailyTotal: number;
   mode: string;
   random: boolean;
-  update: (key: string, value: number | string) => void;
+  update: (key: string, value: number | string) => void | Promise<unknown>;
   remember: (query: string, limit: number) => void;
   phonetic: (entry: Entry) => string;
   play: Play;

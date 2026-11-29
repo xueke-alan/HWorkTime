@@ -1,11 +1,4 @@
 /* Date information, history, festivals, almanac and countdown. Includes owned branches of shared selectors; responsive rules stay with the component. */
-#editorInfo .notification-icon .countdown-icon {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
 body .editor  .notification-tabs {
   position: relative;
   top: auto;
@@ -91,7 +84,7 @@ body .editor .date-info-area {
   /* The frame stays still while tab content animates inside its bounds. */
   overflow: hidden;
   border-top: 1px solid var(--line);
-  background: var(--theme-surface-paper, #f6faf7);
+  background: transparent;
 }
 body .editor .date-info-area > #editorInfo {
   flex: 1;
@@ -117,17 +110,6 @@ body .editor #dateInfoPanel {
 }
 .date-info-date {
   margin-bottom: 0.571429rem;
-}
-.history-event {
-  padding: 0.571429rem 0;
-  border-bottom: 1px solid var(--line);
-}
-.history-event strong {
-  color: var(--accent);
-}
-.history-event p {
-  margin: 0.214286rem 0;
-  overflow-wrap: anywhere;
 }
 #dateInfoPanel a {
   color: var(--accent);
@@ -247,12 +229,6 @@ body #dateInfoPanel .date-info-rows {
   gap: 0.285714rem 0.428571rem;
   margin: 0 0 0.428571rem;
 }
-body #dateInfoPanel .history-event {
-  padding: 0.428571rem 0;
-}
-body #dateInfoPanel .history-event p {
-  margin: 0.142857rem 0;
-}
 body #dateInfoPanel .festival-section {
   border-bottom: 1px solid var(--line);
 }
@@ -269,13 +245,6 @@ body #dateInfoPanel .festival-section .date-info-rows {
 }
 body #dateInfoPanel .festival-links a {
   font-size: inherit;
-}
-body #dateInfoPanel .history-event-content {
-  display: block;
-  color: var(--ink);
-  font-size: inherit;
-  text-decoration: none;
-  border-radius: var(--ui-radius);
 }
 body .editor  .notification-tabs {
   --tab-icon-size: 1rem;
@@ -314,72 +283,30 @@ body .editor  .notification-tabs .notification-tab svg {
   padding: 1rem 0;
   text-align: center;
 }
-.countdown-scenery {
+.countdown-done-icon {
   display: none;
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
   pointer-events: none;
 }
-.countdown-panel.countdown-done {
-  isolation: isolate;
-  overflow: hidden;
-}
-.countdown-panel.countdown-done .countdown-scenery {
+.countdown-panel.countdown-done .countdown-done-icon {
   display: block;
-  z-index: -1;
+  width: 4.571429rem;
+  height: 4.571429rem;
+  margin: 0 auto 1rem;
+  color: var(--accent);
+  opacity: 0.6;
 }
 .countdown-panel.countdown-done .countdown-message {
-  color: #286b5d;
+  color: var(--accent);
   text-wrap: balance;
 }
 .countdown-panel.countdown-done .countdown-end {
-  color: #4c7269;
+  color: var(--muted);
   margin-top: 0.8rem;
   text-wrap: balance;
 }
-.countdown-clouds {
-  animation: countdown-cloud-drift 18s ease-in-out infinite alternate;
-}
-.countdown-sunset {
-  animation: countdown-sunset-glow 8s ease-in-out infinite alternate;
-  transform-origin: 620px 285px;
-}
-.countdown-stars {
-  animation: countdown-starlight 5s ease-in-out infinite alternate;
-}
-.countdown-paused .countdown-scenery *,
 .countdown-paused .countdown-rest-icon,
 .countdown-paused .countdown-rest-steam {
   animation-play-state: paused;
-}
-@keyframes countdown-cloud-drift {
-  from {
-    transform: translateX(-18px);
-  }
-  to {
-    transform: translateX(18px);
-  }
-}
-@keyframes countdown-sunset-glow {
-  from {
-    opacity: 0.7;
-    transform: scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1.04);
-  }
-}
-@keyframes countdown-starlight {
-  from {
-    opacity: 0.2;
-  }
-  to {
-    opacity: 0.65;
-  }
 }
 body #countdownFocusToggle {
   position: absolute;
@@ -397,7 +324,7 @@ body #countdownFocusToggle {
   background: transparent;
   box-shadow: none;
   color: var(--accent);
-  opacity: 0.35;
+  opacity: 0.45;
   transition: opacity 180ms ease;
 }
 body #countdownFocusToggle:hover,
@@ -413,32 +340,43 @@ body #countdownFocusToggle:focus-visible {
 body #countdownFocusToggle:focus-visible .ui-icon {
   transform: scale(1.12);
 }
-body.is-countdown-focused {
+body.is-countdown-focused,
+body.is-countdown-transitioning {
+  overflow: hidden;
+}
+html:has(body.is-countdown-focused),
+html:has(body.is-countdown-transitioning) {
   overflow: hidden;
 }
 body.is-countdown-focused #countdownFocusToggle {
   top: 2rem;
   right: 2rem;
+  opacity: 1;
 }
 body.is-countdown-focused .countdown-focus-hidden {
   visibility: hidden !important;
   pointer-events: none !important;
 }
-body.is-countdown-focused .countdown-focus-ancestor {
-  visibility: hidden;
-  overflow: visible !important;
-  transform: none !important;
-  filter: none !important;
-  perspective: none !important;
-  contain: none !important;
-  container-type: normal !important;
-  animation: none !important;
-  opacity: 1 !important;
+body.is-countdown-focused .countdown-focus-panel {
+  pointer-events: none;
 }
-body.is-countdown-focused .editor #dateInfoPanel.countdown-panel {
+body.is-countdown-focused:not(.is-countdown-transitioning) .countdown-focus-panel {
+  opacity: 0;
+  visibility: hidden;
+  translate: -32px 0;
+}
+body.is-countdown-focused:not(.is-countdown-transitioning) .countdown-focus-panel.editor {
+  translate: 32px 0;
+}
+body.is-countdown-focused > #dateInfoPanel.countdown-panel {
   position: fixed;
   inset: 0;
   z-index: 1000;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
   visibility: visible;
   width: 100%;
   height: 100dvh;
@@ -448,19 +386,35 @@ body.is-countdown-focused .editor #dateInfoPanel.countdown-panel {
   padding: 4rem 1.5rem;
   border: 0;
   border-radius: 0;
-  background: var(--bg);
+  background: transparent;
   overflow: auto;
   animation: none;
   transform: none;
 }
-body.is-countdown-focused .editor .countdown-time {
-  font-size: clamp(3rem, 16vw, 12rem);
+body.is-countdown-focused > #dateInfoPanel .work-countdown {
+  width: 100%;
+  max-width: 72rem;
+  margin: 0;
+  padding: 0;
 }
-body.is-countdown-focused .countdown-message {
-  font-size: clamp(1.5rem, 4vw, 3rem);
+body.is-countdown-focused #dateInfoPanel .countdown-done-icon {
+  width: clamp(5rem, 8vw, 7rem);
+  height: auto;
+  margin-bottom: 1.5rem;
 }
-body.is-countdown-focused .countdown-end {
-  font-size: clamp(1rem, 2vw, 1.5rem);
+body.is-countdown-focused #dateInfoPanel .countdown-time {
+  font-size: clamp(4rem, 18vw, 14rem);
+}
+body.is-countdown-focused #dateInfoPanel .countdown-message {
+  font-size: clamp(2.25rem, 6vw, 4.5rem);
+  line-height: 1.3;
+  text-wrap: balance;
+}
+body.is-countdown-focused #dateInfoPanel .countdown-end {
+  margin-top: 1.2rem;
+  font-size: clamp(1.125rem, 2.5vw, 2rem);
+  line-height: 1.6;
+  text-wrap: balance;
 }
 .countdown-rest-icon {
   display: none;
@@ -620,7 +574,7 @@ body #dateInfoPanel.almanac-panel .date-info-date {
   align-items: flex-start;
 }
 .almanac-column + .almanac-column {
-  border-left: 1px solid #e6dac6;
+  border-left: 0;
 }
 .almanac-column.auspicious {
   color: #52745a;
@@ -659,7 +613,7 @@ body .editor #dateInfoPanel.almanac-panel {
   flex-direction: column;
 }
 body #dateInfoPanel.almanac-panel > .almanac-sheet {
-  flex-shrink: 0;
+  flex-shrink: 1;
 }
 body #dateInfoPanel.almanac-panel > a {
   margin-top: auto;
@@ -723,7 +677,7 @@ body #dateInfoPanel.almanac-panel .almanac-column {
   gap: 0.428571rem;
   position: relative;
   isolation: isolate;
-  overflow: hidden;
+  overflow: visible;
 }
 .almanac-watermark {
   position: absolute;
@@ -778,19 +732,14 @@ body #dateInfoPanel.almanac-panel .almanac-activities {
   text-align: center;
 }
 .almanac-activities span {
-  white-space: nowrap;
-  overflow-wrap: normal;
-}
-.almanac-activities .almanac-activity-wide {
-  flex-basis: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
-  text-align: center;
+  max-width: 100%;
 }
 body .editor #dateInfoPanel.countdown-panel {
   container-type: inline-size;
 }
-body .editor .countdown-time {
+body #dateInfoPanel .countdown-time {
   font-family: var(--font-countdown);
   font-size: clamp(2.857143rem, 21cqi, 6rem);
   font-weight: 600;
@@ -864,7 +813,7 @@ body .editor #dateInfoPanel.almanac-panel {
 }
 body #dateInfoPanel.almanac-panel .almanac-sheet {
   display: grid;
-  grid-template-rows: 4.6rem minmax(9.6rem, auto) minmax(2.6rem, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
   width: 100%;
   gap: 0;
@@ -891,7 +840,36 @@ body #dateInfoPanel.almanac-panel .almanac-clash {
   margin: 0;
 }
 body #dateInfoPanel.almanac-panel .almanac-guidance {
+  position: relative;
   min-height: 0;
+  grid-template-rows: minmax(min-content, 1fr);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+}
+.almanac-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: #e6dac6;
+  pointer-events: none;
+}
+body .editor #dateInfoPanel {
+  position: relative;
+}
+.almanac-motion-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--font-almanac);
+  overflow: hidden;
+}
+body #dateInfoPanel .almanac-motion-outgoing {
+  position: absolute;
+  margin: 0;
+  box-sizing: border-box;
 }
 body #dateInfoPanel.almanac-panel .almanac-column {
   min-width: 0;
@@ -901,6 +879,7 @@ body #dateInfoPanel.almanac-panel .almanac-column {
 }
 body #dateInfoPanel.almanac-panel .almanac-activities {
   margin: 0;
+  flex: none;
 }
 
 /* One date-dependent panel with a persistent header and compact text navigation. */
@@ -976,13 +955,7 @@ body .editor .has-date-context #dateInfoPanel.almanac-panel {
   padding-block: 0.3rem;
 }
 body .has-date-context #dateInfoPanel.almanac-panel .almanac-sheet {
-  grid-template-rows: 3.5rem minmax(0, 1fr) 3rem;
-}
-body .has-date-context #dateInfoPanel .history-event + .history-event {
-  border-top: 1px solid var(--line);
-}
-body .has-date-context #dateInfoPanel .history-event-content strong {
-  color: var(--accent);
+  grid-template-rows: auto minmax(0, 1fr) auto;
 }
 
 body .date-context-switch button + button::before {
@@ -992,44 +965,135 @@ body .date-context-switch button + button::before {
   font-weight: 400;
 }
 
-/* Keep the lunar date on the left and its cycle in two compact lines on the right. */
+/* A smaller lunar heading leaves room for one line of cycle details. */
 body #dateInfoPanel.almanac-panel .almanac-header {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content);
   align-items: center;
-  gap: 0.5rem;
+  gap: 8px;
+  padding-block: 4px;
 }
 body #dateInfoPanel.almanac-panel .almanac-heading {
+  align-items: center;
   justify-content: flex-start;
   text-align: left;
   gap: 0.4rem;
   white-space: nowrap;
 }
+body #dateInfoPanel.almanac-panel .almanac-heading .almanac-date-text {
+  position: relative;
+  top: -2px;
+  font-size: 22px;
+  line-height: 28px;
+  letter-spacing: 0.06em;
+}
 body #dateInfoPanel.almanac-panel .almanac-cycle {
   text-align: right;
-  line-height: 1.5;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 6px;
+  font-size: 14px;
+  line-height: 20px;
 }
 body #dateInfoPanel.almanac-panel .almanac-cycle > span {
-  display: block;
   white-space: nowrap;
 }
 
-/* Let the calendar note rest at the bottom without separating it from content. */
+/* Solar terms lead, followed by observances and the calendar coverage note. */
 body .editor #dateInfoPanel.festivals-panel {
   display: flex;
   flex-direction: column;
+  gap: 16px;
+  padding-block: 14px 12px;
+  font-size: 16px;
 }
 body #dateInfoPanel.festivals-panel > * {
   flex-shrink: 0;
 }
-body #dateInfoPanel.festivals-panel .festival-section:last-of-type {
+body #dateInfoPanel.festivals-panel .festival-section {
+  padding: 0;
   border-bottom: 0;
+  min-width: 0;
+}
+body #dateInfoPanel.festivals-panel .festival-label {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+}
+body #dateInfoPanel.festivals-panel .festival-content,
+body #dateInfoPanel.festivals-panel .festival-links {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+body #dateInfoPanel.festivals-panel .festival-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+body #dateInfoPanel.festivals-panel :is(.festival-domestic, .festival-international, .festival-empty) {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+}
+body #dateInfoPanel.festivals-panel :is(.festival-domestic, .festival-international, .festival-empty) .festival-label {
+  margin: 0;
+}
+body #dateInfoPanel.festivals-panel .festival-links a {
+  color: var(--ink);
+}
+body #dateInfoPanel.festivals-panel .festival-links a:hover {
+  color: var(--accent);
+}
+body #dateInfoPanel.festivals-panel .festival-terms {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+body #dateInfoPanel.festivals-panel .date-info-rows {
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 12px;
+  font-size: 16px;
+  font-weight: 400;
+}
+body #dateInfoPanel.festivals-panel .festival-term-name {
+  font-weight: 500;
+}
+body #dateInfoPanel.festivals-panel .date-info-rows dd {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  min-width: 0;
+}
+body #dateInfoPanel.festivals-panel .festival-term-date {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+body #dateInfoPanel.festivals-panel .festival-empty .festival-content {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
 }
 body #dateInfoPanel.festivals-panel .holiday-calendar-note {
   margin-top: auto;
-  padding-top: 0.714286rem;
+  margin-bottom: 0;
+  padding-top: 2px;
   align-self: flex-end;
   text-align: right;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
 }
 
 /* Grouped tools share one information-area tab. */

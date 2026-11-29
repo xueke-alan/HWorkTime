@@ -132,12 +132,16 @@ WorkTimeApp.ui.createSummary = function (options) {
             )
           : undefined,
     }));
-    view.render({
+    const props = {
       metrics,
       negative: surplusNegative,
       target: targetDisplay(state, today),
       paint: numbers.set,
-    });
+    };
+    const paint = () => view.render(props);
+    if (WorkTimeApp.ui.sidebarTransition)
+      WorkTimeApp.ui.sidebarTransition.defer("summary", paint);
+    else paint();
     $("setupNotice").classList.toggle("hidden", ready);
     $("storageNotice").classList.toggle("hidden", !storageFailed);
   }

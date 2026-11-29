@@ -1,0 +1,88 @@
+.date-info-loading-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.date-info-skeleton {
+  padding-top: 4px;
+  pointer-events: none;
+  animation: date-info-skeleton-breathe 1.6s ease-in-out infinite;
+}
+
+.date-info-skeleton-row {
+  position: relative;
+  display: grid;
+  gap: 9px;
+  padding-bottom: 24px;
+}
+
+.date-info-skeleton-bar {
+  display: block;
+  height: 12px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--line));
+}
+
+.date-info-skeleton-heading {
+  width: 26%;
+  height: 15px;
+  margin-bottom: 3px;
+}
+
+.date-info-skeleton-line {
+  width: 94%;
+}
+
+.date-info-skeleton-short {
+  width: 68%;
+}
+
+.date-info-skeleton--history .date-info-skeleton-row {
+  margin-left: 4px;
+  padding-left: 24px;
+  border-left: 1px solid var(--line);
+}
+
+.date-info-skeleton--history .date-info-skeleton-row::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: -4px;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  background: var(--theme-surface-paper);
+  box-sizing: border-box;
+}
+
+.date-info-skeleton--almanac .date-info-skeleton-row:nth-child(2) {
+  grid-template-columns: 1fr 1fr;
+  min-height: 90px;
+}
+
+.date-info-skeleton--almanac .date-info-skeleton-row:nth-child(2) > span {
+  width: 80%;
+}
+
+@keyframes date-info-skeleton-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .date-info-skeleton {
+    animation: none;
+  }
+}

@@ -77,9 +77,22 @@ async function ready(page) {
   );
 }
 async function warmed(page) {
-  await page.waitForFunction(
-    () => WorkTimeApp.ui.secondaryControllers.state === "ready",
-  );
+  await page
+    .waitForFunction(
+      () => WorkTimeApp.ui.secondaryControllers.state === "ready",
+    )
+    .catch(async (error) => {
+      console.error(
+        "Secondary warmup diagnostics",
+        page.url(),
+        await page.evaluate(() => ({
+          state: WorkTimeApp.ui.secondaryControllers.state,
+          audit: window.secondaryAudit,
+          transition: !!document.querySelector(".is-attendance-transition"),
+        })),
+      );
+      throw error;
+    });
 }
 async function race(browser, server, kind) {
   const context = await browser.newContext({

@@ -81,12 +81,26 @@ const app = {
     animationCompat: { preference: () => reduced, listen: () => () => {} },
   },
 };
+let nextCallback = 0;
+const timers = new Map(),
+  idleCallbacks = new Map();
+const requestIdleCallback = (callback) => {
+  const id = ++nextCallback;
+  idleCallbacks.set(id, callback);
+  return id;
+};
 const context = vm.createContext({
   WorkTimeApp: app,
   document,
   Element: Node,
-  setTimeout: () => 1,
-  clearTimeout() {},
+  setTimeout: (callback, delay) => {
+    const id = ++nextCallback;
+    timers.set(id, { callback, delay });
+    return id;
+  },
+  clearTimeout: (id) => timers.delete(id),
+  requestIdleCallback,
+  cancelIdleCallback: (id) => idleCallbacks.delete(id),
 });
 vm.runInContext(
   fs.readFileSync(path.join(root, "assets/js/summary-numbers.js"), "utf8"),
@@ -154,6 +168,109 @@ assert.equal(
   "6",
   "Existing date text and rolling remain supported",
 );
+
+const clock = new Node();
+const clockOptions = {
+  preserveText: true,
+  animateInitial: false,
+  clockParts: true,
+};
+for (const [before, after] of [
+  ["H:M", "08:30"],
+  ["08:30", "H:M"],
+  ["08:30", "17:45"],
+]) {
+  numbers.set(clock, before, clockOptions);
+  numbers.settle(clock);
+  numbers.set(clock, after, clockOptions);
+  assert.deepEqual(
+    clock
+      .querySelectorAll(".summary-number-track")
+      .map((track) => track.children[0].textContent),
+    after.split(":"),
+    "Hours and minutes each occupy a centered rolling slot with a static colon",
+  );
+  assert.deepEqual(
+    clock
+      .querySelectorAll(".summary-number-outgoing")
+      .map((node) => node.dataset.numberBefore),
+    before.split(":"),
+    "Hours and minutes roll both from and back to H:M placeholders",
+  );
+  assert.deepEqual(
+    clock
+      .querySelectorAll(".summary-number-placeholder")
+      .map((row) => row.dataset.numberBefore || row.textContent),
+    before === "H:M" || after === "H:M" ? ["H", "M"] : [],
+    "Each incoming or outgoing placeholder uses one naturally shaped letter",
+  );
+  assert.equal(clock.querySelectorAll(".summary-number-clock-part").length, 2);
+  assert.equal(
+    clock.querySelectorAll(".summary-number-clock-separator").length,
+    1,
+  );
+}
+numbers.settle(clock);
+reduced.matches = true;
+numbers.set(clock, "H:M", clockOptions);
+assert.equal(clock.querySelectorAll(".summary-number-outgoing").length, 0);
+reduced.matches = false;
+const ordinaryClock = new Node();
+numbers.set(ordinaryClock, "08:30", { preserveText: true });
+assert.equal(
+  ordinaryClock.querySelectorAll(".summary-number-column").length,
+  4,
+);
+
+// The two persistent import clocks defer all terminal DOM/style cleanup until
+// their next update; ordinary calendar numbers retain bounded idle cleanup.
+numbers.settle();
+const retainedClock = new Node();
+const retainedOptions = { ...clockOptions, retainCompleted: true };
+numbers.set(retainedClock, "H:M", retainedOptions);
+numbers.set(retainedClock, "08:54", retainedOptions);
+const retainedWrapper = retainedClock.children[0];
+const retainedTracks = retainedClock.querySelectorAll(".summary-number-track");
+const retainedState = retainedTracks.map((track) => ({
+  track,
+  className: track.className,
+  children: [...track.children],
+}));
+for (const track of retainedTracks)
+  track.listeners.get("animationend")({ target: track });
+assert.equal(
+  timers.size,
+  0,
+  "Completed import clocks schedule no cleanup timer",
+);
+assert.equal(idleCallbacks.size, 0);
+for (const { track, className, children } of retainedState) {
+  assert.equal(track.className, className);
+  assert.deepEqual(
+    track.children,
+    children,
+    "Completion keeps the final paint untouched",
+  );
+}
+numbers.set(retainedClock, "08:54", retainedOptions);
+assert.equal(
+  retainedClock.children[0],
+  retainedWrapper,
+  "Same-value renders retain the final DOM",
+);
+numbers.set(retainedClock, "17:50", retainedOptions);
+assert(
+  retainedTracks.every((track) => track.children.length === 1),
+  "The next update releases previous outgoing rows",
+);
+for (const track of retainedClock.querySelectorAll(".summary-number-track"))
+  track.listeners.get("animationend")?.({ target: track });
+numbers.settle(retainedClock);
+assert.equal(
+  retainedClock.querySelectorAll(".summary-number-outgoing").length,
+  0,
+);
+assert.equal(timers.size, 0, "Explicit settle releases retained clocks");
 
 vm.runInContext(
   fs.readFileSync(path.join(root, "assets/js/ui/presentation.js"), "utf8"),
@@ -405,7 +522,387 @@ assert.ok(
     .every(({ reserveSign }) => reserveSign),
   "Signed summary fields, including workday overtime, reserve and fade their sign",
 );
+// Exercise the sidebar's real hook across updates using the real number renderer.
+const sidebarValueExports = {};
+const sidebarRefs = [];
+let refIndex = 0;
+const sidebarEffects = [];
+vm.runInNewContext(
+  ts.transpileModule(
+    fs.readFileSync(path.join(root, "src/analysis/SidebarValue.tsx"), "utf8"),
+    {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        jsx: ts.JsxEmit.ReactJSX,
+      },
+    },
+  ).outputText,
+  {
+    exports: sidebarValueExports,
+    WorkTimeApp: app,
+    document,
+    require: (name) => {
+      if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
+      if (name === "react")
+        return {
+          useRef: (initial) =>
+            (sidebarRefs[refIndex++] ??= { current: initial }),
+          useLayoutEffect: (callback) => sidebarEffects.push(callback),
+        };
+      throw Error("Unexpected dependency: " + name);
+    },
+  },
+);
+const sidebarField = new Node();
+sidebarRefs.push({ current: sidebarField });
+function paintSidebar(value) {
+  refIndex = 0;
+  sidebarValueExports.default({ value });
+  sidebarEffects.splice(0).forEach((effect) => effect());
+}
+paintSidebar("08:56");
+assert.equal(
+  sidebarField.querySelectorAll(".summary-number-outgoing").length,
+  0,
+);
+paintSidebar("09:10");
+assert.ok(sidebarField.querySelectorAll(".summary-number-outgoing").length > 0);
+for (const [before, after] of [
+  ["09:10", "—"],
+  ["—", "10.23 h"],
+  ["10.23 h", "—"],
+  ["—", "推迟 44 min"],
+]) {
+  paintSidebar(after);
+  assert.equal(
+    sidebarField.querySelector(".summary-number-accessible").textContent,
+    after,
+  );
+  const outgoing = sidebarField.querySelectorAll(".summary-number-outgoing");
+  assert.equal(
+    outgoing.length,
+    1,
+    "A format/placeholder change rolls one complete value",
+  );
+  assert.equal(
+    outgoing[0].textContent,
+    before,
+    "Rapid updates retain only the latest outgoing value",
+  );
+}
+numbers.settle(sidebarField);
+assert.equal(
+  sidebarField.querySelectorAll(".summary-number-outgoing").length,
+  0,
+);
+paintSidebar("20 d");
+numbers.settle(sidebarField);
+paintSidebar("0 d");
+assert.equal(
+  sidebarField.querySelector(".summary-number-outgoing").textContent,
+  "2",
+  "A shrinking count rolls its disappearing digit without moving the unit",
+);
+for (const [before, after] of [
+  ["10.17 h", "9.50 h"],
+  ["推迟 34 min", "推迟 9 min"],
+  ["推迟 9 min", "提前 44 min"],
+  ["11/19 · 周四", "11/20 · 周五"],
+  ["11/9 · 周一", "11/10 · 周二"],
+  ["09:59", "10:00"],
+  ["18 / 2 d", "9 / 12 d"],
+]) {
+  paintSidebar(before);
+  numbers.settle(sidebarField);
+  const literalSlots = sidebarField.children.filter(
+    (_, index) => index % 2 === 0,
+  );
+  paintSidebar(after);
+  const outgoing = sidebarField.querySelectorAll(".summary-number-outgoing");
+  assert.ok(outgoing.length > 0, before + " -> " + after);
+  assert.ok(
+    outgoing.every((node) => /^[\d\s]+$/.test(node.textContent)),
+    "Only individual digits enter outgoing tracks: " + after,
+  );
+  assert.equal(sidebarField.querySelectorAll(".summary-number-word").length, 0);
+  assert.deepEqual(
+    sidebarField.children.filter((_, index) => index % 2 === 0),
+    literalSlots,
+    "Literal hosts remain stationary",
+  );
+  assert.deepEqual(
+    literalSlots.map((node) => node.textContent),
+    after.split(/(\d+(?:[.,]\d+)?)/g).filter((_, index) => index % 2 === 0),
+  );
+}
+for (const value of ["—", "+235 min", "−20.08 h", "+5 min", "−20.08 h"]) {
+  paintSidebar(value);
+  numbers.settle(sidebarField);
+  if (value === "—") continue;
+  const sign = sidebarField.querySelectorAll(".analysis-sidebar-sign");
+  assert.equal(sign.length, 1);
+  assert.equal(sign[0].textContent, value[0]);
+  assert.ok(
+    sidebarField
+      .querySelectorAll(".summary-number-digit")
+      .filter((node) => !node.classList.contains("summary-number-outgoing"))
+      .every((node) => node.textContent.trim()),
+    "Signed values never retain blank digit slots after a width/unit change",
+  );
+}
+for (const value of ["8.00 h", "+225 min", "−20.25 h", "25 d", "21 / 4 d"]) {
+  for (const before of ["—", "9 d"]) {
+    paintSidebar(before);
+    numbers.settle(sidebarField);
+    paintSidebar(value);
+    const units = sidebarField.querySelectorAll(".analysis-sidebar-unit");
+    assert.equal(units.length, 1, before + " -> " + value);
+    assert.equal(units[0].textContent, value.match(/\s+(?:min|h|d)$/)[0]);
+    assert.ok(
+      !units[0].querySelectorAll(".summary-number-column").length,
+      "Units stay outside the rolling digits",
+    );
+    numbers.settle(sidebarField);
+  }
+}
+document.hidden = true;
+paintSidebar("—");
+assert.equal(
+  sidebarField.querySelectorAll(".summary-number-outgoing").length,
+  0,
+);
+document.hidden = false;
+
+// Empty and populated cards retain the same value slots and clock structure.
+let sidebarView;
+let focusDatesState;
+let focusDatesNode;
+let nextDayMarkers = 0;
+const sidebarExports = {};
+vm.runInNewContext(
+  ts.transpileModule(
+    fs.readFileSync(
+      path.join(root, "src/analysis/AnalysisSidebar.tsx"),
+      "utf8",
+    ),
+    {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        jsx: ts.JsxEmit.ReactJSX,
+      },
+    },
+  ).outputText,
+  {
+    exports: sidebarExports,
+    WorkTimeApp: app,
+    require: (name) => {
+      if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
+      if (name === "react")
+        return {
+          useState: (initial) => {
+            focusDatesState ??= initial;
+            return [
+              focusDatesState,
+              (value) => {
+                focusDatesState = value;
+              },
+            ];
+          },
+        };
+      if (name === "./sidebar")
+        return { sidebar: { useSnapshot: () => ({ value: sidebarView }) } };
+      if (name === "./SidebarValue") return { default: "rolling-value" };
+      if (name === "./FadingText") return { default: "fading-text" };
+      if (name === "./NextDayMarker") return { default: "next-day-marker" };
+      if (name === "../workspace/SidebarLayout")
+        return { SidebarHeader: "header" };
+      if (name === "../ApplicationTheme") return { useLanguage() {} };
+      if (name.endsWith(".css")) return {};
+      if (name.startsWith("antd/")) return { default: name };
+      throw Error("Unexpected dependency: " + name);
+    },
+  },
+);
+function sidebarSlots() {
+  const slots = [];
+  nextDayMarkers = 0;
+  function walk(node) {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (!node || typeof node !== "object") return;
+    if (typeof node.type === "function") return walk(node.type(node.props));
+    if (node.type === "rolling-value") slots.push(node.props.value);
+    if (node.type === "next-day-marker") nextDayMarkers++;
+    if (node.props?.id === "analysisFocusDates") focusDatesNode = node;
+    walk(node.props?.children);
+  }
+  walk(sidebarExports.default());
+  return slots;
+}
+const rows = [
+  { label: "first", value: "13 min" },
+  { label: "second", value: "3.58 h" },
+];
+sidebarView = { observationMetrics: [], choices: [], scope: rows, focus: null };
+const emptySlots = sidebarSlots();
+assert.equal(nextDayMarkers, 0);
+assert.equal(emptySlots.filter((value) => value === "—").length, 8);
+sidebarView = {
+  ...sidebarView,
+  observationMetrics: rows,
+  focus: {
+    title: "10/10 · 周六",
+    kind: "工作日",
+    reason: "reason",
+    times: [{ clock: "08:56" }, { clock: "21:10" }],
+    rows,
+  },
+};
+assert.equal(sidebarSlots().length, emptySlots.length);
+sidebarView = {
+  ...sidebarView,
+  focus: {
+    ...sidebarView.focus,
+    times: [
+      { next: false, clock: "08:00" },
+      { next: true, clock: "07:00" },
+    ],
+  },
+};
+assert.ok(sidebarSlots().includes("07:00"));
+assert.equal(
+  nextDayMarkers,
+  1,
+  "A next-day sidebar clock has one marker outside its numeric host",
+);
+sidebarView = {
+  ...sidebarView,
+  choices: [{ date: "2026-11-19", label: "11/19" }],
+  pinned: "2026-11-19",
+};
+sidebarSlots();
+assert.equal(focusDatesNode.props["aria-hidden"], false);
+assert.equal(focusDatesNode.props.children[0].props["aria-pressed"], true);
+sidebarView = { ...sidebarView, choices: [], pinned: null };
+sidebarSlots();
+assert.equal(focusDatesNode.props["aria-hidden"], true);
+assert.equal(focusDatesNode.props.inert, true);
+assert.equal(
+  focusDatesNode.props.children[0].props["data-analysis-focus"],
+  "2026-11-19",
+  "Outgoing dates stay mounted for their fade-out",
+);
+assert.equal(focusDatesNode.props.children[0].props["aria-pressed"], true);
+
+// Complete many real digit tracks together without a browser. The completion
+// frame must keep its DOM/styles, and deferred cleanup must yield between batches.
+numbers.settle();
+assert.equal(timers.size, 0);
+const motionField = new Node();
+const tracks = () => motionField.querySelectorAll(".summary-number-track");
+const outgoingCount = () =>
+  motionField.querySelectorAll(".summary-number-outgoing").length;
+const runTimer = (delay) => {
+  const entry = [...timers].find(([, timer]) => timer.delay === delay);
+  assert.ok(entry, "Expected a scheduled timer at " + delay + "ms");
+  timers.delete(entry[0]);
+  entry[1].callback();
+};
+const runIdle = (remaining = 10) => {
+  const entry = [...idleCallbacks][0];
+  assert.ok(entry, "Expected an idle cleanup");
+  idleCallbacks.delete(entry[0]);
+  entry[1]({ timeRemaining: () => remaining });
+};
+numbers.set(motionField, "1".repeat(80));
+const beforeCompletion = tracks().map((track) => ({
+  track,
+  className: track.className,
+  children: [...track.children],
+  playState: track.style.animationPlayState,
+}));
+for (const { track } of beforeCompletion) {
+  const end = track.listeners.get("animationend");
+  end({ target: track.children[0] });
+  assert.ok(track.listeners.has("animationend"), "Ignore bubbled child events");
+  end({ target: track });
+}
+for (const { track, className, children, playState } of beforeCompletion) {
+  assert.equal(track.className, className, "No completion-frame style change");
+  assert.deepEqual(track.children, children, "No completion-frame DOM change");
+  assert.equal(track.style.animationPlayState, playState);
+  assert.equal(track.listeners.size, 0);
+}
+assert.equal(timers.size, 1, "All digits share one deferred cleanup timer");
+assert.equal(idleCallbacks.size, 0, "Allow the terminal frame to paint first");
+runTimer(32);
+assert.equal(outgoingCount(), 80, "Wait for an idle slot before DOM cleanup");
+runIdle(0);
+assert.equal(outgoingCount(), 79, "A busy idle slot performs only one cleanup");
+runTimer(32);
+runIdle();
+assert.equal(
+  outgoingCount(),
+  63,
+  "Even a long idle slot cleans at most 16 tracks",
+);
+while (timers.size) {
+  runTimer(32);
+  runIdle();
+}
+assert.equal(outgoingCount(), 0);
+assert.equal(idleCallbacks.size, 0);
+assert.ok(tracks().every((track) => track.children[0].textContent === "1"));
+
+numbers.set(motionField, "2".repeat(80));
+for (const track of tracks())
+  track.listeners.get("animationend")({ target: track });
+runTimer(32);
+numbers.set(motionField, "3".repeat(80));
+assert.equal(idleCallbacks.size, 0, "Replacement cancels stale idle cleanup");
+assert.equal(outgoingCount(), 80, "Replacement keeps its own outgoing digits");
+numbers.settle(motionField);
+assert.equal(outgoingCount(), 0, "Explicit settle is immediate");
+assert.equal(timers.size, 0);
+
+// Missing animation events and missing idle APIs still reach and clean the target.
+delete context.requestIdleCallback;
+numbers.set(motionField, 4);
+runTimer(500);
+assert.equal(outgoingCount(), 1, "Fallback completion also defers DOM cleanup");
+runTimer(32);
+assert.equal(outgoingCount(), 0);
+context.requestIdleCallback = requestIdleCallback;
+numbers.set(motionField, 5);
+tracks()[0].listeners.get("animationcancel")({ target: tracks()[0] });
+runTimer(32);
+assert.equal(idleCallbacks.size, 1);
 numbers.dispose();
+assert.equal(outgoingCount(), 0);
+assert.equal(timers.size, 0);
+assert.equal(idleCallbacks.size, 0, "Disposal cancels queued idle work");
+
+const postcss = require("postcss");
+for (const [file, selectors] of [
+  ["assets/css/motion.css", [".number-roll-up", ".number-roll-down"]],
+  ["assets/css/summary.css", [".number-sign-in", ".number-sign-out"]],
+]) {
+  const css = postcss.parse(fs.readFileSync(path.join(root, file), "utf8"));
+  for (const selector of selectors) {
+    let animation;
+    css.walkRules(selector, (rule) => {
+      rule.walkDecls("animation", (decl) => (animation = decl.value));
+    });
+    assert.match(animation, /\bbackwards\b/);
+    assert.doesNotMatch(animation, /\bboth\b|\bforwards\b/);
+  }
+  if (file.endsWith("motion.css"))
+    css.walkAtRules("keyframes", (rule) => {
+      if (!/^number-roll-/.test(rule.params)) return;
+      rule.walkRules("to", (end) => {
+        end.walkDecls("transform", (decl) => assert.equal(decl.value, "none"));
+      });
+    });
+}
 
 // Use the real domain and controller to check leave totals and day/hour conversion.
 let summaryProps;

@@ -88,6 +88,7 @@ function Summary({ metrics, target, negative, paint }: SummaryProps) {
             key={kind}
             className="overview-metric-card"
             data-summary-card={kind}
+            data-left-motion-row=""
             data-summary-metric={
               kind === "average" || kind === "balance" ? kind : undefined
             }

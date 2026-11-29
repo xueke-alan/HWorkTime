@@ -408,8 +408,11 @@ WorkTimeApp.ui.createAgendaSchedule = function ({ root, prefix = "agenda" }) {
         field("AllDay"),
         value.allDay ?? true,
       );
-      field("Start").value = value.start || "";
-      field("End").value = value.end || "";
+      WorkTimeApp.ui.workspaceViews.setTimeValue(
+        field("Start"),
+        value.start || "",
+      );
+      WorkTimeApp.ui.workspaceViews.setTimeValue(field("End"), value.end || "");
       render();
     },
     dispose() {

@@ -1,0 +1,1141 @@
+"use strict";
+
+// Run the real keyed calendar reconciler with a small DOM fixture, never a browser.
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const assert = require("node:assert/strict");
+const acorn = require("acorn");
+const root = path.resolve(__dirname, "../../..");
+class Element {
+  constructor(tag = "div", className = "", text = "") {
+    this.localName = tag;
+    this.tagName = tag.toUpperCase();
+    this.attrs = className ? { class: className } : {};
+    this.dataset = {};
+    this.childNodes = [];
+    this.parentElement = null;
+    this.text = text;
+    this.clientLeft = this.clientTop = 1;
+    const styles = () =>
+      new Map(
+        (this.attrs.style || "")
+          .split(";")
+          .filter(Boolean)
+          .map((entry) => {
+            const colon = entry.indexOf(":");
+            return [
+              entry.slice(0, colon).trim(),
+              entry.slice(colon + 1).trim(),
+            ];
+          }),
+      );
+    const setStyle = (name, value) => {
+      const values = styles();
+      if (value) values.set(name, String(value));
+      else values.delete(name);
+      if (values.size)
+        this.attrs.style = [...values]
+          .map(([key, text]) => key + ":" + text)
+          .join(";");
+      else delete this.attrs.style;
+    };
+    const propertyName = (name) =>
+      name.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase());
+    this.style = new Proxy(
+      {},
+      {
+        get: (_, name) =>
+          name === "setProperty"
+            ? setStyle
+            : name === "removeProperty"
+              ? (name) => setStyle(name, "")
+              : styles().get(propertyName(name)) || "",
+        set: (_, name, value) => {
+          setStyle(propertyName(name), value);
+          return true;
+        },
+      },
+    );
+    this.classList = {
+      contains: (name) => (this.attrs.class || "").split(" ").includes(name),
+      add: (name) => {
+        if (!this.classList.contains(name))
+          this.attrs.class = `${this.attrs.class || ""} ${name}`.trim();
+      },
+    };
+  }
+  get attributes() {
+    return Object.entries(this.attrs).map(([name, value]) => ({ name, value }));
+  }
+  get className() {
+    return this.attrs.class || "";
+  }
+  set className(value) {
+    this.attrs.class = value;
+  }
+  getBoundingClientRect() {
+    if (this.paintedBounds) return this.paintedBounds;
+    if (this.matches(".record-source-dot")) {
+      const toggle = this.closest(".source-toggle"),
+        secondary =
+          toggle &&
+          ((toggle.matches(".oa") && this.matches(".manual")) ||
+            (toggle.matches(".manual") && this.matches(".oa")));
+      return secondary
+        ? { left: 129.25, top: 84.5, width: 12, height: 12 }
+        : { left: 110.25, top: 80.5, width: 16, height: 16 };
+    }
+    return this.matches(".day")
+      ? { left: 100, top: 50, width: 180, height: 140 }
+      : { left: 110, top: 80, width: 120, height: 20 };
+  }
+  get children() {
+    return this.childNodes;
+  }
+  get lastElementChild() {
+    return this.children.at(-1) || null;
+  }
+  setAttribute(name, value) {
+    this.attrs[name] = String(value);
+    if (name.startsWith("data-")) this.dataset[name.slice(5)] = String(value);
+  }
+  getAttribute(name) {
+    return this.attrs[name] ?? null;
+  }
+  hasAttribute(name) {
+    return name in this.attrs;
+  }
+  removeAttribute(name) {
+    delete this.attrs[name];
+  }
+  get textContent() {
+    return this.text + this.children.map((child) => child.textContent).join("");
+  }
+  set textContent(value) {
+    this.text = String(value);
+    this.replaceChildren();
+  }
+  get innerHTML() {
+    return this.text + this.children.map((child) => child.outerHTML).join("");
+  }
+  get outerHTML() {
+    return `<${this.localName} ${JSON.stringify(this.attrs)}>${this.innerHTML}</${this.localName}>`;
+  }
+  matches(selectors) {
+    return selectors.split(",").some((selector) => {
+      const part = selector.trim().split(/\s+/).at(-1);
+      const tag = part.match(/^[a-z]+/)?.[0];
+      return (
+        (!tag || tag === this.localName) &&
+        [...part.matchAll(/\.([\w-]+)/g)].every(([, name]) =>
+          this.classList.contains(name),
+        ) &&
+        [...part.matchAll(/\[([\w-]+)\]/g)].every(([, name]) =>
+          this.hasAttribute(name),
+        )
+      );
+    });
+  }
+  querySelectorAll(selector) {
+    const direct = selector.startsWith(":scope > ");
+    const query = direct ? selector.slice(9) : selector;
+    return this.children.flatMap((child) => [
+      ...(child.matches(query) ? [child] : []),
+      ...(direct ? [] : child.querySelectorAll(query)),
+    ]);
+  }
+  querySelector(selector) {
+    return this.querySelectorAll(selector)[0] || null;
+  }
+  closest(selector) {
+    return this.matches(selector)
+      ? this
+      : this.parentElement?.closest(selector) || null;
+  }
+  contains(node) {
+    return node === this || this.children.some((child) => child.contains(node));
+  }
+  animate(frames, options) {
+    let root = this;
+    while (root.parentElement) root = root.parentElement;
+    return root.onAnimate(this, frames, options);
+  }
+  getAnimations() {
+    let root = this;
+    while (root.parentElement) root = root.parentElement;
+    return root.animationsFor?.(this) || [];
+  }
+  remove() {
+    if (this.parentElement) {
+      let root = this;
+      while (root.parentElement) root = root.parentElement;
+      root.onRemove?.(this);
+      this.parentElement.childNodes = this.parentElement.children.filter(
+        (child) => child !== this,
+      );
+    }
+    this.parentElement = null;
+  }
+  insertBefore(node, before) {
+    node.remove();
+    node.parentElement = this;
+    const index = before ? this.children.indexOf(before) : -1;
+    this.childNodes.splice(index < 0 ? this.children.length : index, 0, node);
+    let root = this;
+    while (root.parentElement) root = root.parentElement;
+    root.onInsert?.(node);
+  }
+  append(...nodes) {
+    nodes.forEach((node) => this.insertBefore(node, null));
+  }
+  prepend(node) {
+    this.insertBefore(node, this.children[0] || null);
+  }
+  replaceChildren(...nodes) {
+    this.children.slice().forEach((child) => child.remove());
+    this.append(...nodes);
+  }
+  replaceWith(node) {
+    const parent = this.parentElement;
+    parent.insertBefore(node, this);
+    this.remove();
+  }
+  cloneNode(deep) {
+    const copy = new Element(this.localName, "", this.text);
+    for (const [name, value] of Object.entries(this.attrs))
+      copy.setAttribute(name, value);
+    if (deep)
+      copy.append(...this.children.map((child) => child.cloneNode(true)));
+    return copy;
+  }
+}
+function card(date, filled) {
+  const node = new Element("div", "day");
+  node.setAttribute("data-date", date);
+  const time = new Element("div", "daytime");
+  const clocks = new Element("span", "daytime-content");
+  if (filled)
+    clocks.append(new Element("span", "day-time-value", "08:50 – 20:50"));
+  time.append(clocks);
+  const hours = new Element("div", "dayhours");
+  if (filled) hours.append(new Element("span", "day-total-hours", "10.00 h"));
+  const footer = new Element("div", "day-footer");
+  const average = new Element("div", "day-average");
+  if (filled) average.append(new Element("span", "day-average-value", "1.60"));
+  footer.append(average);
+  node.append(new Element("div", "daytop", date), time, hours, footer);
+  return node;
+}
+function sourceIcon(node, source) {
+  const icon = new Element("svg", "record-source-dot " + source),
+    drawing = new Element("use");
+  drawing.setAttribute(
+    "href",
+    "#icon-" + (source === "manual" ? "pencil-plus" : "database-down"),
+  );
+  icon.setAttribute("data-hint-text", "source hint");
+  icon.append(drawing);
+  node.querySelector(".daytime-content").append(icon);
+  return icon;
+}
+function tags(node, labels) {
+  const status = new Element("div", "daystatus"),
+    group = new Element("div", "day-status-tags");
+  group.append(...labels.map((label) => new Element("span", "pill", label)));
+  status.append(group);
+  node.querySelector(".day-footer").append(status);
+}
+function sourcePair(node, priority = "oa") {
+  const system = sourceIcon(node, "oa"),
+    manual = sourceIcon(node, "manual"),
+    toggle = new Element("button", "source-toggle " + priority);
+  toggle.setAttribute("aria-pressed", String(priority === "manual"));
+  toggle.append(system, manual);
+  node.querySelector(".daytime-content").append(toggle);
+}
+async function settle(effects) {
+  effects.forEach((effect) => effect.finish());
+  for (let index = 0; index < 4; index++) await Promise.resolve();
+}
+function rendererSource() {
+  if (!process.argv.includes("--published"))
+    return fs.readFileSync(
+      path.join(root, "assets/js/ui/calendar-renderer.js"),
+      "utf8",
+    );
+  const source = fs.readFileSync(
+    path.join(root, "_site/assets/js/ui/view-runtime.min.js"),
+    "utf8",
+  );
+  let found;
+  function walk(node) {
+    if (!node || typeof node !== "object") return;
+    if (
+      node.type === "AssignmentExpression" &&
+      node.left.type === "MemberExpression" &&
+      node.left.property.name === "createCalendarRenderer"
+    )
+      found = source.slice(node.start, node.end) + ";";
+    for (const value of Object.values(node)) {
+      if (Array.isArray(value)) value.forEach(walk);
+      else if (value && typeof value === "object") walk(value);
+    }
+  }
+  walk(acorn.parse(source, { ecmaVersion: "latest" }));
+  assert(found);
+  return found;
+}
+function fixture() {
+  let styleReads = 0;
+  const calendar = new Element("div", "calendar"),
+    cells = new Map(),
+    templates = new Map(),
+    effects = [],
+    insertions = [],
+    detachments = [],
+    numberMotions = [],
+    numberWrites = [];
+  calendar.onRemove = (node) =>
+    detachments.push(node, ...node.querySelectorAll("*"));
+  calendar.onInsert = (node) => {
+    for (const field of [
+      node,
+      ...node.querySelectorAll(".daytime-content, .dayhours, .day-average"),
+    ])
+      if (
+        field.matches(".daytime-content, .dayhours, .day-average") &&
+        field.textContent.trim()
+      )
+        insertions.push({ field, opacity: field.style.opacity });
+  };
+  const flags = { loading: false, hidden: false, reduced: false };
+  const document = {
+    activeElement: null,
+    get hidden() {
+      return flags.hidden;
+    },
+    documentElement: { classList: { contains: () => flags.loading } },
+    createElement(tag) {
+      if (tag !== "template") return new Element(tag);
+      return {
+        content: null,
+        set innerHTML(key) {
+          this.content = templates.get(key).cloneNode(true);
+        },
+      };
+    },
+  };
+  const W = {
+    ui: {
+      native: {
+        createElement: (tag) => new Element(tag),
+      },
+      calendarCells(specs) {
+        const nodes = specs.map(({ key, tag }) => {
+          if (!cells.has(key)) cells.set(key, new Element(tag));
+          return cells.get(key);
+        });
+        if (
+          calendar.children.length !== nodes.length ||
+          nodes.some((node, index) => calendar.children[index] !== node)
+        )
+          calendar.replaceChildren(...nodes);
+        return nodes;
+      },
+      animationCompat: {
+        preference: () => ({ matches: flags.reduced }),
+        animate(field, frames, options) {
+          if ("opacity" in frames[0])
+            assert.equal(
+              field.style.opacity,
+              String(frames[0].opacity),
+              "Data must already have its starting opacity when the animation is created",
+            );
+          else field.sampleTransform = frames[0].transform;
+          let resolve;
+          const effect = {
+            field,
+            frames,
+            options,
+            cancelled: false,
+            finished: new Promise((done) => {
+              resolve = done;
+            }),
+            finish: () => resolve(),
+            effect: { getComputedTiming: () => ({ progress: 0.5 }) },
+            cancel() {
+              this.opacityAfterNativeCancel = field.style.opacity || "1";
+              if ("transform" in frames[0]) delete field.sampleTransform;
+              this.cancelled = true;
+              resolve();
+            },
+          };
+          effects.push(effect);
+          return effect;
+        },
+      },
+      motion: {
+        calendar: { navigationDuration: 320, easing: "ease-out" },
+        animateCalendar: (plans) =>
+          plans.map(({ element, frames, options }) =>
+            W.ui.animationCompat.animate(element, frames, options),
+          ),
+      },
+    },
+  };
+  calendar.onAnimate = W.ui.animationCompat.animate;
+  calendar.animationsFor = (field) =>
+    effects.filter((effect) => effect.field === field && !effect.cancelled);
+  // Use the actual compatibility adapter, including its native-cancel-before-
+  // notification ordering, to catch a one-frame rollback at completion.
+  vm.runInNewContext(
+    fs.readFileSync(path.join(root, "assets/js/animation-compat.js"), "utf8"),
+    {
+      WorkTimeApp: W,
+      EventTarget,
+      setTimeout,
+      clearTimeout,
+    },
+  );
+  W.ui.animationCompat.preference = () => ({ matches: flags.reduced });
+  vm.runInNewContext(rendererSource(), {
+    WorkTimeApp: W,
+    AbortController,
+    Element,
+    getComputedStyle: (field, pseudo) => {
+      styleReads++;
+      const toggle = field.closest(".source-toggle"),
+        secondary =
+          toggle &&
+          ((toggle.matches(".oa") && field.matches(".manual")) ||
+            (toggle.matches(".manual") && field.matches(".oa")));
+      const values = {
+        opacity: field.sampleOpacity || field.style.opacity || "1",
+        color: field.matches(".record-source-dot.manual")
+          ? "#c87318"
+          : "#19876b",
+        display: "block",
+        content: pseudo ? "none" : "normal",
+        transform:
+          field.sampleTransform ||
+          (secondary
+            ? "matrix(0.75, 0, 0, 0.75, 19, 0)"
+            : "matrix(1, 0, 0, 1, 0, 0)"),
+        width: field.matches(".record-source-dot") ? "16px" : "120px",
+        height: field.matches(".record-source-dot") ? "16px" : "20px",
+        "box-sizing": "border-box",
+        "transform-origin": "0px 16px",
+      };
+      return {
+        ...values,
+        getPropertyValue: (name) => values[name] || "",
+        [Symbol.iterator]: () => Object.keys(values)[Symbol.iterator](),
+      };
+    },
+  });
+  const renderer = W.ui.createCalendarRenderer({
+    element: () => calendar,
+    document,
+    weatherLayer: { refresh() {} },
+    numbers: {
+      set(field, value, options) {
+        numberMotions.push(options.motion);
+        numberWrites.push({ field, value, options });
+        field.textContent = value;
+      },
+    },
+  });
+  function render(key, data, options) {
+    const template = new Element();
+    template.append(...data);
+    templates.set(key, template);
+    renderer.updateCalendar(key, options);
+  }
+  return {
+    calendar,
+    renderer,
+    effects,
+    flags,
+    render,
+    insertions,
+    detachments,
+    numberMotions,
+    numberWrites,
+    stats: () => ({ styleReads }),
+  };
+}
+async function main() {
+  const batch = fixture();
+  const batchDates = Array.from({ length: 42 }, (_, index) =>
+    new Date(Date.UTC(2026, 10, index + 1)).toISOString().slice(0, 10),
+  );
+  const batchCards = (enabled, preview = false) =>
+    batchDates.map((date, index) => {
+      const node = card(date, true);
+      tags(node, [preview ? "preview" : "recorded"]);
+      const corner = new Element("span", "worktime-corner");
+      corner.append(new Element("svg"));
+      node.querySelector(".daystatus").append(corner);
+      if (enabled) {
+        if (index < 21) node.classList.add("batch-eligible");
+        else node.setAttribute("aria-disabled", "true");
+      }
+      if (preview) {
+        const average = node.querySelector(".day-average");
+        average.classList.add("batch-average-affected");
+        average.querySelector(".day-average-value").textContent = "1.80";
+        node.querySelector(".day-total-hours").textContent = "11.00 h";
+      }
+      return node;
+    });
+  batch.render("month before batch", batchCards(false), {
+    animateContent: false,
+  });
+  const retainedFields = batch.calendar.querySelectorAll(
+    ".day, .dayhours, .day-footer, .day-average, .daystatus, .worktime-corner",
+  );
+  for (let index = 0; index < 3; index++) {
+    for (const [mode, enabled, preview] of [
+      ["enter", true, false],
+      ["preview", true, true],
+      ["leave", false, false],
+    ]) {
+      batch.render(`${mode} batch ${index}`, batchCards(enabled, preview), {
+        animateContent: false,
+      });
+      assert.deepEqual(
+        batch.calendar.querySelectorAll(
+          ".day, .dayhours, .day-footer, .day-average, .daystatus, .worktime-corner",
+        ),
+        retainedFields,
+        "Batch switching and preview changes retain all CSS fade owners",
+      );
+      assert(
+        retainedFields.every((field) => !batch.detachments.includes(field)),
+        "Opacity transitions must stay connected, including the lower rows",
+      );
+      assert.equal(batch.effects.length, 0, "CSS alone owns batch dimming");
+      assert.equal(
+        batch.calendar.querySelector(".day-average-value").textContent,
+        preview ? "1.80" : "1.60",
+      );
+      assert.equal(
+        batch.calendar.querySelector(".daystatus").textContent,
+        preview ? "preview" : "recorded",
+      );
+    }
+  }
+  const css = fs.readFileSync(
+    path.join(root, "assets/css/calendar.css"),
+    "utf8",
+  );
+  const rules = require("postcss")
+    .parse(css)
+    .nodes.filter((node) => node.type === "rule");
+  assert(
+    rules.some(
+      (rule) =>
+        rule.selector.includes(".calendar.is-batch-editing") &&
+        rule.selector.includes(".day.batch-eligible:not(.batchselected)") &&
+        rule.nodes.some(
+          (node) => node.prop === "opacity" && node.value === "0.3",
+        ),
+    ),
+    "Unselected eligible attendance keeps its normal batch dimming",
+  );
+  assert(
+    rules.some(
+      (rule) =>
+        rule.selector.includes(
+          ".calendar .day-footer > :is(.day-average, .daystatus)",
+        ) &&
+        rule.nodes.some(
+          (node) =>
+            node.prop === "transition" && node.value.includes("opacity 180ms"),
+        ),
+    ),
+    "Retained footer fields keep the existing opacity transition",
+  );
+  batch.renderer.dispose();
+  const batchPlans = fixture();
+  const summaryCard = (value) => {
+    const node = card("2026-11-30", false);
+    node.classList.add("weekend");
+    const summary = new Element("div", "day-planned-summary");
+    summary.append(
+      new Element("span", "day-total-hours day-planned-hours", value),
+    );
+    node.querySelector(".dayhours").append(summary);
+    return node;
+  };
+  batchPlans.render("planned before batch", [summaryCard("1.60")], {
+    animateContent: false,
+  });
+  const summary = batchPlans.calendar.querySelector(".day-planned-summary");
+  batchPlans.render("planned batch preview", [summaryCard("1.80")], {
+    animateContent: false,
+  });
+  assert.equal(
+    batchPlans.calendar.querySelector(".day-planned-summary"),
+    summary,
+  );
+  assert.equal(summary.textContent, "1.80");
+  batchPlans.render("planned batch reset", [card("2026-11-30", false)], {
+    animateContent: false,
+  });
+  assert.equal(
+    batchPlans.effects.length,
+    0,
+    "Batch updates suppress planned and artwork reveals too",
+  );
+  assert.equal(
+    batchPlans.stats().styleReads,
+    0,
+    "Batch updates need no decorative snapshots",
+  );
+  batchPlans.renderer.dispose();
+  const planned = fixture();
+  function plannedCard(label, minutes) {
+    const day = card("2026-11-30", false);
+    const button = new Element("button", "overtime-application-trigger");
+    button.setAttribute("aria-label", label);
+    button.setAttribute("data-average-minutes", minutes);
+    button.append(new Element("svg"), new Element("span", "", label));
+    day.append(button);
+    return day;
+  }
+  const triggerSelector = ":scope > .overtime-application-trigger";
+  planned.render("planned overtime", [plannedCard("Form", "145")]);
+  const day = planned.calendar.children[0];
+  const trigger = day.querySelector(triggerSelector);
+  assert.ok(trigger, "The date card owns a direct application button");
+  planned.render("translated form", [plannedCard("申请表", "150")]);
+  assert.equal(day.querySelector(triggerSelector), trigger);
+  assert.equal(trigger.lastElementChild.textContent, "申请表");
+  assert.equal(trigger.getAttribute("aria-label"), "申请表");
+  assert.equal(trigger.getAttribute("data-average-minutes"), "150");
+  planned.render("removed overtime", [card("2026-11-30", false)], {
+    animateContent: false,
+  });
+  assert.equal(day.querySelector(triggerSelector), null);
+  planned.renderer.dispose();
+  const bulk = fixture();
+  const dates = Array.from(
+    { length: 21 },
+    (_, index) => "2026-08-" + String(index + 1).padStart(2, "0"),
+  );
+  bulk.render(
+    "bulk filled",
+    dates.map((date) => {
+      const node = card(date, true);
+      sourceIcon(node, "manual");
+      return node;
+    }),
+    { animateContent: false },
+  );
+  const readsBeforeDelete = bulk.stats().styleReads;
+  bulk.render(
+    "bulk delete",
+    dates.map((date) => card(date, false)),
+    { animateContent: false },
+  );
+  assert.equal(bulk.calendar.children.length, 21);
+  assert.equal(
+    bulk.stats().styleReads,
+    readsBeforeDelete,
+    "Bulk deletion must not read computed styles for outgoing snapshots",
+  );
+  assert.equal(
+    bulk.effects.length,
+    0,
+    "Bulk deletion must not schedule one animation per disappearing field",
+  );
+  assert.equal(
+    bulk.calendar.querySelectorAll(".calendar-day-content-outgoing").length,
+    0,
+  );
+  bulk.renderer.dispose();
+  // Completing a partial record adds totals/source reveals alongside existing
+  // clocks. Those independent reveals must not suppress placeholder rolling.
+  for (const addSource of [false, true]) {
+    const clocks = fixture();
+    const partialCard = () => {
+      const node = card("2026-11-30", false);
+      node
+        .querySelector(".daytime-content")
+        .append(
+          new Element("span", "day-time-value", "08:00"),
+          new Element("span", "day-time-value day-time-placeholder", "H:M"),
+        );
+      return node;
+    };
+    clocks.render("partial record", [partialCard()], { animateContent: false });
+    const previousEnd = clocks.calendar.querySelectorAll(".day-time-value")[1];
+    const complete = card("2026-11-30", true);
+    complete
+      .querySelector(".daytime-content")
+      .replaceChildren(
+        new Element("span", "day-time-value", "08:00"),
+        new Element("span", "day-time-value", "17:30"),
+      );
+    if (addSource) sourceIcon(complete, "manual");
+    clocks.numberWrites.length = 0;
+    clocks.render("completed clock-out", [complete]);
+    const end = clocks.numberWrites.find(({ value }) => value === "17:30");
+    assert.equal(end.options.clockParts, true);
+    assert.ok(!end.field.classList.contains("day-time-placeholder"));
+    assert.equal(
+      end.field,
+      previousEnd,
+      "Keep the placeholder's number history",
+    );
+    assert.equal(
+      end.options.motion,
+      true,
+      "H:M rolls into digits while new totals and source icons fade in",
+    );
+    assert.ok(
+      clocks.numberWrites
+        .filter(({ field }) => !field.matches(".day-time-value"))
+        .every(({ options }) => !options.motion),
+      "New totals use their group reveal without overlapping digit rolls",
+    );
+    assert.ok(
+      !clocks.effects.some(({ field }) => field.matches(".daytime-content")),
+    );
+    clocks.numberWrites.length = 0;
+    clocks.render("clear clock-out during totals reveal", [partialCard()]);
+    const cleared = clocks.numberWrites.find(({ value }) => value === "H:M");
+    assert.equal(cleared.field, previousEnd);
+    assert.ok(cleared.field.classList.contains("day-time-placeholder"));
+    assert.equal(
+      cleared.options.motion,
+      true,
+      "Cleared clocks roll back to H:M",
+    );
+    clocks.renderer.dispose();
+  }
+  const f = fixture();
+  f.render("empty", [card("2026-11-02", false), card("2026-11-03", false)]);
+  assert.equal(f.effects.length, 0);
+  const header = f.calendar.children[0].querySelector(".daytop");
+  f.render("import", [card("2026-11-02", true), card("2026-11-03", false)]);
+  assert(f.insertions.length > 0);
+  assert(
+    f.insertions.every(({ opacity }) => opacity === "0"),
+    "New data is hidden before attachment, not after reconciliation",
+  );
+  assert(
+    f.numberMotions.every((motion) => !motion),
+    "The group fade must not overlap digit rolling",
+  );
+  assert.equal(
+    f.effects.length,
+    3,
+    "Fade clocks, hours and cumulative average",
+  );
+  assert.equal(
+    f.calendar.children[0].querySelector(".daytop"),
+    header,
+    "Retain the date header",
+  );
+  for (const effect of f.effects) {
+    assert.equal(effect.frames[0].opacity, 0);
+    assert.equal(effect.frames[1].opacity, 1);
+    assert.equal(effect.options.duration, 300);
+    assert(!effect.field.closest(".daytop"));
+  }
+  f.render("selected", [card("2026-11-02", true), card("2026-11-03", false)]);
+  assert.equal(f.effects.length, 3, "Unchanged data does not replay");
+  assert(
+    f.effects.every((effect) => !effect.cancelled),
+    "Selection does not cut off the reveal",
+  );
+  f.effects.forEach((effect) => effect.finish());
+  await Promise.resolve();
+  assert(
+    f.effects.every((effect) => effect.opacityAfterNativeCancel === "1"),
+    "Native fill cleanup cannot flash back to the hidden pose",
+  );
+  await Promise.resolve();
+  await Promise.resolve();
+  assert(
+    f.effects.every((effect) => effect.field.style.opacity === ""),
+    "Release temporary opacity after finishing",
+  );
+  f.render("second import", [
+    card("2026-11-02", true),
+    card("2026-11-03", true),
+  ]);
+  assert.equal(f.effects.length, 6, "Only newly filled dates animate");
+  f.renderer.dispose();
+  assert(
+    f.effects.every(
+      (effect) => effect.field.style.opacity === "" && effect.cancelled,
+    ),
+  );
+  for (const suppress of ["hidden", "loading", "navigation", "disabled"]) {
+    const off = fixture();
+    off.render("empty", [card("2026-11-02", false)]);
+    if (suppress === "navigation")
+      off.calendar.dataset.calendarTravel = "month";
+    else if (suppress !== "disabled") off.flags[suppress] = true;
+    off.render("filled", [card("2026-11-02", true)], {
+      animateContent: suppress !== "disabled",
+    });
+    assert.equal(off.effects.length, 0, suppress);
+  }
+  const incoming = fixture();
+  incoming.render("new month", [card("2026-09-01", true)]);
+  assert.equal(
+    incoming.effects.length,
+    3,
+    "Importing a different month also reveals new attendance",
+  );
+  incoming.render("replace", [card("2026-10-01", false)]);
+  assert(
+    incoming.effects.every((effect) => effect.cancelled),
+    "Removed dates release their reveal",
+  );
+  const handoff = fixture();
+  handoff.render("empty", [card("2026-11-02", false)]);
+  handoff.render("initial", [card("2026-11-02", true)]);
+  handoff.effects.forEach(({ field }) => {
+    field.sampleOpacity = "0.4";
+  });
+  const replacement = card("2026-11-02", true);
+  replacement.querySelector(".day-time-value").textContent = "08:51 – 20:51";
+  replacement.querySelector(".day-total-hours").textContent = "10.01 h";
+  replacement.querySelector(".day-average-value").textContent = "1.61";
+  handoff.render("updated during reveal", [replacement]);
+  assert.equal(handoff.effects.length, 4);
+  for (const effect of handoff.effects.slice(3)) {
+    assert.equal(
+      effect.frames[0].opacity,
+      0.4,
+      "Replaced content continues from its painted opacity",
+    );
+    assert.equal(
+      effect.options.duration,
+      150,
+      "Keep the remaining reveal time",
+    );
+  }
+  assert.equal(handoff.effects[0].cancelled, true);
+  assert(
+    handoff.effects.slice(1, 3).every((effect) => !effect.cancelled),
+    "Retained hours and average groups continue their original reveal",
+  );
+  handoff.effects.forEach((effect) => effect.finish());
+  await Promise.resolve();
+  assert(
+    handoff.effects
+      .slice(3)
+      .every((effect) => effect.opacityAfterNativeCancel === "1"),
+  );
+  await Promise.resolve();
+  await Promise.resolve();
+  handoff.renderer.dispose();
+  const retained = fixture();
+  retained.render("empty before retained reveal", [card("2026-11-19", false)]);
+  const firstPair = card("2026-11-19", true);
+  sourcePair(firstPair);
+  retained.render("reveal retained group", [firstPair]);
+  const clockReveal = retained.effects.find(({ field }) =>
+    field.matches(".daytime-content"),
+  );
+  clockReveal.field.sampleOpacity = "0.4";
+  const editedPair = card("2026-11-19", true);
+  sourcePair(editedPair);
+  editedPair.querySelector(".day-time-value").textContent = "08:51 – 20:51";
+  retained.render("edit clocks during retained reveal", [editedPair]);
+  assert.equal(
+    retained.calendar.querySelector(".daytime-content"),
+    clockReveal.field,
+  );
+  await settle(retained.effects);
+  assert.equal(
+    clockReveal.opacityAfterNativeCancel,
+    "1",
+    "Finishing a retained source group cannot briefly expose its sampled mid-animation opacity",
+  );
+  retained.renderer.dispose();
+  const removed = fixture(),
+    original = card("2026-11-21", true);
+  sourceIcon(original, "manual");
+  tags(original, ["加班", "请假"]);
+  removed.render("before reset", [original], { animateContent: false });
+  const fixedHeader = removed.calendar.children[0].querySelector(".daytop");
+  removed.render("reset", [card("2026-11-21", false)]);
+  assert.equal(
+    removed.effects.length,
+    5,
+    "Fade time with its source icon, hours, average and both removed tags",
+  );
+  const oldDrawing = removed.calendar.querySelectorAll(
+    ".calendar-day-content-outgoing",
+  );
+  assert.equal(oldDrawing.length, 5);
+  assert.equal(
+    removed.calendar.children[0].querySelector(".daytop"),
+    fixedHeader,
+  );
+  assert.ok(oldDrawing.some((field) => field.textContent.includes("08:50")));
+  assert.ok(oldDrawing.some((field) => field.textContent.includes("加班")));
+  assert.ok(
+    oldDrawing.some(
+      (field) =>
+        field.querySelector("use")?.getAttribute("href") ===
+        "#icon-pencil-plus",
+    ),
+  );
+  for (const effect of removed.effects) {
+    assert.equal(effect.frames[0].opacity, 1);
+    assert.equal(effect.frames[1].opacity, 0);
+    assert.equal(effect.options.duration, 220);
+    assert.equal(effect.field.getAttribute("aria-hidden"), "true");
+    assert.equal(effect.field.inert, true);
+    assert.equal(effect.field.style.left, "9px");
+    assert.equal(effect.field.style.top, "29px");
+    assert.equal(
+      effect.field.querySelectorAll(
+        ".day-time-value, .day-total-hours, .record-source-dot, [data-hint-text]",
+      ).length,
+      0,
+      "Snapshots cannot be reconciled or trigger hints",
+    );
+  }
+  removed.render("selection during exit", [card("2026-11-21", false)]);
+  assert.equal(
+    removed.effects.length,
+    5,
+    "Selection does not restart disappearance",
+  );
+  assert.ok(removed.effects.every((effect) => !effect.cancelled));
+  await settle(removed.effects);
+  assert.ok(
+    removed.effects.every((effect) => effect.opacityAfterNativeCancel === "0"),
+    "Native exit cleanup must expose transparent snapshots before their DOM removal",
+  );
+  assert.equal(
+    removed.calendar.querySelectorAll(".calendar-day-content-outgoing").length,
+    0,
+  );
+  // A manual override can be added/reset while the OA clocks remain visible.
+  const icons = fixture(),
+    oaOnly = card("2026-11-19", true);
+  sourceIcon(oaOnly, "oa");
+  icons.render("system only", [oaOnly], { animateContent: false });
+  const override = card("2026-11-19", true);
+  sourcePair(override);
+  icons.render("manual added", [override]);
+  assert.equal(
+    icons.effects.length,
+    1,
+    "Only the newly added manual icon fades in",
+  );
+  assert.ok(icons.effects[0].field.matches(".record-source-dot.manual"));
+  assert.equal(icons.effects[0].frames[0].opacity, 0);
+  assert.equal(icons.effects[0].frames[1].opacity, 1);
+  const unchangedOverride = card("2026-11-19", true);
+  sourcePair(unchangedOverride);
+  icons.render("selected during icon reveal", [unchangedOverride]);
+  assert.equal(
+    icons.effects.length,
+    1,
+    "A retained source toggle does not restart its icon reveal",
+  );
+  // Reset halfway through the reveal must start from its painted opacity.
+  icons.effects[0].field.sampleOpacity = "0.4";
+  const resetOA = card("2026-11-19", true);
+  sourceIcon(resetOA, "oa");
+  icons.render("manual reset", [resetOA]);
+  assert.equal(icons.effects.length, 2);
+  assert.equal(icons.effects[1].frames[0].opacity, 0.4);
+  assert.equal(icons.effects[1].frames[1].opacity, 0);
+  assert.equal(
+    icons.effects[1].field.querySelector("use").getAttribute("href"),
+    "#icon-pencil-plus",
+  );
+  const iconGhost = icons.effects[1].field,
+    frozenIcon = iconGhost.children[0];
+  assert.equal(
+    frozenIcon.style.width,
+    "16px",
+    "A scaled icon must retain its original SVG viewport, not be resized to its 12px painted bounds",
+  );
+  assert.equal(
+    frozenIcon.style.position,
+    "absolute",
+    "The outgoing root cannot enter a new inline formatting context",
+  );
+  assert.equal(frozenIcon.style.transform, "matrix(0.75, 0, 0, 0.75, 19, 0)");
+  assert.equal(frozenIcon.style.left, "-19px");
+  assert.equal(frozenIcon.style.top, "-4px");
+  assert.equal(iconGhost.style.left, "28.25px");
+  assert.equal(iconGhost.style.top, "33.5px");
+  assert.ok(icons.effects[0].cancelled);
+  assert.equal(
+    icons.calendar.querySelectorAll(".record-source-dot.oa").length,
+    1,
+  );
+  icons.renderer.dispose();
+  assert.equal(
+    icons.calendar.querySelectorAll(".calendar-day-content-outgoing").length,
+    0,
+  );
+  const movingExit = fixture(),
+    movingPair = card("2026-11-19", true);
+  sourcePair(movingPair);
+  movingExit.render("before moving exit", [movingPair], {
+    animateContent: false,
+  });
+  const movingIcon = movingExit.calendar.querySelector(
+    ".record-source-dot.manual",
+  );
+  movingIcon.sampleTransform = "matrix(0.9, 0, 0, 0.9, 8.25, 0)";
+  movingIcon.paintedBounds = {
+    left: 118.5,
+    top: 82.1,
+    width: 14.4,
+    height: 14.4,
+  };
+  const movingReset = card("2026-11-19", true);
+  sourceIcon(movingReset, "oa");
+  movingExit.render("reset mid transform", [movingReset]);
+  const movingGhost = movingExit.effects[0].field,
+    movingCopy = movingGhost.children[0];
+  assert.equal(movingCopy.style.width, "16px");
+  assert.equal(movingCopy.style.transform, movingIcon.sampleTransform);
+  const viewportX =
+      100 +
+      1 +
+      parseFloat(movingGhost.style.left) +
+      parseFloat(movingCopy.style.left) +
+      8.25,
+    viewportY =
+      50 +
+      1 +
+      parseFloat(movingGhost.style.top) +
+      parseFloat(movingCopy.style.top) +
+      16 * (1 - 0.9);
+  assert.ok(
+    Math.abs(viewportX - 118.5) < 1e-6,
+    "The fade starts at exactly the currently painted horizontal coordinate",
+  );
+  assert.ok(
+    Math.abs(viewportY - 82.1) < 1e-6,
+    "The transform origin cannot introduce a vertical step either",
+  );
+  assert.equal(movingExit.effects[0].frames.length, 2);
+  assert.ok(
+    movingExit.effects[0].frames.every(
+      (frame) => Object.keys(frame).join() === "opacity",
+    ),
+    "Disappearance changes opacity alone, never geometry",
+  );
+  movingExit.renderer.dispose();
+  const concurrent = fixture(),
+    base = card("2026-11-19", true);
+  sourceIcon(base, "oa");
+  concurrent.render("OA before overlap", [base], { animateContent: false });
+  const newPair = card("2026-11-19", true);
+  sourcePair(newPair);
+  concurrent.render("manual icon entering", [newPair]);
+  const iconReveal = concurrent.effects[0],
+    retainedIcon = iconReveal.field;
+  const manualFirst = card("2026-11-19", true);
+  sourcePair(manualFirst, "manual");
+  concurrent.render("switch priority during fade", [manualFirst]);
+  assert.equal(
+    concurrent.effects.length,
+    3,
+    "Opacity and the two source transforms run independently",
+  );
+  assert.ok(
+    !iconReveal.cancelled,
+    "Source switching must not cancel the icon's opacity effect",
+  );
+  assert.equal(
+    concurrent.calendar.querySelector(".record-source-dot.manual"),
+    retainedIcon,
+  );
+  const oldMoves = concurrent.effects.slice(1),
+    systemFirst = card("2026-11-19", true);
+  sourcePair(systemFirst);
+  concurrent.render("reverse priority during overlap", [systemFirst]);
+  assert.equal(concurrent.effects.length, 5);
+  assert.ok(
+    oldMoves.every((effect) => effect.cancelled),
+    "Rapid switches release only previous transform effects",
+  );
+  assert.ok(
+    !iconReveal.cancelled,
+    "Reversing priority leaves the same reveal running",
+  );
+  await settle([iconReveal]);
+  assert.equal(iconReveal.opacityAfterNativeCancel, "1");
+  assert.ok(
+    concurrent.effects.slice(3).every((effect) => !effect.cancelled),
+    "Finishing opacity cannot interrupt source motion",
+  );
+  concurrent.renderer.dispose();
+  assert.ok(
+    concurrent.effects.every((effect) => effect.cancelled),
+    "Disposal also releases current transform handles after stale completions",
+  );
+  const partial = fixture(),
+    twoTags = card("2026-11-21", true),
+    oneTag = card("2026-11-21", true);
+  tags(twoTags, ["加班", "请假"]);
+  tags(oneTag, ["加班"]);
+  partial.render("two tags", [twoTags], { animateContent: false });
+  partial.render("one tag", [oneTag]);
+  assert.equal(
+    partial.effects.length,
+    1,
+    "An individual removed tag fades while retained tags stay visible",
+  );
+  assert.equal(partial.effects[0].field.textContent, "请假");
+  partial.render("new month during exit", [card("2026-12-01", false)]);
+  assert.ok(
+    partial.effects[0].cancelled,
+    "Removed cards release outgoing animation handles",
+  );
+  for (const suppress of [
+    "hidden",
+    "loading",
+    "reduced",
+    "navigation",
+    "disabled",
+  ]) {
+    const off = fixture(),
+      before = card("2026-11-21", true);
+    sourceIcon(before, "manual");
+    tags(before, ["加班"]);
+    off.render("before reset", [before], { animateContent: false });
+    if (suppress === "navigation")
+      off.calendar.dataset.calendarTravel = "month";
+    else if (suppress !== "disabled") off.flags[suppress] = true;
+    off.render("reset", [card("2026-11-21", false)], {
+      animateContent: suppress !== "disabled",
+    });
+    assert.equal(
+      off.effects.length,
+      0,
+      "Suppress outgoing effects: " + suppress,
+    );
+    assert.equal(
+      off.calendar.querySelectorAll(".calendar-day-content-outgoing").length,
+      0,
+    );
+  }
+  console.log(
+    "Attendance content motion verified: 42-cell batch fade continuity, planned/artwork suppression, reveal, reset fade-out, individual source icons and tags, frozen paint, interruption, cleanup and navigation/reduced-motion suppression without a browser.",
+  );
+}
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

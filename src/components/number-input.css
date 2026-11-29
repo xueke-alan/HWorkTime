@@ -1,0 +1,111 @@
+.number-input {
+  --number-height: 36px;
+  --number-color: var(--ui-text, #243b36);
+  --number-background: var(--ui-surface, #fff);
+  --number-border: var(--control-border, #c7d7cf);
+  --number-accent: var(--ui-accent, #16765e);
+  --number-danger: var(--ui-danger, #ae3340);
+  --number-radius: var(--ui-radius, 4px);
+  --number-adornment-width: 18px;
+  --number-text-offset: -2px;
+  display: grid;
+  grid-template-columns: var(--number-adornment-width) minmax(0, 1fr) var(
+      --number-adornment-width
+    );
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: var(--number-height);
+  padding-inline: 8px;
+  border: 1px solid var(--number-border);
+  border-radius: var(--number-radius);
+  background: var(--number-background);
+  color: var(--number-color);
+  font-family: var(--font-ui, inherit);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  transition:
+    border-color 150ms,
+    box-shadow 150ms;
+}
+.number-input[data-size="small"] {
+  --number-height: 24px;
+}
+.number-input[data-size="middle"] {
+  --number-height: 32px;
+}
+.number-input:hover:not([data-disabled="true"]) {
+  border-color: var(--number-accent);
+}
+.number-input:focus-within {
+  border-color: var(--number-accent);
+  box-shadow: 0 0 0 2px
+    color-mix(in srgb, var(--number-accent) 15%, transparent);
+}
+.number-input[data-variant="filled"] {
+  background: color-mix(
+    in srgb,
+    var(--number-color) 5%,
+    var(--number-background)
+  );
+}
+.number-input[data-variant="borderless"] {
+  border-color: transparent;
+}
+.number-input[data-status="warning"] {
+  border-color: var(--ui-notice-text, #896428);
+}
+.number-input[data-error="true"] {
+  border-color: var(--number-danger);
+}
+.number-input[data-error="true"]:focus-within {
+  box-shadow: 0 0 0 2px
+    color-mix(in srgb, var(--number-danger) 15%, transparent);
+}
+.number-input[data-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+body .number-input > input.number-input-native[data-number-input][type="text"] {
+  position: relative;
+  top: var(--number-text-offset);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  border-radius: 0;
+}
+.number-input-icon,
+.number-input-unit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.number-input-icon > svg {
+  width: 18px;
+  height: 18px;
+}
+.number-input-unit {
+  position: relative;
+  top: var(--number-text-offset);
+  font-weight: 400;
+}
+@media (prefers-reduced-motion: reduce) {
+  .number-input {
+    transition: none;
+  }
+}

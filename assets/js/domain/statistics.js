@@ -40,31 +40,70 @@ const WorkTimeDomainStatistics = (() => {
     const [first, last] = WorkTimeApp.domain.time.monthBounds(month);
     const days = [],
       chartDays = [],
+      carryIn = [],
       calendarDays = [];
+    const previousDate = localDate(first);
+    previousDate.setDate(0);
+    // Seed actual attendance across month boundaries. Scheduled workdays and
+    // overnight carry-over alone cannot extend an observed attendance streak.
+    let consecutiveDays = 0;
+    const prior = localDate(first);
+    for (;;) {
+      prior.setDate(prior.getDate() - 1);
+      const date = dateKey(prior),
+        day = state.days[date],
+        record = day && effectiveRecord(day, includeManual);
+      if (
+        date > asOf ||
+        !complete(record) ||
+        (!includeManual &&
+          (record.manual || record.filledStart || record.filledEnd))
+      )
+        break;
+      const start = timeMin(record.start),
+        end = timeMin(record.end);
+      if (
+        start === null ||
+        end === null ||
+        end + (record.nextDay ? 1440 : 0) <= start ||
+        !(
+          calculate(date, day, scheduleForDate(state, date), includeManual)
+            .minutes > 0
+        )
+      )
+        break;
+      consecutiveDays++;
+    }
     let run = [],
       longest = [];
-    for (let n = 1; n <= Number(last.slice(8)); n++) {
-      const date = month + "-" + String(n).padStart(2, "0"),
+    // Inspect the previous month's final record only for its visible carry-over.
+    // It must never contribute to this month's statistics or overtime streak.
+    for (let n = 0; n <= Number(last.slice(8)); n++) {
+      const date = n
+          ? month + "-" + String(n).padStart(2, "0")
+          : dateKey(previousDate),
         day = state.days[date] || {},
         schedule = scheduleForDate(state, date),
         work = calendarInfo(date, day).work;
-      calendarDays.push({
-        date,
-        work,
-        workStart: timeMin(schedule.workStart),
-        workEnd: timeMin(schedule.workEnd),
-      });
+      if (n)
+        calendarDays.push({
+          date,
+          work,
+          holiday: !work && !!holidays[date],
+          workStart: timeMin(schedule.workStart),
+          workEnd: timeMin(schedule.workEnd),
+        });
       const record = effectiveRecord(day, includeManual),
         manual = !!(record?.manual || record?.filledStart || record?.filledEnd),
         future = date > asOf;
       if (
         (future && !(includeManual && manual)) ||
-        (workdaysOnly && !work) ||
         !complete(record) ||
         (!includeManual &&
           (record.manual || record.filledStart || record.filledEnd))
       ) {
         run = [];
+        if (n) consecutiveDays = 0;
         continue;
       }
       const start = timeMin(record.start),
@@ -78,6 +117,12 @@ const WorkTimeDomainStatistics = (() => {
         !(result.minutes > 0)
       ) {
         run = [];
+        if (n) consecutiveDays = 0;
+        continue;
+      }
+      if (n) consecutiveDays = future ? 0 : consecutiveDays + 1;
+      if (workdaysOnly && !work) {
+        run = [];
         continue;
       }
       const item = {
@@ -86,6 +131,7 @@ const WorkTimeDomainStatistics = (() => {
         end,
         minutes: result.minutes,
         overtime: result.overtime,
+        consecutiveDays,
         work,
         manual,
         manualStart: !!(record.manual || record.filledStart),
@@ -93,6 +139,10 @@ const WorkTimeDomainStatistics = (() => {
         // Only published holiday schedules qualify, never festival fallbacks.
         holiday: !work && !!holidays[date],
       };
+      if (!n) {
+        if (end > 1440) carryIn.push(item);
+        continue;
+      }
       chartDays.push(item);
       // Future manual plans are visible without changing observed statistics.
       if (future) {
@@ -140,6 +190,7 @@ const WorkTimeDomainStatistics = (() => {
       includeManual,
       calendarDays,
       chartDays,
+      carryIn,
       days,
       count: days.length,
       manualDays: days.filter((day) => day.manual).length,
@@ -186,6 +237,104 @@ const WorkTimeDomainStatistics = (() => {
         end: longest.at(-1) || null,
       },
     };
+  }
+  /** Pick diverse representatives from this month's observed complete records.
+   * @typedef {{date:string,reason:"overnight"|"overtime"|"routine"|"streak"|"fallback",deviationMinutes?:number,routineClock?:"start"|"end"|"both"}} AnalysisFocusDay
+   * @param {ReturnType<typeof monthlyAnalysis>["days"]} days
+   * @returns {AnalysisFocusDay[]}
+   */
+  function selectAnalysisFocusDays(days) {
+    const compare = (a, b) =>
+      Math.max(0, b.overtime) - Math.max(0, a.overtime) ||
+      b.minutes - a.minutes ||
+      b.end - a.end ||
+      b.date.localeCompare(a.date);
+    const unique = [...new Map(days.map((day) => [day.date, day])).values()];
+    const ranked = unique.filter((day) => day.work).sort(compare);
+    const streaks = new Set();
+    // A rest day's ordinary hours are not evidence of unusual overtime.
+    const restDays = unique
+      .filter((day) => !day.work && day.consecutiveDays >= 7)
+      .sort(
+        (a, b) =>
+          b.consecutiveDays - a.consecutiveDays || b.date.localeCompare(a.date),
+      )
+      .filter((day) => {
+        const start = localDate(day.date);
+        start.setDate(start.getDate() - day.consecutiveDays + 1);
+        const key = dateKey(start);
+        if (streaks.has(key)) return false;
+        streaks.add(key);
+        return true;
+      });
+    /** @type {AnalysisFocusDay[]} */
+    const selected = [];
+    const chosen = new Set();
+    const add = (
+      day,
+      reason,
+      deviationMinutes = undefined,
+      routineClock = undefined,
+    ) => {
+      if (!day || chosen.has(day.date) || selected.length === 3) return;
+      chosen.add(day.date);
+      selected.push({
+        date: day.date,
+        reason,
+        ...(deviationMinutes === undefined ? {} : { deviationMinutes }),
+        ...(routineClock === undefined ? {} : { routineClock }),
+      });
+    };
+    add(
+      ranked.find((day) => day.end >= 1440),
+      "overnight",
+    );
+    add(
+      ranked.find((day) => day.end < 1440 && day.overtime > 0),
+      "overtime",
+    );
+    add(restDays[0], "streak");
+    const workdays = ranked.filter((day) => day.work);
+    const minimumRoutineSamples = 3,
+      minimumRoutineDeviation = 30;
+    if (workdays.length >= minimumRoutineSamples) {
+      const median = (key) => {
+        const values = workdays.map((day) => day[key]).sort((a, b) => a - b);
+        const middle = Math.floor(values.length / 2);
+        return values.length % 2
+          ? values[middle]
+          : (values[middle - 1] + values[middle]) / 2;
+      };
+      const start = median("start"),
+        end = median("end");
+      const unusual = workdays
+        .filter((day) => day.end < 1440 && !chosen.has(day.date))
+        .map((day) => ({
+          day,
+          deviation: Math.abs(day.start - start) + Math.abs(day.end - end),
+        }))
+        .filter((item) => item.deviation >= minimumRoutineDeviation)
+        .sort((a, b) => b.deviation - a.deviation || compare(a.day, b.day))[0];
+      if (unusual) {
+        const startDeviation = Math.abs(unusual.day.start - start),
+          endDeviation = Math.abs(unusual.day.end - end);
+        // Explain the clock with the larger difference; equal differences
+        // describe both clocks instead of using an ambiguous "or".
+        add(
+          unusual.day,
+          "routine",
+          unusual.deviation,
+          startDeviation > endDeviation
+            ? "start"
+            : endDeviation > startDeviation
+              ? "end"
+              : "both",
+        );
+      }
+    }
+    for (const day of ranked) add(day, "fallback");
+    for (const day of restDays) add(day, "streak");
+    return selected;
   }
   /** Compare observed workdays at the same calendar-date progress. */
   /** @param {WorkStateData} state @param {string} month @param {string} asOf @param {boolean} [includeManual] */
@@ -463,6 +612,7 @@ const WorkTimeDomainStatistics = (() => {
   return {
     monthlyAnalysis,
     monthlyAnalysisComparison,
+    selectAnalysisFocusDays,
     oaStaleness,
     attendanceHoursThrough,
     cumulativeAverageOvertime,

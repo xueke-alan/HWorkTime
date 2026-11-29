@@ -6,13 +6,23 @@ WorkTimeApp.ui.createNavigationController = function (options) {
   const animationCompat = WorkTimeApp.ui.animationCompat;
   const calendarMotion = WorkTimeApp.ui.motion.calendar;
   const reducedMotion = animationCompat.preference();
+  const calendarFooter = document.querySelector(".calendar-footer");
   let todayAttention = null,
     todayAttentionTimer = null,
     pageTransition = null,
+    attendanceTransition = null,
+    attendanceRequest = null,
+    attendanceQueueTask = null,
+    attendanceQueueVersion = 0,
     monthAnimations = [],
     monthTransition = null,
     yearDrawFrame = null,
-    yearDetailsTimer = null,
+    yearNavigationInert = null,
+    yearTarget = null,
+    yearDestination = null,
+    yearNavigationTask = null,
+    yearNavigationVersion = 0,
+    yearOrigin = null,
     yearDirection = 1,
     unlistenMotion,
     resettingBatch = false;
@@ -30,7 +40,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       !batchSweep ||
       !date ||
       date.slice(0, 7) !== model.month ||
-      !C.canBatchEditDate(model.state, date) ||
+      !C.canBatchEditDate(stagedBatchState(), date) ||
       batchSweep.visited.has(date)
     )
       return;
@@ -54,12 +64,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     transition.committed = true;
     const wasYearMode = model.yearMode;
     transition.update();
-    if (transition.yearTitle === true && model.yearMode) {
-      // Entering the year keeps the same selected month and records. The
-      // summary, hidden day form and agenda do not need a workspace render.
-      actions.renderYearToolbar();
-      actions.renderCalendar();
-    } else actions.render();
+    actions.render();
     if (transition.sidebarTransition) actions.closeImport();
     if (wasYearMode !== model.yearMode && $("settingsPane").hidden) {
       const content = document.querySelector(".editor .editor-content");
@@ -74,7 +79,14 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     WorkTimeApp.ui.motion?.stopWithin($("panelContent"));
   }
 
-  function stopPageTransition(settle = true) {
+  function discardAttendanceRequests() {
+    attendanceQueueVersion++;
+    attendanceRequest = null;
+    attendanceQueueTask = null;
+  }
+  function stopPageTransition(settle = true, keepAttendanceQueue = false) {
+    if (!keepAttendanceQueue) discardAttendanceRequests();
+    stopAttendanceTransition(settle);
     stopMonthTransition();
     const transition = pageTransition;
     if (!transition) return;
@@ -83,11 +95,274 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     try {
       if (settle) commitPageTransition(transition);
     } finally {
-      if (transition.yearTitle !== undefined)
-        delete $("monthTitle").dataset.yearTitleTarget;
       for (const [element, inert] of transition.elements) element.inert = inert;
       if (settle) transition.onComplete?.();
     }
+  }
+
+  function cancelYearNavigation() {
+    yearNavigationVersion++;
+    if (yearDrawFrame !== null) window.cancelAnimationFrame(yearDrawFrame);
+    yearDrawFrame = null;
+    yearTarget = yearDestination = yearNavigationTask = null;
+    WorkTimeApp.ui.motion.stop($("yearCalendar"));
+    $("yearCalendar").classList.remove(
+      "is-year-cells-hidden",
+      "is-year-cells-entering",
+      "is-year-cells-leaving",
+    );
+    delete $("yearCalendar").dataset.transitioning;
+    delete calendarFooter?.dataset.yearTransition;
+    if (yearNavigationInert !== null)
+      $("yearCalendar").inert = yearNavigationInert;
+    yearNavigationInert = null;
+  }
+
+  function commitAttendanceTransition(transition) {
+    if (transition.committed) return;
+    transition.committed = true;
+    const origin = {
+      month: model.month,
+      selected: model.selected,
+      state: model.state,
+      revision: model.revision,
+    };
+    const wasYearMode = model.yearMode;
+    transition.update();
+    if (!wasYearMode && model.yearMode) yearOrigin = origin;
+    actions.closeImport();
+    transition.toolbar = actions.renderYearToolbar();
+    if (!actions.renderAttendanceView?.()) actions.renderCalendar();
+    if (
+      !model.yearMode &&
+      (!yearOrigin ||
+        yearOrigin.month !== model.month ||
+        yearOrigin.selected !== model.selected ||
+        yearOrigin.state !== model.state ||
+        yearOrigin.revision !== model.revision)
+    ) {
+      actions.renderStats();
+      actions.renderEditor();
+    }
+    if (!model.yearMode) yearOrigin = null;
+    if ($("settingsPane").hidden)
+      WorkTimeApp.ui.motion.playEditorSurface(
+        document.querySelector(".editor .editor-content"),
+        model.yearMode ? "motion-sidebar-forward" : "motion-sidebar-back",
+        transition.sidebarDelay || 0,
+      );
+    transition.afterRender?.();
+  }
+
+  function restoreAttendanceInteraction(transition) {
+    transition.outgoing.classList.remove("is-attendance-outgoing");
+    transition.incoming.classList.remove("is-attendance-incoming");
+    $("panelContent").classList.remove("is-attendance-transition");
+    $("panelContent").classList.remove("is-attendance-preparing");
+    transition.releaseFooter?.();
+    transition.releaseFooter = null;
+    delete calendarFooter?.dataset.attendanceTransition;
+    for (const [element, inert] of transition.elements) element.inert = inert;
+    $("monthPage").inert = model.yearMode || !!model.analysisMode;
+    $("yearPage").inert = !model.yearMode || !!model.analysisMode;
+  }
+
+  function stopAttendanceTransition(settle = true) {
+    const transition = attendanceTransition;
+    if (!transition) return;
+    attendanceTransition = null;
+    for (const handle of transition.animations) handle?.cancel();
+    for (const element of transition.surfaces)
+      WorkTimeApp.ui.motion.stop(element);
+    try {
+      if (settle) commitAttendanceTransition(transition);
+    } finally {
+      restoreAttendanceInteraction(transition);
+      // Offscreen annual data may have changed while its outgoing drawing was
+      // retained. Refresh it only after that drawing is no longer visible.
+      if (settle) {
+        actions.prepareYearEntry();
+        transition.onComplete?.();
+      }
+    }
+  }
+
+  function visibleAttendanceFooter() {
+    return [$("calendarFoot"), $("yearLegend")].filter(
+      (element) =>
+        !element.classList.contains("hidden") &&
+        !element.classList.contains("is-inactive"),
+    );
+  }
+
+  async function animateAttendanceFooter(transition, direction) {
+    const motion = WorkTimeApp.ui.motion;
+    const leaving = transition.footerOutgoing.map((element) =>
+      motion.playCalendarPage(element, direction, {
+        entering: false,
+        fadeOnly: true,
+      }),
+    );
+    await Promise.all(leaving.map((handle) => handle?.finished));
+    if (attendanceTransition !== transition) return;
+    // The old text, scale and grid columns stayed intact for their entire exit.
+    // Only these prepared DOM writes run at the transparent handoff.
+    transition.releaseFooter?.();
+    transition.releaseFooter = null;
+    const entering = visibleAttendanceFooter().map((element) =>
+      motion.playCalendarPage(element, direction, {
+        entering: true,
+        fadeOnly: true,
+      }),
+    );
+    if (calendarFooter)
+      calendarFooter.dataset.attendanceTransition = "entering";
+    await Promise.all(entering.map((handle) => handle?.finished));
+  }
+
+  // Both permanent pages are prepared before either becomes transparent. Their
+  // exit and entry follow the analysis rhythm on one timeline; no callback mounts,
+  // computes or lays out the destination between the two animations.
+  async function switchAttendancePage({
+    update,
+    afterRender,
+    onComplete,
+    targetYearMode,
+  }) {
+    const previous = attendanceTransition;
+    const incoming = targetYearMode ? $("yearPage") : $("monthPage");
+    const outgoing = targetYearMode ? $("monthPage") : $("yearPage");
+    // Permanent surfaces have already been laid out. Only interrupted motion
+    // needs its painted pose; ordinary switches never measure calendar geometry.
+    const poses = new Map();
+    if (previous) {
+      for (const page of [incoming, outgoing]) {
+        const style = getComputedStyle(page);
+        poses.set(page, { opacity: style.opacity, transform: style.transform });
+      }
+    }
+    attendanceTransition = null;
+    if (previous) {
+      for (const handle of previous.animations) handle?.cancel();
+      for (const element of previous.surfaces)
+        WorkTimeApp.ui.motion.stop(element);
+      restoreAttendanceInteraction(previous);
+    }
+    stopPageTransition(true, true);
+    cancelYearNavigation();
+    stopTodayAttention();
+    const motion = WorkTimeApp.ui.motion;
+    const opening = document
+      .querySelector(".workspace > .work-main")
+      ?.classList.contains("motion-startup");
+    if (opening) WorkTimeApp.ui.numbers?.settle();
+    motion.stop($("panelContent"));
+    motion.stopWithin($("panelContent"));
+    // User navigation supersedes the opening reveal. Multiplying the page
+    // motion by an unfinished shell reveal makes the first switch look uneven.
+    motion.stop(document.querySelector(".workspace > .work-main"));
+    motion.stop(document.querySelector(".workspace > .editor"));
+    // Lock each page once. Toggling inert on their common ancestor as well
+    // invalidates both date subtrees again at the start and end of every switch.
+    const elements = [$("calendarFoot"), $("yearLegend")];
+    const delay = previous
+      ? 0
+      : calendarMotion.analysisLeaveDuration -
+        calendarMotion.viewOverlapDuration;
+    const transition = {
+      update,
+      afterRender,
+      onComplete,
+      targetYearMode,
+      outgoing,
+      incoming,
+      sidebarDelay: delay,
+      committed: false,
+      animations: [],
+      footerOutgoing: visibleAttendanceFooter(),
+      surfaces: [outgoing, incoming, $("calendarFoot"), $("yearLegend")],
+      elements: new Map(elements.map((element) => [element, element.inert])),
+    };
+    attendanceTransition = transition;
+    for (const element of elements) element.inert = true;
+    const animate = !reducedMotion.matches && !document.hidden;
+    if (animate) {
+      // Preparation retains the visible old footer. Its content is held until
+      // the native fade-out reaches zero, instead of hiding it on click.
+      if (calendarFooter)
+        calendarFooter.dataset.attendanceTransition = "preparing";
+      $("panelContent").classList.add("is-attendance-transition");
+      $("panelContent").classList.add("is-attendance-preparing");
+      outgoing.classList.add("is-attendance-outgoing");
+      incoming.classList.add("is-attendance-incoming");
+    }
+    try {
+      if (animate) transition.releaseFooter = actions.holdAttendanceFooter?.();
+      commitAttendanceTransition(transition);
+      if (attendanceTransition !== transition || !animate) return;
+      // Let the changed chrome and interaction state paint before starting the
+      // clocks. The outgoing drawing stays opaque throughout this preparation.
+      if (!previous && motion.afterCalendarPaint)
+        await motion.afterCalendarPaint();
+      if (attendanceTransition !== transition || document.hidden) return;
+      $("panelContent").classList.remove("is-attendance-preparing");
+      if (calendarFooter)
+        calendarFooter.dataset.attendanceTransition = "leaving";
+      window.performance?.mark?.("worktime:attendance-animation-start");
+      const direction = targetYearMode ? 1 : -1;
+      // Native animations created together start on the next rendering update.
+      // A document-timeline timestamp can still describe an earlier frame after
+      // layout work; assigning it here can finish the effect before it paints.
+      transition.animations = [
+        motion.playCalendarPage(outgoing, direction, {
+          entering: false,
+          from: poses.get(outgoing),
+        }),
+        motion.playCalendarPage(incoming, direction, {
+          entering: true,
+          from: poses.get(incoming),
+          delay,
+        }),
+      ];
+      await Promise.all([
+        ...transition.animations.map((handle) => handle?.finished),
+        animateAttendanceFooter(transition, direction),
+        transition.toolbar,
+      ]);
+    } finally {
+      if (attendanceTransition === transition) stopAttendanceTransition();
+    }
+  }
+
+  function queueAttendancePage(request) {
+    // Finish the complete exit/entry pair. While it runs, overwrite one pending
+    // destination; a destination already on screen needs no second animation.
+    attendanceRequest = request;
+    yearTarget = yearDestination ?? model.viewYear;
+    document.dispatchEvent(new Event("worktime:attendance-request"));
+    if (attendanceQueueTask) return attendanceQueueTask;
+    const version = attendanceQueueVersion;
+    const task = (async () => {
+      while (attendanceRequest && version === attendanceQueueVersion) {
+        while (
+          ($("yearViewToggle").dataset.transitioning === "true" ||
+            $("yearCalendar").dataset.transitioning === "true") &&
+          version === attendanceQueueVersion
+        )
+          await new Promise((resolve) => window.setTimeout(resolve, 16));
+        if (version !== attendanceQueueVersion || !attendanceRequest) break;
+        const next = attendanceRequest;
+        attendanceRequest = null;
+        if (next.targetYearMode === model.yearMode) continue;
+        await switchAttendancePage(next);
+      }
+    })();
+    attendanceQueueTask = task.finally(() => {
+      if (version !== attendanceQueueVersion) return;
+      attendanceQueueTask = null;
+      attendanceRequest = null;
+    });
+    return attendanceQueueTask;
   }
 
   async function transitionPage({
@@ -98,7 +373,18 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     sidebarTransition = false,
     yearTitle,
   }) {
-    if (resettingBatch || model.batchMode || pageTransition) return;
+    if (resettingBatch || model.batchMode) return;
+    if (yearTitle !== undefined)
+      return queueAttendancePage({
+        update,
+        afterRender,
+        onComplete,
+        targetYearMode: yearTitle,
+      });
+    discardAttendanceRequests();
+    stopAttendanceTransition();
+    if (pageTransition) return;
+    cancelYearNavigation();
     if (!sidebarTransition && !model.yearMode) actions.closeImport();
     stopMonthTransition();
     stopTodayAttention();
@@ -107,16 +393,10 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       update,
       afterRender,
       onComplete,
-      yearTitle,
       committed: false,
       animations: [],
       elements: new Map(),
       sidebarTransition: sidebarTransition || model.yearMode,
-      summaryTransition:
-        (sidebarTransition || model.yearMode) &&
-        document
-          .querySelector(".summary-sidebar")
-          .classList.contains("is-oa-open"),
     };
     pageTransition = transition;
     const play = (entering) => {
@@ -132,13 +412,6 @@ WorkTimeApp.ui.createNavigationController = function (options) {
           content,
           $("calendarFoot"),
           $("yearLegend"),
-          ...(transition.summaryTransition
-            ? [
-                ...document.querySelectorAll(
-                  ".summary-sidebar > :is(.cards, .target-panel, .sidebar-oa-workspace)",
-                ),
-              ].filter((element) => element.getClientRects().length)
-            : []),
           ...(transition.sidebarTransition
             ? []
             : [
@@ -183,8 +456,6 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         commitPageTransition(transition);
         return;
       }
-      if (yearTitle !== undefined)
-        $("monthTitle").dataset.yearTitleTarget = String(yearTitle);
       await play(false);
       if (pageTransition !== transition) return;
       commitPageTransition(transition);
@@ -266,78 +537,275 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     todayAttentionTimer = window.setTimeout(finish, 900);
   }
 
+  function releaseMonthColumn(column) {
+    if (column.released) return;
+    column.released = true;
+    for (const { card, visibility, priority, hadStyle } of column.live) {
+      if (visibility)
+        card.style.setProperty("visibility", visibility, priority);
+      else card.style.removeProperty("visibility");
+      if (!hadStyle && !card.getAttribute("style"))
+        card.removeAttribute("style");
+    }
+    column.viewport.remove();
+  }
+
   function stopMonthTransition() {
     const transition = monthTransition;
     monthTransition = null;
     for (const animation of monthAnimations) animation.cancel();
     monthAnimations = [];
     if (!transition) return;
-    if (transition.copy) {
-      transition.copy.remove();
-      transition.onComplete();
-      return;
+    if (transition.columns) {
+      transition.columns.forEach(releaseMonthColumn);
+      transition.host.classList.remove("calendar-navigation-columns");
+    } else if (transition.copy) transition.copy.remove();
+    else {
+      transition.viewport.replaceWith(transition.element);
+      if (transition.style === null)
+        transition.element.removeAttribute("style");
+      else transition.element.setAttribute("style", transition.style);
     }
-    const { element, viewport, style, suffixes, outgoingContents } = transition;
-    for (const content of outgoingContents) content.remove();
-    for (const suffix of suffixes) {
-      suffix.parentElement?.classList.remove("calendar-month-suffix-host");
-      suffix.remove();
-    }
-    viewport.replaceWith(element);
-    if (style === null) element.removeAttribute("style");
-    else element.setAttribute("style", style);
     transition.onComplete?.();
   }
 
-  const monthContentSelector =
-    ":scope > .daytime, :scope > .dayhours, :scope > .day-footer, .date-markers";
-  const monthWeatherSelector =
-    ":scope > .calendar-weather-icon, :scope > .calendar-weather-outgoing";
-  function snapshotMonthContent(card, target, edge) {
-    const bounds = card.getBoundingClientRect();
-    const fromBottom = edge === "bottom";
-    const border = fromBottom
-      ? parseFloat(getComputedStyle(target).borderBottomWidth) || 0
-      : target.clientTop;
-    const outgoing = document.createElement("div");
-    outgoing.className = "calendar-day-content-outgoing";
-    outgoing.setAttribute("aria-hidden", "true");
-    outgoing.inert = true;
-    for (const field of card.querySelectorAll(monthContentSelector)) {
-      const rect = field.getBoundingClientRect();
-      if (!rect.width || !rect.height) continue;
-      const clone = field.cloneNode(true);
-      const originals = [field, ...field.querySelectorAll("*")];
-      const copies = [clone, ...clone.querySelectorAll("*")];
-      // Freeze the old page's ink and layout before moving it into a card with
-      // different adjacent-day styles and possibly a different row height.
-      originals.forEach((original, index) => {
-        const computed = getComputedStyle(original),
-          copy = copies[index];
-        copy.removeAttribute("id");
-        for (const property of computed)
-          copy.style.setProperty(property, computed.getPropertyValue(property));
-        copy.style.animation = "none";
-        copy.style.transition = "none";
-      });
-      Object.assign(clone.style, {
+  function monthPageSnapshot(element) {
+    const bounds = element.getBoundingClientRect();
+    const originals = [...element.querySelectorAll(":scope > .day")];
+    const rects = originals.map((card) => card.getBoundingClientRect());
+    const copy = element.cloneNode(true);
+    const copies = [...copy.querySelectorAll(":scope > .day")];
+    // Freeze only running effects (digit strips, marker cycles, hover colors).
+    // Static descendants retain their normal CSS and their month's own sizing.
+    const animations = element.getAnimations?.({ subtree: true }) || [];
+    if (animations.length) {
+      const sources = [element, ...element.querySelectorAll("*")];
+      const targets = [copy, ...copy.querySelectorAll("*")];
+      const nodes = new Map(
+        sources.map((node, index) => [node, targets[index]]),
+      );
+      for (const animation of animations) {
+        const effect = animation.effect;
+        const target = nodes.get(effect?.target);
+        if (!target || effect.pseudoElement) continue;
+        const paint = getComputedStyle(effect.target);
+        const properties = new Set(
+          (effect.getKeyframes?.() || []).flatMap((frame) =>
+            Object.keys(frame),
+          ),
+        );
+        for (const property of properties) {
+          if (
+            ["offset", "computedOffset", "easing", "composite"].includes(
+              property,
+            )
+          )
+            continue;
+          const css = property.replace(
+            /[A-Z]/g,
+            (letter) => "-" + letter.toLowerCase(),
+          );
+          const value = paint.getPropertyValue(css);
+          if (value) target.style.setProperty(css, value);
+        }
+      }
+    }
+    for (const node of [copy, ...copy.querySelectorAll("[id]")])
+      node.removeAttribute("id");
+    copy.classList.add("calendar-navigation-copy");
+    copy.inert = true;
+    copy.setAttribute("aria-hidden", "true");
+    return {
+      bounds,
+      copy,
+      cards: originals.map((card, index) => ({
+        card,
+        copy: copies[index],
+        rect: rects[index],
+        column: index % 7,
+      })),
+    };
+  }
+
+  function monthColumnLayer(page, cards, left, top, width) {
+    const layer = page.copy.cloneNode(false);
+    layer.inert = true;
+    Object.assign(layer.style, {
+      position: "absolute",
+      display: "block",
+      top: page.bounds.top - top + "px",
+      left: "0",
+      width: width + "px",
+      height: page.bounds.height + "px",
+      margin: "0",
+      padding: "0",
+      minHeight: "0",
+      flex: "none",
+      overflow: "clip",
+      opacity: "1",
+      contain: "layout paint",
+      willChange: "transform, opacity",
+    });
+    for (const { copy, rect } of cards) {
+      Object.assign(copy.style, {
         position: "absolute",
-        left: rect.left - bounds.left - target.clientLeft + "px",
-        top: fromBottom ? "auto" : rect.top - bounds.top - border + "px",
+        top: rect.top - page.bounds.top + "px",
+        left: rect.left - left + "px",
         right: "auto",
-        bottom: fromBottom
-          ? bounds.bottom - rect.bottom - border + "px"
-          : "auto",
+        bottom: "auto",
         width: rect.width + "px",
         height: rect.height + "px",
+        minWidth: "0",
+        minHeight: "0",
+        maxWidth: "none",
+        maxHeight: "none",
         margin: "0",
-        transform: "none",
-        translate: "none",
         boxSizing: "border-box",
       });
-      outgoing.append(clone);
+      layer.append(copy);
     }
-    return outgoing;
+    return layer;
+  }
+
+  function animateMonthColumns(direction, update, onComplete) {
+    actions.closeImport();
+    stopMonthTransition();
+    const element = $("calendar");
+    if (
+      !direction ||
+      reducedMotion.matches ||
+      document.hidden ||
+      typeof element.animate !== "function"
+    ) {
+      update();
+      onComplete();
+      return;
+    }
+    WorkTimeApp.ui.motion.stop(element);
+    const before = monthPageSnapshot(element);
+    const host = element.parentElement;
+    host.classList.add("calendar-navigation-columns");
+    element.dataset.calendarTravel = "month";
+    let after;
+    try {
+      update();
+      WorkTimeApp.ui.motion.stopWithin(element);
+      after = monthPageSnapshot(element);
+    } catch (error) {
+      host.classList.remove("calendar-navigation-columns");
+      throw error;
+    } finally {
+      delete element.dataset.calendarTravel;
+    }
+    if (!before.bounds.height || !after.bounds.height || !after.bounds.width) {
+      host.classList.remove("calendar-navigation-columns");
+      onComplete();
+      return;
+    }
+    const parent = host.getBoundingClientRect();
+    const top = after.bounds.top;
+    const bottom = after.bounds.bottom;
+    // The two page edges stay adjacent even when mobile months have different
+    // total heights. The extra pixel clears fractional painted border edges.
+    const distance =
+      direction > 0
+        ? before.bounds.bottom - after.bounds.top + 1
+        : -(after.bounds.bottom - before.bounds.top + 1);
+    const columns = [],
+      plans = [];
+    for (let column = 0; column < 7; column++) {
+      const oldCards = before.cards.filter(
+        (entry) =>
+          entry.column === column && entry.rect.width && entry.rect.height,
+      );
+      const newCards = after.cards.filter(
+        (entry) =>
+          entry.column === column && entry.rect.width && entry.rect.height,
+      );
+      const cards = [...oldCards, ...newCards];
+      if (!cards.length) continue;
+      const left = Math.min(...cards.map(({ rect }) => rect.left));
+      const right = Math.max(
+        ...cards.map(({ rect }) => rect.left + rect.width),
+      );
+      const viewport = document.createElement("div");
+      viewport.className = "calendar-month-column";
+      viewport.dataset.column = String(column);
+      viewport.inert = true;
+      viewport.setAttribute("aria-hidden", "true");
+      Object.assign(viewport.style, {
+        top: top - parent.top - host.clientTop + "px",
+        left: left - parent.left - host.clientLeft + "px",
+        width: right - left + "px",
+        height: bottom - top + "px",
+      });
+      const outgoing = monthColumnLayer(
+        before,
+        oldCards,
+        left,
+        top,
+        right - left,
+      );
+      const incoming = monthColumnLayer(
+        after,
+        newCards,
+        left,
+        top,
+        right - left,
+      );
+      outgoing.style.transform = `translateY(${-distance}px)`;
+      incoming.style.transform = "translateY(0px)";
+      viewport.append(outgoing, incoming);
+      const live = newCards.map(({ card }) => {
+        const state = {
+          card,
+          visibility: card.style.getPropertyValue("visibility"),
+          priority: card.style.getPropertyPriority("visibility"),
+          hadStyle: card.getAttribute("style") !== null,
+        };
+        card.style.visibility = "hidden";
+        return state;
+      });
+      const state = { viewport, live, released: false };
+      columns.push(state);
+      host.append(viewport);
+      const timing = {
+        duration: calendarMotion.monthNavigationDuration,
+        easing: calendarMotion.monthNavigationEasing,
+        delay:
+          calendarMotion.monthColumnDelays[direction > 0 ? column : 6 - column],
+        fill: "both",
+      };
+      plans.push({
+        element: outgoing,
+        frames: [
+          { transform: "translateY(0px)" },
+          { transform: `translateY(${-distance}px)` },
+        ],
+        options: timing,
+      });
+      plans.push({
+        element: incoming,
+        frames: [
+          { transform: `translateY(${distance}px)`, opacity: 0 },
+          { transform: "translateY(0px)", opacity: 1 },
+        ],
+        options: timing,
+      });
+    }
+    const transition = { host, columns, onComplete };
+    monthTransition = transition;
+    monthAnimations = WorkTimeApp.ui.motion.animateCalendar(plans);
+    columns.forEach((column, index) => {
+      monthAnimations[index * 2 + 1].finished.then(() => {
+        if (monthTransition === transition) releaseMonthColumn(column);
+      });
+    });
+    Promise.all(monthAnimations.map((animation) => animation.finished)).then(
+      () => {
+        if (monthTransition === transition) stopMonthTransition();
+      },
+    );
   }
 
   function animateMonth(
@@ -346,8 +814,11 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     onComplete = () => {},
     { axis = "y" } = {},
   ) {
-    actions.closeImport();
     const element = $("calendar");
+    const attendance = !element.closest(".agenda-mode");
+    if (attendance && axis !== "x" && !model.yearMode && !model.analysisMode)
+      return animateMonthColumns(direction, update, onComplete);
+    actions.closeImport();
     const enabled =
       direction &&
       !model.analysisMode &&
@@ -359,70 +830,39 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       update(enabled);
       return onComplete();
     }
-    let copy, previousBounds, oldTop;
-    const scrolls = [];
     const horizontal = axis === "x";
-    const previousDays = new Map();
-    const weatherPositions = new Map();
-    const attendance = !element.closest(".agenda-mode");
-    const daySelector = attendance ? ":scope > .day" : ".day[data-agenda-week]";
-    function numberPosition(card, bounds) {
-      const label =
-        card.querySelector(".daynum-text") || card.querySelector(".daynum");
-      if (!label?.firstChild) return null;
-      const range = document.createRange();
-      range.selectNodeContents(label.firstChild);
-      const rect = range.getBoundingClientRect();
-      return { left: rect.left - bounds.left, top: rect.top - bounds.top };
-    }
+    let copy, previousBounds, oldTop;
+    const previousDays = new Map(),
+      scrolls = [];
+    const daySelector = ".day[data-agenda-week]";
     if (enabled) {
-      WorkTimeApp.ui.motion?.stop(element);
+      WorkTimeApp.ui.motion.stop(element);
       previousBounds = element.getBoundingClientRect();
-      for (const card of horizontal
-        ? []
-        : element.querySelectorAll(daySelector)) {
-        const rect = card.getBoundingClientRect();
-        if (!rect.height) continue;
-        previousDays.set(card.dataset.date || card.dataset.previewDate, {
-          top: rect.top - previousBounds.top,
-          bottom: rect.bottom - previousBounds.top,
-          opacity: attendance ? getComputedStyle(card).opacity : null,
-          monthSuffix: card.querySelector(".daynum small")?.textContent || "",
-          number: attendance ? numberPosition(card, rect) : null,
-        });
-        if (attendance)
-          for (const picture of card.querySelectorAll(monthWeatherSelector))
-            weatherPositions.set(picture, picture.getBoundingClientRect());
-      }
       if (horizontal) oldTop = element.offsetTop;
-      copy = element.cloneNode(true);
-      if (attendance && !horizontal)
-        for (const card of copy.querySelectorAll(daySelector)) {
-          const previous = previousDays.get(
-            card.dataset.date || card.dataset.previewDate,
-          );
-          if (previous) previous.card = card;
+      else
+        for (const card of element.querySelectorAll(daySelector)) {
+          const rect = card.getBoundingClientRect();
+          if (rect.height)
+            previousDays.set(card.dataset.date || card.dataset.previewDate, {
+              top: rect.top - previousBounds.top,
+              bottom: rect.bottom - previousBounds.top,
+            });
         }
+      copy = element.cloneNode(true);
       if (element.scrollTop || element.scrollLeft)
         scrolls.push([copy, element.scrollTop, element.scrollLeft]);
-      copy.removeAttribute("id");
-
       if (!attendance) {
         const selector =
           ".agenda-card-items, .agenda-week-lane, .timetable-scroll";
-        const sources = element.querySelectorAll(selector);
-        const copies = copy.querySelectorAll(selector);
+        const sources = element.querySelectorAll(selector),
+          copies = copy.querySelectorAll(selector);
         sources.forEach((source, index) => {
-          const node = copies[index];
           if (source.scrollTop || source.scrollLeft)
-            scrolls.push([node, source.scrollTop, source.scrollLeft]);
+            scrolls.push([copies[index], source.scrollTop, source.scrollLeft]);
         });
-        // Only an open agenda editor supplies ID-dependent selected-day colors.
-        // Ordinary days inherit their resting class styles instead of freezing a
-        // half-completed hover/selection transition into the entire outgoing page.
         if (element.querySelector(".agenda-chip.is-selected")) {
-          const source = element.querySelector(".day.selected");
-          const node = copy.querySelector(".day.selected");
+          const source = element.querySelector(".day.selected"),
+            node = copy.querySelector(".day.selected");
           if (source && node) {
             const style = getComputedStyle(source);
             for (const property of ["background", "border-color", "box-shadow"])
@@ -433,31 +873,26 @@ WorkTimeApp.ui.createNavigationController = function (options) {
           }
         }
       }
+      for (const node of [copy, ...copy.querySelectorAll("[id]")])
+        node.removeAttribute("id");
       copy.classList.add("calendar-navigation-copy");
       copy.inert = true;
       copy.setAttribute("aria-hidden", "true");
     }
-    const travel = enabled && (horizontal || attendance);
-    if (travel)
-      element.dataset.calendarTravel = horizontal ? "horizontal" : "month";
+    if (enabled && horizontal) element.dataset.calendarTravel = "horizontal";
     try {
       update();
     } finally {
-      if (travel) delete element.dataset.calendarTravel;
+      if (enabled && horizontal) delete element.dataset.calendarTravel;
     }
-    // Page travel owns selection/content reveals during navigation. Retained
-    // attendance dates get their own synchronized content crossfade below.
     if (!enabled || !copy) {
       onComplete();
       return;
     }
-    WorkTimeApp.ui.motion?.stop(element);
-    WorkTimeApp.ui.motion?.stopWithin(element);
-    for (const node of copy.querySelectorAll("[id]"))
-      node.removeAttribute("id");
+    WorkTimeApp.ui.motion.stop(element);
+    WorkTimeApp.ui.motion.stopWithin(element);
+    let timing, plans;
     if (horizontal) {
-      // Both pages have the same width. Keep the live grid in flow and use its
-      // normal responsive sizing; reading it after the redraw forces layout.
       Object.assign(copy.style, {
         position: "absolute",
         top: oldTop + "px",
@@ -467,12 +902,8 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         height: previousBounds.height + "px",
       });
       element.after(copy);
-      for (const [node, top, left] of scrolls) {
-        node.scrollTop = top;
-        node.scrollLeft = left;
-      }
       const short = element.classList.contains("agenda-week-view");
-      const timing = {
+      timing = {
         duration: short
           ? calendarMotion.navigationDuration
           : calendarMotion.pageNavigationDuration,
@@ -482,243 +913,130 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         fill: "both",
       };
       const offset = direction * previousBounds.width;
-      const slide = (surface, from, to) => ({
-        element: surface,
-        frames: [from, to].map((x) => ({
-          transform: "translateX(" + x + "px)",
-        })),
-        options: timing,
-      });
-      const transition = { copy, onComplete };
-      monthTransition = transition;
-      monthAnimations = WorkTimeApp.ui.motion.animateCalendar([
-        slide(copy, 0, -offset),
-        slide(element, offset, 0),
-      ]);
-      Promise.all(monthAnimations.map((handle) => handle.finished)).then(() => {
-        if (monthTransition === transition) stopMonthTransition();
-      });
-      return;
-    }
-
-    const bounds = element.getBoundingClientRect();
-    if (!bounds.height || !previousBounds.height) {
-      onComplete();
-      return;
-    }
-    // Shared weeks are drawn once on a continuous track, both at month
-    // boundaries and when a multiweek agenda advances by one week.
-    const nextDays = [...element.querySelectorAll(daySelector)].filter(
-      (card) => card.getBoundingClientRect().height > 0,
-    );
-    // The outgoing content needs the same anchor as its shared row. On
-    // return the bottom edges match, so top offsets would move the old tag
-    // by the full height difference before the fade even starts.
-    const edge = attendance && direction < 0 ? "bottom" : "top";
-    const sharedOffsets = nextDays.flatMap((card) => {
-      const previous = previousDays.get(
-        card.dataset.date || card.dataset.previewDate,
+      plans = [
+        {
+          element: copy,
+          frames: [
+            { transform: "translateX(0px)" },
+            { transform: `translateX(${-offset}px)` },
+          ],
+          options: timing,
+        },
+        {
+          element,
+          frames: [
+            { transform: `translateX(${offset}px)` },
+            { transform: "translateX(0px)" },
+          ],
+          options: timing,
+        },
+      ];
+      monthTransition = { copy, onComplete };
+    } else {
+      const bounds = element.getBoundingClientRect();
+      if (!bounds.height || !previousBounds.height) {
+        onComplete();
+        return;
+      }
+      const nextDays = [...element.querySelectorAll(daySelector)].filter(
+        (card) => card.getBoundingClientRect().height > 0,
       );
-      return previous
-        ? [previous[edge] - (card.getBoundingClientRect()[edge] - bounds.top)]
-        : [];
-    });
-    const translate = (value) => `translateY(${value}px)`;
-    let offset =
-      direction * (direction > 0 ? previousBounds.height : bounds.height);
-    const sharedOffset = sharedOffsets[0];
-    const partial =
-      (attendance ||
-        (element.classList.contains("agenda-week-view") &&
-          previousDays.size === nextDays.length &&
-          Math.abs(previousBounds.height - bounds.height) < 1)) &&
-      Math.sign(sharedOffset) === direction &&
-      Math.abs(sharedOffset) < Math.max(bounds.height, previousBounds.height) &&
-      sharedOffsets.every((value) => Math.abs(value - sharedOffset) < 1);
-    if (partial) offset = sharedOffset;
-    const viewport = document.createElement("div");
-    viewport.className = "calendar-navigation-viewport";
-    viewport.style.height = bounds.height + "px";
-    const style = element.getAttribute("style");
-    element.before(viewport);
-    viewport.append(element, copy);
-    Object.assign(element.style, {
-      height: bounds.height + "px",
-      width: bounds.width + "px",
-      flex: "none",
-      willChange: "transform",
-    });
-    Object.assign(copy.style, {
-      position: "absolute",
-      top: "0",
-      left: "0",
-      margin: "0",
-      width: previousBounds.width + "px",
-      height: previousBounds.height + "px",
-      flex: "none",
-      pointerEvents: "none",
-      transform: "none",
-      opacity: "1",
-    });
-    if (partial) {
-      // Keep only the departing strip of the old page. Shared rows are drawn
-      // by the new page, including their cross-day agenda lanes.
-      const nextDates = new Set(
-        nextDays.map((card) => card.dataset.date || card.dataset.previewDate),
-      );
-      const leaving = [...previousDays]
-        .filter(([date]) => !nextDates.has(date))
-        .map(([, rect]) => rect);
-      if (direction > 0)
-        copy.style.clipPath = `inset(0 0 ${previousBounds.height - offset}px 0)`;
-      else
-        copy.style.clipPath = `inset(${Math.min(...leaving.map((rect) => rect.top))}px 0 0 0)`;
+      const sharedOffsets = nextDays.flatMap((card) => {
+        const previous = previousDays.get(
+          card.dataset.date || card.dataset.previewDate,
+        );
+        return previous
+          ? [previous.top - (card.getBoundingClientRect().top - bounds.top)]
+          : [];
+      });
+      const sharedOffset = sharedOffsets[0];
+      const partial =
+        element.classList.contains("agenda-week-view") &&
+        previousDays.size === nextDays.length &&
+        Math.abs(previousBounds.height - bounds.height) < 1 &&
+        Math.sign(sharedOffset) === direction &&
+        Math.abs(sharedOffset) <
+          Math.max(bounds.height, previousBounds.height) &&
+        sharedOffsets.every((value) => Math.abs(value - sharedOffset) < 1);
+      const offset = partial
+        ? sharedOffset
+        : direction * (direction > 0 ? previousBounds.height : bounds.height);
+      const viewport = document.createElement("div");
+      viewport.className = "calendar-navigation-viewport";
+      viewport.style.height = bounds.height + "px";
+      const style = element.getAttribute("style");
+      element.before(viewport);
+      viewport.append(element, copy);
+      Object.assign(element.style, {
+        height: bounds.height + "px",
+        width: bounds.width + "px",
+        flex: "none",
+        willChange: "transform",
+      });
+      Object.assign(copy.style, {
+        position: "absolute",
+        top: "0",
+        left: "0",
+        margin: "0",
+        width: previousBounds.width + "px",
+        height: previousBounds.height + "px",
+        flex: "none",
+        pointerEvents: "none",
+        transform: "none",
+        opacity: "1",
+      });
+      if (partial) {
+        const nextDates = new Set(
+          nextDays.map((card) => card.dataset.date || card.dataset.previewDate),
+        );
+        const leaving = [...previousDays]
+          .filter(([date]) => !nextDates.has(date))
+          .map(([, rect]) => rect);
+        copy.style.clipPath =
+          direction > 0
+            ? `inset(0 0 ${previousBounds.height - offset}px 0)`
+            : `inset(${Math.min(...leaving.map((rect) => rect.top))}px 0 0 0)`;
+      }
+      const pageTravel =
+        !element.classList.contains("agenda-week-view") ||
+        (!partial &&
+          (nextDays.length > 7 ||
+            element.classList.contains("agenda-dual-card-view")));
+      timing = {
+        duration: pageTravel
+          ? calendarMotion.pageNavigationDuration
+          : calendarMotion.navigationDuration,
+        easing: pageTravel
+          ? calendarMotion.pageNavigationEasing
+          : calendarMotion.easing,
+        fill: "both",
+      };
+      plans = [
+        {
+          element: copy,
+          frames: [
+            { transform: "translateY(0px)" },
+            { transform: `translateY(${-offset}px)` },
+          ],
+          options: timing,
+        },
+        {
+          element,
+          frames: [
+            { transform: `translateY(${offset}px)` },
+            { transform: "translateY(0px)" },
+          ],
+          options: timing,
+        },
+      ];
+      monthTransition = { element, viewport, style, onComplete };
     }
     for (const [node, top, left] of scrolls) {
       node.scrollTop = top;
       node.scrollLeft = left;
     }
-    const suffixes = [],
-      outgoingContents = [];
-    const transition = {
-      element,
-      viewport,
-      style,
-      suffixes,
-      outgoingContents,
-      onComplete,
-    };
-    monthTransition = transition;
-    const pageTravel =
-      !element.classList.contains("agenda-week-view") ||
-      (!partial &&
-        (nextDays.length > 7 ||
-          element.classList.contains("agenda-dual-card-view")));
-    const timing = {
-      duration: !pageTravel
-        ? calendarMotion.navigationDuration
-        : calendarMotion.pageNavigationDuration,
-      easing: !pageTravel
-        ? calendarMotion.easing
-        : calendarMotion.pageNavigationEasing,
-      fill: "both",
-    };
-    const details = [];
-    if (attendance && partial) {
-      for (const card of nextDays) {
-        const previous = previousDays.get(
-          card.dataset.date || card.dataset.previewDate,
-        );
-        if (!previous) continue;
-        if (weatherPositions.size)
-          for (const picture of card.querySelectorAll(monthWeatherSelector)) {
-            const before = weatherPositions.get(picture);
-            if (!before) continue;
-            const after = picture.getBoundingClientRect();
-            if (!before.width || !after.width) continue;
-            // The weather node survives the date redraw. Keep it at its old
-            // screen position when the new row starts sliding, then let it
-            // settle against the new card's bottom edge with the page.
-            const x = before.left - after.left;
-            const y = before.top - after.top - offset;
-            if (Math.abs(x) < 0.1 && Math.abs(y) < 0.1) continue;
-            details.push({
-              element: picture,
-              frames: [
-                { translate: x + "px " + y + "px" },
-                { translate: "0px 0px" },
-              ],
-              options: timing,
-            });
-          }
-
-        if (
-          previous.card &&
-          previous.card.classList.contains("adjacent") !==
-            card.classList.contains("adjacent")
-        ) {
-          const outgoing = snapshotMonthContent(previous.card, card, edge);
-          const fields = [...card.querySelectorAll(monthContentSelector)];
-          card.append(outgoing);
-          outgoingContents.push(outgoing);
-          details.push({
-            element: outgoing,
-            frames: [{ opacity: 1 }, { opacity: 0 }],
-            options: timing,
-          });
-          for (const field of fields)
-            details.push({
-              element: field,
-              frames: [
-                { opacity: 0 },
-                { opacity: getComputedStyle(field).opacity },
-              ],
-              options: timing,
-            });
-        }
-        const opacity = getComputedStyle(card).opacity;
-        if (previous.opacity !== opacity)
-          details.push({
-            element: card,
-            frames: [{ opacity: previous.opacity }, { opacity }],
-            options: timing,
-          });
-        const suffix = card.querySelector(".daynum small");
-        const host = card.querySelector(".daynum");
-        if (!!suffix !== !!previous.monthSuffix && previous.number) {
-          const position = numberPosition(card, card.getBoundingClientRect());
-          if (position) {
-            const x = previous.number.left - position.left;
-            const y = previous.number.top - position.top;
-            if (Math.abs(x) > 0.1 || Math.abs(y) > 0.1)
-              details.push({
-                element: host,
-                frames: [
-                  { transform: `translate(${x}px, ${y}px)` },
-                  { transform: "translate(0px, 0px)" },
-                ],
-                options: timing,
-              });
-          }
-        }
-        if (suffix && !previous.monthSuffix)
-          details.push({
-            element: suffix,
-            frames: [{ opacity: 0 }, { opacity: 1 }],
-            options: timing,
-          });
-        else if (!suffix && previous.monthSuffix) {
-          const outgoing = document.createElement("small");
-          outgoing.className = "calendar-month-suffix-outgoing";
-          outgoing.textContent = previous.monthSuffix;
-          outgoing.setAttribute("aria-hidden", "true");
-          host.classList.add("calendar-month-suffix-host");
-          host.append(outgoing);
-          suffixes.push(outgoing);
-          details.push({
-            element: outgoing,
-            frames: [{ opacity: 1 }, { opacity: 0 }],
-            options: timing,
-          });
-        }
-      }
-    }
-    monthAnimations = WorkTimeApp.ui.motion.animateCalendar([
-      {
-        element: copy,
-        frames: [
-          { transform: translate(0) },
-          { transform: translate(-offset) },
-        ],
-        options: timing,
-      },
-      {
-        element,
-        frames: [{ transform: translate(offset) }, { transform: translate(0) }],
-        options: timing,
-      },
-      ...details,
-    ]);
+    const transition = monthTransition;
+    monthAnimations = WorkTimeApp.ui.motion.animateCalendar(plans);
     Promise.all(monthAnimations.map((animation) => animation.finished)).then(
       () => {
         if (monthTransition === transition) stopMonthTransition();
@@ -751,48 +1069,93 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     model.selected = visible ? selected : fallback;
   }
 
-  function drawYearStep(animated) {
+  async function drawYearStep() {
     yearDrawFrame = null;
-    if (!model.yearMode || model.analysisMode) return;
-    const month = model.month;
-    const updateReport = actions.renderYearNavigation({
-      deferDetails: animated,
-    });
-    const finish = () => {
-      yearDetailsTimer = null;
-      if (!model.yearMode || model.analysisMode || model.month !== month)
-        return;
-      updateReport?.();
-      actions.renderStats();
-    };
-    if (animated) yearDetailsTimer = window.setTimeout(finish, 200);
-    else finish();
-    actions.prepareNeighboringYears(yearDirection);
+    if (yearNavigationTask) return yearNavigationTask;
+    const version = yearNavigationVersion;
+    const grid = $("yearCalendar");
+    const inert = grid.inert;
+    yearNavigationInert = inert;
+    const valid = () =>
+      version === yearNavigationVersion &&
+      model.yearMode &&
+      !model.analysisMode;
+    const task = (async () => {
+      while (valid() && yearTarget !== null && yearTarget !== model.viewYear) {
+        // A mode change or month/year page owns the surface until it finishes.
+        while (
+          valid() &&
+          ($("yearViewToggle").dataset.transitioning === "true" ||
+            $("panelContent").classList.contains("is-attendance-transition"))
+        )
+          await new Promise((resolve) => window.setTimeout(resolve, 16));
+        if (!valid() || yearTarget === null || yearTarget === model.viewYear)
+          break;
+        yearDestination = yearTarget;
+        yearDirection = Math.sign(yearDestination - model.viewYear);
+        grid.dataset.transitioning = "true";
+        grid.inert = true;
+        const animated = !reducedMotion.matches && !document.hidden;
+        if (animated) {
+          if (calendarFooter) calendarFooter.dataset.yearTransition = "leaving";
+          await WorkTimeApp.ui.motion.playYearCells(grid, false).finished;
+        }
+        if (!valid()) return;
+        model.viewYear = yearDestination;
+        model.month = yearDestination + "-" + model.month.slice(5);
+        model.returnMonth = model.month;
+        retainCalendarSelection();
+        const updateReport = actions.renderYearNavigation({
+          deferDetails: animated,
+        });
+        if (animated) {
+          if (calendarFooter)
+            calendarFooter.dataset.yearTransition = "entering";
+          await WorkTimeApp.ui.motion.playYearCells(grid, true).finished;
+        }
+        if (!valid()) return;
+        if (yearTarget === model.viewYear) {
+          updateReport?.();
+          actions.renderStats();
+          actions.prepareNeighboringYears(yearDirection);
+        }
+      }
+    })();
+    yearNavigationTask = task;
+    try {
+      await task;
+    } finally {
+      if (version === yearNavigationVersion) {
+        yearTarget = yearDestination = yearNavigationTask = null;
+        delete grid.dataset.transitioning;
+        delete calendarFooter?.dataset.yearTransition;
+        grid.inert = inert;
+        yearNavigationInert = null;
+      }
+    }
   }
 
   function startYearNavigation(year) {
-    yearDirection = Math.sign(year - model.viewYear);
-    if (yearDetailsTimer !== null) window.clearTimeout(yearDetailsTimer);
-    yearDetailsTimer = null;
-    animateMonth(yearDirection, (animated) => {
-      model.viewYear = year;
-      model.month = year + "-" + model.month.slice(5);
-      model.returnMonth = model.month;
-      retainCalendarSelection();
-      // Account for every click immediately, but only build a year that can paint.
-      if (animated && window.requestAnimationFrame) {
-        yearDrawFrame ??= window.requestAnimationFrame(() =>
-          drawYearStep(true),
-        );
-      } else {
-        if (yearDrawFrame !== null) window.cancelAnimationFrame(yearDrawFrame);
-        drawYearStep(false);
-      }
-    });
+    yearTarget = year;
+    if (yearNavigationTask || yearDrawFrame !== null) return;
+    const draw = () => {
+      void drawYearStep().catch(() => {
+        cancelYearNavigation();
+        $("yearCalendar").inert = false;
+        actions.renderYearNavigation();
+        actions.renderStats();
+      });
+    };
+    if (
+      !reducedMotion.matches &&
+      !document.hidden &&
+      window.requestAnimationFrame
+    )
+      yearDrawFrame = window.requestAnimationFrame(draw);
+    else draw();
   }
 
   function stepCalendar(direction) {
-    stopPageTransition();
     if (model.batchMode) return;
     stopTodayAttention();
     if (!model.yearMode) {
@@ -801,7 +1164,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       navigateMonth(C.dateKey(month).slice(0, 7));
       return;
     }
-    const target = model.viewYear + direction;
+    const target = (yearTarget ?? model.viewYear) + direction;
     if (target >= 1900 && target <= 9999) startYearNavigation(target);
   }
 
@@ -829,19 +1192,33 @@ WorkTimeApp.ui.createNavigationController = function (options) {
   }
   const batchText = (key, values = {}) =>
     WorkTimeApp.i18n.t("batch." + key, values);
+  let stagedPreview = null;
+  function stagedBatchState() {
+    if (
+      stagedPreview?.base !== model.state ||
+      stagedPreview.operations !== model.batchStaged
+    )
+      stagedPreview = {
+        base: model.state,
+        operations: model.batchStaged,
+        state: WorkTimeApp.domain.batch.applyBatchOperations(
+          model.state,
+          model.batchStaged,
+        ),
+      };
+    return stagedPreview.state;
+  }
   function prepareBatchEditor() {
-    const schedule = C.scheduleForDate(model.state, model.selected);
     model.batchInput = {
       mode: "direct",
       direct: { start: "", end: "", nextDay: false },
       overtime: { start: "", hours: "" },
     };
-    model.batchDraft = { reset: "none" };
+    model.batchDraft = null;
     model.batchPreview = null;
-    $("batchStart").value = $("batchEnd").value = "";
+    WorkTimeApp.ui.workspaceViews.setTimeValue($("batchStart"), "");
+    WorkTimeApp.ui.workspaceViews.setTimeValue($("batchEnd"), "");
     WorkTimeApp.ui.workspaceViews.setNumberValue($("batchCalcOvertime"), "");
-    $("batchStart").placeholder = schedule.workStart;
-    $("batchEnd").placeholder = schedule.workEnd;
     $("batchNext").checked = false;
     $("batchError").textContent = "";
     updateBatchMode();
@@ -894,14 +1271,23 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         input.overtime.start =
           input.direct.start ||
           C.scheduleForDate(model.state, model.selected).workStart;
-      $("batchStart").value = input.overtime.start;
+      WorkTimeApp.ui.workspaceViews.setTimeValue(
+        $("batchStart"),
+        input.overtime.start,
+      );
       WorkTimeApp.ui.workspaceViews.setNumberValue(
         $("batchCalcOvertime"),
         input.overtime.hours,
       );
     } else {
-      $("batchStart").value = input.direct.start;
-      $("batchEnd").value = input.direct.end;
+      WorkTimeApp.ui.workspaceViews.setTimeValue(
+        $("batchStart"),
+        input.direct.start,
+      );
+      WorkTimeApp.ui.workspaceViews.setTimeValue(
+        $("batchEnd"),
+        input.direct.end,
+      );
       $("batchNext").checked = input.direct.nextDay;
     }
     $("batchError").textContent = "";
@@ -913,10 +1299,10 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     if (!model.batchMode || model.batchSaving) return;
     updateBatchMode();
     rememberBatchInput();
+    const staged = stagedBatchState();
     const dates = [...model.batchDays].filter(
       (date) =>
-        date.slice(0, 7) === model.month &&
-        C.canBatchEditDate(model.state, date),
+        date.slice(0, 7) === model.month && C.canBatchEditDate(staged, date),
     );
     let record = {
       start: $("batchStart").value,
@@ -985,12 +1371,13 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       dates,
       record: valid ? record : null,
       valid,
-      canConfirm: valid && dates.length > 0,
+      canStage: valid && dates.length > 0,
+      canConfirm: dates.length > 0 ? valid : model.batchStaged.length > 0,
     };
     model.batchPreview = {
       base: model.state,
       state: WorkTimeApp.domain.batch.applyBatchChanges(
-        model.state,
+        staged,
         model.batchDraft,
       ),
     };
@@ -1003,12 +1390,14 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     };
     status.replaceChildren();
     status.removeAttribute("data-hint-text");
+    const previewTime = $("batchPreviewTime");
+    previewTime.textContent = "";
     if (!dates.length) status.append(line("p", batchText("chooseDates")));
     else if (!valid) status.append(line("p", issue));
     else {
       const counts = { added: 0, completed: 0, replaced: 0 };
       for (const date of dates) {
-        const day = model.state.days[date];
+        const day = staged.days[date];
         const previous = C.effectiveRecord(day, true);
         if (C.complete(previous)) counts.replaced++;
         else if (
@@ -1019,16 +1408,11 @@ WorkTimeApp.ui.createNavigationController = function (options) {
           counts.completed++;
         else counts.added++;
       }
-      status.append(
-        line(
-          "strong",
-          record.start +
-            " – " +
-            record.end +
-            (record.nextDay ? " · " + batchText("nextDay") : ""),
-          "batch-preview-time",
-        ),
-      );
+      previewTime.textContent =
+        record.start +
+        " – " +
+        record.end +
+        (record.nextDay ? " · " + batchText("nextDay") : "");
       const summary = line("p", "", "batch-preview-counts");
       for (const key of ["added", "completed", "replaced"]) {
         const item = line("span", "");
@@ -1043,12 +1427,41 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     actions.renderCalendar();
   }
   function updateBatchNextToggle() {
+    $("batchNextToggle").disabled =
+      model.batchSaving || model.batchInput?.mode === "overtime";
     $("batchNextToggle").setAttribute(
       "aria-pressed",
       String($("batchNext").checked),
     );
   }
-  async function persistBatch(draft, message, keepEditing = false) {
+  function stageBatchOperation(operation, state) {
+    stopBatchSweep();
+    model.batchStaged = [...model.batchStaged, operation];
+    // Promote the candidate already computed by preview/clear instead of
+    // replaying every previous batch during the following form reset.
+    stagedPreview = { base: model.state, operations: model.batchStaged, state };
+    model.batchDays.clear();
+    model.batchAnchor = null;
+    prepareBatchEditor();
+    $("batchAutoSelect").focus();
+  }
+  function handleBatchStage() {
+    if (!model.batchMode || model.batchSaving) return;
+    refreshBatchPreview();
+    const draft = model.batchDraft;
+    if (!draft.canStage) return;
+    stageBatchOperation(
+      {
+        reset: draft.reset,
+        month: draft.month,
+        dates: [...draft.dates],
+        record: { ...draft.record },
+      },
+      model.batchPreview.state,
+    );
+    actions.toast(batchText("staged"));
+  }
+  async function persistBatch(operations, message) {
     stopBatchSweep();
     model.batchSaving = resettingBatch = true;
     $("batchForm").setAttribute("aria-busy", "true");
@@ -1056,24 +1469,21 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     $("batchError").textContent = "";
     actions.renderCalendar();
     try {
-      const result = await application.confirmBatch(draft);
+      const result = await application.confirmBatch(operations);
       if (!result.persisted) throw result.error || Error("Save failed");
       model.batchSaving = resettingBatch = false;
-      if (!keepEditing) actions.leaveBatch();
+      actions.leaveBatch();
       actions.render();
       actions.saveFeedback(true, message);
-      if (!keepEditing) WorkTimeApp.ui.workspaceViews.focusMenu();
-    } catch {
+      WorkTimeApp.ui.workspaceViews.focusMenu();
+    } catch (error) {
       $("batchError").textContent = batchText("saveFailed");
-      actions.toast(WorkTimeApp.i18n.t("copy.77b0044d4f"), "error");
+      actions.saveFeedback(false, undefined, error);
     } finally {
       model.batchSaving = resettingBatch = false;
       $("batchForm").removeAttribute("aria-busy");
       $("batchForm").inert = false;
-      if (model.batchMode) {
-        refreshBatchPreview();
-        if (keepEditing) $("batchReset").focus();
-      }
+      if (model.batchMode) refreshBatchPreview();
     }
   }
   function handleBatchClear() {
@@ -1084,19 +1494,16 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       dates: [...model.batchDays],
       record: null,
     };
-    const candidate = WorkTimeApp.domain.batch.applyBatchChanges(
-      model.state,
-      draft,
-    );
+    const staged = stagedBatchState();
+    const candidate = WorkTimeApp.domain.batch.applyBatchChanges(staged, draft);
     if (
-      !draft.dates.some(
-        (date) => candidate.days[date] !== model.state.days[date],
-      )
+      !draft.dates.some((date) => candidate.days[date] !== staged.days[date])
     ) {
       actions.toast(batchText("nothingToClear"));
       return;
     }
-    return persistBatch(draft, batchText("saved"), true);
+    stageBatchOperation(draft, candidate);
+    actions.toast(batchText("deletionStaged"));
   }
   let bound = false;
   function bind() {
@@ -1162,7 +1569,11 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         stopPageTransition();
       }
     });
-    events.listen(window, "resize", () => stopPageTransition());
+    events.listen(window, "resize", () => {
+      // Attendance uses responsive permanent surfaces, not frozen snapshots.
+      // Layout/scrollbar resize notifications must not erase a fresh reveal.
+      if (!attendanceTransition) stopPageTransition();
+    });
     events.listen(
       document,
       "pointerdown",
@@ -1190,7 +1601,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       if (
         !date ||
         date.slice(0, 7) !== model.month ||
-        !C.canBatchEditDate(model.state, date)
+        !C.canBatchEditDate(stagedBatchState(), date)
       )
         return;
       event.preventDefault();
@@ -1256,31 +1667,65 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     events.listen($("calendar"), "click", stopTodayAttention, true);
     events.handler($("calendar"), "onclick", async (e) => {
       if (resettingBatch) return;
+      const applicationButton = e.target.closest("[data-overtime-application]");
+      if (applicationButton) {
+        if (model.batchMode) return;
+        const date = applicationButton.dataset.overtimeApplication;
+        const day = model.state.days[date] || {};
+        if (
+          date < model.today ||
+          !day.plannedOvertime ||
+          C.calendarInfo(date, day).work
+        )
+          return;
+        e.preventDefault();
+        const average = applicationButton.dataset.averageMinutes;
+        actions.requestSettingsExit(() => {
+          if (!model.state.days[date]?.plannedOvertime || date < model.today)
+            return;
+          const schedule = C.scheduleForDate(model.state, date);
+          model.selected = model.calendarSelected = date;
+          actions.renderCalendar();
+          actions.renderEditor();
+          WorkTimeApp.ui.overtimeApplication.open({
+            date,
+            workStart: schedule.workStart,
+            workEnd: schedule.workEnd,
+            averageMinutes:
+              average === "" || average === undefined ? null : Number(average),
+          });
+        });
+        return;
+      }
       const source = e.target.closest("[data-source-date]");
       if (source) {
         if (model.batchMode) return;
         const date = source.dataset.sourceDate;
+        WorkTimeApp.ui.overtimeApplication?.close();
+        model.selected = model.calendarSelected = date;
         const operation = application.toggleSourcePriority(date);
         actions.renderStats();
         actions.renderCalendar(true);
-        if (model.selected === date) actions.renderEditor();
-        const saved = (await operation).persisted;
+        actions.renderEditor();
+        if (!$("settingsPane").hidden) actions.refreshSettings();
+        const result = await operation;
         if (!bound) return;
         // Saving may finish after navigation or typing. Refresh saved status
         // without replacing another date's editor or a newly entered draft.
         actions.renderStats();
         actions.renderCalendar(true);
-        if (!saved)
-          actions.toast(WorkTimeApp.i18n.t("copy.69bd4f5650"), "error");
+        if (!result.persisted)
+          actions.saveFeedback(false, undefined, result.error);
         return;
       }
       const b = e.target.closest(".day[data-date]");
       if (!b) return;
+      WorkTimeApp.ui.overtimeApplication?.close();
       const k = b.dataset.date;
       if (model.batchMode) {
         if (
           k.slice(0, 7) !== model.month ||
-          !C.canBatchEditDate(model.state, k)
+          !C.canBatchEditDate(stagedBatchState(), k)
         )
           return;
         if (e.shiftKey && model.batchAnchor) {
@@ -1293,7 +1738,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
               date >= first &&
               date <= last &&
               date.slice(0, 7) === model.month &&
-              C.canBatchEditDate(model.state, date)
+              C.canBatchEditDate(stagedBatchState(), date)
             )
               model.batchDays.add(date);
           }
@@ -1311,17 +1756,20 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         if (!$("settingsPane").hidden) actions.refreshSettings();
       }
     });
-    events.listen($("monthTitle"), "pointerenter", actions.prepareYearEntry);
-    events.listen($("monthTitle"), "focus", actions.prepareYearEntry);
     events.handler($("monthTitle"), "onclick", () => {
-      if (resettingBatch || model.batchMode || model.analysisMode) return;
-      if (!model.yearMode) actions.prepareYearEntry();
+      if (resettingBatch || model.batchMode) return;
+      const target = !(
+        attendanceRequest?.targetYearMode ??
+        attendanceTransition?.targetYearMode ??
+        model.yearMode
+      );
       return transitionPage({
-        direction: model.yearMode ? -1 : 1,
+        direction: target ? 1 : -1,
         sidebarTransition: true,
-        yearTitle: !model.yearMode,
+        yearTitle: model.analysisMode ? undefined : target,
         update() {
-          if (model.yearMode) {
+          model.analysisMode = false;
+          if (!target) {
             model.yearMode = false;
             model.month = model.returnMonth;
           } else {
@@ -1336,10 +1784,10 @@ WorkTimeApp.ui.createNavigationController = function (options) {
           // Reveal only the destination sidebar when the page commits.
           actions.closeSettings({ animate: false });
         },
-        afterRender: () => actions.prepareNeighboringYears(),
+        onComplete: () => actions.prepareNeighboringYears(),
       });
     });
-    events.listen($("calendar"), "keydown", (e) => {
+    events.listen($("yearCalendar"), "keydown", (e) => {
       const button = e.target.closest("[data-year-date]");
       if (button && ["Enter", " "].includes(e.key)) {
         e.preventDefault();
@@ -1357,6 +1805,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       const month = date.slice(0, 7);
       return transitionPage({
         direction: -1,
+        yearTitle: false,
         update() {
           model.yearMode = false;
           model.month = month;
@@ -1374,11 +1823,11 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         },
       });
     }
-    events.listen($("calendar"), "dblclick", (e) => {
+    events.listen($("yearCalendar"), "dblclick", (e) => {
       const button = e.target.closest("[data-year-date]");
       if (button) return openYearDate(button);
     });
-    events.listen($("calendar"), "click", (e) => {
+    events.listen($("yearCalendar"), "click", (e) => {
       const monthSection = e.target.closest(".year-month");
       if (!monthSection || resettingBatch || model.batchMode || !model.yearMode)
         return;
@@ -1399,20 +1848,11 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     events.handler($("nextMonth"), "onclick", () => stepCalendar(1));
     events.handler($("todayButton"), "onclick", () => {
       if (model.batchMode) return;
-      if (model.yearMode)
-        return transitionPage({
-          direction: -1,
-          update() {
-            model.today = clock.today();
-            model.selected = model.calendarSelected = model.today;
-            model.month = model.today.slice(0, 7);
-            model.yearMode = false;
-          },
-          afterRender() {
-            if (!$("settingsPane").hidden) actions.refreshSettings();
-          },
-          onComplete: highlightToday,
-        });
+      if (model.yearMode) {
+        model.today = clock.today();
+        startYearNavigation(Number(model.today.slice(0, 4)));
+        return;
+      }
       model.today = clock.today();
       model.selected = model.calendarSelected = model.today;
       navigateMonth(model.today.slice(0, 7), true);
@@ -1430,15 +1870,16 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         return;
       }
       model.batchMode = true;
+      model.batchStaged = [];
       model.batchDays.clear();
       model.batchAnchor = null;
       if (model.batchMode) prepareBatchEditor();
-      actions.renderCalendar();
     });
     events.handler($("batchAutoSelect"), "onclick", () => {
       if (resettingBatch || model.batchSaving || !model.batchMode) return;
       model.batchDays.clear();
       model.batchAnchor = null;
+      const staged = stagedBatchState();
       const end = new Date(
         Number(model.month.slice(0, 4)),
         Number(model.month.slice(5)),
@@ -1447,8 +1888,8 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       for (let day = 1; day <= end; day++) {
         const date = model.month + "-" + String(day).padStart(2, "0");
         if (
-          C.canBatchEditDate(model.state, date) &&
-          !C.complete(C.effectiveRecord(model.state.days[date], true))
+          C.canBatchEditDate(staged, date) &&
+          !C.complete(C.effectiveRecord(staged.days[date], true))
         )
           model.batchDays.add(date);
       }
@@ -1473,7 +1914,10 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       ),
     );
     events.handler($("batchReset"), "onclick", handleBatchClear);
+    events.handler($("batchStage"), "onclick", handleBatchStage);
     events.handler($("batchNextToggle"), "onclick", () => {
+      updateBatchNextToggle();
+      if ($("batchNextToggle").disabled) return;
       $("batchNext").checked = !$("batchNext").checked;
       updateBatchNextToggle();
       actions.renderBatchTimeTemplates();
@@ -1490,10 +1934,15 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         );
         return;
       }
+      const operations = draft.canStage
+        ? [...model.batchStaged, draft]
+        : model.batchStaged;
+      const count = new Set(operations.flatMap((operation) => operation.dates))
+        .size;
       await persistBatch(
-        draft,
+        operations,
         WorkTimeApp.i18n.t("copy.f54a93c893") +
-          draft.dates.length +
+          count +
           WorkTimeApp.i18n.t("copy.a68e14c5a6"),
       );
     });
@@ -1502,9 +1951,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
   function dispose() {
     stopBatchSweep();
     analysisStyleRequest++;
-    if (yearDrawFrame !== null) window.cancelAnimationFrame(yearDrawFrame);
-    if (yearDetailsTimer !== null) window.clearTimeout(yearDetailsTimer);
-    yearDrawFrame = yearDetailsTimer = null;
+    cancelYearNavigation();
     stopPageTransition(false);
     stopTodayAttention();
     unlistenMotion?.();
@@ -1524,6 +1971,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     retainCalendarSelection,
     highlightToday,
     finishCalendarNavigation() {
+      cancelYearNavigation();
       analysisStyleRequest++;
       pendingAnalysis = null;
       stopPageTransition();

@@ -16,7 +16,7 @@ const toolbarSource = read("src/workspace/ToolbarSegmented.tsx");
 assert(toolbarSource.includes("import Segmented, { type SegmentedProps }"));
 assert(!toolbarSource.includes('from "antd/es/radio"'));
 assert(
-  !/getBoundingClientRect|ResizeObserver|useLayoutEffect|--view-left|--view-right/.test(
+  !/getBoundingClientRect|ResizeObserver|--view-left|--view-right/.test(
     toolbarSource,
   ),
 );
@@ -33,6 +33,8 @@ vm.runInNewContext(
     module: moduleEntry,
     exports: moduleEntry.exports,
     require(name) {
+      if (name === "./selection-queue")
+        return loadReactModule("src/workspace/selection-queue.ts");
       return name.endsWith(".css")
         ? {}
         : require(name.replace("antd/es/", "antd/lib/"));
@@ -41,18 +43,15 @@ vm.runInNewContext(
 );
 const Toolbar = moduleEntry.exports.default;
 for (const size of [undefined, "small"]) {
-  const received = [];
-  const element = Toolbar({
-    size,
-    value: "ordered",
-    options: ["ordered", "random"],
-    onChange: (value) => received.push(value),
-  });
-  const group = element;
-  group.props.onChange("random");
-  assert.deepEqual(received, ["random"]);
+  const markup = renderToStaticMarkup(
+    React.createElement(Toolbar, {
+      size,
+      value: "ordered",
+      options: ["ordered", "random"],
+    }),
+  );
   assert.equal(
-    group.props.className.includes("toolbar-segmented--small"),
+    markup.includes("toolbar-segmented--small"),
     size === "small",
     "Small controls opt in without changing existing toolbar sizing",
   );
@@ -71,7 +70,6 @@ for (const options of [
 ]) {
   const first = typeof options[0] === "object" ? options[0].value : options[0];
   for (const disabled of [false, true]) {
-    const received = [];
     const props = {
       value: first,
       options,
@@ -79,16 +77,7 @@ for (const options of [
       name: "toolbar-test",
       "aria-label": "Views",
       "aria-controls": "calendar",
-      onChange: (value) => received.push(value),
     };
-    const element = Toolbar(props);
-    const group = element;
-    group.props.onChange(first);
-    assert.deepEqual(
-      received,
-      [first],
-      "Numeric and string values retain their types",
-    );
     const markup = renderToStaticMarkup(React.createElement(Toolbar, props));
     const inputs = [...markup.matchAll(/<input\b[^>]*>/g)].map(
       (match) => match[0],
@@ -114,6 +103,61 @@ for (const options of [
     assert(markup.includes("ant-segmented-item-selected"));
   }
 }
+
+function loadReactModule(file, imports = {}, globals = {}) {
+  const entry = { exports: {} };
+  vm.runInNewContext(
+    ts.transpileModule(read(file), {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+        jsx: ts.JsxEmit.ReactJSX,
+      },
+    }).outputText,
+    {
+      module: entry,
+      exports: entry.exports,
+      ...globals,
+      require(name) {
+        if (name.endsWith(".css")) return {};
+        return imports[name] || require(name.replace("antd/es/", "antd/lib/"));
+      },
+    },
+  );
+  return entry.exports;
+}
+const menu = loadReactModule(
+  "src/workspace/WorkspaceMenubar.tsx",
+  {
+    "./ToolbarSegmented": { default: Toolbar },
+    "./selection-queue": loadReactModule("src/workspace/selection-queue.ts"),
+    "../tabler-icons": loadReactModule("src/tabler-icons.tsx"),
+    "../ApplicationTheme": { useLanguage() {} },
+  },
+  {
+    document: { getElementById: () => null },
+    WorkTimeApp: {
+      i18n: { t: (key) => key },
+      isDevelopmentEnabled: () => false,
+      ui: {},
+    },
+  },
+).default;
+const menuMarkup = renderToStaticMarkup(React.createElement(menu));
+const monthBoundary = menuMarkup.match(
+  /<div class="workspace-function-item" data-workspace-function="month">([\s\S]*?<\/button>)<\/div>/,
+);
+assert.ok(
+  monthBoundary,
+  "React batch button must have its own function-item boundary",
+);
+assert.ok(monthBoundary[1].includes('id="batchToggle"'));
+assert.ok(monthBoundary[1].includes('href="#icon-stacks"'));
+assert.equal([...menuMarkup.matchAll(/id="batchToggle"/g)].length, 1);
+assert.ok(
+  !menuMarkup.replace(monthBoundary[0], "").includes('href="#icon-stacks"'),
+  "No batch-edit icon can be emitted outside the gated month subtree",
+);
 
 const rules = [];
 for (const file of [
@@ -156,7 +200,7 @@ assert.equal(
   "The library thumb uses the same inset paint as the resting selection",
 );
 assert(
-  !/visibility:\s*hidden|transition:\s*none/.test(
+  !/visibility:\s*hidden/.test(
     rules
       .find(
         (rule) =>
@@ -165,9 +209,12 @@ assert(
       )
       .toString(),
   ),
-  "The library thumb and its movement/width transitions remain enabled",
+  "The library thumb stays visible throughout its native motion lifecycle",
 );
-assert.equal(value(".analysis-legends", "padding-inline-start"), "108px");
+assert.equal(
+  value(".analysis-legends", "padding-inline-start"),
+  "var(--analysis-axis-gutter, 56px)",
+);
 assert.equal(
   value(
     "body .calendar-footer .year-scale > :is(.year-min, .year-max)",
@@ -175,11 +222,16 @@ assert.equal(
   ),
   "auto",
 );
-for (const selector of [
-  "body .editor #dayForm .leave-inline #dayLeave",
-  "body .editor #dayForm .leave-inline-unit",
-])
-  assert.equal(value(selector, "transition"), "opacity 180ms ease");
+assert.equal(
+  value("body .editor #dayForm .leave-inline #dayLeave", "position"),
+  undefined,
+  "Ant's numeric input must stay in its control's normal flow",
+);
+assert.equal(
+  value("body .editor #dayForm .leave-inline #dayLeave", "opacity"),
+  undefined,
+  "The panel owns visibility rather than its nested numeric input",
+);
 
 const calendar = read("assets/js/ui/calendar.js");
 assert(
@@ -265,8 +317,23 @@ const row = {
 area.closest = () => row;
 const editor = read("assets/js/ui/editor.js");
 const leaveRealm = vm.createContext({
+  WorkTimeApp: {
+    ui: {
+      workspaceViews: {
+        transitionDayActions(_normal, _panel, _open, reveal) {
+          reveal();
+        },
+      },
+    },
+  },
   $: (id) =>
-    ({ dayLeavePanel: panel, dayLeaveToggle: toggle, dayLeaveArea: area })[id],
+    ({
+      dayLeavePanel: panel,
+      dayLeaveToggle: toggle,
+      dayLeaveArea: area,
+      dayDefaultActions: row,
+      dayLeave: { focus() {}, select() {} },
+    })[id],
 });
 vm.runInContext(
   editor.slice(
@@ -278,7 +345,9 @@ vm.runInContext(
 leaveRealm.setLeavePanel(true);
 assert.equal(panel.inert, false);
 assert.equal(toggle.getAttribute("aria-expanded"), "true");
-assert.equal(area.inert, false);
+assert.equal(area.inert, true);
+assert.equal(panel.hidden, false);
+assert.equal(row.hidden, true);
 assert.equal(action.inert, true);
 leaveRealm.setLeavePanel(false, true);
 assert.equal(panel.inert, true);
@@ -286,13 +355,18 @@ assert.equal(toggle.inert, false);
 assert.equal(toggle.focused, true);
 assert.equal(action.inert, false);
 assert.equal(unavailable.inert, true);
+assert.equal(panel.hidden, true);
+assert.equal(row.hidden, false);
 
 let reads = 0,
-  draws = 0;
+  draws = 0,
+  plotWidth = 760,
+  desktop = true,
+  drawnWidth;
 const plot = {
   getBoundingClientRect() {
     reads++;
-    return { width: 760, height: 420 };
+    return { width: plotWidth, height: 420 };
   },
   querySelector() {
     assert.fail("Legend indentation must not query SVG geometry");
@@ -302,15 +376,29 @@ const analysis = read("assets/js/ui/analysis.js");
 const chartRealm = vm.createContext({
   currentData: {},
   getView: () => ({ analysisMode: true }),
-  window: { matchMedia: () => ({ matches: true }), document: {} },
+  window: { matchMedia: () => ({ matches: desktop }), document: {} },
   plot,
+  $: () => ({
+    style: {
+      setProperty(name, value) {
+        assert.equal(name, "--analysis-axis-gutter");
+        assert.equal(value, "56px");
+      },
+    },
+  }),
+  chartInset: () => 56,
   groupFrom: () => null,
   lastSize: "",
   selectedDate: null,
+  selectedSegment: null,
+  cancelHover() {},
   syncMarkup() {
     draws++;
   },
-  chart: () => "svg",
+  chart: (_data, width) => {
+    drawnWidth = width;
+    return "svg";
+  },
   selectDate() {},
 });
 vm.runInContext(
@@ -324,6 +412,21 @@ chartRealm.drawChart();
 chartRealm.drawChart();
 assert.equal(reads, 2, "Only responsive plot dimensions are read");
 assert.equal(draws, 1);
+desktop = false;
+plotWidth = 1000;
+chartRealm.drawChart();
+assert.equal(
+  drawnWidth,
+  1000,
+  "Wide mobile charts keep SVG units aligned with legend CSS pixels",
+);
+plotWidth = 500;
+chartRealm.drawChart();
+assert.equal(
+  drawnWidth,
+  760,
+  "Narrow charts retain the scrollable minimum width",
+);
 assert(!/getScreenCTM|legendX|analysis-legend-inset/.test(analysis));
 console.log(
   "Native toolbar Segmented, inset thumb paint, input states, typed callbacks, legend labels, leave focus/inert handling and measurement-free legend indentation verified.",

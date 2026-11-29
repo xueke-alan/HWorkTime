@@ -1,3 +1,4 @@
+import TimeInput from "../../components/TimeInput";
 import { SwitchField } from "../SwitchField";
 import Input from "antd/es/input";
 import Button from "antd/es/button";
@@ -121,21 +122,11 @@ export default function AgendaScheduleFields({ prefix }: { prefix: string }) {
               htmlFor={prefix + "Start"}
               data-schedule-label="start"
             ></label>
-            <Input
-              data-ui="input"
-              id={prefix + "Start"}
-              type="time"
-              className="hw-field"
-            />
+            <TimeInput data-ui="input" id={prefix + "Start"} />
           </div>
           <div className="agenda-field agenda-schedule-time" hidden>
             <label htmlFor={prefix + "End"}></label>
-            <Input
-              data-ui="input"
-              id={prefix + "End"}
-              type="time"
-              className="hw-field"
-            />
+            <TimeInput data-ui="input" id={prefix + "End"} />
           </div>
         </div>
         <div className="agenda-picker-footer">

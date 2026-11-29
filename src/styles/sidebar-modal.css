@@ -1,0 +1,111 @@
+/* Center modal panels in the visible right sidebar content area. */
+body .editor .sidebar-modal-root {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+}
+/* Fade the mask and panel together while the panel expands. */
+@media (prefers-reduced-motion: no-preference) {
+  body .editor .sidebar-modal-root {
+    animation: sidebar-modal-enter 120ms ease-out;
+  }
+  @keyframes sidebar-modal-enter {
+    from {
+      opacity: 0;
+    }
+  }
+}
+body .editor .sidebar-modal-root .ant-modal-mask {
+  position: absolute;
+  background: color-mix(in srgb, var(--ui-surface) 72%, transparent);
+}
+body .editor .sidebar-modal-root .ant-modal-wrap {
+  position: absolute;
+  inset-block: 0;
+  inset-inline: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 16px 0;
+  overflow: visible;
+}
+body .editor .sidebar-modal {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  top: 0;
+  min-inline-size: 0;
+  max-inline-size: none;
+  max-block-size: 100%;
+  margin: 0;
+  padding-bottom: 0;
+}
+body .editor .sidebar-modal :is(.sidebar-modal-panel, .ant-modal-container) {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+body .editor .sidebar-modal .ant-modal-container {
+  padding: 16px 0;
+  border: 1px solid var(--ui-border, var(--line));
+  border-radius: var(--workspace-panel-radius, var(--ui-radius));
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow:
+    0 4px 12px -4px rgb(0 0 0 / 18%),
+    0 2px 4px -2px rgb(0 0 0 / 8%);
+}
+body
+  .editor
+  .sidebar-modal
+  :is(.ant-modal-header, .ant-modal-body, .ant-modal-footer) {
+  padding-inline: 16px;
+}
+body .editor .sidebar-modal :is(.ant-modal-header, .ant-modal-footer) {
+  flex: none;
+  background: transparent;
+}
+body .editor .sidebar-modal .ant-modal-header {
+  margin: 0 0 12px;
+}
+body .editor .sidebar-modal .ant-modal-title {
+  color: var(--ui-text);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+body .editor .sidebar-modal .ant-modal-body {
+  min-block-size: 0;
+  /* Leave room for the first and last fields' focus outlines. */
+  margin-block: -3px;
+  padding-block: 3px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+body .editor .sidebar-modal .ant-modal-footer {
+  margin: 16px 0 0;
+}
+body .editor :is(.sidebar-modal-actions, .sidebar-modal-primary-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-inline-size: 0;
+}
+body .editor .sidebar-modal-actions .ant-btn {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: 32px;
+  height: auto;
+  margin: 0;
+  padding: 4px 12px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+body .editor .sidebar-modal-actions .sidebar-modal-secondary-action {
+  margin-inline-end: auto;
+}

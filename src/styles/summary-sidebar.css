@@ -53,6 +53,7 @@
 }
 .overview-metric-heading {
   display: flex;
+  align-items: flex-start;
   flex-wrap: wrap;
   row-gap: 4px;
 }
@@ -276,6 +277,7 @@ body .summary-sidebar #importDialog #commitImport:active:enabled {
 body .oa-entry #oaRecordActions {
   --oa-group-border: var(--ui-border, var(--control-border));
   --oa-site-width: 54px;
+  position: relative;
   display: flex;
   box-sizing: border-box;
   inline-size: 85%;
@@ -294,12 +296,9 @@ body .oa-entry #oaRecordActions {
     );
   }
 }
-body .oa-entry #oaRecordActions > #importOpen {
-  justify-content: center;
-  flex: 1 1 auto;
-  width: auto;
-  min-width: 0;
-  margin-inline-end: 0;
+/* Btn.Split owns side travel and the main content offset. */
+body .oa-entry #importOpen {
+  z-index: 0;
   padding-inline: 8px;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -311,38 +310,26 @@ body .oa-entry #importOpen:not(:disabled) {
 body .oa-entry #importOpen:hover:not(:disabled) {
   background: var(--control-hover);
 }
-body .oa-entry #oaRecordActions > button {
+body .oa-entry #oaRecordActions .hw-btn {
   height: 100%;
   border: 0;
-  border-radius: 0;
   box-shadow: none;
   font-family: inherit;
   font-size: 16px;
   font-weight: var(--ui-weight, 500);
   line-height: 1.25;
 }
-body .oa-entry #oaRecordActions > #importOASite {
-  flex-shrink: 0;
-  width: var(--oa-site-width);
-  margin-inline-end: 0;
+body .oa-entry #oaRecordActions #importOASite {
   border-inline-start: var(--ui-stroke) solid var(--oa-group-border);
-  transition:
-    margin-inline-end var(--motion-normal) var(--motion-ease),
-    visibility 0s;
-}
-body .summary-sidebar #oaRecordActions.is-return > #importOASite {
-  /* Slide the fixed-width button out of the clip as the main button grows. */
-  margin-inline-end: calc(-1 * var(--oa-site-width));
-  visibility: hidden;
-  pointer-events: none;
-  transition-delay: 0s, var(--motion-normal);
 }
 body
   .summary-sidebar.sidebar-navigation-instant
   #oaRecordActions
-  > #importOASite,
-body .oa-entry.is-year-mode #oaRecordActions > #importOASite {
-  /* Prepare the hidden group without carrying a slide into its next reveal. */
+  :is(.hw-btn-content, .hw-btn-split-side),
+body
+  .oa-entry.is-year-mode
+  #oaRecordActions
+  :is(.hw-btn-content, .hw-btn-split-side) {
   transition: none;
 }
 body .oa-entry #importOASite:not(:disabled) {
@@ -353,10 +340,6 @@ body .oa-entry #importOASite:hover:not(:disabled) {
 }
 body .oa-entry #importOASite:active:not(:disabled) {
   background: color-mix(in srgb, var(--ui-accent) 18%, var(--ui-surface));
-}
-body .oa-entry #oaRecordActions > button:focus-visible {
-  outline: 1px solid var(--ui-focus, var(--accent));
-  outline-offset: -2px;
 }
 .oa-entry > :where(#oaRecordActions, .sidebar-year-month) {
   grid-area: 1 / 1;
@@ -396,4 +379,634 @@ body .oa-entry #oaRecordActions > button:focus-visible {
 .sidebar-year-month-text {
   display: inline-flex;
   align-items: center;
+}
+
+/* A native stretched button opens the card; delete remains a sibling control. */
+body #importDialog .import-history-item {
+  position: relative;
+  row-gap: 1px;
+}
+body #importDialog .import-history-meta {
+  display: grid;
+  row-gap: 4px;
+}
+body #importDialog .import-history-plain-number {
+  font-family: var(--font-ui-medium);
+  font-weight: 500;
+}
+body #importDialog .import-history-item:has(> .import-history-open) {
+  transition:
+    background-color 160ms ease-out,
+    border-color 160ms ease-out;
+}
+body
+  #importDialog
+  .import-history-item:has(> .import-history-open:enabled):hover {
+  background-color: color-mix(
+    in srgb,
+    var(--ui-accent) 5%,
+    var(--ui-surface, var(--paper))
+  );
+  border-color: color-mix(
+    in srgb,
+    var(--ui-accent) 45%,
+    var(--ui-border, var(--line))
+  );
+}
+body #importDialog .import-history-open {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+}
+body #importDialog .import-history-open:disabled {
+  cursor: default;
+}
+body #importDialog .import-history-open:focus-visible {
+  outline: none;
+}
+body #importDialog .import-history-item [data-delete-import] {
+  position: relative;
+  z-index: 2;
+}
+body #importDialog .import-history-workdays {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 4px;
+  white-space: nowrap;
+}
+body #importDialog .import-history-complete {
+  width: 1.5em;
+  height: 1.5em;
+  flex: none;
+  color: var(--ui-badge-success-text);
+}
+/* Skeleton and data share a single frame and grid cell until the crossfade ends. */
+body #importDialog .import-history-face {
+  grid-area: 1 / 1;
+  display: grid;
+  row-gap: inherit;
+  min-width: 0;
+}
+body #importDialog .import-history-face > .row {
+  flex-wrap: nowrap;
+  gap: 0.285714rem;
+}
+body #importDialog .import-history-content {
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
+}
+body #importDialog .import-history-content [data-delete-import] {
+  pointer-events: auto;
+}
+body #importDialog .import-history-skeleton {
+  pointer-events: none;
+}
+/* Collapse the outgoing card's whole slot so following cards move continuously. */
+body #importDialog .import-history-cards {
+  display: flex;
+  flex-direction: column;
+}
+body #importDialog .is-history-preparing {
+  opacity: 0;
+}
+body #importDialog .import-history-count-slot {
+  position: relative;
+  display: block;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-height: 1.5em;
+}
+body
+  #importDialog
+  .import-history-skeleton
+  :is(
+    .history-skeleton-title,
+    .history-skeleton-range,
+    .history-skeleton-meta,
+    .history-skeleton-icon
+  ) {
+  display: inline-block;
+  vertical-align: middle;
+  border-radius: 3px;
+  background: color-mix(
+    in srgb,
+    var(--ui-border, var(--line)) 65%,
+    var(--ui-surface, var(--paper))
+  );
+}
+body #importDialog .import-history-skeleton h3 {
+  flex: 1;
+  min-width: 0;
+}
+body #importDialog .history-skeleton-title {
+  width: 23ch;
+  max-width: 100%;
+  height: 0.8em;
+}
+body #importDialog .history-skeleton-range {
+  width: 26ch;
+  max-width: 100%;
+  height: 0.8em;
+}
+body #importDialog .history-skeleton-meta {
+  width: 24ch;
+  max-width: 100%;
+  height: 0.8em;
+}
+body #importDialog .history-skeleton-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.428571rem;
+  height: 1.428571rem;
+  flex: none;
+}
+body #importDialog .history-skeleton-icon {
+  width: var(--icon-size-small);
+  height: var(--icon-size-small);
+}
+body #importDialog .import-history-load-error p,
+body #importDialog .import-history-empty {
+  margin: 0 0 8px;
+}
+body #importDialog .import-history-entry {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    grid-template-rows 260ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 180ms ease-out,
+    transform 180ms ease-out;
+}
+body #importDialog .import-history-entry.is-leaving {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+}
+body #importDialog .import-history-entry-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+
+body #importDialog .import-history-region {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+/* Keep both the mask and dialog inside the area below the history heading. */
+body #importDialog .import-history-modal-root {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+}
+body #importDialog .import-history-modal-root .ant-modal-mask {
+  position: absolute;
+  background: color-mix(
+    in srgb,
+    var(--ui-surface, var(--paper)) 72%,
+    transparent
+  );
+}
+body #importDialog .import-history-modal-root .ant-modal-wrap {
+  position: absolute;
+  display: flex;
+  align-items: safe center;
+  justify-content: center;
+  box-sizing: border-box;
+  /* Reserve shadow space and place the dialog 24px above the vertical center. */
+  padding-block: 24px 72px;
+  padding-inline: 20px;
+  overscroll-behavior: contain;
+}
+body #importDialog .import-history-modal {
+  flex: none;
+  top: 0;
+  max-width: none;
+  margin: 0;
+  padding-bottom: 0;
+}
+body #importDialog .import-history-modal .ant-modal-container {
+  padding: 20px;
+  border: 1px solid var(--ui-border, var(--line));
+  background: var(--ui-surface, var(--paper));
+  box-shadow:
+    0 4px 12px -4px rgb(0 0 0 / 18%),
+    0 2px 4px -2px rgb(0 0 0 / 8%);
+}
+body #importDialog .import-history-modal .ant-modal-header {
+  margin-bottom: 12px;
+  background: transparent;
+}
+body #importDialog .import-history-modal .ant-modal-title {
+  font-size: 18px;
+  line-height: 1.4;
+}
+body #importDialog .import-history-modal p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: break-word;
+  text-wrap: pretty;
+}
+body #importDialog .import-history-action-copy {
+  display: grid;
+  gap: 8px;
+}
+body #importDialog .import-history-action-detail {
+  color: var(--ui-muted, var(--muted));
+}
+body #importDialog .import-history-action-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+body #importDialog .import-history-action-range > time {
+  white-space: nowrap;
+}
+body #importDialog .import-history-modal .ant-modal-footer {
+  margin-top: 20px;
+}
+body #importDialog .import-history-action-buttons {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+body #importDialog .import-history-action-buttons > .ant-btn {
+  min-width: 0;
+  min-height: 36px;
+  height: auto;
+  margin: 0;
+  padding: 8px 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* Loading replaces the painted label without changing its measured footprint.
+   An extra inline icon otherwise wraps narrow confirmation buttons and makes
+   the centered dialog jump as its footer grows. Keep the label in normal flow. */
+body #importDialog .import-history-busy-button {
+  position: relative;
+}
+/* Keep text-button hydration and hover changes smooth across history visits. */
+body #importDialog .import-history-merge {
+  --ant-btn-bg-color-hover: color-mix(
+    in srgb,
+    var(--ui-accent) 8%,
+    var(--ui-surface)
+  );
+  --ant-btn-bg-color-active: color-mix(
+    in srgb,
+    var(--ui-accent) 14%,
+    var(--ui-surface)
+  );
+  transition:
+    color 180ms ease-out,
+    background-color 180ms ease-out,
+    border-color 180ms ease-out,
+    box-shadow 180ms ease-out,
+    opacity 180ms ease-out;
+}
+body #importDialog .import-history-merge > .import-history-button-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+body #importDialog .import-history-merge .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+/* Every real page keeps the same containing block in all three slots. */
+body .summary-sidebar > .oa-entry {
+  width: auto;
+  margin-inline: 15px;
+}
+.left-page-viewport {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+  isolation: isolate;
+}
+body .summary-sidebar .sidebar-oa-workspace {
+  display: contents;
+}
+body .summary-sidebar [data-left-page] {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  transform: none;
+}
+body .summary-sidebar [data-left-place="left"],
+body .summary-sidebar [data-left-place="right"] {
+  /* Opacity hides the complete subtree; a nested center page's explicit
+     visibility:visible must never resurrect parked history cards. */
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+body .summary-sidebar [data-left-place="left"] {
+  transform: translateX(-100%);
+}
+body .summary-sidebar [data-left-place="right"] {
+  transform: translateX(100%);
+}
+body .summary-sidebar [data-left-place="center"] {
+  opacity: 1;
+  visibility: visible;
+}
+body .summary-sidebar dialog[data-left-page] {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  animation: none;
+}
+/* Native open/close must not change a staged dialog's containing block. This
+   matches the specificity of the legacy [open] rule in summary.css. */
+body
+  .summary-sidebar
+  :is(#importDialog, #sourceDialog).sidebar-oa-pane[data-left-page] {
+  position: absolute;
+  inset: 0;
+  flex: none;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+body .summary-sidebar #cards {
+  margin-inline: 0;
+  padding: 0 15px 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+body .summary-sidebar #importDialog.sidebar-oa-pane .dialog-body,
+body .summary-sidebar #importDialog.sidebar-oa-pane .import-dialog-foot,
+body .summary-sidebar #sourceDialog.sidebar-oa-pane .dialog-head {
+  padding-inline: 15px;
+}
+body .summary-sidebar #sourceDialog.import-detail-view .dialog-head {
+  background: transparent;
+}
+body .summary-sidebar #sourceDialog.import-detail-view #sourceBody {
+  padding-inline: 0;
+}
+body
+  .summary-sidebar
+  #sourceDialog.import-detail-view
+  #sourceBody
+  > .import-parsed-list {
+  width: auto;
+  max-width: none;
+  min-width: 0;
+  margin-inline: 0;
+  padding-inline: 15px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+body
+  .summary-sidebar
+  #sourceDialog.import-detail-view
+  #sourceBody
+  > .import-parsed-list
+  > article {
+  padding-inline: 0.428571rem;
+}
+body
+  .summary-sidebar
+  #sourceBody
+  > .import-parsed-list
+  > article[aria-current="true"] {
+  background: var(--ui-highlight, var(--accent-light));
+}
+body
+  .summary-sidebar
+  #sourceDialog.import-detail-view
+  #sourceBody
+  > :is(
+    .import-detail-toolbar,
+    .import-detail-raw-label,
+    .import-detail-raw-field,
+    p
+  ) {
+  margin-inline: 15px;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: calc(100% - 30px);
+}
+body
+  .summary-sidebar
+  #sourceDialog.import-detail-view
+  .import-detail-raw-field {
+  width: auto;
+  min-width: 0;
+}
+body .summary-sidebar #sourceDialog.import-detail-view .import-detail-raw-text {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+/* Match the caption inset used by the import summary and history heading. */
+body .summary-sidebar #sourceDialog.import-detail-view .dialog-head h2,
+body
+  .summary-sidebar
+  #sourceDialog.import-detail-view
+  #sourceBody
+  > .import-detail-toolbar
+  > span,
+body
+  .summary-sidebar
+  #sourceDialog.import-detail-view
+  #sourceBody
+  > .import-detail-raw-label {
+  box-sizing: border-box;
+  padding-inline: 0.428571rem;
+}
+body .summary-sidebar #sourceDialog.import-detail-view .dialog-head h2,
+body .summary-sidebar #sourceDialog.import-detail-view .dialog-head h2 > span,
+body
+  .summary-sidebar
+  #sourceDialog.import-detail-view
+  #sourceBody
+  > .import-detail-toolbar
+  > span,
+body
+  .summary-sidebar
+  #sourceDialog.import-detail-view
+  .import-parsed-list
+  > article
+  > strong {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+body .summary-sidebar .sidebar-import-history {
+  padding-inline: 0;
+}
+body .summary-sidebar .sidebar-history-heading {
+  padding-inline: 15px;
+  min-width: 0;
+  flex: none;
+  contain: layout style;
+}
+body #importDialog .sidebar-history-heading > .import-history-count-slot {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+  min-height: 1lh;
+}
+[data-left-running] .sidebar-history-heading {
+  will-change: translate, opacity;
+}
+body .summary-sidebar .import-history-region {
+  width: 100%;
+}
+body .summary-sidebar .import-history-region > [data-left-page] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+body .summary-sidebar .sidebar-history-scroll {
+  min-width: 0;
+  margin-inline: 0;
+  padding-inline: 15px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+body
+  .summary-sidebar
+  .sidebar-history-scroll
+  > :is(#importHistoryList, #importDetails) {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+body .summary-sidebar .import-parsed-list > article {
+  min-width: 0;
+  max-width: 100%;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+}
+/* The overview's native scrollbar occupies its existing right gutter. */
+body .summary-sidebar #cards {
+  scrollbar-width: thin;
+  padding-inline-end: max(
+    0px,
+    calc(15px - var(--summary-scrollbar-width, 0px))
+  );
+}
+/* List thumbs are DOM elements so they share their first visible row's native
+   animation. They occupy the existing gutter and never reserve layout width. */
+body
+  .summary-sidebar
+  :is(
+    #sourceDialog #sourceBody > .import-parsed-list,
+    .sidebar-history-scroll,
+    .import-detail-raw-text
+  )[data-left-custom-scroll] {
+  scrollbar-width: none;
+  scrollbar-gutter: auto;
+  overflow-x: hidden;
+}
+body .summary-sidebar [data-left-custom-scroll]::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+body .summary-sidebar .import-detail-raw-field {
+  position: relative;
+}
+body
+  .summary-sidebar
+  #sourceDialog.import-detail-view
+  .import-detail-raw-text[data-left-custom-scroll] {
+  padding-inline-end: 14px;
+}
+body .summary-sidebar [data-left-scrollbar] {
+  position: absolute;
+  z-index: 2;
+  width: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  touch-action: none;
+  user-select: none;
+  contain: layout paint style;
+}
+body .summary-sidebar [data-left-scrollbar][hidden] {
+  display: none;
+}
+body .summary-sidebar .left-scrollbar-thumb {
+  width: 6px;
+  margin-inline: auto;
+  border-radius: 3px;
+  background: var(--theme-border-soft, var(--line));
+  transform-origin: top;
+}
+body .summary-sidebar [data-left-scrollbar]:hover .left-scrollbar-thumb,
+body
+  .summary-sidebar
+  [data-left-scrollbar][data-dragging]
+  .left-scrollbar-thumb {
+  background: var(--theme-surface-active, var(--muted));
+}
+body #importDialog .sidebar-history-heading #importResultsCount {
+  display: block;
+  padding-inline: 0.428571rem;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+[data-left-running] > [data-left-page],
+[data-left-running] .sidebar-oa-workspace > [data-left-page] {
+  pointer-events: none;
+}
+@media (max-width: 1150px) {
+  .summary-sidebar > .left-page-viewport {
+    flex: none;
+    height: 75dvh;
+    min-height: 28rem;
+  }
 }

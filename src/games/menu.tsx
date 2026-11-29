@@ -102,6 +102,7 @@ function GameMenu({
                 {entries.map((entry) => (
                   <Button
                     key={entry.id}
+                    type="text"
                     data-game={entry.id}
                     aria-pressed={selected === entry.id}
                     tabIndex={stop === entry.id ? 0 : -1}

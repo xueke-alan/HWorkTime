@@ -8,6 +8,7 @@ export interface HoverView {
     key: string;
     label: string;
     value: string;
+    next?: boolean;
     tags?: { key: string; label: string }[];
   }[];
 }

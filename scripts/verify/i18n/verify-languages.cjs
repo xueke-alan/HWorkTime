@@ -499,7 +499,7 @@ async function verify() {
       await page.locator("#pageSettingsOpen").click();
       await page.locator("#addTimeTemplate").click();
       await capture("template");
-      await page.locator('[data-close="timeTemplateDialog"]').first().click();
+      await page.locator("#cancelTimeTemplate").click();
       await page.locator("#importOpen").click();
       await page.locator("#pasteText").fill("10/19\n周一\n08:00\n12:00\n19:30");
       await page.waitForTimeout(350);

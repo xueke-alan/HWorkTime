@@ -247,6 +247,16 @@ async function personal() {
         dispose() {},
       }),
       workspaceViews: {
+        setDateValue(input, value) {
+          input.value = value;
+        },
+        validateDateValue(input) {
+          return load("src/components/date-input-model.ts").validateDateDraft(
+            input.value,
+            {},
+            true,
+          );
+        },
         mountCityField: () => ({
           sync(next) {
             cityOptions = next;
@@ -291,29 +301,25 @@ async function personal() {
   controller.bind();
   assert.equal(cityOptions[0].detail, "Weather office");
   assert.equal(element("workCity").value, "东莞");
-  for (const [text, expected] of [
-    ["2000-9-9", "2000-09-09"],
-    ["20000909", "2000-09-09"],
-  ]) {
-    fire("employmentDate", "paste", { clipboardData: { getData: () => text } });
-    await new Promise(setImmediate);
-    assert.equal(element("employmentDate").value, expected);
-    assert.equal(writes.at(-1).employmentDate, expected);
-  }
-  element("employmentDate").value = "2026-01-01";
-  fire("employmentDate", "focus");
-  fire("employmentDate", "keydown", { key: "ArrowRight" });
-  fire("employmentDate", "beforeinput", {
-    cancelable: true,
-    inputType: "insertText",
-    data: "9",
-  });
-  fire("employmentDate", "keydown", { key: "ArrowRight" });
   assert.equal(
     element("employmentDate").value,
-    "2026-09-01",
-    "Retain segmented input and zero padding",
+    "2026-01-01",
+    "Refresh uses the date component setter",
   );
+  assert.equal(
+    listeners.has("employmentDate:paste"),
+    false,
+    "Controller must not override the component's paste ban",
+  );
+  assert.equal(
+    listeners.has("employmentDate:beforeinput"),
+    false,
+    "Component owns segmented editing",
+  );
+  element("employmentDate").value = "2000-09-09";
+  fire("personalSettingsForm", "input", { target: element("employmentDate") });
+  await new Promise(setImmediate);
+  assert.equal(writes.at(-1).employmentDate, "2000-09-09");
   element("employmentDate").value = "not a date";
   const count = writes.length;
   fire("personalSettingsForm", "input", { target: element("employmentDate") });
@@ -390,12 +396,83 @@ function borderlessButtons() {
     assert.equal(variables[colorVariable], "transparent");
   }
 }
+function leaveControl() {
+  const { SidebarTheme } = load("src/sidebar-theme.tsx");
+  const DayEditor = load("src/workspace/DayEditor.tsx").default;
+  const markup = renderToStaticMarkup(
+    React.createElement(SidebarTheme, null, React.createElement(DayEditor)),
+  );
+  assert.match(markup, /id="dayDefaultActions"/);
+  assert.match(markup, /id="dayLeavePanel"[^>]*hidden=""[^>]*inert=""/);
+  assert.match(markup, /class="number-input"/);
+  assert.match(markup, /id="dayLeave"[^>]*type="text"/);
+  assert.match(markup, /class="number-input-unit"[^>]*>h<\/span>/);
+  assert.match(markup, /value="0.0"/);
+  assert.match(markup, /class="number-input"[^>]*style="font-size:16px"/);
+  assert.equal([...markup.matchAll(/\bant-btn-block\b/g)].length, 6);
+  assert.match(
+    markup.match(/<button[^>]*id="dayLeaveDone"[^>]*>/)[0],
+    /ant-btn-primary/,
+  );
+  assert(!markup.includes("leave-inline"));
+  const actions = load("src/workspace/day-actions-state.ts").dayActions;
+  for (const label of ["补充请假", "请假 1.5 h", "补充请假"]) {
+    actions.leaveLabel = label;
+    const refreshed = renderToStaticMarkup(
+      React.createElement(SidebarTheme, null, React.createElement(DayEditor)),
+    );
+    assert(refreshed.includes('id="dayLeaveLabel">' + label + "</span>"));
+    assert.equal([...refreshed.matchAll(/id="dayLeaveLabel"/g)].length, 1);
+  }
+  actions.leaveLabel = "请假";
+  const css = postcss.parse(
+    fs.readFileSync(path.join(root, "src/styles/day-editor.css"), "utf8"),
+  );
+  const rules = new Map();
+  css.walkRules((rule) =>
+    rules.set(
+      rule.selector.replace(/\s+/g, " ").trim(),
+      Object.fromEntries(
+        rule.nodes
+          .filter((n) => n.type === "decl")
+          .map((n) => [n.prop, n.value]),
+      ),
+    ),
+  );
+  assert.equal(
+    rules.get("body .editor #dayForm .day-action-group[hidden]").display,
+    "none",
+  );
+  const buttons = rules.get("body .editor #dayForm .day-action-group .ant-btn");
+  assert.equal(buttons["justify-content"], "center");
+  assert.deepEqual(Object.keys(buttons), ["justify-content"]);
+  const icons = rules.get(
+    "body .editor #dayForm .day-action-group .ant-btn-icon > svg",
+  );
+  assert.equal(icons.width, "16px");
+  assert.equal(icons.height, "16px");
+  assert.equal(icons.transform, "translateX(-8px)");
+  assert.equal(
+    rules.get("body .editor #dayForm .day-editor-footer")["margin-top"],
+    "auto",
+  );
+  const row = rules.get(
+    "body .editor #dayForm .day-editor-footer .day-action-row",
+  );
+  assert.equal(row.width, "100%");
+  assert.equal(row["align-self"], "stretch");
+  assert.equal(
+    rules.get("body .editor #dayForm .day-action-group").width,
+    "100%",
+  );
+}
 async function main() {
   borderlessButtons();
   components();
+  leaveControl();
   await personal();
   console.log(
-    "Sidebar themes in six locales/light/dark, real Ant controls, number synchronization, segmented dates, paste, city persistence and failed saves verified without a browser.",
+    "Sidebar themes in six locales/light/dark, real Ant controls, number synchronization, date component integration, city persistence and failed saves verified without a browser.",
   );
 }
 main().catch((error) => {

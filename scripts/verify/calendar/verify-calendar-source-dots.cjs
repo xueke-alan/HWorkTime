@@ -43,7 +43,7 @@ async function verify() {
     await page.locator("#importOpen").click();
     await page
       .getByRole("textbox", {
-        name: "请粘贴从 OA 系统复制的考勤记录",
+        name: "请粘贴从考勤系统复制的考勤记录",
       })
       .fill("11/1\n周日\n--\n11/2\n周一\n08:00\n17:30\n11/3\n周二\n08:00");
     await page.getByRole("button", { name: "确认导入", exact: true }).click();

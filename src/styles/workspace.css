@@ -20,6 +20,44 @@
 body .workspace > .panel {
   border-radius: var(--workspace-panel-radius);
 }
+/* The homepage shell supplies the fade; only move the two complete panels. */
+@media (prefers-reduced-motion: no-preference) {
+  html.app-revealing .work-layout > .workspace > :is(.work-main, .editor) {
+    animation: startup-panel-left-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  html.app-revealing .work-layout > .workspace > .editor {
+    animation-name: startup-panel-right-in;
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (max-width: 850px) {
+  html.app-revealing .work-layout > .workspace > :is(.work-main, .editor) {
+    animation-name: startup-panel-up-in;
+  }
+}
+@keyframes startup-panel-left-in {
+  from {
+    transform: translateX(-12px);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes startup-panel-right-in {
+  from {
+    transform: translateX(12px);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes startup-panel-up-in {
+  from {
+    transform: translateY(8px);
+  }
+  to {
+    transform: none;
+  }
+}
 @media (min-width: 1151px) {
   :where([data-ui="workspace"]) {
     flex: 1;
@@ -81,9 +119,12 @@ body .work-body > .panel {
   box-shadow: none;
   background: transparent;
 }
-body .work-body > .summary-sidebar,
 body .work-body > section.panel :is(.calendar, .weekdays) {
   padding-inline: var(--workspace-inline-gutter);
+}
+/* Sidebar scrollports own their 15px gutters so travel can use the full width. */
+body .work-body > .summary-sidebar {
+  padding-inline: 0;
 }
 @media (max-width: 1150px) {
   .work-body {
@@ -207,11 +248,6 @@ body .work-body > section.panel :is(.calendar, .weekdays) {
 
   button.calendar-mascot {
     cursor: pointer;
-  }
-
-  button.calendar-mascot:focus-visible {
-    outline: 2px solid var(--ui-focus);
-    outline-offset: 2px;
   }
 
   button.calendar-mascot:not([data-raised]) img {

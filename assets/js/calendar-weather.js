@@ -53,6 +53,10 @@ WorkTimeApp.ui.createCalendarWeather = function ({
   }
   function reveal(picture, key, departure) {
     if (
+      calendar.dataset?.calendarTravel === "month" ||
+      calendar.parentElement?.classList.contains(
+        "calendar-navigation-columns",
+      ) ||
       reducedMotion.matches ||
       document.hidden ||
       typeof picture.animate !== "function"
@@ -87,6 +91,12 @@ WorkTimeApp.ui.createCalendarWeather = function ({
   }
   function refresh() {
     if (disposed) return;
+    // Month columns own their complete visual reveal, including weather.
+    if (
+      calendar.dataset?.calendarTravel === "month" ||
+      calendar.parentElement?.classList.contains("calendar-navigation-columns")
+    )
+      settle();
     for (const picture of new Set([...animations.keys(), ...decodes.keys()]))
       if (!picture.isConnected) cancel(picture);
     if (calendar.classList.contains("year-calendar")) return;

@@ -36,6 +36,25 @@ WorkTimeApp.ui.createEventScope = function () {
       cleanup.push(() => target.removeEventListener(type, listener, options));
     },
     handler(target, name, listener) {
+      // React writes its own onclick trap again when Button props change.
+      // Keep classic controller commands in the native listener registry instead
+      // of sharing that property with React. Other legacy fields retain their
+      // existing property-handler semantics.
+      if (name === "onclick" && target.hasAttribute?.("data-btn-component")) {
+        const click = (event) => {
+          if (
+            target.disabled ||
+            target.getAttribute("aria-disabled") === "true" ||
+            target.getAttribute("aria-busy") === "true" ||
+            target.closest("[hidden], [inert]")
+          )
+            return;
+          if (listener.call(target, event) === false) event.preventDefault();
+        };
+        target.addEventListener("click", click);
+        cleanup.push(() => target.removeEventListener("click", click));
+        return;
+      }
       const previous = target[name];
       target[name] = listener;
       cleanup.push(() => {
@@ -101,7 +120,10 @@ WorkTimeApp.ui.createElements = function (document) {
     document
       .querySelectorAll(".dialog-head button[data-close]")
       .forEach((button) => {
-        button.innerHTML = controlIcon("close");
+        // Btn already owns its icon/content nodes. Replacing them behind React
+        // breaks later updates and removes the shared icon-size slot.
+        if (!button.hasAttribute("data-btn-component"))
+          button.innerHTML = controlIcon("close");
         button.classList.add("icon-only");
       });
   }

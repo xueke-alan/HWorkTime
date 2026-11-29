@@ -42,11 +42,21 @@ function prepareAssets({ check = false } = {}) {
   if ([...entryHtml.matchAll(sprite)].length !== 1)
     throw Error("Expected one icon sprite in index.html");
   const eol = entryHtml.includes("\r\n") ? "\r\n" : "\n";
+  // Keep the first-paint logo inline and identical to the header asset.
+  const startupLogo = fs
+    .readFileSync(
+      path.join(root, "assets/icons/hworktime-wordmark.svg"),
+      "utf8",
+    )
+    .trim()
+    .replace("<svg ", '<svg id="startupLogo" ');
   write(
     "index.html",
-    entryHtml.replace(sprite, (_, opening) =>
-      [opening, ...symbols, "</svg>"].join(eol),
-    ),
+    entryHtml
+      .replace(/<svg id="startupLogo"[\s\S]*?<\/svg>/, () => startupLogo)
+      .replace(sprite, (_, opening) =>
+        [opening, ...symbols, "</svg>"].join(eol),
+      ),
   );
   // The standalone converter shares ConfigProvider icons with the workspace.
   const converterHtml = fs.readFileSync(
@@ -218,10 +228,17 @@ function prepareAssets({ check = false } = {}) {
     offset += length;
     first = length === 29 ? after29 : after29.next(1);
   }
+  const markerTerms = {};
+  for (let year = 1900; year <= 2100; year++) {
+    const terms = Solar.fromYmd(year, 7, 1).getLunar().getJieQiTable();
+    // The winter-solstice entry in Chinese belongs to the previous year.
+    markerTerms[year] = [terms.DONG_ZHI.toYmd(), terms["立秋"].toYmd()];
+    assert(markerTerms[year].every((date) => date.startsWith(year + "-")));
+  }
   write(
     "assets/data/lunar-months.js",
     "// Generated from lunar.js (MIT, 6tail). See licenses/lunar-javascript.txt.\nWorkTimeApp.data.lunarMonths=" +
-      JSON.stringify({ starts, months, monthNames, dayNames }) +
+      JSON.stringify({ starts, months, monthNames, dayNames, markerTerms }) +
       ";\n",
   );
   // Keep the complete upstream API available to the almanac and festival details.
@@ -267,7 +284,6 @@ function prepareAssets({ check = false } = {}) {
         "ui/storage-status",
         "ui/workspace",
         "services/application",
-        "services/template-share",
         "services/save-session",
         "services/derived",
         "services/import-index",
@@ -291,6 +307,8 @@ function prepareAssets({ check = false } = {}) {
         "ui/calendar-renderer",
         "ui/calendar",
         "ui/analysis-graphics",
+        "ui/sidebar-scrollbars",
+        "ui/sidebar-transition",
         "ui/sidebar-panels",
         "controllers/templates",
         "controllers/secondary",
@@ -485,6 +503,7 @@ function prepareAssets({ check = false } = {}) {
         "reader",
         "typing",
         "vocabulary",
+        "ui/countdown-focus",
         "date-info-ui",
         "year-view",
         "summary-numbers",

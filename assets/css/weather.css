@@ -1,22 +1,22 @@
-body .editor #dateInfoPanel.weather-panel { position: relative; padding: 1rem 1.1rem 0.65rem; display: flex; flex-direction: column; gap: 0.35rem; overflow: hidden; margin-bottom: 0; }
+body .editor #dateInfoPanel.weather-panel { position: relative; padding: 1rem 15px 0.65rem; display: flex; flex-direction: column; gap: 0.35rem; overflow: hidden; margin-bottom: 0; }
 .weather-panel > * { flex-shrink: 0; }
-.weather-heading { display: flex; align-items: baseline; gap: 1rem; min-height: 0; height: auto; padding-inline-end: 5rem; font-size: 1.65rem; line-height: 1.3; color: var(--theme-text-strong, #374746); }
+.weather-heading { display: flex; align-items: baseline; gap: 1rem; min-height: 0; height: auto; margin-bottom: 0.3rem; padding-inline-end: 5rem; font-size: 1.65rem; line-height: 1.3; color: var(--theme-text-strong, #374746); }
 .weather-heading strong { font-size: inherit; font-weight: 700; }
 .weather-heading > strong { color: var(--theme-text-strong, #202727); }
 .weather-heading > strong { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .weather-current { flex-shrink: 0; }
 .weather-current { display: flex; gap: 0.4rem; align-items: flex-end; font-size: inherit; }
-.weather-panel > .weather-condition { position: absolute; top: 1rem; right: 1.1rem; width: 5rem; height: 5rem; margin: 0; font-size: 1rem; line-height: 1.4; padding: 0; }
+.weather-panel > .weather-condition { position: absolute; top: 1rem; right: 15px; width: 5rem; height: 5rem; margin: 0; font-size: 1rem; line-height: 1.4; padding: 0; }
 /* Compensate for the Latin digits' shallower descent beside Chinese city names. */
 .weather-temperature { font-variant-numeric: tabular-nums; translate: 0 calc(0.15em - 1.5px); }
 .weather-temperature[data-tone="comfortable"] { color: #168269; }
 .weather-temperature[data-tone="warm"] { color: #b96a16; }
 .weather-temperature[data-tone="hot"] { color: #c04438; }
-.weather-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.3rem 0.7rem; margin: 0; padding-inline-end: 5rem; }
+.weather-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 0.7rem; margin: 0; padding-inline-end: 5rem; }
 .weather-detail { display: flex; align-items: baseline; gap: 0.35rem; min-width: 0; line-height: 1.3; }
 .weather-detail dt { color: var(--muted); white-space: nowrap; }
 .weather-detail dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.weather-details { padding-bottom: 0.6rem; border-bottom: 1px solid var(--line); }
+.weather-details { padding-bottom: 0.85rem; border-bottom: 1px solid var(--line); }
 .weather-panel > .weather-forecast { display: flex; flex-direction: column; gap: 0.35rem; flex: 1 1 auto; min-height: 0; margin-inline: -0.7rem; }
 .weather-footer { display: flex; align-items: center; justify-content: flex-end; gap: 0.2rem; min-width: 0; }
 .weather-forecast-tabs { display: flex; gap: 0.35rem; flex-shrink: 0; align-items: baseline; }
@@ -29,12 +29,17 @@ body #dateInfoPanel .weather-forecast-tabs button .button-label { translate: non
 .weather-hourly, .weather-daily { display: flex; flex: 1; min-height: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain; scrollbar-width: thin; border: 0; border-radius: 0; }
 .weather-forecast [hidden] { display: none; }
 .weather-hour, .weather-day { position: relative; display: flex; flex-direction: column; justify-content: center; text-align: center; gap: 0.25rem; padding: 0.3rem; flex: 0 0 3.4rem; min-width: 0; border: 0; font-variant-numeric: tabular-nums; }
-.weather-hour:not(:nth-child(6n))::after, .weather-day:not(:last-child)::after { content: ""; position: absolute; right: 0; top: 18%; bottom: 18%; width: 1px; background: var(--line); pointer-events: none; }
-.weather-hourly { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); overflow: hidden; }
-.weather-hour { gap: 0.1rem; padding: 0.15rem 0.05rem; line-height: 1.15; }
-.weather-hour:nth-child(-n+6)::before { content: ""; position: absolute; bottom: 0; left: 18%; right: 18%; height: 1px; background: var(--line); pointer-events: none; }
-.weather-hour time, .weather-hour span { color: var(--theme-text-strong, #526b66); font-size: 0.85rem; white-space: nowrap; }
-.weather-hour strong { font-size: 0.95rem; font-weight: 700; white-space: nowrap; }
+.weather-day:not(:last-child)::after { content: ""; position: absolute; right: 0; top: 18%; bottom: 18%; width: 1px; background: var(--line); pointer-events: none; }
+.weather-hourly { position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); row-gap: 12px; overflow: hidden; }
+/* One quiet row divider leaves the six hourly columns visually open. */
+.weather-hourly::before { content: ""; position: absolute; top: 50%; inset-inline: 0; height: 1px; background: color-mix(in srgb, var(--line) 60%, transparent); pointer-events: none; }
+.weather-hour { gap: 0; padding: 2px 0.05rem; line-height: 1.2; }
+/* Use the actual lighter font face; the default UI family contains bold only. */
+.weather-hour time, .weather-hour > span { color: var(--muted); font-family: var(--font-ui-medium); font-weight: 500; white-space: nowrap; }
+.weather-hour time { margin-bottom: 4px; font-size: 13px; }
+.weather-hour > span { font-size: 12px; }
+.weather-hour strong { margin-bottom: 3px; color: var(--theme-text-strong, #526b66); font-size: 17px; font-weight: 600; white-space: nowrap; }
+.weather-hour-unit { margin-inline-start: 1px; }
 .weather-daily { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); container-type: inline-size; overflow: hidden; }
 .weather-day { padding-inline: 0.08rem; font-size: clamp(0.85rem, 4.2cqi, 1.05rem); line-height: 1.35; white-space: nowrap; }
 .weather-day-temperatures { display: flex; flex-direction: column; gap: 0.1rem; line-height: 1.3; }
@@ -57,7 +62,8 @@ body #dateInfoPanel.weather-panel .weather-time { font-size: 0.68rem; line-heigh
 .weather-panel > .date-info-empty { text-align: center; }
 .weather-panel.is-weather-empty > .date-info-empty { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; margin: 0; }
 
-.weather-footer .weather-forecast-tabs { margin-inline-end: auto; }
+/* Match the visible bottom of the Latin tab labels to the source text. */
+.weather-footer .weather-forecast-tabs { margin-inline-end: auto; translate: 0 2px; }
 .weather-source-label {
   min-width: 0;
   overflow: hidden;
@@ -68,4 +74,29 @@ body #dateInfoPanel.weather-panel .weather-time { font-size: 0.68rem; line-heigh
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Budget the compact card around its existing 260px function-area height. */
+@media (max-width: 1920px) {
+  body .editor #dateInfoPanel.weather-panel { padding-block: 12px 8px; gap: 6px; }
+  .weather-heading { gap: 10px; margin-bottom: 0; padding-inline-end: 60px; font-size: 22px; line-height: 1.25; }
+  .weather-heading .weather-temperature { font-size: 24px; }
+  .weather-panel > .weather-condition { top: 12px; width: 56px; height: 56px; }
+  .weather-details { gap: 6px 8px; padding-inline-end: 60px; padding-bottom: 8px; font-size: 12px; }
+  .weather-detail { line-height: 1.35; }
+  .weather-detail dt { font-family: var(--font-ui-medium); font-weight: 500; }
+  .weather-panel > .weather-forecast { margin-inline: 0; }
+  .weather-hourly { row-gap: 8px; }
+  .weather-hour time { margin-bottom: 3px; font-size: 12px; }
+  .weather-hour strong { margin-bottom: 2px; font-size: 16px; }
+  .weather-hour > span { font-size: 11px; }
+  .weather-day { gap: 3px; padding-block: 2px; font-size: 12px; }
+  .weather-day > .weather-day-icon { width: 28px; height: 28px; }
+  .weather-day-temperatures strong { font-size: 14px; }
+  .weather-day > .weather-day-uv:last-child { font-size: 12px; }
+  .weather-footer { align-items: baseline; gap: 6px; }
+  .weather-footer .weather-forecast-tabs { translate: none; }
+  body #dateInfoPanel .weather-forecast-tabs button.ui-text-action { font-size: 11px; }
+  .weather-footer .weather-source-label { align-self: baseline; font-size: 11px; }
+  body #dateInfoPanel.weather-panel .weather-time { align-self: baseline; flex-shrink: 0; font-size: 10px; }
 }

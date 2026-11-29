@@ -1938,14 +1938,21 @@ async function verify() {
     await view.locator("#analysisToggle").click();
     assert.equal(
       await view.locator("#monthTitle").getAttribute("aria-disabled"),
-      "true",
+      "false",
     );
     assert.equal(
       await view.locator("#calendarFoot").textContent(),
       await view.evaluate(() => WorkTimeApp.i18n.t("analysis.footer")),
     );
-    await view.locator("#monthTitle").dispatchEvent("click");
-    assert.equal(await view.locator("#analysisPage").isVisible(), true);
+    await view.locator("#monthTitle").click();
+    await view.locator("#yearPage").waitFor({ state: "visible" });
+    assert.equal(await view.locator("#analysisPage").isVisible(), false);
+    assert.equal(
+      await view.locator("#monthTitle").getAttribute("aria-pressed"),
+      "true",
+    );
+    await view.locator("#analysisToggle").click();
+    await view.locator("#analysisPage").waitFor({ state: "visible" });
     await view.locator("#analysisManual").check();
     assert.equal(await view.locator(".analysis-range").count(), 11);
     assert.equal(await view.locator(".analysis-range.is-manual").count(), 4);
@@ -2158,7 +2165,11 @@ async function verify() {
       await view.locator(".analysis-distribution-summary").count(),
       0,
     );
-    assert.equal(structure.gutter, 112, "Axis labels use a fixed SVG gutter");
+    assert.equal(
+      structure.gutter,
+      56,
+      "Clock labels remain at the card inset even with overnight records",
+    );
     for (const state of [
       "workedOvertime",
       "restOvertime",
@@ -2173,6 +2184,7 @@ async function verify() {
     await assertDailyConnections(view);
     const hoverRange = view.locator(".analysis-range").first();
     await hoverRange.hover();
+    await view.locator("#analysisHover").waitFor({ state: "visible" });
     assert.equal(await view.locator("#analysisHover").isVisible(), true);
     await hoverRange.click();
     assert.equal(
@@ -2318,6 +2330,7 @@ async function verify() {
     await view
       .locator('.analysis-range[data-date="2026-10-10"] .analysis-hit')
       .hover();
+    await view.locator("#analysisHover").waitFor({ state: "visible" });
     assert.match(
       await view.locator("#analysisHover").textContent(),
       /次日 00:35/,

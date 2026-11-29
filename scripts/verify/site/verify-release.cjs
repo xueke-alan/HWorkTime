@@ -516,10 +516,12 @@ async function verifyCalendarAndRestore(page) {
     .locator("#importHistoryList [data-delete-import]")
     .first();
   await history.click();
-  await page.locator("#deleteImportDialog [data-close]").click();
+  await page.locator("#deleteImportDialog #cancelHistoryAction").click();
   await history.click();
   await page.locator("#confirmDeleteImport").click();
-  await page.locator(".import-history-empty").waitFor();
+  await page.waitForFunction(
+    () => document.getElementById("importHistoryList").childElementCount === 0,
+  );
   await selectWorkspaceCommand(page, "importOpen");
 }
 async function verifyDevReader(browser, url) {

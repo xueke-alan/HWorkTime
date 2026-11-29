@@ -72,6 +72,43 @@ const WorkTimeDomainCalendar = (() => {
       weekend: weekend && !work,
     };
   }
+  /** Consecutive days off after a workday, including full-day leave.
+   * @param {string} date @param {Object<string, WorkDay>} [days]
+   * @param {(day:WorkDay,date:string)=>boolean} [isFullLeave]
+   */
+  function longHolidayBreak(date, days = {}, isFullLeave = () => false) {
+    if (
+      !validDate(date) ||
+      !calendarKnown(date) ||
+      !calendarInfo(date, days[date] || {}).work ||
+      isFullLeave(days[date] || {}, date)
+    )
+      return null;
+    const cursor = localDate(date);
+    let count = 0,
+      leaveDays = 0,
+      complete = true;
+    for (;;) {
+      cursor.setDate(cursor.getDate() + 1);
+      const next = dateKey(cursor);
+      if (!calendarKnown(next)) {
+        complete = false;
+        break;
+      }
+      const day = days[next] || {},
+        work = calendarInfo(next, day).work;
+      if (work) {
+        if (!isFullLeave(day, next)) break;
+        leaveDays++;
+      }
+      count++;
+    }
+    return count >= 3 ? { days: count, leaveDays, complete } : null;
+  }
+  /** @param {string} date @param {Object<string, WorkDay>} [days] */
+  function isLongHolidayEve(date, days = {}) {
+    return !!longHolidayBreak(date, days);
+  }
   /**
    * Pick the date the work-time editor focuses for a month: today in the
    * current month, the last working day for a past month, and the first
@@ -104,6 +141,8 @@ const WorkTimeDomainCalendar = (() => {
     calendarSchedules,
     calendarKnown,
     calendarInfo,
+    isLongHolidayEve,
+    longHolidayBreak,
     attendanceFocusDate,
     festivalName: (date) => formatFestivals(festivalNames(date)),
   };

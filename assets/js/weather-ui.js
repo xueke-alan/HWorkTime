@@ -229,11 +229,9 @@
       }),
       "date-info-source weather-time",
     );
-    const source = node(
-      "span",
-      "数据来源：百度地图天气API",
-      "weather-source-label",
-    );
+    const source = node("span", "百度地图天气", "weather-source-label");
+    source.dataset.hintText = "数据来源：百度地图天气API";
+    source.setAttribute("aria-label", source.dataset.hintText);
     age.dataset.hintText =
       WorkTimeApp.i18n.t("copy.35024cc449") +
       WorkTimeApp.i18n.t("copy.504862fd0c") +
@@ -278,9 +276,13 @@
       );
       hourTime.dateTime = hour;
       card.dataset.hintText = time(hour);
+      const temperature = valueNode("strong", number(row.temperature));
+      if (Number.isFinite(row.temperature)) {
+        temperature.append(node("span", "°", "weather-hour-unit"));
+      }
       card.append(
         hourTime,
-        valueNode("strong", number(row.temperature, "°")),
+        temperature,
         valueNode("span", number(row.precipitationProbability, "%")),
       );
       card.lastElementChild.setAttribute(

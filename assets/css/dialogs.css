@@ -463,11 +463,9 @@ dialog::backdrop {
 .dialog-foot button {
   min-width: 76px;
 }
-#timeTemplateDialog,
 #settingsDialog {
   width: 600px;
 }
-#deleteImportDialog,
 #restoreDialog {
   width: 560px;
 }
@@ -549,13 +547,6 @@ dialog::backdrop {
     width: 95px;
     min-width: 0;
   }
-}
-.template-time-fields {
-  align-items: end;
-  gap: 8px;
-}
-.template-time-fields .nextday-control {
-  align-self: end;
 }
 .dialog-head button.icon-only {
   display: inline-flex;
@@ -671,14 +662,6 @@ dialog::backdrop {
   aspect-ratio: 1;
   flex: 0 0 44px;
 }
-.template-time-fields input,
-.template-time-fields .nextday-toggle {
-  padding-block: 0;
-}
-.template-time-fields .nextday-toggle {
-  padding: 0;
-  aspect-ratio: 1;
-}
 .dialog-foot button {
   min-height: var(--control-height);
   display: inline-flex;
@@ -738,20 +721,6 @@ dialog select {
 }
 .import-parse-status[data-state="error"] {
   color: var(--red);
-}
-.template-time-fields {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--input-height);
-}
-body .template-time-fields input,
-body .template-time-fields .nextday-toggle {
-  height: var(--input-height) !important;
-  min-height: var(--input-height) !important;
-  max-height: var(--input-height) !important;
-}
-body .template-time-fields .nextday-toggle {
-  width: var(--input-height) !important;
-  min-width: var(--input-height) !important;
-  max-width: var(--input-height) !important;
 }
 .settings-add-break {
   align-self: flex-start;
@@ -931,10 +900,6 @@ body #settingsDialog {
   #settingsForm .settings-goal {
     padding-left: 0;
   }
-}
-#timeTemplateDialog {
-  width: 24rem;
-  max-width: calc(100vw - 2rem);
 }
 
 body #importDialog {
@@ -1168,177 +1133,4 @@ body #scheduleRangeDialog { width: 900px; }
 @media (max-width: 720px) {
   #scheduleRangeDialog .dialog-body { grid-template-columns: minmax(0, 1fr); }
   .schedule-arrangements { padding-inline-start: 0; padding-top: 1.142857rem; border-inline-start: 0; border-top: 1px solid var(--line); }
-}
-/* Template transport stays compact while keeping pasted strings scrollable. */
-:is(#templateImportDialog, #templateShareDialog) {
-  width: min(520px, calc(100vw - 24px));
-}
-:is(#templateImportDialog, #templateShareDialog) textarea {
-  margin-block: 0.428571rem;
-  font-family: var(--font-numeric);
-  overflow-wrap: anywhere;
-}
-#templateImportPreview {
-  margin-block: 0.714286rem;
-  display: grid;
-  gap: 0.428571rem;
-}
-#templateImportPreview[hidden] {
-  display: none;
-}
-#templateImportPreview article {
-  padding: 0.571429rem 0.714286rem;
-  border: 1px solid var(--line);
-  border-radius: var(--ui-radius);
-  overflow-wrap: anywhere;
-}
-#templateImportPreview article span {
-  display: block;
-  color: var(--muted);
-}
-:is(#templateImportDialog, #templateShareDialog) .dialog-foot {
-  flex-wrap: wrap;
-}
-
-/* Keep template input and preview in a stable, independently scrollable frame. */
-body #templateImportDialog {
-  width: 860px;
-  max-width: calc(100vw - 24px);
-  height: 600px;
-  max-height: calc(100dvh - 24px);
-  overflow: hidden;
-}
-#templateImportDialog[open] { display: flex; flex-direction: column; }
-#templateImportDialog .dialog-head,
-#templateImportDialog .dialog-foot { flex: none; }
-#templateImportDialog .dialog-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 24px;
-  flex: 1;
-  min-height: 0;
-  max-height: none;
-  overflow: hidden;
-}
-.template-import-input,
-.template-import-preview-pane {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-  min-height: 0;
-}
-.template-import-preview-pane {
-  padding-inline-start: 24px;
-  border-inline-start: 1px solid var(--line);
-}
-#templateImportInputTitle,
-#templateImportPreviewTitle {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 650;
-}
-#templateImportDialog #templateImportText {
-  flex: 1;
-  min-height: 0;
-  height: 0;
-  margin: 0;
-  resize: none;
-  overflow: auto;
-}
-#templateImportDialog :is(.help, .warnings) { margin: 0; overflow-wrap: anywhere; }
-#templateImportDialog .dialog-foot { align-items: center; }
-#templateImportDialog #templateImportError {
-  margin-inline-end: auto;
-  max-width: calc(100% - 290px);
-  max-height: 2.6em;
-  overflow: auto;
-  line-height: 1.3;
-}
-#templateImportError:empty { display: none; }
-.template-import-preview-scroll {
-  container-type: size;
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-#templateImportPreview {
-  --template-preview-gap: 8px;
-  --template-preview-heading-height: calc(var(--text-small) * 1.5 + 4px);
-  --template-preview-card-height: calc((100cqh - var(--template-preview-heading-height) - 6 * var(--template-preview-gap)) / 6);
-  margin: 0;
-  align-content: start;
-  gap: var(--template-preview-gap);
-}
-#templateImportDialog #templateImportPreview :is(article, .template-preview-columns) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 5.5rem 5.5rem;
-  align-items: center;
-  gap: 12px;
-  padding-inline: 10px;
-  font-size: var(--text-small);
-  line-height: 1.5;
-}
-#templateImportDialog #templateImportPreview article {
-  min-height: max(42px, var(--template-preview-card-height));
-  padding-block: 8px;
-}
-/* Match card borders so header and row columns share identical content edges. */
-.template-preview-columns {
-  height: var(--template-preview-heading-height);
-  border: 1px solid transparent;
-  color: var(--muted);
-  padding-block: 1px;
-}
-.template-preview-columns > span:first-child { text-align: start; }
-#templateImportPreview strong { text-align: start; min-width: 0; }
-#templateImportDialog #templateImportPreview .template-preview-time,
-.template-preview-columns > span:not(:first-child) {
-  position: relative;
-  padding-inline-end: 1.1rem;
-  text-align: end;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-#templateImportDialog #templateImportPreview .template-preview-time { font-family: var(--font-numeric); }
-.template-preview-nextday {
-  position: absolute;
-  inset-inline-end: 0;
-  top: -0.3em;
-  font-size: 0.7em;
-  font-weight: 650;
-  color: var(--accent);
-  line-height: 1;
-}
-@media (max-width: 700px) {
-  #templateImportDialog .dialog-body {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(80px, 1fr) minmax(120px, 2fr);
-    gap: 12px;
-    overflow: auto;
-  }
-  .template-import-preview-pane {
-    padding-inline-start: 0;
-    border-inline-start: 0;
-    padding-block-start: 12px;
-    border-block-start: 1px solid var(--line);
-  }
-  #templateImportDialog #templateImportPreview :is(article, .template-preview-columns) {
-    grid-template-columns: minmax(0, 1fr) 4.5rem 4.5rem;
-    gap: 4px;
-    padding-inline: 6px;
-  }
-  #templateImportPreview { --template-preview-gap: 4px; }
-}
-.template-import-empty { margin: 0; color: var(--muted); line-height: 1.6; }
-.template-import-preview-scroll:has(#templateImportPreview:not([hidden])) .template-import-empty { display: none; }
-@media (max-width: 540px) {
-  #templateImportDialog .dialog-body { gap: 12px; padding: 16px; }
-  #templateImportDialog .dialog-foot { gap: 6px; padding: 12px; }
-  #templateImportDialog .dialog-foot button { min-width: 0; }
-  #templateImportDialog #templateImportError {
-    flex-basis: 100%;
-    max-width: none;
-  }
 }

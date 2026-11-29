@@ -28,8 +28,13 @@ function load(relative) {
       WorkTimeApp: { i18n: { t: (key) => key } },
       require(name) {
         if (name.endsWith(".css")) return {};
-        if (name.startsWith("."))
-          return load(path.join(path.dirname(relative), name) + ".tsx");
+        if (name.startsWith(".")) {
+          const base = path.join(path.dirname(relative), name);
+          return load(
+            base +
+              (fs.existsSync(path.join(root, base + ".tsx")) ? ".tsx" : ".ts"),
+          );
+        }
         return require(name.replace("antd/es/", "antd/lib/"));
       },
     },

@@ -1,5 +1,5 @@
 "use strict";
-/** Notifications and transient feedback. Owns display only; save decisions remain in the app. */
+/** Persistent notifications. Owns display only; save decisions remain in the app. */
 WorkTimeApp.ui.createNotifications = function (options) {
   const {
     core: C,
@@ -10,51 +10,138 @@ WorkTimeApp.ui.createNotifications = function (options) {
     getRange: monthBounds,
     timeAnomaly,
     document,
+    window,
   } = options;
-  const timers = new Set(),
-    feedback = new Map(),
+  const panel = $("editorInfo"),
+    list = $("notificationList");
+  const feedback = new Map(),
     noticeViews = new Map();
-  let mounted = true;
-  function later(action, delay) {
-    const timer = setTimeout(() => {
-      timers.delete(timer);
-      if (mounted) action();
-    }, delay);
-    timers.add(timer);
+  const staticNotices = [
+    ["storageNotice", "error", "storageTitle"],
+    ["timeAnomalyNotice", "error", "timeTitle"],
+    ["oaStaleNotice", "warning", "oaTitle"],
+    ["setupNotice", "warning", "setupTitle"],
+    ["yearNotice", "warning", "yearTitle"],
+  ];
+  const filters = [
+    ["all", "notificationAllCount", "all"],
+    ["error", "notificationErrorCount", "errors"],
+    ["warning", "notificationWarningCount", "warnings"],
+    ["info", "notificationInfoCount", "notices"],
+  ];
+  const filterListeners = new Map();
+  let mounted = true,
+    observer = null,
+    pointerInside = false,
+    pendingScroll = false,
+    scrollFrame = 0,
+    scrollbar = null,
+    following = false,
+    activeFilter = "all";
+  function scheduleBottom() {
+    if (!mounted || !pendingScroll || pointerInside || scrollFrame) return;
+    scrollFrame = window.requestAnimationFrame(() => {
+      scrollFrame = 0;
+      if (
+        !mounted ||
+        pointerInside ||
+        panel.matches(":hover") ||
+        $("notificationScrollTrack").hasAttribute("data-dragging") ||
+        panel.hidden ||
+        panel.classList.contains("hidden") ||
+        !list.clientHeight
+      )
+        return;
+      const reduced = window.matchMedia?.(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
+      following = !reduced;
+      list.scrollTo({
+        top: list.scrollHeight,
+        behavior: reduced ? "instant" : "smooth",
+      });
+      scrollbar?.refresh();
+      pendingScroll = false;
+    });
+  }
+  function addedNotice(tone) {
+    if (activeFilter !== "all" && activeFilter !== tone) return;
+    pendingScroll = true;
+    scheduleBottom();
+  }
+  function pointerEntered(event) {
+    if (event.pointerType === "touch") return;
+    pointerInside = true;
+    if (following) {
+      stopFollowing();
+      pendingScroll = true;
+    }
+  }
+  function pointerLeft(event) {
+    if (event.pointerType === "touch") return;
+    pointerInside = false;
+    scheduleBottom();
   }
   function mount() {
     mounted = true;
   }
+  function stopFollowing() {
+    if (following) list.scrollTo({ top: list.scrollTop, behavior: "instant" });
+    following = false;
+  }
+  function scrollFinished() {
+    following = false;
+  }
+  function resetScroll() {
+    stopFollowing();
+    pendingScroll = false;
+    window.cancelAnimationFrame(scrollFrame);
+    scrollFrame = 0;
+    list.scrollTop = 0;
+  }
   function dispose() {
     mounted = false;
-    for (const timer of timers) clearTimeout(timer);
-    timers.clear();
+    stopFollowing();
+    observer?.disconnect();
+    observer = null;
+    scrollbar?.dispose();
+    scrollbar = null;
+    panel.removeEventListener("pointerenter", pointerEntered);
+    panel.removeEventListener("pointerleave", pointerLeft);
+    list.removeEventListener("scrollend", scrollFinished);
+    $("notificationClear").removeEventListener("click", clearNonErrors);
+    for (const [button, listener] of filterListeners)
+      button.removeEventListener("click", listener);
+    filterListeners.clear();
+    window.cancelAnimationFrame(scrollFrame);
+    scrollFrame = 0;
+    pendingScroll = pointerInside = false;
     for (const item of feedback.keys()) {
-      noticeViews.get(item)?.dispose();
+      noticeViews.get(item)?.view.dispose();
       noticeViews.delete(item);
       item.remove();
     }
     feedback.clear();
-    for (const [item, view] of noticeViews) {
-      const body = item.querySelector(".notification-body");
-      if (body) body.remove();
-      view.dispose();
-      if (body) item.append(body);
-    }
+    for (const entry of noticeViews.values()) entry.view.dispose();
     noticeViews.clear();
     updateNotificationEmptyState();
   }
-  function countdownIcon() {
-    return '<span class="notification-icon" aria-hidden="true"><svg class="countdown-icon" viewBox="0 0 24 24"><circle class="ring-track" cx="12" cy="12" r="9.5"/><circle class="ring-progress" cx="12" cy="12" r="9.5"/><text class="ring-count" x="12" y="12">3</text></svg></span>';
+  function updateMetadata(entry) {
+    entry.view.update({
+      title: WorkTimeApp.i18n.t("notifications." + entry.titleKey),
+      createdAt: entry.createdAt,
+    });
+    const body = entry.item.querySelector(".notification-body");
+    const description = (body.textContent || "").trim();
+    if (body.title !== description) body.title = description;
   }
   function decorateStaticNotices() {
-    for (const [id, type] of [
-      ["storageNotice", "error"],
-      ["timeAnomalyNotice", "error"],
-      ["oaStaleNotice", "warning"],
-      ["setupNotice", "warning"],
-      ["yearNotice", "warning"],
-    ]) {
+    scrollbar ||= WorkTimeApp.ui.workspaceViews.mountNotificationScrollbar(
+      list,
+      $("notificationScrollTrack"),
+      $("notificationScrollThumb"),
+    );
+    for (const [id, type, titleKey] of staticNotices) {
       const item = $(id);
       if (noticeViews.has(item)) continue;
       const existing = item.querySelector(".notification-body");
@@ -66,29 +153,124 @@ WorkTimeApp.ui.createNotifications = function (options) {
       }
       if (!existing) while (item.firstChild) body.append(item.firstChild);
       item.classList.add("info-notification", "tone-" + type);
-      noticeViews.set(
+      noticeViews.set(item, {
         item,
-        WorkTimeApp.ui.workspaceViews.mountNotice(item, body, type),
-      );
+        view: WorkTimeApp.ui.workspaceViews.mountNotice(item, body, type),
+        titleKey,
+        tone: type,
+        createdAt: null,
+        visible: false,
+        dismissed: false,
+      });
     }
+    // Storage failures can arrive independently of a workspace render.
+    if (!observer) {
+      observer = new MutationObserver(updateNotificationEmptyState);
+      observer.observe(panel, {
+        attributes: true,
+        attributeFilter: ["class", "hidden"],
+      });
+      for (const [id] of staticNotices)
+        observer.observe($(id), {
+          attributes: true,
+          attributeFilter: ["class"],
+        });
+      panel.addEventListener("pointerenter", pointerEntered);
+      panel.addEventListener("pointerleave", pointerLeft);
+      list.addEventListener("scrollend", scrollFinished);
+      $("notificationClear").addEventListener("click", clearNonErrors);
+      for (const [tone] of filters) {
+        const button = $("notificationFilter-" + tone);
+        const listener = () => {
+          if (button.disabled) return;
+          activeFilter = tone;
+          resetScroll();
+          updateNotificationEmptyState();
+        };
+        button.addEventListener("click", listener);
+        filterListeners.set(button, listener);
+      }
+    }
+    updateNotificationEmptyState();
+  }
+  function clearNonErrors() {
+    if (!mounted) return;
+    updateNotificationEmptyState();
+    resetScroll();
+    for (const [item, entry] of noticeViews) {
+      if (entry.tone === "error") continue;
+      if (feedback.has(item)) {
+        entry.view.dispose();
+        item.remove();
+        feedback.delete(item);
+        noticeViews.delete(item);
+      } else {
+        // Controllers retain their status nodes; dismiss only the current occurrence.
+        entry.dismissed = true;
+      }
+    }
+    updateNotificationEmptyState();
   }
   function updateNotificationEmptyState() {
-    const hasFeedback = $("feedbackList").childElementCount > 0;
-    const hasStatic = [
-      "storageNotice",
-      "timeAnomalyNotice",
-      "oaStaleNotice",
-      "setupNotice",
-      "yearNotice",
-    ].some((id) => !$(id).classList.contains("hidden"));
-    $("notificationEmpty").classList.toggle("hidden", hasFeedback || hasStatic);
+    if (panel.hidden && following) {
+      stopFollowing();
+      pendingScroll = true;
+    }
+    for (const [id] of staticNotices) {
+      const item = $(id),
+        shown = !item.classList.contains("hidden"),
+        entry = noticeViews.get(item);
+      if (!entry) continue;
+      if (shown && !entry.visible) {
+        entry.dismissed = false;
+        entry.createdAt = new Date().toISOString();
+        list.append(item);
+        addedNotice(entry.tone);
+      }
+      entry.visible = shown;
+      updateMetadata(entry);
+    }
+    const counts = { error: 0, warning: 0, info: 0 };
+    for (const [item, entry] of noticeViews)
+      if (!item.classList.contains("hidden") && !entry.dismissed)
+        counts[entry.tone]++;
+    for (const [item, entry] of noticeViews) {
+      if (
+        item.classList.contains("notification-dismissed") !== !!entry.dismissed
+      )
+        item.classList.toggle("notification-dismissed", !!entry.dismissed);
+      const filtered = activeFilter !== "all" && activeFilter !== entry.tone;
+      if (item.classList.contains("notification-filtered") !== filtered)
+        item.classList.toggle("notification-filtered", filtered);
+    }
+    const total = counts.error + counts.warning + counts.info;
+    const shownCount = activeFilter === "all" ? total : counts[activeFilter];
+    $("notificationClear").disabled = counts.warning + counts.info === 0;
+    if (WorkTimeApp.ui.notificationMotion)
+      WorkTimeApp.ui.notificationMotion.setEmpty(total === 0);
+    else $("notificationEmpty").classList.toggle("hidden", total > 0);
+    $("notificationFilterEmpty").classList.toggle(
+      "hidden",
+      total === 0 || shownCount > 0,
+    );
+    for (const [tone, id, key] of filters) {
+      const label = String(tone === "all" ? total : counts[tone]);
+      if ($(id).textContent !== label) $(id).textContent = label;
+      const button = $("notificationFilter-" + tone);
+      button.setAttribute("aria-pressed", String(tone === activeFilter));
+      button.setAttribute(
+        "aria-label",
+        WorkTimeApp.i18n.t("notifications." + key) + " " + label,
+      );
+    }
+    scheduleBottom();
+    scrollbar?.refresh();
   }
-  function toast(message, tone = "countdown") {
+  function toast(message, tone = "info", titleKey) {
     if (!mounted) return;
     const item = document.createElement("div");
-    item.className =
-      "info-notification tone-countdown feedback-notice" +
-      (tone === "error" ? " tone-error" : "");
+    const type = ["error", "warning"].includes(tone) ? tone : "info";
+    item.className = "info-notification feedback-notice tone-" + type;
     const body = document.createElement("div");
     body.className = "notification-body";
     item.append(body);
@@ -100,34 +282,26 @@ WorkTimeApp.ui.createNotifications = function (options) {
       typeof source === "function"
         ? source()
         : WorkTimeApp.i18n.message(source);
-    $("feedbackList").prepend(item);
-    noticeViews.set(
+    // Flush static notices first, then append feedback in arrival order.
+    updateNotificationEmptyState();
+    list.append(item);
+    const entry = {
       item,
-      WorkTimeApp.ui.workspaceViews.mountNotice(
-        item,
-        body,
-        tone === "error" ? "error" : "info",
-        countdownIcon(),
-      ),
-    );
+      view: WorkTimeApp.ui.workspaceViews.mountNotice(item, body, type),
+      titleKey:
+        titleKey ??
+        (type === "error"
+          ? "errorTitle"
+          : type === "warning"
+            ? "warningTitle"
+            : "feedbackTitle"),
+      tone: type,
+      createdAt: new Date().toISOString(),
+    };
+    noticeViews.set(item, entry);
+    updateMetadata(entry);
     feedback.set(item, source);
-    const count = item.querySelector(".ring-count");
-    later(() => {
-      if (item.isConnected) count.textContent = "2";
-    }, 1000);
-    later(() => {
-      if (item.isConnected) count.textContent = "1";
-    }, 2000);
-    later(() => {
-      if (item.isConnected) item.classList.add("motion-leaving");
-    }, 2820);
-    later(() => {
-      noticeViews.get(item)?.dispose();
-      noticeViews.delete(item);
-      item.remove();
-      feedback.delete(item);
-      updateNotificationEmptyState();
-    }, 3000);
+    addedNotice(type);
     updateNotificationEmptyState();
   }
   function renderTimeAnomalyNotice() {
@@ -172,6 +346,7 @@ WorkTimeApp.ui.createNotifications = function (options) {
       "aria-invalid",
       String(!!timeAnomaly(state.days[selected] || {})),
     );
+    updateNotificationEmptyState();
   }
   function renderOAStaleNotice() {
     const state = getState();
@@ -189,6 +364,7 @@ WorkTimeApp.ui.createNotifications = function (options) {
           status.days +
           WorkTimeApp.i18n.t("copy.078898f2ff")
         : "";
+    updateNotificationEmptyState();
   }
   function refreshLanguage() {
     if (!mounted) return;
@@ -199,6 +375,7 @@ WorkTimeApp.ui.createNotifications = function (options) {
         typeof source === "function"
           ? source()
           : WorkTimeApp.i18n.message(source);
+    for (const entry of noticeViews.values()) updateMetadata(entry);
     updateNotificationEmptyState();
   }
   return {

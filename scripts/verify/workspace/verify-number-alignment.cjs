@@ -1,6 +1,6 @@
 "use strict";
 
-// Guard CSS-only text alignment and removal of its runtime/layout observers.
+// Guard CSS date alignment and wrapping in the adaptive almanac.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -83,23 +83,17 @@ const activities = "body #dateInfoPanel.almanac-panel .almanac-activities";
 assert.equal(value(activities, "display"), "flex");
 assert.equal(value(activities, "flex-wrap"), "wrap");
 assert.equal(value(activities, "justify-content"), "center");
-assert.equal(
-  value(".almanac-activities .almanac-activity-wide", "flex-basis"),
-  "100%",
-);
-assert.equal(
-  value(".almanac-activities .almanac-activity-wide", "overflow-wrap"),
-  "anywhere",
-);
+assert.equal(value(".almanac-activities span", "max-width"), "100%");
+assert.equal(value(".almanac-activities span", "overflow-wrap"), "anywhere");
 assert.equal(
   value(
     "body #dateInfoPanel.almanac-panel .almanac-sheet",
     "grid-template-rows",
   ),
-  "4.6rem minmax(9.6rem, auto) minmax(2.6rem, 1fr)",
+  "auto minmax(0, 1fr) auto",
 );
 const almanac = read("assets/js/date-info-ui.js");
 assert(!/measureText|fitAlmanac|almanacResize|almanacWidths/.test(almanac));
 console.log(
-  "CSS date/step alignment, responsive almanac wrapping and removal of all alignment runtime hooks verified.",
+  "CSS date/step alignment, compact almanac bands and unrestricted activity wrapping verified.",
 );

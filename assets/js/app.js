@@ -99,7 +99,10 @@ WorkTimeApp.services.bootstrap.run(
       if (model.batchPreview?.base !== model.state)
         model.batchPreview = {
           base: model.state,
-          state: D.batch.applyBatchChanges(model.state, model.batchDraft),
+          state: D.batch.applyBatchChanges(
+            D.batch.applyBatchOperations(model.state, model.batchStaged),
+            model.batchDraft,
+          ),
         };
       return model.batchPreview.state;
     };
@@ -142,6 +145,7 @@ WorkTimeApp.services.bootstrap.run(
       batchMode: model.batchMode,
       batchDays: model.batchDays,
       batchDraft: model.batchDraft,
+      batchStaged: model.batchStaged,
       batchSaving: model.batchSaving,
       yearMode: model.yearMode,
       yearViewMode: model.yearViewMode,
@@ -234,6 +238,8 @@ WorkTimeApp.services.bootstrap.run(
         calculate: queries.calculate,
         calendarInfo: D.calendar.calendarInfo,
         calendarKnown: D.calendar.calendarKnown,
+        longHolidayBreak: D.calendar.longHolidayBreak,
+        employmentDay: D.time.employmentDay,
         complete: D.records.complete,
         cumulativeAverageOvertime: queries.cumulativeAverageOvertime,
         selectOvertimeRequirement: queries.selectOvertimeRequirement,
@@ -272,6 +278,7 @@ WorkTimeApp.services.bootstrap.run(
       previewDay,
       openLeavePanel,
       closeLeavePanel,
+      dispose: disposeEditor,
     } = WorkTimeApp.ui.createEditor({
       ...shared,
       core: {
@@ -281,6 +288,7 @@ WorkTimeApp.services.bootstrap.run(
         complete: D.records.complete,
         duration: D.records.duration,
         editedDay: D.records.editedDay,
+        manualSource: D.records.manualSource,
         employmentDay: D.time.employmentDay,
         cumulativeAverageOvertime: queries.cumulativeAverageOvertime,
         effectiveRecord: D.records.effectiveRecord,
@@ -293,6 +301,7 @@ WorkTimeApp.services.bootstrap.run(
       timeAnomaly,
       isFullLeave,
     });
+    lifecycle.defer(disposeEditor);
     await new Promise((resolve) => window.setTimeout(resolve, 0));
     if (lifecycle.closed) return;
     const workspace = WorkTimeApp.ui.createWorkspace({
@@ -302,6 +311,7 @@ WorkTimeApp.services.bootstrap.run(
       window,
       sidebarPanels,
       notifications,
+      getSaveFailureMessage: storageStatus.warningMessage,
       renderStats,
       renderCalendar,
       renderEditor,
@@ -334,7 +344,6 @@ WorkTimeApp.services.bootstrap.run(
           WorkTimeApp.services.countdown.setState(model.state);
         storageStatus.commit(result, stateOwner.failed);
         if (result.persisted) channel?.postMessage({ updated: true });
-        storageStatus.updateRecovery();
         for (const controller of controllers) controller.updateRecovery?.();
       },
       async onReload() {
@@ -352,37 +361,40 @@ WorkTimeApp.services.bootstrap.run(
     WorkTimeApp.services.typingStorage.bind(stateOwner, saveSession.commit);
     WorkTimeApp.services.vocabularyStorage.bind(stateOwner, saveSession.commit);
     lifecycle.defer(() => saveSession.dispose());
-    const application = Object.fromEntries(
-      [
-        "saveAgenda",
-        "saveMemo",
-        "removeAgenda",
-        "saveDay",
-        "togglePlanned",
-        "cancelPlanned",
-        "toggleSourcePriority",
-        "resetDay",
-        "resetBatch",
-        "saveTemplate",
-        "removeTemplate",
-        "replaceTemplates",
-        "saveBatch",
-        "confirmBatch",
-        "importRecords",
-        "deduplicateImports",
-        "removeImport",
-        "saveOAUrl",
-        "saveSettings",
-        "savePersonal",
-        "savePreferences",
-        "restore",
-        "initialize",
-        "applySchedule",
-      ].map((name) => [
-        name,
-        (...args) => saveSession.commit(stateOwner[name](...args)),
-      ]),
-    );
+    const application = {
+      canMergeImportsByMonth: () => stateOwner.canMergeImportsByMonth(),
+      ...Object.fromEntries(
+        [
+          "saveAgenda",
+          "saveMemo",
+          "removeAgenda",
+          "saveDay",
+          "togglePlanned",
+          "cancelPlanned",
+          "toggleSourcePriority",
+          "resetDay",
+          "resetBatch",
+          "saveTemplate",
+          "removeTemplate",
+          "saveBatch",
+          "confirmBatch",
+          "importRecords",
+          "deduplicateImports",
+          "mergeImportsByMonth",
+          "removeImport",
+          "saveOAUrl",
+          "saveSettings",
+          "savePersonal",
+          "savePreferences",
+          "restore",
+          "initialize",
+          "applySchedule",
+        ].map((name) => [
+          name,
+          (...args) => saveSession.commit(stateOwner[name](...args)),
+        ]),
+      ),
+    };
     WorkTimeApp.services.preferences.page.attach({
       state: model.state.preferences,
       save: (preferences) => application.savePreferences(preferences),
@@ -456,6 +468,8 @@ WorkTimeApp.services.bootstrap.run(
       renderStats,
       renderCalendar,
       renderYearToolbar: () => agenda?.renderToolbar(),
+      renderAttendanceView: calendarUI.renderAttendanceView,
+      holdAttendanceFooter: calendarUI.holdAttendanceFooter,
       prepareYearEntry: calendarUI.prepareYearEntry,
       renderYearNavigation: calendarUI.renderYearNavigation,
       prepareNeighboringYears: calendarUI.prepareNeighboringYears,
@@ -545,7 +559,7 @@ WorkTimeApp.services.bootstrap.run(
     for (const [create, operations, core] of [
       [
         WorkTimeApp.ui.createTemplateController,
-        ["saveTemplate", "removeTemplate", "replaceTemplates"],
+        ["saveTemplate", "removeTemplate"],
         {
           scheduleForDate: D.schedule.scheduleForDate,
           validateTimeTemplate: D.validation.validateTimeTemplate,
@@ -578,9 +592,20 @@ WorkTimeApp.services.bootstrap.run(
       ],
       [
         WorkTimeApp.ui.createImportController,
-        ["importRecords", "deduplicateImports", "removeImport", "saveOAUrl"],
+        [
+          "importRecords",
+          "deduplicateImports",
+          "canMergeImportsByMonth",
+          "mergeImportsByMonth",
+          "removeImport",
+          "saveOAUrl",
+        ],
         {
           deleteImport: D.observations.deleteImport,
+          calendarInfo: D.calendar.calendarInfo,
+          monthBounds: D.time.monthBounds,
+          localDate: D.time.localDate,
+          dateKey: D.time.dateKey,
           timeMin: D.time.timeMin,
           parseText: D.observations.parseText,
           mergeObservation: D.observations.mergeObservation,
@@ -588,13 +613,20 @@ WorkTimeApp.services.bootstrap.run(
       ],
       [
         WorkTimeApp.ui.createDayController,
-        ["saveDay", "togglePlanned", "cancelPlanned", "resetDay"],
+        [
+          "saveDay",
+          "togglePlanned",
+          "cancelPlanned",
+          "resetDay",
+          "clearMonthManualTimes",
+        ],
         {
           calendarInfo: D.calendar.calendarInfo,
-          effectiveRecord: D.records.effectiveRecord,
+          manualSource: D.records.manualSource,
           hours: D.time.hours,
           pad: D.time.pad,
           scheduleForDate: D.schedule.scheduleForDate,
+          timeMin: D.time.timeMin,
         },
       ],
       [
@@ -740,12 +772,7 @@ WorkTimeApp.services.bootstrap.run(
       document.removeEventListener("worktime:languagechange", refreshLanguage),
     );
     if (model.loadIssue === "unsupported") {
-      const allowed = new Set([
-        "prevMonth",
-        "nextMonth",
-        "todayButton",
-        "exportCorruptStorage",
-      ]);
+      const allowed = new Set(["prevMonth", "nextMonth", "todayButton"]);
       for (const element of document.querySelectorAll(
         "button,input,select,textarea",
       )) {
@@ -758,12 +785,6 @@ WorkTimeApp.services.bootstrap.run(
         element.disabled = true;
       }
     }
-    storageStatus.bindRetry({
-      available: true,
-      corrupt: model.loadCorrupt,
-      getLoadIssue: () => model.loadIssue,
-      retry: saveSession.retry,
-    });
     if (stateOwner.dirty && !loaded.error && access.ok) {
       await saveSession.commit(stateOwner.retry());
       workspace.recoveryDone();

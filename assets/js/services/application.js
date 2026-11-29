@@ -21,6 +21,7 @@ const WorkTimeServiceApplication = (() => {
       batchDays: new Set(),
       batchAnchor: null,
       batchDraft: null,
+      batchStaged: [],
       batchPreview: null,
       batchSaving: false,
       yearMode: false,
@@ -80,6 +81,90 @@ const WorkTimeServiceApplication = (() => {
       ? { days: initialCleanup.expired }
       : {};
     const listeners = new Set();
+    const pendingWrites = new Set();
+    let monthlyCache = null;
+    function monthlyCandidate() {
+      if (monthlyCache?.base === state) return monthlyCache;
+      const groups = WorkTimeApp.domain.observations.mergeImportsByMonth(
+        state.imports,
+      );
+      const imports = groups.map((group) => group.log);
+      const days = { ...state.days };
+      const dates = [];
+      for (const log of imports)
+        for (const record of log.records) {
+          const oa = { ...record, importId: log.id };
+          if (JSON.stringify(days[record.date]?.oa) === JSON.stringify(oa))
+            continue;
+          days[record.date] = { ...days[record.date], oa };
+          dates.push(record.date);
+        }
+      let metadata = state._archive;
+      if (metadata) {
+        const previousIds = new Set(state.imports.map((log) => log.id));
+        const remap = (name, originals) => {
+          if (!originals) return originals;
+          const result = Object.fromEntries(
+            Object.entries(originals).filter(([key]) => {
+              if (name === "imports") return !previousIds.has(key);
+              try {
+                return !previousIds.has(JSON.parse(key)[0]);
+              } catch {
+                return true;
+              }
+            }),
+          );
+          for (const group of groups) {
+            const move = (from, to) => {
+              if (Object.hasOwn(originals, from))
+                result[to] = { ...originals[from] };
+            };
+            if (name === "imports") move(group.headerId, group.log.id);
+            else
+              group.origins.forEach((origin, index) => {
+                const oldIndex =
+                  name === "observations" ? origin.index : origin.sourceIndex;
+                move(
+                  JSON.stringify([origin.log.id, oldIndex]),
+                  JSON.stringify([group.log.id, index]),
+                );
+              });
+          }
+          return result;
+        };
+        metadata = { ...metadata };
+        for (const field of ["recordExtras", "dataExtras"]) {
+          if (!metadata[field]) continue;
+          metadata[field] = { ...metadata[field] };
+          for (const name of ["imports", "observations", "evidence"]) {
+            const id = A.ids[name];
+            if (metadata[field][id])
+              metadata[field][id] = remap(name, metadata[field][id]);
+          }
+        }
+      }
+      // Indexed storage retains existing batch positions; order alone is not a change.
+      const byId = new Map(imports.map((log) => [log.id, log]));
+      const historyChanged =
+        imports.length !== state.imports.length ||
+        state.imports.some(
+          (log) => JSON.stringify(log) !== JSON.stringify(byId.get(log.id)),
+        );
+      const candidate = {
+        ...state,
+        imports,
+        days,
+        ...(metadata ? { _archive: metadata } : {}),
+      };
+      monthlyCache = {
+        base: state,
+        candidate,
+        dates,
+        months: groups.length,
+        changed: historyChanged || dates.length > 0,
+      };
+      return monthlyCache;
+    }
     function publish(changes, reset = false) {
       for (const listener of listeners) listener(changes, reset);
     }
@@ -191,7 +276,7 @@ const WorkTimeServiceApplication = (() => {
       } catch (error) {
         work = { persisted: false, error };
       }
-      return Promise.resolve(work)
+      const operation = Promise.resolve(work)
         .catch((error) => ({ persisted: false, error }))
         .then((saved) => {
           if (saved.persisted && atomic) {
@@ -218,8 +303,11 @@ const WorkTimeServiceApplication = (() => {
         })
         .finally(() => {
           pending--;
+          pendingWrites.delete(operation);
           if (atomic) exclusive = false;
         });
+      pendingWrites.add(operation);
+      return operation;
     }
     const service = {
       subscribe(listener) {
@@ -311,6 +399,38 @@ const WorkTimeServiceApplication = (() => {
         else delete days[date];
         return commit({ ...state, days }, { changes: { days: [date] } });
       },
+      /** Clear only manual clocks, preserving every other day field. @param {string} month YYYY-MM */
+      async clearMonthManualTimes(month) {
+        if (!WorkTimeApp.domain.time.validDate(month + "-01"))
+          throw Error("Invalid manual time month");
+        if (exclusive) return commit(state);
+        // Blur writes must finish before the atomic snapshot is constructed.
+        while (pendingWrites.size) await Promise.allSettled([...pendingWrites]);
+        const days = { ...state.days },
+          dates = [];
+        for (const [date, old] of Object.entries(state.days)) {
+          if (
+            date.slice(0, 7) !== month ||
+            (!old.actual &&
+              !old.estimate &&
+              !old.draft &&
+              old.sourcePriority !== "manual")
+          )
+            continue;
+          const day = { ...old };
+          delete day.actual;
+          delete day.estimate;
+          delete day.draft;
+          if (day.sourcePriority === "manual") delete day.sourcePriority;
+          if (Object.keys(day).length) days[date] = day;
+          else delete days[date];
+          dates.push(date);
+        }
+        return commit(dates.length ? { ...state, days } : state, {
+          atomic: true,
+          changes: { days: dates },
+        });
+      },
       // Reset-all requires an explicit month, including non-selectable dates in it.
       resetBatch(dates, month = null) {
         return commit(
@@ -330,7 +450,7 @@ const WorkTimeServiceApplication = (() => {
           if (index < 0) throw Error("模板已不存在。");
           templates[index] = { ...templates[index], ...clean };
         } else {
-          if (templates.length >= WorkTimeApp.services.templateShare.LIMIT)
+          if (templates.length >= WorkTimeApp.domain.state.TIME_TEMPLATE_LIMIT)
             throw Error("最多保存 6 个模板，请先删除一个模板。");
           templates.push(clean);
         }
@@ -370,17 +490,6 @@ const WorkTimeServiceApplication = (() => {
           { atomic: true },
         );
       },
-      replaceTemplates(templates) {
-        const clean = WorkTimeApp.services.templateShare
-          .validate(templates)
-          .map((template) =>
-            C.validateTimeTemplate({
-              ...template,
-              id: A.uuid(),
-            }),
-          );
-        return commit({ ...state, timeTemplates: clean }, { atomic: true });
-      },
       saveBatch(dates, record, month = null) {
         return commit(
           WorkTimeApp.domain.batch.applyBatchChanges(state, {
@@ -392,7 +501,10 @@ const WorkTimeServiceApplication = (() => {
       },
       confirmBatch(draft) {
         return commit(
-          WorkTimeApp.domain.batch.applyBatchChanges(state, draft),
+          WorkTimeApp.domain.batch.applyBatchOperations(
+            state,
+            Array.isArray(draft) ? draft : [draft],
+          ),
           {
             atomic: true,
           },
@@ -506,6 +618,45 @@ const WorkTimeServiceApplication = (() => {
             changes: { days: dates, imports: [...redundant.keys()] },
           },
         );
+      },
+      canMergeImportsByMonth() {
+        return (
+          !state.imports.some((log) => log._lazy) &&
+          state.imports.some((log) => log.records.length) &&
+          monthlyCandidate().changed
+        );
+      },
+      async mergeImportsByMonth() {
+        for (;;) {
+          while (pendingWrites.size) await Promise.all([...pendingWrites]);
+          await service.hydrateImports();
+          // A save/restore may have started while details were loading.
+          if (!pendingWrites.size && !state.imports.some((log) => log._lazy))
+            break;
+        }
+        if (!service.canMergeImportsByMonth())
+          return { ...skipWrite(), months: 0, dates: 0 };
+        const plan = monthlyCandidate();
+        const result = await commit(plan.candidate, {
+          atomic: true,
+          changes: {
+            days: plan.dates,
+            imports: [
+              ...new Set([
+                ...state.imports.map((log) => log.id),
+                ...plan.candidate.imports.map((log) => log.id),
+              ]),
+            ],
+          },
+        });
+        return {
+          ...result,
+          months: plan.months,
+          dates: plan.candidate.imports.reduce(
+            (sum, log) => sum + log.records.length,
+            0,
+          ),
+        };
       },
       async removeImport(id) {
         await service.hydrateImports();

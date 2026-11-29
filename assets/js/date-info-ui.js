@@ -116,10 +116,9 @@
   }
   function showToolsPanel(focusId) {
     if (disposed) return;
-    active = "tools";
-    rememberTab();
-    render();
-    if (toolIds.includes(focusId)) directory.focus(focusId + "Open");
+    navigate("tools", () => {
+      if (toolIds.includes(focusId)) directory.focus(focusId + "Open");
+    });
   }
   function refreshTools() {
     directory.refresh(active, isDevelopmentEnabled());
@@ -128,34 +127,64 @@
   const dateHeader = node("div", undefined, "date-context-header");
   const dateHeading = node("time", "", "date-context-date");
   const dateSwitch = node("div", undefined, "date-context-switch");
-  const dateViewLabel = node(
-    "label",
-    WorkTimeApp.i18n.t("copy.15245b56da"),
-    "sr-only",
-  );
-  dateViewLabel.id = "dateContextLabel";
-  const dateViewSelect = node("select");
-  dateViewSelect.id = "dateContextView";
-  dateViewSelect.hidden = true;
-  dateSwitch.append(dateViewLabel, dateViewSelect);
-  let dateSelectView = null,
-    dateSelectScope = null;
-  function syncDateSelect() {
-    const options = [
-      ["festivals", "copy.860caf9fd7"],
-      ["history", "copy.be78b20585"],
-      ["almanac", "copy.e393811f90"],
-    ].filter(([id]) => id !== "almanac" || WorkTimeApp.i18n.config.almanac);
-    dateViewLabel.textContent = WorkTimeApp.i18n.t("copy.15245b56da");
-    dateViewSelect.replaceChildren(
-      ...options.map(([value, key]) => {
-        const option = node("option", WorkTimeApp.i18n.t(key));
-        option.value = value;
-        return option;
-      }),
-    );
-    dateViewSelect.value = selectedDateView;
-    dateSelectView?.sync();
+  const historyTimeline = node("div", undefined, "history-timeline-host");
+  let disposeAlmanacLayout = null;
+  let dateInfoMotion = null;
+  let almanacMotion = null;
+  let renderedAlmanacKey = null;
+  let functionTabMotion = null;
+  let dateViewMotion = null;
+  let functionTabOrder = [];
+  const functionTab = (id) =>
+    toolIds.includes(id) ? "tools" : dateViews.includes(id) ? "history" : id;
+  function navigate(id, afterRender) {
+    if (disposed) return;
+    const commit = () => {
+      if (disposed) return;
+      active = id;
+      if (dateViews.includes(id)) selectedDateView = id;
+      rememberTab();
+      render();
+      afterRender?.();
+    };
+    if (!date || !functionTabMotion) {
+      commit();
+      return;
+    }
+    if (
+      dateViews.includes(active) &&
+      dateViews.includes(id) &&
+      dateViewMotion &&
+      !functionTabMotion.running
+    ) {
+      dateViewMotion.request({
+        key: id,
+        order: dateViews,
+        instant: WorkTimeApp.i18n.changing,
+        commit,
+      });
+      return dateViewMotion.whenIdle();
+    }
+    dateViewMotion?.finish();
+    functionTabMotion.request({
+      key: functionTab(id),
+      order: functionTabOrder,
+      instant: WorkTimeApp.i18n.changing,
+      commit,
+    });
+    tabController?.select(functionTabMotion.target);
+  }
+  function syncDateDisplay() {
+    WorkTimeApp.ui.workspaceViews.DateInfoDisplay(dateSwitch, {
+      showAlmanac: !!WorkTimeApp.i18n.config.almanac,
+      value: selectedDateView,
+      getValue: () => dateViewMotion?.target ?? selectedDateView,
+      onChange(value) {
+        return navigate(value, () => {
+          panel.scrollTop = 0;
+        });
+      },
+    });
   }
   dateHeader.append(dateHeading, dateSwitch);
   dateHeader.hidden = true;
@@ -185,7 +214,12 @@
     const items = [...notices.querySelectorAll(".info-notification")].filter(
       (item) => {
         for (let e = item; e && e !== notices; e = e.parentElement) {
-          if (e.hidden || e.classList.contains("hidden")) return false;
+          if (
+            e.hidden ||
+            e.classList.contains("hidden") ||
+            e.classList.contains("notification-dismissed")
+          )
+            return false;
         }
         return true;
       },
@@ -219,6 +253,7 @@
       !translatingAlerts &&
       active !== "notifications"
     ) {
+      dateViewMotion?.finish();
       active = "notifications";
       render();
       notices.scrollTop = 0;
@@ -254,90 +289,36 @@
     timer = null,
     disposed = true,
     unsubscribeWeather = null;
-  let countdownFocus = null,
-    focusAnimation = null;
-  const focusMotion = WorkTimeApp.ui.animationCompat?.preference();
-  function stopFocusAnimation() {
-    focusAnimation?.cancel();
-    focusAnimation = null;
-  }
-  function animateFocusChange(entering) {
-    stopFocusAnimation();
-    if (focusMotion?.matches || disposed || document.hidden) return;
-    const target = entering
-      ? countdownNodes?.box
-      : document.querySelector(".wrap") || panel;
-    if (!target) return;
-    focusAnimation = WorkTimeApp.ui.animationCompat?.animate(
-      target,
-      [
-        { opacity: 0, transform: "translateY(8px) scale(0.97)" },
-        { opacity: 1, transform: "translateY(0) scale(1)" },
-      ],
-      { duration: 300, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
-    );
-  }
   const focusButton = node("button", undefined, "countdown-focus-toggle");
   focusButton.type = "button";
   focusButton.id = "countdownFocusToggle";
+  const countdownFocus = WorkTimeApp.ui.createCountdownFocus({
+    panel,
+    button: focusButton,
+    onChange: updateFocusButton,
+  });
   function updateFocusButton() {
-    const label = countdownFocus
+    const label = countdownFocus.isOpen
       ? WorkTimeApp.i18n.t("copy.f4489cd631")
       : WorkTimeApp.i18n.t("copy.a34e15168a");
     focusButton.dataset.hintText = label;
     focusButton.setAttribute("aria-label", label);
-    focusButton.setAttribute("aria-pressed", String(!!countdownFocus));
+    focusButton.setAttribute("aria-pressed", String(countdownFocus.isOpen));
     focusButton.innerHTML = WorkTimeApp.ui
       .createElements(document)
-      .icon(countdownFocus ? "hide" : "expand-content");
+      .icon(countdownFocus.isOpen ? "minus" : "window-maximize");
   }
   updateFocusButton();
   function exitCountdownFocus(restoreFocus = true) {
-    if (!countdownFocus) return;
-    stopFocusAnimation();
-    const { branches, ancestors, x, y } = countdownFocus;
-    countdownFocus = null;
-    document.body.classList.remove("is-countdown-focused");
-    for (const [element, inert] of branches) {
-      element.inert = inert;
-      element.classList.remove("countdown-focus-hidden");
-    }
-    for (const element of ancestors)
-      element.classList.remove("countdown-focus-ancestor");
-    updateFocusButton();
-    g.scrollTo(x, y);
-    if (restoreFocus && focusButton.isConnected)
-      focusButton.focus({ preventScroll: true });
-    if (restoreFocus) animateFocusChange(false);
+    countdownFocus.close({ animate: restoreFocus, restoreFocus });
   }
   function toggleCountdownFocus() {
-    if (countdownFocus) return exitCountdownFocus();
     if (disposed || active !== "countdown") return;
-    const branches = [],
-      ancestors = [];
-    let current = panel;
-    while (current.parentElement) {
-      const parent = current.parentElement;
-      for (const sibling of parent.children) {
-        if (sibling === current) continue;
-        branches.push([sibling, sibling.inert]);
-        sibling.inert = true;
-        sibling.classList.add("countdown-focus-hidden");
-      }
-      if (parent === document.body) break;
-      ancestors.push(parent);
-      parent.classList.add("countdown-focus-ancestor");
-      current = parent;
-    }
-    countdownFocus = { branches, ancestors, x: g.scrollX, y: g.scrollY };
-    document.body.classList.add("is-countdown-focused");
-    updateFocusButton();
-    focusButton.focus({ preventScroll: true });
-    animateFocusChange(true);
+    countdownFocus.toggle();
   }
   function onFocusKeydown(event) {
     if (event.target.closest?.("#musicDialog")) return;
-    if (!countdownFocus) return;
+    if (!countdownFocus.isOpen) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -384,26 +365,18 @@
       restIcon.setAttribute("focusable", "false");
       restIcon.innerHTML =
         '<g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M70 44h7a11 11 0 0 1 0 22H67"/><path d="M22 43h48l-3 23a18 18 0 0 1-18 16h-6a18 18 0 0 1-18-16Z" fill="currentColor" fill-opacity=".2"/><ellipse cx="46" cy="43" rx="24" ry="5"/><path d="M15 86h63"/><g class="countdown-rest-steam"><path d="M34 30c-10-10 10-13 0-24M48 28c-10-10 10-13 0-24M62 30c-10-10 10-13 0-24"/></g></g>';
-      const scenery = document.createElementNS(
+      const doneIcon = document.createElementNS(
         "http://www.w3.org/2000/svg",
         "svg",
       );
-      scenery.classList.add("countdown-scenery");
-      scenery.setAttribute("viewBox", "0 0 800 500");
-      scenery.setAttribute("preserveAspectRatio", "xMidYMid slice");
-      scenery.setAttribute("aria-hidden", "true");
-      scenery.setAttribute("focusable", "false");
-      scenery.innerHTML =
-        '<defs><linearGradient id="countdown-sky" x2="0" y2="1"><stop stop-color="#e1f1ee"/><stop offset="1" stop-color="#fff0dc"/></linearGradient><linearGradient id="countdown-hills" x2="0" y2="1"><stop stop-color="#93bdb0"/><stop offset="1" stop-color="#d5e7df"/></linearGradient></defs>' +
-        '<path fill="url(#countdown-sky)" d="M0 0h800v500H0z"/>' +
-        '<g class="countdown-sunset"><circle cx="620" cy="285" r="82" fill="#efc995" opacity=".12"/><circle cx="620" cy="285" r="58" fill="#edbb84" opacity=".2"/><circle cx="620" cy="285" r="37" fill="#eab483" opacity=".7"/></g>' +
-        '<g class="countdown-clouds" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" opacity=".55"><path d="M60 130h80m-55 15h100M510 100h100m-65 16h110"/></g>' +
-        '<g class="countdown-stars" fill="#6c9c92"><circle cx="120" cy="76" r="2"/><circle cx="690" cy="155" r="2.5"/><circle cx="440" cy="58" r="2"/><path d="m235 130 2-6 2 6 6 2-6 2-2 6-2-6-6-2zM735 63l2-6 2 6 6 2-6 2-2 6-2-6-6-2z"/></g>' +
-        '<path fill="url(#countdown-hills)" opacity=".5" d="M0 360Q90 265 210 356T430 365T650 330T850 355V500H0Z"/>' +
-        '<path fill="#80ad9e" opacity=".25" d="M0 410Q130 330 280 405T540 415T800 365V500H0Z"/>' +
-        '<path fill="#629b8d" opacity=".18" d="M0 450Q160 380 350 448T800 420V500H0Z"/>';
-      panel.replaceChildren(focusButton, scenery, box);
-      box.append(restIcon);
+      doneIcon.classList.add("countdown-done-icon");
+      doneIcon.setAttribute("viewBox", "0 0 64 64");
+      doneIcon.setAttribute("aria-hidden", "true");
+      doneIcon.setAttribute("focusable", "false");
+      doneIcon.innerHTML =
+        '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 40a14 14 0 0 1 28 0M8 40h48M16 48h32M24 55h16M32 10v7M11 20l5 5M53 20l-5 5M5 32h6M53 32h6"/></g>';
+      panel.replaceChildren(focusButton, box);
+      box.append(restIcon, doneIcon);
       box.append(message, time, end);
       countdownNodes = { box, message, time, end };
     }
@@ -440,38 +413,22 @@
       );
     if (active === "almanac" && !WorkTimeApp.i18n.config.almanac)
       active = selectedDateView = defaultDateView;
+    const almanacKey =
+      active === "almanac" ? `${date}:${WorkTimeApp.i18n.language}` : null;
+    const previousAlmanac =
+      almanacKey &&
+      renderedAlmanacKey &&
+      almanacKey !== renderedAlmanacKey &&
+      !functionTabMotion?.running &&
+      !dateViewMotion?.running
+        ? almanacMotion?.capture()
+        : null;
+    if (!previousAlmanac) almanacMotion?.cancel();
+    renderedAlmanacKey = null;
     if (active !== "countdown") exitCountdownFocus(false);
     synchronizeTimer();
-    const view = active;
-    if (renderedView !== null && renderedView !== view) {
-      const surface = (id) =>
-        id === "tools" || toolIds.includes(id)
-          ? toolsPanel
-          : id === "notifications"
-            ? notices
-            : id === "games"
-              ? gamesPanel
-              : id === "music"
-                ? musicPanel
-                : id === "reader"
-                  ? readerPanel
-                  : id === "typing"
-                    ? typingPanel
-                    : id === "vocabulary"
-                      ? vocabularyPanel
-                      : panel;
-      if (surface(renderedView) !== surface(view))
-        WorkTimeApp.ui.motion?.stop(surface(renderedView));
-      WorkTimeApp.ui.motion?.play(surface(view));
-    }
-    renderedView = view;
-    tabController?.select(
-      toolIds.includes(active)
-        ? "tools"
-        : dateViews.includes(active)
-          ? "history"
-          : active,
-    );
+    renderedView = active;
+    tabController?.select(functionTabMotion?.target ?? functionTab(active));
     notices.hidden = active !== "notifications";
     panel.hidden =
       active === "notifications" ||
@@ -491,15 +448,28 @@
     typingPanel.hidden = active !== "typing";
     vocabularyPanel.hidden = active !== "vocabulary";
     const grouped = dateViews.includes(active);
+    const contentMotion = dateInfoMotion?.begin(
+      grouped ? `${active}:${date}:${WorkTimeApp.i18n.language}` : null,
+      {
+        animateEntry:
+          !functionTabMotion?.running &&
+          !dateViewMotion?.running &&
+          !previousAlmanac,
+      },
+    );
     dateHeader.hidden = !grouped;
     area.classList.toggle("has-date-context", grouped);
-    dateHeading.textContent =
+    const headingText =
       WorkTimeApp.i18n.language !== "zh-CN"
         ? WorkTimeApp.i18n.date(date)
         : date;
+    WorkTimeApp.ui.numbers.set(dateHeading, headingText, {
+      animateInitial: false,
+      animateWhole: false,
+      preserveText: true,
+    });
     dateHeading.dateTime = date;
-    dateViewSelect.value = selectedDateView;
-    dateSelectView?.sync();
+    syncDateDisplay();
     area.classList.toggle("has-date-info", active !== "notifications");
     WorkTimeApp.services.weather?.setDemand("details", active === "weather");
     WorkTimeApp.ui.music.refresh();
@@ -516,9 +486,13 @@
       active === "vocabulary"
     )
       return;
+    // Unmount the React timeline before a controller replaces panel children.
+    WorkTimeApp.ui.workspaceViews.dispose(historyTimeline);
+    disposeAlmanacLayout?.();
+    disposeAlmanacLayout = null;
     panel.setAttribute(
       "aria-labelledby",
-      grouped ? dateViewLabel.id : "date-tab-" + active,
+      grouped ? "dateContextView" : "date-tab-" + active,
     );
     panel.classList.toggle("countdown-panel", active === "countdown");
     panel.classList.toggle("almanac-panel", active === "almanac");
@@ -537,9 +511,7 @@
       const requestedDate = date;
       const requestedLanguage = WorkTimeApp.i18n.language;
       const requestedView = active;
-      panel.replaceChildren(
-        node("p", WorkTimeApp.i18n.t("copy.087b32dc6e"), "date-info-empty"),
-      );
+      contentMotion.loading(active, WorkTimeApp.i18n.t("copy.087b32dc6e"));
       (needsLunar
         ? WorkTimeApp.services.dateInfo.loadLunar()
         : WorkTimeApp.services.dateInfo.loadHistory(date)
@@ -547,6 +519,7 @@
         () => {
           if (
             !disposed &&
+            contentMotion.current() &&
             active === requestedView &&
             date === requestedDate &&
             WorkTimeApp.i18n.language === requestedLanguage
@@ -556,6 +529,7 @@
         (error) => {
           if (
             disposed ||
+            !contentMotion.current() ||
             active !== requestedView ||
             date !== requestedDate ||
             WorkTimeApp.i18n.language !== requestedLanguage
@@ -576,6 +550,7 @@
             ),
             retry,
           );
+          contentMotion.ready();
         },
       );
       return;
@@ -600,24 +575,16 @@
       panel.append(node("p", c.date || date, "date-info-date"));
     if (!c.ok) {
       panel.append(node("p", c.message, "date-info-empty"));
+      contentMotion.ready();
       return;
     }
     if (c.events) {
       if (!c.events.length) panel.append(node("p", c.empty, "date-info-empty"));
-      for (const e of c.events) {
-        const article = node("article", undefined, "history-event");
-        const entry = node("div", undefined, "history-event-content");
-        entry.append(
-          node(
-            "strong",
-            e.year < 0
-              ? WorkTimeApp.i18n.t("history.bce", { year: Math.abs(e.year) })
-              : String(e.year),
-          ),
-          node("p", e.text),
-        );
-        article.append(entry);
-        panel.append(article);
+      else {
+        panel.append(historyTimeline);
+        WorkTimeApp.ui.workspaceViews.HistoryTimeline(historyTimeline, {
+          events: c.events,
+        });
       }
     }
     if (c.almanac) {
@@ -659,16 +626,13 @@
         watermark.setAttribute("aria-hidden", "true");
         const activities = node("p", undefined, "almanac-activities");
         for (const text of values[WorkTimeApp.i18n.message(key)].split("、"))
-          activities.append(
-            node(
-              "span",
-              text,
-              text.length >= 4 ? "almanac-activity-wide" : undefined,
-            ),
-          );
+          activities.append(node("span", text));
         column.append(watermark, activities);
         grid.append(column);
       }
+      const divider = node("span", undefined, "almanac-divider");
+      divider.setAttribute("aria-hidden", "true");
+      grid.append(divider);
       const footer = node("div", undefined, "almanac-footer");
       footer.append(
         node(
@@ -684,16 +648,34 @@
       footer.append(details);
       sheet.append(grid, footer);
       panel.append(sheet);
+      disposeAlmanacLayout =
+        WorkTimeApp.ui.workspaceViews.mountAlmanacLayout(grid);
     } else if (c.sections) {
-      for (const section of c.sections) {
+      // Keep the compact solar-term block above the variable-length observances.
+      const sections = [...c.sections].sort(
+        (a, b) => Number(b.kind === "terms") - Number(a.kind === "terms"),
+      );
+      for (const section of sections) {
         const block = node("section", undefined, "festival-section");
         block.setAttribute("aria-label", section.label);
         if (section.kind) block.classList.add("festival-" + section.kind);
-        if (section.text) block.append(node("p", section.text));
+        block.append(node("h3", section.label, "festival-label"));
+        if (section.text)
+          block.append(node("p", section.text, "festival-content"));
         if (section.rows) {
           const dl = node("dl", undefined, "date-info-rows");
-          for (const [label, value] of section.rows)
-            dl.append(node("dt", label), node("dd", value));
+          for (const [label, value] of section.rows) {
+            const details = node("dd");
+            const term =
+              section.kind === "terms" &&
+              value.match(/^(.*?)\s*·\s*(\d{4}-\d{2}-\d{2})$/);
+            if (term) {
+              const date = node("time", term[2], "festival-term-date");
+              date.dateTime = term[2];
+              details.append(node("span", term[1], "festival-term-name"), date);
+            } else details.textContent = value;
+            dl.append(node("dt", label), details);
+          }
           block.append(dl);
         }
         if (section.links) {
@@ -759,6 +741,11 @@
         ),
       );
     panel.scrollTop = 0;
+    if (c.almanac) {
+      renderedAlmanacKey = almanacKey;
+      almanacMotion?.play(previousAlmanac);
+    }
+    contentMotion.ready();
   }
   function updateWeatherTabIcon() {
     const use = document.querySelector("#date-tab-weather use");
@@ -847,19 +834,7 @@
           icon: "music",
         });
     }
-    tabController = WorkTimeApp.ui.renderWorkspaceTabs(bar, tabs, (id) => {
-      if (id === "music") {
-        WorkTimeApp.ui.music.open();
-        return;
-      }
-      active = id === "history" ? selectedDateView : id;
-      rememberTab();
-      render();
-    });
-    WorkTimeApp.ui.music.refresh();
-    WorkTimeApp.ui.reader.refresh();
-    WorkTimeApp.ui.typing.refresh();
-    WorkTimeApp.ui.vocabulary.refresh();
+    functionTabOrder = tabs.map((tab) => tab.id);
     active =
       providers.some((p) => p.id === current) ||
       current === "music" ||
@@ -868,11 +843,29 @@
       current === "vocabulary"
         ? current
         : "notifications";
+    // Restore the selection in the first paint, even before setDate can render content.
+    tabController = WorkTimeApp.ui.renderWorkspaceTabs(
+      bar,
+      tabs,
+      (id) => {
+        if (id === "music") {
+          WorkTimeApp.ui.music.open();
+          return;
+        }
+        navigate(id === "history" ? selectedDateView : id);
+      },
+      functionTabMotion?.target ?? functionTab(active),
+    );
+    WorkTimeApp.ui.music.refresh();
+    WorkTimeApp.ui.reader.refresh();
+    WorkTimeApp.ui.typing.refresh();
+    WorkTimeApp.ui.vocabulary.refresh();
     if (date) render();
     updateNotificationBadge();
     updateWeatherTabIcon();
   }
   function onVisibility() {
+    if (document.hidden) countdownFocus.settle();
     if (!document.hidden) updateWeatherTabIcon();
     if (active === "countdown" && !document.hidden) render();
     else synchronizeTimer();
@@ -890,12 +883,23 @@
   }
   function dispose() {
     if (disposed) return;
-    stopFocusAnimation();
     exitCountdownFocus(false);
     disposed = true;
+    functionTabMotion?.dispose();
+    functionTabMotion = null;
+    dateViewMotion?.dispose();
+    dateViewMotion = null;
     directory.dispose();
-    dateSelectScope?.abort();
-    dateSelectView = null;
+    WorkTimeApp.ui.workspaceViews.dispose(dateSwitch);
+    WorkTimeApp.ui.workspaceViews.dispose(historyTimeline);
+    disposeAlmanacLayout?.();
+    disposeAlmanacLayout = null;
+    almanacMotion?.dispose();
+    almanacMotion = null;
+    renderedAlmanacKey = null;
+    dateInfoMotion?.dispose();
+    dateInfoMotion = null;
+    WorkTimeApp.ui.numbers.settle(dateHeading);
     events.dispose();
     WorkTimeApp.ui.renderWorkspaceTabs(bar, null);
     synchronizeTimer();
@@ -922,22 +926,36 @@
   function mount() {
     if (!disposed) return;
     disposed = false;
+    dateInfoMotion = WorkTimeApp.ui.workspaceViews.createDateInfoMotion(panel);
+    almanacMotion = WorkTimeApp.ui.workspaceViews.createAlmanacMotion(panel);
+    dateViewMotion = WorkTimeApp.ui.workspaceViews.createFunctionTabMotion(
+      panel,
+      {
+        current: () => selectedDateView,
+        surfaces: () => [panel],
+        animate: WorkTimeApp.ui.animationCompat?.animateHeld,
+        beforeLeave() {
+          almanacMotion?.cancel();
+          dateInfoMotion?.stopEntry();
+          WorkTimeApp.ui.motion?.stop(panel);
+        },
+      },
+    );
+    functionTabMotion = WorkTimeApp.ui.workspaceViews.createFunctionTabMotion(
+      area,
+      {
+        current: () => functionTab(active),
+        animate: WorkTimeApp.ui.animationCompat?.animateHeld,
+        beforeLeave() {
+          almanacMotion?.cancel();
+          dateInfoMotion?.stopEntry();
+          for (const element of area.children)
+            WorkTimeApp.ui.motion?.stop(element);
+        },
+      },
+    );
     renderedView = null;
-    syncDateSelect();
-    dateSelectScope = new AbortController();
-    dateSelectView = WorkTimeApp.ui.workspaceViews.createWorkspaceSelect({
-      host: dateSwitch,
-      select: dateViewSelect,
-      label: dateViewLabel,
-      signal: dateSelectScope.signal,
-      prefix: "date-context-select",
-    });
-    events.listen(dateViewSelect, "change", () => {
-      active = selectedDateView = dateViewSelect.value;
-      rememberTab();
-      render();
-      panel.scrollTop = 0;
-    });
+    syncDateDisplay();
     badgeObserver.observe(notices, {
       subtree: true,
       childList: true,
@@ -957,6 +975,8 @@
     synchronizeDevelopment();
   }
   function refreshLanguage() {
+    dateViewMotion?.finish();
+    functionTabMotion?.finish();
     // Refresh the alert baseline after every synchronous language listener has
     // translated its notices, including the following MutationObserver delivery.
     translatingAlerts = true;
@@ -969,7 +989,7 @@
     bar.setAttribute("aria-label", WorkTimeApp.i18n.t("copy.b0f0d53b40"));
     if (hideAlmanac && active === "almanac")
       active = selectedDateView = defaultDateView;
-    syncDateSelect();
+    syncDateDisplay();
     updateFocusButton();
     refreshTabs();
     rememberTab();
@@ -990,9 +1010,7 @@
     },
     showVocabularyPanel() {
       if (disposed) return;
-      active = "vocabulary";
-      rememberTab();
-      render();
+      navigate("vocabulary");
     },
     hideReaderPanel() {
       if (disposed || active !== "reader") return;
@@ -1000,25 +1018,23 @@
     },
     showReaderPanel() {
       if (disposed || !isDevelopmentEnabled()) return;
-      active = "reader";
-      rememberTab();
-      render();
-      bar.closest(".editor").dispatchEvent(
-        new CustomEvent("worktime:auxiliaryrequest", {
-          detail: { id: "reader", open: true },
-        }),
-      );
+      navigate("reader", () => {
+        bar.closest(".editor").dispatchEvent(
+          new CustomEvent("worktime:auxiliaryrequest", {
+            detail: { id: "reader", open: true },
+          }),
+        );
+      });
     },
     showMusicPanel() {
       if (disposed) return;
-      active = "music";
-      rememberTab();
-      render();
-      bar.closest(".editor").dispatchEvent(
-        new CustomEvent("worktime:auxiliaryrequest", {
-          detail: { id: "music", open: true },
-        }),
-      );
+      navigate("music", () => {
+        bar.closest(".editor").dispatchEvent(
+          new CustomEvent("worktime:auxiliaryrequest", {
+            detail: { id: "music", open: true },
+          }),
+        );
+      });
     },
     selectTab(id) {
       const button = bar.querySelector('[data-tab="' + id + '"]');

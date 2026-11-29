@@ -60,6 +60,27 @@ svg:has(> use[href^="#icon-"]) {
   --ui-highlight: var(--accent-light, #e3f3ec);
   --ui-danger: var(--danger, #ae3340);
 }
+
+.ant-btn.ant-btn-color-dangerous:is(
+    .ant-btn-variant-outlined,
+    .ant-btn-variant-dashed
+  ) {
+  --ant-btn-border-color: color-mix(
+    in srgb,
+    var(--ant-btn-color-base) 82%,
+    var(--ant-btn-bg-color-container)
+  );
+}
+
+/* The sidebar's paper token stays light, even under Ant's dark algorithm. */
+:where(.dark-mode)
+  .ant-btn.ant-btn-color-dangerous:is(
+    .ant-btn-variant-outlined,
+    .ant-btn-variant-dashed
+  ) {
+  --ant-btn-bg-color-container: var(--ant-color-bg-elevated);
+}
+
 .hw-button:not(
   :where(.editor .ant-input, .editor .ant-input-number-input, .editor .ant-btn)
 ),
@@ -361,11 +382,6 @@ svg:has(> use[href^="#icon-"]) {
   box-sizing: border-box;
   border: 2px solid currentColor;
   border-radius: 7px;
-}
-.theme-card:has(input:focus-visible) .theme-swatch {
-  box-shadow:
-    0 0 0 2px var(--ui-surface, #fff),
-    0 0 0 4px var(--theme-option-color);
 }
 .theme-name {
   position: absolute;

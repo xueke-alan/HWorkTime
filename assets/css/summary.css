@@ -1458,10 +1458,10 @@ body .summary-sidebar .card.average-card .metric > .summary-number {
   opacity: 0;
 }
 .number-sign-in {
-  animation: number-sign-fade 240ms ease-out both;
+  animation: number-sign-fade 240ms ease-out backwards;
 }
 .number-sign-out {
-  animation: number-sign-fade 240ms ease-out both reverse;
+  animation: number-sign-fade 240ms ease-out backwards reverse;
 }
 @keyframes number-sign-fade {
   from {
@@ -1477,8 +1477,9 @@ body .summary-sidebar .card.average-card .metric > .summary-number {
 .summary-number-track {
   display: block;
   position: relative;
-  transform: translate3d(0, 0, 0);
-  backface-visibility: hidden;
+  /* Only rolling digits need compositing. Promoting every resting digit made
+     layer construction dominate every frame in calendars with real records. */
+  transform: none;
   line-height: 1.3;
 }
 .summary-number-outgoing {
@@ -1705,14 +1706,17 @@ body .summary-sidebar .sidebar-import-history > h3 {
   padding-inline: 0.428571rem;
 }
 body .summary-sidebar .sidebar-import-history .import-history-item {
+  display: grid;
+  row-gap: 6px;
   width: 100%;
   margin-top: 0;
   margin-bottom: 0.571429rem;
-  padding: 0.571429rem;
+  padding: 10px;
   border-radius: var(--ui-radius);
 }
 body .summary-sidebar .sidebar-import-history .import-history-item h3 {
   margin: 0;
+  line-height: 1.35;
 }
 body .summary-sidebar .sidebar-import-history .import-history-item > .row {
   flex-wrap: nowrap;
@@ -1730,7 +1734,7 @@ body .summary-sidebar .sidebar-import-history .import-history-item .row button {
 }
 body .summary-sidebar .sidebar-import-history .import-history-meta {
   font-size: 0.857143rem;
-  margin-top: 0.428571rem;
+  margin-top: 0;
   line-height: 1.5;
 }
 body .summary-sidebar #importDialog .import-footer-actions { grid-template-columns: 1fr; }
@@ -1739,6 +1743,7 @@ body .summary-sidebar #importDialog .import-footer-actions { grid-template-colum
 .sidebar-history-heading > span { font-size: 0.785714rem; white-space: nowrap; }
 body .summary-sidebar .sidebar-import-history .import-history-item h3 { font-size: 1rem; }
 body .summary-sidebar .sidebar-import-history .import-history-item .row button {
+  --control-height: 1.428571rem;
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -1825,7 +1830,7 @@ body .summary-sidebar #importDialog.sidebar-oa-pane .import-dialog-foot {
 body :is(#sourceBody, #importDialog) .import-parsed-list { gap: 0; }
 body :is(#sourceBody, #importDialog) .import-parsed-list > article {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1.4fr);
+  grid-template-columns: max-content minmax(0, 1fr);
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
@@ -1840,29 +1845,38 @@ body :is(#sourceBody, #importDialog) .import-parsed-list > article {
 }
 body :is(#sourceBody, #importDialog) .import-parsed-list > article > span { text-align: right; }
 body :is(#sourceBody, #importDialog) .import-parsed-list > article:last-child { padding-bottom: 0.857143rem; }
-body :is(#sourceBody, #importDialog) .import-parsed-list > article > .import-record-anomaly { color: #ae7814; font-size: 0.785714rem; }
 body :is(#sourceBody, #importDialog) .import-parsed-list > article > strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.285714rem;
   grid-column: 1;
   grid-row: 1;
   text-align: left;
 }
-body :is(#sourceBody, #importDialog) .import-parsed-list > article > span:not(.import-record-anomaly, .import-record-rest-day) {
-  grid-column: 3;
-  grid-row: 1;
-}
-body :is(#sourceBody, #importDialog) .import-parsed-list > article > :is(.import-record-anomaly, .import-record-rest-day) {
+body :is(#sourceBody, #importDialog) .import-parsed-list > article > span {
   grid-column: 2;
   grid-row: 1;
-  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+body :is(#sourceBody, #importDialog) :is(.import-record-anomaly, .import-record-conflict) {
+  display: inline-flex;
+  flex: none;
+}
+body :is(#sourceBody, #importDialog) .import-record-anomaly {
+  color: var(--ui-badge-warning-text, #ae7814);
+}
+body :is(#sourceBody, #importDialog) .import-record-conflict { color: var(--muted); }
+body :is(#sourceBody, #importDialog) :is(.import-record-anomaly, .import-record-conflict) > .ui-icon {
+  width: 1rem;
+  height: 1rem;
 }
 body :is(#sourceBody, #importDialog) .import-parsed-list > article > strong,
 body :is(#sourceBody, #importDialog) .import-parsed-list > article > span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   font-size: 0.857143rem;
-  white-space: nowrap;
 }
+body :is(#sourceBody, #importDialog) .import-parsed-list > article > strong { white-space: nowrap; }
 body #importDialog #importSummary {
   display: block;
   min-width: 0;
@@ -1932,15 +1946,32 @@ body .summary-sidebar #importDialog #importRows > article > strong {
   padding-inline-start: 0.428571rem;
 }
 body #importDialog #importRows > article > strong,
-body #importDialog #importRows > article > span { font-size: 0.857143rem; white-space: nowrap; }
+body #importDialog #importRows > article > span { font-size: 0.857143rem; }
 body #importDialog #importRows > article > span:not(.import-record-anomaly) { color: var(--muted); }
-body #importDialog #importRows .conflict,
-body #importDialog #importRows select,
 body #importDialog #importRows article > div { grid-column: 1 / -1; width: 100%; min-width: 0; }
-body #importDialog .sidebar-history-heading { flex-wrap: nowrap; align-items: baseline; }
+body #importDialog .sidebar-history-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+body #importDialog .sidebar-history-heading > h3 { grid-column: 1; grid-row: 1; }
+body #importDialog .sidebar-history-heading > .import-history-merge {
+  --control-height: 28px;
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  height: 28px;
+  padding-inline: 8px;
+  font-size: 12px;
+}
 body #importDialog .sidebar-history-heading #importHistoryCount {
-  margin-right: 0;
-  text-align: right;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin-inline: 0;
+  padding-inline: 0.428571rem;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 /* Keep text inset while aligning the raw field to the sidebar action edges. */
 body .summary-sidebar #sourceDialog.import-detail-view #sourceBody {

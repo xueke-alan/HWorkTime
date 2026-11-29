@@ -37,14 +37,16 @@ body .work-body > .sidebar-brand {
   --toolbar-column-gap: 0.5rem;
   --workspace-view-gap: 24px;
 }
-.workspace-header-controls .ant-btn-icon {
+.workspace-header-controls .ant-btn-icon,
+.workspace-header-controls .hw-btn-leading {
   color: var(--toolbar-icon-color);
 }
 .workspace-tool-buttons .ant-btn-variant-solid[aria-pressed="true"] {
   background-color: var(--ant-btn-bg-color);
   border-color: var(--ant-btn-border-color);
 }
-.workspace-tool-buttons .ant-btn-variant-solid .ant-btn-icon {
+.workspace-tool-buttons .ant-btn-variant-solid .ant-btn-icon,
+.workspace-tool-buttons .ant-btn-variant-solid .hw-btn-leading {
   color: var(--ant-btn-text-color);
 }
 .workspace-header-controls .ant-btn-icon svg,
@@ -168,18 +170,69 @@ body .workspace-header .month-controls {
   display: none !important;
 }
 .workspace-tool-buttons .agenda-toolbar-slot {
-  width: var(--icon-button-width);
-}
-.workspace-tool-buttons
-  .agenda-toolbar-slot:has(
-    > :is(#yearViewToggle, #agendaViewToggle):not([hidden])
-  ) {
+  display: grid;
   width: max-content;
+  min-height: var(--control-height);
+  overflow: clip;
+  overflow-clip-margin: 12px;
+  isolation: isolate;
+}
+.workspace-tool-buttons .agenda-toolbar-slot > [hidden] {
+  display: none !important;
+  visibility: hidden !important;
+}
+.workspace-tool-buttons .workspace-context-actions[hidden] {
+  display: none !important;
 }
 .workspace-tool-buttons
   .agenda-toolbar-slot
-  > :is(button, #yearViewToggle, #agendaViewToggle) {
+  > [data-workspace-function]:not([hidden]) {
+  display: grid !important;
   grid-area: 1/1;
+  justify-self: end;
+  opacity: 0;
+  visibility: hidden;
+}
+.workspace-tool-buttons .agenda-toolbar-slot > :not([data-workspace-function]) {
+  display: none !important;
+}
+.workspace-tool-buttons
+  .agenda-toolbar-slot
+  > [data-workspace-function="month"] {
+  width: var(--icon-button-width);
+}
+.workspace-function-item > #batchToggle {
+  width: 100%;
+}
+.workspace-tool-buttons
+  .agenda-toolbar-slot:not([data-active-function])
+  > [data-workspace-function="month"],
+.workspace-tool-buttons
+  .agenda-toolbar-slot[data-active-function="month"]
+  > [data-workspace-function="month"],
+.workspace-tool-buttons
+  .agenda-toolbar-slot[data-active-function="year"]
+  > [data-workspace-function="year"],
+.workspace-tool-buttons
+  .agenda-toolbar-slot[data-active-function="agenda"]
+  > [data-workspace-function="agenda"] {
+  opacity: 1;
+  visibility: visible;
+}
+/* Paint is gated by one parent value, independently of React-controlled child
+   attributes and native fill effects. Inactive icon subtrees cannot resurface. */
+.workspace-tool-buttons
+  .agenda-toolbar-slot[data-active-function]:not([data-active-function="month"])
+  > [data-workspace-function="month"],
+.workspace-tool-buttons
+  .agenda-toolbar-slot:not([data-active-function="year"])
+  > [data-workspace-function="year"],
+.workspace-tool-buttons
+  .agenda-toolbar-slot:not([data-active-function="agenda"])
+  > [data-workspace-function="agenda"] {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 .workspace-header-controls {
   container-type: inline-size;
@@ -193,6 +246,19 @@ body .workspace-header .month-controls {
   }
   .workspace-context-actions:has(#agendaViewToggle:not([hidden]))
     .workspace-action-divider {
+    display: none;
+  }
+}
+@container (max-width: 300px) {
+  body .workspace-header .month-controls {
+    max-inline-size: 100%;
+    margin-inline-end: 0;
+    flex-wrap: wrap;
+  }
+  .workspace-tool-buttons #agendaViewToggle {
+    padding-inline: 0;
+  }
+  .workspace-tool-buttons #agendaViewToggle .ant-segmented-item-icon {
     display: none;
   }
 }

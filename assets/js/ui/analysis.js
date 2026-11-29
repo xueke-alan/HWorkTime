@@ -13,9 +13,14 @@ WorkTimeApp.ui.createAnalysis = function ({
   let currentData = null,
     lastSize = "",
     selectedDate = null,
+    selectedSegment = null,
     pinnedDate = null,
     linkedDate = null,
+    hoverTimer = 0,
+    hoveredDate = null,
+    hoveredSegment = null,
     sidebarSignature = "";
+  const hoverDelay = 160;
   const number = (value) => WorkTimeApp.i18n.number(value);
   const date = (value) =>
     WorkTimeApp.i18n.date(value, {
@@ -23,7 +28,7 @@ WorkTimeApp.ui.createAnalysis = function ({
       month: "numeric",
       day: "numeric",
     });
-  const { clock, chart, timelineLegend } =
+  const { clock, chart, chartLayout, chartLegend, timelineLegend } =
     WorkTimeApp.ui.createAnalysisGraphics({
       escape: esc,
       t,
@@ -48,10 +53,11 @@ WorkTimeApp.ui.createAnalysis = function ({
     preference: motionPreference,
   } = renderer;
   function metric(label, value, context, dates = [], display = null) {
+    if (value === "—") value = "-";
     const nextDay = t("nextDay") + " ",
       extended = value.startsWith(nextDay);
     const ratio = value.split(" / "),
-      empty = value === "—";
+      empty = value === "-";
     const valueMarkup =
       label === "overtimeDays"
         ? '<span class="analysis-metric-ratio" data-key="ratio" role="img" aria-label="' +
@@ -66,7 +72,7 @@ WorkTimeApp.ui.createAnalysis = function ({
           '<span class="analysis-metric-value" data-key="denominator" aria-hidden="true"' +
           (empty ? " hidden" : "") +
           ">" +
-          esc(ratio[1] || "—") +
+          esc(ratio[1] || "-") +
           "</span></span>"
         : '<span class="analysis-metric-value" data-key="value">' +
           esc(extended ? value.slice(nextDay.length) : value) +
@@ -77,17 +83,29 @@ WorkTimeApp.ui.createAnalysis = function ({
       title: display?.title ?? t(label),
       context,
       numeric:
-        '<span class="analysis-metric-next">' +
-        (extended ? esc(t("nextDay")) : "") +
-        "</span>" +
-        valueMarkup,
+        valueMarkup +
+        '<sup class="analysis-metric-next analysis-next-day" data-key="day-offset"' +
+        (extended ? ' aria-label="' + esc(t("nextDay")) + '"' : "") +
+        ">" +
+        (extended ? "+1" : "") +
+        "</sup>",
       dates: dates.map(date),
       remainingDateCount: number(Math.max(0, dates.length - 2)),
     };
   }
+  function cancelHover() {
+    if (hoverTimer) window.clearTimeout(hoverTimer);
+    hoverTimer = 0;
+    hoveredDate = null;
+    hoveredSegment = null;
+  }
   function positionTooltip() {
     const point = plot.querySelector(
-      '.analysis-range.is-selected [data-lane="start"]',
+      ".analysis-range.is-selected" +
+        (selectedSegment
+          ? '[data-segment-date="' + selectedSegment + '"]'
+          : "") +
+        ' [data-lane="start"]',
     );
     if (!selectedDate || !point) return;
     const chartBox = $("analysisChart").getBoundingClientRect(),
@@ -97,13 +115,17 @@ WorkTimeApp.ui.createAnalysis = function ({
       pointBox.top - chartBox.top - 4,
     );
   }
-  function selectDate(value) {
-    const day = currentData?.chartDays.find(
-      (item) => item.date === (value || linkedDate),
-    );
+  function selectDate(value, segmentDate = null) {
+    const day =
+      currentData &&
+      [...currentData.chartDays, ...(currentData.carryIn || [])].find(
+        (item) => item.date === (value || linkedDate),
+      );
     const next = day?.date || null;
-    if (next === selectedDate) return;
+    const segment = next ? segmentDate : null;
+    if (next === selectedDate && segment === selectedSegment) return;
     selectedDate = next;
+    selectedSegment = segment;
     renderSidebar(next);
     for (const group of plot.querySelectorAll(".analysis-range"))
       group.classList.toggle("is-selected", group.dataset.date === next);
@@ -125,7 +147,8 @@ WorkTimeApp.ui.createAnalysis = function ({
               {
                 key: "end",
                 label: t("end"),
-                value: clock(day.end),
+                value: clock(day.end % 1440),
+                next: day.end >= 1440,
                 tags: day.manualEnd
                   ? [{ key: "manual", label: t("manualTag") }]
                   : [],
@@ -151,39 +174,48 @@ WorkTimeApp.ui.createAnalysis = function ({
     );
   }
   function suggestedDays() {
-    if (!currentData) return [];
-    const days = currentData.days;
-    const latest = days.reduce(
-      (best, day) => (!best || day.end > best.end ? day : best),
-      null,
-    );
-    const earliest = days.reduce(
-      (best, day) => (!best || day.end < best.end ? day : best),
-      null,
-    );
-    const rest = days.find((day) => !day.work);
-    return [
-      ...new Map(
-        [latest, earliest, rest, ...days.toReversed()]
-          .filter(Boolean)
-          .map((day) => [day.date, day]),
-      ).values(),
-    ].slice(0, 3);
+    return currentData
+      ? WorkTimeApp.domain.statistics.selectAnalysisFocusDays(currentData.days)
+      : [];
+  }
+  function focusReason(day) {
+    if (day.date > currentData.asOf) return t("focusReasonPlanned");
+    if (!day.work)
+      return day.consecutiveDays > 0
+        ? t("focusReasonConsecutive", { days: number(day.consecutiveDays) })
+        : t("focusReasonRest");
+    const overtime = WorkTimeApp.i18n.duration(Math.max(0, day.overtime));
+    if (day.end >= 1440) return t("focusReasonOvernight", { value: overtime });
+    if (currentData.days.length === 1) return t("focusReasonOnly");
+    const suggestion = suggestedDays().find((item) => item.date === day.date);
+    if (suggestion?.reason === "overtime")
+      return t("focusReasonOvertime", { value: overtime });
+    if (suggestion?.reason === "routine")
+      return t(
+        suggestion.routineClock === "start"
+          ? "focusReasonRoutineStart"
+          : suggestion.routineClock === "end"
+            ? "focusReasonRoutineEnd"
+            : "focusReasonRoutine",
+      );
+    return t("focusReasonWorkload", {
+      overtime,
+      hours: WorkTimeApp.i18n.duration(day.minutes),
+    });
   }
   function pinDate(value) {
     if (!currentData?.chartDays.some((day) => day.date === value)) return;
     pinnedDate = value;
     renderSidebar(value);
   }
-  const minuteLabel = (value) =>
-    t("sidebarMinutes", { value: number(Math.round(value)) });
+  const minuteLabel = (value) => number(Math.round(value)) + " min";
   function renderSidebar(previewDate = null) {
     if (!currentData) return;
     const metrics = currentData.workdayMetrics,
       days = currentData.days,
-      focus = currentData.chartDays.find(
-        (day) => day.date === (previewDate || pinnedDate),
-      ),
+      focus =
+        currentData.chartDays.find((day) => day.date === previewDate) ||
+        currentData.chartDays.find((day) => day.date === pinnedDate),
       signature = JSON.stringify([
         lastSignature,
         WorkTimeApp.i18n.language,
@@ -194,7 +226,7 @@ WorkTimeApp.ui.createAnalysis = function ({
     sidebarSignature = signature;
     const month = WorkTimeApp.i18n.date(currentData.first, {
       year: "numeric",
-      month: "long",
+      month: WorkTimeApp.i18n.language === "en" ? "short" : "long",
       day: undefined,
     });
     const span = (value) =>
@@ -217,7 +249,7 @@ WorkTimeApp.ui.createAnalysis = function ({
         ? t("sidebarLateCluster", {
             period: t("sidebarPeriod" + buckets.indexOf(Math.max(...buckets))),
           })
-        : t("sidebarLateCount", { count: number(late.length) })
+        : ""
       : t("sidebarRecordsHint");
     let detail = null;
     if (focus) {
@@ -231,12 +263,10 @@ WorkTimeApp.ui.createAnalysis = function ({
           ? "—"
           : difference === 0
             ? t("unchanged")
-            : t(difference > 0 ? "later" : "earlier", {
-                value: number(Math.abs(difference)),
-              });
-      const source = t(
-        future ? "sidebarPlanned" : focus.manual ? "manualRecord" : "observed",
-      );
+            : (difference > 0 ? "+" : "−") +
+              (Math.abs(difference) > 999
+                ? WorkTimeApp.i18n.duration(Math.abs(difference))
+                : minuteLabel(Math.abs(difference)));
       detail = {
         title: date(focus.date) + " · " + WorkTimeApp.i18n.weekday(focus.date),
         kind: t(
@@ -246,6 +276,7 @@ WorkTimeApp.ui.createAnalysis = function ({
               ? "holidayOvertime"
               : "restOvertime",
         ),
+        reason: focusReason(focus),
         times: [focus.start, focus.end].map((minutes) => ({
           next: minutes >= 1440,
           clock: clock(minutes >= 1440 ? minutes % 1440 : minutes),
@@ -257,15 +288,31 @@ WorkTimeApp.ui.createAnalysis = function ({
           },
           { label: t("sidebarDepartureDelta"), value: delta },
         ],
-        source:
-          source +
-          " · " +
-          t(future ? "sidebarExcluded" : "sidebarBreaksDeducted"),
+        source: future
+          ? t("sidebarPlanned") + " · " + t("sidebarExcluded")
+          : "",
       };
     }
     WorkTimeApp.ui.renderAnalysisSidebar({
       month,
       observation,
+      observationMetrics:
+        metrics.count > 1
+          ? [
+              {
+                label: t("sidebarArrivalSpread"),
+                value: span(
+                  metrics.latestStart.minutes - metrics.earliest.minutes,
+                ),
+              },
+              {
+                label: t("sidebarDepartureSpread"),
+                value: span(
+                  metrics.latest.minutes - metrics.earliestEnd.minutes,
+                ),
+              },
+            ]
+          : [],
       context,
       live: previewDate && previewDate !== pinnedDate ? "off" : "polite",
       choices: suggestedDays().map((day) => ({
@@ -277,39 +324,23 @@ WorkTimeApp.ui.createAnalysis = function ({
       scope: [
         {
           label: t("sidebarValidDays"),
-          value: t("days", { count: number(days.length) }),
+          value: number(days.length) + " d",
         },
         {
           label: t("sidebarWorkday") + " / " + t("sidebarRestDays"),
           value:
             number(metrics.count) +
             " / " +
-            number(days.filter((day) => !day.work).length),
-        },
-        {
-          label: t("manualRecord"),
-          value: t(
-            currentData.includeManual
-              ? "sidebarIncluded"
-              : "sidebarNotIncluded",
-          ),
+            number(days.filter((day) => !day.work).length) +
+            " d",
         },
       ],
-      comparison: t("sidebarComparisonRange", {
-        current:
-          date(currentData.comparison.currentStart) +
-          "–" +
-          date(currentData.comparison.currentEnd),
-        previous:
-          date(currentData.comparison.previousStart) +
-          "–" +
-          date(currentData.comparison.previousEnd),
-      }),
     });
   }
   events.listen($("analysisFocusDates"), "click", (event) => {
     const button = event.target.closest("[data-analysis-focus]");
     if (button) {
+      cancelHover();
       linkedDate = button.dataset.analysisFocus;
       pinDate(linkedDate);
       selectDate(linkedDate);
@@ -317,6 +348,7 @@ WorkTimeApp.ui.createAnalysis = function ({
   });
   events.listen($("analysisFocusDates"), "keydown", (event) => {
     if (event.key === "Escape") {
+      cancelHover();
       linkedDate = null;
       selectDate(null);
     }
@@ -326,6 +358,15 @@ WorkTimeApp.ui.createAnalysis = function ({
     const group = target?.closest?.(".analysis-range, .analysis-day");
     return group?.hasAttribute("data-exiting") ? null : group;
   };
+  const hoverGroupFrom = (target) => {
+    const hit = target?.closest?.(".analysis-hit");
+    return hit ? groupFrom(hit) : null;
+  };
+  function leaveHover() {
+    cancelHover();
+    const group = groupFrom(window.document.activeElement);
+    selectDate(group?.dataset.date, group?.dataset.segmentDate);
+  }
   events.listen(
     $("analysisMetrics"),
     "toggle",
@@ -337,36 +378,78 @@ WorkTimeApp.ui.createAnalysis = function ({
     },
     true,
   );
-  events.listen(plot, "scroll", positionTooltip);
-  events.listen(plot, "pointerover", (event) => {
-    const group = groupFrom(event.target);
-    selectDate(
-      group?.dataset.date ||
-        groupFrom(window.document.activeElement)?.dataset.date,
-    );
+  events.listen(plot, "scroll", () => {
+    leaveHover();
+    positionTooltip();
   });
-  events.listen(plot, "pointerleave", () =>
-    selectDate(groupFrom(window.document.activeElement)?.dataset.date),
-  );
-  events.listen(plot, "focusin", (event) =>
-    selectDate(groupFrom(event.target)?.dataset.date),
-  );
+  events.listen(plot, "pointerover", (event) => {
+    if (event.pointerType === "touch") return;
+    const group = hoverGroupFrom(event.target);
+    if (!group) return;
+    // Pointer inspection takes over any popup opened by the sidebar selector.
+    linkedDate = null;
+    groupFrom(window.document.activeElement)?.blur();
+    const date = group.dataset.date,
+      segment = group.dataset.segmentDate;
+    if (hoveredDate === date && hoveredSegment === segment) return;
+    cancelHover();
+    hoveredDate = date;
+    hoveredSegment = segment;
+    if (selectedDate === date) {
+      selectDate(date, segment);
+      return;
+    }
+    selectDate(null);
+    hoverTimer = window.setTimeout(() => {
+      hoverTimer = 0;
+      if (
+        hoveredDate === date &&
+        hoveredSegment === segment &&
+        getView().analysisMode &&
+        !window.document.hidden
+      )
+        selectDate(date, segment);
+    }, hoverDelay);
+  });
+  events.listen(plot, "pointerout", (event) => {
+    const group = hoverGroupFrom(event.target),
+      next = hoverGroupFrom(event.relatedTarget);
+    if (
+      group &&
+      (next?.dataset.date !== group.dataset.date ||
+        next?.dataset.segmentDate !== group.dataset.segmentDate)
+    )
+      leaveHover();
+  });
+  events.listen(plot, "pointerleave", leaveHover);
+  events.listen(plot, "focusin", (event) => {
+    cancelHover();
+    linkedDate = null;
+    const group = groupFrom(event.target);
+    selectDate(group?.dataset.date, group?.dataset.segmentDate);
+  });
   events.listen(plot, "focusout", (event) => {
+    cancelHover();
     if (!plot.contains(event.relatedTarget)) selectDate(null);
   });
   events.listen(plot, "pointerdown", (event) => {
     const group = groupFrom(event.target);
     if (!group) return;
+    cancelHover();
     // Pointer clicks must not create a focus selection that survives hover.
     event.preventDefault();
     linkedDate = null;
     groupFrom(window.document.activeElement)?.blur();
     pinDate(group.dataset.date);
-    selectDate(event.pointerType === "touch" ? null : group.dataset.date);
+    selectDate(
+      event.pointerType === "touch" ? null : group.dataset.date,
+      group.dataset.segmentDate,
+    );
   });
   events.listen(plot, "keydown", (event) => {
     const group = groupFrom(event.target);
     if (!group) return;
+    cancelHover();
     const groups = [
         ...plot.querySelectorAll(
           group.matches(".analysis-day")
@@ -401,23 +484,39 @@ WorkTimeApp.ui.createAnalysis = function ({
     if (!currentData || !getView().analysisMode) return;
     const desktop = window.matchMedia("(min-width: 1151px)").matches,
       bounds = plot.getBoundingClientRect(),
-      width = desktop ? Math.round(bounds.width) : 760,
+      width = desktop
+        ? Math.round(bounds.width)
+        : Math.max(760, Math.round(bounds.width)),
       height = desktop ? Math.round(bounds.height) : 420,
       size = width + ":" + height;
     if (width < 1 || height < 1 || size === lastSize) return;
+    cancelHover();
     const focusedGroup = groupFrom(window.document.activeElement),
       focused = focusedGroup?.dataset.date,
+      focusedSegment = focusedGroup?.dataset.segmentDate,
       focusKind = focusedGroup?.matches(".analysis-day")
         ? ".analysis-day"
         : ".analysis-range";
     lastSize = size;
+    $("analysisDetails").style.setProperty(
+      "--analysis-legend-inset",
+      chartLayout(currentData, width).center(0) + "px",
+    );
     syncMarkup(plot, chart(currentData, width, height));
-    const previous = selectedDate;
+    const previous = selectedDate,
+      previousSegment = selectedSegment;
     selectedDate = null;
-    selectDate(previous);
+    selectDate(previous, previousSegment);
     if (focused) {
       const nextFocus = plot.querySelector(
-        focusKind + '[data-date="' + focused + '"]:not([data-exiting])',
+        focusKind +
+          '[data-date="' +
+          focused +
+          '"]' +
+          (focusedSegment
+            ? '[data-segment-date="' + focusedSegment + '"]'
+            : "") +
+          ":not([data-exiting])",
       );
       (nextFocus || $("analysisChart")).focus({ preventScroll: true });
     }
@@ -426,7 +525,7 @@ WorkTimeApp.ui.createAnalysis = function ({
     const bounds = plot.getBoundingClientRect();
     const size = window.matchMedia("(min-width: 1151px)").matches
       ? Math.round(bounds.width) + ":" + Math.round(bounds.height)
-      : "760:420";
+      : Math.max(760, Math.round(bounds.width)) + ":420";
     if (size === lastSize) return;
     stopMotion();
     renderer.animated = false;
@@ -467,14 +566,18 @@ WorkTimeApp.ui.createAnalysis = function ({
     const language = WorkTimeApp.i18n.language,
       signature = JSON.stringify(data),
       changed = signature !== lastSignature,
+      entering = view.analysisMode && !wasVisible,
       sameMonth = currentData?.first === data.first,
-      focused = window.document.activeElement?.closest?.(
+      focusedGroup = window.document.activeElement?.closest?.(
         ".analysis-range, .analysis-day",
-      )?.dataset.date,
+      ),
+      focused = focusedGroup?.dataset.date,
+      focusedSegment = focusedGroup?.dataset.segmentDate,
       focusKind = window.document.activeElement?.closest?.(".analysis-range")
         ? ".analysis-range"
         : ".analysis-day",
-      previousSelection = selectedDate;
+      previousSelection = selectedDate,
+      previousSegment = selectedSegment;
     if (
       !changed &&
       lastLanguage === language &&
@@ -482,6 +585,7 @@ WorkTimeApp.ui.createAnalysis = function ({
       view.analysisMode
     )
       return;
+    cancelHover();
     stopMotion(false);
     renderer.animated = Boolean(
       wasVisible &&
@@ -699,24 +803,42 @@ WorkTimeApp.ui.createAnalysis = function ({
     WorkTimeApp.ui.renderAnalysisMetrics(groups, syncMarkup);
     $("analysisDetails").hidden = false;
     currentData = data;
-    if (!sameMonth || !data.chartDays.some((day) => day.date === linkedDate))
+    if (
+      entering ||
+      !sameMonth ||
+      !data.chartDays.some((day) => day.date === linkedDate)
+    )
       linkedDate = null;
-    if (!sameMonth || !data.chartDays.some((day) => day.date === pinnedDate))
+    if (
+      entering ||
+      !sameMonth ||
+      !data.chartDays.some((day) => day.date === pinnedDate)
+    )
       pinnedDate = suggestedDays()[0]?.date || null;
     sidebarSignature = "";
     renderSidebar();
     lastSize = "";
     selectedDate = null;
     WorkTimeApp.ui.renderAnalysisHover(null);
+    syncMarkup($("analysisChartLegend"), chartLegend(data), 220);
     syncMarkup($("analysisTimelineLegend"), timelineLegend(data), 220);
+    // Entry selects a sidebar date without restoring a chart focus or popup.
+    if (entering) groupFrom(window.document.activeElement)?.blur();
     drawChart();
-    if (sameMonth && view.analysisMode) {
+    if (!entering && sameMonth && view.analysisMode) {
       selectedDate = null;
-      selectDate(previousSelection);
+      selectDate(previousSelection, previousSegment);
     }
-    if (focused) {
+    if (focused && !entering) {
       const retained = $("analysisPage").querySelector(
-        focusKind + '[data-date="' + focused + '"]:not([data-exiting])',
+        focusKind +
+          '[data-date="' +
+          focused +
+          '"]' +
+          (focusedSegment
+            ? '[data-segment-date="' + focusedSegment + '"]'
+            : "") +
+          ":not([data-exiting])",
       );
       (retained || $("analysisChart")).focus({ preventScroll: true });
     }
@@ -735,13 +857,16 @@ WorkTimeApp.ui.createAnalysis = function ({
   );
   events.listen(window.document, "visibilitychange", () => {
     if (window.document.hidden) {
+      cancelHover();
       stopMotion();
       stopFeedback();
     }
   });
   const visibility = new window.MutationObserver(() => {
     if ($("analysisPage").hidden) {
+      cancelHover();
       selectedDate = null;
+      selectedSegment = null;
       WorkTimeApp.ui.renderAnalysisHover(null);
       stopMotion();
       stopFeedback();
@@ -755,6 +880,7 @@ WorkTimeApp.ui.createAnalysis = function ({
   return {
     render,
     dispose() {
+      cancelHover();
       WorkTimeApp.ui.renderAnalysisHover(null);
       stopMotion();
       stopFeedback();

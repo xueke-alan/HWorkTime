@@ -7,12 +7,160 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
   numbers,
 }) {
   let calendarMarkup = "";
-  let renderedYear = null,
-    parkedYear = null;
-  const preparedYears = new WeakMap();
   const calendarNodes = new Map(),
     markup = new WeakMap();
+  const bodyContents = new WeakMap();
+  const bodySelectors = [
+    ".dayhours",
+    ".day-planned-summary",
+    ".day-footer",
+    ".day-average",
+    ".daystatus",
+    ".worktime-corner",
+  ];
   const plannedAnimations = new WeakMap();
+  const dataReveals = new Map();
+  const dataExits = new Set();
+  const sourceAnimations = new Map();
+  const dataSelectors = [".daytime-content", ".dayhours", ".day-average"];
+  const sourceSelectors = [
+    ".record-source-dot.oa",
+    ".record-source-dot.manual",
+  ];
+  const revealSelectors = [...dataSelectors, ...sourceSelectors, ".daykind"];
+  const hasData = (field) =>
+    !!field && (!!field.textContent.trim() || field.children.length > 0);
+  function stopSourceAnimation(dot) {
+    const active = sourceAnimations.get(dot);
+    if (!active) return;
+    sourceAnimations.delete(dot);
+    active.cancel();
+  }
+  function stopDataExit(active) {
+    dataExits.delete(active);
+    active.element.remove();
+    active.handle.cancel();
+  }
+  function dataSnapshot(card, field) {
+    const bounds = field.getBoundingClientRect(),
+      parent = card.getBoundingClientRect(),
+      style = getComputedStyle(field);
+    if (!bounds.width || !bounds.height) return null;
+    const ghost = document.createElement("div"),
+      copy = field.cloneNode(true),
+      originals = [field, ...field.querySelectorAll("*")],
+      copies = [copy, ...copy.querySelectorAll("*")];
+    originals.forEach((original, index) => {
+      const computed = getComputedStyle(original),
+        clone = copies[index];
+      for (const property of computed)
+        clone.style.setProperty(property, computed.getPropertyValue(property));
+      // Frozen paint must not participate in reconciliation, number rolling,
+      // tooltips or CSS rules which depend on the newly reset card's classes.
+      for (const attribute of [...clone.attributes])
+        if (
+          ["id", "class", "tabindex", "role"].includes(attribute.name) ||
+          /^(?:data-|aria-|on)/.test(attribute.name)
+        )
+          clone.removeAttribute(attribute.name);
+      clone.style.animation = "none";
+      clone.style.transition = "none";
+    });
+    // Keep the untransformed viewport and its painted transform. Replacing a
+    // 16px SVG scaled to 12px with a new 12px SVG changes its internal layout.
+    // Anchor that viewport by its transformed corner bounds, including the
+    // original transform origin, so taking over the drawing cannot move it.
+    const pixels = (property) =>
+        parseFloat(style.getPropertyValue(property)) || 0,
+      borderBox = style.getPropertyValue("box-sizing") === "border-box",
+      extraWidth = borderBox
+        ? 0
+        : pixels("padding-left") +
+          pixels("padding-right") +
+          pixels("border-left-width") +
+          pixels("border-right-width"),
+      extraHeight = borderBox
+        ? 0
+        : pixels("padding-top") +
+          pixels("padding-bottom") +
+          pixels("border-top-width") +
+          pixels("border-bottom-width"),
+      width = parseFloat(style.width) || bounds.width - extraWidth,
+      height = parseFloat(style.height) || bounds.height - extraHeight,
+      matrix = /^matrix(3d)?\(([^)]+)\)$/.exec(style.transform),
+      values = matrix?.[2].split(",").map(Number),
+      [a, b, c, d, e, f] = !values
+        ? [1, 0, 0, 1, 0, 0]
+        : matrix[1]
+          ? [values[0], values[1], values[4], values[5], values[12], values[13]]
+          : values,
+      [originX = 0, originY = 0] = style
+        .getPropertyValue("transform-origin")
+        .split(/\s+/)
+        .map((value) => parseFloat(value) || 0),
+      corners = [
+        [0, 0],
+        [width + extraWidth, 0],
+        [0, height + extraHeight],
+        [width + extraWidth, height + extraHeight],
+      ],
+      left = Math.min(
+        ...corners.map(
+          ([x, y]) => a * (x - originX) + c * (y - originY) + e + originX,
+        ),
+      ),
+      top = Math.min(
+        ...corners.map(
+          ([x, y]) => b * (x - originX) + d * (y - originY) + f + originY,
+        ),
+      );
+    Object.assign(copy.style, {
+      position: "absolute",
+      inset: "auto",
+      left: -left + "px",
+      top: -top + "px",
+      width: width + "px",
+      height: height + "px",
+      minWidth: "0",
+      maxWidth: "none",
+      margin: "0",
+      opacity: "1",
+    });
+    // The average's separator belongs to its departing drawing as well.
+    for (const pseudo of ["::before", "::after"]) {
+      const computed = getComputedStyle(field, pseudo);
+      if (["none", "normal", undefined].includes(computed.content)) continue;
+      const layer = document.createElement("span");
+      for (const property of computed)
+        layer.style.setProperty(property, computed.getPropertyValue(property));
+      copy.append(layer);
+    }
+    ghost.className = "calendar-day-content-outgoing";
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.inert = true;
+    Object.assign(ghost.style, {
+      position: "absolute",
+      left: bounds.left - parent.left - card.clientLeft + "px",
+      top: bounds.top - parent.top - card.clientTop + "px",
+      width: bounds.width + "px",
+      height: bounds.height + "px",
+      opacity: getComputedStyle(field).opacity,
+      pointerEvents: "none",
+    });
+    ghost.append(copy);
+    return ghost;
+  }
+  function restoreDataOpacity(field, opacity) {
+    if (opacity) field.style.opacity = opacity;
+    else field.style.removeProperty("opacity");
+  }
+  function stopDataReveal(field) {
+    const active = dataReveals.get(field);
+    if (!active) return;
+    dataReveals.delete(field);
+    restoreDataOpacity(field, active.opacity);
+    active.handle.cancel();
+  }
   function stopPlannedAnimation(card) {
     const active = plannedAnimations.get(card);
     if (!active) return;
@@ -172,6 +320,52 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
     }
   }
 
+  function rememberBody(element) {
+    bodyContents.set(element, {
+      source: element.outerHTML,
+      content: element.innerHTML,
+    });
+    for (const child of element.children)
+      if (child.matches(bodySelectors.join(","))) rememberBody(child);
+  }
+
+  // Keep the elements owning CSS batch opacity transitions connected. Replacing
+  // a footer just to change its average used to discard the in-flight fade.
+  // Compare requested markup, not the number component's live drawing.
+  function updateBody(element, candidate) {
+    const source = candidate.outerHTML,
+      content = candidate.innerHTML,
+      previous = bodyContents.get(element);
+    if (previous?.source === source) return;
+    syncAttributes(element, candidate);
+    if (previous?.content !== content) {
+      const children = [...candidate.childNodes].map((child) => {
+        if (!(child instanceof Element)) return child;
+        const selector = bodySelectors.find((name) => child.matches(name)),
+          retained =
+            selector &&
+            [...element.children].find(
+              (current) =>
+                current.localName === child.localName &&
+                current.matches(selector),
+            );
+        if (retained) {
+          updateBody(retained, child);
+          return retained;
+        }
+        if (selector) rememberBody(child);
+        return child;
+      });
+      for (const child of [...element.childNodes])
+        if (!children.includes(child)) child.remove();
+      children.forEach((child, index) => {
+        if (element.childNodes[index] !== child)
+          element.insertBefore(child, element.childNodes[index] || null);
+      });
+    }
+    bodyContents.set(element, { source, content });
+  }
+
   // Reconcile the path around a retained source control without detaching it.
   // Moving a focused button through the template fires blur/pointer exit events
   // and closes its tooltip even when it is mounted again in the same render.
@@ -206,238 +400,28 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
     if (element.textContent !== text) element.textContent = text;
   }
 
-  let yearFade = null;
-  function finishYearFade(keepOutgoing = false) {
-    if (!yearFade) return;
-    clearTimeout(yearFade.timer);
-    for (const { outgoing, incoming } of yearFade.months) {
-      if (!keepOutgoing) {
-        outgoing.remove();
-        outgoing.classList.remove("is-outgoing");
-      }
-      incoming.classList.remove("is-entering");
-    }
-    yearFade = null;
-  }
-
-  const yearButtons = new WeakMap();
-  function detailColor(day) {
-    if (!day) return "";
-    if (day.makeup) return "is-makeup";
-    if (day.holiday) return "is-holiday";
-    return day.weekend ? "is-weekend" : "is-workday";
-  }
-  function applyYearColors(drawing, month) {
-    const previous = drawing.colorMonth;
-    if (month === previous) return;
-    for (let i = 0; i < drawing.slots.length; i++) {
-      const day = month.days[i - month.offset];
-      const old = previous?.days[i - previous.offset];
-      const slot = drawing.slots[i];
-      if (day?.color.background !== old?.color.background) {
-        if (day) slot.style.setProperty("--year-heat-bg", day.color.background);
-        else slot.style.removeProperty("--year-heat-bg");
-      }
-      const color = detailColor(day);
-      if (color !== detailColor(old)) drawing.colors[i].className = color;
-    }
-    drawing.colorMonth = month;
-  }
-
-  function updateYearSlots(grid, month, previous, section) {
-    // Compare plain day data and write directly to the original 42 buttons.
-    let drawing = yearButtons.get(grid);
-    if (!drawing) {
-      const palette = document.createElement("div");
-      palette.className = "year-detail-colors";
-      palette.setAttribute("aria-hidden", "true");
-      const slots = Array.from({ length: 42 }, () => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "year-day";
-        return button;
-      });
-      const colors = slots.map(() => document.createElement("span"));
-      palette.append(...colors);
-      drawing = { slots, colors, palette };
-      yearButtons.set(grid, drawing);
-    }
-    const focused = document.activeElement;
-    for (let i = 0; i < 42; i++) {
-      const day = month.days[i - month.offset];
-      const old = previous?.days[i - previous.offset];
-      const slot = drawing.slots[i];
-      if (!previous || Boolean(day) !== Boolean(old)) {
-        if (!day && slot === focused) section.focus({ preventScroll: true });
-        slot.disabled = !day;
-        if (day) {
-          slot.removeAttribute("aria-hidden");
-          slot.setAttribute("data-ui", "button");
-        } else {
-          slot.setAttribute("aria-hidden", "true");
-          slot.removeAttribute("data-ui");
-        }
-      }
-      if (day === old) continue;
-      if (day?.date !== old?.date) {
-        if (day) slot.dataset.yearDate = day.date;
-        else delete slot.dataset.yearDate;
-      }
-      if (day?.description !== old?.description) {
-        if (day) slot.setAttribute("aria-label", day.description);
-        else slot.removeAttribute("aria-label");
-      }
-      if (Boolean(day?.today) !== Boolean(old?.today)) {
-        if (day?.today) slot.setAttribute("aria-current", "date");
-        else slot.removeAttribute("aria-current");
-      }
-    }
-    applyYearColors(drawing, month);
-    if (!previous) grid.prepend(...drawing.slots, drawing.palette);
-  }
-
-  function updateYearMonth(element, grid, { section, ink }, outgoing, fade) {
-    updateHTML(
-      element.querySelector(".year-month-stats"),
-      section.querySelector(".year-month-stats").innerHTML,
-    );
-    updateText(
-      element.querySelector(".year-month-number"),
-      section.querySelector(".year-month-number").textContent,
-    );
-    if (fade) {
-      outgoing.classList.add("is-outgoing");
-      if (ink.parentElement === grid) {
-        // Reversing a running fade lets CSS continue from the current opacity.
-        ink.classList.remove("is-outgoing");
-      } else {
-        ink.classList.add("is-entering");
-        grid.append(ink);
-      }
-      fade.push({ outgoing, incoming: ink });
-    } else outgoing.replaceWith(ink);
-  }
-
-  function yearSections(snapshot) {
-    let sections = preparedYears.get(snapshot);
-    if (!sections) {
-      const template = document.createElement("template");
-      template.innerHTML = snapshot.markup;
-      sections = Array.from(template.content.children, (section) => ({
-        section,
-        ink: section.querySelector(".year-days").lastElementChild,
-      }));
-      preparedYears.set(snapshot, sections);
-    }
-    return sections;
-  }
-
-  function prepareYearGrid(snapshot, entryDeadline) {
-    if (
-      renderedYear?.snapshot === snapshot ||
-      parkedYear?.snapshot === snapshot
-    )
-      return true;
-    const sections = yearSections(snapshot);
-    if (entryDeadline) {
-      for (const [index, { section }] of sections.entries()) {
-        const grid = section.querySelector(".year-days");
-        if (yearButtons.has(grid)) continue;
-        if (entryDeadline.timeRemaining() < 3) return false;
-        updateYearSlots(grid, snapshot.months[index], null, section);
-      }
-    }
-    return true;
-  }
-
-  function updateYearGrid(snapshot, animateYear) {
-    const parked = parkedYear?.snapshot === snapshot;
-    const candidates = yearSections(snapshot);
-    const surfaces = WorkTimeApp.ui.calendarCells(
-      candidates.map(({ section }, index) => ({
-        key: "year-month:" + index,
-        tag: section.localName,
-      })),
-    );
-    $("calendar").classList.toggle("is-year-navigating", Boolean(animateYear));
-    const previous = renderedYear && yearSections(renderedYear.snapshot);
-    const fade = animateYear && renderedYear ? [] : null;
-    finishYearFade(Boolean(fade && yearFade?.from === snapshot));
-    const grids = candidates.map((candidate, index) => {
-      const { section, ink } = candidate;
-      const surface = surfaces[index];
-      syncAttributes(surface, section);
-      const month = snapshot.months[index];
-      if (renderedYear) {
-        const grid = renderedYear.grids[index];
-        updateYearSlots(
-          grid,
-          month,
-          renderedYear.snapshot.months[index],
-          surface,
-        );
-        updateYearMonth(surface, grid, candidate, previous[index].ink, fade);
-        return grid;
-      }
-      if (parked) {
-        const grid = parkedYear.grids[index];
-        surface.replaceChildren(...parkedYear.nodes[index].childNodes);
-        return grid;
-      }
-      // Keep the small heading template and the actual ink reusable on reversal.
-      const grid = section.querySelector(".year-days");
-      const heading = Array.from(section.children)
-        .filter((node) => node !== grid)
-        .map((node) => node.cloneNode(true));
-      grid.replaceWith(grid.cloneNode(false));
-      if (ink.parentElement !== grid) grid.append(ink);
-      if (!yearButtons.has(grid)) updateYearSlots(grid, month, null, surface);
-      surface.replaceChildren(...heading, grid);
-      return grid;
-    });
-    parkedYear = null;
-    // Both ink layers and the target colors are committed before the same paint.
-    // The timer only retires the old nodes. It never gates the incoming text.
-    if (fade)
-      yearFade = {
-        from: renderedYear.snapshot,
-        months: fade,
-        timer: setTimeout(finishYearFade, 150),
-      };
-    calendarNodes.clear();
-    if (!renderedYear) weatherLayer.refresh();
-    renderedYear = { snapshot, nodes: surfaces, grids };
-    calendarMarkup = "";
-  }
-
-  function updateYearCalendar(year, { month, animateYear = false } = {}) {
-    if (year !== renderedYear?.snapshot) updateYearGrid(year, animateYear);
-    if (month && renderedYear.month !== month) {
-      for (const section of renderedYear.nodes) {
-        if (section.dataset.yearMonth === month)
-          section.setAttribute("aria-current", "true");
-        else if (section.hasAttribute("aria-current"))
-          section.removeAttribute("aria-current");
-      }
-      renderedYear.month = month;
-    }
-  }
-
   function updateCalendar(html, { animateContent = true } = {}) {
-    if (!renderedYear && html === calendarMarkup) return;
+    const container = $("calendar"),
+      pageTravel = ["horizontal", "month"].includes(
+        container.dataset.calendarTravel,
+      ),
+      revealData =
+        animateContent &&
+        !pageTravel &&
+        !document.hidden &&
+        !document.documentElement?.classList.contains("app-loading") &&
+        !WorkTimeApp.ui.animationCompat.preference().matches &&
+        !container.closest(".agenda-mode");
+    if (!revealData) {
+      for (const field of dataReveals.keys()) stopDataReveal(field);
+      for (const active of dataExits) stopDataExit(active);
+      for (const dot of sourceAnimations.keys()) stopSourceAnimation(dot);
+    }
+    if (html === calendarMarkup) return;
     const focused = document.activeElement,
       focusDate = focused?.closest(".day[data-date]")?.dataset.date,
       focusSource = focused?.matches(".source-toggle");
-    const container = $("calendar"),
-      next = new Map();
-    // React can remove its cell shells while the detached drawing nodes remain
-    // reusable. Keep only the last year, and only reuse an exact markup match.
-    if (renderedYear) {
-      finishYearFade();
-      container.classList.remove("is-year-navigating");
-      parkedYear = renderedYear;
-      renderedYear = null;
-    }
+    const next = new Map();
     const travel = container.dataset.calendarTravel;
     const template = document.createElement("template");
     template.innerHTML = html;
@@ -480,7 +464,9 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
     );
     const artworkMotions = [],
       sourceMotions = [],
-      plannedMotions = [];
+      plannedMotions = [],
+      dataMotions = [],
+      exitingData = [];
     candidates.forEach((candidate, index) => {
       const key = nodeKey(candidate, index),
         previous = calendarNodes.get(key),
@@ -499,6 +485,7 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
                 index,
                 value: field.textContent,
                 minutes: field.dataset.minutes,
+                group: dataSelectors.find((group) => field.closest(group)),
                 previous: previous?.element.querySelectorAll(selector)[index],
               })),
             )
@@ -509,17 +496,13 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
           previous?.element.parentElement === container
             ? previous.element
             : null,
-        // The navigation layer owns the visual handoff when a retained date
-        // switches between the current month and the adjacent preview.
-        pageTravel =
-          travel === "horizontal" ||
-          (travel === "month" &&
-            currentCard &&
-            currentCard.classList.contains("adjacent") !==
-              candidate.classList.contains("adjacent")),
+        // Navigation owns all incoming month content, including new dates,
+        // so number and summary reveals cannot run ahead of their column.
+        pageTravel = travel === "horizontal" || travel === "month",
         oldSummary = currentCard?.querySelector(".day-planned-summary"),
         nextSummary = candidate.querySelector(".day-planned-summary"),
         animatePlanned =
+          animateContent &&
           !pageTravel &&
           !WorkTimeApp.ui.animationCompat.preference().matches &&
           !document.hidden &&
@@ -547,9 +530,111 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
           });
       } else if (currentCard && !animatePlanned)
         stopPlannedAnimation(currentCard);
+      const replacesContent = (selector) =>
+        (selector === ".daykind" &&
+          currentCard?.querySelector(selector)?.textContent !==
+            candidate.querySelector(selector)?.textContent) ||
+        (selector === ".daytime-content" &&
+          Boolean(oldSummary) !== Boolean(nextSummary));
+      // New attendance has no previous number to roll. Fade its actual data
+      // groups and independently added source icons without hiding the header.
+      const appearingData = revealData
+        ? revealSelectors.filter(
+            (selector) =>
+              hasData(candidate.querySelector(selector)) &&
+              (!hasData(currentCard?.querySelector(selector)) ||
+                replacesContent(selector)) &&
+              (!sourceSelectors.includes(selector) ||
+                (hasData(currentCard?.querySelector(".daytime-content")) &&
+                  !replacesContent(".daytime-content"))) &&
+              !(selector === ".dayhours" && nextSummary),
+          )
+        : [];
+      const pendingData = new Map(
+        appearingData.map((selector) => [
+          selector,
+          {
+            selector,
+            previous: null,
+            from: 0,
+            duration: 300,
+            opacity: candidate.querySelector(selector).style.opacity,
+          },
+        ]),
+      );
+      if (revealData) {
+        if (currentCard) {
+          const removed = [];
+          for (const selector of [
+            ...dataSelectors,
+            ...sourceSelectors,
+            ".day-overtime",
+            ".worktime-corner",
+            ".overtime-application-trigger",
+            ".daykind",
+          ]) {
+            const field = currentCard.querySelector(selector),
+              replacement = candidate.querySelector(selector);
+            if (
+              !hasData(field) ||
+              (selector === ".dayhours" && oldSummary) ||
+              (hasData(replacement) &&
+                !replacesContent(selector) &&
+                !(selector === ".dayhours" && nextSummary)) ||
+              removed.some((parent) => parent.contains(field))
+            )
+              continue;
+            removed.push(field);
+          }
+          const nextTags = [
+            ...candidate.querySelectorAll(".day-status-tags .pill"),
+          ];
+          for (const field of currentCard.querySelectorAll(
+            ".day-status-tags .pill",
+          ))
+            if (!nextTags.some((tag) => tag.textContent === field.textContent))
+              removed.push(field);
+          for (const field of removed) {
+            const snapshot = dataSnapshot(currentCard, field);
+            if (snapshot) exitingData.push({ card: element, snapshot });
+          }
+        }
+        for (const selector of revealSelectors) {
+          const field = currentCard?.querySelector(selector),
+            active = field && dataReveals.get(field),
+            replacement = candidate.querySelector(selector);
+          if (
+            !active ||
+            !hasData(replacement) ||
+            (sourceSelectors.includes(selector) &&
+              pendingData.has(".daytime-content")) ||
+            (selector === ".dayhours" && nextSummary)
+          )
+            continue;
+          pendingData.set(selector, {
+            selector,
+            previous: field,
+            from: Number(getComputedStyle(field).opacity),
+            duration: Math.max(
+              1,
+              Math.round(
+                active.duration * (1 - (active.handle.progress?.() || 0)),
+              ),
+            ),
+            opacity: active.opacity,
+          });
+        }
+      }
+      // Prepare detached content before insertion, including the visible pose
+      // of any in-flight reveal whose DOM is about to be replaced.
+      for (const plan of pendingData.values())
+        candidate.querySelector(plan.selector).style.opacity = String(
+          plan.from,
+        );
       if (previous && previous.element.parentElement === container) {
         if (previous.source !== source) {
           if (
+            animateContent &&
             !pageTravel &&
             element.matches(".day") &&
             artworkKey(element) !== artworkKey(candidate) &&
@@ -579,7 +664,7 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
               previous.bodyMarkup[0] !== bodyMarkup[0]
             ) {
               if (
-                !pageTravel &&
+                revealData &&
                 sourceToggle.getAttribute("aria-pressed") !==
                   nextSourceToggle.getAttribute("aria-pressed") &&
                 !WorkTimeApp.ui.animationCompat.preference().matches
@@ -619,28 +704,40 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
               syncAttributes(select, nextSelect);
               preserved.set(nextSelect, select);
             }
+            const application = element.querySelector(
+                ".overtime-application-trigger",
+              ),
+              nextApplication = candidate.querySelector(
+                ".overtime-application-trigger",
+              );
+            if (application && nextApplication) {
+              syncAttributes(application, nextApplication);
+              // The date card owns this button, including its translated copy.
+              const label = application.lastElementChild;
+              const text = nextApplication.lastElementChild.textContent;
+              if (label.textContent !== text) label.textContent = text;
+              preserved.set(nextApplication, application);
+            }
             if (preserveHeader) preserved.set(nextHeader, header);
             const currentBodies = [...element.children].filter((child) =>
               child.matches(".daytime, .dayhours, .day-footer"),
             );
-            if (
-              oldSummary &&
-              nextSummary &&
-              previous.bodyMarkup[1] !== bodyMarkup[1]
-            ) {
-              const value = oldSummary.querySelector(".day-planned-hours"),
-                nextValue = nextSummary.querySelector(".day-planned-hours");
-              for (const attribute of nextValue.attributes)
-                value.setAttribute(attribute.name, attribute.value);
-              if (!numberFields.length)
-                value.textContent = nextValue.textContent;
-              nextSummary.replaceWith(oldSummary);
-            }
             bodies.forEach((body, index) => {
               if (body.matches(".daytime") && retainedTime)
                 preserved.set(body, retainedTime);
               else if (previous.bodyMarkup[index] === bodyMarkup[index])
                 preserved.set(body, currentBodies[index]);
+              else if (body.matches(".dayhours, .day-footer")) {
+                const current = currentBodies.find((child) =>
+                  child.matches(
+                    body.matches(".dayhours") ? ".dayhours" : ".day-footer",
+                  ),
+                );
+                if (current) {
+                  updateBody(current, body);
+                  preserved.set(body, current);
+                } else rememberBody(body);
+              }
             });
             const children = [...candidate.childNodes].map(
               (child) => preserved.get(child) || child,
@@ -652,7 +749,7 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
                 !children.includes(child) &&
                 (!(child instanceof Element) ||
                   !child.matches(
-                    ".calendar-weather-icon, .calendar-weather-outgoing, .agenda-card-items, .calendar-artwork-outgoing, .calendar-planned-outgoing",
+                    ".calendar-weather-icon, .calendar-weather-outgoing, .agenda-card-items, .calendar-artwork-outgoing, .calendar-planned-outgoing, .calendar-day-content-outgoing",
                   ))
               )
                 child.remove();
@@ -669,6 +766,8 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
         for (const attribute of candidate.attributes)
           element.setAttribute(attribute.name, attribute.value);
         element.replaceChildren(...candidate.childNodes);
+        for (const child of element.children)
+          if (child.matches(".dayhours, .day-footer")) rememberBody(child);
       }
       for (const motion of plannedMotions)
         if (motion.candidate === candidate) motion.card = element;
@@ -685,6 +784,12 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
       // Roll actual text changes, retaining the number component across style and
       // source changes so selecting an unchanged record cannot restart motion.
       for (const field of numberFields) {
+        const numberMotion =
+          animateContent &&
+          !pageTravel &&
+          // Only a number's own group fade suppresses its rolling animation.
+          // Added totals/source icons must not stop existing clocks rolling.
+          !pendingData.has(field.group);
         let current = element.querySelectorAll(field.selector)[field.index];
         if (field.previous && field.previous !== current) {
           for (const attribute of [...field.previous.attributes])
@@ -701,7 +806,7 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
         if (field.selector === ".day-overtime") {
           WorkTimeApp.ui.renderHourMinutes(current, Number(field.minutes), {
             numbers,
-            motion: animateContent && !pageTravel,
+            motion: numberMotion,
           });
           continue;
         }
@@ -725,11 +830,23 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
           ),
           animateInitial: false,
           preserveText: true,
-          motion: animateContent && !pageTravel,
+          clockParts: field.selector === ".day-time-value",
+          motion: numberMotion,
         });
       }
       for (const { dot, transform } of sourceMotion || []) {
         sourceMotions.push({ dot, transform });
+      }
+      for (const plan of pendingData.values()) {
+        const field = element.querySelector(plan.selector);
+        if (field && field !== plan.previous)
+          dataMotions.push({ ...plan, field });
+        else if (field) {
+          // Attribute reconciliation can copy the sampled starting opacity to
+          // a retained group. Keep its underlying pose at the resting value:
+          // the running effect already owns the visible intermediate frame.
+          restoreDataOpacity(field, plan.opacity);
+        }
       }
     });
     if (focusDate && document.activeElement !== focused)
@@ -744,6 +861,44 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
     calendarNodes.clear();
     for (const [key, value] of next) calendarNodes.set(key, value);
     calendarMarkup = html;
+    for (const field of dataReveals.keys())
+      if (!container.contains(field)) stopDataReveal(field);
+    for (const active of dataExits)
+      if (!container.contains(active.card)) stopDataExit(active);
+    for (const dot of sourceAnimations.keys())
+      if (!container.contains(dot)) stopSourceAnimation(dot);
+    for (const { card, snapshot } of exitingData) {
+      card.append(snapshot);
+      const handle = WorkTimeApp.ui.animationCompat.animate(
+        snapshot,
+        [{ opacity: Number(snapshot.style.opacity) }, { opacity: 0 }],
+        { duration: 220, easing: "ease-out", fill: "both" },
+      );
+      // Releasing the native fill must expose transparent paint before the
+      // snapshot is removed, rather than briefly restoring its starting pose.
+      snapshot.style.opacity = "0";
+      const active = { card, element: snapshot, handle };
+      dataExits.add(active);
+      handle.finished.then(() => {
+        if (dataExits.has(active)) stopDataExit(active);
+      });
+    }
+    for (const { field, from, duration, opacity } of dataMotions) {
+      stopDataReveal(field);
+      const handle = WorkTimeApp.ui.animationCompat.animate(
+        field,
+        [{ opacity: from }, { opacity: 1 }],
+        { duration, easing: "ease-out", fill: "both" },
+      );
+      // The native effect owns the visible opacity now. Its eventual removal
+      // must expose the final resting pose, never the hidden preparation pose.
+      restoreDataOpacity(field, opacity);
+      const active = { handle, opacity, duration };
+      dataReveals.set(field, active);
+      handle.finished.then(() => {
+        if (dataReveals.get(field) === active) stopDataReveal(field);
+      });
+    }
     weatherLayer.refresh();
     for (const { card, outgoing, entering, opacity } of plannedMotions) {
       const field = entering
@@ -776,8 +931,7 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
     // Capture the painted start above, then release the previous effect before
     // reading the new class's resting transform. Otherwise rapid switches read
     // the running effect as their destination and snap when it is cancelled.
-    for (const { dot } of sourceMotions)
-      for (const animation of dot.getAnimations?.() || []) animation.cancel();
+    for (const { dot } of sourceMotions) stopSourceAnimation(dot);
     const plans = sourceMotions.map(({ dot, transform }) => ({
       element: dot,
       frames: [{ transform }, { transform: getComputedStyle(dot).transform }],
@@ -786,7 +940,14 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
         easing: WorkTimeApp.ui.motion.calendar.easing,
       },
     }));
-    WorkTimeApp.ui.motion.animateCalendar(plans);
+    const handles = WorkTimeApp.ui.motion.animateCalendar(plans);
+    sourceMotions.forEach(({ dot }, index) => {
+      const handle = handles[index];
+      sourceAnimations.set(dot, handle);
+      handle.finished.then(() => {
+        if (sourceAnimations.get(dot) === handle) sourceAnimations.delete(dot);
+      });
+    });
     for (const { card, layers, next } of artworkPlans) {
       const timing = {
         duration: WorkTimeApp.ui.motion.calendar.contentDuration,
@@ -821,11 +982,13 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
     }
   }
   return {
+    dispose() {
+      for (const field of dataReveals.keys()) stopDataReveal(field);
+      for (const active of dataExits) stopDataExit(active);
+      for (const dot of sourceAnimations.keys()) stopSourceAnimation(dot);
+    },
     updateHTML,
     updateText,
     updateCalendar,
-    updateYearCalendar,
-    finishYearFade,
-    prepareYearGrid,
   };
 };

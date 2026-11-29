@@ -93,6 +93,12 @@
   function merged(items) {
     return [...new Map(items.map((x) => [x.id, x])).values()];
   }
+  function calendarSeason(date) {
+    const terms = WorkTimeApp.data.lunarMonths.markerTerms[date.slice(0, 4)];
+    if (terms?.[0] === date) return "winter-solstice";
+    if (terms?.[1] === date) return "autumn-tea";
+    return null;
+  }
   function getContent(id, date) {
     try {
       validDate(date);
@@ -331,5 +337,6 @@
       ),
     lunar,
     calendarLunar,
+    calendarSeason,
   };
 })(typeof window === "undefined" ? globalThis : window);

@@ -1,0 +1,1458 @@
+"use strict";
+// Exercise the actual editor, controller and domain code without a browser.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const acorn = require("acorn");
+const ts = require("typescript");
+const React = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
+const postcss = require("postcss");
+const numeric = require("./verify-number-input.cjs").mount({
+  id: "dayLeave",
+  precision: 1,
+  min: 0,
+  step: 0.5,
+  emptyValue: 0,
+});
+const root = path.resolve(__dirname, "../../..");
+const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+const published = process.argv.includes("--published");
+function extract(file, name, assignment = false) {
+  const source = read(file);
+  let found;
+  function walk(node) {
+    if (!node || typeof node !== "object") return;
+    if (
+      assignment
+        ? node.type === "AssignmentExpression" &&
+          node.left.property?.name === name
+        : node.type === "FunctionDeclaration" && node.id.name === name
+    )
+      found = node;
+    for (const value of Object.values(node)) {
+      if (Array.isArray(value)) value.forEach(walk);
+      else if (value && typeof value === "object") walk(value);
+    }
+  }
+  walk(acorn.parse(source, { ecmaVersion: "latest" }));
+  assert(found, "Actual function exists: " + name);
+  return source.slice(found.start, found.end);
+}
+const context = vm.createContext({ structuredClone });
+for (const file of [
+  "assets/js/namespace.js",
+  "assets/js/language-config.js",
+  ...["calendars", "major-festivals", "struggle-days"].map(
+    (name) => `assets/data/${name}.js`,
+  ),
+  ...[
+    "time",
+    "state",
+    "calendar",
+    "records",
+    "schedule",
+    "statistics",
+    "batch",
+  ].map((name) => `assets/js/domain/${name}.js`),
+]) {
+  const target = published ? "_site/" + file : file;
+  vm.runInContext(read(target), context, { filename: target });
+}
+const W = vm.runInContext("WorkTimeApp", context);
+const D = W.domain;
+const C = Object.assign({}, ...Object.values(D));
+const state = D.state.defaultState();
+state.settings.configured = true;
+const model = { state, selected: "2026-11-20", today: "2026-11-29" };
+const nodes = new Map();
+const numberWrites = [];
+const listeners = new Map();
+const errors = [];
+async function fire(node, type, event = {}) {
+  if (node instanceof EventTarget)
+    node.dispatchEvent(
+      Object.assign(
+        new Event(type, { cancelable: true, bubbles: true }),
+        event,
+      ),
+    );
+  for (const callback of listeners.get(node)?.get(type) || [])
+    await callback({ target: node, preventDefault() {}, ...event });
+}
+const $ = (id) => {
+  if (!nodes.has(id)) {
+    const classes = new Set();
+    nodes.set(id, {
+      id,
+      value: "",
+      checked: false,
+      hidden: false,
+      attributes: new Map(),
+      setAttribute(name, value) {
+        this.attributes.set(name, String(value));
+      },
+      getAttribute(name) {
+        return this.attributes.get(name);
+      },
+      removeAttribute(name) {
+        this.attributes.delete(name);
+      },
+      focus() {
+        this.focused = true;
+      },
+      select() {
+        this.selected = true;
+      },
+      click() {
+        return fire(this, "click");
+      },
+      dispatchEvent(event) {
+        void fire(this, event.type, event);
+      },
+      closest() {
+        return $("dayActionRow");
+      },
+      matches() {
+        return classes.has("is-unavailable") || classes.has("is-past-date");
+      },
+      contains(node) {
+        return [
+          this,
+          $("dayLeave"),
+          $("dayLeaveFull"),
+          $("dayLeaveDone"),
+        ].includes(node);
+      },
+      validity: { badInput: false },
+      textContent: "",
+      classList: {
+        remove(name) {
+          classes.delete(name);
+        },
+        toggle(name, enabled) {
+          if (enabled) classes.add(name);
+          else classes.delete(name);
+        },
+        contains: (name) => classes.has(name),
+      },
+      querySelector: () => ({}),
+      getClientRects: () => [],
+    });
+  }
+  return nodes.get(id);
+};
+nodes.set("dayLeave", numeric.input);
+$("dayLeavePanel").hidden = true;
+$("dayDefaultActions").children = [
+  $("dayLeaveArea"),
+  $("plannedOvertimeArea"),
+  $("clearManual"),
+];
+context.document = $("document");
+context.document.createElement = () => ({ content: { childNodes: [] } });
+$("dayPreviewBody").childNodes = [];
+$("editorDate").dataset = {};
+$("editorDate").querySelectorAll = () => [{}, {}, {}];
+context.Event = Event;
+W.i18n = {
+  t: (key) => key,
+  date: (date) => date,
+  message: (message) => message,
+};
+W.ui.createEventScope = () => ({
+  listen(node, type, callback) {
+    if (!listeners.has(node)) listeners.set(node, new Map());
+    const events = listeners.get(node);
+    if (!events.has(type)) events.set(type, []);
+    events.get(type).push(callback);
+  },
+  handler(node, type, callback) {
+    this.listen(node, type.slice(2), callback);
+  },
+  dispose() {
+    listeners.clear();
+  },
+});
+W.ui.workspaceViews = {
+  monthManualClear: {},
+  transitionDayActions(_normal, _panel, _open, reveal) {
+    reveal();
+  },
+  cancelDayActionsTransition() {},
+  dayActions: {},
+  setNumericValue: numeric.component.setNumericValue,
+  getNumericValue: numeric.component.getNumericValue,
+  validateNumericValue: numeric.component.validateNumericValue,
+  setTimeValue: (node, value) => {
+    node.value = value;
+  },
+  setTimeError() {},
+  setNumberValue: (node, value) => {
+    node.value = value;
+  },
+};
+W.ui.renderYearMonth = () => {};
+W.ui.headerDateMarkup = () => "";
+W.ui.scheduleDescription = () => "08:00–17:30";
+W.services.countdown = { setState() {} };
+W.ui.dateInfo = { setDate() {} };
+const editorFile = published
+  ? "_site/assets/js/ui/view-runtime.min.js"
+  : "assets/js/ui/editor.js";
+const editorSource = "assets/js/ui/editor.js";
+const scope = {
+  WorkTimeApp: W,
+  C,
+  $,
+  getState: () => state,
+  getView: () => model,
+  previewDay() {},
+  numbers: {
+    set(element, value, options) {
+      element.textContent = value;
+      numberWrites.push({ element, value, options });
+    },
+  },
+};
+vm.runInContext(extract(editorFile, "createEditor", true) + ";", context);
+const editor = W.ui.createEditor({
+  core: C,
+  element: $,
+  escape: (value) => value,
+  getState: scope.getState,
+  getView: scope.getView,
+  renderTimeTemplates() {},
+  timeAnomaly: () => false,
+  numbers: scope.numbers,
+});
+const paint = editor.renderEditor;
+const formDay = vm.runInNewContext(
+  "(" + extract(editorSource, "formDay") + ")",
+  scope,
+);
+const signature = vm.runInNewContext(
+  "(" + extract(editorSource, "editorSignature") + ")",
+  scope,
+);
+const template = vm.runInNewContext(
+  "(" +
+    extract("assets/js/controllers/templates.js", "applyTimeTemplate") +
+    ")",
+  scope,
+);
+for (const name of [
+  "updateText",
+  "setLeavePanel",
+  "openLeavePanel",
+  "closeLeavePanel",
+  "updateLeaveButton",
+])
+  scope[name] = vm.runInNewContext(
+    "(" + extract(editorSource, name) + ")",
+    scope,
+  );
+vm.runInContext(
+  published
+    ? extract(editorFile, "createDayController", true) + ";"
+    : read("assets/js/controllers/day-editor.js"),
+  context,
+);
+const controller = W.ui.createDayController({
+  core: C,
+  element: $,
+  model,
+  actions: {
+    previewDay() {},
+    formDay,
+    renderStats() {},
+    renderCalendar() {},
+    updateResetDayButton() {},
+    updatePlannedOvertime() {},
+    openLeavePanel: scope.openLeavePanel,
+    closeLeavePanel: scope.closeLeavePanel,
+    toast(message) {
+      errors.push(message);
+    },
+  },
+  application: {
+    async saveDay(date, day) {
+      state.days[date] = day;
+      return { persisted: true };
+    },
+  },
+});
+const oa = {
+  date: model.selected,
+  start: "08:00",
+  end: "17:30",
+  nextDay: false,
+  status: "complete",
+  source: "fixture",
+  raw: "",
+};
+const manual = {
+  start: "09:00",
+  end: "19:00",
+  nextDay: false,
+  effectiveMinutes: null,
+};
+function select(day, date = "2026-11-20") {
+  model.selected = date;
+  state.days[date] = day;
+  paint();
+  assert.equal(
+    controller.hasDraft(),
+    false,
+    "Freshly painted values are saved",
+  );
+}
+async function verifyBadgePulse() {
+  const badge = $("daySourceBadge"),
+    document = context.document,
+    pulses = [];
+  const icon = { getClientRects: () => [{}] };
+  let reduced = false,
+    visibility = "visible";
+  badge.querySelector = (selector) => {
+    assert.equal(selector, ".day-source-badge");
+    return icon;
+  };
+  badge.ownerDocument = document;
+  document.documentElement = $("documentElement");
+  document.defaultView = {
+    matchMedia(query) {
+      assert.equal(query, "(prefers-reduced-motion: reduce)");
+      return { matches: reduced };
+    },
+    getComputedStyle: () => ({ visibility }),
+  };
+  W.ui.animationCompat = {
+    animate(element, frames, options) {
+      assert.equal(element, icon);
+      assert.equal(badge.getAttribute("data-pulsing"), "");
+      const beatEasing = "cubic-bezier(0.16, 1, 0.3, 1)";
+      assert.deepEqual(JSON.parse(JSON.stringify(frames)), [
+        { scale: "1", offset: 0, easing: "ease-out" },
+        { scale: "0.94", offset: 0.0625, easing: beatEasing },
+        { scale: "1.3", offset: 0.175, easing: "ease-in-out" },
+        { scale: "0.98", offset: 0.35, easing: beatEasing },
+        { scale: "1.18", offset: 0.45, easing: "ease-in-out" },
+        { scale: "0.985", offset: 0.65, easing: beatEasing },
+        { scale: "1.09", offset: 0.75, easing: "ease-out" },
+        { scale: "1", offset: 0.875 },
+        { scale: "1", offset: 1 },
+      ]);
+      assert.equal(options.duration, 640);
+      const pulse = {
+        cancel() {
+          this.cancelled = true;
+          this.finish();
+        },
+      };
+      pulse.finished = new Promise((resolve) => {
+        pulse.finish = resolve;
+      });
+      pulses.push(pulse);
+      return pulse;
+    },
+  };
+
+  select({}, "2026-11-02");
+  select({}, "2026-11-03");
+  select({ actual: manual }, "2026-11-04");
+  assert.equal(pulses.length, 0, "Empty and newly visible badges do not pulse");
+  select({ actual: manual }, "2026-11-05");
+  assert.equal(pulses.length, 1, "Manual dates pulse in place");
+  select({ actual: { ...manual, end: "20:00" } }, "2026-11-05");
+  editor.previewDay();
+  assert.equal(pulses.length, 1, "Same-day paints and previews do not pulse");
+  assert(!pulses[0].cancelled);
+
+  select({ actual: manual }, "2026-11-06");
+  assert.equal(pulses.length, 2);
+  assert(pulses[0].cancelled, "A rapid switch cancels the preceding pulse");
+  await Promise.resolve();
+  assert.equal(badge.getAttribute("data-pulsing"), "");
+  select({ oa }, "2026-11-09");
+  assert(pulses[1].cancelled, "Changing source cancels the latest pulse");
+  assert.equal(pulses.length, 2);
+  assert.equal(badge.getAttribute("data-motion"), "travel");
+
+  select({ oa }, "2026-11-10");
+  assert.equal(pulses.length, 3, "Imported dates pulse in place");
+  select({}, "2026-11-11");
+  assert(pulses[2].cancelled, "A disappearing badge cancels the pulse");
+  assert.equal(badge.getAttribute("data-motion"), "fade");
+
+  select({ oa }, "2026-11-12");
+  reduced = true;
+  select({ oa }, "2026-11-13");
+  reduced = false;
+  visibility = "hidden";
+  select({ oa }, "2026-11-16");
+  visibility = "visible";
+  assert.equal(
+    pulses.length,
+    3,
+    "Reduced motion and hidden badges skip pulses",
+  );
+  select({ oa }, "2026-11-17");
+  assert.equal(pulses.length, 4);
+  pulses[3].finish();
+  await Promise.resolve();
+  assert.equal(badge.getAttribute("data-pulsing"), undefined);
+  select({ oa }, "2026-11-18");
+  assert.equal(pulses.length, 5);
+  editor.dispose();
+  assert(pulses[4].cancelled, "Disposal cancels the running pulse");
+  assert.equal(badge.getAttribute("data-pulsing"), undefined);
+}
+async function main() {
+  for (const [day, position, motion] of [
+    [{}, undefined, undefined],
+    [{ actual: manual }, "manual", "fade"],
+    [{ actual: manual }, "manual", "fade"],
+    [{}, "manual", "fade"],
+    [{ oa }, "oa", "fade"],
+    [{ actual: manual }, "manual", "travel"],
+    [{ actual: manual }, "manual", "travel"],
+    [{ oa }, "oa", "travel"],
+    [{ actual: manual }, "manual", "travel"],
+    [{ oa }, "oa", "travel"],
+    [{}, "oa", "fade"],
+    [{ actual: manual }, "manual", "fade"],
+  ]) {
+    select(day);
+    assert.equal($("daySourceBadge").getAttribute("data-position"), position);
+    assert.equal($("daySourceBadge").getAttribute("data-motion"), motion);
+  }
+  for (const [day, expected] of [
+    [{}, ""],
+    [{ oa }, "oa"],
+    [{ actual: manual }, "manual"],
+    [{ oa, actual: manual }, "oa"],
+    [{ oa, actual: manual, sourcePriority: "manual" }, "manual"],
+    [{ oa: { ...oa, end: "" }, actual: manual }, "oa"],
+    [{ oa: { ...oa, start: "", end: "" } }, ""],
+    [{ draft: { start: "", end: "" } }, ""],
+    [{ estimate: { effectiveMinutes: 480 } }, "manual"],
+  ]) {
+    select(day);
+    assert.equal($("daySourceBadge").getAttribute("data-source"), expected);
+    assert.equal(
+      $("daySourceBadge").getAttribute("aria-hidden"),
+      String(!expected),
+    );
+    assert.equal(
+      $("daySourceBadge").getAttribute("aria-label"),
+      expected ? "source." + expected + "Title" : "",
+    );
+  }
+  for (const day of [
+    {},
+    { oa },
+    { actual: manual },
+    { oa, actual: manual },
+    { oa: { ...oa, start: "20:00", end: "01:00", nextDay: true } },
+    { oa: { ...oa, end: "", status: "pending" } },
+    { oa: { ...oa, start: "", status: "pending" } },
+    { oa: { ...oa, start: "", end: "", status: "off" } },
+    { draft: { start: "", end: "01:00", nextDay: true } },
+  ]) {
+    select(day);
+    assert.equal($("dayImportedStart").textContent, day.oa?.start || "H:M");
+    assert.equal($("dayImportedEnd").textContent, day.oa?.end || "H:M");
+    const hasImportedClocks = !!(day.oa?.start || day.oa?.end);
+    assert.equal($("sourceOpen").hidden, !hasImportedClocks);
+    for (const [id, value] of [
+      ["dayImportedStart", day.oa?.start],
+      ["dayImportedEnd", day.oa?.end],
+    ]) {
+      const write = numberWrites.findLast((entry) => entry.element === $(id));
+      assert.equal(
+        write.options.clockParts,
+        true,
+        "Use the card's hour/minute rolling renderer",
+      );
+      assert.equal(write.options.preserveText, true);
+      assert.equal(write.options.animateInitial, false);
+      assert.equal(write.options.retainCompleted, true);
+      assert.equal($(id).classList.contains("is-placeholder"), !value);
+    }
+    assert.equal($("dayImportedNext").hidden, !(day.oa?.end && day.oa.nextDay));
+    assert.equal(
+      $("dayImportedNoData").classList.contains("is-hidden"),
+      hasImportedClocks,
+      "No-data label is visible only when both imported clocks are missing",
+    );
+    const record = day.draft || day.actual || {};
+    assert.equal($("dayStart").value, record.start || "");
+    assert.equal($("dayEnd").value, record.end || "");
+    assert.equal($("dayNext").checked, !!record.nextDay);
+    const before = JSON.stringify(day);
+    const candidate = formDay();
+    assert.equal(JSON.stringify(day), before, "Preview does not mutate state");
+    for (const key of ["oa", "actual", "estimate", "draft", "sourcePriority"])
+      assert.equal(candidate[key], day[key], "Preview retains " + key);
+    assert.equal(
+      C.calculate(model.selected, candidate, state.settings, true).minutes,
+      C.calculate(model.selected, day, state.settings, true).minutes,
+    );
+  }
+  select({ oa, actual: manual });
+  const beforeManual = signature();
+  state.days[model.selected].actual = { ...manual, end: "20:00" };
+  assert.notEqual(
+    signature(),
+    beforeManual,
+    "Hidden-by-OA manual changes repaint",
+  );
+  select({ oa, actual: manual, sourcePriority: "manual" });
+  const beforeOA = signature();
+  state.days[model.selected].oa = { ...oa, start: "07:00" };
+  assert.notEqual(signature(), beforeOA, "Hidden-by-manual OA changes repaint");
+
+  select({ oa });
+  $("dayLeave").value = "1.5";
+  assert(controller.hasDraft());
+  assert(await controller.saveDayEdit({ markTime: false }));
+  assert.equal(state.days[model.selected].leaveMinutes, 90);
+  assert.equal(
+    C.manualSource(state.days[model.selected], true),
+    undefined,
+    "Leave-only saves do not manufacture manual punches",
+  );
+  assert.equal(controller.hasDraft(), false);
+
+  controller.bind();
+  scope.updateLeaveButton();
+  await $("dayLeaveToggle").click();
+  assert.equal($("dayLeaveToggle").getAttribute("aria-expanded"), "true");
+  assert.equal($("dayLeaveToggle").inert, true);
+  assert.equal($("dayLeavePanel").inert, false);
+  assert.equal($("clearManual").inert, true);
+  assert($("dayLeave").focused && $("dayLeave").selected);
+  $("dayLeave").value = "2";
+  await fire($("document"), "keydown", { key: "Escape" });
+  assert.equal($("dayLeave").value, "1.5", "Cancel restores saved leave");
+  assert.equal(state.days[model.selected].leaveMinutes, 90);
+  assert.equal($("dayLeavePanel").inert, true);
+  assert.equal($("dayLeaveToggle").inert, false);
+  assert.equal($("clearManual").inert, false);
+  assert.equal($("dayLeavePanel").hidden, true);
+  assert.equal($("dayDefaultActions").hidden, false);
+  for (let i = 0; i < 5; i++) {
+    await $("dayLeaveToggle").click();
+    assert.equal($("dayDefaultActions").hidden, true);
+    assert.equal($("dayLeavePanel").hidden, false);
+    scope.closeLeavePanel();
+    scope.closeLeavePanel();
+    assert.equal($("dayDefaultActions").hidden, false);
+    assert.equal($("dayLeavePanel").hidden, true);
+  }
+
+  await $("dayLeaveToggle").click();
+  await fire($("dayLeave"), "keydown", { key: "ArrowUp" });
+  assert.equal(Number($("dayLeave").value), 2);
+  await fire($("dayLeave"), "keydown", { key: "ArrowDown" });
+  assert.equal(Number($("dayLeave").value), 1.5);
+  $("dayLeave").value = "2";
+  await fire($("dayLeave"), "keydown", { key: "Enter" });
+  await new Promise(setImmediate);
+  assert.equal($("dayLeaveToggle").getAttribute("aria-expanded"), "false");
+  assert.equal(state.days[model.selected].leaveMinutes, 120);
+
+  for (const value of ["-1", "25", "invalid"]) {
+    await $("dayLeaveToggle").click();
+    $("dayLeave").value = value;
+    await $("dayLeaveDone").click();
+    assert.equal(state.days[model.selected].leaveMinutes, 120);
+    assert.equal($("dayLeaveToggle").getAttribute("aria-expanded"), "true");
+    scope.closeLeavePanel();
+  }
+  assert.equal(errors.length, 3, "Invalid hours are rejected without saving");
+  await $("dayLeaveToggle").click();
+  await $("dayLeaveFull").click();
+  assert.equal(
+    state.days[model.selected].leaveMinutes,
+    C.scheduleForDate(state, model.selected).standardMinutes,
+  );
+  assert.equal($("dayLeaveToggle").getAttribute("aria-expanded"), "false");
+  select({}, "2026-11-22");
+  scope.updateLeaveButton();
+  assert.equal($("dayLeaveArea").inert, true);
+  for (const id of [
+    "dayLeaveToggle",
+    "dayLeave",
+    "dayLeaveFull",
+    "dayLeaveDone",
+  ])
+    assert.equal($(id).disabled, true, "Rest days disable leave editing");
+  select({ oa });
+  scope.updateLeaveButton();
+
+  select({ oa, leaveMinutes: 75 });
+  assert.equal($("dayLeave").value, "1.3");
+  assert.equal(controller.hasDraft(), false);
+  await $("dayLeaveToggle").click();
+  scope.closeLeavePanel();
+  assert.equal(
+    formDay().leaveMinutes,
+    75,
+    "Cancelling never rounds an existing record",
+  );
+  $("dayStart").value = "09:00";
+  assert(await controller.saveDayEdit());
+  assert.equal(
+    state.days[model.selected].leaveMinutes,
+    75,
+    "Saving punches preserves untouched leave precision",
+  );
+
+  select({ oa: { ...oa, end: "", status: "pending" } });
+  $("dayStart").value = "08:00";
+  assert(await controller.saveDayEdit());
+  paint();
+  assert.equal(
+    $("dayStart").value,
+    "08:00",
+    "Explicit matching OA draft stays editable",
+  );
+  assert.equal(controller.hasDraft(), false);
+  template({ start: "", end: "01:00", nextDay: true }, "day");
+  assert.equal(
+    $("dayStart").value,
+    "08:00",
+    "Partial templates retain manual start",
+  );
+  assert(await controller.saveDayEdit());
+  paint();
+  assert.equal($("dayEnd").value, "01:00");
+  assert.equal($("dayNext").checked, true);
+  assert.equal(
+    state.days[model.selected].oa.end,
+    "",
+    "Template leaves imported clocks intact",
+  );
+  assert.equal(
+    C.effectiveRecord(state.days[model.selected], true).end,
+    "01:00",
+  );
+
+  select({
+    oa,
+    actual: manual,
+    sourcePriority: "manual",
+    plannedOvertime: true,
+  });
+  $("dayStart").value = "";
+  $("dayEnd").value = "";
+  $("dayNext").checked = false;
+  assert(await controller.saveDayEdit());
+  paint();
+  assert.equal($("dayStart").value, "");
+  assert.equal($("dayEnd").value, "");
+  assert.equal(C.manualSource(state.days[model.selected], true), undefined);
+  assert.equal(state.days[model.selected].oa, oa);
+  assert.equal(state.days[model.selected].sourcePriority, "manual");
+  assert.equal(
+    C.effectiveRecord(state.days[model.selected], true).start,
+    "08:00",
+  );
+
+  const reset = D.batch.resetBatchDay({
+    oa,
+    actual: manual,
+    leaveMinutes: 60,
+    note: "x",
+  });
+  select(reset);
+  assert.equal($("dayStart").value, "");
+  assert.equal($("dayImportedStart").textContent, "08:00");
+  select({}, "2026-11-23");
+  assert.equal(
+    $("dayImportedStart").textContent,
+    "H:M",
+    "Navigation clears previous import",
+  );
+  select({ estimate: manual }, "2026-11-24");
+  assert.equal($("dayStart").value, "09:00");
+  const legacy = C.editedDay(
+    { oa, actual: manual },
+    { ...oa, leaveMinutes: 60 },
+  );
+  assert.equal(
+    legacy.actual,
+    manual,
+    "Default editing API retains effective-source behavior",
+  );
+
+  // Render the actual page structure with Ant buttons and stub unrelated views.
+  const container = ({ children, id, className }) =>
+    React.createElement("div", { id, className }, children);
+  const input = ({ id, "aria-label": label }) =>
+    React.createElement("input", { id, "aria-label": label });
+  const submissions = [];
+  const templateView = {
+    open: true,
+    busy: false,
+    request: {
+      version: 1,
+      template: null,
+      origin: { x: 123, y: 456 },
+      save: (fields) => submissions.push({ ...fields }),
+    },
+    error: "",
+  };
+  function loadEditorComponent(file, hooks = React) {
+    const module = { exports: {} };
+    vm.runInNewContext(
+      ts.transpileModule(read(file), {
+        compilerOptions: {
+          module: ts.ModuleKind.CommonJS,
+          jsx: ts.JsxEmit.ReactJSX,
+        },
+      }).outputText,
+      {
+        module,
+        exports: module.exports,
+        WorkTimeApp: W,
+        FormData: function (form) {
+          return new Map(Object.entries(form.values));
+        },
+        require(name) {
+          if (name === "react") return hooks;
+          if (["react-dom", "react/jsx-runtime"].includes(name))
+            return require(name);
+          if (
+            [
+              "./DayEditor",
+              "./BatchEditor",
+              "./DayActions",
+              "./MonthManualClear",
+              "./SidebarLayout",
+              "./TimeTemplateDialog",
+            ].includes(name)
+          )
+            return loadEditorComponent(
+              "src/workspace/" + name.slice(2) + ".tsx",
+            );
+          if (name.endsWith("sidebar-theme"))
+            return { SidebarTheme: container };
+          if (name.endsWith("/TimeRange"))
+            return loadEditorComponent("src/components/TimeRange.tsx");
+          if (name.endsWith("/Btn")) return { default: container };
+          if (name.endsWith("ApplicationTheme")) return { useLanguage() {} };
+          if (name.endsWith("/time-range")) return { useTimeRange() {} };
+          if (name.endsWith("useOutsideDismiss"))
+            return { useOutsideDismiss() {} };
+          if (name === "./sidebar-modal-motion")
+            return loadEditorComponent(
+              "src/workspace/sidebar-modal-motion.ts",
+              hooks,
+            );
+          if (name.endsWith("month-manual-clear"))
+            return {
+              useMonthManualClear: () => W.ui.workspaceViews.monthManualClear,
+            };
+          if (name === "./time-template-dialog")
+            return {
+              timeTemplateDialog: templateView,
+              useTimeTemplateDialog: () => templateView,
+            };
+          if (name.endsWith("number-field")) return { NumberField: input };
+          if (name.endsWith("NumberInput")) return { default: input };
+          if (name.endsWith("day-actions-state"))
+            return {
+              useDayActions: () => ({
+                leaveLabel: "请假",
+                overtimeLabel: "计划加班",
+                overtimeIcon: "#icon-today",
+              }),
+            };
+          if (name.endsWith("TimeInput")) return { default: input };
+          if (name === "../tabler-icons")
+            return loadEditorComponent("src/tabler-icons.tsx");
+          if (name === "antd/es/button") return require("antd/lib/button");
+          if (
+            name === "antd/es/modal" &&
+            file.endsWith("TimeTemplateDialog.tsx")
+          )
+            return {
+              default: (props) => {
+                assert.equal(props.getContainer, false);
+                assert.equal(props.rootClassName, "sidebar-modal-root");
+                assert.equal(props.className, "sidebar-modal");
+                assert.equal(props.transitionName, "");
+                assert.equal(props.maskTransitionName, "");
+                assert.equal(props.mousePosition.x, 0);
+                assert.equal(props.mousePosition.y, 0);
+                return props.modalRender(
+                  React.createElement(
+                    React.Fragment,
+                    null,
+                    props.title,
+                    props.children,
+                    props.footer,
+                  ),
+                );
+              },
+            };
+          if (name.startsWith("antd/")) return { default: container };
+          return { default: () => null };
+        },
+      },
+    );
+    return module.exports;
+  }
+  const html = renderToStaticMarkup(
+    React.createElement(
+      loadEditorComponent("src/workspace/WorkEditor.tsx").default,
+    ),
+  );
+  const dayForm = html.slice(
+    html.indexOf('id="dayForm"'),
+    html.indexOf("</form>", html.indexOf('id="dayForm"')),
+  );
+  const batchForm = html.slice(
+    html.indexOf('id="batchForm"'),
+    html.indexOf("</form>", html.indexOf('id="batchForm"')),
+  );
+  const sidebar = html.slice(
+    html.indexOf('id="sidebarContent"'),
+    html.indexOf('id="sidebarFunctions"'),
+  );
+  const templateForm = sidebar.slice(sidebar.indexOf('id="timeTemplateForm"'));
+  assert.match(sidebar, /id="timeTemplateDialog"/);
+  assert.match(
+    templateForm,
+    /<h3 id="timeTemplateTimeTitle">editor\.punchTimes<\/h3>/,
+  );
+  assert.match(
+    templateForm,
+    /class="day-time-range" role="group" aria-labelledby="timeTemplateTimeTitle"/,
+  );
+  assert.match(
+    templateForm,
+    /id="timeTemplateStart".*id="timeTemplateEnd".*id="timeTemplateNextToggle"/,
+  );
+  const formState = [];
+  let hook = 0;
+  const templateDialog = loadEditorComponent(
+    "src/workspace/TimeTemplateDialog.tsx",
+    {
+      ...React,
+      useRef: (current) => ({ current }),
+      useCallback: (callback) => callback,
+      useLayoutEffect() {},
+      useState(initial) {
+        const slot = hook++;
+        formState[slot] ??= initial;
+        return [
+          formState[slot],
+          (value) => {
+            formState[slot] = value;
+          },
+        ];
+      },
+    },
+  ).default;
+  function renderTemplateForm() {
+    hook = 0;
+    const fields = templateDialog().props.children;
+    return fields.type(fields.props).props;
+  }
+  const templateModal = templateDialog().props;
+  const attachTemplate = templateModal.modalRender(null).props.ref;
+  const releaseTemplate = attachTemplate({
+    ownerDocument: { defaultView: null },
+    getBoundingClientRect: () => ({ left: 150, top: 400 }),
+    animate(frames) {
+      assert.equal(frames[0].transformOrigin, "-27px 56px");
+      return { cancel() {} };
+    },
+  });
+  releaseTemplate();
+  const [cancelTemplate, saveTemplate] =
+    templateModal.footer.props.children[1].props.children;
+  assert.equal(cancelTemplate.props.type, "default");
+  assert.equal(saveTemplate.props.type, "primary");
+  assert.equal(saveTemplate.props.form, "timeTemplateForm");
+  assert.equal(templateModal.width, "100%");
+  const failingField = {
+    id: "timeTemplateName",
+    focus() {
+      this.focused = true;
+    },
+    validity: { valid: false },
+  };
+  let firstInvalid = failingField;
+  const submission = {
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+    currentTarget: {
+      values: { name: "Night shift", start: "20:00", end: "06:00" },
+      querySelector(selector) {
+        assert.equal(selector, "input:invalid");
+        return firstInvalid;
+      },
+    },
+  };
+  const displayedError = () => renderTemplateForm().children[2].props.children;
+  const templateFields = renderTemplateForm();
+  assert.equal(templateFields.noValidate, true);
+  assert.equal(
+    templateFields.children[0].props.children[1].props.pattern,
+    ".*\\S.*",
+  );
+  templateFields.onSubmit(submission);
+  assert.equal(submission.defaultPrevented, true);
+  assert.equal(failingField.focused, true);
+  assert.equal(displayedError(), "copy.4879ecef90");
+  assert.equal(submissions.length, 0);
+  failingField.validity.valid = true;
+  renderTemplateForm().onInput({ target: failingField });
+  assert.equal(displayedError(), "");
+  firstInvalid = { ...failingField, id: "timeTemplateEnd", focused: false };
+  renderTemplateForm().onSubmit(submission);
+  assert.equal(firstInvalid.focused, true);
+  assert.equal(displayedError(), "copy.77858a28a7");
+  assert.equal(submissions.length, 0);
+  firstInvalid = null;
+  renderTemplateForm().children[1].props.children[1].props.onNextChange(true);
+  renderTemplateForm().onSubmit(submission);
+  assert.deepEqual(submissions, [
+    { name: "Night shift", start: "20:00", end: "06:00", nextDay: true },
+  ]);
+  templateView.error = "Save failed";
+  assert.equal(displayedError(), "Save failed");
+  cancelTemplate.props.onClick();
+  assert.equal(templateView.open, false);
+  templateView.request.template = { name: "Night shift", nextDay: true };
+  const deleteTemplate = templateDialog().props.footer.props.children[0];
+  assert.equal(deleteTemplate.props.variant, "text");
+  assert.equal(deleteTemplate.props.color, "danger");
+  assert.equal(
+    deleteTemplate.props.className,
+    "sidebar-modal-secondary-action",
+  );
+  const batchOrder = [
+    "batchAutoSelect",
+    "batchModeToggle",
+    "batchManualTitle",
+    "batchStart",
+    "batchEnd",
+    "batchTimeTemplateList",
+    "batchReset",
+    "batchStage",
+    "batchCancel",
+    "batchSave",
+    "batchPreview",
+    "batchStagedCount",
+  ];
+  let previousBatch = -1;
+  for (const id of batchOrder) {
+    const index = batchForm.indexOf('id="' + id + '"');
+    assert(index > previousBatch, "Batch section order: " + id);
+    previousBatch = index;
+  }
+  assert(
+    batchForm.includes('class="day-time-range"'),
+    "Batch clocks reuse the daily editor's joined input outline",
+  );
+  assert(
+    batchForm.includes('class="day-action-group batch-editor-actions"'),
+    "Batch actions reuse the daily editor's action group",
+  );
+  assert(
+    /<form[^>]*id="batchForm"[^>]*novalidate=""/i.test(html),
+    "Confirmation of staged entries must not be blocked by cleared required inputs",
+  );
+  const batchCss = postcss.parse(read("src/styles/batch-editor.css"));
+  let batchColumns;
+  batchCss.walkRules(
+    "body .editor #batchForm .batch-editor-actions",
+    (rule) => {
+      rule.walkDecls("--day-action-columns", (decl) => {
+        batchColumns = decl.value;
+      });
+    },
+  );
+  assert.equal(
+    batchColumns,
+    "repeat(2, minmax(0, 1fr))",
+    "Four batch actions form two rows",
+  );
+  assert(
+    !/<label\b/.test(batchForm),
+    "Batch time inputs use the shared section heading and accessible names",
+  );
+  for (const [id, label] of [
+    ["batchStart", "上班打卡时间"],
+    ["batchEnd", "下班打卡时间"],
+  ])
+    assert(batchForm.includes('id="' + id + '" aria-label="' + label + '"'));
+  const order = [
+    "dayImportedData",
+    "dayImportedStart",
+    "dayImportedEnd",
+    "dayImportedNext",
+    "sourceOpen",
+    "dayImportedNoData",
+    "daySchedule",
+    "dayManualTitle",
+    "timeTemplateList",
+    "dayLeaveArea",
+    "dayPreview",
+  ];
+  let previous = -1;
+  for (const id of order) {
+    const index = dayForm.indexOf('id="' + id + '"');
+    assert(index > previous, "Section order: " + id);
+    previous = index;
+  }
+  const imported = dayForm.slice(0, dayForm.indexOf("</section>"));
+  assert(
+    !/<(?:input|select|textarea)\b/.test(imported),
+    "Imported data cannot be edited",
+  );
+  assert.equal([...dayForm.matchAll(/id="sourceOpen"/g)].length, 1);
+  const range = imported.slice(imported.indexOf('class="day-imported-range"'));
+  assert.match(
+    range,
+    /id="dayImportedStart"[^>]*>H:M<\/span><span class="day-imported-separator" aria-hidden="true">–<\/span>/,
+  );
+  const [sourceButton] = range.match(
+    /<button\b[^>]*id="sourceOpen"[^>]*>.*?<\/button>/,
+  );
+  assert.match(sourceButton, /\bant-btn-variant-text\b/);
+  assert.match(sourceButton, /\bant-btn-sm\b/);
+  assert.match(sourceButton, /\btype="button"/);
+  assert.match(sourceButton, /\bhidden=""/);
+  assert.match(sourceButton, /aria-label="查看记录来源"/);
+  assert.match(sourceButton, /<svg[^>]*width="18"[^>]*height="18"/);
+  assert.match(sourceButton, /<use href="#icon-circles-relation"><\/use>/);
+  assert.doesNotMatch(sourceButton.replace(/<[^>]+>/g, ""), /\S/);
+  assert(
+    !/<(?:dl|dt|dd)\b/.test(imported),
+    "Imported clocks use a single time range",
+  );
+  assert(
+    !imported.includes("暂无导入数据"),
+    "Empty imports retain the visible H:M range",
+  );
+  assert(
+    imported.includes('href="#icon-database-down"'),
+    "Import heading reuses the OA card icon",
+  );
+  assert(
+    dayForm.includes('href="#icon-pencil-plus"'),
+    "Manual heading reuses the manual card icon",
+  );
+  assert(dayForm.includes("手动录入"));
+  const clearMonth = dayForm.indexOf('id="clearMonthManual"');
+  assert(
+    clearMonth > dayForm.indexOf('id="dayNextToggle"'),
+    "Clear all follows the overnight toggle",
+  );
+  assert(
+    clearMonth < dayForm.indexOf('id="daySourceBadge"'),
+    "Clear all stays in the time input row",
+  );
+  const badge = dayForm.slice(dayForm.indexOf('id="daySourceBadge"'));
+  const trails = [
+    ...badge.matchAll(
+      /class="day-source-badge-pose day-source-badge-trail" data-trail="(\d)" aria-hidden="true"><svg [^>]*focusable="false"><use href="#icon-rosette-discount-check"/g,
+    ),
+  ];
+  assert.deepEqual(
+    trails.map((trail) => trail[1]),
+    ["1", "2", "3", "4"],
+  );
+  assert(trails.at(-1).index < badge.indexOf('class="day-source-badge"'));
+  assert(
+    !dayForm.includes("hw-label-title"),
+    "Manual time inputs have no visible field titles",
+  );
+  for (const [id, label] of [
+    ["dayStart", "上班打卡时间"],
+    ["dayEnd", "下班打卡时间"],
+  ])
+    assert(
+      dayForm.includes('id="' + id + '" aria-label="' + label + '"'),
+      "Unlabelled time inputs retain accessible names",
+    );
+  const minus = dayForm.indexOf('href="#icon-minus"');
+  assert(
+    minus > dayForm.indexOf('id="dayStart"') &&
+      minus < dayForm.indexOf('id="dayEnd"'),
+    "Minus icon sits between the two manual time inputs",
+  );
+  const css = postcss.parse(
+    read("src/styles/sidebar-controls.css") +
+      read("src/styles/day-editor.css") +
+      read("src/styles/sidebar-modal.css"),
+  );
+  const rules = new Map();
+  css.walkRules((rule) =>
+    rules.set(
+      rule.selector.replace(/\s+/g, " ").trim(),
+      Object.fromEntries(
+        rule.nodes
+          .filter((node) => node.type === "decl")
+          .map((node) => [node.prop, node.value]),
+      ),
+    ),
+  );
+  const modal = "body .editor .sidebar-modal";
+  let modalFade;
+  css.walkAtRules("keyframes", (rule) => {
+    if (rule.params === "sidebar-modal-enter") modalFade = rule;
+  });
+  assert.equal(
+    modalFade.parent.params,
+    "(prefers-reduced-motion: no-preference)",
+  );
+  assert.equal(
+    rules.get(modal + "-root").animation,
+    "sidebar-modal-enter 120ms ease-out",
+  );
+  const fadeProperties = [];
+  modalFade.walkDecls((declaration) => fadeProperties.push(declaration.prop));
+  assert.deepEqual(fadeProperties, ["opacity"]);
+  const wrap = rules.get(modal + "-root .ant-modal-wrap");
+  assert.equal(wrap["inset-inline"], "20px");
+  assert.equal(wrap.overflow, "visible");
+  assert.equal(rules.get(modal)["max-inline-size"], "none");
+  assert.equal(rules.get(modal + " .ant-modal-body").overflow, "auto");
+  assert.equal(
+    rules.get(modal + "-actions .ant-btn")["min-block-size"],
+    "32px",
+  );
+  assert.equal(
+    rules.get(
+      "body .editor :is(.sidebar-modal-actions, .sidebar-modal-primary-actions)",
+    )["flex-wrap"],
+    "wrap",
+  );
+  const track = "body .editor #dayForm .day-source-badge-track";
+  const pose = "body .editor #dayForm .day-source-badge-pose";
+  const trail = "body .editor #dayForm .day-source-badge-trail";
+  const travel = `${track}[data-motion="travel"] .day-source-badge-trail`;
+  const idleSway = css.nodes.find(
+    (node) => node.selector === "body .editor #dayForm .day-source-badge",
+  );
+  assert.equal(
+    idleSway.nodes.find((node) => node.prop === "animation-play-state").value,
+    "paused",
+  );
+  const runningSway = `${track}:not([data-source=""]):not([data-pulsing]) .day-source-badge`;
+  assert.equal(rules.get(runningSway)["animation-play-state"], "running");
+  assert.equal(rules.get(track)["pointer-events"], "none");
+  assert.equal(
+    rules.get(track)["--day-source-progress"],
+    "var(--day-source-target)",
+  );
+  assert.equal(
+    rules.get(trail)["--day-source-trail-progress"],
+    "var(--day-source-target)",
+  );
+  assert.equal(
+    rules.get(pose)["--day-source-pose-progress"],
+    "var(--day-source-progress)",
+  );
+  assert.equal(
+    rules.get(trail)["--day-source-pose-progress"],
+    "var(--day-source-trail-progress)",
+  );
+  assert.match(rules.get(pose).transform, /translate\(/);
+  assert.equal(rules.get(trail).visibility, "hidden");
+  assert.equal(rules.get(trail).opacity, "0");
+  assert.equal(rules.get(travel).visibility, "visible");
+  const trailGap = rules
+    .get(travel)
+    ["--day-source-trail-gap"].replace(/\s+/g, " ");
+  assert.match(
+    trailGap,
+    /max\( var\(--day-source-progress\) - var\(--day-source-trail-progress\), var\(--day-source-trail-progress\) - var\(--day-source-progress\) \)/,
+  );
+  assert.match(
+    rules.get(travel).opacity,
+    /min\(1, 8 \* var\(--day-source-trail-gap\)\)/,
+  );
+  assert.match(rules.get(travel).transition, /var\(--day-source-trail-delay\)/);
+  assert.deepEqual(
+    [1, 2, 3, 4].map((layer) => {
+      const rule = rules.get(`${trail}[data-trail="${layer}"]`);
+      return [
+        rule["--day-source-trail-delay"],
+        rule["--day-source-trail-opacity"],
+      ];
+    }),
+    [
+      ["36ms", "0.16"],
+      ["72ms", "0.1"],
+      ["108ms", "0.06"],
+      ["144ms", "0.04"],
+    ],
+  );
+  css.walkDecls("visibility", (decl) => {
+    if (
+      decl.value === "visible" &&
+      decl.parent.selector.includes(".day-source-badge-trail")
+    )
+      assert.equal(
+        decl.parent.parent.params,
+        "(prefers-reduced-motion: no-preference)",
+      );
+  });
+  assert.equal(rules.get("body .editor .day-imported-stage").display, "grid");
+  assert.equal(rules.get("body .editor #dayForm")["padding-top"], "0");
+  assert.equal(
+    rules.get("body .editor #dayForm .day-manual-time-fields")[
+      "grid-template-columns"
+    ],
+    "minmax(0, 1fr) max-content",
+  );
+  assert.equal(rules.get("body .editor .day-time-separator").width, "18px");
+  assert.equal(rules.get("body .editor .day-time-separator").height, "18px");
+  assert.equal(
+    rules.get("body .editor .day-data-title .day-data-icon").width,
+    "20px",
+  );
+  assert.equal(
+    rules.get("body .editor :is(#dayForm, #batchForm) .day-data-title")[
+      "align-items"
+    ],
+    "baseline",
+  );
+  assert.equal(
+    rules.get("body .editor .template-header-actions")[
+      "--template-header-height"
+    ],
+    "28px",
+  );
+  assert.equal(
+    rules.get("body .editor .template-header-actions .ant-btn").width,
+    "var(--template-header-width)",
+  );
+  assert.equal(
+    rules.get(
+      'body .editor .ant-btn.nextday-toggle:not([aria-pressed="true"]):not(:hover):not(:active)',
+    ).background,
+    "transparent",
+  );
+  assert.equal(rules.get("body .editor .day-imported-clocks").display, "flex");
+  const sourceButtonStyle = rules.get(
+    "body .editor .day-imported-range .day-imported-source-button.ant-btn",
+  );
+  assert.equal(sourceButtonStyle["--icon-size-button"], "18px");
+  assert.equal(sourceButtonStyle.width, "18px");
+  assert.equal(sourceButtonStyle.height, "18px");
+  assert.equal(sourceButtonStyle["margin-inline-start"], "8px");
+  assert.equal(sourceButtonStyle.translate, "0 4px");
+  assert.equal(sourceButtonStyle["--ant-btn-bg-color-hover"], "transparent");
+  assert.equal(sourceButtonStyle["--ant-btn-bg-color-active"], "transparent");
+  assert.equal(
+    sourceButtonStyle["--ant-btn-text-color-hover"],
+    "var(--ui-accent, var(--accent))",
+  );
+  assert.equal(
+    sourceButtonStyle["--ant-btn-text-color-active"],
+    "var(--ant-btn-text-color)",
+  );
+  assert.equal(
+    rules.get("body .editor .day-imported-source-button.ant-btn:hover")[
+      "--ant-btn-text-color-active"
+    ],
+    "var(--ant-btn-text-color-hover)",
+  );
+  assert.equal(
+    rules.get(
+      "body .editor .day-imported-source-button.ant-btn:not(:hover, :focus-visible)",
+    )["--ant-btn-text-color"],
+    "var(--muted)",
+  );
+  assert.equal(
+    rules.get("body .editor .day-imported-range")["align-items"],
+    "baseline",
+  );
+  assert.equal(
+    rules.get("body .editor .day-imported-source-button.ant-btn[hidden]")
+      .display,
+    "none",
+  );
+  assert.equal(
+    rules.get("body .editor #dayForm #dayDefaultActions")[
+      "--day-action-columns"
+    ],
+    "minmax(0, 4fr) minmax(0, 3fr)",
+  );
+  const templates = rules.get(
+    "body .editor .time-template-area .time-template-list",
+  );
+  assert.equal(templates.display, "grid");
+  assert.equal(templates["grid-template-columns"], "repeat(3, minmax(0, 1fr))");
+  assert.equal(
+    rules.get("body .editor .time-template-area .time-template-chip").width,
+    "100%",
+  );
+  assert(
+    !rules.has("body .editor .day-imported-data.is-empty .day-imported-clocks"),
+    "Empty clocks remain visible",
+  );
+  assert.equal(
+    rules.get(
+      "body .editor .day-imported-clock.is-placeholder, body .editor .day-imported-clock.is-placeholder + .day-imported-separator",
+    ).color,
+    "var(--clock-placeholder)",
+  );
+  const separator = rules.get(
+    "body .editor .day-imported-clock .summary-number-clock-separator",
+  );
+  assert.equal(separator.top, "-1px");
+  assert.equal(separator["margin-inline"], "1px");
+  const noData = rules.get("body .editor .day-imported-no-data");
+  assert.equal(noData["font-size"], "18px");
+  assert.equal(noData["margin-inline-start"], "12px");
+  assert.equal(noData.color, "var(--clock-placeholder)");
+  assert.equal(noData["line-height"], "1.3");
+  assert.equal(noData["font-weight"], "700");
+  assert.match(noData.transition, /opacity 240ms ease/);
+  assert.equal(
+    rules.get("body .editor .day-imported-no-data.is-hidden")[
+      "transition-delay"
+    ],
+    "0s, 240ms",
+  );
+  const steadyClock = rules.get(
+    "body .editor .day-imported-clock .summary-number-track",
+  );
+  assert.equal(steadyClock["will-change"], "transform");
+  for (const name of ["day-import-clock-up", "day-import-clock-down"]) {
+    let terminal;
+    css.walkAtRules("keyframes", (keyframes) => {
+      if (keyframes.params !== name) return;
+      keyframes.walkRules("to", (rule) =>
+        rule.walkDecls("transform", (decl) => {
+          terminal = decl.value;
+        }),
+      );
+    });
+    assert.equal(
+      terminal,
+      steadyClock.transform,
+      "Import clock terminal and resting states keep the same compositor transform",
+    );
+  }
+  for (const key of [
+    "manualSource: D.records.manualSource",
+    "editedDay: D.records.editedDay",
+  ])
+    assert(read("assets/js/app.js").includes(key), "App wires " + key);
+  if (published) {
+    for (const marker of [
+      "dayImportedStart",
+      "dayImportedEnd",
+      "dayImportedNoData",
+      "sourceOpen",
+      "retainCompleted",
+      "manualOnly",
+    ])
+      assert(
+        read(editorFile).includes(marker),
+        "Published runtime contains " + marker,
+      );
+    const builtFiles = (directory) =>
+      fs
+        .readdirSync(directory, { withFileTypes: true })
+        .flatMap((entry) =>
+          entry.isDirectory()
+            ? builtFiles(path.join(directory, entry.name))
+            : [path.join(directory, entry.name)],
+        );
+    const built = builtFiles(path.join(root, "_site/workspace"))
+      .filter((file) => /\.(js|css)$/.test(file))
+      .map((file) => fs.readFileSync(file, "utf8"))
+      .join("\n");
+    assert(
+      built.includes("dayImportedTitle") && built.includes("dayManualTitle"),
+    );
+    assert(
+      built.includes("day-imported-stage") &&
+        built.includes("summary-number-clock-separator"),
+    );
+    assert.match(
+      built,
+      /id:\s*"sourceOpen",\s*type:\s*"text",\s*size:\s*"small"/,
+    );
+    assert.match(
+      built,
+      /\.day-imported-source-button\.ant-btn\s*\{[^}]*--icon-size-button:\s*18px[^}]*--ant-btn-bg-color-hover:\s*transparent[^}]*--ant-btn-bg-color-active:\s*transparent[^}]*margin-inline-start:\s*8px[^}]*translate:\s*0 4px/,
+    );
+    assert.match(
+      built,
+      /\.day-imported-source-button\.ant-btn\s*\{[^}]*--ant-btn-text-color-hover:\s*var\(--ui-accent,\s*var\(--accent\)\)[^}]*--ant-btn-text-color-active:\s*var\(--ant-btn-text-color\)/,
+    );
+    assert.match(
+      built,
+      /\.day-imported-source-button\.ant-btn:hover\s*\{[^}]*--ant-btn-text-color-active:\s*var\(--ant-btn-text-color-hover\)/,
+    );
+    assert.match(
+      built,
+      /\.day-imported-source-button\.ant-btn:not\(:hover,\s*:focus-visible\)\s*\{[^}]*--ant-btn-text-color:\s*var\(--muted\)/,
+    );
+    assert.match(
+      built,
+      /\.day-imported-range\s*\{[^}]*align-items:\s*baseline/,
+    );
+    assert.match(built, /data-trail/);
+    assert.match(built, /@property\s+--day-source-trail-progress/);
+    assert(
+      built.includes("batchStage") && built.includes("batchStagedCount"),
+      "Published workspace includes staging and session status",
+    );
+    const locales = vm.createContext({ WorkTimeApp: { data: {} } });
+    for (const language of ["zh-CN", "zh-TW", "zh-HK", "en", "ja", "ko"]) {
+      vm.runInContext(
+        read(`_site/assets/js/locales/runtime/${language}.js`),
+        locales,
+      );
+      for (const key of [
+        "importedData",
+        "manualData",
+        "noImportedData",
+        "noData",
+      ])
+        assert.equal(
+          typeof locales.WorkTimeApp.data.locales[language]["editor." + key],
+          "string",
+        );
+      for (const key of [
+        "stageShort",
+        "stageAction",
+        "staged",
+        "deletionStaged",
+        "stagedCount",
+      ])
+        assert.equal(
+          typeof locales.WorkTimeApp.data.locales[language]["batch." + key],
+          "string",
+          "Published staging translation: " + language + "/" + key,
+        );
+    }
+  }
+  await verifyBadgePulse();
+  controller.dispose();
+  numeric.dispose();
+  console.log(
+    "Editor data sections verified: independent sources, badge pulses, saves, clearing, templates, navigation, calculations and layout without a browser.",
+  );
+}
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

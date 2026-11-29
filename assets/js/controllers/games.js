@@ -17,10 +17,18 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
   const idleCover = document.createElement("div");
   idleCover.className = "game-idle-cover";
   idleCover.setAttribute("aria-hidden", "true");
+  const idleIcon = document.createElementNS(
+    "http://www.w3.org/2000/svg",
+    "svg",
+  );
+  idleIcon.classList.add("game-idle-icon");
+  idleIcon.setAttribute("viewBox", "0 0 24 24");
+  idleIcon.setAttribute("aria-hidden", "true");
+  idleIcon.setAttribute("focusable", "false");
+  idleIcon.innerHTML =
+    '<g fill="none" stroke="currentColor" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.07 20l-4.84 -4.617a.79 .79 0 0 1 -.065 -1.041l2.835 -3.342"/><path d="M9 20h-5"/><path d="M6.398 8.063l-1.302 -.896a.95 .95 0 0 0 -1.318 .245l-.611 .889a.95 .95 0 0 0 .245 1.318l1.302 .896c1.041 .716 .635 3.505 2.735 4.949l4.551 -6.62c-2.067 -1.42 -4.559 -.065 -5.602 -.781"/><path d="M9 4h10a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-7"/><path d="M13 20h4"/><path d="M15 16v4"/></g>';
   const idleTime = document.createElement("time");
   idleTime.className = "game-idle-time";
-  const idleDate = document.createElement("div");
-  idleDate.className = "game-idle-date";
   const idleMotto = document.createElement("div");
   idleMotto.className = "game-idle-motto";
   const idleMottos = Array.from({ length: 5 }, (_, index) => {
@@ -33,7 +41,7 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
     return item;
   });
   idleMotto.append(...idleMottos);
-  idleCover.append(idleTime, idleDate, idleMotto);
+  idleCover.append(idleIcon, idleTime, idleMotto);
   const hoverDevice = window.matchMedia(
     "(any-hover: hover) and (any-pointer: fine)",
   );
@@ -43,7 +51,7 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
     idleMottoIndex = 0,
     idleVisible = false,
     idleWasCovered = true;
-  let clockLocale, clockFormatter, dateFormatter;
+  let clockLocale, clockFormatter;
   let idlePointer = null;
   function updateIdleClock(animate = idleVisible) {
     const now = new Date();
@@ -57,21 +65,12 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
         second: "2-digit",
         hourCycle: "h23",
       });
-      dateFormatter = new Intl.DateTimeFormat(locale, {
-        timeZone: "Asia/Shanghai",
-        year: "numeric",
-        month: "long",
-        day: "numeric",
-        weekday: "long",
-      });
     }
     idleTime.dateTime = now.toISOString();
     WorkTimeApp.ui.numbers.set(idleTime, clockFormatter.format(now), {
       animateInitial: false,
       motion: animate,
     });
-    const date = dateFormatter.format(now);
-    if (idleDate.textContent !== date) idleDate.textContent = date;
   }
   function pauseIdleClock() {
     window.clearTimeout(idleDelay);

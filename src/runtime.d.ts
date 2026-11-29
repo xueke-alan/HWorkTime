@@ -19,6 +19,25 @@ declare global {
       createIcon(icon: string): Element;
     };
     ui: {
+      revealSidebarRows?: (
+        elements: HTMLElement[],
+      ) => { finished: Promise<void>; cancel(): void } | null;
+      numbers: {
+        set(
+          element: HTMLElement,
+          value: string,
+          options: {
+            animateInitial: boolean;
+            animateWhole: boolean;
+            animateWholeOnLengthChange: boolean;
+            retainIntegerWidth?: boolean;
+            clockParts?: boolean;
+            motion?: boolean;
+          },
+        ): void;
+        settle(element: HTMLElement): void;
+      };
+      overtimeApplication: typeof import("./overtime/state").overtimeApplication;
       selectWorkspaceView?: (
         view: import("./workspace/WorkspaceMenubar").WorkspaceView,
       ) => Promise<void>;
@@ -32,6 +51,7 @@ declare global {
       createGameHelp: typeof import("./games/Help").createGameHelp;
       mountReplayHistory: typeof import("./games/ReplayHistory").mountReplayHistory;
       calendarCells: typeof import("./workspace/CalendarGrid").calendarCells;
+      renderYearCalendar: typeof import("./workspace/YearCalendar").renderYearCalendar;
       mountTimetable: typeof import("./agenda/Timetable").mountTimetable;
       mountMusicLibrary: typeof import("./media/MusicLibrary").mountMusicLibrary;
       loadGameViews: () => Promise<void>;
@@ -45,6 +65,7 @@ declare global {
       mountGameToolbar: typeof import("./games/menu").mountGameToolbar;
       mountMusicTransport: typeof import("./media/mount").mountMusicTransport;
       importRecords: typeof import("./imports/records").records;
+      holdImportRecords: typeof import("./imports/records").holdImportRecords;
       loadTypingViews: () => Promise<void>;
       loadMusicViews: () => Promise<void>;
       loadVocabularyViews: () => Promise<void>;
@@ -115,10 +136,11 @@ declare global {
       ): void;
       message(value: string): string;
       number(value: number): string;
-      apply(): void;
+      apply(root?: ParentNode): void;
       languages: { id: string; name: string }[];
       preference: string;
       language: string;
+      readonly locale: string;
       t(key: string, values?: Record<string, string>): string;
     };
   };

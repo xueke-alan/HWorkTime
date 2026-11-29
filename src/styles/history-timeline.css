@@ -1,0 +1,36 @@
+body #dateInfoPanel .history-timeline.ant-timeline {
+  margin: 0;
+  padding: 4px 0 0;
+}
+body #dateInfoPanel .history-timeline .ant-timeline-item {
+  min-height: 0;
+  padding-bottom: 18px;
+}
+body #dateInfoPanel .history-timeline .ant-timeline-item:last-child {
+  padding-bottom: 0;
+}
+body #dateInfoPanel .history-timeline .ant-timeline-item-section {
+  min-width: 0;
+}
+body #dateInfoPanel .history-timeline .ant-timeline-item-rail {
+  border-color: var(--line);
+}
+body #dateInfoPanel .history-event {
+  padding: 0;
+  border: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.6;
+}
+body #dateInfoPanel .history-event strong {
+  display: block;
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+}
+body #dateInfoPanel .history-event p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}

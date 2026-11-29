@@ -15,6 +15,7 @@ class Node {
   className = "";
   children = [];
   parentElement = null;
+  dataset = {};
   attributes = new Map();
   listeners = new Map();
   classList = {
@@ -70,7 +71,7 @@ const app = {
         assert.fail("CSS owns the highlight animation");
       },
     },
-    motion: { calendar: {} },
+    motion: { calendar: {}, stop() {} },
   },
 };
 const document = {

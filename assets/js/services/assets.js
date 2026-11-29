@@ -33,7 +33,11 @@ WorkTimeApp.services.assets = (() => {
       check();
     });
   }
-  function load(path, style = false, { fetchPriority = "auto", before } = {}) {
+  function load(
+    path,
+    style = false,
+    { fetchPriority = "auto", before, deferDuringCalendar = false } = {},
+  ) {
     if (pending.has(path)) {
       if (fetchPriority === "high" && elements.has(path))
         elements.get(path).fetchPriority = "high";
@@ -41,6 +45,8 @@ WorkTimeApp.services.assets = (() => {
     }
     const element = document.createElement(style ? "link" : "script");
     const task = new Promise((resolve, reject) => {
+      let completed = false,
+        activationTimer;
       element.fetchPriority = fetchPriority;
       elements.set(path, element);
       changed();
@@ -49,13 +55,17 @@ WorkTimeApp.services.assets = (() => {
       if (style) {
         element.rel = "stylesheet";
         element.href = url.href;
+        if (deferDuringCalendar) element.media = "not all";
       } else element.src = url.href;
       const timer = setTimeout(
         () => finish(Error("Asset timed out: " + path)),
         15000,
       );
       function finish(error) {
+        if (completed) return;
+        completed = true;
         clearTimeout(timer);
+        clearTimeout(activationTimer);
         element.onload = element.onerror = null;
         elements.delete(path);
         changed();
@@ -64,7 +74,22 @@ WorkTimeApp.services.assets = (() => {
           reject(error);
         } else resolve();
       }
-      element.onload = () => finish();
+      element.onload = () => {
+        if (!style || !deferDuringCalendar) return finish();
+        const activate = () => {
+          if (
+            document.querySelector(
+              '.is-attendance-transition,#yearViewToggle[data-transitioning="true"],#yearCalendar[data-transitioning="true"]',
+            )
+          ) {
+            activationTimer = setTimeout(activate, 50);
+            return;
+          }
+          element.media = "all";
+          finish();
+        };
+        activate();
+      };
       element.onerror = () => finish(Error("Asset failed: " + path));
       if (before?.parentNode === document.head)
         document.head.insertBefore(element, before);

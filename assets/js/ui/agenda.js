@@ -11,6 +11,7 @@ WorkTimeApp.ui.createAgenda = function ({
   window,
   yearViewToggle,
   renderYearDisplay,
+  renderContextToolbar,
 }) {
   const { isDevelopmentEnabled } = WorkTimeApp;
   const rules = WorkTimeApp.domain.agenda;
@@ -100,6 +101,7 @@ WorkTimeApp.ui.createAgenda = function ({
   $("analysisToggle").after(modes);
   modes.innerHTML =
     '<button data-ui="button" type="button" id="agendaMode" class="ui-button icon-only" data-action-hint aria-pressed="false" aria-controls="calendar agendaEditor"><svg class="ui-icon" aria-hidden="true"><use href="#icon-event-note"/></svg></button>';
+  WorkTimeApp.ui.native.upgradeButtons(modes, "#agendaMode", {}, scope.signal);
   WorkTimeApp.ui.native.setGroup(modes);
   modes.prepend($("analysisToggle"));
   const agendaMode = $("agendaMode");
@@ -120,6 +122,7 @@ WorkTimeApp.ui.createAgenda = function ({
   });
   const viewToggle = document.createElement("div");
   viewToggle.id = "agendaViewToggle";
+  viewToggle.setAttribute("data-workspace-function", "agenda");
   viewToggle.hidden = true;
   function renderAgendaDisplay() {
     WorkTimeApp.ui.workspaceViews.AgendaDisplay(viewToggle, {
@@ -130,13 +133,6 @@ WorkTimeApp.ui.createAgenda = function ({
   }
   const toolbarSlot = $("batchToggle").closest(".agenda-toolbar-slot");
   const toolbarRegion = toolbarSlot.closest(".workspace-context-actions");
-  const toolbarDivider = toolbarRegion.querySelector(
-    ".workspace-action-divider",
-  );
-  const toolbarActions = toolbarRegion.parentElement;
-  const permanentActions = toolbarActions.querySelector(
-    ".workspace-permanent-actions",
-  );
   const toolbarControls = {
     attendance: $("batchToggle"),
     year: yearViewToggle,
@@ -144,14 +140,19 @@ WorkTimeApp.ui.createAgenda = function ({
     analysis: null,
   };
   toolbarSlot.append(viewToggle);
-  let toolbarKey = null;
-  let toolbarAnimations = [];
-  const toolbarGhosts = new Map();
   const calendar = $("calendar");
   const weekdays = calendar.previousElementSibling;
-  const weekdayLabels = [...weekdays.children];
+  const weekdayLabels = [
+    ...weekdays.querySelectorAll(":scope > [data-weekday]"),
+  ];
+  // Optional controls must never become an eighth item in the weekday grid.
+  const workdaySwitchHost = document.createElement("div");
+  workdaySwitchHost.className = "agenda-workday-control";
+  workdaySwitchHost.hidden = true;
+  workdaySwitchHost.inert = true;
+  weekdays.append(workdaySwitchHost);
   const workdaySwitch = (() => {
-    const button = WorkTimeApp.ui.native.createElement("button");
+    let button = WorkTimeApp.ui.native.createElement("button");
     button.type = "button";
     button.id = "agendaWorkdaysOnly";
     button.className = "agenda-workday-switch";
@@ -160,7 +161,14 @@ WorkTimeApp.ui.createAgenda = function ({
       '<svg class="ui-icon" aria-hidden="true"><use href="#icon-right-panel-close"/></svg>';
     button.setAttribute("role", "switch");
     button.setAttribute("aria-controls", "calendar");
-    weekdays.append(button);
+    workdaySwitchHost.append(button);
+    WorkTimeApp.ui.native.upgradeButtons(
+      workdaySwitchHost,
+      "#agendaWorkdaysOnly",
+      {},
+      scope.signal,
+    );
+    button = $("agendaWorkdaysOnly");
     button.addEventListener(
       "click",
       () => {
@@ -233,7 +241,6 @@ WorkTimeApp.ui.createAgenda = function ({
     if (pendingMode) modeSequence = null;
     if (disposed || !canAnimate() || event?.type === "resize") {
       finishWorkdaySwitchMotion();
-      stopToolbarMotion();
       stopModesMotion();
     }
     agendaDrag?.cancel();
@@ -522,7 +529,7 @@ WorkTimeApp.ui.createAgenda = function ({
       .map((host) => ({
         host,
         chips: [...host.querySelectorAll(":scope > .agenda-chip")],
-        more: host.querySelector(":scope > .agenda-more"),
+        more: host.querySelector(".agenda-more"),
       }))
       .filter(({ chips, more }) => chips.length && more);
     // Reveal, measure and fit the entire calendar in phases, never per card.
@@ -743,7 +750,17 @@ WorkTimeApp.ui.createAgenda = function ({
   function finishWorkdaySwitchMotion() {
     workdaySwitchMotion?.cancel();
     workdaySwitchMotion = null;
-    workdaySwitch.hidden = !workdaySwitchVisible;
+    paintWorkdaySwitchHidden(!workdaySwitchVisible);
+  }
+  function paintWorkdaySwitchHidden(hidden) {
+    workdaySwitchHost.hidden = hidden;
+    // Update React props as well as the DOM visibility so a later theme/locale
+    // render cannot restore stale hidden/inert values or block visible clicks.
+    WorkTimeApp.ui.native.updateButton(workdaySwitch, {
+      hidden,
+      inert: !workdaySwitchVisible,
+      "aria-hidden": String(!workdaySwitchVisible),
+    });
   }
   function showWorkdaySwitch(visible) {
     if (workdaySwitchVisible === visible) return;
@@ -758,15 +775,16 @@ WorkTimeApp.ui.createAgenda = function ({
     workdaySwitchMotion?.cancel();
     workdaySwitchMotion = null;
     workdaySwitchVisible = visible;
-    workdaySwitch.inert = !visible;
-    workdaySwitch.setAttribute("aria-hidden", String(!visible));
     if (!visible && workdaySwitch === document.activeElement)
       WorkTimeApp.ui.workspaceViews.focusMenu();
+    workdaySwitchHost.inert = !visible;
+    workdaySwitch.inert = !visible;
+    workdaySwitch.setAttribute("aria-hidden", String(!visible));
     if (!canAnimate() || (!visible && hidden)) {
-      workdaySwitch.hidden = !visible;
+      paintWorkdaySwitchHidden(!visible);
       return;
     }
-    workdaySwitch.hidden = false;
+    paintWorkdaySwitchHidden(false);
     const animation = animationCompat.animate(
       workdaySwitch,
       [
@@ -782,11 +800,11 @@ WorkTimeApp.ui.createAgenda = function ({
     animation.finished.then(() => {
       if (workdaySwitchMotion !== animation) return;
       workdaySwitchMotion = null;
-      workdaySwitch.hidden = !workdaySwitchVisible;
+      paintWorkdaySwitchHidden(!workdaySwitchVisible);
     });
   }
   function applyWeekLayout() {
-    const enabled = active && weekView;
+    const enabled = active && !model.batchMode && weekView;
     const dates = new Set(enabled ? visibleWeekDates(weekView) : []);
     const single = !!enabled;
     const allViewDates = weekDates(weekView || 1);
@@ -2061,6 +2079,12 @@ WorkTimeApp.ui.createAgenda = function ({
   workspaceHeader.after(controls);
   controls.innerHTML =
     '<button data-ui="button" id="agendaOverviewOpen" class="ui-button" type="button" aria-haspopup="dialog" data-agenda-text="overviewMemo"></button>';
+  WorkTimeApp.ui.native.upgradeButtons(
+    controls,
+    "#agendaOverviewOpen",
+    {},
+    scope.signal,
+  );
   const overviewDialog = make(
     "dialog",
     "agendaOverviewDialog",
@@ -2069,6 +2093,12 @@ WorkTimeApp.ui.createAgenda = function ({
   );
   overviewDialog.innerHTML =
     '<div class="dialog-head"><h2></h2><button data-ui="button" id="agendaOverviewClose" class="ui-button" type="button"></button></div><div class="agenda-overview-host"></div>';
+  WorkTimeApp.ui.native.upgradeButtons(
+    overviewDialog,
+    "#agendaOverviewClose",
+    {},
+    scope.signal,
+  );
   const auxiliaryArea = editor.querySelector(".date-info-area");
   const originalAreaTabIndex = auxiliaryArea.getAttribute("tabindex");
   auxiliaryArea.tabIndex = -1;
@@ -2406,7 +2436,7 @@ WorkTimeApp.ui.createAgenda = function ({
       agendaLayout.stop();
       motion?.stop(calendar);
       for (const node of calendar.querySelectorAll(
-        ".agenda-card-items, .agenda-lane-content, .day.motion-selection",
+        ".agenda-card-items, .agenda-lane-content",
       ))
         motion?.stop(node);
     },
@@ -2540,12 +2570,6 @@ WorkTimeApp.ui.createAgenda = function ({
     oaActions.inert = target;
     oaActions.setAttribute("aria-hidden", String(target));
   }
-  function stopToolbarMotion() {
-    for (const animation of toolbarAnimations) animation.cancel();
-    toolbarAnimations = [];
-    for (const ghost of toolbarGhosts.values()) ghost.remove();
-    toolbarGhosts.clear();
-  }
   function stopModesMotion() {
     for (const animation of modesAnimations) animation.cancel();
     modesAnimations = [];
@@ -2643,35 +2667,6 @@ WorkTimeApp.ui.createAgenda = function ({
       stopModesMotion();
     });
   }
-  function toolbarPaint(element) {
-    const rect = element?.getBoundingClientRect();
-    if (!rect?.width || !rect.height) return null;
-    return { rect, opacity: Number(getComputedStyle(element).opacity) };
-  }
-  function cloneToolbarControl(control) {
-    const ghost = control.cloneNode(true);
-    const style = getComputedStyle(control);
-    for (const property of [
-      "color",
-      "background-color",
-      "border-color",
-      "border-radius",
-      "font",
-      "padding",
-    ])
-      ghost.style.setProperty(property, style.getPropertyValue(property));
-    for (const node of [ghost, ...ghost.querySelectorAll("*")]) {
-      node.removeAttribute("id");
-      if (node.matches("input[type=radio]")) node.removeAttribute("name");
-      for (const { name } of [...node.attributes])
-        if (name.startsWith("data-")) node.removeAttribute(name);
-    }
-    ghost.dataset.toolbarSource = control.dataset.toolbarSource || control.id;
-    ghost.setAttribute("inert", "");
-    ghost.setAttribute("aria-hidden", "true");
-    ghost.classList.add("agenda-toolbar-outgoing");
-    return ghost;
-  }
   function renderToolbar() {
     renderModes();
     const key = model.analysisMode
@@ -2681,116 +2676,21 @@ WorkTimeApp.ui.createAgenda = function ({
         : active
           ? "agenda"
           : "attendance";
-    const changed = toolbarKey !== null && toolbarKey !== key;
     const incoming = toolbarControls[key];
-    const animate =
-      changed && canAnimate() && typeof toolbarActions.animate === "function";
-    const previous = new Map();
-    const permanent = animate && toolbarPaint(permanentActions);
-    if (animate) {
-      for (const [control, ghost] of toolbarGhosts) {
-        const paint = toolbarPaint(ghost);
-        if (paint?.opacity) previous.set(control, { ...paint, ghost });
-      }
-      for (const control of [toolbarControls[toolbarKey], toolbarDivider]) {
-        const paint = toolbarPaint(control);
-        if (paint?.opacity)
-          previous.set(control, {
-            ...paint,
-            ghost: cloneToolbarControl(control),
-          });
-      }
-    }
-    if (changed) stopToolbarMotion();
-    toolbarKey = key;
     workspace.classList.toggle("agenda-mode", active);
     if (incoming) incoming.dataset.toolbarSource = key;
-    toolbarRegion.hidden = !incoming;
-    for (const button of [
-      viewToggle,
-      yearViewToggle,
-      toolbarControls.attendance,
-    ]) {
-      const hidden = button !== incoming;
-      if (hidden && button.contains(document.activeElement)) {
-        if (key === "year") $("monthTitle").focus({ preventScroll: true });
-        else WorkTimeApp.ui.workspaceViews.focusMenu();
-      }
-      button.hidden = hidden;
-    }
     viewToggle.dataset.view = ["month", "week", "fortnight", "threeweek"][
       weekView
     ];
     viewToggle.dataset.agendaView = String(weekView);
     if (key === "agenda") renderAgendaDisplay();
     if (key === "year") renderYearDisplay(busy);
-    if (animate) return () => animateToolbar(incoming, previous, permanent);
-  }
-  // Measure after the page has rendered its new layout, including the month label.
-  function animateToolbar(incoming, previous, permanent) {
-    const origin = toolbarActions.getBoundingClientRect();
-    const animations = [];
-    const timing = {
-      duration: 220,
-      easing: "cubic-bezier(0.25, 0.65, 0.35, 1)",
-      fill: "both",
-    };
-    const play = (element, from, to) =>
-      animations.push(animationCompat.animate(element, [from, to], timing));
-    if (permanent) previous.set(permanentActions, permanent);
-    for (const control of [incoming, toolbarDivider, permanentActions]) {
-      const target = toolbarPaint(control);
-      if (!target) continue;
-      const from = previous.get(control);
-      previous.delete(control);
-      const dx = from
-        ? from.rect.left - target.rect.left
-        : control === incoming
-          ? 8
-          : 0;
-      const dy = from ? from.rect.top - target.rect.top : 0;
-      const opacity = from?.opacity ?? 0;
-      if (
-        Math.abs(dx) < 0.1 &&
-        Math.abs(dy) < 0.1 &&
-        opacity === target.opacity
-      )
-        continue;
-      play(
-        control,
-        { opacity, transform: `translate(${dx}px, ${dy}px)` },
-        { opacity: target.opacity, transform: "none" },
-      );
-    }
-    for (const [control, { ghost, rect, opacity }] of previous) {
-      if (!ghost) continue;
-      Object.assign(ghost.style, {
-        left: `${rect.left - origin.left}px`,
-        top: `${rect.top - origin.top}px`,
-        width: `${rect.width}px`,
-        height: `${rect.height}px`,
-        opacity: "0",
-      });
-      toolbarGhosts.set(control, ghost);
-      toolbarActions.append(ghost);
-      play(
-        ghost,
-        { opacity, transform: "none" },
-        {
-          opacity: 0,
-          transform: control === toolbarDivider ? "none" : "translateX(8px)",
-        },
-      );
-    }
-    toolbarAnimations = animations;
-    Promise.all(animations.map((animation) => animation.finished)).then(() => {
-      if (toolbarAnimations === animations) stopToolbarMotion();
-    });
+    return renderContextToolbar(incoming);
   }
   function render() {
     if (disposed) return;
     rememberView();
-    const playToolbar = renderToolbar();
+    renderToolbar();
     updateOaActions();
     if (!active || busy) {
       closeStatusMenu();
@@ -2808,9 +2708,11 @@ WorkTimeApp.ui.createAgenda = function ({
       !model.yearMode &&
       !model.analysisMode &&
       ((active && weekView > 0) || model.month === model.today.slice(0, 7));
-    const todayKey = focusesToday
-      ? "calendarHint.today"
-      : "calendarHint.thisMonth";
+    const todayKey = model.yearMode
+      ? "calendarHint.thisYear"
+      : focusesToday
+        ? "calendarHint.today"
+        : "calendarHint.thisMonth";
     $("todayButton").setAttribute("aria-label", WorkTimeApp.i18n.t(todayKey));
     $("todayButton").setAttribute("data-i18n-aria-label", todayKey);
     applyWeekLayout();
@@ -2818,11 +2720,15 @@ WorkTimeApp.ui.createAgenda = function ({
     updateWeekLabel();
     controls.hidden = !active;
     for (const node of controls.querySelectorAll("[data-agenda-text]"))
-      node.textContent = t(node.dataset.agendaText);
+      WorkTimeApp.ui.native.updateButton(node, {
+        children: t(node.dataset.agendaText),
+      });
     syncOverviewHost();
     overviewDialog.setAttribute("aria-label", t("overviewMemo"));
     overviewDialog.querySelector("h2").textContent = t("overviewMemo");
-    $("agendaOverviewClose").textContent = t("pickerClose");
+    WorkTimeApp.ui.native.updateButton($("agendaOverviewClose"), {
+      children: t("pickerClose"),
+    });
     drawerGrip.setAttribute("aria-label", t("pickerClose"));
     setAuxiliary(auxiliaryOpen);
     pane.querySelector(".agenda-editor-body").hidden = !formOpen;
@@ -2849,7 +2755,6 @@ WorkTimeApp.ui.createAgenda = function ({
     if (!active) {
       agendaLayout.render();
       timetable.render();
-      playToolbar?.();
       return;
     }
     for (const node of pane.querySelectorAll("[data-agenda-text]"))
@@ -2950,6 +2855,12 @@ WorkTimeApp.ui.createAgenda = function ({
           : [];
       if (previous !== html || !host.childElementCount)
         updateMarkup(host, html);
+      WorkTimeApp.ui.native.upgradeButtons(
+        host,
+        ".agenda-more",
+        { layout: "content" },
+        scope.signal,
+      );
       renderedContents.set(date, html);
       if (!observedHosts.has(host)) {
         observedHosts.add(host);
@@ -2962,6 +2873,7 @@ WorkTimeApp.ui.createAgenda = function ({
     }
     for (const host of observedHosts) {
       if (!calendar.contains(host)) {
+        WorkTimeApp.ui.native.destroyButtons(host);
         contentObserver.unobserve(host);
         observedHosts.delete(host);
       }
@@ -3053,7 +2965,6 @@ WorkTimeApp.ui.createAgenda = function ({
     times();
     agendaDrag?.refresh();
     timetable.render();
-    playToolbar?.();
   }
   function select(
     date,
@@ -3115,10 +3026,6 @@ WorkTimeApp.ui.createAgenda = function ({
       }
       actions.render();
     } else select(item.date, true);
-    // Editing an event already highlights its strip. The calendar's temporary
-    // date-selection outline would otherwise flash before returning to hover.
-    for (const card of calendar.querySelectorAll(".day.motion-selection"))
-      motion?.stop(card);
     // A resize press selects the item without moving focus or scrolling the
     // pointer's surface away, and retains edits to the already active item.
     if (!focusEditor) return true;
@@ -3819,7 +3726,6 @@ WorkTimeApp.ui.createAgenda = function ({
       for (const animation of modesAnimations) animation.cancel();
       modesRegion.before($("analysisToggle"));
       toolbarRegion.hidden = false;
-      $("batchToggle").hidden = false;
       for (const node of [
         modes,
         modesRegion,
@@ -3831,8 +3737,10 @@ WorkTimeApp.ui.createAgenda = function ({
         drawerGrip,
       ])
         node.remove();
-      for (const host of calendar.querySelectorAll(".agenda-card-items"))
+      for (const host of calendar.querySelectorAll(".agenda-card-items")) {
+        WorkTimeApp.ui.native.destroyButtons(host);
         host.remove();
+      }
       workspace.classList.remove("agenda-mode");
       weekLabelNode?.remove();
       $("monthTitle").classList.remove("has-week-label");
@@ -3842,7 +3750,8 @@ WorkTimeApp.ui.createAgenda = function ({
       weekdays.style.removeProperty("--agenda-columns");
       weekdays.classList.remove("agenda-single-weekdays");
       for (const label of weekdayLabels) label.hidden = false;
-      workdaySwitch.remove();
+      WorkTimeApp.ui.native.destroyButtons(workdaySwitchHost);
+      workdaySwitchHost.remove();
       delete calendar.dataset.agendaRows;
       model.agendaViewWeeks = 0;
       for (const card of dayCards()) {

@@ -43,204 +43,19 @@ WorkTimeApp.ui.secondary.personal = function ({
     cityView?.close();
   }
 
-  const datePlaceholders = ["YYYY", "MM", "DD"];
-  let dateParts = ["", "", ""],
-    dateSegment = 0,
-    dateTyping = false,
-    dateUnparsed = false,
-    dateValidationShown = false;
+  let dateValidationShown = false;
   function dateValue() {
-    const value = $("employmentDate").value;
-    return value === datePlaceholders.join("-") ? "" : value;
-  }
-  function readDateText() {
-    const input = $("employmentDate"),
-      text = input.value.trim();
-    const compact = /^(\d{4})(\d{2})(\d{2})$/.exec(text),
-      separated = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(text),
-      match = compact || separated;
-    dateUnparsed =
-      !!text &&
-      !match &&
-      !/^(?:\d{1,4}|YYYY)?(?:-(?:\d{0,2}|MM))?(?:-(?:\d{0,2}|DD))?$/.test(text);
-    if (match) {
-      dateParts = match
-        .slice(1)
-        .map((part, index) => (index ? part.padStart(2, "0") : part));
-      input.value = dateParts.join("-");
-    } else {
-      dateParts = text
-        .split("-")
-        .slice(0, 3)
-        .map((part) => (/^\d+$/.test(part) ? part : ""));
-      while (dateParts.length < 3) dateParts.push("");
-    }
-    dateTyping = false;
-  }
-  function drawDate() {
-    dateUnparsed = false;
-    $("employmentDate").value = dateParts
-      .map((part, index) => part || datePlaceholders[index])
-      .join("-");
-  }
-  function selectDateSegment(index, typing = false) {
-    dateSegment = Math.max(0, Math.min(2, index));
-    dateTyping = typing;
-    const parts = $("employmentDate").value.split("-"),
-      start = parts
-        .slice(0, dateSegment)
-        .reduce((total, part) => total + part.length + 1, 0),
-      end = start + (parts[dateSegment]?.length || 0);
-    $("employmentDate").setSelectionRange(typing ? end : start, end);
-  }
-  function confirmDateSegment() {
-    if (dateUnparsed) return;
-    if (dateSegment && dateParts[dateSegment])
-      dateParts[dateSegment] = dateParts[dateSegment].padStart(2, "0");
-    drawDate();
+    return $("employmentDate").value;
   }
   function finishDate() {
-    confirmDateSegment();
-    if (!dateUnparsed && dateParts.every((part) => !part))
-      $("employmentDate").value = "";
-    dateTyping = false;
+    WorkTimeApp.ui.workspaceViews.validateDateValue($("employmentDate"));
     savePersonal({ validate: true });
   }
-  function editDate(event) {
-    if (!event.cancelable || event.isComposing) return;
-    const input = $("employmentDate"),
-      allSelected =
-        input.selectionStart === 0 && input.selectionEnd === input.value.length;
-    if (event.inputType.startsWith("delete")) {
-      event.preventDefault();
-      if (allSelected) {
-        dateParts = ["", "", ""];
-        dateUnparsed = false;
-        input.value = "";
-        dateSegment = 0;
-      } else {
-        dateParts[dateSegment] =
-          dateTyping && event.inputType === "deleteContentBackward"
-            ? dateParts[dateSegment].slice(0, -1)
-            : "";
-        drawDate();
-        selectDateSegment(dateSegment, !!dateParts[dateSegment]);
-      }
-      savePersonal();
-      return;
-    }
-    if (
-      event.inputType !== "insertText" &&
-      event.inputType !== "insertReplacementText"
-    )
-      return;
-    const data = event.data || "";
-    if (data.length > 1) {
-      event.preventDefault();
-      input.value = data.trim();
-      readDateText();
-      if (!dateUnparsed) selectDateSegment(2);
-      savePersonal();
-      return;
-    }
-    if (!data) return;
-    event.preventDefault();
-    if (["-", "/", "."].includes(data)) {
-      if (!dateParts[dateSegment]) return;
-      confirmDateSegment();
-      selectDateSegment(dateSegment + 1);
-      savePersonal();
-      return;
-    }
-    if (!/^\d$/.test(data)) return;
-    if (allSelected) {
-      dateParts = ["", "", ""];
-      dateSegment = 0;
-      dateTyping = false;
-    }
-    const width = dateSegment === 0 ? 4 : 2;
-    dateParts[dateSegment] =
-      dateTyping && dateParts[dateSegment].length < width
-        ? dateParts[dateSegment] + data
-        : data;
-    const complete =
-      dateParts[dateSegment].length === width ||
-      (dateSegment === 1 && Number(data) >= 2) ||
-      (dateSegment === 2 && Number(data) >= 4);
-    if (complete && dateSegment)
-      dateParts[dateSegment] = dateParts[dateSegment].padStart(2, "0");
-    drawDate();
-    selectDateSegment(
-      complete ? Math.min(2, dateSegment + 1) : dateSegment,
-      !complete,
-    );
-    savePersonal();
-  }
-  function bindDateInput() {
-    const input = $("employmentDate");
-    events.listen(input, "focus", () => {
-      readDateText();
-      if (dateUnparsed) {
-        input.select();
-        return;
-      }
-      drawDate();
-      selectDateSegment(0);
-    });
-    events.listen(input, "click", () => {
-      if (dateUnparsed || input.selectionStart !== input.selectionEnd) return;
-      const position = input.selectionStart,
-        parts = input.value.split("-");
-      const index = dateParts.every((part) => !part)
-        ? 0
-        : position <= parts[0].length
-          ? 0
-          : position <= parts[0].length + parts[1].length + 1
-            ? 1
-            : 2;
-      confirmDateSegment();
-      selectDateSegment(index);
-      savePersonal();
-    });
-    events.listen(input, "beforeinput", editDate);
-    events.listen(input, "paste", (event) => {
-      const text = event.clipboardData?.getData("text");
-      if (text === undefined) return;
-      event.preventDefault();
-      input.value = text.trim();
-      readDateText();
-      if (input.value.includes("-")) selectDateSegment(2);
-      savePersonal();
-    });
-    events.listen(input, "blur", finishDate);
-    events.listen(input, "keydown", (event) => {
-      if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing)
-        return;
-      if (event.key === "Enter") {
-        event.preventDefault();
-        input.blur();
-      } else if (
-        ["ArrowLeft", "ArrowRight", "Tab", "-", "/", "."].includes(event.key)
-      ) {
-        if (["-", "/", "."].includes(event.key) && !dateParts[dateSegment]) {
-          event.preventDefault();
-          return;
-        }
-        const backwards =
-            event.key === "ArrowLeft" ||
-            (event.key === "Tab" && event.shiftKey),
-          next = dateSegment + (backwards ? -1 : 1);
-        confirmDateSegment();
-        savePersonal();
-        if (event.key === "Tab" && (next < 0 || next > 2)) return;
-        event.preventDefault();
-        selectDateSegment(next);
-      }
-    });
-  }
   function refreshPersonalSettings() {
-    $("employmentDate").value = model.state.personal.employmentDate;
-    readDateText();
+    WorkTimeApp.ui.workspaceViews.setDateValue(
+      $("employmentDate"),
+      model.state.personal.employmentDate,
+    );
     dateValidationShown = false;
     $("workCity").value = model.state.personal.workCity;
     const selectedCity = resolveCity(model.state.personal.workCity);
@@ -325,10 +140,9 @@ WorkTimeApp.ui.secondary.personal = function ({
       if (city) $("workCity").value = WorkTimeApp.i18n.city(city.name);
       syncCity();
     });
-    bindDateInput();
+    events.listen($("employmentDate"), "blur", finishDate);
     const onPersonalInput = (event) => {
       if (event.target === $("employmentDate")) {
-        readDateText();
         savePersonal();
       } else savePersonal({ cityOnly: true });
     };

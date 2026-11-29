@@ -18,6 +18,11 @@ body .ui-icon {
   stroke: none;
   flex: none;
 }
+/* Overnight controls keep their own glyph size even in the higher-priority
+   shared button selectors below. */
+body .nextday-toggle {
+  --icon-size-button: 16px;
+}
 body .ui-icon:has(> use) {
   fill: none;
   stroke: currentColor;

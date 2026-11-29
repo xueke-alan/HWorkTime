@@ -16,7 +16,7 @@ const modes = [
 export default function AgendaDisplay(props: {
   value: number;
   disabled: boolean;
-  onChange: (weeks: number) => void;
+  onChange: (weeks: number) => void | Promise<unknown>;
 }) {
   useLanguage();
   const { t } = WorkTimeApp.i18n;

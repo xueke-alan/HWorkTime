@@ -150,6 +150,8 @@ body button.ui-button.primary.game-menu-play:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--ui-accent, var(--accent)) 28%, white);
 }
 body button.ui-button.game-menu-entry {
+  --game-menu-entry-color: var(--ui-text, var(--ink));
+  --game-menu-entry-background: transparent;
   display: flex;
   flex: none;
   align-items: center;
@@ -163,8 +165,8 @@ body button.ui-button.game-menu-entry {
   padding: 0.25rem 0.5rem;
   text-align: start;
   white-space: normal;
-  color: var(--ui-text, var(--ink));
-  background: transparent;
+  color: var(--game-menu-entry-color);
+  background: var(--game-menu-entry-background);
   border: 0;
   border-radius: 0;
   box-shadow: none;
@@ -208,15 +210,17 @@ body button.ui-button.game-menu-entry {
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
-body button.game-menu-entry:is(:hover, :focus-visible) {
-  background: var(--control-hover);
+body button.game-menu-entry:not([aria-pressed="true"]):is(:hover, :focus-visible) {
+  --game-menu-entry-background: var(--control-hover);
 }
 body button.ui-button.game-menu-entry:focus-visible {
   outline: none;
 }
-body button.ui-button.game-menu-entry:is([aria-pressed="true"], :active) {
-  background: var(--theme-surface-active, color-mix(in srgb, var(--ui-accent, var(--accent)) 16%, var(--ui-surface, var(--paper))));
-  color: var(--ui-accent, var(--accent));
+body button.ui-button.game-menu-entry[aria-pressed="true"] {
+  --game-menu-entry-background: var(--theme-surface-active, color-mix(in srgb, var(--ui-accent, var(--accent)) 16%, var(--ui-surface, var(--paper))));
+  --game-menu-entry-color: var(--ui-accent, var(--accent));
+  color: var(--game-menu-entry-color);
+  background: var(--game-menu-entry-background);
 }
 .game-menu-scroll:has(> .game-menu-scroll-track:not([hidden])) .game-menu-list {
   padding-inline-end: 9px;

@@ -99,11 +99,16 @@ async function verify() {
     await page.locator("#pageSettingsOpen").click();
     await page.locator("#settingsPane").waitFor({ state: "hidden" });
     await page.locator("#date-tab-history").click();
-    await page.locator("#dateContextViewTrigger").click();
-    await page.getByRole("option", { name: "历史", exact: true }).click();
+    await page
+      .locator("#dateContextView")
+      .getByRole("radio", { name: "历史", exact: true })
+      .check();
     assert.equal(
-      await page.locator("#dateContextView").inputValue(),
-      "history",
+      await page
+        .locator("#dateContextView")
+        .getByRole("radio", { name: "历史", exact: true })
+        .isChecked(),
+      true,
     );
     await frame();
     await page.locator("#date-tab-countdown").click();

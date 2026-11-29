@@ -63,11 +63,6 @@ WorkTimeApp.ui.createBackupController = function (options) {
       return { work, games };
     });
   function updateRecovery() {
-    const issue = model.loadIssue;
-    $("exportCorruptStorage").hidden = getOriginalStorageText() === null;
-    $("restoreStorage").hidden = !model.loadCorrupt;
-    $("initializeStorage").hidden = issue !== "corrupt";
-    $("convertStorage").hidden = issue !== "unsupported";
     dialog.corrupt = model.loadCorrupt;
   }
   async function exportOriginal() {
@@ -415,14 +410,7 @@ WorkTimeApp.ui.createBackupController = function (options) {
       void checkAutoBackup();
     });
     events.listen(document, "worktime:autobackupretry", checkAutoBackup);
-    events.handler($("exportCorruptStorage"), "onclick", exportOriginal);
     events.handler($("exportBeforeInitialize"), "onclick", exportOriginal);
-    events.handler($("restoreStorage"), "onclick", chooseBackupFile);
-    events.handler($("initializeStorage"), "onclick", () => {
-      if (model.loadIssue !== "corrupt") return;
-      $("initializeError").textContent = "";
-      actions.open("initializeDialog");
-    });
     events.handler($("confirmInitialize"), "onclick", async () => {
       try {
         const result = await application.initialize(

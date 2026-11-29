@@ -92,16 +92,30 @@ async function verify() {
     const { page, context } = await seeded(state);
     const detail = page.locator("#analysisFocusDetail");
     assert.equal(await page.locator("#dayEditor").isVisible(), false);
-    assert.match(await detail.textContent(), /10\/2.*21:30/s);
+    assert.equal(
+      await page
+        .locator("[data-analysis-focus]")
+        .first()
+        .getAttribute("aria-pressed"),
+      "true",
+    );
+    assert.equal(await page.locator("#analysisHover").isVisible(), false);
+    assert.equal(await page.locator(".analysis-range.is-selected").count(), 0);
+    assert.match(await detail.textContent(), /10\/3.*18:15/s);
     assert.match(
       await page.locator("#analysisObservation").textContent(),
-      /50 分钟\n下班时间相差 2.50 h/,
+      /上班时间差50 min下班时间差2.50 h/,
     );
     const record1 = page.locator('.analysis-range[data-date="2026-10-01"]');
     await record1.hover();
+    await page.waitForFunction(() =>
+      document
+        .querySelector("#analysisFocusDetail")
+        .textContent.includes("10/1"),
+    );
     assert.match(await detail.textContent(), /10\/1.*19:00/s);
     await page.locator(".analysis-metrics").hover();
-    assert.match(await detail.textContent(), /10\/2.*21:30/s);
+    assert.match(await detail.textContent(), /10\/3.*18:15/s);
     await record1.click();
     await page.locator(".analysis-metrics").hover();
     assert.match(await detail.textContent(), /10\/1.*19:00/s);
@@ -130,33 +144,39 @@ async function verify() {
       true,
       "Sidebar choice keeps its hover popup visible",
     );
+    await page
+      .locator('.analysis-range[data-date="2026-10-02"] .analysis-hit')
+      .hover();
+    await page.locator(".analysis-metrics").hover();
+    assert.equal(
+      await page.locator("#analysisHover").isVisible(),
+      false,
+      "Hovering the linked line cancels the permanent popup",
+    );
     await page.locator('[data-analysis-focus="2026-10-02"]').focus();
     await page.keyboard.press("Escape");
     assert.equal(await page.locator("#analysisHover").isVisible(), false);
     await page.locator('.analysis-range[data-date="2026-10-03"]').focus();
     await page.keyboard.press("Enter");
     await page.locator(".analysis-metrics").click();
-    assert.match(await detail.textContent(), /10\/3.*休息日加班/s);
+    assert.match(await detail.textContent(), /10\/3.*18:15/s);
     assert.equal(await page.locator("#analysisManual").count(), 0);
     await page.locator('.analysis-range[data-date="2026-10-29"]').click();
     await page.locator(".analysis-metrics").hover();
     assert.match(await detail.textContent(), /未来手录计划.*不纳入已发生统计/s);
     assert.match(
       await page.locator("#analysisSidebarScope").textContent(),
-      /有效记录4 天/,
+      /有效记录4 d/,
     );
     await page.locator('.analysis-range[data-date="2026-10-03"]').click();
-    assert.doesNotMatch(await detail.textContent(), /未来手录计划/);
+    assert.match(await detail.textContent(), /10\/3.*18:15/s);
     await clickSettingsControl(page, "#settingsWorkTab");
     assert.equal(await page.locator("#analysisSidebar").isVisible(), false);
     await page.locator("#pageSettingsOpen").click();
     assert.equal(await page.locator("#analysisSidebar").isVisible(), true);
     await page.locator("#prevMonth").click();
     assert.match(await detail.textContent(), /9\/16/);
-    assert.match(
-      await page.locator("#analysisObservation").textContent(),
-      /仅有一天/,
-    );
+    assert.equal(await page.locator("#analysisObservationContext").count(), 0);
     await page.locator("#nextMonth").click();
     fs.mkdirSync("test-results/analysis-sidebar", { recursive: true });
     for (const [width, height] of [
@@ -342,9 +362,9 @@ async function verify() {
     );
     await touched.context.close();
     const empty = await seeded({ ...state, days: {} });
-    assert.match(
-      await empty.page.locator("#analysisObservation").textContent(),
-      /暂无完整工作日/,
+    assert.equal(
+      await empty.page.locator("#analysisObservationContext").count(),
+      0,
     );
     assert.equal(await empty.page.locator("[data-analysis-focus]").count(), 0);
     await empty.context.close();
@@ -358,7 +378,7 @@ async function verify() {
     const night = await seeded(overnight);
     assert.match(
       await night.page.locator("#analysisFocusDetail").textContent(),
-      /次日00:30/,
+      /00:30\+1/,
     );
     assert.equal(
       await night.page
@@ -371,17 +391,21 @@ async function verify() {
       ...state,
       days: { "2026-10-03": state.days["2026-10-03"] },
     });
-    assert.match(
-      await restOnly.page.locator("#analysisObservation").textContent(),
-      /暂无完整工作日/,
+    assert.equal(
+      await restOnly.page.locator("#analysisObservationContext").count(),
+      0,
     );
     assert.match(
       await restOnly.page.locator("#analysisFocusDetail").textContent(),
-      /休息日加班/,
+      /10\/3.*18:15/s,
+    );
+    assert.equal(
+      await restOnly.page.locator("[data-analysis-focus]").count(),
+      1,
     );
     assert.match(
       await restOnly.page.locator("#analysisSidebarScope").textContent(),
-      /有效记录1 天/,
+      /有效记录1 d/,
     );
     await restOnly.context.close();
     assert.deepEqual(errors, []);

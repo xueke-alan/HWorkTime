@@ -33,18 +33,122 @@ body .calendar-source-tooltip {
 }
 
 .calendar-source-hint-dot {
-  width: 1em;
-  height: 1em;
+  width: 18px;
+  height: 18px;
   flex: none;
-  border-radius: 50%;
-  background: #19876b;
+  color: #19876b;
 }
 
 .calendar-source-hint-dot.manual {
-  background: #e58a2b;
+  color: #c87318;
 }
 
 .calendar-source-hint-action {
   margin-top: 4px;
   color: var(--theme-accent-dark, var(--accent));
+}
+
+body .calendar-marker-tooltip {
+  max-width: min(260px, calc(100vw - 24px));
+  filter: drop-shadow(0 3px 8px rgba(var(--theme-rgb, 32, 59, 54), 0.14));
+}
+
+.calendar-marker-hint {
+  width: max-content;
+  min-width: min(160px, calc(100vw - 44px));
+  max-width: min(220px, calc(100vw - 44px));
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.calendar-marker-hint-section + .calendar-marker-hint-section {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--theme-border-soft, var(--line));
+}
+
+.calendar-marker-hint-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.calendar-marker-hint-heading strong {
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.calendar-marker-hint-adjustment {
+  margin-inline-start: auto;
+  max-width: 55%;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: end;
+  color: var(--theme-accent-dark, var(--ui-accent));
+}
+
+.calendar-marker-hint-icon {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 50%;
+  color: var(--ui-accent, currentColor);
+  background: color-mix(
+    in srgb,
+    var(--ui-accent, currentColor) 12%,
+    transparent
+  );
+}
+
+.calendar-marker-hint-icon.is-employment {
+  color: #34765f;
+  background: color-mix(in srgb, #34765f 12%, transparent);
+}
+
+.calendar-marker-hint-icon svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.calendar-marker-hint-dates {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: baseline;
+  gap: 3px 12px;
+  margin: 0;
+}
+
+.calendar-marker-hint-dates dt {
+  color: var(--theme-text-muted, var(--muted));
+}
+
+.calendar-marker-hint-dates dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.calendar-marker-hint-note {
+  margin: 4px 0 0;
+  white-space: pre-line;
+  font-weight: 500;
+  color: var(--theme-accent-dark, var(--ui-accent));
+}
+
+.calendar-marker-hint-caveat {
+  margin: 4px 0 0;
+  color: var(--theme-text-muted, var(--muted));
+  font-size: 11px;
+  line-height: 1.6;
 }

@@ -6,6 +6,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { SidebarTheme } from "../sidebar-theme";
+import "../styles/sidebar-modal.css";
 
 /** All sidebar modes share these three permanent regions. Mount views in the
  * content slot and send their heading through SidebarHeader; never replace the shell. */

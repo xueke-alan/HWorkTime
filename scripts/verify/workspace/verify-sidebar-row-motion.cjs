@@ -1,0 +1,1227 @@
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const acorn = require("acorn");
+const postcss = require("postcss");
+const ts = require("typescript");
+const { fixture } = require("../../lib/sidebar-motion-test-helpers.cjs");
+const rootPath = path.resolve(__dirname, "../../..");
+const settle = async () => {
+  for (let i = 0; i < 12; i++) await Promise.resolve();
+};
+function page(f, parent, id, position = "right", top = 0, height = 600) {
+  const element = new f.Node(
+    "section",
+    {
+      id,
+      "data-left-page": id,
+      "data-left-place": position,
+      "aria-hidden": String(position !== "center"),
+    },
+    top,
+    height,
+  );
+  element.inert = position !== "center";
+  parent.append(element);
+  return element;
+}
+async function complete(f) {
+  for (let round = 0; round < 12; round++) {
+    f.frame();
+    f.effects
+      .filter((effect) => !effect.done)
+      .forEach((effect) => effect.finish());
+    await settle();
+    if (!f.frames.size) return;
+  }
+  assert.fail("The latest-target queue must terminate");
+}
+async function verifyCoordinator() {
+  const f = fixture();
+  f.root.setAttribute("data-left-stage", "");
+  const busy = [],
+    log = [];
+  const motion = f.app.ui.createSidebarTransition({
+    ...f,
+    onBusy: (value) => busy.push(value),
+  });
+  const a = page(f, f.root, "a", "center"),
+    b = page(f, f.root, "b"),
+    c = page(f, f.root, "c");
+  const old = [f.row(a, 0, 100), f.row(a, 300, 100)];
+  for (let i = 0; i < 1000; i++) f.row(a, 1000 + i * 40);
+  const incoming = [f.row(b, 0, 80), f.row(b, 140, 60), f.row(b, 310, 40)];
+  f.row(c, 120, 80);
+  const draft = new f.Node("textarea", { id: "draft" });
+  draft.value = "retained draft";
+  draft.scrollTop = 20;
+  incoming[0].append(draft);
+  b.scrollTop = 35;
+  const bounds = incoming.map((row) => ({ ...row.getBoundingClientRect() }));
+  const first = motion.transition({
+    to: b,
+    prepare() {
+      log.push("prepare-b");
+    },
+    commit() {
+      log.push("commit-b");
+    },
+  });
+  assert.deepEqual(log, ["prepare-b"]);
+  assert(a.inert && b.inert);
+  assert.equal(b.getAttribute("data-left-place"), "right");
+  assert.equal(f.stats().cloned, 0);
+  f.frame();
+  assert.equal(f.effects.length, 5, "Only visible real rows animate");
+  assert(f.stats().styleReads < 20);
+  assert.equal(b.getAttribute("data-left-place"), "center");
+  assert(
+    f.effects.every((effect) => [...old, ...incoming].includes(effect.element)),
+    "Animation ownership never transfers to clones",
+  );
+  const outgoingEffects = f.effects.slice(0, 2),
+    enteringEffects = f.effects.slice(2);
+  const exitEnd = Math.max(
+    ...outgoingEffects.map(
+      (effect) => effect.options.delay + effect.options.duration,
+    ),
+  );
+  assert(
+    enteringEffects[0].options.delay < exitEnd,
+    "Disjoint regions may still overlap the exit tail",
+  );
+  enteringEffects.forEach((effect, index) => {
+    outgoingEffects.forEach((leaving, oldIndex) => {
+      if (
+        incoming[index].rect.top < old[oldIndex].rect.bottom &&
+        old[oldIndex].rect.top < incoming[index].rect.bottom
+      )
+        assert(
+          effect.options.delay >=
+            leaving.options.delay + leaving.options.duration + 16,
+          "Rows sharing vertical space never paint over each other",
+        );
+    });
+    assert.equal(effect.keyframes[0].translate, "24px 0px");
+    assert.equal(effect.keyframes[1].translate, "0px 0px");
+  });
+  assert(
+    f.effects.every((effect) =>
+      Object.keys(effect.keyframes[0]).every((key) =>
+        ["opacity", "translate"].includes(key),
+      ),
+    ),
+  );
+  let deferredValue = 0;
+  motion.defer("data", () => {
+    deferredValue = 1;
+  });
+  motion.defer("data", () => {
+    deferredValue = 2;
+  });
+  assert.equal(deferredValue, 0);
+  const skipped = motion.transition({
+    to: c,
+    prepare() {
+      log.push("prepare-c");
+    },
+  });
+  const latest = motion.transition({
+    to: a,
+    direction: -1,
+    prepare() {
+      log.push("prepare-a");
+    },
+  });
+  assert.equal((await skipped).completed, false);
+  assert(
+    !f.effects.some((effect) => effect.cancelled),
+    "A new destination does not interrupt the active pair",
+  );
+  f.effects.forEach((effect) => effect.finish());
+  await settle();
+  assert.equal((await first).completed, true);
+  assert.equal(deferredValue, 2);
+  assert(!log.includes("prepare-c"));
+  assert(log.indexOf("commit-b") < log.indexOf("prepare-a"));
+  assert.deepEqual(
+    incoming.map((row) => ({ ...row.getBoundingClientRect() })),
+    bounds,
+  );
+  enteringEffects.forEach((effect) => {
+    assert.equal(effect.cancelPose.opacity, "1");
+    assert.equal(
+      effect.cancelPose.translate,
+      "0px 0px",
+      "Write the exact resting pose before releasing fill",
+    );
+  });
+  assert.equal(draft.value, "retained draft");
+  assert.equal(draft.scrollTop, 20);
+  assert.equal(b.scrollTop, 35);
+  assert.equal(
+    f.document.getElementById("draft"),
+    draft,
+    "The same live input survives entry and departure",
+  );
+  f.frame();
+  assert.equal(f.effects[5].keyframes[1].translate, "24px 0px");
+  assert.equal(f.effects.at(-1).keyframes[0].translate, "-24px 0px");
+  await complete(f);
+  await latest;
+  assert.equal(a.getAttribute("data-left-place"), "center");
+  assert.equal(b.getAttribute("data-left-place"), "right");
+  assert(!a.inert && b.inert);
+  assert.equal(f.stats().cloned, 0);
+  assert.equal(f.root.querySelector(".left-motion-layer"), null);
+  assert.equal(f.frames.size + f.timers.size, 0);
+  assert(busy.includes(true) && busy.at(-1) === false);
+  motion.dispose();
+}
+async function verifyRecovery() {
+  const f = fixture();
+  f.root.setAttribute("data-left-stage", "");
+  const a = page(f, f.root, "a", "center"),
+    b = page(f, f.root, "b");
+  const ar = f.row(a, 30, 80),
+    br = f.row(b, 30, 100);
+  br.style.opacity = "0.65";
+  const motion = f.app.ui.createSidebarTransition(f);
+  motion.transition({ to: b });
+  f.frame();
+  f.window.dispatchEvent({ type: "resize" });
+  assert.equal(b.getAttribute("data-left-place"), "center");
+  assert.equal(br.style.opacity, "0.65");
+  assert.equal(br.style.translate, undefined);
+  assert.equal(ar.style.opacity, undefined);
+  assert.equal(f.frames.size + f.timers.size, 0);
+  motion.transition({ to: a });
+  f.frame();
+  f.advance(2000);
+  await settle();
+  assert.equal(a.getAttribute("data-left-place"), "center");
+  assert.equal(ar.style.translate, undefined);
+  const native = f.app.ui.animationCompat.animateHeld;
+  let calls = 0;
+  f.app.ui.animationCompat.animateHeld = (...args) => {
+    if (++calls === 2) throw Error("Partial native failure");
+    return native(...args);
+  };
+  motion.transition({ to: b });
+  f.frame();
+  assert(f.effects.at(-1).cancelled);
+  assert(!b.inert && a.inert);
+  f.app.ui.animationCompat.animateHeld = native;
+  motion.transition({
+    to: a,
+    prepare() {
+      throw Error("Preparation failed");
+    },
+  });
+  assert.equal(b.getAttribute("data-left-place"), "center");
+  assert(!b.inert);
+  let ready;
+  const pending = motion.transition({
+    to: a,
+    prepare: () =>
+      new Promise((resolve) => {
+        ready = resolve;
+      }),
+  });
+  f.document.hidden = true;
+  f.document.dispatchEvent({ type: "visibilitychange" });
+  assert.equal(b.getAttribute("data-left-place"), "center");
+  ready();
+  await settle();
+  await pending;
+  assert.equal(a.getAttribute("data-left-place"), "center");
+  assert.equal(f.frames.size, 0);
+  f.document.hidden = false;
+  motion.transition({ to: b });
+  f.frame();
+  motion.dispose();
+  assert.equal(f.frames.size + f.timers.size, 0);
+  assert(
+    [
+      ...f.document.listeners.values(),
+      ...f.window.listeners.values(),
+      ...f.root.listeners.values(),
+    ].every((set) => !set.size),
+  );
+}
+async function verifyMotionWorkBudget() {
+  const f = fixture();
+  f.root.setAttribute("data-left-stage", "");
+  const a = page(f, f.root, "overview", "center"),
+    b = page(f, f.root, "records"),
+    c = page(f, f.root, "next");
+  const old = f.row(a, 40, 40);
+  old.style.setProperty("will-change", "contents");
+  const port = new f.Node("div", { class: "import-parsed-list" }, 100, 240);
+  port.style.overflowY = "auto";
+  b.append(port);
+  const records = [];
+  for (let index = 0; index < 10000; index++)
+    records.push(f.row(port, 100 + (index - 5000) * 40, 40));
+  f.row(c, 60, 40);
+  const motion = f.app.ui.createSidebarTransition(f);
+  const before = f.stats().geometryReads;
+  motion.transition({ to: b });
+  let idle = false;
+  const wait = motion.whenIdle().then(() => {
+    idle = true;
+  });
+  f.frame();
+  const measured = f.stats().geometryReads - before;
+  assert(
+    measured < 100,
+    "10,000 records require only logarithmic search plus visible row boxes",
+  );
+  assert.equal(
+    f.effects.length,
+    7,
+    "Only the outgoing row and six visible records animate",
+  );
+  assert.equal(f.effects[1].element, records[5000]);
+  const writes = f.stats().styleWrites;
+  f.effects[0].finish();
+  await settle();
+  assert.equal(
+    f.stats().styleWrites,
+    writes,
+    "An early row finish makes no JS style writes while adjacent rows are moving",
+  );
+  assert(
+    !f.effects[0].cancelled,
+    "The completed native fill remains attached until shared cleanup",
+  );
+  assert.equal(old.style.getPropertyValue("will-change"), "translate, opacity");
+  assert(!idle);
+  motion.transition({ to: c });
+  f.effects.forEach((effect) => effect.finish());
+  await settle();
+  assert(
+    !idle,
+    "Queued navigation must finish before background history work resumes",
+  );
+  assert.equal(old.style.getPropertyValue("will-change"), "contents");
+  await complete(f);
+  await wait;
+  assert(idle);
+  assert.equal(records[5000].style.getPropertyValue("will-change"), "");
+  const late = f.row(c, 140, 40);
+  const reveal = motion.revealRows([late]);
+  assert(reveal);
+  idle = false;
+  const lateWait = motion.whenIdle().then(() => {
+    idle = true;
+  });
+  await settle();
+  assert(!idle);
+  f.window.dispatchEvent({ type: "resize" });
+  await lateWait;
+  assert(
+    idle,
+    "Resize releases both native effects and waiting background work",
+  );
+  motion.transition({
+    to: a,
+    prepare: () => Promise.reject(Error("prepare failed")),
+  });
+  await motion.whenIdle();
+  motion.dispose();
+  await motion.whenIdle();
+  assert.equal(f.frames.size + f.timers.size, 0);
+  console.log(
+    JSON.stringify({
+      records: 10000,
+      visibleRows: 6,
+      geometryReads: measured,
+      measured:
+        "Node DOM-call count; excludes browser layout, painting and frame rate",
+    }),
+  );
+}
+async function verifyLateRowEntry() {
+  const f = fixture();
+  let displayHolds = 0;
+  f.app.ui.holdImportRecords = () => {
+    displayHolds++;
+    return () => {
+      displayHolds--;
+    };
+  };
+  f.root.setAttribute("data-left-stage", "");
+  const overview = page(f, f.root, "overview", "center");
+  const history = page(f, f.root, "history");
+  f.row(overview, 20, 80);
+  const existing = f.row(history, 40, 60);
+  const motion = f.app.ui.createSidebarTransition(f);
+  motion.transition({ to: history });
+  f.frame();
+  const late = f.row(history, 140, 60);
+  assert.equal(
+    motion.revealRows([late]),
+    null,
+    "Rows arriving during page travel wait for its handoff",
+  );
+  await complete(f);
+  const second = f.row(history, 230, 60);
+  second.style.transition = "opacity 180ms ease-out";
+  const offscreen = f.row(history, 1200, 60);
+  const before = f.effects.length;
+  const reveal = motion.revealRows([existing, late, second, offscreen]);
+  assert(reveal);
+  assert.equal(
+    displayHolds,
+    1,
+    "Hydration cannot resize the real rows during their late entry",
+  );
+  const effects = f.effects.slice(before);
+  assert.equal(
+    effects.length,
+    2,
+    "Only late visible rows enter; existing page entrants do not replay",
+  );
+  assert.deepEqual(
+    effects.map((effect) => effect.element),
+    [late, second],
+  );
+  assert.equal(
+    late.style.opacity,
+    "0",
+    "Prepare the concealed first pose synchronously, before new cards can flash",
+  );
+  assert.equal(effects[0].keyframes[0].translate, "24px 0px");
+  assert.equal(effects[0].options.duration, 360);
+  assert.equal(effects[1].options.delay, 32);
+  assert.equal(
+    second.style.transition,
+    "none",
+    "Native entry must not also start the card's CSS opacity transition",
+  );
+  assert.equal(motion.revealRows([late, second]), null);
+  effects.forEach((effect) => effect.finish());
+  await reveal.finished;
+  assert.equal(displayHolds, 0);
+  assert.equal(late.style.opacity, undefined);
+  assert.equal(late.style.translate, undefined);
+  assert.equal(second.style.transition, "opacity 180ms ease-out");
+  assert(
+    effects.every(
+      (effect) =>
+        effect.cancelPose.opacity === "1" &&
+        effect.cancelPose.translate === "0px 0px",
+    ),
+  );
+  const newest = f.row(history, 320, 60);
+  const interrupted = motion.revealRows([newest]);
+  motion.transition({ to: overview, direction: -1 });
+  await interrupted.finished;
+  assert.equal(
+    newest.style.translate,
+    undefined,
+    "Page departure releases a late reveal before measuring its own rows",
+  );
+  await complete(f);
+  const hidden = f.row(history, 390, 60);
+  assert.equal(
+    motion.revealRows([hidden]),
+    null,
+    "A parked history page cannot consume its next reveal",
+  );
+  motion.transition({ to: history, direction: -1 });
+  await complete(f);
+  const reverse = f.row(history, 470, 60);
+  const reverseReveal = motion.revealRows([reverse]);
+  assert.equal(
+    f.effects.at(-1).keyframes[0].translate,
+    "-24px 0px",
+    "Late rows follow their page's last entry direction",
+  );
+  f.document.hidden = true;
+  f.document.dispatchEvent({ type: "visibilitychange" });
+  await reverseReveal.finished;
+  motion.dispose();
+  assert.equal(f.timers.size + f.frames.size, 0);
+  assert.equal(displayHolds, 0);
+}
+async function verifyNestedStages() {
+  const f = fixture();
+  f.root.setAttribute("data-left-stage", "");
+  const imports = page(f, f.root, "imports", "center");
+  const overview = page(f, f.root, "overview");
+  f.row(overview, 40, 80);
+  const nested = new f.Node("div", { "data-left-stage": "" }, 100, 300);
+  imports.append(nested);
+  const history = page(f, nested, "history", "center", 100, 300);
+  const results = page(f, nested, "results", "right", 100, 300);
+  const historyRow = f.row(history, 120, 60);
+  const resultsRow = f.row(results, 120, 80);
+  const motion = f.app.ui.createSidebarTransition(f);
+  motion.transition({ scope: nested, to: results });
+  f.frame();
+  assert(f.effects.some((effect) => effect.element === historyRow));
+  motion.transition({ scope: f.root, to: overview });
+  let ignored;
+  motion.defer("late-parse", () => {
+    motion.transition({ scope: nested, to: history }).then((result) => {
+      ignored = !result.completed;
+    });
+  });
+  const before = f.effects.length;
+  f.effects.forEach((effect) => effect.finish());
+  await settle();
+  assert(
+    ignored,
+    "A queued parent exit wins over an older deferred inner refresh",
+  );
+  f.frame();
+  assert(
+    f.effects.slice(before).some((effect) => effect.element === resultsRow),
+  );
+  assert(
+    !f.effects.slice(before).some((effect) => effect.element === historyRow),
+    "Parent navigation only animates its current nested page",
+  );
+  await complete(f);
+  assert.equal(overview.getAttribute("data-left-place"), "center");
+  assert.equal(imports.getAttribute("data-left-place"), "left");
+  motion.dispose();
+}
+async function verifyParkedSiblingRepair() {
+  const f = fixture();
+  f.root.setAttribute("data-left-stage", "");
+  const a = page(f, f.root, "overview", "center");
+  const b = page(f, f.root, "import");
+  const orphan = page(f, f.root, "stale-page", "center");
+  const childStage = new f.Node("div", { "data-left-stage": "" }, 0, 600);
+  orphan.append(childStage);
+  const history = page(f, childStage, "history", "center");
+  const stale = f.row(history, 500, 60);
+  stale.style.visibility = "visible";
+  f.row(a, 30, 80);
+  f.row(b, 80, 100);
+  const motion = f.app.ui.createSidebarTransition(f);
+  motion.transition({ to: b });
+  assert.notEqual(
+    orphan.getAttribute("data-left-place"),
+    "center",
+    "Preparation reconciles an unowned third page before drawing",
+  );
+  assert.equal(orphan.getAttribute("aria-hidden"), "true");
+  assert(orphan.inert);
+  f.frame();
+  assert(!f.effects.some((effect) => effect.element === stale));
+  // Model an obsolete visibility update while the current pair is running.
+  orphan.setAttribute("data-left-place", "center");
+  motion.finish();
+  assert.notEqual(
+    orphan.getAttribute("data-left-place"),
+    "center",
+    "Completion parks every non-target sibling, including stale updates",
+  );
+  assert.equal(
+    history.getAttribute("data-left-place"),
+    "center",
+    "An inactive parent's nested selection remains cached",
+  );
+  for (const target of [a, b, a, b, a]) {
+    motion.transition({ to: target });
+    await complete(f);
+    assert.equal(
+      [a, b, orphan].filter(
+        (peer) => peer.getAttribute("data-left-place") === "center",
+      ).length,
+      1,
+    );
+  }
+  motion.dispose();
+}
+async function verifyPanels() {
+  const f = fixture();
+  const node = (parent, tag, id, className = "", top = 0, height = 40) => {
+    const n = new f.Node(tag, { id, class: className }, top, height);
+    parent.append(n);
+    return n;
+  };
+  const header = node(f.root, "header", "oaHeader", "oa-entry");
+  const open = node(header, "button", "importOpen");
+  const stage = node(f.root, "div", "leftStage", "left-page-viewport", 50, 450);
+  stage.setAttribute("data-left-stage", "");
+  const cards = page(f, stage, "cards", "center", 50, 450);
+  f.row(cards, 60);
+  f.row(cards, 140);
+  const host = node(stage, "div", "oaHost", "sidebar-oa-workspace", 50, 450);
+  const imports = page(f, host, "importDialog", "right", 50, 450);
+  imports.tagName = "DIALOG";
+  const input = node(imports, "textarea", "pasteText", "", 60, 90);
+  input.value = "retained draft";
+  input.setAttribute("data-left-motion-row", "");
+  f.row(imports, 180);
+  const source = page(f, host, "sourceDialog", "right", 50, 450);
+  source.tagName = "DIALOG";
+  const sourceHeader = node(
+    source,
+    "div",
+    "sourceHeader",
+    "dialog-head",
+    60,
+    30,
+  );
+  const sourceTitle = node(sourceHeader, "h2", "sourceTitle", "", 60, 30);
+  sourceTitle.setAttribute("tabindex", "-1");
+  const raw = node(source, "textarea", "importDetailRawText", "", 60, 140);
+  raw.setAttribute("data-left-motion-row", "");
+  const editor = node(f.workspace, "aside", "editor", "editor");
+  const settings = node(editor, "section", "settingsPane");
+  settings.hidden = true;
+  node(f.workspace, "button", "pageSettingsOpen");
+  const tabs = node(settings, "div", "settingsTabs", "settings-tabs");
+  const tab = node(tabs, "button", "settingsWorkTab");
+  tab.setAttribute("data-settings-command", "work");
+  tab.setAttribute("aria-controls", "workSettingsPane");
+  node(settings, "section", "workSettingsPane");
+  node(settings, "section", "personalSettingsPane");
+  f.run("assets/js/ui/sidebar-panels.js");
+  const panels = f.app.ui.createSidebarPanels({ ...f, leaveBatch() {} });
+  const hiddenPages = [];
+  const onHidden = () =>
+    hiddenPages.push(imports.getAttribute("data-left-place"));
+  imports.addEventListener("sidebar-hide", onHidden);
+  open.focus();
+  panels.open("importDialog");
+  assert.equal(
+    f.app.ui.workspaceViews.oaActions.back,
+    "copy.13e491d46e",
+    "The header begins returning in the same preparation task, before page animation",
+  );
+  assert(
+    imports.open,
+    "The hidden real dialog prepares without replacing the old page",
+  );
+  assert.equal(cards.getAttribute("data-left-place"), "center");
+  assert.equal(
+    f.document.activeElement,
+    open,
+    "Focus waits until entry completes",
+  );
+  await complete(f);
+  assert.equal(f.document.activeElement, input);
+  assert.equal(imports.getAttribute("data-left-place"), "center");
+  let sourceEntries = 0;
+  source.addEventListener("sidebar-entered", () => {
+    assert(source.open && !source.inert);
+    assert.equal(source.getAttribute("data-left-place"), "center");
+    sourceEntries++;
+  });
+  panels.open("sourceDialog");
+  assert.equal(sourceEntries, 0, "The detail waits for its rows to enter");
+  assert.equal(
+    hiddenPages.length,
+    0,
+    "Card data cannot be cleared while the real history rows are still leaving",
+  );
+  assert.equal(
+    f.app.ui.workspaceViews.oaActions.back,
+    "copy.e1fa5c7224",
+    "Nested header state starts with nested navigation",
+  );
+  await complete(f);
+  assert(imports.open && source.open);
+  assert.equal(sourceEntries, 1);
+  assert.equal(
+    f.document.activeElement?.id,
+    sourceTitle.id,
+    "Detail entry focuses its title, not the long raw textarea",
+  );
+  assert.deepEqual(
+    hiddenPages,
+    ["left"],
+    "The history owner releases cached data only after its page is parked",
+  );
+  source.close();
+  assert.equal(
+    f.app.ui.workspaceViews.oaActions.back,
+    "copy.13e491d46e",
+    "Returning updates the header before the outgoing dialog closes",
+  );
+  assert(
+    source.open,
+    "Native closure is deferred until the live departing content is finished",
+  );
+  await complete(f);
+  f.closeEvents();
+  assert(!source.open && imports.open);
+  assert.equal(input.value, "retained draft");
+  assert.equal(f.document.activeElement, input);
+  panels.open("sourceDialog");
+  f.frame();
+  open.dispatchEvent({ type: "click" });
+  assert(
+    !f.effects.at(-1).cancelled,
+    "A header return queues behind the current entry",
+  );
+  await complete(f);
+  f.closeEvents();
+  assert.equal(imports.getAttribute("data-left-place"), "center");
+  assert.equal(sourceEntries, 1, "Skip entry effects when a return is queued");
+  f.document.dispatchEvent({ type: "keydown", key: "Escape" });
+  assert.equal(
+    f.app.ui.workspaceViews.oaActions.back,
+    "",
+    "The split OA button returns while rows are still leaving",
+  );
+  await complete(f);
+  f.closeEvents();
+  assert.equal(cards.getAttribute("data-left-place"), "center");
+  assert.equal(f.document.activeElement, open);
+
+  const outside = f.document.getElementById("pageSettingsOpen");
+  const click = (target) => {
+    const event = {
+      type: "click",
+      target,
+      defaultPrevented: false,
+      propagationStopped: false,
+      preventDefault() {
+        event.defaultPrevented = true;
+      },
+      stopImmediatePropagation() {
+        event.propagationStopped = true;
+      },
+    };
+    f.document.dispatchEvent(event);
+    return event;
+  };
+  panels.open("importDialog", { motionDuration: 0 });
+  assert.equal(f.frames.size, 0);
+  click(input);
+  assert.equal(imports.getAttribute("data-left-place"), "center");
+  const deletePanel = node(imports, "div", "deleteImportDialog");
+  const deleteConfirm = node(deletePanel, "button", "confirmDeleteImport");
+  const records = f.app.ui.importRecords;
+  records.historyMode = true;
+  records.historyAction = { kind: "delete" };
+  records.cancelHistoryAction = () => {
+    records.historyAction = null;
+  };
+  assert(!click(deleteConfirm).defaultPrevented);
+  assert(records.historyAction, "A click inside the modal keeps it open");
+  const dismissal = click(outside);
+  assert(dismissal.defaultPrevented && dismissal.propagationStopped);
+  assert.equal(records.historyAction, null);
+  await complete(f);
+  assert(imports.open, "The first outside click only dismisses the modal");
+  outside.focus();
+  const exit = click(outside);
+  assert(!exit.defaultPrevented && !exit.propagationStopped);
+  await complete(f);
+  f.closeEvents();
+  assert(!imports.open);
+  assert.equal(cards.getAttribute("data-left-place"), "center");
+  assert.equal(f.document.activeElement, outside);
+
+  const sourceOpen = node(editor, "button", "sourceOpen");
+  const sourceIcon = node(sourceOpen, "svg");
+  assert(!click(sourceIcon).propagationStopped);
+  panels.open("importDialog", { motionDuration: 0 });
+  panels.open("sourceDialog", { motionDuration: 0 });
+  click(raw);
+  assert.equal(source.getAttribute("data-left-place"), "center");
+  assert(click(sourceIcon).propagationStopped);
+  await complete(f);
+  f.closeEvents();
+  assert(!source.open && !imports.open);
+  assert.equal(cards.getAttribute("data-left-place"), "center");
+
+  panels.open("sourceDialog");
+  outside.focus();
+  click(outside);
+  await complete(f);
+  f.closeEvents();
+  assert(!source.open);
+  assert.equal(cards.getAttribute("data-left-place"), "center");
+  assert.equal(f.document.activeElement, outside);
+  await verifyNavigationExits(f, panels);
+  imports.removeEventListener("sidebar-hide", onHidden);
+  panels.dispose();
+  assert(!Object.hasOwn(imports, "close") && !Object.hasOwn(source, "close"));
+  assert.equal(f.app.ui.sidebarTransition, undefined);
+  assert.equal(f.app.ui.revealSidebarRows, undefined);
+}
+async function verifyHeldAdapter() {
+  const f = fixture(),
+    app = { ui: {} },
+    native = [];
+  let adapter = fs.readFileSync(
+    path.join(rootPath, "assets/js/animation-compat.js"),
+    "utf8",
+  );
+  if (process.argv.includes("--published")) {
+    const bundle = fs.readFileSync(
+      path.join(rootPath, "_site/assets/js/ui/date-runtime.min.js"),
+      "utf8",
+    );
+    let wrapper;
+    function visit(node, parents = []) {
+      if (!node || typeof node !== "object" || wrapper) return;
+      if (
+        node.type === "AssignmentExpression" &&
+        node.left?.property?.name === "animationCompat"
+      )
+        wrapper = parents.findLast(
+          (parent) =>
+            parent.type === "CallExpression" &&
+            ["FunctionExpression", "ArrowFunctionExpression"].includes(
+              parent.callee.type,
+            ),
+        );
+      for (const child of Object.values(node)) {
+        if (Array.isArray(child))
+          child.forEach((value) => visit(value, [...parents, node]));
+        else if (child && typeof child === "object")
+          visit(child, [...parents, node]);
+      }
+    }
+    visit(acorn.parse(bundle, { ecmaVersion: "latest" }));
+    assert(
+      wrapper,
+      "Published native animation adapter must retain its closure",
+    );
+    adapter = bundle.slice(wrapper.start, wrapper.end) + ";";
+  }
+  vm.runInNewContext(adapter, {
+    WorkTimeApp: app,
+    EventTarget,
+    setTimeout: f.window.setTimeout,
+    clearTimeout: f.window.clearTimeout,
+  });
+  const element = {
+    style: {},
+    animate() {
+      let resolve;
+      const n = {
+        cancelled: 0,
+        finished: new Promise((done) => {
+          resolve = done;
+        }),
+        finish() {
+          resolve();
+        },
+        cancel() {
+          this.cancelled++;
+          this.pose = { ...element.style };
+          resolve();
+        },
+      };
+      native.push(n);
+      return n;
+    },
+  };
+  const held = app.ui.animationCompat.animateHeld(
+    element,
+    [{ opacity: 0 }, { opacity: 1 }],
+    { duration: 360 },
+  );
+  native[0].finish();
+  await held.finished;
+  assert.equal(
+    native[0].cancelled,
+    0,
+    "Native completion retains the last painted frame",
+  );
+  element.style.opacity = "1";
+  element.style.translate = "0px 0px";
+  held.cancel();
+  held.cancel();
+  assert.equal(native[0].cancelled, 1);
+  assert.equal(native[0].pose.opacity, "1");
+  const ordinary = app.ui.animationCompat.animate(element, [], {
+    duration: 100,
+  });
+  native[1].finish();
+  await ordinary.finished;
+  assert.equal(
+    native[1].cancelled,
+    1,
+    "Other animations keep the existing automatic release behavior",
+  );
+  const fallback = app.ui.animationCompat.animateHeld({}, [], {
+    duration: 100,
+  });
+  await fallback.finished;
+  fallback.cancel();
+  assert.equal(f.timers.size, 0);
+}
+function verifyDisplayFreeze() {
+  const module = { exports: {} };
+  let read,
+    notifications = 0;
+  const code = ts.transpileModule(
+    fs.readFileSync(path.join(rootPath, "src/controller-state.ts"), "utf8"),
+    {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+      },
+    },
+  ).outputText;
+  vm.runInNewContext(code, {
+    module,
+    exports: module.exports,
+    require() {
+      return {
+        useSyncExternalStore(subscribe, get) {
+          read = get;
+          subscribe(() => {
+            notifications++;
+          });
+          return get();
+        },
+      };
+    },
+  });
+  const store = module.exports.controllerState({ value: 0 });
+  const original = store.useSnapshot();
+  const first = store.hold(),
+    second = store.hold();
+  store.state.value = 1;
+  store.state.value = 2;
+  assert.equal(store.state.value, 2, "Business data can keep updating");
+  assert.equal(
+    read(),
+    original,
+    "Even a parent re-render reads the frozen display snapshot",
+  );
+  assert.equal(notifications, 0);
+  first();
+  assert.equal(read(), original);
+  second();
+  second();
+  assert.equal(read().value, 2);
+  assert.equal(
+    notifications,
+    1,
+    "Release applies only the latest display state once",
+  );
+}
+function verifyScrollCSS() {
+  const source = fs.readFileSync(
+    path.join(rootPath, "src/styles/summary-sidebar.css"),
+    "utf8",
+  );
+  const css = postcss.parse(source);
+  const selectorKey = (value) => value.replace(/\s|["']/g, "");
+  const declarations = (selector, tree = css) => {
+    const result = {};
+    tree.walkRules((rule) => {
+      if (rule.selectors.some((s) => selectorKey(s) === selectorKey(selector)))
+        rule.walkDecls((decl) => {
+          result[decl.prop] = decl.value;
+        });
+    });
+    return result;
+  };
+  const pane = declarations("body .summary-sidebar [data-left-page]");
+  assert.equal(pane.width, "100%");
+  assert.equal(pane.height, "100%");
+  assert.equal(pane.inset, "0");
+  const native = declarations(
+    "body .summary-sidebar :is(#importDialog, #sourceDialog).sidebar-oa-pane[data-left-page]",
+  );
+  assert.equal(
+    native.position,
+    "absolute",
+    "The stronger native [open] rule cannot change page positioning",
+  );
+  assert.equal(native.height, "100%");
+  assert.equal(native.width, "100%");
+  assert.equal(native.inset, "0");
+  assert.equal(native.overflow, "hidden");
+  assert.equal(
+    declarations('body .summary-sidebar [data-left-place="right"]').opacity,
+    "0",
+    "Nested explicit visibility cannot reveal an inactive ancestor's card subtree",
+  );
+  assert.equal(
+    declarations('body .summary-sidebar [data-left-place="left"]').opacity,
+    "0",
+  );
+  assert.equal(
+    declarations('body .summary-sidebar [data-left-place="center"]').opacity,
+    "1",
+  );
+  assert.equal(declarations(".left-page-viewport").overflow, "clip");
+  assert.equal(
+    declarations("body .summary-sidebar #cards")["overflow-x"],
+    "hidden",
+  );
+  const list = declarations(
+    "body .summary-sidebar #sourceDialog.import-detail-view #sourceBody > .import-parsed-list",
+  );
+  assert.equal(list["overflow-x"], "hidden");
+  assert.equal(list["overflow-y"], "auto");
+  assert.equal(list["padding-inline"], "15px");
+  assert.equal(
+    declarations(
+      "body .summary-sidebar #sourceDialog.import-detail-view #sourceBody > .import-parsed-list > article",
+    )["padding-inline"],
+    "0.428571rem",
+  );
+  assert.deepEqual(
+    declarations(
+      'body .summary-sidebar #sourceBody > .import-parsed-list > article[aria-current="true"]',
+    ),
+    { background: "var(--ui-highlight, var(--accent-light))" },
+  );
+  const detailInsetSelector =
+    "body .summary-sidebar #sourceDialog.import-detail-view #sourceBody > :is(.import-detail-toolbar, .import-detail-raw-label, .import-detail-raw-field, p)";
+  const details = declarations(detailInsetSelector);
+  assert.equal(
+    details["margin-inline"],
+    "15px",
+    "Both parent IDs override the legacy 6px label and toolbar margins",
+  );
+  assert.equal(details["min-width"], "0");
+  assert.equal(selectorKey(details["max-width"]), "calc(100%-30px)");
+  const rawText = declarations(
+    "body .summary-sidebar #sourceDialog.import-detail-view .import-detail-raw-text",
+  );
+  assert.equal(
+    rawText["min-width"],
+    "0",
+    "Textarea intrinsic columns must not widen the raw record field",
+  );
+  assert.equal(rawText["max-width"], "100%");
+  assert.equal(rawText["box-sizing"], "border-box");
+  assert(!source.includes("left-motion-layer"));
+  const workspace = fs.readFileSync(
+    path.join(rootPath, "src/styles/workspace.css"),
+    "utf8",
+  );
+  let cascade;
+  if (process.argv.includes("--published")) {
+    const manifest = JSON.parse(
+      fs.readFileSync(
+        path.join(rootPath, "_site/workspace/.vite/manifest.json"),
+        "utf8",
+      ),
+    );
+    cascade = fs.readFileSync(
+      path.join(rootPath, "_site/workspace", manifest["style.css"].file),
+      "utf8",
+    );
+  } else cascade = source + "\n" + workspace;
+  const publishedCSS = postcss.parse(cascade);
+  const heading = declarations(
+    "body .summary-sidebar .sidebar-history-heading",
+    publishedCSS,
+  );
+  assert.equal(
+    heading.flex,
+    "none",
+    "The history header keeps its height while the list enters",
+  );
+  const countSlot = declarations(
+    "body #importDialog .sidebar-history-heading > .import-history-count-slot",
+    publishedCSS,
+  );
+  assert.equal(
+    selectorKey(countSlot["grid-column"]),
+    "1/-1",
+    "The actual count grid item spans both columns, including the parked merge button",
+  );
+  assert.equal(countSlot["grid-row"], "2");
+  assert.match(
+    declarations("[data-left-running] .sidebar-history-heading", publishedCSS)[
+      "will-change"
+    ],
+    /translate.*opacity/,
+  );
+  const normalize = (value) => value.replace(/\s|["']/g, "");
+  let outerPadding;
+  let compiledDetailMargin;
+  postcss.parse(cascade).walkRules((rule) => {
+    if (
+      rule.selectors.some(
+        (selector) =>
+          selectorKey(selector) === selectorKey(detailInsetSelector),
+      )
+    )
+      rule.walkDecls("margin-inline", (decl) => {
+        compiledDetailMargin = decl.value;
+      });
+    if (
+      rule.selectors.some(
+        (selector) => normalize(selector) === "body.work-body>.summary-sidebar",
+      )
+    )
+      rule.walkDecls("padding-inline", (decl) => {
+        outerPadding = decl.value;
+      });
+  });
+  assert.equal(
+    outerPadding,
+    "0",
+    "The final compiled cascade must not add another 15px outside sidebar scrollports",
+  );
+  assert.equal(
+    compiledDetailMargin,
+    "15px",
+    "The published viewer must retain the stronger 15px inset rule",
+  );
+  const scrollport = declarations("body .summary-sidebar #cards");
+  assert.match(
+    scrollport["padding-inline-end"],
+    /15px.*--summary-scrollbar-width/,
+  );
+  assert.equal(scrollport["scrollbar-width"], "thin");
+  const summary = fs.readFileSync(
+    path.join(rootPath, "src/workspace/SummarySidebar.tsx"),
+    "utf8",
+  );
+  assert(
+    summary.includes(
+      'sidebar.style.setProperty("--summary-scrollbar-width", value)',
+    ),
+    "All scrollports inherit the measured scrollbar width so their right edges stay aligned",
+  );
+}
+async function verifyNavigationExits(f, panels) {
+  // Run the real navigation entry points up to their shared close operation;
+  // stop unrelated calendar painting after the actual sidebar request is made.
+  const source = fs.readFileSync(
+    path.join(rootPath, "assets/js/controllers/navigation.js"),
+    "utf8",
+  );
+  const names = new Set([
+    "transitionAnalysis",
+    "transitionPage",
+    "commitPageTransition",
+    "commitAttendanceTransition",
+    "animateMonthColumns",
+    "animateMonth",
+  ]);
+  const functions = [];
+  function visit(node) {
+    if (!node || typeof node !== "object") return;
+    if (node.type === "FunctionDeclaration" && names.has(node.id.name))
+      functions.push(source.slice(node.start, node.end));
+    for (const child of Object.values(node)) {
+      if (Array.isArray(child)) child.forEach(visit);
+      else if (child && typeof child === "object") visit(child);
+    }
+  }
+  visit(acorn.parse(source, { ecmaVersion: "latest" }));
+  assert.equal(functions.length, names.size);
+  const stop = Error("Stop after the real sidebar exit");
+  const model = { yearMode: false, analysisMode: false, state: { days: {} } };
+  f.app.services = { assets: { style: async () => {} } };
+  const calendar = new f.Node("section", { id: "calendar" });
+  f.workspace.append(calendar);
+  Object.assign(f.context, {
+    model,
+    actions: {
+      render() {},
+      closeImport() {
+        panels.closeImport();
+        throw stop;
+      },
+    },
+    $: f.document.getElementById,
+    resettingBatch: false,
+    bound: true,
+    pageTransition: null,
+    pendingAnalysis: null,
+    analysisStyleRequest: 0,
+    yearOrigin: null,
+    discardAttendanceRequests() {},
+    stopAttendanceTransition() {},
+    cancelYearNavigation() {},
+  });
+  vm.runInContext(functions.join("\n"), f.context);
+  const cases = [
+    ["analysis from history", () => f.context.transitionAnalysis(true)],
+    [
+      "year from history",
+      () =>
+        f.context.commitAttendanceTransition({
+          update() {
+            model.yearMode = true;
+          },
+        }),
+    ],
+    [
+      "page mode from a nested detail",
+      () =>
+        f.context.commitPageTransition({
+          sidebarTransition: true,
+          update() {
+            model.yearMode = true;
+          },
+        }),
+    ],
+    ["month arrow from history", () => f.context.animateMonth(1)],
+    [
+      "alternate month travel from history",
+      () =>
+        f.context.animateMonth(
+          1,
+          () => {},
+          () => {},
+          { axis: "x" },
+        ),
+    ],
+  ];
+  for (const [name, invoke] of cases) {
+    model.yearMode = model.analysisMode = false;
+    panels.open("importDialog", { motionDuration: 0 });
+    if (name.includes("nested"))
+      panels.open("sourceDialog", { motionDuration: 0 });
+    const before = f.effects.length;
+    await assert.rejects(
+      async () => invoke(),
+      (error) => error === stop,
+      name,
+    );
+    assert.equal(
+      f.frames.size,
+      1,
+      name + " schedules the unified sidebar animation",
+    );
+    f.frame();
+    assert(f.effects.length > before, name + " includes row exit and entry");
+    assert(
+      f.effects
+        .slice(before)
+        .every((effect) => effect.element.closest("[data-left-page]")),
+    );
+    panels.finishNavigationMotion();
+    f.closeEvents();
+  }
+  assert(
+    !source.includes("transition.summaryTransition"),
+    "Page changes must not fade the entire sidebar over its independent row animation",
+  );
+}
+(async () => {
+  verifyScrollCSS();
+  verifyDisplayFreeze();
+  await verifyHeldAdapter();
+  await verifyCoordinator();
+  await verifyRecovery();
+  await verifyMotionWorkBudget();
+  await verifyLateRowEntry();
+  await verifyNestedStages();
+  await verifyParkedSiblingRepair();
+  await verifyPanels();
+  console.log(
+    "Real sidebar slots verified without a browser: identical DOM before/after entry, prelayout, spatial row exclusion, latest-target queue, retained fill, exact zero pose, display freeze, drafts/focus, navigation and cleanup.",
+  );
+})().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

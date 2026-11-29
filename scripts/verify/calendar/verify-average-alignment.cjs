@@ -38,7 +38,7 @@ assert.equal(
 assert.equal(declaration("body .calendar .day-average-value", "top"), "2px");
 assert.equal(
   declaration("body .calendar .day-average-value", "inset-inline-end"),
-  "16px",
+  undefined,
 );
 assert.equal(
   declaration("body .calendar .day-footer .day-average", "margin-inline-end"),

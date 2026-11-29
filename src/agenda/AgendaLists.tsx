@@ -1,4 +1,5 @@
 import Button from "antd/es/button";
+import Btn from "../components/Btn";
 import { useLanguage } from "../ApplicationTheme";
 interface Item {
   id: string;
@@ -111,14 +112,14 @@ export function AgendaOverview({ groups }: { groups: OverviewGroup[] }) {
             ))}
           </div>
           {group.count > 3 && (
-            <Button
+            <Btn
               data-ui="button"
               className="ui-button agenda-expand"
               data-agenda-expand={group.key}
               aria-expanded={group.expanded}
             >
               {t(group.expanded ? "showLess" : "showAll", group.count)}
-            </Button>
+            </Btn>
           )}
         </section>
       ))}

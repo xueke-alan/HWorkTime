@@ -1,13 +1,11 @@
-import Button from "antd/es/button";
+import Btn from "../components/Btn";
 import Modal from "antd/es/modal";
 import { useLanguage } from "../ApplicationTheme";
 import {
   confirmations,
   reload,
-  removal,
   restore,
   useReload,
-  useRemoval,
   useRestore,
 } from "./confirmations";
 
@@ -20,7 +18,6 @@ export default function ImportConfirmations() {
   useLanguage();
   const { t } = WorkTimeApp.i18n;
   const backup = useRestore(),
-    deletion = useRemoval(),
     reloadRequest = useReload();
   return (
     <>
@@ -35,21 +32,21 @@ export default function ImportConfirmations() {
         width="min(34rem, calc(100vw - 2rem))"
         footer={
           <>
-            <Button
+            <Btn
               data-close="restoreDialog"
               disabled={backup.busy}
               onClick={() => confirmations.close(restore)}
             >
               {t("copy.4d0b4688c7")}
-            </Button>
-            <Button
+            </Btn>
+            <Btn
               type="primary"
               id="confirmRestore"
               disabled={backup.busy}
               onClick={() => backup.confirm?.()}
             >
               {t("copy.a7acce0c26")}
-            </Button>
+            </Btn>
           </>
         }
       >
@@ -58,9 +55,9 @@ export default function ImportConfirmations() {
           {backup.error}
         </p>
         {backup.showRetry && (
-          <Button id="retryRestoreTheme" onClick={() => backup.retry?.()}>
+          <Btn id="retryRestoreTheme" onClick={() => backup.retry?.()}>
             {t("copy.00ecd909a7")}
-          </Button>
+          </Btn>
         )}
         <p className="help dialog-section-spacing">{t("copy.c7cd96dadb")}</p>
         {backup.corrupt && (
@@ -69,47 +66,15 @@ export default function ImportConfirmations() {
           </p>
         )}
         <div className="row restore-backup-actions" data-ui="toolbar">
-          <Button
+          <Btn
             id="backupBeforeRestore"
             disabled={backup.backupBusy}
             aria-busy={backup.backupBusy}
             onClick={() => backup.backup?.()}
           >
             {t(backup.corrupt ? "copy.4b5a44d0fd" : "copy.02ffd2393f")}
-          </Button>
+          </Btn>
         </div>
-      </Modal>
-      <Modal
-        modalRender={(panel) => <div id="deleteImportDialog">{panel}</div>}
-        open={deletion.visible}
-        title={t("copy.31fcbd78ba")}
-        closable={!deletion.busy}
-        keyboard={!deletion.busy}
-        maskClosable={false}
-        onCancel={() => confirmations.close(removal)}
-        width="min(34rem, calc(100vw - 2rem))"
-        footer={
-          <>
-            <Button
-              data-close="deleteImportDialog"
-              disabled={deletion.busy}
-              onClick={() => confirmations.close(removal)}
-            >
-              {t("copy.4d0b4688c7")}
-            </Button>
-            <Button
-              danger
-              id="confirmDeleteImport"
-              disabled={deletion.busy}
-              onClick={() => deletion.confirm?.()}
-            >
-              {t("copy.3c06abe116")}
-            </Button>
-          </>
-        }
-      >
-        <p id="deleteImportSummary">{deletion.summary}</p>
-        <p className="help dialog-section-spacing">{t("copy.cdb66f2811")}</p>
       </Modal>
       <Modal
         open={!!reloadRequest.confirm}
@@ -126,10 +91,26 @@ export default function ImportConfirmations() {
         }}
         closable={false}
         mask={{ closable: false }}
-        cancelText={t("copy.4d0b4688c7")}
-        okText={t("import.reloadConfirm")}
-        cancelButtonProps={{ ...reloadButtonProps, autoFocus: true }}
-        okButtonProps={reloadButtonProps}
+        footer={
+          <>
+            <Btn
+              {...reloadButtonProps}
+              autoFocus
+              onClick={() => {
+                reload.confirm = null;
+              }}
+            >
+              {t("copy.4d0b4688c7")}
+            </Btn>
+            <Btn
+              {...reloadButtonProps}
+              type="primary"
+              onClick={() => reloadRequest.confirm?.()}
+            >
+              {t("import.reloadConfirm")}
+            </Btn>
+          </>
+        }
         onCancel={() => {
           reload.confirm = null;
         }}

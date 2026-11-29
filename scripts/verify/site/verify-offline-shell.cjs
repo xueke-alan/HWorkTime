@@ -8,6 +8,20 @@ const root = path.resolve(
     path.join(__dirname, "../../.."),
 );
 async function unit() {
+  if (process.argv.includes("--published")) {
+    const { version } = require("../../../package.json");
+    const { offlineShell } = require("../../lib/offline-shell.cjs");
+    const { versionHtml } = require("../../site/version-site.cjs");
+    assert.equal(
+      fs.readFileSync(path.join(root, "offline-shell.js"), "utf8"),
+      offlineShell(root, { published: true, version }),
+      "Published cache must match the release version and actual asset bytes",
+    );
+    for (const entryPath of ["index.html", "tools/convert-backup.html"]) {
+      const html = fs.readFileSync(path.join(root, entryPath), "utf8");
+      assert.equal(html, versionHtml(html, root, { entryPath }), entryPath);
+    }
+  }
   const handlers = new Map(),
     stores = new Map();
   const scope = "https://fixture.invalid/WorkTime/";

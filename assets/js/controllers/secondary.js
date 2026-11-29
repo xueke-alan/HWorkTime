@@ -148,6 +148,19 @@ WorkTimeApp.ui.secondaryControllers = (() => {
       completedAt !== null
     )
       return;
+    // An idle task can arrive between animation frames. Initializing optional
+    // forms here used to inject styles/layout in the middle of calendar motion.
+    if (
+      document.querySelector(
+        '.is-attendance-transition,#yearViewToggle[data-transitioning="true"],#yearCalendar[data-transitioning="true"]',
+      )
+    ) {
+      timer = setTimeout(() => {
+        timer = 0;
+        queueWarm();
+      }, 450);
+      return;
+    }
     const run = () => {
       idle = timer = 0;
       void warmNext();
@@ -158,6 +171,14 @@ WorkTimeApp.ui.secondaryControllers = (() => {
   }
   async function warmNext() {
     if (closed || document.hidden) return;
+    if (
+      document.querySelector(
+        '.is-attendance-transition,#yearViewToggle[data-transitioning="true"],#yearCalendar[data-transitioning="true"]',
+      )
+    ) {
+      queueWarm();
+      return;
+    }
     if (startedAt === null) {
       startedAt = performance.now();
       document.dispatchEvent(new Event("worktime:prewarm-start"));
@@ -165,6 +186,14 @@ WorkTimeApp.ui.secondaryControllers = (() => {
     try {
       await load("low");
       if (closed || document.hidden) return;
+      if (
+        document.querySelector(
+          '.is-attendance-transition,#yearViewToggle[data-transitioning="true"],#yearCalendar[data-transitioning="true"]',
+        )
+      ) {
+        queueWarm();
+        return;
+      }
       const next = [...records.keys()].find(
         (name) => !records.get(name).value && !records.get(name).disposed,
       );
@@ -299,25 +328,14 @@ WorkTimeApp.ui.secondaryControllers = (() => {
 
 WorkTimeApp.ui.createSettingsController = function (options) {
   const manager = WorkTimeApp.ui.secondaryControllers,
-    record = manager.register("settings", options),
-    events = WorkTimeApp.ui.createEventScope();
+    record = manager.register("settings", options);
   return {
     bind() {
-      const button = options.element("setupButton");
-      button.dataset.secondaryEntry = "settings";
       options.element("pageSettingsOpen").dataset.secondaryEntry = "settings";
-      events.handler(button, "onclick", () => {
-        if (options.model.batchMode) {
-          if (options.model.batchSaving) return;
-          options.actions.leaveBatch();
-        }
-        options.actions.open("settingsDialog");
-      });
     },
     dispose() {
       record.disposed = true;
       record.value?.dispose();
-      events.dispose();
     },
     hasDraft: () => record.value?.hasDraft() || false,
     hasScheduleDraft: () => record.value?.hasScheduleDraft() || false,
@@ -353,12 +371,12 @@ WorkTimeApp.ui.createImportController = function (options) {
     record = manager.register("imports", options),
     events = WorkTimeApp.ui.createEventScope(),
     $ = options.element;
-  let hold = null;
   let oaReturn = null;
   function readOnReturn() {
     const visit = oaReturn;
     if (
       !visit ||
+      !visit.opened ||
       !visit.left ||
       visit.consumed ||
       document.hidden ||
@@ -376,14 +394,12 @@ WorkTimeApp.ui.createImportController = function (options) {
   function run(method, trigger, ...args) {
     manager.request(
       ["imports"],
-      (valid) => {
-        record.value[method](...args, valid);
-        if (method === "openImport") readOnReturn();
-      },
+      (valid) => record.value[method](...args, valid),
       trigger,
     );
   }
   function editLink() {
+    clearOAReturn();
     run("editOALink", $("oaShortcut"));
   }
   function openWebsite() {
@@ -404,52 +420,63 @@ WorkTimeApp.ui.createImportController = function (options) {
       return false;
     }
   }
+  function openWebsiteImport() {
+    const visit = { opened: false, left: false, consumed: false };
+    const importOptions = { motionDuration: 0 };
+    const loaded = !!record.value;
+    oaReturn = visit;
+    if (loaded) record.value.openImport(importOptions);
+    if (!openWebsite()) return;
+    function onReady() {
+      if (oaReturn !== visit) return;
+      if (!loaded) record.value.openImport(importOptions);
+      visit.opened = true;
+      readOnReturn();
+    }
+    if (loaded) onReady();
+    else manager.request(["imports"], onReady, $("importOpen"));
+  }
+  function clearOAReturn() {
+    oaReturn = null;
+  }
   return {
     bind() {
       for (const id of ["importOpen", "sourceOpen", "oaShortcut"])
         $(id).dataset.secondaryEntry = "imports";
       events.handler($("importOpen"), "onclick", () => {
-        oaReturn = { left: false, consumed: false };
+        clearOAReturn();
         run("openImport", $("importOpen"), undefined);
       });
-      events.handler($("sourceOpen"), "onclick", () =>
-        run("showSources", $("sourceOpen")),
-      );
-      events.handler($("importOASite"), "onclick", () => {
-        oaReturn = { left: false, consumed: false };
-        if (record.value) {
-          record.value.openImport({ motionDuration: 0 });
-          if (!openWebsite()) oaReturn = null;
-        } else if (openWebsite()) {
-          run("openImport", $("importOpen"), { motionDuration: 0 });
-        } else oaReturn = null;
+      events.handler($("sourceOpen"), "onclick", () => {
+        clearOAReturn();
+        run("showSources", $("sourceOpen"), options.model.selected);
       });
+      events.handler($("importOASite"), "onclick", openWebsiteImport);
       events.listen(window, "blur", leftOAEntry);
       events.listen(window, "focus", readOnReturn);
       events.listen(document, "visibilitychange", () => {
         if (document.hidden) leftOAEntry();
         else readOnReturn();
       });
-      hold = WorkTimeApp.ui.createHoldAction({
-        button: $("oaShortcut"),
+      WorkTimeApp.ui.workspaceViews.oaActions.shortcut = {
         enabled: () => !!options.model.state.oaUrl,
-        onShort: () => {
-          oaReturn = { left: false, consumed: false };
-          if (!openWebsite()) oaReturn = null;
+        open: () => {
+          clearOAReturn();
+          openWebsite();
         },
-        onLong: editLink,
-        cancelShortAfterFeedback: true,
-      });
+        edit: editLink,
+      };
+      events.listen($("importDialog"), "sidebar-hide", clearOAReturn);
       events.listen($("importDialog"), "close", () => {
-        hold.cancel();
-        oaReturn = null;
+        $("oaShortcut").dispatchEvent(new Event("btn-cancel-hold"));
+        if (!$("importDialog").open) clearOAReturn();
       });
     },
     dispose() {
-      oaReturn = null;
+      clearOAReturn();
       record.disposed = true;
       record.value?.dispose();
-      hold?.dispose();
+      WorkTimeApp.ui.workspaceViews.oaActions.shortcut = null;
       events.dispose();
     },
     hasDraft: () => record.value?.hasDraft() || false,

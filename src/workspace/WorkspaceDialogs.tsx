@@ -1,13 +1,13 @@
+import Btn from "../components/Btn";
 import Button from "antd/es/button";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { useReload, useRestore, useRemoval } from "../imports/confirmations";
+import { useReload, useRestore } from "../imports/confirmations";
 
 const Confirmations = lazy(() => import("../imports/ImportConfirmations"));
 function DeferredDialogs() {
   const backup = useRestore();
-  const deletion = useRemoval();
   const reload = useReload();
-  const visible = backup.visible || deletion.visible || !!reload.confirm;
+  const visible = backup.visible || !!reload.confirm;
   const [usedConfirmations, keepConfirmations] = useState(false);
   useEffect(() => {
     if (visible) keepConfirmations(true);
@@ -22,310 +22,6 @@ function DeferredDialogs() {
 export default function WorkspaceDialogs() {
   return (
     <>
-      <dialog
-        id="templateImportDialog"
-        aria-labelledby="templateImportTitle"
-        data-ui="dialog"
-      >
-        <div className="dialog-head">
-          <h2 id="templateImportTitle" data-i18n-text='{"0":"copy.67d8959c5f"}'>
-            导入打卡模板
-          </h2>
-          <Button
-            data-close="templateImportDialog"
-            aria-label="关闭"
-            data-i18n-aria-label="copy.6c14bd7f6f"
-            className="hw-button ui-button"
-            htmlType="button"
-          >
-            <svg className="ui-icon" aria-hidden="true">
-              <use href="#icon-close" />
-            </svg>
-          </Button>
-        </div>
-        <div className="dialog-body">
-          <section
-            className="template-import-input"
-            aria-labelledby="templateImportInputTitle"
-          >
-            <label
-              id="templateImportInputTitle"
-              htmlFor="templateImportText"
-              data-i18n-text='{"0":"copy.b1515c0f17"}'
-            >
-              模板分享字符串
-            </label>
-            <textarea
-              id="templateImportText"
-              rows={4}
-              placeholder="在此粘贴模板分享字符串"
-              spellCheck="false"
-              aria-describedby="templateImportError"
-              data-i18n-placeholder="copy.18016bbf38"
-              className="hw-field"
-            ></textarea>
-          </section>
-          <section
-            className="template-import-preview-pane"
-            aria-labelledby="templateImportPreviewTitle"
-          >
-            <h3
-              id="templateImportPreviewTitle"
-              data-i18n-text='{"0":"copy.582848430f"}'
-            >
-              模板预览
-            </h3>
-            <div className="template-import-preview-scroll">
-              <p
-                className="template-import-empty"
-                data-i18n-text='{"0":"copy.9081c55e12"}'
-              >
-                粘贴分享字符串后，将自动解析并显示模板。
-              </p>
-              <div id="templateImportPreview" aria-live="polite" hidden></div>
-            </div>
-          </section>
-        </div>
-        <div className="dialog-foot" data-ui="toolbar">
-          <p id="templateImportError" className="warnings" role="alert"></p>
-          <Button
-            data-close="templateImportDialog"
-            htmlType="button"
-            className="hw-button ui-button"
-          >
-            <span
-              className="button-label"
-              data-i18n-text='{"0":"copy.4d0b4688c7"}'
-            >
-              取消
-            </span>
-          </Button>
-          <Button
-            id="parseTemplateImport"
-            htmlType="button"
-            className="hw-button ui-button"
-          >
-            <span
-              className="button-label"
-              data-i18n-text='{"0":"copy.8652f5287b"}'
-            >
-              解析预览
-            </span>
-          </Button>
-          <Button
-            id="confirmTemplateImport"
-            htmlType="button"
-            disabled
-            className="hw-button ui-button primary"
-          >
-            <span
-              className="button-label"
-              data-i18n-text='{"0":"copy.c67472f3dc"}'
-            >
-              确认替换全部模板
-            </span>
-          </Button>
-        </div>
-      </dialog>
-      <dialog
-        id="templateShareDialog"
-        aria-labelledby="templateShareTitle"
-        data-ui="dialog"
-      >
-        <div className="dialog-head">
-          <h2 id="templateShareTitle" data-i18n-text='{"0":"copy.46f1184935"}'>
-            分享打卡模板
-          </h2>
-          <Button
-            data-close="templateShareDialog"
-            aria-label="关闭"
-            data-i18n-aria-label="copy.6c14bd7f6f"
-            className="hw-button ui-button"
-            htmlType="button"
-          >
-            <svg className="ui-icon" aria-hidden="true">
-              <use href="#icon-close" />
-            </svg>
-          </Button>
-        </div>
-        <div className="dialog-body">
-          <p className="help" data-i18n-text='{"0":"copy.7f47fbd967"}'>
-            自动复制失败，请选择下面的字符串后手动复制。
-          </p>
-          <label
-            htmlFor="templateShareText"
-            data-i18n-text='{"0":"copy.b1515c0f17"}'
-          >
-            模板分享字符串
-          </label>
-          <textarea
-            id="templateShareText"
-            rows={4}
-            readOnly
-            spellCheck="false"
-            className="hw-field"
-          ></textarea>
-          <p id="templateShareError" className="warnings" role="alert"></p>
-        </div>
-        <div className="dialog-foot" data-ui="toolbar">
-          <Button
-            data-close="templateShareDialog"
-            htmlType="button"
-            className="hw-button ui-button"
-          >
-            <span
-              className="button-label"
-              data-i18n-text='{"0":"copy.6c14bd7f6f"}'
-            >
-              关闭
-            </span>
-          </Button>
-          <Button
-            id="selectTemplateShare"
-            htmlType="button"
-            className="hw-button ui-button"
-          >
-            <span
-              className="button-label"
-              data-i18n-text='{"0":"copy.195c162630"}'
-            >
-              全选字符串
-            </span>
-          </Button>
-          <Button
-            id="copyTemplateShare"
-            htmlType="button"
-            className="hw-button ui-button primary"
-          >
-            <span
-              className="button-label"
-              data-i18n-text='{"0":"copy.985e338473"}'
-            >
-              复制字符串
-            </span>
-          </Button>
-        </div>
-      </dialog>
-      <dialog id="timeTemplateDialog" data-ui="dialog">
-        <div className="dialog-head">
-          <h2 id="timeTemplateTitle" data-i18n-text='{"0":"copy.b464e3690d"}'>
-            新增时间模板
-          </h2>
-          <Button
-            data-close="timeTemplateDialog"
-            aria-label="关闭"
-            data-i18n-aria-label="copy.6c14bd7f6f"
-            className="hw-button ui-button"
-            htmlType="button"
-          >
-            <svg className="ui-icon" aria-hidden="true">
-              <use href="#icon-close" />
-            </svg>
-          </Button>
-        </div>
-        <form id="timeTemplateForm">
-          <div className="dialog-body">
-            <div className="field" data-ui="field">
-              <label
-                htmlFor="timeTemplateName"
-                data-i18n-text='{"0":"copy.bbc511d06d"}'
-              >
-                模板名称
-              </label>
-              <input
-                id="timeTemplateName"
-                type="text"
-                maxLength={30}
-                required
-                placeholder="例如：常规班、晚班"
-                data-i18n-placeholder="copy.e777a0f094"
-                className="hw-field"
-              />
-            </div>
-            <div className="two template-time-fields">
-              <div className="field" data-ui="field">
-                <label
-                  htmlFor="timeTemplateStart"
-                  data-i18n-text='{"0":"copy.e5c8b63c01"}'
-                >
-                  上班时间
-                </label>
-                <input
-                  id="timeTemplateStart"
-                  pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]"
-                  className="clock-input hw-field"
-                  inputMode="numeric"
-                  maxLength={5}
-                  autoComplete="off"
-                  spellCheck="false"
-                />
-              </div>
-              <div className="field" data-ui="field">
-                <label
-                  htmlFor="timeTemplateEnd"
-                  data-i18n-text='{"0":"copy.1242101486"}'
-                >
-                  下班时间
-                </label>
-                <input
-                  id="timeTemplateEnd"
-                  pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]"
-                  className="clock-input hw-field"
-                  inputMode="numeric"
-                  maxLength={5}
-                  autoComplete="off"
-                  spellCheck="false"
-                />
-              </div>
-              <div className="nextday-control">
-                <input
-                  id="timeTemplateNext"
-                  type="checkbox"
-                  className="hw-check hidden"
-                />
-                <Button
-                  id="timeTemplateNextToggle"
-                  htmlType="button"
-                  aria-label="次日下班（跨午夜）"
-                  data-hint-text="次日下班"
-                  aria-pressed="false"
-                  data-i18n-aria-label="copy.905f84b1cb"
-                  data-i18n-hint-text="copy.889d4d1a2c"
-                  className="hw-button ui-button nextday-toggle"
-                >
-                  <svg className="ui-icon" aria-hidden="true">
-                    <use href="#icon-dark-mode" />
-                  </svg>
-                </Button>
-              </div>
-            </div>
-            <div id="timeTemplateError" className="warnings" role="alert"></div>
-          </div>
-          <div className="dialog-foot" data-ui="toolbar">
-            <Button
-              id="deleteTimeTemplate"
-              htmlType="button"
-              className="hw-button ui-button danger hidden"
-            >
-              <span
-                className="button-label"
-                data-i18n-text='{"0":"copy.b31745bdff"}'
-              >
-                删除模板
-              </span>
-            </Button>
-            <Button htmlType="submit" className="hw-button ui-button primary">
-              <span
-                className="button-label"
-                data-i18n-text='{"0":"copy.fbfc58b501"}'
-              >
-                保存模板
-              </span>
-            </Button>
-          </div>
-        </form>
-      </dialog>
-
       <dialog
         id="scheduleRangeDialog"
         aria-labelledby="scheduleRangeTitle"
@@ -590,17 +286,18 @@ export default function WorkspaceDialogs() {
       <dialog id="oaLinkDialog" data-ui="dialog">
         <div className="dialog-head">
           <h2 data-i18n-text='{"0":"copy.150aff1e54"}'>OA系统链接</h2>
-          <Button
+          <Btn
             data-close="oaLinkDialog"
             aria-label="关闭"
             data-i18n-aria-label="copy.6c14bd7f6f"
             className="hw-button ui-button"
             htmlType="button"
-          >
-            <svg className="ui-icon" aria-hidden="true">
-              <use href="#icon-close" />
-            </svg>
-          </Button>
+            icon={
+              <svg className="ui-icon" aria-hidden="true">
+                <use href="#icon-close" />
+              </svg>
+            }
+          ></Btn>
         </div>
         <form id="oaLinkForm">
           <div className="dialog-body">
@@ -623,7 +320,7 @@ export default function WorkspaceDialogs() {
             <p id="oaLinkError" className="warnings" role="alert"></p>
           </div>
           <div className="dialog-foot" data-ui="toolbar">
-            <Button
+            <Btn
               data-close="oaLinkDialog"
               htmlType="button"
               className="hw-button ui-button"
@@ -634,15 +331,15 @@ export default function WorkspaceDialogs() {
               >
                 取消
               </span>
-            </Button>
-            <Button htmlType="submit" className="hw-button ui-button primary">
+            </Btn>
+            <Btn htmlType="submit" className="hw-button ui-button primary">
               <span
                 className="button-label"
                 data-i18n-text='{"0":"copy.4c61b4be42"}'
               >
                 保存链接
               </span>
-            </Button>
+            </Btn>
           </div>
         </form>
       </dialog>

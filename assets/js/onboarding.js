@@ -409,7 +409,7 @@ WorkTimeApp.ui.onboarding = (() => {
     // Established profiles never need these styles. Base dialog styles remain
     // usable if an optional stylesheet fails, so folder setup stays available.
     await WorkTimeApp.services.assets
-      .style("assets/css/onboarding.css")
+      .style("assets/css/onboarding.css", { deferDuringCalendar: true })
       .catch(() => {});
     const currentFolder = WorkTimeApp.services.autoBackupFolder.state;
     if (currentFolder.name && currentFolder.status === "permission") {

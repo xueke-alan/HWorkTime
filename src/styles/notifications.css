@@ -1,0 +1,309 @@
+/* Restrict the programming face to Western glyphs; CJK keeps the shared UI face. */
+@font-face {
+  font-family: "HWorkTime Notification Latin";
+  src:
+    local("Cascadia Code"), local("Cascadia Mono"), local("Consolas"),
+    local("SFMono-Regular"), local("Menlo"), local("Monaco"),
+    local("Liberation Mono"), local("DejaVu Sans Mono"),
+    local("Droid Sans Mono"), local("Roboto Mono"), local("Courier New");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0000-024F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF;
+}
+/* Match the list's top inset while keeping the category rail close to the right edge. */
+body .editor .sidebar-functions .date-info-area > #editorInfo {
+  --notice-gutter: 6px;
+  --notice-rail-inset: 2px;
+  --notice-rail-width: 32px;
+  --notice-scroll-gap: 10px;
+  --notification-font: "HWorkTime Notification Latin", var(--font-ui-medium);
+  position: relative;
+  display: block;
+  padding: 0 var(--notice-rail-inset) 0 var(--notice-gutter);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+body .editor #editorInfo,
+body .editor #editorInfo :where(*) {
+  font-family: var(--notification-font);
+}
+body .editor #editorInfo .notification-summary {
+  position: absolute;
+  inset-block: 6px;
+  inset-inline-end: var(--notice-rail-inset);
+  z-index: 2;
+  width: var(--notice-rail-width);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+body .editor #editorInfo .notification-filter-list {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: none;
+}
+body .editor #editorInfo .notification-filter-list::-webkit-scrollbar {
+  display: none;
+}
+body .editor #editorInfo .notification-filter-slot {
+  display: grid;
+  grid-template-rows: 1fr;
+  flex: none;
+  width: 100%;
+  min-height: 0;
+  margin-block-end: 4px;
+}
+body .editor #editorInfo .notification-filter-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+body .editor #editorInfo .notification-total {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  box-sizing: border-box;
+  width: var(--notice-rail-width);
+  min-width: 0;
+  height: 40px;
+  min-height: 40px;
+  margin: 0;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  box-shadow: none;
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+body .editor #editorInfo .notification-total > .ui-icon {
+  width: 16px;
+  height: 16px;
+}
+body .editor #editorInfo .notification-total:is(:hover, [aria-pressed="true"]) {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+body
+  .editor
+  #editorInfo
+  :is(.notification-total, .notification-list):is(:focus, :focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+body .editor #editorInfo .notification-total strong {
+  font-weight: 600;
+  font-size: 11px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+body .editor #editorInfo .notification-clear {
+  justify-content: center;
+  margin-block-start: 4px;
+}
+body .editor #editorInfo .notification-clear:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: transparent;
+}
+body .editor #editorInfo .notification-total.tone-error {
+  color: var(--ui-danger);
+}
+body .editor #editorInfo .notification-total.tone-warning {
+  color: var(--warning, #986719);
+}
+body .editor #editorInfo .notification-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  width: calc(100% - var(--notice-rail-width) - var(--notice-gutter));
+  height: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  gap: 4px;
+  padding-block: 6px;
+  overflow: auto;
+  scrollbar-width: none;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+}
+body .editor #editorInfo .notification-list::-webkit-scrollbar {
+  display: none;
+}
+body .editor #editorInfo .notification-scroll-track {
+  position: absolute;
+  z-index: 1;
+  inset-block: 6px;
+  inset-inline-end: calc(
+    var(--notice-rail-inset) + var(--notice-rail-width) + var(--notice-gutter)
+  );
+  width: var(--notice-scroll-gap);
+  cursor: pointer;
+  touch-action: none;
+}
+body .editor #editorInfo .notification-scroll-thumb {
+  display: block;
+  width: 4px;
+  margin-inline: auto;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+body
+  .editor
+  #editorInfo
+  .notification-scroll-track:is(:hover, [data-dragging])
+  .notification-scroll-thumb {
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+body
+  .editor
+  #editorInfo
+  .info-notification:is(.notification-filtered, .notification-dismissed) {
+  display: none !important;
+}
+body .editor #editorInfo > .notification-empty {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 15px;
+  pointer-events: none;
+}
+body .editor #editorInfo .notification-filter-empty {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+body .editor #editorInfo .info-notification {
+  display: flex;
+  align-items: flex-start;
+  box-sizing: border-box;
+  flex: none;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 7px 8px;
+  padding-inline-end: calc(8px + var(--notice-scroll-gap));
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: color-mix(
+    in srgb,
+    var(--ui-accent, var(--accent)) 8%,
+    var(--theme-surface-paper, var(--paper))
+  );
+  color: var(--ui-text, var(--ink));
+  font-size: 13px;
+  line-height: 1.5;
+}
+body .editor #editorInfo .info-notification.tone-error {
+  background: color-mix(
+    in srgb,
+    var(--ui-danger) 8%,
+    var(--theme-surface-paper, var(--paper))
+  );
+}
+body .editor #editorInfo .info-notification.tone-warning {
+  background: color-mix(
+    in srgb,
+    var(--warning, #986719) 10%,
+    var(--theme-surface-paper, var(--paper))
+  );
+}
+body .editor #editorInfo .notification-icon {
+  display: flex;
+  align-items: center;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 22px;
+  color: var(--ui-accent, var(--accent));
+}
+body .editor #editorInfo .notification-icon svg {
+  width: 18px;
+  height: 18px;
+  transform: none;
+}
+body .editor #editorInfo .tone-error .notification-icon {
+  color: var(--ui-danger);
+}
+body .editor #editorInfo .tone-warning .notification-icon {
+  color: var(--warning, #986719);
+}
+body .editor #editorInfo .notification-content {
+  flex: 1 1 0;
+  min-width: 0;
+}
+body .editor #editorInfo .notification-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1px 8px;
+  margin-bottom: 2px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+body .editor #editorInfo .notification-title {
+  min-width: 0;
+  margin: 0;
+  color: inherit;
+  font: 600 1em/1.5 var(--notification-font);
+  overflow-wrap: anywhere;
+}
+body .editor #editorInfo .notification-time {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: inherit;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+body .editor #editorInfo .notification-body {
+  color: var(--muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+body .editor #editorInfo .notification-body:not(:has(ul)) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+body .editor #editorInfo #storageNotice .notification-body,
+body .editor #editorInfo .feedback-notice .notification-body {
+  white-space: pre-line;
+}
+body .editor #editorInfo .tone-error .notification-title {
+  color: var(--ui-danger);
+}
+body .editor #editorInfo .tone-warning .notification-title {
+  color: var(--warning, #986719);
+}
+body .editor #editorInfo .notification-body ul {
+  margin: 3px 0 0;
+  padding-inline-start: 18px;
+}

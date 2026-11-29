@@ -1,0 +1,346 @@
+.hw-btn-host {
+  display: inline-flex;
+  min-inline-size: 0;
+  vertical-align: middle;
+}
+.hw-btn[hidden],
+.hw-btn-host[hidden],
+.hw-btn-mount[hidden] {
+  display: none !important;
+}
+.hw-btn-group-slot {
+  display: inline-flex;
+  min-inline-size: 0;
+}
+.hw-btn-mount {
+  display: contents;
+}
+.hw-btn[data-btn-loading-overlay] > .hw-btn-content {
+  visibility: hidden;
+}
+.hw-btn-loading-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.hw-btn-loading-overlay > :is(svg, img) {
+  inline-size: 1em;
+  block-size: 1em;
+}
+.hw-btn.hw-btn {
+  --btn-gap: 0.5em;
+  --btn-icon-size: var(--icon-size-button, 1em);
+  position: relative;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.hw-btn .hw-btn-native-loading {
+  display: none !important;
+}
+.hw-btn > .hw-btn-content {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  inline-size: 100%;
+  gap: var(--btn-gap);
+  line-height: inherit;
+}
+.hw-btn-leading {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  inline-size: var(--btn-icon-size);
+  block-size: var(--btn-icon-size);
+  width: var(--btn-icon-size);
+  height: var(--btn-icon-size);
+  font-size: var(--btn-icon-size);
+  line-height: 1;
+}
+.hw-btn-leading > :is(svg, img) {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  width: 100%;
+  height: 100%;
+}
+.hw-btn-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-inline-size: 0;
+  text-align: center;
+}
+.hw-btn-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hw-btn-description {
+  font-size: 0.85em;
+  opacity: 0.75;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.hw-btn-trailing {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--btn-gap);
+}
+.hw-btn-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 1.4em;
+  padding-inline: 0.3em;
+  border-radius: 1em;
+  background: currentColor;
+}
+.hw-btn-badge > * {
+  color: inherit;
+}
+/* A subtle surface works for both text and arbitrary badge nodes. */
+.hw-btn .hw-btn-badge {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.hw-btn[data-btn-align="start"] .hw-btn-copy {
+  text-align: start;
+}
+.hw-btn[data-btn-align="center"] > .hw-btn-content {
+  justify-content: center;
+}
+.hw-btn[data-btn-align="center"] .hw-btn-copy {
+  flex: 0 1 auto;
+}
+.hw-btn[data-btn-wrap] {
+  height: auto;
+  min-block-size: var(--btn-min-height, 2em);
+}
+.hw-btn[data-btn-wrap] .hw-btn-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.hw-btn[data-btn-layout="content"] {
+  height: auto;
+  padding: 0;
+}
+.hw-btn[data-btn-layout="content"] > .hw-btn-content {
+  align-items: stretch;
+}
+.hw-btn[data-btn-icon-only] {
+  aspect-ratio: 1;
+  padding-inline: 0.5em;
+}
+.hw-btn[data-btn-icon-only] .hw-btn-copy {
+  display: none;
+}
+.hw-btn[data-btn-icon-only] > .hw-btn-content {
+  justify-content: center;
+}
+.hw-btn[data-btn-press] {
+  transition: scale 120ms ease-out;
+}
+.hw-btn[data-btn-press]:active:not(:disabled):not([aria-disabled="true"]):not(
+    [aria-busy="true"]
+  ) {
+  scale: 0.97;
+}
+.hw-btn-spinner {
+  animation: hw-btn-spin 1s linear infinite;
+}
+@keyframes hw-btn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.hw-btn-hold {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-start: 50%;
+  translate: -50% -50%;
+  inline-size: 1.6em;
+  block-size: 1.6em;
+  pointer-events: none;
+}
+.hw-btn-hold circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  transform: rotate(-90deg);
+  transform-origin: center;
+  animation: hw-btn-hold var(--btn-hold-duration) linear forwards;
+}
+@keyframes hw-btn-hold {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.hw-btn[data-btn-motion="false"] .hw-btn-hold circle {
+  animation: none;
+  stroke-dashoffset: 0;
+}
+.hw-btn-group {
+  display: inline-flex;
+  min-inline-size: 0;
+  gap: var(--btn-group-gap);
+}
+.hw-btn-group[data-btn-orientation="vertical"] {
+  flex-direction: column;
+}
+.hw-btn-group[data-btn-compact="true"] {
+  gap: 0;
+}
+.hw-btn-group > :where(.ant-space-compact),
+.hw-btn-group[data-btn-compact="true"] > div {
+  display: flex;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+.hw-btn-group[data-btn-equal="true"] > .hw-btn-group-slot,
+.hw-btn-group[data-btn-equal="true"] > div > .hw-btn-group-slot {
+  flex: 1 1 0;
+}
+.hw-btn-group[data-btn-equal="true"] .hw-btn {
+  inline-size: 100%;
+}
+.hw-btn-group[data-btn-compact="true"] .hw-btn {
+  border-radius: 0 !important;
+}
+.hw-btn-group[data-btn-compact="true"][data-btn-orientation="horizontal"]
+  > div
+  > .hw-btn-group-slot:first-child
+  .hw-btn {
+  border-start-start-radius: var(--btn-group-radius) !important;
+  border-end-start-radius: var(--btn-group-radius) !important;
+}
+.hw-btn-group[data-btn-compact="true"][data-btn-orientation="horizontal"]
+  > div
+  > .hw-btn-group-slot:last-child
+  .hw-btn {
+  border-start-end-radius: var(--btn-group-radius) !important;
+  border-end-end-radius: var(--btn-group-radius) !important;
+}
+.hw-btn-group[data-btn-compact="true"][data-btn-orientation="vertical"]
+  > div
+  > .hw-btn-group-slot:first-child
+  .hw-btn {
+  border-start-start-radius: var(--btn-group-radius) !important;
+  border-start-end-radius: var(--btn-group-radius) !important;
+}
+.hw-btn-group[data-btn-compact="true"][data-btn-orientation="vertical"]
+  > div
+  > .hw-btn-group-slot:last-child
+  .hw-btn {
+  border-end-start-radius: var(--btn-group-radius) !important;
+  border-end-end-radius: var(--btn-group-radius) !important;
+}
+/* Ant Compact owns the one-pixel overlap; host margins would double it. */
+.hw-btn-group[data-btn-compact="true"]
+  .hw-btn-group-slot:is(:hover, :focus-within) {
+  position: relative;
+  z-index: 1;
+}
+.hw-btn-split {
+  position: relative;
+  display: inline-flex;
+  min-inline-size: calc(var(--btn-sides, 0px) + 4em);
+  overflow: hidden;
+  border-radius: var(--btn-group-radius);
+}
+.hw-btn-split-main {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+.hw-btn-split-main > .hw-btn-host {
+  block-size: 100%;
+}
+.hw-btn-split-main .hw-btn {
+  block-size: 100%;
+  border-radius: var(--btn-group-radius);
+}
+.hw-btn-split-main .hw-btn > .hw-btn-content {
+  flex: none;
+  inline-size: var(--btn-available);
+  transform: translateX(var(--btn-offset));
+  transition: transform 200ms ease-out;
+}
+.hw-btn-split-side {
+  position: absolute;
+  inset-block: 0;
+  z-index: 1;
+  display: flex;
+  transition:
+    transform 200ms ease-out,
+    visibility 0s;
+}
+.hw-btn-split-side[data-btn-side="left"] {
+  inset-inline-start: 0;
+}
+.hw-btn .site-inset-wave {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.hw-btn .site-inset-wave-dot {
+  position: absolute;
+  border-radius: 50%;
+  background: currentColor;
+}
+.hw-btn-split-side[data-btn-side="right"] {
+  inset-inline-end: 0;
+}
+.hw-btn-split-side .hw-btn {
+  block-size: 100%;
+  border-radius: 0 !important;
+  border-block-color: transparent;
+}
+.hw-btn-split-side[data-btn-side="left"] .hw-btn {
+  border-inline-start-color: transparent;
+}
+.hw-btn-split-side[data-btn-side="right"] .hw-btn {
+  border-inline-end-color: transparent;
+}
+.hw-btn-split-side[data-btn-visible="false"] {
+  visibility: hidden;
+  pointer-events: none;
+  transition-delay: 0s, 200ms;
+}
+.hw-btn-split-side[data-btn-side="left"][data-btn-visible="false"] {
+  transform: translateX(-100%);
+}
+.hw-btn-split-side[data-btn-side="right"][data-btn-visible="false"] {
+  transform: translateX(100%);
+}
+.hw-btn-split:dir(rtl)
+  .hw-btn-split-side[data-btn-side="left"][data-btn-visible="false"] {
+  transform: translateX(100%);
+}
+.hw-btn-split:dir(rtl)
+  .hw-btn-split-side[data-btn-side="right"][data-btn-visible="false"] {
+  transform: translateX(-100%);
+}
+.hw-btn-split:not([data-btn-ready="true"])
+  :is(.hw-btn-content, .hw-btn-split-side),
+.hw-btn-split[data-btn-motion="false"]
+  :is(.hw-btn-content, .hw-btn-split-side) {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hw-btn[data-btn-press],
+  .hw-btn-split :is(.hw-btn-content, .hw-btn-split-side) {
+    transition: none;
+  }
+  .hw-btn-hold circle {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
