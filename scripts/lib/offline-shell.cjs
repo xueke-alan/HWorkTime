@@ -2,123 +2,178 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-/** Describe the actual entry bytes, for both file-compatible source and published bundles. */
-function offlineShell(root, { published = false, version } = {}) {
-  const hash = (value) =>
-    crypto.createHash("sha256").update(value).digest("hex").slice(0, 16);
-  const read = (asset) => {
+const { localeAssets, offlineResources } = require("./offline-resources.cjs");
+
+const MAX_CORE_BYTES = 5 * 1024 * 1024;
+const sha256 = (bytes) =>
+  crypto.createHash("sha256").update(bytes).digest("hex");
+
+/** Pair each deployable entry with the assets its current build actually requests. */
+function offlineShell(root, { published = false, version, fileModules } = {}) {
+  const bytes = new Map();
+  function read(asset) {
     const file = path.resolve(root, asset);
     if (!file.startsWith(path.resolve(root) + path.sep))
       throw Error("Offline asset escapes site");
-    return fs.readFileSync(file);
-  };
-  const html = read("index.html").toString();
+    if (!bytes.has(asset)) bytes.set(asset, fs.readFileSync(file));
+    return bytes.get(asset);
+  }
+  function sourceBytes(file) {
+    const source = read(file);
+    return !published && /\.(?:js|css|html|json|webmanifest|svg)$/.test(file)
+      ? Buffer.from(source.toString().replace(/\r\n?/g, "\n"))
+      : source;
+  }
+  function versioned(file) {
+    return published && /\.(?:css|js)$/.test(file)
+      ? file + "?v=" + sha256(read(file)).slice(0, 16)
+      : file;
+  }
   const entries = new Set([
     "index.html",
     "manifest.webmanifest",
     "assets/icons/hworktime-wordmark.svg",
     "assets/images/calendar-cat.png",
   ]);
-  for (const match of html.matchAll(/\b(?:src|href)="((?:assets\/)[^"#]+)"/g))
-    entries.add(match[1]);
-  if (published) {
-    const manifest = JSON.parse(read("workspace/.vite/manifest.json"));
-    for (const chunk of Object.values(manifest)) {
-      for (const file of [
-        chunk.file,
-        ...(chunk.css || []),
-        ...(chunk.assets || []),
-      ])
-        entries.add("workspace/" + file);
-    }
-  }
-  // The versioned HTML can request a different cache key from a module import.
   for (const page of ["index.html", "tools/convert-backup.html"]) {
     entries.add(page);
     for (const match of read(page)
       .toString()
       .matchAll(/\b(?:src|href)="([^"#]+)"/g)) {
       if (
-        !/\.(?:js|css)(?:\?|$)/.test(match[1]) ||
-        /^(?:\w+:|\/)/.test(match[1])
+        /^(?:\w+:|\/)/.test(match[1]) ||
+        !/\.(?:js|css|svg|png|webmanifest)(?:\?|$)/.test(match[1])
       )
         continue;
       entries.add(path.posix.join(path.posix.dirname(page), match[1]));
     }
   }
-  const dynamic = [
+  const modules = published
+    ? JSON.parse(read("workspace/.vite/manifest.json"))
+    : fileModules;
+  function includeModules(target, roots) {
+    const seen = new Set();
+    function add(id) {
+      if (seen.has(id)) return;
+      const module = modules[id];
+      if (!module) throw Error("Missing offline module: " + id);
+      seen.add(id);
+      const prefix = published ? "workspace/" : "";
+      for (const file of [
+        module.file,
+        ...(module.css || []),
+        ...(module.assets || []),
+      ])
+        target.add(prefix + file);
+      for (const dependency of module.imports || []) add(dependency);
+    }
+    roots.forEach(add);
+  }
+  includeModules(entries, [
+    ...(published
+      ? ["src/workspace-entry.ts", "src/converter/mount.ts", "style.css"]
+      : ["src/file-workspace.ts"]),
+    "src/agenda/mount.ts",
+    "src/imports/ImportConfirmations.tsx",
+    "src/overtime/template.ts",
+  ]);
+  for (const file of [
     ...(!published
       ? [
           "assets/js/ui/workspace-file.min.js",
-          ...fs
-            .readdirSync(path.join(root, "assets/js/ui/file-chunks"))
-            .filter((file) => file.endsWith(".js"))
-            .map((file) => "assets/js/ui/file-chunks/" + file),
           "assets/js/ui/workspace-file.min.css",
           "assets/js/ui/converter-file.min.js",
           "assets/js/ui/converter-file.min.css",
         ]
       : []),
     ...["core", "date", "view", "startup", "secondary"].map(
-      (name) => `assets/js/ui/${name}-runtime.min.js`,
+      (name) => "assets/js/ui/" + name + "-runtime.min.js",
     ),
-    ...["zh-CN", "zh-TW", "zh-HK", "en", "ja", "ko"].map(
-      (id) => `assets/js/locales/runtime/${id}.js`,
-    ),
+    ...localeAssets(),
     "assets/vendor/lunar.min.js",
     "assets/data/international-festivals.js",
     "assets/data/festivals.js",
-    "assets/data/vocabulary/morphology.js",
-    "assets/css/game-menu.css",
     "assets/css/analysis.css",
     "assets/css/agenda-details.css",
     "assets/js/ui/agenda-feature.min.js",
-    "assets/js/ui/games-panel-runtime.min.js",
-    ...["zh-CN", "en", "zh-TW", "zh-HK", "ko", "ja"].map(
-      (id) => "assets/js/locales/runtime/games/" + id + ".js",
-    ),
-    "assets/css/game-session.css",
-  ];
-  for (const asset of dynamic)
-    entries.add(asset + (published ? "?v=" + hash(read(asset)) : ""));
-  // Include fonts and artwork used by the critical stylesheet, retaining its URL resolution.
-  for (const asset of [...entries]) {
-    const clean = asset.split("?")[0];
-    if (!clean.endsWith(".css")) continue;
-    for (const match of read(clean)
-      .toString()
-      .matchAll(/url\(\s*["']?([^\s)"']+)/g)) {
-      if (/^(?:data:|https?:|\/|#)/.test(match[1])) continue;
-      entries.add(
-        path.posix.normalize(
-          path.posix.join(path.posix.dirname(clean), match[1]),
-        ),
-      );
+  ])
+    entries.add(versioned(file));
+
+  function includeStyles(target) {
+    for (const asset of target) {
+      const file = asset.split("?")[0];
+      if (!file.endsWith(".css")) continue;
+      for (const match of read(file)
+        .toString()
+        .matchAll(/url\(\s*["']?([^\s)"']+)/g)) {
+        if (/^(?:data:|https?:|\/|#)/.test(match[1])) continue;
+        target.add(
+          path.posix.normalize(
+            path.posix.join(path.posix.dirname(file), match[1]),
+          ),
+        );
+      }
     }
   }
+  includeStyles(entries);
   const assets = [...entries].sort();
-  // Source checkouts may contain CRLF while git archives use LF. Equivalent
-  // text must produce the same checked-in manifest. Published URL hashes still
-  // describe the exact bytes produced by bundle-site.cjs.
-  const contentHash = (asset) => {
-    const clean = asset.split("?")[0];
-    const bytes = read(clean);
-    return hash(
-      !published && /\.(?:js|css|html|json|webmanifest|svg)$/.test(clean)
-        ? bytes.toString().replace(/\r\n?/g, "\n")
-        : bytes,
-    );
-  };
-  const digest = hash(
-    [...assets, "service-worker.js"]
-      .map((asset) => asset + ":" + contentHash(asset))
-      .join("\n"),
+  const coreBytes = assets.reduce(
+    (size, url) => size + sourceBytes(url.split("?")[0]).length,
+    0,
   );
+  if (coreBytes > MAX_CORE_BYTES)
+    throw Error("Offline work shell exceeds 5 MiB: " + coreBytes);
+
+  const resources = {};
+  const apps = offlineResources(root).map(
+    ({ id, nameKey, development, views, assets }) => {
+      const urls = new Set(assets.map(versioned));
+      includeModules(urls, views);
+      includeStyles(urls);
+      const files = [...urls].filter((url) => !entries.has(url)).sort();
+      for (const url of files) {
+        const file = url.split("?")[0];
+        const body = sourceBytes(file);
+        resources[url] ||= {
+          size: body.length,
+          hash: sha256(body),
+          ...(!published && /\.(?:js|css|html|json|webmanifest|svg)$/.test(file)
+            ? { normalize: true }
+            : {}),
+        };
+      }
+      const identity = files
+        .map((url) => url + ":" + resources[url].hash)
+        .join("\n");
+      return {
+        id,
+        nameKey,
+        ...(development ? { development } : {}),
+        cache: "worktime-app-" + id + "-" + sha256(identity).slice(0, 16),
+        size: files.reduce((total, url) => total + resources[url].size, 0),
+        files,
+      };
+    },
+  );
+  const digest = sha256(
+    [
+      ...assets.map(
+        (asset) => asset + ":" + sha256(sourceBytes(asset.split("?")[0])),
+      ),
+      sha256(sourceBytes("service-worker.js")),
+      JSON.stringify(apps),
+    ].join("\n"),
+  ).slice(0, 16);
   version ||= JSON.parse(read("package.json").toString()).version;
   return (
     "// Generated by scripts/lib/offline-shell.cjs; do not edit.\nself.WORKTIME_SHELL = " +
-    JSON.stringify({ cache: `worktime-shell-${version}-${digest}`, assets }) +
+    JSON.stringify({
+      cache: "worktime-shell-" + version + "-" + digest,
+      assets,
+      apps,
+      resources,
+    }) +
     ";\n"
   );
 }
-module.exports = { offlineShell };
+module.exports = { offlineShell, MAX_CORE_BYTES };

@@ -93,9 +93,11 @@ Thumbs.db
 
 !/jsconfig.json
 
-# Native Sokoban build intermediates
+# Native solver build intermediates
 /tools/sokoban-solver/obj/
 /tools/sokoban-solver/bin/
+/scripts/xiangqi-solver/obj/
+/scripts/xiangqi-solver/bin/
 
 /.cache/uno-training/
 

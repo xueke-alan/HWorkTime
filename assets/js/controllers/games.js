@@ -1,17 +1,9 @@
 "use strict";
-/** Owns the shell, transitions and one game instance; never touches work records. */
+/** Owns the game controls and one game instance; never touches work records. */
 WorkTimeApp.ui.createGamesController = function ({ document, window }) {
   const events = WorkTimeApp.ui.createEventScope();
   const compat = WorkTimeApp.ui.animationCompat;
-  const motion = compat.workspaceMotion;
   const workspace = document.querySelector(".workspace");
-  const origin = workspace.querySelector(".work-body > section.panel");
-  const panels = [
-    workspace.querySelector(".summary-sidebar"),
-    origin,
-    workspace.querySelector(".editor"),
-  ];
-  const backgroundRoots = [...workspace.children];
   const sidebar = document.getElementById("gamesPanel");
   const idleCover = document.createElement("div");
   idleCover.className = "game-idle-cover";
@@ -49,7 +41,8 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
     idleMottoTick = null,
     idleMottoIndex = 0,
     idleVisible = false,
-    idleWasCovered = true;
+    idleWasCovered = true,
+    coverOnReturn = false;
   let clockLocale, clockFormatter;
   let idlePointer = null;
   function updateIdleClock(animate = idleVisible) {
@@ -98,22 +91,33 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
     );
   }
   function refreshIdleCover() {
+    const returning =
+      state === "closing" ||
+      workspace.querySelector(
+        '.game-shell[data-state="closing"]:not([hidden])',
+      );
     const covered =
       sidebar.hidden ||
-      workspace.classList.contains("is-game-expanded") ||
+      (workspace.classList.contains("is-game-expanded") && !returning) ||
       !["closed", "closing"].includes(state);
     const enteringTab = idleWasCovered && !covered;
     idleWasCovered = covered;
     if (covered || disposed || !hoverDevice.matches) {
+      coverOnReturn = false;
       hideIdleCover();
       return;
     }
+    if (returning) coverOnReturn = true;
     if (document.hidden) {
       pauseIdleClock();
       return;
     }
     if (idleVisible) {
       if (idleTick === null) startIdleClock();
+      return;
+    }
+    if (coverOnReturn) {
+      showIdleCover(true);
       return;
     }
     if (interactingWithSidebar() || idleDelay !== null) return;
@@ -136,6 +140,8 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
     }, 5000);
   }
   function showIdleCover(immediate = false) {
+    window.clearTimeout(idleDelay);
+    idleDelay = null;
     startIdleClock();
     idleVisible = true;
     idleCover.classList.toggle("is-initial", immediate);
@@ -162,54 +168,58 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
       archiveReady = true;
       reportStorageIssue(archiveFailure?.code ?? "storageError");
     });
-  const shell = document.createElement("div");
-  shell.className = "game-shell";
-  shell.id = "gameShell";
-  shell.hidden = true;
-  shell.tabIndex = -1;
-  shell.setAttribute("role", "dialog");
-  shell.setAttribute("aria-modal", "true");
-  shell.setAttribute("aria-labelledby", "gameTitle");
-  const surface = document.createElement("div");
-  surface.className = "game-surface";
-  surface.setAttribute("aria-hidden", "true");
-  const toolbar = document.createElement("header");
-  toolbar.className = "game-toolbar workspace-toolbar";
+  const panel = workspace.querySelector(":scope > .work-main");
+  const toolbar = document.getElementById("gameToolbar");
+  const viewport = document.getElementById("gameShell");
+  const content = viewport.querySelector(".game-content");
   const toolbarView = WorkTimeApp.ui.mountGameToolbar(toolbar, () => exit());
   const exitButton = toolbar.querySelector("#gameExitButton");
-  const content = document.createElement("div");
-  content.className = "game-content";
-  shell.append(surface, toolbar, content);
-  const disposeFooter = WorkTimeApp.ui.createSiteFooter(shell, true);
-  workspace.append(shell);
 
   let state = "closed",
     disposed = false,
     instance = null,
     abort = null,
     currentId = null,
-    revision = 0,
-    animations = [],
-    savedInert = [],
-    savedOverflow = "",
-    savedScroll = null,
     lastSize = null,
-    restingPanels = [];
+    exitSize = null;
   let loadGeneration = 0;
-  let selectedId = WorkTimeApp.games.list()[0]?.id;
+  const recentGameKey = "worktime.games.recent.v1";
+  let recentGame;
+  try {
+    recentGame = window.localStorage.getItem(recentGameKey);
+  } catch {
+    // The menu can still warm an explicit selection without storage.
+  }
+  let selectedId = WorkTimeApp.games.get(recentGame)
+    ? recentGame
+    : WorkTimeApp.games.list()[0]?.id;
   let sidebarMenu, shellMenu;
   const t = (key) => WorkTimeApp.i18n.t(key);
-  const setState = (value) => {
-    state = value;
-    shell.dataset.state = value;
-    refreshIdleCover();
-  };
-  setState("closed");
-  function stopMotion() {
-    animations.forEach((animation) => animation.cancel());
-    animations = [];
-    workspace.classList.remove("is-game-transitioning");
-  }
+  const expansion = WorkTimeApp.ui.createInlineGamePanel({
+    document,
+    window,
+    workspace,
+    panel,
+    toolbar,
+    viewport,
+    returnFocus() {
+      WorkTimeApp.ui.dateInfo.selectTab("games");
+      return document.getElementById("date-tab-games");
+    },
+    onChange(value) {
+      state = value;
+      if (state === "closed" && !disposed) {
+        if (instance) finishExit();
+        else releaseGame();
+        sidebarMenu?.refreshProgress();
+      }
+      if (state === "open") {
+        notifySize();
+        exitButton.focus({ preventScroll: true });
+      }
+    },
+    onFadeOut: finishExit,
+  });
   function call(name, value) {
     try {
       instance?.[name]?.(value);
@@ -229,12 +239,16 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
     shellMenu?.dispose();
     shellMenu = null;
     content.replaceChildren();
+    if (exitSize) {
+      Object.assign(content.style, exitSize);
+      exitSize = null;
+    }
   }
   function translateToolbar() {
     toolbarView.show(WorkTimeApp.games.get(currentId)?.nameKey || "games.menu");
   }
   function notifySize() {
-    if (!instance || state === "closed") return;
+    if (!instance || (state !== "opening" && state !== "open")) return;
     const style = window.getComputedStyle(content);
     const size = {
       width: Math.max(
@@ -257,199 +271,21 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
     lastSize = size;
     call("resize", size);
   }
-  function measure() {
-    const bounds = workspace.getBoundingClientRect();
-    const narrow = window.innerWidth <= 1150;
-    shell.classList.toggle("game-shell-compact", narrow);
-    if (narrow) {
-      const viewport = window.visualViewport;
-      const height = viewport?.height || window.innerHeight;
-      const top = viewport?.offsetTop || 0;
-      const edgeToEdge = window.innerWidth <= 850;
-      Object.assign(shell.style, {
-        left: (edgeToEdge ? viewport?.offsetLeft || 0 : bounds.left) + "px",
-        top: top + "px",
-        width:
-          (edgeToEdge ? viewport?.width || window.innerWidth : bounds.width) +
-          "px",
-        height: height + "px",
-      });
-    } else {
-      Object.assign(shell.style, {
-        left: "0px",
-        top: "0px",
-        width: "100%",
-        height: "100%",
-      });
-    }
-  }
-  function originClip() {
-    const from = origin.getBoundingClientRect();
-    const to = shell.getBoundingClientRect();
-    const clamp = (value, max) => Math.max(0, Math.min(value, max));
-    return `inset(${clamp(from.top - to.top, to.height)}px ${clamp(to.right - from.right, to.width)}px ${clamp(to.bottom - from.bottom, to.height)}px ${clamp(from.left - to.left, to.width)}px round 16px)`;
-  }
-  function readFrame(element, slide = false) {
-    const style = window.getComputedStyle(element);
-    return slide
-      ? { opacity: style.opacity, transform: style.transform }
-      : { opacity: style.opacity };
-  }
-  function insetDistance(clip) {
-    const values =
-      clip
-        .split("round")[0]
-        .match(/[\d.]+(?=px)/g)
-        ?.map(Number) || [];
-    if (values.length === 1) return 4 * values[0];
-    if (values.length === 2) return 2 * (values[0] + values[1]);
-    if (values.length === 3) return values[0] + 2 * values[1] + values[2];
-    return values.reduce((sum, value) => sum + value, 0);
-  }
-  async function transition(opening, reversing = false) {
-    const token = ++revision;
-    // Snapshot all painted states and geometry together, before any cancellation
-    // or style writes. A reversal then starts at exactly the interrupted frame.
-    const collapsed = originClip();
-    const clip = window.getComputedStyle(shell).clipPath;
-    const expanded = `inset(0px round ${window.getComputedStyle(shell).borderRadius})`;
-    const painted = clip === "none" ? expanded : clip;
-    const background = panels.map((element, index) => ({
-      element,
-      slide: element !== origin,
-      from: readFrame(element, element !== origin),
-      to: opening
-        ? element === origin
-          ? { opacity: "0" }
-          : {
-              opacity: "0",
-              transform: `translateX(${element.matches(".summary-sidebar") ? -28 : 28}px)`,
-            }
-        : restingPanels[index],
-    }));
-    const surfaceFrame = readFrame(surface);
-    const toolbarFrame = readFrame(toolbar);
-    const contentFrame = readFrame(content, true);
-    const distance = insetDistance(collapsed);
-    const scale =
-      reversing && distance > 0
-        ? Math.max(0.15, Math.min(1, 1 - insetDistance(painted) / distance))
-        : 1;
-    const timing = opening ? motion.open : motion.close;
-    const hiddenContent = { opacity: "0", transform: "translateY(6px)" };
-    const visibleContent = { opacity: "1", transform: "none" };
-    stopMotion();
-    workspace.classList.toggle("is-game-expanded", opening);
-    origin.classList.toggle("game-origin-muted", opening);
-    // Keep endpoints in ordinary styles: compatibility fallback, resize and
-    // per-track completion can release fill effects without a flash or jump.
-    surface.style.opacity = toolbar.style.opacity = opening ? "1" : "0";
-    Object.assign(content.style, opening ? visibleContent : hiddenContent);
-    if (!document.hidden) {
-      workspace.classList.add("is-game-transitioning");
-      const startTime = document.timeline?.currentTime;
-      const track = (
-        element,
-        from,
-        to,
-        duration,
-        delay = 0,
-        easing = "ease-out",
-      ) => {
-        animations.push(
-          compat.animate(
-            element,
-            [from, to],
-            {
-              duration: duration * scale,
-              delay: delay * scale,
-              easing,
-              fill: "both",
-            },
-            startTime,
-          ),
-        );
-      };
-      for (const { element, slide, from, to } of background) {
-        track(
-          element,
-          { opacity: from.opacity },
-          { opacity: to.opacity },
-          slide ? timing.sides : timing.center,
-        );
-        if (slide)
-          track(
-            element,
-            { transform: from.transform },
-            { transform: to.transform },
-            timing.sides,
-            0,
-            motion.sideEase,
-          );
-      }
-      track(
-        shell,
-        { clipPath: opening ? collapsed : painted },
-        { clipPath: opening ? expanded : collapsed },
-        timing.surface,
-        0,
-        motion.expandEase,
-      );
-      track(
-        surface,
-        opening ? { opacity: "0" } : surfaceFrame,
-        { opacity: surface.style.opacity },
-        timing.surfaceFade,
-      );
-      track(
-        toolbar,
-        opening ? { opacity: "0" } : toolbarFrame,
-        { opacity: toolbar.style.opacity },
-        timing.toolbar,
-        timing.toolbarDelay,
-      );
-      const from = opening ? hiddenContent : contentFrame;
-      const to = opening ? visibleContent : hiddenContent;
-      track(
-        content,
-        { opacity: from.opacity },
-        { opacity: to.opacity },
-        timing.content,
-        timing.contentDelay,
-      );
-      track(
-        content,
-        { transform: from.transform },
-        { transform: to.transform },
-        timing.content,
-        timing.contentDelay,
-        motion.expandEase,
-      );
-      await Promise.all(animations.map((animation) => animation.finished));
-    }
-    if (disposed || token !== revision) return;
-    stopMotion();
-    if (opening) {
-      if (!content.hasAttribute("aria-busy")) setState("open");
-      notifySize();
-    } else restore();
-  }
-  function restore(focus = true) {
-    releaseGame();
-    shell.hidden = true;
-    workspace.classList.remove("is-game-expanded");
-    origin.classList.remove("game-origin-muted");
-    backgroundRoots.forEach(
-      (panel, index) => (panel.inert = savedInert[index]),
-    );
-    document.documentElement.style.overflow = savedOverflow;
-    if (savedScroll) window.scrollTo(savedScroll.x, savedScroll.y);
-    savedScroll = null;
-    setState("closed");
-    sidebarMenu?.refreshProgress();
-    if (focus) WorkTimeApp.ui.dateInfo.selectTab("games");
-    if (focus)
-      document.getElementById("date-tab-games")?.focus({ preventScroll: true });
+  function warmSelection(id) {
+    if (!/^https?:$/.test(window.location.protocol)) return;
+    const isCurrent = () =>
+      !disposed &&
+      selectedId === id &&
+      !currentId &&
+      ((state === "closed" && !sidebar.hidden) || state === "open");
+    if (!isCurrent()) return;
+    void WorkTimeApp.services.assets
+      .script("assets/js/services/game-prefetch.js", { fetchPriority: "low" })
+      .then(() => {
+        if (isCurrent())
+          WorkTimeApp.services.gamePrefetch.select(id, isCurrent);
+      })
+      .catch(() => {});
   }
   function renderMenu(container) {
     if (container === sidebar) sidebarMenu?.dispose();
@@ -459,6 +295,7 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
       onSelect(id) {
         selectedId = id;
         if (container === content) sidebarMenu.select(id);
+        warmSelection(id);
       },
       onLaunch: launch,
       storageNotice: () => storageNotice,
@@ -476,6 +313,45 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
     translateToolbar();
     content.querySelector('.game-menu-entry[aria-pressed="true"]')?.focus();
   }
+  async function prepareGame(id) {
+    releaseGame();
+    const token = loadGeneration;
+    currentId = id;
+    translateToolbar();
+    content.setAttribute("aria-busy", "true");
+    let entry, failure;
+    try {
+      entry = await WorkTimeApp.games.load(id);
+    } catch (error) {
+      failure = error;
+    }
+    return () => {
+      if (disposed || token !== loadGeneration || state === "closing") return;
+      content.removeAttribute("aria-busy");
+      try {
+        if (!entry) throw failure || Error("Game unavailable");
+        abort = new window.AbortController();
+        instance = entry.create({ container: content, signal: abort.signal });
+        if (!instance || typeof instance.dispose !== "function")
+          throw Error("Game must return a disposable instance");
+        try {
+          window.localStorage.setItem(recentGameKey, id);
+        } catch {
+          // Playing remains available when preference storage is blocked.
+        }
+        notifySize();
+        call(document.hidden ? "pause" : "resume");
+      } catch (error) {
+        console.error("Game startup failed", error);
+        releaseGame();
+        const message = document.createElement("p");
+        message.dataset.gameError = "";
+        message.setAttribute("role", "alert");
+        message.textContent = t("games.failed");
+        content.append(message);
+      }
+    };
+  }
   async function launch(id) {
     if (!archiveReady) return;
     if (archiveFailure) {
@@ -491,68 +367,45 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
       // Games remain playable when the browser blocks persistent storage.
     }
     if (disposed || !["closed", "open"].includes(state)) return;
-    let entry = WorkTimeApp.games.get(id);
-    if (!entry) return;
-    const opening = state === "closed";
-    if (opening) {
-      savedInert = backgroundRoots.map((panel) => panel.inert);
-      savedOverflow = document.documentElement.style.overflow;
-      savedScroll = { x: window.scrollX, y: window.scrollY };
-      document.documentElement.style.overflow = "hidden";
-      shell.hidden = false;
-      setState("opening");
-      // Focus leaves the underlying workspace before it becomes inert.
-      shell.focus({ preventScroll: true });
-      backgroundRoots.forEach((panel) => (panel.inert = true));
-      for (const panel of panels) WorkTimeApp.ui.motion?.stop(panel);
-      restingPanels = panels.map((panel) => readFrame(panel, panel !== origin));
-      measure();
+    if (!WorkTimeApp.games.get(id)) return;
+    if (state === "closed") {
+      await expansion.open(() => prepareGame(id));
+    } else {
+      const mount = await prepareGame(id);
+      mount();
+      if (state === "open") exitButton.focus({ preventScroll: true });
     }
+  }
+  function finishExit() {
+    call("pause");
     releaseGame();
-    const token = loadGeneration;
-    currentId = id;
-    translateToolbar();
-    content.setAttribute("aria-busy", "true");
-    if (opening) void transition(true);
-    try {
-      entry = await WorkTimeApp.games.load(id);
-      if (disposed || token !== loadGeneration || state === "closing") return;
-      content.removeAttribute("aria-busy");
-      abort = new window.AbortController();
-      instance = entry.create({ container: content, signal: abort.signal });
-      if (!instance || typeof instance.dispose !== "function")
-        throw Error("Game must return a disposable instance");
-      notifySize();
-      call(document.hidden ? "pause" : "resume");
-    } catch (error) {
-      if (disposed || token !== loadGeneration || state === "closing") return;
-      content.removeAttribute("aria-busy");
-      console.error("Game startup failed", error);
-      releaseGame();
-      const message = document.createElement("p");
-      message.dataset.gameError = "";
-      message.setAttribute("role", "alert");
-      message.textContent = t("games.failed");
-      content.append(message);
-    }
-    if (state === "opening" && !animations.length) setState("open");
-    translateToolbar();
-    exitButton.focus({ preventScroll: true });
   }
   function exit() {
     if (disposed || state === "closed" || state === "closing") return;
     loadGeneration++;
-    abort?.abort();
-    call("pause");
-    const reversing = state === "opening";
-    setState("closing");
-    void transition(false, reversing);
-  }
-  function onResize() {
-    if (state === "closed") return;
-    stopMotion();
-    measure();
-    notifySize();
+    // Pausing or aborting the game can redraw the board. Keep the painted
+    // game size and in-flight effects until the frame is transparent.
+    if (!viewport.hidden) {
+      const { width, height } = content.getBoundingClientRect();
+      exitSize = {
+        width: content.style.width,
+        height: content.style.height,
+        flex: content.style.flex,
+      };
+      Object.assign(content.style, {
+        width: width + "px",
+        height: height + "px",
+        flex: "none",
+      });
+    }
+    try {
+      for (const motion of content.getAnimations?.({ subtree: true }) || []) {
+        if (motion.playState === "running") motion.pause();
+      }
+    } catch {
+      // An unavailable animation effect must not block the exit.
+    }
+    void expansion.close();
   }
   function refreshLanguage() {
     idleMottos.forEach((item, index) => {
@@ -567,7 +420,7 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
     )?.parentElement;
     const play = focused?.classList.contains("game-menu-play");
     sidebarMenu = renderMenu(sidebar);
-    if (state !== "closed") {
+    if (state === "opening" || state === "open") {
       translateToolbar();
       if (content.querySelector("[data-game-error]"))
         content.querySelector("[data-game-error]").textContent =
@@ -582,8 +435,19 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
     if (selector) menu?.querySelector(selector)?.focus();
   }
   function rememberIdlePointer(event) {
-    if (event.pointerType !== "touch")
-      idlePointer = { x: event.clientX, y: event.clientY };
+    if (event.pointerType === "touch") return;
+    const moved =
+      idlePointer?.x !== event.clientX || idlePointer?.y !== event.clientY;
+    idlePointer = { x: event.clientX, y: event.clientY };
+    // Keep the cover as the sidebar reappears beneath a stationary pointer.
+    if (
+      !coverOnReturn ||
+      workspace.classList.contains("is-game-expanded") ||
+      !(event.type === "pointerdown" || (event.type === "pointermove" && moved))
+    )
+      return;
+    coverOnReturn = false;
+    if (interactingWithSidebar()) hideIdleCover();
   }
   events.listen(document, "pointermove", rememberIdlePointer);
   events.listen(document, "pointerdown", rememberIdlePointer);
@@ -592,14 +456,18 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
     refreshIdleCover();
   });
   events.listen(sidebar, "pointerenter", (event) => {
-    if (!document.hidden && event.pointerType !== "touch") hideIdleCover();
+    if (!coverOnReturn && !document.hidden && event.pointerType !== "touch")
+      hideIdleCover();
   });
   events.listen(sidebar, "pointerleave", (event) => {
     rememberIdlePointer(event);
     refreshIdleCover();
   });
   events.listen(sidebar, "focusin", () => {
-    if (!document.hidden) hideIdleCover();
+    if (!document.hidden && !workspace.classList.contains("is-game-expanded")) {
+      coverOnReturn = false;
+      hideIdleCover();
+    }
   });
   events.listen(sidebar, "focusout", () => {
     window.queueMicrotask(refreshIdleCover);
@@ -610,52 +478,39 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
     attributes: true,
     attributeFilter: ["hidden"],
   });
-  // Shared expansion covers games, music and reader. Prepare the clock as soon
-  // as the underlying workspace starts returning, before the shell has closed.
-  idleObserver.observe(workspace, {
-    attributes: true,
-    attributeFilter: ["class"],
-  });
+  events.listen(
+    workspace,
+    "worktime:workspaceexpansionchange",
+    refreshIdleCover,
+  );
   const unlistenHover = compat.listen(hoverDevice, refreshIdleCover);
-  events.listen(shell, "keydown", (event) => {
+  events.listen(exitButton, "mousedown", (event) => {
+    if (currentId && event.button === 0) event.preventDefault();
+  });
+  events.listen(
+    document,
+    "keydown",
+    (event) => {
+      if (state !== "closing") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    },
+    true,
+  );
+  events.listen(panel, "keydown", (event) => {
+    if (state === "closed") return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
       if (state === "open" && currentId) showMenu();
       else exit();
     }
-    if (event.key !== "Tab") return;
-    const buttons = [
-      ...shell.querySelectorAll(
-        "button, a[href], input, select, textarea, [tabindex]",
-      ),
-    ].filter(
-      (element) =>
-        !element.disabled &&
-        element.tabIndex >= 0 &&
-        element.getClientRects().length &&
-        !element.closest("[inert]"),
-    );
-    const index = buttons.indexOf(document.activeElement);
-    if (
-      !buttons.length ||
-      (event.shiftKey ? index <= 0 : index === buttons.length - 1 || index < 0)
-    ) {
-      event.preventDefault();
-      (event.shiftKey ? buttons.at(-1) : buttons[0])?.focus();
-    }
-  });
-  events.listen(document, "focusin", (event) => {
-    if (state !== "closed" && !shell.contains(event.target))
-      exitButton.focus({ preventScroll: true });
   });
   events.listen(document, "visibilitychange", () => {
-    if (state === "closed") return;
-    call(document.hidden || state === "closing" ? "pause" : "resume");
-    if (document.hidden) stopMotion();
+    if (state !== "opening" && state !== "open") return;
+    call(document.hidden ? "pause" : "resume");
   });
   events.listen(document, "worktime:languagechange", refreshLanguage);
-  events.listen(window, "resize", onResize);
   function archiveChanged() {
     if (handlingArchiveChange || disposed) return;
     if (!currentId) {
@@ -665,9 +520,7 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
     }
     handlingArchiveChange = true;
     try {
-      revision++;
-      stopMotion();
-      restore(false);
+      expansion.reset();
       refreshLanguage();
     } finally {
       handlingArchiveChange = false;
@@ -683,33 +536,25 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
     )
       archiveChanged();
   });
-  if (window.visualViewport)
-    events.listen(window.visualViewport, "resize", onResize);
-  const observer = new window.ResizeObserver(onResize);
-  observer.observe(workspace);
   // Content dimensions also change when translated toolbar labels wrap.
   const contentObserver = new window.ResizeObserver(notifySize);
   contentObserver.observe(content);
   refreshLanguage();
+  if (selectedId && selectedId === recentGame) warmSelection(selectedId);
   return {
     dispose() {
       if (disposed) return;
       disposed = true;
       toolbarView.dispose();
-      disposeFooter();
+      expansion.dispose();
       hideIdleCover();
       idleObserver.disconnect();
       unlistenHover();
-      revision++;
-      stopMotion();
       releaseGame();
       events.dispose();
-      observer.disconnect();
       contentObserver.disconnect();
-      if (state !== "closed") restore(false);
       sidebarMenu?.dispose();
       sidebar.replaceChildren();
-      shell.remove();
     },
   };
 };

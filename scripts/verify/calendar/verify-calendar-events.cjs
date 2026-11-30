@@ -188,9 +188,15 @@ for (let count = 2; count <= 6; count++) {
   );
 }
 let paused = false;
+const conditionalMarkers = [];
 css.walkAtRules("media", (rule) => {
-  assert.doesNotMatch(rule.params, /prefers-reduced-motion/);
+  if (!rule.params.includes("prefers-reduced-motion")) return;
+  rule.walkRules((child) => {
+    if (child.selector.includes(".date-marker-track"))
+      conditionalMarkers.push(child.selector);
+  });
 });
+assert.deepEqual(conditionalMarkers, [], "Date-marker scrolling is unchanged");
 css.walkRules((rule) => {
   if (
     rule.selector ===

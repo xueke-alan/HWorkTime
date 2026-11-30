@@ -1,4 +1,5 @@
-import Select from "antd/es/select";
+import { createRef } from "react";
+import Select, { type SelectHandle } from "../components/Select";
 import { mountView } from "../mount-view";
 
 export interface CityOption {
@@ -8,39 +9,31 @@ export interface CityOption {
 }
 export function mountCityField(host: HTMLElement, input: HTMLInputElement) {
   const view = mountView(host, "sidebar");
+  const field = createRef<SelectHandle>();
   let options: CityOption[] = [];
-  let opened = false;
-  function Field() {
-    return (
-      <Select<string>
+  function render() {
+    view.render(
+      <Select<string, CityOption>
+        ref={field}
         id="workCityTrigger"
         aria-labelledby="workCityLabel"
         value={input.value || undefined}
         options={options}
-        showSearch={{ optionFilterProp: "label" }}
-        virtual={false}
-        open={opened}
-        onOpenChange={(next) => {
-          opened = next;
-          render();
-        }}
-        optionRender={({ data }) => (
+        emptyContent={WorkTimeApp.i18n.t("copy.5dbd015496")}
+        renderOption={({ label, detail }) => (
           <div className="sidebar-city-option">
-            <span>{data.label}</span>
-            <small>{data.detail}</small>
+            <span>{label}</span>
+            {detail && <small>{detail}</small>}
           </div>
         )}
         onChange={(value) => {
+          if (value === undefined) return;
           input.value = value;
           input.dispatchEvent(new Event("input", { bubbles: true }));
-          opened = false;
           render();
         }}
-      />
+      />,
     );
-  }
-  function render() {
-    view.render(<Field />);
   }
   return {
     sync(next: CityOption[]) {
@@ -48,8 +41,7 @@ export function mountCityField(host: HTMLElement, input: HTMLInputElement) {
       render();
     },
     close() {
-      opened = false;
-      render();
+      field.current?.close();
     },
     dispose: view.dispose,
   };

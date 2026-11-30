@@ -17,11 +17,12 @@ const WorkTimeServiceApplication = (() => {
       month: input.today.slice(0, 7),
       selected: input.today,
       calendarSelected: input.today,
+      schedulePreview: null,
       batchMode: false,
       batchDays: new Set(),
       batchAnchor: null,
+      batchCutoff: null,
       batchDraft: null,
-      batchStaged: [],
       batchPreview: null,
       batchSaving: false,
       yearMode: false,
@@ -221,9 +222,10 @@ const WorkTimeServiceApplication = (() => {
         skipped: true,
       };
     }
+    /** @param {WorkStateData} candidate @param {{atomic?:boolean,restore?:boolean,changes?:Object,startPhase?:WorkStartImportPhase}} [options] */
     function commit(
       candidate,
-      { atomic = false, restore = false, changes = {} } = {},
+      { atomic = false, restore = false, changes = {}, startPhase } = {},
     ) {
       if (persistence.loadIssue === "unsupported")
         return Promise.resolve({
@@ -272,6 +274,7 @@ const WorkTimeServiceApplication = (() => {
           : persistence.commit(
               candidate,
               atomic ? combine(dirtyChanges, patch) : { ...dirtyChanges },
+              startPhase,
             );
       } catch (error) {
         work = { persisted: false, error };
@@ -510,9 +513,11 @@ const WorkTimeServiceApplication = (() => {
           },
         );
       },
-      /** @param {WorkImportLog} log */
-      async importRecords(log) {
+      /** @param {WorkImportLog} log @param {WorkStartImportPhase} [startPhase] */
+      async importRecords(log, startPhase) {
+        startPhase?.("hydrateImports");
         await service.hydrateImports();
+        startPhase?.("mergeRecords");
         const { importKey, mergeObservation, recentImports } =
           WorkTimeApp.domain.observations;
         const dates = [...new Set(log.records.map((record) => record.date))];
@@ -524,8 +529,13 @@ const WorkTimeServiceApplication = (() => {
         for (const date of dates)
           if (candidate.days[date])
             candidate.days[date] = clone(candidate.days[date]);
-        for (const record of log.records)
+        const affectedDates = new Set();
+        for (const record of log.records) {
+          const date = record.date;
+          const previous = candidate.days[date]?.oa;
           C.applyObservation(candidate, record, log.id);
+          if (candidate.days[date]?.oa !== previous) affectedDates.add(date);
+        }
         if (
           dates.every(
             (date) =>
@@ -550,9 +560,9 @@ const WorkTimeServiceApplication = (() => {
                   entry === match ? updated : entry,
                 ),
               },
-              { atomic: true, changes: { imports: [match.id] } },
+              { atomic: true, changes: { imports: [match.id] }, startPhase },
             );
-            return { ...saved, duplicate: saved.persisted };
+            return { ...saved, duplicate: saved.persisted, affectedDates: [] };
           }
         }
         candidate.imports.push(clone(log));
@@ -565,12 +575,13 @@ const WorkTimeServiceApplication = (() => {
         });
         candidate.days = { ...candidate.days, ...compact.days };
         candidate.imports[candidate.imports.length - 1] = compact.imports[0];
-        return commit(candidate, {
-          changes: {
-            days: dates,
-            imports: [log.id],
-          },
-        });
+        return {
+          ...(await commit(candidate, {
+            changes: { days: dates, imports: [log.id] },
+            startPhase,
+          })),
+          affectedDates: [...affectedDates],
+        };
       },
       async deduplicateImports() {
         const canClean = () =>
@@ -699,6 +710,7 @@ const WorkTimeServiceApplication = (() => {
             changes: { days: dates, imports: [id] },
           })),
           impact,
+          affectedDates: impact.removed ? dates : [],
         };
       },
       saveOAUrl(oaUrl) {

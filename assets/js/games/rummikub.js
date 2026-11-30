@@ -1,0 +1,1809 @@
+"use strict";
+
+WorkTimeApp.games.register({
+  id: "game-rummikub",
+  nameKey: "games.rummikub.name",
+  descriptionKey: "games.rummikub.description",
+  icon: "stacks",
+  create({ container, signal }) {
+    const { games, i18n, services, ui } = WorkTimeApp;
+    const rules = games.rummikubRules;
+    const grid = games.rummikubGrid;
+    const ai = games.rummikubAi;
+    const archive = services.gameArchive;
+    const storage = archive.session();
+    const key = archive.keys["game-rummikub"];
+    const t = (name, params) => i18n.t("games.rummikub." + name, params);
+    const boardTileGap = 6;
+    const scrollRegions = [
+      ".tm-rack-row:first-child",
+      ".tm-rack-row:last-child",
+    ];
+    const flights = new Map();
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+    let state = null;
+    let committedCells = new Map();
+    let savedDraft;
+    let savedChoice;
+    let rackLayout = null;
+    let clock;
+    let saveWarning = false;
+    try {
+      const raw = storage.getItem(key);
+      if (raw !== null) {
+        const restored = archive.normalize("game-rummikub", JSON.parse(raw));
+        state = restored.state;
+        committedCells = new Map(restored.layout);
+        savedDraft = restored.draft && new Map(restored.draft);
+        savedChoice = restored.draftChoice;
+        rackLayout = restored.rackLayout ?? null;
+        clock = restored.clock;
+      }
+    } catch {
+      saveWarning = true;
+    }
+
+    let count = state?.hands.length ?? 4;
+    let difficulty = state?.difficulty ?? "normal";
+    let timed = state?.timed ?? true;
+    let rounds = state?.rounds ?? 1;
+    let setup = !state;
+    let paused = false;
+    let shellPaused = document.hidden;
+    let helpOpen = false;
+    let confirming = false;
+    let degraded = false;
+    let timer = null;
+    let tick = null;
+    let knownPlays = [];
+    let timeoutDraw = null;
+    let busy = false;
+    let playingSeat = null;
+    let draft = null;
+    let boardColumn = 0;
+    let boardRow = 0;
+    let boardZoom = 1;
+    let boardView = null;
+    let selected = null;
+    let handSort = rackLayout?.mode ?? "runs";
+    let rackSortPending = false;
+    let drag = null;
+    let boardPan = null;
+    let ignoreDragClick = false;
+
+    function node(tag, className, parent, label) {
+      const element = document.createElement(tag);
+      element.className = className;
+      if (label) element.textContent = label;
+      parent?.append(element);
+      return element;
+    }
+
+    const root = node("section", "game-session game-rummikub", container);
+    const header = node("header", "tm-header", root);
+    const status = node("div", "tm-status", header);
+    status.setAttribute("role", "status");
+    status.tabIndex = -1;
+    const progress = node("div", "tm-progress", header);
+    const roundNumber = node("span", "", progress);
+    const gameNumber = node("span", "", progress);
+    const countdown = node("time", "tm-countdown", progress);
+    countdown.setAttribute("role", "timer");
+    const headerActions = node("div", "tm-controls tm-header-actions", header);
+    const switches = node("div", "tm-controls tm-switches", headerActions);
+    const notice = node("div", "tm-notice");
+    const message = node("p", "tm-warning", root);
+    message.setAttribute("role", "status");
+    const body = node("div", "tm-body", root);
+    const flightLayer = node("div", "tm-flight-layer", root);
+    flightLayer.inert = true;
+    flightLayer.setAttribute("aria-hidden", "true");
+    const engine = games.rummikubEngine({
+      async spawn(isCurrent) {
+        if (typeof Worker !== "function") return null;
+        await services.assets.script(
+          "assets/vendor/rummikub/worker-source.js",
+          {
+            fetchPriority: "high",
+            validate: () => typeof games.rummikubWorkerSource === "string",
+          },
+        );
+        if (!isCurrent()) return null;
+        const url = URL.createObjectURL(
+          new Blob([games.rummikubWorkerSource], { type: "text/javascript" }),
+        );
+        try {
+          return new Worker(url);
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      },
+    });
+
+    const help = ui.createGameHelp({
+      root,
+      controls: headerActions,
+      signal,
+      text: () => t("rules"),
+      onChange(open) {
+        helpOpen = open;
+        if (open) suspend();
+        else {
+          render();
+          schedule();
+        }
+      },
+    });
+    const restart = ui.createRestartPrompt({
+      host: root,
+      signal,
+      labels: () => ({
+        title: t("restartTitle"),
+        cancel: t("cancel"),
+        accept: t("newGame"),
+      }),
+      onOpen() {
+        confirming = true;
+        suspend();
+      },
+      onConfirm() {
+        confirming = false;
+        setup = true;
+        paused = false;
+        render();
+        root.querySelector('[data-tm="count"]:checked').focus();
+      },
+      onCancel() {
+        confirming = false;
+        render();
+        schedule();
+      },
+    });
+
+    function makeDraft(cells = new Map(committedCells), choice = null) {
+      selected = null;
+      const placed = new Set(cells.values());
+      draft = {
+        cells,
+        choice,
+        hand: state.hands[0].filter((id) => !placed.has(id)),
+        locked: new Set(state.opened[0] ? [] : state.board.flat()),
+        changed:
+          cells.size !== committedCells.size ||
+          [...cells].some(([slot, id]) => committedCells.get(slot) !== id),
+      };
+    }
+
+    const blocked = () =>
+      signal.aborted ||
+      shellPaused ||
+      paused ||
+      setup ||
+      helpOpen ||
+      confirming;
+    const editable = () =>
+      state &&
+      !blocked() &&
+      playingSeat === null &&
+      state.turn === 0 &&
+      !rules.finished(state) &&
+      !rules.checking(state);
+    const player = (seat) => (seat ? t("opponent", { count: seat }) : t("you"));
+    const seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+    const newClock = () =>
+      state.timed && !rules.finished(state) && !rules.checking(state)
+        ? { remaining: rules.turnLimit, deadline: null }
+        : undefined;
+    const remaining = () =>
+      clock.deadline === null
+        ? clock.remaining
+        : Math.max(0, Math.min(clock.remaining, clock.deadline - Date.now()));
+    const boardDraft = () => grid.groups(draft.cells);
+    const plays = () => rules.playOptions(rules.view(state), boardDraft());
+
+    function stop() {
+      clearTimeout(timer);
+      clearTimeout(tick);
+      timer = null;
+      tick = null;
+      busy = false;
+      playingSeat = null;
+      engine.cancel();
+      clearDrag();
+      clearFlights();
+    }
+
+    function suspend() {
+      stop();
+      if (!clock || clock.deadline === null) return;
+      clock = { remaining: remaining(), deadline: null };
+      save();
+      renderClock();
+    }
+
+    function save() {
+      try {
+        storage.setItem(
+          key,
+          JSON.stringify({
+            version: 1,
+            state,
+            layoutVersion: grid.layoutVersion,
+            layout: grid.ordered(committedCells),
+            ...(rackLayout ? { rackLayout } : {}),
+            ...(draft?.changed &&
+            state.turn === 0 &&
+            !rules.finished(state) &&
+            !rules.checking(state)
+              ? {
+                  draft: grid.ordered(draft.cells),
+                  ...(draft.choice === null
+                    ? {}
+                    : { draftChoice: draft.choice }),
+                }
+              : {}),
+            ...(clock ? { clock } : {}),
+          }),
+        );
+        saveWarning = false;
+      } catch {
+        saveWarning = true;
+      }
+    }
+
+    function commit(action) {
+      if (action?.type !== "timeout" && clock && remaining() === 0)
+        return expire();
+      const next = rules.apply(state, action);
+      if (!next) return false;
+      clearTimeout(tick);
+      tick = null;
+      const move = { type: action.type, seat: state.turn };
+      if (action.type === "play") {
+        knownPlays = [];
+        committedCells =
+          state.turn === 0
+            ? draft.cells
+            : grid.arrange(next.board, committedCells);
+      }
+      if (state.turn === 0) {
+        timeoutDraw =
+          action.type === "timeout"
+            ? next.hands[0].length - state.hands[0].length
+            : null;
+        if (action.type === "play" || next.deck.length < state.deck.length) {
+          move.sortRack = true;
+          rackLayout = null;
+          sortRack(next.hands[0], []);
+        }
+      }
+      state = next;
+      clock = newClock();
+      makeDraft();
+      save();
+      render(undefined, move);
+      schedule();
+      return true;
+    }
+
+    function expire() {
+      if (state.turn) {
+        engine.cancel();
+        clearTimeout(timer);
+        timer = null;
+        busy = false;
+      }
+      const incomplete =
+        state.turn === 0 &&
+        draft.changed &&
+        !plays().length &&
+        !grid.matches(state.board, draft.cells);
+      return commit({ type: "timeout", incomplete });
+    }
+
+    function renderClock() {
+      countdown.hidden = !clock || setup || paused || playingSeat !== null;
+      if (countdown.hidden) return;
+      const seconds = Math.ceil(remaining() / 1000);
+      countdown.textContent = t("timeLeft", { seconds });
+      countdown.dateTime = `PT${seconds}S`;
+      countdown.dataset.low = String(seconds <= 10);
+    }
+
+    function tickClock() {
+      tick = null;
+      if (blocked() || !clock) return false;
+      renderClock();
+      const ms = remaining();
+      if (ms === 0) {
+        expire();
+        return false;
+      }
+      tick = setTimeout(tickClock, (ms % 1000 || 1000) + 1);
+      return true;
+    }
+
+    function schedule() {
+      if (
+        blocked() ||
+        busy ||
+        playingSeat !== null ||
+        !state ||
+        rules.finished(state)
+      )
+        return;
+      if (rules.checking(state)) {
+        busy = true;
+        const views = state.hands.map((_, seat) => rules.view(state, seat));
+        engine.request(views, "exact", (actions) => {
+          busy = false;
+          if (blocked()) return;
+          knownPlays = actions;
+          state = rules.resolveBlocked(state, actions.some(Boolean));
+          clock = newClock();
+          save();
+          render();
+          schedule();
+        });
+        return;
+      }
+      if (clock && tick === null) {
+        if (clock.deadline === null) {
+          clock.deadline = Date.now() + clock.remaining;
+          save();
+        }
+        if (!tickClock()) return;
+      }
+      if (!state.turn) return;
+      busy = true;
+      const turn = state;
+      const readyAt = performance.now() + 1000;
+      const view = rules.view(turn);
+
+      function afterThinking(play) {
+        function applyMove() {
+          timer = null;
+          if (blocked() || state !== turn) return;
+          busy = false;
+          play();
+        }
+        if (blocked() || state !== turn) return;
+        const wait = Math.ceil(readyAt - performance.now());
+        if (wait > 0) timer = setTimeout(applyMove, wait);
+        else applyMove();
+      }
+
+      function requestMove() {
+        engine.request([view], turn.difficulty, ([action], fallbackUsed) => {
+          afterThinking(() => {
+            degraded = fallbackUsed;
+            if (!commit(action)) {
+              degraded = true;
+              if (!commit(ai.fallback(view))) commit(rules.drawAction(view));
+            }
+          });
+        });
+      }
+
+      const known = knownPlays[turn.turn];
+      if (known) {
+        afterThinking(() => {
+          if (commit(known)) return;
+          knownPlays = [];
+          busy = true;
+          requestMove();
+        });
+      } else requestMove();
+    }
+
+    function button(parent, code, label, disabled = false, value = "") {
+      const el = node("button", "game-button", parent, label);
+      el.type = "button";
+      el.dataset.tm = code;
+      el.dataset.value = value;
+      el.disabled = disabled;
+      return el;
+    }
+
+    function withIcon(el, name) {
+      const icon = games.createIcon(name);
+      el.prepend(icon);
+      return el;
+    }
+
+    function sortIcon(mode) {
+      const svgNamespace = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(svgNamespace, "svg");
+      svg.setAttribute("class", "tm-sort-icon");
+      svg.setAttribute("viewBox", "0 0 45 23");
+      svg.setAttribute("aria-hidden", "true");
+      svg.setAttribute("focusable", "false");
+      svg.setAttribute("fill", "none");
+      svg.setAttribute("stroke", "currentColor");
+      svg.setAttribute("stroke-linecap", "round");
+      svg.setAttribute("stroke-linejoin", "round");
+      const draw = (parent, name, attrs) => {
+        const shape = document.createElementNS(svgNamespace, name);
+        for (const [key, value] of Object.entries(attrs))
+          shape.setAttribute(key, value);
+        parent.append(shape);
+        return shape;
+      };
+      const numbers = [
+        "M4.7 11.2 6.5 9.8v7m-2.2 0h4.5",
+        "M4 11.6a2.3 2.3 0 0 1 4.4.5c0 2.1-4.4 3.3-4.4 4.7h4.6",
+        "M4.1 10h4.1L6 13a2 2 0 1 1-2.1 3.1",
+      ];
+      const marks = [
+        "M6.5 5.8h.01",
+        "m5 5.8 1.5-1.5L8 5.8 6.5 7.3Z",
+        "M6.5 4.4 8.1 7H4.9Z",
+      ];
+      for (let index = 0; index < 3; index++) {
+        const tile = draw(svg, "g", {
+          transform: `translate(${1 + index * 15} 1)`,
+        });
+        draw(tile, "rect", { x: 0.5, y: 0.5, width: 12, height: 20, rx: 2.5 });
+        draw(tile, "path", {
+          d: mode === "runs" ? marks[0] : marks[index],
+          "stroke-width": mode === "runs" || index === 0 ? 1.8 : 1,
+        });
+        draw(tile, "path", {
+          d: mode === "runs" ? numbers[index] : "M4 10h5l-3.3 6.8",
+          "stroke-width": 1.3,
+        });
+      }
+      return svg;
+    }
+
+    function section(parent, label, className) {
+      const panel = node("section", `tm-panel ${className}`, parent);
+      node("h3", "tm-label", panel, label);
+      return panel;
+    }
+
+    function tile(parent, id, action, disabled, sample = false) {
+      const { color, rank, joker } = rules.tiles[id];
+      const markText = jokerMark(id);
+      const face = parent.classList.contains("tm-board-grid")
+        ? boardView.visibleFaces[id]
+        : undefined;
+      const label = joker
+        ? face === undefined
+          ? t("joker", { mark: markText })
+          : t("jokerFace", { mark: markText, face: describeFace(face) })
+        : t("tile", { color: t(rules.colors[color]), rank });
+      const el = action
+        ? button(parent, action, "", disabled, id)
+        : node("span", "", parent);
+      el.classList.add("tm-tile");
+      el.dataset.color = joker ? "joker" : rules.colors[color];
+      if (!sample) el.dataset.tileId = id;
+      el.setAttribute("aria-label", label);
+      if (!action) el.setAttribute("role", "img");
+      if (action === "select")
+        el.setAttribute("aria-pressed", String(selected === id));
+      const mark = node("span", "tm-glyph", el);
+      mark.setAttribute("aria-hidden", "true");
+      node("span", "tm-rank", el, joker ? markText : String(rank)).setAttribute(
+        "aria-hidden",
+        "true",
+      );
+      if (joker && face !== undefined) {
+        const represented = node(
+          "span",
+          "tm-joker-face",
+          el,
+          String(rules.rankOf(face)),
+        );
+        represented.dataset.faceColor = rules.colors[rules.colorOf(face)];
+        represented.setAttribute("aria-hidden", "true");
+        el.title = label;
+      }
+      return el;
+    }
+
+    const jokerMark = (id) => (Number(id) === rules.jokerIds[0] ? "✦" : "✧");
+
+    function describeFace(face) {
+      return t("tile", {
+        color: t(rules.colors[rules.colorOf(face)]),
+        rank: rules.rankOf(face),
+      });
+    }
+
+    function clearFlights() {
+      for (const animation of flights.values()) animation.cancel();
+      if (flights.size)
+        for (const tile of body.querySelectorAll(".tm-in-flight"))
+          tile.classList.remove("tm-in-flight");
+      flights.clear();
+      flightLayer.replaceChildren();
+    }
+
+    function visibleRect(tile) {
+      const rect = tile.getBoundingClientRect();
+      const clip = tile
+        .closest(`.tm-groups, ${scrollRegions.join(",")}, .game-content`)
+        ?.getBoundingClientRect();
+      if (
+        !rect.width ||
+        !rect.height ||
+        (clip &&
+          (rect.right <= clip.left ||
+            rect.left >= clip.right ||
+            rect.bottom <= clip.top ||
+            rect.top >= clip.bottom))
+      )
+        return null;
+      return rect;
+    }
+
+    function captureTiles() {
+      const tiles = new Map();
+      for (const tile of body.querySelectorAll("[data-tile-id]")) {
+        const id = tile.dataset.tileId;
+        const flying = flights.get(id)?.effect?.target;
+        const rect = flying?.getBoundingClientRect() ?? visibleRect(tile);
+        tiles.set(id, { rect });
+      }
+      const stock = body.querySelector(".tm-stock-back");
+      return {
+        tiles,
+        seats: [...body.querySelectorAll(".tm-seat-icon")].map((seat) =>
+          seat.getBoundingClientRect(),
+        ),
+        stock,
+        stockRect: stock?.getBoundingClientRect(),
+      };
+    }
+
+    function flyTiles(before, move) {
+      const surface = root.getBoundingClientRect();
+      const duration = move?.seat > 0 ? 480 : move?.origin ? 140 : 255;
+      const arrivals = new Map();
+      const atSeat = (seat, tile) =>
+        seat && {
+          left: seat.left + (seat.width - tile.width * 0.55) / 2,
+          top: seat.top + (seat.height - tile.height * 0.55) / 2,
+          width: tile.width * 0.55,
+          height: tile.height * 0.55,
+        };
+
+      function fly(
+        id,
+        face,
+        destination,
+        from,
+        to,
+        delay = 0,
+        flightDuration = duration,
+      ) {
+        if (
+          !from ||
+          !to ||
+          Math.max(
+            Math.abs(from.left - to.left),
+            Math.abs(from.top - to.top),
+            Math.abs(from.width - to.width),
+          ) < 2
+        )
+          return;
+        const ghost = face.cloneNode(true);
+        ghost.disabled = false;
+        ghost.classList.remove("tm-in-flight");
+        ghost.classList.add("tm-flying-tile");
+        const scale = face
+          .closest(".tm-groups")
+          ?.style.getPropertyValue("--tm-board-scale");
+        if (scale) ghost.style.setProperty("--tm-board-scale", scale);
+        Object.assign(ghost.style, {
+          left: `${to.left - surface.left}px`,
+          top: `${to.top - surface.top}px`,
+          width: `${to.width}px`,
+          height: `${to.height}px`,
+        });
+        if (delay) ghost.style.opacity = "0";
+        flightLayer.append(ghost);
+        destination?.classList.add("tm-in-flight");
+        const transform = `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`;
+        const animation = ghost.animate(
+          [
+            { transform, opacity: 1 },
+            { transform: "none", opacity: destination ? 1 : 0 },
+          ],
+          {
+            duration: flightDuration,
+            delay,
+            easing: "cubic-bezier(.22,.7,.2,1)",
+            fill: delay ? "forwards" : "both",
+          },
+        );
+        flights.set(id, animation);
+        animation.onfinish = () => {
+          if (flights.get(id) !== animation) return;
+          flights.delete(id);
+          ghost.remove();
+          destination?.classList.remove("tm-in-flight");
+          if (playingSeat !== null && !flights.size) render();
+        };
+        return true;
+      }
+
+      for (const tile of body.querySelectorAll("[data-tile-id]")) {
+        const id = tile.dataset.tileId;
+        const to = visibleRect(tile);
+        if (!to) continue;
+        const previous = before.tiles.get(id);
+        const from = previous
+          ? previous.rect
+          : move?.type === "play"
+            ? atSeat(before.seats[move.seat], to)
+            : move?.type === "draw"
+              ? before.stockRect
+              : null;
+        const movement = [id, tile, tile, from, to];
+        if (playingSeat !== null && !previous)
+          arrivals.set(Number(id), movement);
+        else fly(...movement);
+      }
+      if (move?.type === "draw" && move.seat > 0 && before.stockRect) {
+        fly(
+          "stock",
+          before.stock,
+          null,
+          before.stockRect,
+          atSeat(before.seats[move.seat], before.stockRect),
+        );
+      }
+      if (arrivals.size) {
+        const tileDuration = 300;
+        let delay = flights.size ? duration : 0;
+        for (const group of grid.groups(committedCells)) {
+          const start = delay;
+          for (const id of group) {
+            const movement = arrivals.get(id);
+            if (movement && fly(...movement, delay, tileDuration))
+              delay += tileDuration;
+          }
+          if (delay > start) delay += 140;
+        }
+      }
+    }
+
+    function renderSetup() {
+      const setupPanel = node("div", "tm-setup", body);
+      const illustration = node("div", "tm-setup-art", setupPanel);
+      illustration.setAttribute("aria-hidden", "true");
+      const sample = node("div", "tm-sample", illustration);
+      for (const group of [
+        [
+          [2, 5],
+          [2, 6],
+          [2, 7],
+        ],
+        [
+          [0, 9],
+          [1, 9],
+          [3, 9],
+        ],
+      ]) {
+        const row = node("div", "tm-tiles", sample);
+        for (const [color, rank] of group)
+          tile(row, rules.tileId(color, rank), null, false, true);
+      }
+      const form = section(setupPanel, t("newGame"), "tm-setup-form");
+      function options(code, label, entries, current) {
+        const field = node("fieldset", "tm-field", form);
+        node("legend", "", field, label);
+        const choices = node("div", "tm-options", field);
+        for (const [value, name] of entries) {
+          const option = node("label", "tm-option", choices);
+          const input = node("input", "game-sr-only", option);
+          input.type = "radio";
+          input.name = `rummikub-${code}`;
+          input.value = value;
+          input.checked = value === current;
+          input.dataset.tm = code;
+          input.dataset.value = value;
+          node("span", "", option, name);
+        }
+      }
+      options(
+        "count",
+        t("players"),
+        [2, 3, 4].map((n) => [n, String(n)]),
+        count,
+      );
+      options(
+        "difficulty",
+        t("difficulty"),
+        ["normal", "hard"].map((value) => [value, t(value)]),
+        difficulty,
+      );
+      options(
+        "rounds",
+        t("rounds"),
+        [1, 2, 3, 4, 5].map((n) => [n, String(n)]),
+        rounds,
+      );
+      options(
+        "timed",
+        t("timer"),
+        [
+          [1, t("timed")],
+          [0, t("untimed")],
+        ],
+        Number(timed),
+      );
+      const controls = node("div", "tm-controls", form);
+      if (state) button(controls, "back", t("cancel"));
+      withIcon(
+        button(controls, "start", t("start")),
+        "arrow-forward",
+      ).classList.add("tm-primary");
+    }
+
+    function renderBoard() {
+      const { rows, geometry } = boardView;
+      const {
+        columnStart,
+        rowStart,
+        firstColumn,
+        lastColumn,
+        firstRow,
+        lastRow,
+      } = geometry;
+      const canvas = node("div", "tm-board-grid", rows);
+      boardView.canvas = canvas;
+      sizeBoard();
+      const invalid = new Set(
+        grid
+          .groups(draft.cells)
+          .filter((group) => !rules.groupKind(group))
+          .flat(),
+      );
+      const hand = new Set(state.hands[0]);
+      const active = !!editable();
+      let tabStop;
+      let firstAllowed;
+      for (let row = firstRow; row <= lastRow; row++) {
+        for (let col = firstColumn; col <= lastColumn; col++) {
+          const slot = grid.slotForCell(row, col);
+          const displayRow = row - rowStart + 1;
+          const displayColumn = col - columnStart + 1;
+          const id = draft.cells.get(slot);
+          const cell =
+            active && selected !== null
+              ? button(canvas, "cell", "", false, slot)
+              : node("span", "", canvas);
+          cell.className = "tm-cell";
+          cell.dataset.slot = slot;
+          cell.style.gridArea = displayRow + " / " + displayColumn;
+          if (active && selected !== null) {
+            cell.setAttribute(
+              "aria-label",
+              t("cell", { row: displayRow, column: displayColumn }),
+            );
+            const allowed = canMove(selected, slot);
+            cell.dataset.allowed = String(allowed);
+            cell.setAttribute("aria-disabled", String(!allowed));
+            cell.tabIndex = -1;
+            if (allowed && id === undefined) {
+              firstAllowed ??= cell;
+              if (row >= Math.floor(boardRow) && col >= Math.floor(boardColumn))
+                tabStop ??= cell;
+            }
+          }
+          if (id !== undefined) {
+            const card = tile(
+              canvas,
+              id,
+              active && !draft.locked.has(id) ? "select" : null,
+            );
+            card.style.gridArea = cell.style.gridArea;
+            card.dataset.invalid = String(invalid.has(id));
+            if (hand.has(id)) {
+              card.dataset.staged = "true";
+              card.setAttribute("aria-description", t("stagedTile"));
+            }
+          }
+        }
+      }
+      const focusCell = tabStop ?? firstAllowed;
+      if (focusCell) focusCell.tabIndex = 0;
+      const empty = node("p", "tm-board-hint", rows, t("emptyBoard"));
+      empty.hidden = draft.cells.size > 0;
+    }
+
+    function rememberBoard() {
+      if (!boardView?.geometry) return;
+      const { rows, geometry } = boardView;
+      boardColumn =
+        geometry.columnStart +
+        (rows.scrollLeft - geometry.offsetX) / geometry.cellWidth;
+      boardRow =
+        geometry.rowStart +
+        (rows.scrollTop - geometry.offsetY) / geometry.cellHeight;
+    }
+
+    function sizeBoard() {
+      const { rows, canvas, geometry, referenceTileWidth } = boardView;
+      const {
+        cellWidth,
+        cellHeight,
+        offsetX,
+        offsetY,
+        columnStart,
+        columnEnd,
+        rowStart,
+        rowEnd,
+        firstColumn,
+        lastColumn,
+        firstRow,
+        lastRow,
+      } = geometry;
+      const tileWidth = cellWidth - boardTileGap;
+      canvas.style.setProperty("--tm-columns", columnEnd - columnStart + 1);
+      canvas.style.setProperty("--tm-rows", rowEnd - rowStart + 1);
+      canvas.style.marginInlineStart = offsetX + "px";
+      canvas.style.marginBlockStart = offsetY + "px";
+      canvas.style.setProperty("--tm-cell-width", cellWidth + "px");
+      canvas.style.setProperty("--tm-cell-height", cellHeight + "px");
+      canvas.style.setProperty("--tm-tile-width", tileWidth + "px");
+      canvas.style.setProperty(
+        "--tm-tile-height",
+        cellHeight - boardTileGap + "px",
+      );
+      canvas.style.setProperty(
+        "--tm-board-left",
+        (firstColumn - columnStart) * cellWidth + "px",
+      );
+      canvas.style.setProperty(
+        "--tm-board-top",
+        (firstRow - rowStart) * cellHeight + "px",
+      );
+      canvas.style.setProperty(
+        "--tm-board-width",
+        (lastColumn - firstColumn + 1) * cellWidth + "px",
+      );
+      canvas.style.setProperty(
+        "--tm-board-height",
+        (lastRow - firstRow + 1) * cellHeight + "px",
+      );
+      rows.style.setProperty(
+        "--tm-board-scale",
+        tileWidth / referenceTileWidth,
+      );
+    }
+
+    function revealSlot(slot) {
+      const { rows, geometry } = boardView;
+      const left =
+        geometry.offsetX +
+        (grid.columnOf(slot) - geometry.columnStart) * geometry.cellWidth;
+      const top =
+        geometry.offsetY +
+        (grid.rowOf(slot) - geometry.rowStart) * geometry.cellHeight;
+      const nearest = (position, start, cellSize, viewportSize) =>
+        Math.max(start + cellSize - viewportSize, Math.min(position, start));
+      rows.scrollLeft = nearest(
+        rows.scrollLeft,
+        left,
+        geometry.cellWidth,
+        rows.clientWidth,
+      );
+      rows.scrollTop = nearest(
+        rows.scrollTop,
+        top,
+        geometry.cellHeight,
+        rows.clientHeight,
+      );
+    }
+
+    function fitBoard(focusTile) {
+      if (!boardView) return;
+      fitRack();
+      const { rows } = boardView;
+      if (!rows.clientWidth || !rows.clientHeight) return;
+      boardView.referenceTileWidth =
+        body.querySelector(".tm-stock-back").offsetWidth || 60;
+      rememberBoard();
+      boardView.geometry = grid.geometry(
+        rows.clientWidth,
+        rows.clientHeight,
+        draft.cells.keys(),
+        boardZoom,
+      );
+      const { cellWidth, cellHeight, columnStart, rowStart, offsetX, offsetY } =
+        boardView.geometry;
+      rows.replaceChildren();
+      renderBoard();
+      rows.scrollLeft = offsetX + (boardColumn - columnStart) * cellWidth;
+      rows.scrollTop = offsetY + (boardRow - rowStart) * cellHeight;
+      const focusedSlot =
+        focusTile === undefined
+          ? undefined
+          : grid.slotFor(draft.cells, Number(focusTile));
+      if (focusedSlot !== undefined) revealSlot(focusedSlot);
+    }
+
+    function renderRack(layout, active) {
+      const workbench = node("div", "tm-workbench", layout);
+      const rack = node("section", "tm-rack", workbench);
+      rack.setAttribute("aria-label", t("hand"));
+      const hand = node("div", "tm-rack-tiles", rack);
+      const grooves = [0, 1].map(() => node("div", "tm-rack-row", hand));
+      const tracks = grooves.map((row) => node("div", "tm-rack-track", row));
+      boardView.rack = { grooves, tracks, active, rendered: false };
+
+      const order = node("div", "tm-hand-order", rack);
+      order.setAttribute("role", "group");
+      order.setAttribute("aria-label", t("sortHand"));
+      for (const mode of ["runs", "sets"]) {
+        const label = t(mode === "runs" ? "sortRuns" : "sortSets");
+        const sort = button(
+          order,
+          "sort",
+          "",
+          playingSeat !== null || rules.finished(state),
+          mode,
+        );
+        sort.setAttribute("aria-label", label);
+        sort.setAttribute("aria-pressed", String(handSort === mode));
+        sort.title = label;
+        sort.append(sortIcon(mode));
+      }
+    }
+
+    function sortRack(hand, reserved) {
+      const rack = boardView?.rack;
+      if (!rack?.grooves[0].clientWidth) return false;
+      const { grooves, tracks } = rack;
+      const sampleGroup = node("div", "tm-rack-group", tracks[0]);
+      const sampleSlot = node("span", "tm-rack-slot", sampleGroup);
+      const rowStyle = getComputedStyle(grooves[0]);
+      rackLayout = grid.createRackLayout(
+        hand,
+        reserved,
+        handSort,
+        grooves[0].clientWidth -
+          parseFloat(rowStyle.paddingLeft) -
+          parseFloat(rowStyle.paddingRight),
+        sampleSlot.getBoundingClientRect().width,
+        parseFloat(getComputedStyle(sampleGroup).columnGap),
+        parseFloat(getComputedStyle(tracks[0]).columnGap),
+      );
+      sampleGroup.remove();
+      rackSortPending = false;
+      return true;
+    }
+
+    function fitRack() {
+      const rack = boardView.rack;
+      if (rack.rendered) return;
+      const { tracks, active } = rack;
+      const visible = new Set(draft.hand);
+      if (!rackLayout || rackSortPending) {
+        const prior = rackLayout?.rows.flat(2) ?? state.hands[0];
+        if (
+          !sortRack(
+            draft.hand,
+            prior.filter((id) => !visible.has(id)),
+          )
+        )
+          return;
+        save();
+      }
+      for (const [row, groups] of rackLayout.rows.entries()) {
+        for (const ids of groups) {
+          const group = node("div", "tm-rack-group", tracks[row]);
+          for (const id of ids) {
+            if (visible.has(id)) tile(group, id, active ? "select" : null);
+            else
+              node("span", "tm-rack-slot", group).setAttribute(
+                "aria-hidden",
+                "true",
+              );
+          }
+        }
+      }
+      rack.rendered = true;
+    }
+
+    function renderTable(result, standings, matchEnded) {
+      const active = !!editable();
+      const options = active && draft.changed ? plays() : [];
+      const scoreFormat = result
+        ? new Intl.NumberFormat(i18n.locale, {
+            signDisplay: "exceptZero",
+            maximumFractionDigits: 2,
+          })
+        : null;
+      const layout = node("div", "tm-table", body);
+      const seats = node("ul", "tm-seats", layout);
+      state.hands.forEach((hand, index) => {
+        const seat = node("li", "tm-seat", seats);
+        seat.dataset.seat = index;
+        if (!result && (playingSeat ?? state.turn) === index)
+          seat.setAttribute("aria-current", "true");
+        withIcon(
+          node("span", "tm-seat-icon", seat),
+          index ? "robot-2" : "user",
+        );
+        const details = node("div", "tm-seat-details", seat);
+        node("b", "", details, player(index));
+        const tileCount = t("tileCount", { count: hand.length });
+        if (result && hand.length) {
+          const remaining = node("div", "tm-tiles tm-seat-tiles", details);
+          remaining.setAttribute("role", "group");
+          remaining.setAttribute("aria-label", tileCount);
+          hand.forEach((id) => tile(remaining, id, null, false, true));
+        } else node("span", "", details, tileCount);
+        if (result) {
+          node(
+            "span",
+            "tm-seat-score",
+            details,
+            t("roundScore", {
+              score: scoreFormat.format(result.scores[index]),
+            }),
+          );
+          node(
+            "span",
+            "tm-seat-score",
+            details,
+            t(matchEnded ? "totalScore" : "cumulativeScore", {
+              score: scoreFormat.format(standings.scores[index]),
+            }),
+          );
+        } else {
+          const opening = node(
+            "span",
+            "tm-seat-opening",
+            details,
+            t(state.opened[index] ? "opened" : "unopened"),
+          );
+          opening.dataset.opened = String(state.opened[index]);
+        }
+      });
+
+      layout.append(notice);
+      const desk = node("div", "tm-panel tm-desk", layout);
+      const rows = node("div", "tm-groups", desk);
+      rows.tabIndex = 0;
+      rows.setAttribute("role", "region");
+      rows.setAttribute("aria-label", t("board"));
+      rows.setAttribute("aria-description", t("panBoard"));
+      boardView = {
+        rows,
+        visibleFaces:
+          options.length === 1
+            ? options[0].faces
+            : (options[draft.choice]?.faces ?? state.faces),
+      };
+
+      const rail = node("aside", "tm-rail", layout);
+      rail.append(header);
+      const stockPanel = section(rail, t("stock"), "tm-draw-panel");
+      const stockCount = state.deck.length;
+      const stock = button(stockPanel, "draw", "", !stockCount || !active);
+      stock.classList.add("tm-stock");
+      stock.setAttribute("aria-label", t("draw", { count: stockCount }));
+      stock.dataset.depth = Math.min(3, stockCount);
+      const stack = node("span", "tm-stock-stack", stock);
+      stack.setAttribute("aria-hidden", "true");
+      node("span", "tm-stock-count", stack, String(stockCount));
+      withIcon(node("span", "tm-stock-back", stack), "stacks");
+      if (!result && !stockCount)
+        button(stockPanel, "pass", t("pass"), !active);
+
+      renderRack(layout, active);
+      if (matchEnded) return;
+      const controls = node("div", "tm-turn-actions", stockPanel);
+      if (result) {
+        button(controls, "next-game", t("nextGame")).classList.add(
+          "tm-primary",
+        );
+        return;
+      }
+      if (active && selected !== null && canMove(selected, "hand"))
+        button(controls, "return", t("returnTile"));
+      if (options.length > 1) {
+        const label = node("label", "tm-joker-choice", controls);
+        node("span", "game-sr-only", label, t("chooseJoker"));
+        const select = node("select", "", label);
+        select.dataset.tm = "joker-choice";
+        const hint = node("option", "", select, t("chooseJoker"));
+        hint.value = "";
+        options.forEach(({ faces }, index) => {
+          const names = Object.entries(faces)
+            .map(([id, face]) => `${jokerMark(id)} ${describeFace(face)}`)
+            .join(t("listSeparator"));
+          node("option", "", select, names).value = String(index);
+        });
+        select.value = draft.choice === null ? "" : String(draft.choice);
+      }
+      const legal =
+        options.length === 1 || (options.length > 1 && options[draft.choice]);
+      button(
+        controls,
+        "reset",
+        t("reset"),
+        !active || (!draft.changed && selected === null),
+      );
+      button(controls, "play", t("play"), !legal).classList.add("tm-primary");
+    }
+
+    function render(focusTile, move) {
+      if (signal.aborted) return;
+      const wasPlaying = playingSeat !== null;
+      playingSeat = null;
+      rememberBoard();
+      const before =
+        !wasPlaying &&
+        (move || flights.size) &&
+        root.dataset.view === "table" &&
+        !setup &&
+        !paused &&
+        !shellPaused &&
+        !reducedMotion.matches &&
+        typeof flightLayer.animate === "function"
+          ? captureTiles()
+          : null;
+      clearFlights();
+      if (before && move?.origin) {
+        const record = before.tiles.get(String(focusTile));
+        if (record) record.rect = move.origin;
+      }
+      clearDrag();
+      const focused = root.contains(document.activeElement)
+        ? document.activeElement
+        : null;
+      const focus = focused?.dataset.tm;
+      const value = focused?.dataset.value;
+      const scroll = scrollRegions.map((selector) => {
+        const region = body.querySelector(selector);
+        return [region?.scrollLeft ?? 0, region?.scrollTop ?? 0];
+      });
+      if (before && move?.type === "play" && move.seat > 0)
+        playingSeat = move.seat;
+      const result = state && playingSeat === null ? rules.result(state) : null;
+      const standings = result ? rules.standings(state) : null;
+      const matchEnded = Boolean(result && rules.matchFinished(state));
+      const match = matchEnded ? standings : null;
+      root.dataset.view = setup ? "setup" : paused ? "paused" : "table";
+      const announcement = setup
+        ? ""
+        : paused
+          ? t("paused")
+          : playingSeat !== null
+            ? t("playing", { name: player(playingSeat) })
+            : result
+              ? t(
+                  match
+                    ? match.winners.length > 1
+                      ? "matchTied"
+                      : "matchWon"
+                    : result.winners.length > 1
+                      ? "tied"
+                      : "won",
+                  {
+                    names: (match ?? result).winners
+                      .map(player)
+                      .join(t("listSeparator")),
+                  },
+                )
+              : rules.checking(state)
+                ? t("checking")
+                : state.turn
+                  ? t("thinking", { name: player(state.turn) })
+                  : !state.opened[0]
+                    ? t("opening", {
+                        points: rules.openingProgress(
+                          boardDraft(),
+                          state.hands[0],
+                        ),
+                        required: rules.openingPoints,
+                      })
+                    : draft.changed
+                      ? t("editing")
+                      : t("yourTurn");
+      if (status.textContent !== announcement)
+        status.textContent = announcement;
+      status.hidden = setup;
+      progress.hidden = setup;
+      if (!setup) {
+        roundNumber.hidden = state.rounds === 1;
+        roundNumber.textContent = t("roundNumber", {
+          round: Math.floor(state.results.length / state.hands.length) + 1,
+          rounds: state.rounds,
+        });
+        gameNumber.textContent = t("gameNumber", {
+          game: state.results.length + 1,
+          total: rules.totalGames(state),
+        });
+      }
+      renderClock();
+      const warning = saveWarning
+        ? t("saveWarning")
+        : timeoutDraw !== null && !setup
+          ? t("timedOut", { count: timeoutDraw })
+          : degraded && !setup
+            ? t("degraded")
+            : "";
+      if (message.textContent !== warning) message.textContent = warning;
+      message.hidden = !warning;
+      switches.replaceChildren();
+      if (root.dataset.view === "table") {
+        if (status.parentNode !== notice) notice.append(status, message);
+      } else {
+        if (header.parentNode !== root) root.prepend(header);
+        if (status.parentNode !== header) {
+          header.prepend(status);
+          body.before(message);
+        }
+      }
+      body.replaceChildren();
+      boardView = null;
+      if (setup) renderSetup();
+      else {
+        if (!result && !paused)
+          withIcon(button(switches, "pause", t("pause")), "pause");
+        withIcon(button(switches, "restart", t("newGame")), "restart-alt");
+        if (paused) {
+          const cover = node("div", "tm-pause-surface", body);
+          withIcon(
+            button(cover, "pause", t("resume")),
+            "play-arrow",
+          ).classList.add("tm-primary");
+        } else renderTable(result, standings, matchEnded);
+      }
+      fitBoard(focusTile ?? (focus === "select" ? value : undefined));
+      scrollRegions.forEach((selector, index) => {
+        const region = body.querySelector(selector);
+        if (region && move?.type !== "sort" && !move?.sortRack)
+          [region.scrollLeft, region.scrollTop] = scroll[index];
+      });
+      if (focusTile !== undefined) {
+        body
+          .querySelector(`[data-tm="select"][data-value="${focusTile}"]`)
+          ?.focus();
+      } else if (focus) {
+        const controls = [...root.querySelectorAll("[data-tm]")].filter(
+          (el) => !el.disabled && !el.closest("[hidden]"),
+        );
+        const target =
+          controls.find(
+            (el) => el.dataset.tm === focus && el.dataset.value === value,
+          ) ||
+          (focus === "select"
+            ? controls.find((el) => el.dataset.tm === "select")
+            : null) ||
+          (setup ? root.querySelector('[data-tm="count"]:checked') : status);
+        target?.focus({ preventScroll: true });
+      } else if (focused?.matches("[data-game-help]")) {
+        focused.focus({ preventScroll: true });
+      } else if (focused?.classList.contains("tm-groups")) {
+        boardView?.rows.focus({ preventScroll: true });
+      }
+      if (before) flyTiles(before, move);
+      if (playingSeat !== null && !flights.size) render();
+      else if (wasPlaying) schedule();
+    }
+
+    function canMove(id, target) {
+      if (target === undefined) return false;
+      if (target === "hand")
+        return (
+          state.hands[0].includes(id) &&
+          grid.slotFor(draft.cells, id) !== undefined
+        );
+      return (
+        grid.isPlayable(target, boardView?.geometry) &&
+        grid.canPlace(draft.cells, id, target, draft.locked)
+      );
+    }
+
+    function moveTile(id, target, origin) {
+      if (target === "hand") {
+        if (!canMove(id, target)) return false;
+        draft.cells.delete(grid.slotFor(draft.cells, id));
+        draft.hand = [...draft.hand, id];
+      } else {
+        if (
+          !grid.isPlayable(target, boardView?.geometry) ||
+          !grid.place(draft.cells, id, target, draft.locked)
+        )
+          return false;
+        draft.hand = draft.hand.filter((tile) => tile !== id);
+      }
+      draft.changed =
+        draft.cells.size !== committedCells.size ||
+        [...draft.cells].some(
+          ([slot, tile]) => committedCells.get(slot) !== tile,
+        );
+      draft.choice = null;
+      selected = null;
+      save();
+      render(id, { type: "position", origin });
+      return true;
+    }
+
+    function targetAt(event) {
+      const { rows, geometry } = boardView;
+      const box = rows.getBoundingClientRect();
+      if (
+        event.clientX >= box.left &&
+        event.clientX < box.right &&
+        event.clientY >= box.top &&
+        event.clientY < box.bottom
+      ) {
+        return grid.slotAt(
+          event.clientX - box.left + rows.scrollLeft,
+          event.clientY - box.top + rows.scrollTop,
+          geometry,
+        );
+      }
+      const rack = body.querySelector(".tm-rack").getBoundingClientRect();
+      if (
+        event.clientX >= rack.left &&
+        event.clientX < rack.right &&
+        event.clientY >= rack.top &&
+        event.clientY < rack.bottom
+      )
+        return "hand";
+    }
+
+    function clearDrag() {
+      if (boardPan) {
+        const { pointer, source, rows } = boardPan;
+        boardPan = null;
+        delete rows.dataset.panning;
+        if (source.hasPointerCapture(pointer))
+          source.releasePointerCapture(pointer);
+      }
+      if (!drag) return;
+      const { pointer, source, ghost, indicator } = drag;
+      drag = null;
+      ghost?.remove();
+      source.classList.remove("tm-drag-source");
+      indicator?.removeAttribute("data-drop");
+      if (source.hasPointerCapture(pointer))
+        source.releasePointerCapture(pointer);
+    }
+
+    function suppressDragClick() {
+      ignoreDragClick = true;
+      setTimeout(() => {
+        ignoreDragClick = false;
+      }, 0);
+    }
+
+    function updateTileDrag(event) {
+      const area = root.getBoundingClientRect();
+      const target = targetAt(event);
+      const { rect, x, y, ghost } = drag;
+      const { geometry } = boardView;
+      const onBoard = Number.isInteger(target);
+      const width = onBoard ? geometry.cellWidth - boardTileGap : rect.width;
+      const height = onBoard ? geometry.cellHeight - boardTileGap : rect.height;
+      ghost.style.transform = `scale(${width / rect.width}, ${height / rect.height})`;
+      ghost.style.left = rect.left + event.clientX - x - area.left + "px";
+      ghost.style.top = rect.top + event.clientY - y - area.top + "px";
+      drag.indicator?.removeAttribute("data-drop");
+      drag.indicator =
+        target === "hand"
+          ? body.querySelector(".tm-rack")
+          : boardView.canvas.querySelector('[data-slot="' + target + '"]');
+      if (drag.indicator)
+        drag.indicator.dataset.drop = canMove(drag.id, target)
+          ? "valid"
+          : "blocked";
+    }
+
+    root.addEventListener(
+      "wheel",
+      (event) => {
+        if (blocked() || !boardView?.geometry || !event.deltaY) return;
+        const { rows, geometry } = boardView;
+        if (!rows.contains(event.target)) return;
+        event.preventDefault();
+        if (boardPan || playingSeat !== null) return;
+        const deltaUnit =
+          event.deltaMode === 1
+            ? 16
+            : event.deltaMode === 2
+              ? rows.clientHeight
+              : 1;
+        const next = grid.wheelZoom(boardZoom, event.deltaY * deltaUnit);
+        if (next === boardZoom) return;
+        if (!drag?.ghost) clearFlights();
+        const rect = rows.getBoundingClientRect();
+        const x = event.clientX - rect.left;
+        const y = Math.max(0, event.clientY - rect.top);
+        const updated = grid.geometry(
+          rows.clientWidth,
+          rows.clientHeight,
+          draft.cells.keys(),
+          next,
+        );
+        const left =
+          updated.offsetX +
+          grid.zoomOffset(
+            rows.scrollLeft - geometry.offsetX,
+            x,
+            geometry.cellWidth,
+            updated.cellWidth,
+          );
+        const top =
+          updated.offsetY +
+          grid.zoomOffset(
+            rows.scrollTop - geometry.offsetY,
+            y,
+            geometry.cellHeight,
+            updated.cellHeight,
+          );
+        boardZoom = next;
+        boardView.geometry = updated;
+        sizeBoard();
+        rows.scrollLeft = left;
+        rows.scrollTop = top;
+        if (drag?.ghost) updateTileDrag(event);
+      },
+      { signal, passive: false },
+    );
+
+    root.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (
+          drag ||
+          boardPan ||
+          playingSeat !== null ||
+          blocked() ||
+          !boardView?.canvas ||
+          !event.isPrimary ||
+          event.button !== 0
+        )
+          return;
+        const { rows } = boardView;
+        const source = event.target.closest('button[data-tm="select"]');
+        if (!source || !editable()) {
+          if (
+            !rows.contains(event.target) ||
+            event.target.closest("[data-tile-id]")
+          )
+            return;
+          boardPan = {
+            pointer: event.pointerId,
+            source: event.target,
+            rows,
+            x: event.clientX,
+            y: event.clientY,
+            left: rows.scrollLeft,
+            top: rows.scrollTop,
+            moved: false,
+          };
+          boardPan.source.setPointerCapture(event.pointerId);
+          return;
+        }
+        const rect = source.getBoundingClientRect();
+        drag = {
+          pointer: event.pointerId,
+          source,
+          id: Number(source.dataset.value),
+          x: event.clientX,
+          y: event.clientY,
+          rect,
+        };
+        source.setPointerCapture(event.pointerId);
+      },
+      { signal },
+    );
+
+    root.addEventListener(
+      "pointermove",
+      (event) => {
+        if (boardPan?.pointer === event.pointerId) {
+          const dx = event.clientX - boardPan.x;
+          const dy = event.clientY - boardPan.y;
+          if (!boardPan.moved) {
+            if (Math.hypot(dx, dy) < 5) return;
+            boardPan.moved = true;
+            boardPan.rows.dataset.panning = "true";
+            clearFlights();
+          }
+          event.preventDefault();
+          boardPan.rows.scrollLeft = boardPan.left - dx;
+          boardPan.rows.scrollTop = boardPan.top - dy;
+          return;
+        }
+        if (!drag || event.pointerId !== drag.pointer) return;
+        if (!drag.ghost) {
+          if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5)
+            return;
+          clearFlights();
+          const ghost = drag.source.cloneNode(true);
+          ghost.classList.add("tm-flying-tile", "tm-drag-ghost");
+          ghost.removeAttribute("aria-pressed");
+          const { rect, x, y } = drag;
+          ghost.style.width = rect.width + "px";
+          ghost.style.height = rect.height + "px";
+          ghost.style.transformOrigin = `${x - rect.left}px ${y - rect.top}px`;
+          ghost.style.setProperty(
+            "--tm-board-scale",
+            rect.width / boardView.referenceTileWidth,
+          );
+          flightLayer.append(ghost);
+          // Give the first scale change a rendered starting size.
+          if (!reducedMotion.matches) ghost.getBoundingClientRect();
+          drag.ghost = ghost;
+          drag.source.classList.add("tm-drag-source");
+        }
+        updateTileDrag(event);
+      },
+      { signal },
+    );
+
+    root.addEventListener(
+      "pointerup",
+      (event) => {
+        if (boardPan?.pointer === event.pointerId) {
+          if (boardPan.moved) suppressDragClick();
+          clearDrag();
+          return;
+        }
+        if (!drag || event.pointerId !== drag.pointer) return;
+        const { id, ghost } = drag;
+        const target = ghost ? targetAt(event) : undefined;
+        const origin = ghost?.getBoundingClientRect();
+        clearDrag();
+        if (!ghost) return;
+        suppressDragClick();
+        if (editable() && moveTile(id, target, origin)) return;
+        render(id, { type: "position", origin });
+      },
+      { signal },
+    );
+
+    for (const name of ["pointercancel", "lostpointercapture"])
+      root.addEventListener(
+        name,
+        (event) => {
+          if (
+            drag?.pointer === event.pointerId ||
+            boardPan?.pointer === event.pointerId
+          )
+            clearDrag();
+        },
+        { signal },
+      );
+
+    root.addEventListener(
+      "keydown",
+      (event) => {
+        if (!editable() || selected === null) return;
+        if (event.key === "Escape") {
+          selected = null;
+          render();
+          event.preventDefault();
+          event.stopPropagation();
+        } else if (event.key === "Backspace") {
+          event.preventDefault();
+          moveTile(selected, "hand");
+        } else if (event.target.dataset.tm === "cell") {
+          const step = {
+            ArrowLeft: [0, -1],
+            ArrowRight: [0, 1],
+            ArrowUp: [-1, 0],
+            ArrowDown: [1, 0],
+          }[event.key];
+          if (!step) return;
+          const current = Number(event.target.dataset.slot);
+          const [dy, dx] = step;
+          const slot = grid.slotForCell(
+            grid.rowOf(current) + dy,
+            grid.columnOf(current) + dx,
+          );
+          const cell = boardView.canvas.querySelector(
+            '[data-slot="' + slot + '"]',
+          );
+          if (cell) {
+            event.preventDefault();
+            revealSlot(slot);
+            cell.focus({ preventScroll: true });
+          }
+        }
+      },
+      { signal },
+    );
+
+    root.addEventListener(
+      "change",
+      ({ target }) => {
+        if (target.dataset.tm === "joker-choice" && editable()) {
+          draft.choice = target.value === "" ? null : Number(target.value);
+          save();
+          render();
+          return;
+        }
+        if (!target.checked) return;
+        if (target.dataset.tm === "count") count = Number(target.value);
+        if (target.dataset.tm === "difficulty") difficulty = target.value;
+        if (target.dataset.tm === "rounds") rounds = Number(target.value);
+        if (target.dataset.tm === "timed") timed = target.value === "1";
+      },
+      { signal },
+    );
+
+    root.addEventListener(
+      "click",
+      (event) => {
+        if (ignoreDragClick && event.detail) return;
+        const el = event.target.closest("button[data-tm]");
+        if (
+          !el ||
+          el.disabled ||
+          signal.aborted ||
+          confirming ||
+          helpOpen ||
+          shellPaused
+        )
+          return;
+        const action = el.dataset.tm;
+        const value = Number(el.dataset.value);
+        if (action === "start" && setup) {
+          state = rules.create(count, difficulty, seed(), timed, rounds);
+          setup = false;
+          startGame();
+          return;
+        }
+        if (action === "next-game" && !setup) {
+          const next = rules.nextGame(state, seed());
+          if (next) {
+            state = next;
+            startGame();
+          }
+          return;
+        }
+        if (action === "back" && setup && state) {
+          count = state.hands.length;
+          difficulty = state.difficulty;
+          rounds = state.rounds;
+          timed = state.timed;
+          setup = false;
+          render();
+          schedule();
+          return;
+        }
+        if (action === "restart" && !setup) {
+          if (rules.matchFinished(state)) {
+            setup = true;
+            render();
+          } else restart.open(el);
+          return;
+        }
+        if (action === "pause" && !setup) {
+          paused = !paused;
+          if (paused) suspend();
+          render();
+          schedule();
+          return;
+        }
+
+        if (action === "sort") {
+          handSort = el.dataset.value;
+          rackSortPending = true;
+          render(undefined, { type: "sort" });
+          return;
+        }
+        if (!editable()) return;
+        if (action === "play") {
+          const options = plays();
+          const choice =
+            options.length === 1 ? options[0] : options[draft.choice];
+          if (choice)
+            return commit({
+              type: "play",
+              board: boardDraft(),
+              faces: choice.faces,
+            });
+          return;
+        }
+        if (action === "draw" || action === "pass")
+          return commit({ type: action });
+        if (action === "cell" && selected !== null)
+          return moveTile(selected, value);
+        if (action === "return" && selected !== null)
+          return moveTile(selected, "hand");
+        if (action === "select") {
+          selected = selected === value ? null : value;
+          render(undefined, { type: "select" });
+        } else if (action === "reset") {
+          makeDraft();
+          save();
+          render(undefined, { type: "reset" });
+        }
+      },
+      { signal },
+    );
+
+    function startGame() {
+      degraded = false;
+      knownPlays = [];
+      timeoutDraw = null;
+      boardColumn = 0;
+      boardRow = 0;
+      boardZoom = 1;
+      committedCells = new Map();
+      rackLayout = null;
+      rackSortPending = false;
+      clock = newClock();
+      makeDraft();
+      save();
+      render();
+      schedule();
+    }
+
+    document.addEventListener(
+      "worktime:languagechange",
+      () => {
+        render();
+        help.refresh();
+      },
+      { signal },
+    );
+
+    reducedMotion.addEventListener(
+      "change",
+      () => {
+        if (!reducedMotion.matches) return;
+        if (playingSeat !== null) render();
+        else clearFlights();
+      },
+      { signal },
+    );
+
+    if (state) makeDraft(savedDraft, savedChoice);
+    window.addEventListener("pagehide", suspend, { signal });
+    window.addEventListener(
+      "pageshow",
+      () => {
+        render();
+        schedule();
+      },
+      { signal },
+    );
+    render();
+    schedule();
+    return {
+      resize({ height }) {
+        clearDrag();
+        if (height > 0)
+          root.style.setProperty("--tm-play-height", `${height}px`);
+        if (playingSeat !== null) render();
+        else {
+          clearFlights();
+          fitBoard();
+        }
+      },
+      pause() {
+        shellPaused = true;
+        suspend();
+        render();
+      },
+      resume() {
+        shellPaused = false;
+        render();
+        schedule();
+      },
+      dispose() {
+        suspend();
+        engine.dispose();
+        root.remove();
+      },
+    };
+  },
+});

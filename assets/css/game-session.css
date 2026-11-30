@@ -485,6 +485,9 @@ body .game-session .game-restart-cover {
   animation: none;
   box-shadow: none;
 }
+body .game-session .game-restart-cover[hidden] {
+  display: none;
+}
 body .game-session .game-restart-cover > :not(.game-restart-content) { display: none; }
 body .game-session .game-restart-cover > .game-restart-content {
   display: flex;

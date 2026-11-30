@@ -15,6 +15,8 @@ import {
   validateNumericValue,
 } from "../components/NumberInput";
 import { dayActions } from "./day-actions-state";
+import { batchInputMode } from "./batch-input-mode";
+import { scheduleRangeChoice } from "./schedule-range-choice";
 import {
   transitionDayActions,
   cancelDayActionsTransition,
@@ -26,8 +28,6 @@ import { mountNotice } from "./Notice";
 import { mountNotificationScrollbar } from "./notification-scrollbar";
 import { mountSummary } from "./SummaryCards";
 import PickerGrid from "./views/PickerGrid";
-import ScheduleChoices from "./views/ScheduleChoices";
-import BreakFields from "./views/BreakFields";
 import TimeTemplates from "./views/TimeTemplates";
 import { controllerState } from "../controller-state";
 import { monthManualClear } from "./month-manual-clear";
@@ -74,6 +74,8 @@ export const workspaceViews = {
   transitionDayActions,
   cancelDayActionsTransition,
   dayActions,
+  batchInputMode,
+  scheduleRangeChoice,
   setNumericValue,
   getNumericValue,
   validateNumericValue,
@@ -141,15 +143,6 @@ export const workspaceViews = {
   },
   PickerGrid(host: HTMLElement, props: ComponentProps<typeof PickerGrid>) {
     viewFor(host).render(createElement(PickerGrid, props));
-  },
-  ScheduleChoices(
-    host: HTMLElement,
-    props: ComponentProps<typeof ScheduleChoices>,
-  ) {
-    viewFor(host).render(createElement(ScheduleChoices, props));
-  },
-  BreakFields(host: HTMLElement, props: ComponentProps<typeof BreakFields>) {
-    viewFor(host).render(createElement(BreakFields, props));
   },
   TimeTemplates(
     host: HTMLElement,

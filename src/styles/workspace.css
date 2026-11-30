@@ -104,10 +104,34 @@ body .work-main > .calendar-footer * {
   font-weight: 500;
 }
 .work-body {
+  --workspace-column-divider-width: 0px;
   flex: 1;
+  position: relative;
   display: grid;
   grid-template-columns: var(--summary-sidebar-width) minmax(0, 1fr);
   min-height: 0;
+}
+.workspace-column-divider {
+  position: absolute;
+  z-index: 9;
+  inset-block: 0;
+  inset-inline-start: var(--summary-sidebar-width);
+  inline-size: var(--workspace-column-divider-width);
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+.workspace-column-divider-heading,
+.workspace-column-divider::after {
+  background: var(--line);
+}
+.workspace-column-divider-heading {
+  flex: none;
+  height: 0;
+}
+.workspace-column-divider::after {
+  content: "";
+  flex: 1;
 }
 body .work-body > .panel {
   min-width: 0;
@@ -142,6 +166,7 @@ body .work-body > .summary-sidebar {
 }
 @media (min-width: 1151px) {
   .work-body {
+    --workspace-column-divider-width: var(--ui-stroke);
     --weekday-row-height: 2.5rem;
     grid-template-rows: auto var(--weekday-row-height) minmax(0, 1fr);
     grid-template-areas:
@@ -161,7 +186,7 @@ body .work-body > .summary-sidebar {
   }
   body .work-body > section.panel {
     grid-area: calendar;
-    border-inline-start: var(--ui-stroke) solid var(--line);
+    padding-inline-start: var(--workspace-column-divider-width);
   }
   .workspace:not(.agenda-mode) .work-body .weekdays {
     block-size: var(--weekday-row-height);

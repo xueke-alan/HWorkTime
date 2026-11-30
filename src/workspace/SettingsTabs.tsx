@@ -20,14 +20,21 @@ function getSelectedSetting(): Setting {
 export default function SettingsSwitcher() {
   useLanguage();
   const [active, setActive] = useState<Setting>(items[0].key);
+  const [locked, setLocked] = useState(false);
   useLayoutEffect(() => {
     const commands = document.querySelector(".settings-tab-commands")!;
-    const sync = () => setActive(getSelectedSetting());
+    const sync = () => {
+      setActive(getSelectedSetting());
+      setLocked(
+        commands.querySelector<HTMLButtonElement>("#settingsGeneralTab")
+          ?.disabled ?? false,
+      );
+    };
     const observer = new MutationObserver(sync);
     observer.observe(commands, {
       subtree: true,
       attributes: true,
-      attributeFilter: ["aria-selected"],
+      attributeFilter: ["aria-selected", "disabled"],
     });
     sync();
     return () => observer.disconnect();
@@ -36,19 +43,21 @@ export default function SettingsSwitcher() {
     <div className="settings-option-bar">
       <ToolbarSegmented<Setting>
         className="settings-option-switcher"
+        instantSelection
         aria-labelledby="pageSettingsTitle"
         aria-controls="pageSettingsPane settingsDialog personalSettingsPane"
         value={active}
         getValue={getSelectedSetting}
         options={items.map(({ key, label }) => ({
           value: key,
+          disabled: locked && key !== "settingsWorkTab",
           label: (
             <span id={`${key}Label`} data-settings-tab={key}>
               {WorkTimeApp.i18n.t(label)}
             </span>
           ),
         }))}
-        onChange={(id) => document.getElementById(id)?.click()}
+        onChange={(id) => WorkTimeApp.ui.selectSettingsTab?.(id)}
       />
     </div>
   );

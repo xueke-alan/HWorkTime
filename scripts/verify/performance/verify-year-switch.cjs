@@ -6,14 +6,18 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { performance } = require("node:perf_hooks");
 const root = path.resolve(__dirname, "../../..");
+const published = process.argv.includes("--published");
+const runtimeFactories = {
+  "assets/js/ui/calendar.js": ["view", "createCalendar"],
+  "assets/js/ui/presentation.js": ["core", "createDayPresentation"],
+};
 function read(file) {
-  if (
-    !process.argv.includes("--published") ||
-    file !== "assets/js/ui/calendar.js"
-  )
-    return fs.readFileSync(path.join(root, file), "utf8");
+  if (!published) return fs.readFileSync(path.join(root, file), "utf8");
+  const runtime = runtimeFactories[file];
+  if (!runtime) return fs.readFileSync(path.join(root, "_site", file), "utf8");
+  const [bundle, name] = runtime;
   const source = fs.readFileSync(
-    path.join(root, "_site/assets/js/ui/view-runtime.min.js"),
+    path.join(root, `_site/assets/js/ui/${bundle}-runtime.min.js`),
     "utf8",
   );
   const ast = require("acorn").parse(source, { ecmaVersion: "latest" });
@@ -23,7 +27,7 @@ function read(file) {
     if (
       node.type === "AssignmentExpression" &&
       node.left.type === "MemberExpression" &&
-      node.left.property.name === "createCalendar"
+      node.left.property.name === name
     ) {
       factory = node;
       return;
@@ -34,16 +38,18 @@ function read(file) {
     }
   }
   visit(ast);
-  assert.ok(factory, "Published calendar controller is missing");
+  assert.ok(factory, `Published ${name} is missing`);
   return source.slice(factory.start, factory.end) + ";";
 }
 let drawnMonths;
 let monthWrites = 0,
+  lastMonthMarkup = "",
   lastContentMotion = null,
   drawingCalls = 0,
   metricWrites = 0,
   legendWrites = 0;
 let buildingYear = false;
+let reconcileMonthFixture;
 let testNow = new Date("2026-11-28T08:00:00+08:00");
 let waitingDate = null;
 const monthTimers = new Map();
@@ -117,6 +123,7 @@ const document = {
   body: element("body"),
   querySelector: element,
   addEventListener: (name, listener) => events.set(name, listener),
+  removeEventListener: (name) => events.delete(name),
   hidden: false,
 };
 const idle = new Map(),
@@ -133,6 +140,7 @@ function runOne(queue, argument) {
 }
 const window = {
   addEventListener() {},
+  removeEventListener() {},
   setTimeout(fn, delay) {
     const id = ++taskId;
     monthTimers.set(id, { fn, delay });
@@ -179,9 +187,12 @@ const app = {
       drawingInserted = true;
     },
     createCalendarRenderer: () => ({
-      updateCalendar(_html, options) {
+      updateSchedulePreview() {},
+      updateCalendar(html, options) {
+        lastMonthMarkup = html;
         lastContentMotion = options?.animateContent;
         monthWrites++;
+        reconcileMonthFixture?.();
       },
       updateText: (node, text) => {
         node.textContent = text;
@@ -270,7 +281,7 @@ element("yearAnalysisCards").querySelectorAll = () =>
     row.dataset.yearMetric = key;
     return row;
   });
-const calendar = app.ui.createCalendar({
+const calendarOptions = {
   core: {
     ...app.domain.time,
     ...app.domain.calendar,
@@ -310,9 +321,26 @@ const calendar = app.ui.createCalendar({
     },
   },
   updateNotificationEmptyState() {},
-});
+};
+const calendar = app.ui.createCalendar(calendarOptions);
 // Startup prepares actual data and the independent year page synchronously.
-calendar.renderCalendar();
+const importTimingBoundaries = [];
+calendar.renderCalendar(false, {
+  startTiming(phase) {
+    importTimingBoundaries.push([phase, "start", monthWrites, dataBuilds]);
+    return () => {
+      importTimingBoundaries.push([phase, "end", monthWrites, dataBuilds]);
+    };
+  },
+});
+assert.deepEqual(importTimingBoundaries, [
+  ["monthData", "start", 0, 0],
+  ["monthData", "end", 0, 0],
+  ["dateCellsAndMotion", "start", 0, 0],
+  ["dateCellsAndMotion", "end", 1, 0],
+  ["yearPreparation", "start", 1, 0],
+  ["yearPreparation", "end", 1, 1],
+]);
 const initial = snapshot;
 assert.equal(dataBuilds, 1);
 assert.equal(drawnMonths.length, 12);
@@ -616,32 +644,47 @@ calendar.renderCalendar();
 assert.equal(element("monthTitle").getAttribute("aria-disabled"), "true");
 assert.equal(element("monthTitle").tabIndex, -1);
 view.analysisMode = false;
-view.batchStaged = [
-  {
-    reset: "none",
-    month: view.month,
-    dates: [view.month + "-02"],
-    record: { start: "08:00", end: "18:00", nextDay: false },
-  },
-];
-view.batchDraft = { canStage: false, canConfirm: true };
+view.batchDraft = { canSubmit: false };
 calendar.renderCalendar();
 assert.equal(
   lastContentMotion,
   false,
   "Batch previews skip expensive per-field snapshots",
 );
-assert.equal(
-  element("batchSave").disabled,
-  false,
-  "Staged entries can be confirmed without a new selection",
-);
-assert.equal(element("batchStage").disabled, true);
-assert.equal(element("batchStagedCount").hidden, false);
+assert.equal(element("batchSave").disabled, true);
+assert.equal(element("batchSubmitContinue").disabled, true);
+assert.equal(element("batchSelectionCount").textContent, "batch.selected");
+view.batchDraft = { canSubmit: true };
+calendar.renderCalendar();
+assert.equal(element("batchSave").disabled, false);
+assert.equal(element("batchSubmitContinue").disabled, false);
 view.batchSaving = true;
 calendar.renderCalendar();
-for (const id of ["batchSave", "batchStage", "batchCancel", "batchToggle"])
+for (const id of ["batchSave", "batchSubmitContinue", "batchToggle"])
   assert.equal(element(id).disabled, true, "Saving locks batch action " + id);
+view.batchSaving = false;
+view.month = "2026-11";
+view.today = "2026-11-08";
+view.batchInput = { mode: "overtime" };
+view.batchCutoff = "2026-11-07";
+view.batchDays = new Set(["2026-11-06"]);
+calendar.renderCalendar();
+const averageCutoff = lastMonthMarkup.match(
+  /<div class="[^"]*batch-cutoff-selected[^"]*" data-date="2026-11-07"[^>]*>/,
+)?.[0];
+const averagePending = lastMonthMarkup.match(
+  /<div class="[^"]*batch-fill-pending[^"]*" data-date="2026-11-06"[^>]*>/,
+)?.[0];
+assert.ok(averageCutoff, "A rest date is available as a cutoff");
+assert.match(averageCutoff, /aria-pressed="true"[^>]*batch.cutoffMarker/);
+assert.ok(averagePending);
+assert.match(averagePending, /aria-pressed="false"[^>]*batch.pendingMarker/);
+assert.match(lastMonthMarkup, /data-date="2026-11-09" aria-disabled="true"/);
+assert.match(lastMonthMarkup, /class="date-markers batch-cutoff-radio"/);
+assert.equal(
+  element("batchSelectionCount").textContent,
+  "batch.averagePendingCount",
+);
 console.log(
   JSON.stringify({
     firstPreparedEntryMs: +first.toFixed(2),
@@ -653,3 +696,539 @@ console.log(
 console.log(
   "Annual data: eager entry, 100 retained month/year returns, invalidation, reports, leap years, neighboring cache, lunar reuse and clock-out deadlines verified.",
 );
+
+// Exercise the real status and month markup together, including in the release bundle.
+calendar.dispose();
+vm.runInContext(read("assets/js/ui/presentation.js"), realm);
+const languages = ["zh-CN", "zh-TW", "zh-HK", "en", "ja", "ko"];
+const catalogs = published
+  ? languages.map((language) => "runtime/" + language)
+  : [...languages, "content-en", "additions"];
+for (const catalog of catalogs)
+  vm.runInContext(read(`assets/js/locales/${catalog}.js`), realm);
+app.i18n.language = "zh-CN";
+app.i18n.t = (key) => app.data.locales[app.i18n.language][key] ?? key;
+app.ui.native = {
+  createBadge: ({ text, className, textClass }) => ({
+    outerHTML: `<span class="${className}"><span class="${textClass}">${text}</span></span>`,
+  }),
+};
+app.ui.hourMinuteParts ??= (minutes) => ({ text: String(minutes) });
+const presentation = app.ui.createDayPresentation(calendarOptions);
+const attendanceCalendar = app.ui.createCalendar({
+  ...calendarOptions,
+  ...presentation,
+});
+state = app.domain.state.defaultState();
+view.batchMode = false;
+view.batchSaving = false;
+element("batchBar").classList.add("hidden");
+drawingInserted = false;
+
+function attendanceCard(date, days, today = "2026-11-30", time = "09:00") {
+  if (state.days !== days) state = { ...state, days };
+  view.today = today;
+  view.month = date.slice(0, 7);
+  view.selected = date;
+  testNow = new Date(`${today}T${time}:00+08:00`);
+  attendanceCalendar.renderCalendar();
+  const card = lastMonthMarkup
+    .split(/<div class="day(?=[" ])/)
+    .find((markup) => markup.includes(` data-date="${date}"`));
+  assert.ok(card, date);
+  return card;
+}
+function checkAttendance(card, label, color) {
+  const badge = card.match(
+    /class="pill (amber|red)"><span class="pill-text">(疑似旷工|考勤异常)<\/span>/,
+  );
+  if (!label) return assert.equal(badge, null);
+  assert.deepEqual(badge?.slice(1), [color, label], card);
+  assert.ok(card.match(/aria-label="([^"]*)"/)[1].includes(label));
+}
+const manual = (start, end, nextDay = false) => ({
+  draft: { start, end, nextDay },
+});
+const oa = (start, end, status = "pending") => ({
+  oa: { start, end, nextDay: false, status },
+});
+const workday = "2026-11-13";
+const neighbors = {
+  "2026-11-12": oa("", "18:00"),
+  "2026-11-14": oa("08:00", ""),
+};
+for (const day of [{}, oa("", "", "off")])
+  checkAttendance(
+    attendanceCard(workday, { ...neighbors, [workday]: day }, "2026-11-14"),
+    "疑似旷工",
+    "red",
+  );
+for (const day of [
+  { leaveMinutes: 60 },
+  { leaveMinutes: 480 },
+  { kind: "rest" },
+])
+  checkAttendance(attendanceCard(workday, { ...neighbors, [workday]: day }));
+const singlePunchBounds = {
+  "2026-11-11": oa("08:00", ""),
+  "2026-11-15": oa("", "18:00"),
+};
+checkAttendance(attendanceCard(workday, singlePunchBounds), "疑似旷工", "red");
+for (const days of [
+  { "2026-11-12": neighbors["2026-11-12"] },
+  { "2026-11-14": neighbors["2026-11-14"] },
+  { ...neighbors, "2026-11-12": manual("08:00", "18:00") },
+  { ...neighbors, "2026-11-14": manual("00:00", "00:00") },
+  {
+    "2026-10-29": manual("08:00", "18:00"),
+    "2026-11-29": manual("00:00", "00:00"),
+  },
+  {
+    "2026-11-12": neighbors["2026-11-12"],
+    "2026-11-14": oa("", "", "off"),
+    "2026-11-15": { actual: { start: "", end: "", effectiveMinutes: 480 } },
+  },
+])
+  checkAttendance(attendanceCard(workday, days));
+checkAttendance(attendanceCard(workday, singlePunchBounds, "2026-11-14"));
+checkAttendance(
+  attendanceCard(workday, singlePunchBounds, "2026-11-15"),
+  "疑似旷工",
+  "red",
+);
+singlePunchBounds["2026-11-15"] = manual("08:00", "18:00");
+revision++;
+checkAttendance(attendanceCard(workday, singlePunchBounds, "2026-11-15"));
+
+const novemberSample = {
+  "2026-11-05": oa("08:45", "20:44", "complete"),
+  "2026-11-10": oa("", "", "off"),
+  "2026-11-11": oa("08:51", ""),
+  "2026-11-22": oa("09:12", "15:38", "complete"),
+  "2026-11-27": oa("08:55", "18:38", "complete"),
+};
+for (const day of ["06", "09", "10", "23", "24"])
+  checkAttendance(
+    attendanceCard(`2026-11-${day}`, novemberSample),
+    "疑似旷工",
+    "red",
+  );
+for (const day of ["07", "08"])
+  checkAttendance(attendanceCard(`2026-11-${day}`, novemberSample));
+checkAttendance(
+  attendanceCard("2026-11-11", novemberSample),
+  "考勤异常",
+  "red",
+);
+checkAttendance(
+  attendanceCard("2026-11-09", {
+    ...novemberSample,
+    "2026-11-09": manual("08:49", "18:42"),
+  }),
+  "疑似旷工",
+  "red",
+);
+checkAttendance(
+  attendanceCard("2025-12-31", {
+    "2025-12-29": oa("08:45", "20:44", "complete"),
+    "2026-01-02": oa("08:00", ""),
+  }),
+  "疑似旷工",
+  "red",
+);
+const crossMonth = {
+  "2026-02-28": oa("", "18:00"),
+  "2026-03-02": oa("08:00", ""),
+};
+checkAttendance(attendanceCard("2026-03-01", crossMonth));
+checkAttendance(
+  attendanceCard("2026-03-01", {
+    ...crossMonth,
+    "2026-03-01": { kind: "work" },
+  }),
+  "疑似旷工",
+  "red",
+);
+for (const day of [oa("08:00", ""), { ...oa("", "18:00"), kind: "rest" }])
+  checkAttendance(
+    attendanceCard("2026-07-01", { "2026-07-01": day }),
+    "考勤异常",
+    "red",
+  );
+for (const day of [
+  manual("08:00", ""),
+  { ...manual("", "18:00"), kind: "rest" },
+  {
+    ...oa("08:00", "18:00", "complete"),
+    ...manual("08:00", ""),
+    sourcePriority: "manual",
+  },
+])
+  checkAttendance(attendanceCard(workday, { [workday]: day }));
+const singlePunch = { [workday]: oa("08:00", "") };
+assert.match(attendanceCard(workday, singlePunch, workday), />等下班<\/span>/);
+checkAttendance(attendanceCard(workday, singlePunch, workday, "19:00"));
+checkAttendance(attendanceCard(workday, singlePunch, "2026-11-12"));
+const manuallyFilled = { ...singlePunch[workday], ...manual("", "18:00") };
+for (const sourcePriority of ["oa", "manual"])
+  checkAttendance(
+    attendanceCard(workday, {
+      [workday]: { ...manuallyFilled, sourcePriority },
+    }),
+    "考勤异常",
+    "red",
+  );
+checkAttendance(
+  attendanceCard(workday, {
+    [workday]: { ...manuallyFilled, ...oa("08:00", "18:00", "complete") },
+  }),
+);
+assert.match(
+  attendanceCard(workday, { [workday]: manual("20:00", "02:00") }),
+  /class="pill red"><span class="pill-text">异常<\/span>/,
+);
+for (const language of languages) {
+  app.i18n.language = language;
+  assert.notEqual(
+    presentation.visibleStatus("missingPunch", {}),
+    "status.missingPunch",
+  );
+  assert.notEqual(
+    presentation.visibleStatus("suspectedLeave", {}),
+    "status.suspectedLeave",
+  );
+}
+attendanceCalendar.dispose();
+console.log(
+  "Monthly attendance tags, accessible labels, and locale catalogs verified.",
+);
+
+async function verifyImportDeletionFade() {
+  const fadeCalendar = app.ui.createCalendar(calendarOptions);
+  view.month = "2026-12";
+  view.selected = "2026-12-01";
+  view.batchMode = view.yearMode = view.analysisMode = false;
+  fadeCalendar.renderCalendar();
+  state = { ...state };
+
+  const dates = Array.from(
+    { length: 29 },
+    (_, index) => "2026-12-" + String(index + 1).padStart(2, "0"),
+  );
+  const visibleBounds = {
+    left: 5,
+    right: 100,
+    top: 5,
+    bottom: 60,
+    width: 95,
+    height: 55,
+  };
+  const group = (date, name, textContent) => ({
+    date,
+    name,
+    textContent,
+    style: { opacity: "" },
+    matches: (selector) => selector === name,
+    querySelector: () => null,
+  });
+  const makeCard = (date, bounds = visibleBounds) => ({
+    dataset: { date },
+    fields: [
+      group(date, ".daytop", "1"),
+      group(date, ".daytime-content", "08:45 – 21:00"),
+      group(date, ".dayhours", "10.00 h"),
+      group(date, ".day-footer", "2.00 h"),
+    ],
+    getBoundingClientRect: () => bounds,
+    querySelector: () => null,
+    matches() {
+      return !!this.showOvertimeButton;
+    },
+    querySelectorAll(selectors) {
+      return this.fields.filter(({ name }) =>
+        selectors.split(", ").includes(name),
+      );
+    },
+    animate() {},
+  });
+  const offscreen = "2026-12-30";
+  element("calendar").children = [
+    ...dates.map((date) => makeCard(date)),
+    makeCard(offscreen, { ...visibleBounds, top: 500, bottom: 555 }),
+    makeCard("2026-12-31"),
+  ];
+  const calendarHost = element("calendar");
+  calendarHost.contains = (node) =>
+    calendarHost.children.some(
+      (card) => card === node || card.fields.includes(node),
+    );
+  element("monthPage").getBoundingClientRect = () => ({
+    left: 0,
+    right: 600,
+    top: 0,
+    bottom: 800,
+  });
+  window.innerWidth = 600;
+  window.innerHeight = 400;
+  let reduce = true;
+  window.matchMedia = () => ({ matches: reduce });
+  assert.equal(fadeCalendar.fadeImportDeletion(dates), undefined);
+  reduce = false;
+  document.hidden = true;
+  assert.equal(fadeCalendar.fadeImportDeletion(dates), undefined);
+  document.hidden = false;
+  assert.equal(fadeCalendar.fadeImportDeletion([offscreen]), undefined);
+  delete element("calendar").children.at(-1).animate;
+  assert.equal(fadeCalendar.fadeImportDeletion(["2026-12-31"]), undefined);
+
+  const effects = [];
+  const createEffect = (direction) => (field, frames, timing) => {
+    const outgoing = direction === "out";
+    assert.deepEqual(JSON.parse(JSON.stringify(frames)), [
+      { opacity: outgoing ? 1 : 0 },
+      { opacity: outgoing ? 0 : 1 },
+    ]);
+    if (outgoing) assert.equal(timing.duration, 120);
+    assert.equal(timing.fill, outgoing ? "both" : "backwards");
+    let settle;
+    const effect = {
+      field,
+      direction,
+      duration: timing.duration,
+      finished: new Promise((resolve) => {
+        settle = resolve;
+      }),
+      finish: () => settle(),
+      cancel() {
+        effect.cancelled = true;
+        settle();
+      },
+    };
+    effects.push(effect);
+    return effect;
+  };
+  app.ui.animationCompat.animateHeld = createEffect("out");
+  app.ui.animationCompat.animate = createEffect("in");
+  const first = calendarHost.children[0];
+  first.showOvertimeButton = true;
+  first.fields.push(group(dates[0], ".overtime-application-trigger", "申请表"));
+  calendarHost.children[1].fields.push(
+    group(dates[1], ".overtime-application-trigger", "隐藏的申请表"),
+  );
+  const completed = fadeCalendar.fadeImportDeletion([...dates, offscreen]);
+  assert.deepEqual(
+    [...new Set(effects.map((effect) => effect.field.date))],
+    dates,
+  );
+  assert.equal(
+    effects.length,
+    29 * 3 + 1,
+    "At most one animation per content group",
+  );
+  assert(effects.every(({ field }) => field.name !== ".daytop"));
+  effects.forEach((effect) => effect.finish());
+  await completed;
+  assert(
+    effects.every((effect) => !effect.cancelled),
+    "Hold the fade until the direct update",
+  );
+  const pendingTag = group(dates[0], ".day-footer", "待录入");
+  first.fields = [pendingTag];
+  fadeCalendar.renderCalendar(false, {
+    animateContent: false,
+    revealImportDeletion: true,
+  });
+  assert(
+    effects
+      .filter(({ direction }) => direction === "out")
+      .every((effect) => effect.cancelled),
+  );
+  const reveals = effects.filter(({ direction }) => direction === "in");
+  assert(
+    reveals.some(({ field }) => field === pendingTag),
+    "A newly rendered pending tag fades in",
+  );
+  assert(
+    !reveals.some(
+      ({ field }) => field.name === ".overtime-application-trigger",
+    ),
+  );
+  assert.equal(lastContentMotion, false);
+  fadeCalendar.renderCalendar();
+  assert.equal(
+    lastContentMotion,
+    true,
+    "Future calendar updates keep their normal motion",
+  );
+
+  const downstream = makeCard("2026-12-31");
+  downstream.showOvertimeButton = true;
+  downstream.dataset.attendanceStatus = "suspectedLeave";
+  downstream.fields.push(
+    group("2026-12-31", ".day-average", "累计平均"),
+    group("2026-12-31", ".daystatus", "疑似旷工"),
+    group("2026-12-31", ".day-planned-summary", "预计工时"),
+    group("2026-12-31", ".overtime-application-trigger", "申请表"),
+  );
+  downstream.querySelector = (selector) =>
+    selector === ".day-planned-hours"
+      ? { dataset: { referenceDate: dates.at(-1) } }
+      : null;
+  calendarHost.children[calendarHost.children.length - 1] = downstream;
+  state = { ...state };
+  const beforeNavigation = effects.length;
+  const interrupted = fadeCalendar.fadeImportDeletion(dates);
+  assert.deepEqual(
+    effects
+      .slice(beforeNavigation)
+      .filter(({ field }) => field.date === "2026-12-31")
+      .map(({ field }) => field.name),
+    [
+      ".day-average",
+      ".daystatus",
+      ".day-planned-summary",
+      ".overtime-application-trigger",
+    ],
+    "Dependent average, attendance status and planned overtime also fade",
+  );
+  view.month = "2027-01";
+  view.selected = "2027-01-01";
+  fadeCalendar.renderCalendar();
+  assert(effects.every((effect) => effect.cancelled));
+  assert.equal(
+    lastContentMotion,
+    false,
+    "The navigation refresh takes over directly",
+  );
+  await interrupted;
+
+  view.month = "2026-12";
+  view.selected = "2026-12-01";
+  fadeCalendar.renderCalendar();
+  state = { ...state };
+  const hiddenDuringFade = fadeCalendar.fadeImportDeletion(dates);
+  document.hidden = true;
+  events.get("visibilitychange")();
+  await hiddenDuringFade;
+  assert(effects.every((effect) => effect.cancelled));
+  document.hidden = false;
+
+  const last = makeCard("2026-12-31");
+  last.fields = [];
+  calendarHost.children[calendarHost.children.length - 1] = last;
+  const effectCount = effects.length;
+  assert.equal(fadeCalendar.fadeImportDeletion(["2026-12-31"]), undefined);
+  assert.equal(
+    effects.length,
+    effectCount,
+    "Empty content has no fade-out wait",
+  );
+  const newTag = group("2026-12-31", ".day-footer", "待录入");
+  last.fields = [newTag];
+  fadeCalendar.renderCalendar(false, {
+    animateContent: false,
+    revealImportDeletion: true,
+  });
+  assert.equal(effects.at(-1).field, newTag);
+  assert.equal(effects.at(-1).direction, "in");
+
+  state = { ...state };
+  const disposed = fadeCalendar.fadeImportDeletion(dates);
+  fadeCalendar.dispose();
+  await disposed;
+  assert(effects.every((effect) => effect.cancelled));
+
+  const addedCalendar = app.ui.createCalendar(calendarOptions);
+  const importedDates = dates.slice(0, 20);
+  const oldStatus = makeCard("2026-12-31");
+  oldStatus.dataset.attendanceStatus = "pending";
+  calendarHost.children = [oldStatus];
+  const dependentStatus = makeCard("2026-12-31");
+  dependentStatus.dataset.attendanceStatus = "suspectedLeave";
+  dependentStatus.fields.push(group("2026-12-31", ".daystatus", "疑似旷工"));
+  reconcileMonthFixture = () => {
+    calendarHost.children = [
+      ...importedDates.map((date) => makeCard(date)),
+      dependentStatus,
+    ];
+  };
+  const beforeAddition = effects.length;
+  const existingFrames = new Set(frames.keys());
+  addedCalendar.renderCalendar(false, {
+    animateContent: false,
+    revealImportedDates: importedDates,
+  });
+  reconcileMonthFixture = null;
+  const [entry] = [...frames].filter(([id]) => !existingFrames.has(id));
+  assert(entry, "Import schedules the reveal for a frame after the refresh");
+  const [entryId, runEntry] = entry;
+  const newTime = calendarHost.children[0].fields.find(
+    ({ name }) => name === ".daytime-content",
+  );
+  assert.equal(
+    newTime.style.opacity,
+    "0",
+    "Hold the initial pose before the first frame",
+  );
+  assert.equal(effects.length, beforeAddition);
+  assert.equal(
+    lastContentMotion,
+    false,
+    "Use the renderer's direct reconciliation mode",
+  );
+  addedCalendar.renderCalendar();
+  assert(
+    frames.has(entryId),
+    "A repeat refresh cannot cancel the scheduled reveal",
+  );
+  frames.delete(entryId);
+  runEntry(16);
+  const added = effects.slice(beforeAddition);
+  assert.equal(
+    newTime.style.opacity,
+    "",
+    "Native motion takes over without leaving an inline opacity",
+  );
+  assert(
+    added.every(
+      ({ direction, duration }) => direction === "in" && duration === 260,
+    ),
+  );
+  assert.equal(added.length, 20 * 3 + 1);
+  assert.deepEqual(
+    [...new Set(added.map(({ field }) => field.date))],
+    [...importedDates, "2026-12-31"],
+  );
+  assert.equal(
+    added.at(-1).field.name,
+    ".daystatus",
+    "A dependent status tag also fades in",
+  );
+  addedCalendar.renderCalendar();
+  assert(
+    added.every(({ cancelled }) => !cancelled),
+    "A redraw of the same month keeps the reveal running",
+  );
+  addedCalendar.renderCalendar(false, {
+    animateContent: false,
+    revealImportedDates: importedDates,
+  });
+  assert.equal(newTime.style.opacity, "0");
+  document.hidden = true;
+  events.get("visibilitychange")();
+  assert.equal(
+    newTime.style.opacity,
+    "",
+    "Hiding the page restores a scheduled entry's initial pose",
+  );
+  document.hidden = false;
+  addedCalendar.dispose();
+  assert(added.every(({ cancelled }) => cancelled));
+  console.log(
+    "Import fades verified for 29 deleted and 20 added days, card contents, dependent tags, direct update, navigation, visibility, disposal and reduced motion.",
+  );
+}
+verifyImportDeletionFade().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

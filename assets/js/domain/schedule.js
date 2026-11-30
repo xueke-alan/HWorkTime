@@ -9,8 +9,14 @@ const WorkTimeDomainSchedule = (() => {
     if (!validDate(result)) throw Error("日期超出支持范围。");
     return result;
   }
-  /** @param {WorkStateData} state */
-  function scheduleForDate(state, date) {
+  /** @param {WorkStateData} state @param {WorkSchedulePreview|null} [preview] */
+  function scheduleForDate(state, date, preview) {
+    if (
+      preview?.schedule &&
+      (!preview.start || date >= preview.start) &&
+      (!preview.end || date <= preview.end)
+    )
+      return { ...state.settings, ...preview.schedule };
     const range = (state.scheduleRanges || []).find(
       (r) => r.start <= date && (!r.end || date <= r.end),
     );
@@ -193,23 +199,12 @@ const WorkTimeDomainSchedule = (() => {
       );
     return candidate;
   }
-  function scheduleRangeForChoice(choice, today, start, end) {
-    if (!validDate(today)) throw Error("当前日期无效。");
-    if (choice === "all") return { start: null, end: null };
-    if (choice === "future") return { start: today, end: null };
-    if (choice === "week") return { start: today, end: shiftDate(today, 6) };
-    if (choice === "month") {
-      const d = localDate(today);
-      d.setMonth(d.getMonth() + 1, 0);
-      return { start: today, end: dateKey(d) };
-    }
-    if (
-      choice !== "custom" ||
-      !validDate(start) ||
-      (end !== null && (!validDate(end) || end < start))
-    )
-      throw Error("请选择有效的起止日期。");
-    return { start, end };
+  function scheduleRangeForChoice(choice, start) {
+    if (!validDate(start)) throw Error("请选择有效的起止日期。");
+    if (choice === "day") return { start, end: start };
+    if (choice === "week") return { start, end: shiftDate(start, 6) };
+    if (choice === "future") return { start, end: null };
+    throw Error("请选择有效的起止日期。");
   }
   return {
     scheduleForDate,

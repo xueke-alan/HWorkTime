@@ -37,13 +37,22 @@ WorkTimeApp.ui.createNotifications = function (options) {
     scrollFrame = 0,
     scrollbar = null,
     following = false,
-    activeFilter = "all";
+    activeFilter = "all",
+    clearBatch = null;
   function scheduleBottom() {
-    if (!mounted || !pendingScroll || pointerInside || scrollFrame) return;
+    if (
+      !mounted ||
+      !pendingScroll ||
+      pointerInside ||
+      scrollFrame ||
+      clearBatch
+    )
+      return;
     scrollFrame = window.requestAnimationFrame(() => {
       scrollFrame = 0;
       if (
         !mounted ||
+        clearBatch ||
         pointerInside ||
         panel.matches(":hover") ||
         $("notificationScrollTrack").hasAttribute("data-dragging") ||
@@ -98,6 +107,10 @@ WorkTimeApp.ui.createNotifications = function (options) {
   }
   function dispose() {
     mounted = false;
+    const batch = clearBatch;
+    clearBatch = null;
+    if (batch)
+      for (const animation of batch.animations.values()) animation.cancel();
     stopFollowing();
     observer?.disconnect();
     observer = null;
@@ -181,6 +194,11 @@ WorkTimeApp.ui.createNotifications = function (options) {
         const listener = () => {
           if (button.disabled) return;
           activeFilter = tone;
+          if (clearBatch) {
+            pendingScroll = false;
+            finishClear(clearBatch);
+            return;
+          }
           resetScroll();
           updateNotificationEmptyState();
         };
@@ -191,11 +209,64 @@ WorkTimeApp.ui.createNotifications = function (options) {
     updateNotificationEmptyState();
   }
   function clearNonErrors() {
-    if (!mounted) return;
+    if (!mounted || clearBatch) return;
     updateNotificationEmptyState();
+    const targets = new Map(
+      [...noticeViews].filter(([, entry]) => entry.tone !== "error"),
+    );
+    const batch = { targets, animations: new Map() };
+    clearBatch = batch;
+    stopFollowing();
+    pendingScroll = false;
+
+    const compat = WorkTimeApp.ui.animationCompat;
+    if (
+      compat?.animateHeld &&
+      !document.hidden &&
+      !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches &&
+      list.getClientRects().length
+    ) {
+      const viewport = list.getBoundingClientRect();
+      for (const [item, entry] of targets) {
+        if (
+          entry.dismissed ||
+          (activeFilter !== "all" && activeFilter !== entry.tone) ||
+          item.classList.contains("hidden") ||
+          typeof item.animate !== "function"
+        )
+          continue;
+        const { top, bottom } = item.getBoundingClientRect();
+        if (bottom <= viewport.top || top >= viewport.bottom || bottom <= top)
+          continue;
+        batch.animations.set(
+          item,
+          compat.animateHeld(
+            item,
+            [
+              { opacity: 1, transform: "translateY(0)" },
+              { opacity: 0, transform: "translateY(-3px)" },
+            ],
+            { duration: 180, easing: "ease-in", fill: "forwards" },
+          ),
+        );
+      }
+    }
+    if (!batch.animations.size) {
+      finishClear(batch);
+      return;
+    }
+    $("notificationClear").disabled = true;
+    Promise.all(
+      [...batch.animations.values()].map((animation) => animation.finished),
+    ).then(() => finishClear(batch));
+  }
+  function finishClear(batch) {
+    if (clearBatch !== batch) return;
+    clearBatch = null;
+    const followNewNotice = pendingScroll;
     resetScroll();
-    for (const [item, entry] of noticeViews) {
-      if (entry.tone === "error") continue;
+    pendingScroll = followNewNotice;
+    for (const [item, entry] of batch.targets) {
       if (feedback.has(item)) {
         entry.view.dispose();
         item.remove();
@@ -207,8 +278,14 @@ WorkTimeApp.ui.createNotifications = function (options) {
       }
     }
     updateNotificationEmptyState();
+    // Release the fill after the cleared rows have left the layout.
+    for (const animation of batch.animations.values()) animation.cancel();
   }
   function updateNotificationEmptyState() {
+    if (clearBatch && (panel.hidden || panel.classList.contains("hidden"))) {
+      finishClear(clearBatch);
+      return;
+    }
     if (panel.hidden && following) {
       stopFollowing();
       pendingScroll = true;
@@ -219,6 +296,10 @@ WorkTimeApp.ui.createNotifications = function (options) {
         entry = noticeViews.get(item);
       if (!entry) continue;
       if (shown && !entry.visible) {
+        if (clearBatch?.targets.delete(item)) {
+          clearBatch.animations.get(item)?.cancel();
+          clearBatch.animations.delete(item);
+        }
         entry.dismissed = false;
         entry.createdAt = new Date().toISOString();
         list.append(item);
@@ -242,7 +323,8 @@ WorkTimeApp.ui.createNotifications = function (options) {
     }
     const total = counts.error + counts.warning + counts.info;
     const shownCount = activeFilter === "all" ? total : counts[activeFilter];
-    $("notificationClear").disabled = counts.warning + counts.info === 0;
+    $("notificationClear").disabled =
+      !!clearBatch || counts.warning + counts.info === 0;
     if (WorkTimeApp.ui.notificationMotion)
       WorkTimeApp.ui.notificationMotion.setEmpty(total === 0);
     else $("notificationEmpty").classList.toggle("hidden", total > 0);

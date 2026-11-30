@@ -136,5 +136,19 @@ function fileWorkspaceBundle(root, write, check) {
       JSON.stringify(entry) +
       ");\n",
   );
+  return Object.fromEntries(
+    [...names].map(([file, id]) => [
+      outputs[file].entryPoint || id,
+      {
+        file: directory + "/" + id + ".js",
+        imports: outputs[file].imports
+          .filter(({ kind }) => kind !== "dynamic-import")
+          .map(
+            ({ path: dependency }) =>
+              outputs[dependency].entryPoint || names.get(dependency),
+          ),
+      },
+    ]),
+  );
 }
 module.exports = { fileWorkspaceBundle };

@@ -17,12 +17,19 @@ const controlIconCatalog = Object.fromEntries(
 
 // Place drawing attributes inside each symbol: parent SVGs include custom
 // progress rings and may use a different fill, stroke or coordinate system.
-const drawingAttributes =
+const outlineAttributes =
   'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
 
+function drawingAttributes(glyph) {
+  return glyph.startsWith("filled/")
+    ? 'fill="currentColor" stroke="none"'
+    : outlineAttributes;
+}
+
 function iconBody(glyph) {
+  const asset = glyph.includes("/") ? glyph : `outline/${glyph}`;
   const svg = fs.readFileSync(
-    require.resolve(`@tabler/icons/outline/${glyph}.svg`),
+    require.resolve(`@tabler/icons/${asset}.svg`),
     "utf8",
   );
   const match =
@@ -32,7 +39,7 @@ function iconBody(glyph) {
 }
 
 function symbolBody(glyph) {
-  return `<g ${drawingAttributes}>${iconBody(glyph)}</g>`;
+  return `<g ${drawingAttributes(glyph)}>${iconBody(glyph)}</g>`;
 }
 
 function iconSymbols(entries = catalog) {
@@ -43,7 +50,7 @@ function iconSymbols(entries = catalog) {
 }
 
 function standaloneIcon(glyph) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" ${drawingAttributes}>${iconBody(glyph)}</svg>\n`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" ${drawingAttributes(glyph)}>${iconBody(glyph)}</svg>\n`;
 }
 
 module.exports = {

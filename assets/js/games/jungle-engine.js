@@ -50,7 +50,8 @@ WorkTimeApp.games.jungleEngine = (() => {
     return frames.join("\n");
   }
   function search(state, difficulty, { onResult, onError }) {
-    const finishModel = WorkTimeApp.services.vocabularyIdle?.beginModelTask?.();
+    const finishModel =
+      WorkTimeApp.services.backgroundActivity?.beginModelTask?.();
     let cancelled = false,
       worker = null,
       url = null,

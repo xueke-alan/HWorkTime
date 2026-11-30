@@ -546,7 +546,7 @@ async function verify() {
           width: node.style.width,
         }));
       assert.deepEqual(modes, { hidden: true, animations: 0, width: "" });
-      await click("batchCancel");
+      await click("batchToggle");
       await page.evaluate(() => {
         delete document.hidden;
         document.dispatchEvent(new Event("visibilitychange"));

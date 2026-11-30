@@ -174,7 +174,7 @@ async function verify() {
                       }) || [];
                   return {
                     card: sample(card),
-                    suffix: sample(card.querySelector(".daynum small")),
+                    suffix: sample(card.querySelector(".day-date small")),
                     position: card
                       .querySelector(".daynum")
                       .getAnimations()

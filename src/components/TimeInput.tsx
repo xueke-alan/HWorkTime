@@ -58,8 +58,12 @@ export interface TimeInputProps
   ref?: Ref<TimeInputHandle>;
 }
 
+interface TimeWriteOptions {
+  fadeFromPlaceholder?: boolean;
+}
+
 interface Binding {
-  set(value: string): void;
+  set(value: string, options?: TimeWriteOptions): void;
   validate(): TimeValidation;
   externalError(value: boolean): void;
   select(segment: number): void;
@@ -76,9 +80,13 @@ export function setTimeRangeSelection(
 }
 
 /** Programmatic writes refresh presentation without emitting a user edit. */
-export function setTimeValue(input: HTMLInputElement, value: string) {
+export function setTimeValue(
+  input: HTMLInputElement,
+  value: string,
+  options?: TimeWriteOptions,
+) {
   const binding = bindings.get(input);
-  if (binding) binding.set(value);
+  if (binding) binding.set(value, options);
   else input.value = value;
 }
 export function validateTimeValue(input: HTMLInputElement) {
@@ -145,6 +153,10 @@ export default function TimeInput(props: TimeInputProps) {
   useLayoutEffect(() => {
     const input = inputRef.current!,
       root = rootRef.current!;
+    const display = root.querySelector<HTMLElement>(".time-input-display")!;
+    const placeholderDisplay = root.querySelector<HTMLElement>(
+      "[data-time-placeholder]",
+    )!;
     const hour = root.querySelector<HTMLElement>("[data-time-hour]")!;
     const separator = root.querySelector<HTMLElement>("[data-time-separator]")!;
     const minute = root.querySelector<HTMLElement>("[data-time-minute]")!;
@@ -156,10 +168,35 @@ export default function TimeInput(props: TimeInputProps) {
     let composing = false,
       notifying = false;
     let rangeSelection: [number, number] | null = null;
+    let fade: { value: string; cancel(): void } | undefined;
     const rules = () => ({
       ...options.current,
       required: input.required && !input.disabled,
     });
+    function cancelFade() {
+      fade?.cancel();
+      fade = undefined;
+    }
+    function fadeIn(value: string) {
+      const document = input.ownerDocument;
+      if (
+        document.hidden ||
+        document.defaultView?.matchMedia?.("(forced-colors: active)").matches ||
+        typeof WorkTimeApp === "undefined"
+      )
+        return;
+      const animation = WorkTimeApp.ui.animationCompat?.animate(
+        display,
+        [{ color: "var(--time-placeholder)" }, { color: "var(--time-color)" }],
+        { duration: 180, easing: "ease-out", fill: "backwards" },
+      );
+      if (!animation) return;
+      const current = { value, cancel: animation.cancel };
+      fade = current;
+      void animation.finished.then(() => {
+        if (fade === current) fade = undefined;
+      });
+    }
     // Keep glyphs and selection in the same inline boxes. Native input selection
     // can use a different baseline than a span, even with identical font rules.
     function paintSelection() {
@@ -191,6 +228,9 @@ export default function TimeInput(props: TimeInputProps) {
       hour.textContent = parts[0];
       separator.textContent = parts.length > 1 ? ":" : "";
       minute.textContent = parts[1] ?? "";
+      placeholderDisplay.textContent = input.value
+        ? ""
+        : input.placeholder.replace(/[\r\n]/g, "");
       paintSelection();
       hour.dataset.error = String(meta.hourError || meta.rangeError);
       minute.dataset.error = String(meta.minuteError || meta.rangeError);
@@ -204,6 +244,13 @@ export default function TimeInput(props: TimeInputProps) {
           options.current["aria-invalid"] === true ||
           options.current["aria-invalid"] === "true",
       );
+      if (
+        fade &&
+        (fade.value !== input.value ||
+          input.disabled ||
+          root.dataset.error === "true")
+      )
+        cancelFade();
       input.setAttribute("aria-invalid", root.dataset.error);
       // A nonempty partial draft is never a valid form value, even before it is red.
       input.setCustomValidity(
@@ -219,19 +266,30 @@ export default function TimeInput(props: TimeInputProps) {
       }
       return meta;
     }
-    function set(text: string) {
+    function set(text: string, { fadeFromPlaceholder = false } = {}) {
       const next = normalizeTimeDraft(text);
       if (next === null)
         throw new TypeError(
           "TimeInput expects digits and a single time separator",
         );
-      if (input.value !== next) input.value = next;
+      const changed = input.value !== next;
+      if (changed || !fadeFromPlaceholder) cancelFade();
+      if (changed) input.value = next;
       revision++;
       rangeSelection = null;
       accepted = next;
       touched = false;
       externalError = false;
-      paint();
+      const { status } = paint();
+      if (
+        fadeFromPlaceholder &&
+        changed &&
+        input.value === next &&
+        status === "valid" &&
+        !input.disabled &&
+        root.dataset.error === "false"
+      )
+        fadeIn(next);
     }
     function emit() {
       revision++;
@@ -495,6 +553,7 @@ export default function TimeInput(props: TimeInputProps) {
     });
     set(options.current.value ?? options.current.defaultValue ?? "");
     return () => {
+      cancelFade();
       abort.abort();
       observer.disconnect();
       bindings.delete(input);
@@ -521,6 +580,7 @@ export default function TimeInput(props: TimeInputProps) {
       }
     >
       <span className="time-input-display" aria-hidden="true">
+        <span data-time-placeholder="" />
         <span data-time-hour="" />
         <span data-time-separator="" />
         <span data-time-minute="" />

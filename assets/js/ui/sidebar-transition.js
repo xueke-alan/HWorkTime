@@ -190,22 +190,27 @@ WorkTimeApp.ui.createSidebarTransition = function ({
     };
   }
   const parts = (row) => [row, ...(row.followers || [])];
+  function applyPose(element, { opacity, translate }) {
+    element.style.setProperty("opacity", opacity);
+    element.style.setProperty("translate", translate);
+  }
   function pose(row, entering, direction) {
     for (const part of parts(row)) {
-      part.element.style.setProperty("opacity", entering ? part.opacity : "0");
-      part.element.style.setProperty(
-        "translate",
-        entering ? "0px 0px" : `${-direction * timing.distance}px 0px`,
-      );
+      applyPose(part.element, {
+        opacity: entering ? part.opacity : "0",
+        translate: entering
+          ? "0px 0px"
+          : `${-direction * timing.distance}px 0px`,
+      });
     }
   }
-  function restore(row) {
-    for (const part of parts(row))
-      for (const [name, value, priority] of part.saved) {
-        if (value) part.element.style.setProperty(name, value, priority);
-        else part.element.style.removeProperty(name);
-      }
+  function restorePart(part) {
+    for (const [name, value, priority] of part.saved) {
+      if (value) part.element.style.setProperty(name, value, priority);
+      else part.element.style.removeProperty(name);
+    }
   }
+  const restore = (row) => parts(row).forEach(restorePart);
   function flushDeferred() {
     const work = [...deferred.values()];
     deferred.clear();
@@ -218,25 +223,46 @@ WorkTimeApp.ui.createSidebarTransition = function ({
     idleWaiters.clear();
     waiters.forEach((resolve) => resolve());
   }
-  function finishReveals() {
+  function finishReveals(from) {
+    const exitPoses = new Map();
     const previous = stoppingReveals;
     stoppingReveals = true;
     try {
-      for (const reveal of [...reveals]) reveal.cancel();
+      for (const reveal of [...reveals]) reveal.cancel(from, exitPoses);
     } finally {
       stoppingReveals = previous;
+    }
+    return exitPoses;
+  }
+  function stageLateRows(task, elements) {
+    const wanted = new Set(
+      elements.filter(
+        (element) =>
+          task.to.contains(element) &&
+          !enteredRows.has(element) &&
+          !task.pendingRows.has(element),
+      ),
+    );
+    if (!wanted.size) return;
+    for (const { element } of rows(task.to)) {
+      if (!wanted.has(element)) continue;
+      const style = element.style;
+      task.pendingRows.set(element, [
+        style.getPropertyValue("visibility"),
+        style.getPropertyPriority("visibility"),
+      ]);
+      // The parent is visible already; late DOM commits need their own gate.
+      style.setProperty("visibility", "hidden");
     }
   }
   function revealRows(elements) {
     const compat = WorkTimeApp.ui.animationCompat;
-    if (
-      disposed ||
-      stoppingReveals ||
-      document.hidden ||
-      (active && !active.settling) ||
-      !compat?.animateHeld
-    )
+    if (disposed || stoppingReveals || document.hidden || !compat?.animateHeld)
       return null;
+    if (active && !active.settling) {
+      if (active.locked) stageLateRows(active, elements);
+      return null;
+    }
     const wanted = new Set(
       elements.filter(
         (element) => !enteredRows.has(element) && root.contains(element),
@@ -281,13 +307,30 @@ WorkTimeApp.ui.createSidebarTransition = function ({
     const finished = new Promise((complete) => {
       resolve = complete;
     });
-    const cancel = () => {
+    const cancel = (from, exitPoses) => {
       if (done) return;
       done = true;
       window.clearTimeout(timer);
-      arriving.forEach((row) => pose(row, true, 1));
+      const tracks = arriving.flatMap(parts);
+      for (const part of tracks) {
+        const { element } = part;
+        const style = from?.contains(element)
+          ? getComputedStyle(element)
+          : null;
+        const keyframe = {
+          opacity: style?.opacity || part.opacity,
+          translate: style?.translate || "0px 0px",
+        };
+        if (style)
+          exitPoses.set(element, {
+            part: exitPoses.get(element)?.part ?? part,
+            keyframe,
+          });
+        applyPose(element, keyframe);
+      }
       effects.forEach((effect) => effect.cancel());
-      arriving.forEach(restore);
+      for (const part of tracks)
+        if (!exitPoses?.has(part.element)) restorePart(part);
       reveals.delete(handle);
       releaseScrollbars?.();
       releaseDisplay?.();
@@ -334,7 +377,7 @@ WorkTimeApp.ui.createSidebarTransition = function ({
         }
       });
       void Promise.allSettled(effects.map((effect) => effect.finished)).then(
-        cancel,
+        () => cancel(),
       );
       timer = window.setTimeout(
         cancel,
@@ -357,6 +400,7 @@ WorkTimeApp.ui.createSidebarTransition = function ({
     for (const row of task.arriving) pose(row, true, task.direction);
     task.effects.forEach((effect) => effect.cancel());
     [...task.leaving, ...task.arriving].forEach(restore);
+    for (const { part } of task.exitPoses.values()) restorePart(part);
     current.set(task.scope, task.to);
     arrivalDirections.set(task.to, task.direction);
     task.scope.removeAttribute("data-left-running");
@@ -366,6 +410,14 @@ WorkTimeApp.ui.createSidebarTransition = function ({
     task.releaseScrollbars?.();
     try {
       try {
+        // Transfer late rows to their first animation frame in the same turn.
+        for (const [element, [visibility, priority]] of task.pendingRows) {
+          if (visibility)
+            element.style.setProperty("visibility", visibility, priority);
+          else element.style.removeProperty("visibility");
+        }
+        if (!failed && !task.instant && task.pendingRows.size)
+          revealRows([...task.pendingRows.keys()]);
         task.commit?.();
       } finally {
         onBusy(false);
@@ -452,9 +504,10 @@ WorkTimeApp.ui.createSidebarTransition = function ({
             opacity: 0,
             translate: `${(entering ? 1 : -1) * task.direction * timing.distance}px 0px`,
           };
+          const departure = task.exitPoses.get(part.element)?.keyframe ?? rest;
           const effect = compat.animateHeld(
             part.element,
-            entering ? [shifted, rest] : [rest, shifted],
+            entering ? [shifted, rest] : [departure, shifted],
             {
               duration: entering ? timing.enter : timing.leave,
               delay: entering
@@ -484,14 +537,23 @@ WorkTimeApp.ui.createSidebarTransition = function ({
   }
   function start(request) {
     scrollbars?.stopDrag();
-    finishReveals();
     const scope = scopeOf(request.scope);
+    const from = pageAt(scope);
+    // Keep partially revealed rows at their painted pose until the exit starts.
+    const exitPoses = finishReveals(
+      request.instant || document.hidden || from === request.to
+        ? undefined
+        : from,
+    );
     const task = {
       ...request,
       scope,
-      from: pageAt(scope),
+      from,
+      exitPoses,
+      direction: request.getDirection?.() ?? request.direction ?? 1,
       leaving: [],
       arriving: [],
+      pendingRows: new Map(),
       effects: [],
       frame: 0,
       timer: 0,
@@ -517,6 +579,7 @@ WorkTimeApp.ui.createSidebarTransition = function ({
       if (active !== task) return;
       parkOthers(scope, [task.from]);
       if (task.from) place(task.from, "center");
+      for (const { part } of task.exitPoses.values()) restorePart(part);
       active = null;
       scope.removeAttribute("data-left-running");
       onBusy(false);
@@ -543,7 +606,6 @@ WorkTimeApp.ui.createSidebarTransition = function ({
         return;
       }
       const next = {
-        direction: 1,
         ...request,
         scope: scopeOf(request.scope),
         resolve,

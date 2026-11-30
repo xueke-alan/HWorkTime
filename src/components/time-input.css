@@ -85,6 +85,9 @@
   pointer-events: none;
   direction: ltr;
 }
+.time-input-display > [data-time-placeholder] {
+  color: var(--time-placeholder);
+}
 .time-input-display > [data-selected="true"] {
   background-image: linear-gradient(
     to right,
@@ -133,7 +136,7 @@ body
   cursor: inherit;
 }
 body .time-input > input.time-input-native::placeholder {
-  color: var(--time-placeholder);
+  color: transparent !important;
   opacity: 1;
 }
 /* The input only supplies editing/clipboard semantics, never a second glyph. */
@@ -149,6 +152,9 @@ body .time-input > input.time-input-native::selection {
     .time-input
     > input.time-input-native[data-time-input][type="text"][dir="ltr"] {
     color: CanvasText !important;
+  }
+  body .time-input > input.time-input-native::placeholder {
+    color: GrayText !important;
   }
   body .time-input > input.time-input-native::selection {
     color: HighlightText !important;

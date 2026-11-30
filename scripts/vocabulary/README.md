@@ -1,200 +1,32 @@
-# Vocabulary content
+# 摸摸背单词的本地词典
 
-The application reads the static `assets/data/vocabulary/catalog.js`; no dictionary,
-translation service, Python package or translation model is needed at runtime.
+六本词典的 MDX/MDD 放在 `OutResource` 下。默认命令读取词卡索引并生成纯词典包。
 
-## Word morphology
-
-The checked-in `assets/data/vocabulary/morphology.js` is built against the current
-catalog from the 2026-10-01 English Wiktionary dump extracted by Wiktextract /
-Kaikki. The importer checks the decompressed SHA-256. It accepts explicit affix
-and compound analyses, aligns their spelling to the headword and retains source
-etymology numbers. Explicit construction statements can be retained when an
-independent historical note is uncertain. Equivalent suffix sense labels are
-normalized before comparing candidates. When every catalog definition line has
-a recognized part of speech, the importer can narrow competing origins to the
-displayed parts of speech. Other ambiguous entries fall back to the original
-word unless `morphology-review.json` selects a matching source etymology or one
-of the source's documented constructions. Reviewed selections are validated
-against the pinned snapshot during import. The review file can also supply a
-bilingual gloss for each component in the context of a particular word. The
-importer reuses a short ECDICT Chinese gloss when the matching part of speech has
-a single modern Wiktionary meaning.
-
-For cards without a direct Wiktionary analysis, the importer looks up English
-prefix and suffix relations in the pinned MorphyNet TSV. It checks the written
-boundary, the source and card parts of speech, and whether the base or the
-specific English Wiktionary sense matches the ECDICT definition on the card.
-A competing Wiktionary origin or MorphyNet relation requires a reviewed
-selection. `morphynet-review.json` records the checked source row, precise
-Wiktionary sense, and any context-specific glosses or stem alternations.
-Unresolved candidates keep their original spelling. Imported entries retain
-the source row and how it was matched. The adapted morphology asset includes
-the [MorphyNet source credit](https://aclanthology.org/2021.sigmorphon-1.5/).
-
-To rebuild after a catalog change, supply these verified local snapshots:
-
-- The pinned Kaikki `kaikki.org-dictionary-English.jsonl.gz`.
-- The [pinned English MorphyNet derivational TSV](https://raw.githubusercontent.com/kbatsuren/MorphyNet/f6cecb96a8bda785542f1c620462f0f4ca45ba86/eng/eng.derivational.v1.tsv).
-- The same pinned ECDICT `ecdict.csv` used by `prepare-vocabulary`.
-
-```text
-node scripts/vocabulary/import-morphology.cjs <Kaikki.jsonl.gz> <MorphyNet.tsv> <ecdict.csv> [audit.json]
-node scripts/verify/vocabulary/verify-vocabulary-morphology.cjs
+```powershell
+pnpm run prepare:vocabulary
+node scripts/verify/vocabulary/verify-local-dictionary.cjs
 ```
 
-The optional audit JSON records the decision on every fallback candidate,
-including available evidence for unresolved entries. Ordinary site builds use
-the checked-in compact asset and need none of the raw snapshots.
+在摸摸背单词设置中选择 `OutResource/HWorkTime-LocalDictionary`。词典包格式为 2，目录顶层的 `manifest.json` 指向验证后的版本。旧混合包格式为 1，历史资料归档可在工作区的 `OutResource/HWorkTime-VocabularyArchive` 查阅。
 
-## Refresh workflow
+本地包按卡片 ID 收录词典内容。英美音分别匹配，单词和例句播放使用词典原声。听写按所选口音的录音排队，回忆和拼写按双语释义排队。词表查询和历史记录可独立打开。停用的合成模型与缓存保留在设备上的原位置。
 
-1. `npm run prepare:vocabulary` normally rebuilds from the reviewed snapshots below.
-   For the first source refresh, ensure the pinned ECDICT CSV is in
-   `.cache/vocabulary/ecdict.csv` (the normal preparation command downloads it).
-2. `node scripts/vocabulary/import-dictionary.cjs --full` extracts the union of the
-   six target word lists directly from ECDICT, including the `ky` tag mapped to
-   `kaoyan`. The importer no longer needs an already-generated catalog. The full
-   compressed download supports resumable, snapshot-checked ranges.
-3. `node scripts/vocabulary/import-simple.cjs` supplements missing accents and
-   examples from Simple English Wiktionary, retaining per-entry provenance.
-4. `node scripts/vocabulary/import-wordnet.cjs` extracts short sentences and phrases
-   from the pinned Open English WordNet 2025 archive. Only initial capitalization
-   and sentence-final punctuation are normalized. Dictionary import excludes
-   published quotations and collects examples of two to eight words.
-5. `node scripts/vocabulary/import-examples.cjs --inventory` writes a developer
-   preview and gap list. It combines the current complete snapshot with curated
-   `short-originals.json`, `short-phrase-examples.json`, and `short-supplement.tsv`.
-   Dedicated pronunciation entries never inherit examples of another reading.
-   Optional local `short-dictionary.json` and `short-tatoeba.json` candidate pools
-   can supply additional attributed source examples. They are not build inputs.
-6. `node scripts/vocabulary/translate-short-examples.cjs --preview` explicitly
-   translates public English draft examples online into a developer cache. The
-   optional local translator below can fill the same cache. No online translation
-   runs during a build or in the application. Then run
-   `node scripts/vocabulary/import-examples.cjs` to publish `examples.json` only
-   when every entry and translation passes the policy. An incomplete refresh
-   preserves the previous application snapshot. Editorial text and reviewed
-   translation overrides take priority over machine output.
-7. `npm run prepare:vocabulary` and `npm run prepare:assets` rebuild application
-   resources. Run `node scripts/vocabulary/audit-content.cjs` for an independent,
-   deterministic 200-entry book-balanced Oxford IPA comparison, plus split senses.
-8. Run `node scripts/verify/vocabulary/verify-vocabulary.cjs --unit`, the browser vocabulary/cache
-   checks, and `node scripts/verify/vocabulary/verify-vocabulary-examples.cjs` for complete lists,
-   exact playback strings and mobile wrapping. After preparing the release, run
-   the latter with `_site` to test the published offline entry too. Run
-   `npm run check`, `npm run lint`, and `npm run check:format`.
+[词典字段对照表](词典字段读取与备份对照表.md)规定字段的词典来源。版本目录中的 `report.json` 包含逐词结果、缺项、冲突及无效音频引用统计。仅验证少量卡片时，向 Python 脚本传入独立的 `--output` 路径和一个或多个 `--card` 参数。
 
-## Optional local translation
+站点构建独立于本地词典包，包含词卡索引、复习调度和本地读取功能。
 
-`translate-examples.py` fills the same translation cache locally. Install Python
-3.12 packages `ctranslate2==4.6.2`, `sentencepiece==0.2.1`, and `numpy==2.2.6` into
-`.cache/vocabulary/python`. Download `model.bin`, `config.json`,
-`shared_vocabulary.json`, `source.spm`, and `target.spm` from
-[the pinned CTranslate2 conversion](https://huggingface.co/gaudi/opus-mt-en-zh-ctranslate2/tree/dcd22168f08b99dd34c62bc2195e31dc2f04e90b)
-into `.cache/vocabulary/translation-model`, then run:
+词卡上方按当前词书显示考研、六级、雅思或托福 Excel 原表的释义。打开某一本词书里的词条时，使用该词书的释义。重复词头的不同释义按原表行序列出。释义跟随本地词典包生成，日常用语、旧词典包和原表缺项使用词典摘要。下方「双语义项」读取完整的词典义项。
 
-```
-node scripts/vocabulary/import-examples.cjs --inventory
-python scripts/vocabulary/translate-examples.py
-node scripts/vocabulary/import-examples.cjs
+## 更新考试词书
+
+`import_exam_books.py` 从 `OutResource` 的考研、六级、雅思 9,400 词和托福正序 Excel 读取词头。它按工作表行序建立各书的顺序，复用已有卡片 ID。移出词书的旧卡仍可在全库搜索中找到。日常用语沿用原有顺序。
+
+可将候选索引和词典包生成到独立目录，再用同一个索引验证词典包。
+
+```powershell
+python -X utf8 scripts/vocabulary/import_exam_books.py --output OutResource/.exam-vocabulary-import/catalog.js
+python -X utf8 scripts/vocabulary/build_local_dictionary.py --catalog OutResource/.exam-vocabulary-import/catalog.js --output OutResource/.exam-vocabulary-import/dictionary
+node scripts/verify/vocabulary/verify-local-dictionary.cjs OutResource/.exam-vocabulary-import/dictionary OutResource/.exam-vocabulary-import/catalog.js
 ```
 
-Models and Python packages remain disposable developer caches. Translation
-provider and review status travel with each example. Machine translation is never
-represented as a human-reviewed translation.
-
-## Short example policy
-
-Every catalog entry, including scenario expressions, has at least three unique
-bilingual examples. Each English example has at most eight whitespace-delimited
-words, with two to six preferred. At most one example per entry may be a phrase;
-the others are complete sentences, including ordinary imperative sentences.
-`kind` explicitly distinguishes `sentence` and `phrase`; punctuation alone does
-not establish that a phrase is a sentence. Source candidate classification is a
-conservative drafting aid, not grammatical certification.
-
-Common polysemous words receive four to six examples covering distinct common
-meanings. `sense` and existing dictionary glosses guide selection. Do not pad
-coverage with duplicate sentences, arbitrary truncation, or mechanically varied
-pronouns. The original supplement contains complete authored sentences with
-matching Chinese translations; examples may naturally illustrate several words.
-Known unsuitable source examples are recorded in `excluded-examples.json`.
-
-The English Tatoeba additions use the 2026-11-21 detailed export, SHA-256
-`3a0e7a2fdd7cbad76f226de4c28371a15a2fc4d115001617288b16a35c6293db`.
-Contributor names and source URLs remain attached to individual examples.
-Normal regeneration uses the checked-in bilingual snapshot and needs neither
-this raw export nor its parsing tools. English and Chinese text are never
-silently sliced in the UI; playback uses the exact displayed English string.
-
-## Reports and limits
-
-`pronunciation-corrections.json` corrects display IPA without changing learning
-card IDs. The generated-IPA label describes only the transcription source, not
-the quality of model audio.
-
-- `pronunciation-report.json`: accent source counts, changes against the local
-  pre-change catalog baseline, speech-adapter fallbacks, and generated entries.
-- `example-report.json`: bilingual coverage, sources, book counts, minimum examples,
-  maximum word count, and total phrase count. Every entry is validated at build time.
-- `example-audit.json`: a reproducible 200-entry editorial sample, including retained
-  sources and hashes of the checked English and Chinese text. This is an assistant
-  review, not an independent human assessment; other machine translations remain
-  explicitly unreviewed.
-- `content-audit.json`: normalized agreement with an independent Oxford reference.
-  Dictionary variation and unavailable references remain review items; source
-  coverage and agreement are not a population accuracy estimate.
-- `example-gaps.json`: refresh-time missing examples; must be empty for this release.
-
-All source snapshots include provenance and checksums. Per-example credit and
-license information is retained in the catalog; the learning card omits inline
-source notes. See licenses/vocabulary.txt for credits and license information.
-ECDICT examination labels do not claim complete coverage of a particular year's
-official examination syllabus.
-
-## Fixed offline speech
-
-US uses Supertonic 3 F1 (16 steps, speed 1.05 for words and 1 for example
-sentences, 44,100 Hz PCM).
-UK uses Piper en_GB-jenny_dioco-medium (speed 1, noise_scale 0.5,
-noise_w 0.333, 22,050 Hz PCM). There are no model selectors. Legacy model
-preferences are ignored and removed. Only these voices are supported;
-recognized retired voice caches are cleaned up, with current audio preserved.
-
-`npm run prepare:speech` builds the lightweight runtime and pinned model manifest
-without downloading model binaries. First foreground speech downloads the needed
-engine from the pinned speech-models-v1 GitHub Release, verifies SHA-256, and saves it in
-english/resources-piper/ or english/resources-supertonic-3/. Settings can download
-both engines or cancel an active download. Background synthesis reuses installed
-models and never initiates a model download. Network transfer does not hold the
-runtime-folder lock. Existing hash-addressed resources remain compatible.
-
-`npm run package:speech` creates a separate `.wtmodels` package under
-.cache/speech-packages/. Use `-- --engine=piper` or `-- --engine=supertonic`
-for one engine, or `-- --output=PATH` for another output path. This versioned,
-uncompressed format contains a bounded JSON manifest followed by original model
-bytes. Import it in vocabulary settings. Every entry and the complete package are
-verified before any file is installed. Packages are local artifacts, not Git
-assets. This supports first-use offline speech after manually installing a package.
-Audio caches remain separate and do not enter learning backups.
-
-Validate offline synthesis, cache reuse and removal of legacy choices with
-`node scripts/verify/vocabulary/verify-vocabulary-models.cjs`; test actual offline synthesis using
-`npm run check:speech -- --http --with-folder --package=.cache/speech-packages/worktime-speech-models-v1.wtmodels`.
-Append `--background` to exercise both idle engines.
-Samples are written under .cache/speech-previews/. These checks verify operation,
-not human pronunciation accuracy. See licenses/piper.txt and licenses/supertonic.txt.
-
-Idle cache priority has eight phases: today's due/new/already-studied words in
-the selected accent, then the other accent; all examples of those words in the
-selected accent, then the other accent; remaining catalog words in the selected
-accent, then the other accent; remaining examples in the selected accent, then
-the other accent. Examples retain catalog and display order within each phase,
-including phrase examples. Both the queue and overall progress deduplicate by
-the full audio identity across words and examples. Example text matches manual
-playback exactly, so existing recordings are reused. Foreground speech retains
-priority, and changes to learning records, settings or the local date rebuild
-the priority queue without discarding cached audio.
-
-模型统一从 https://github.com/xueke-alan/WorkTime/releases/tag/speech-models-v1 分发。原始模型及浏览器分片均为 Release Assets，不进入 Git 历史；分片还原后仍按原始 SHA-256 校验。设置中的发音模型与缓存各有一组操作，下载进度显示在底部状态栏。
+省略导入脚本的 `--output` 会更新站点源索引。索引更新后运行 `pnpm run prepare:vocabulary` 和 `pnpm run prepare:site`。默认导入报告 `OutResource/exam-vocabulary-import-report.json` 记录来源校验值、修正和跳过的行、重复项及各书的增删清单。

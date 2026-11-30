@@ -13,9 +13,24 @@ WorkTimeApp.services.vocabularyEngine = (() => {
       .replace(/[.!?]+$/, "")
       .toLowerCase();
   function correct(entry, answer) {
-    return [entry.word, ...(entry.variants || [])].some(
-      (word) => normalize(word) === normalize(answer),
-    );
+    return normalize(entry.word) === normalize(answer);
+  }
+  function indexCatalog({ entries, bookOrder = {} }) {
+    const byId = new Map();
+    const byBook = new Map();
+    for (const entry of entries) {
+      byId.set(entry.id, entry);
+      for (const book of entry.books) {
+        if (!byBook.has(book)) byBook.set(book, []);
+        byBook.get(book).push(entry);
+      }
+    }
+    for (const [book, ids] of Object.entries(bookOrder))
+      byBook.set(
+        book,
+        ids.map((id) => byId.get(id)),
+      );
+    return { byId, byBook };
   }
   // Intraday retrieval practice is separate from the long-term FSRS card.
   function familiarity(card) {
@@ -319,6 +334,7 @@ WorkTimeApp.services.vocabularyEngine = (() => {
     day,
     normalize,
     correct,
+    indexCatalog,
     preview,
     familiarity,
     queue,

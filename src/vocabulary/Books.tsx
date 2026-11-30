@@ -10,9 +10,8 @@ interface Entry {
   id: string;
   word: string;
   books: string[];
-  zh: string;
 }
-type Play = (entry: Entry, loading: (value: boolean) => void) => void;
+type Play = (entry: Entry) => void;
 export interface BooksProps {
   book: string | null;
   current: string;
@@ -29,7 +28,7 @@ export interface BooksProps {
   random: boolean;
   update: (key: string, value: number | string) => void | Promise<unknown>;
   remember: (query: string, limit: number) => void;
-  phonetic: (entry: Entry) => string;
+  hasAudio: (entry: Entry) => boolean;
   play: Play;
   openWord: (entry: Entry, scroll: number) => void;
   openBook: (book: string) => void;
@@ -199,7 +198,6 @@ function WordRow({
   p: BooksProps;
   open: () => void;
 }) {
-  const [loading, setLoading] = useState(false);
   return (
     <div
       className="vocabulary-row"
@@ -224,15 +222,12 @@ function WordRow({
             <strong>{entry.word}</strong>
           </Button>
           <div className="vocabulary-list-pronunciation">
-            <small className="vocabulary-phonetic">{p.phonetic(entry)}</small>
             <Button
               type="text"
               className="vocabulary-list-play"
               aria-label={t("play") + ": " + entry.word}
-              aria-busy={loading || undefined}
-              loading={loading}
-              disabled={p.disabled}
-              onClick={() => p.play(entry, setLoading)}
+              disabled={p.disabled || !p.hasAudio(entry)}
+              onClick={() => p.play(entry)}
             >
               <svg className="ui-icon" aria-hidden="true">
                 <use href="#icon-text-to-speech" />
@@ -258,7 +253,7 @@ export function Books(p: BooksProps) {
         : p.entries.filter(
             (e) =>
               (p.book === null || e.books.includes(p.book)) &&
-              (!needle || (e.word + " " + e.zh).toLowerCase().includes(needle)),
+              (!needle || e.word.toLowerCase().includes(needle)),
           ),
     [hidden, needle, p.entries, p.book],
   );

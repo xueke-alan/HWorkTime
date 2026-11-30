@@ -207,13 +207,6 @@ body .notification-empty {
   color: var(--muted);
 }
 
-.batch-selection-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border-bottom: 1px solid var(--line);
-}
 .batch-selection-count {
   margin: 0;
   padding-block: 0.857143rem;
@@ -221,14 +214,6 @@ body .notification-empty {
   color: var(--muted);
   font-size: var(--text-body);
   text-align: left;
-}
-.batch-selection-row #batchAutoSelect {
-  flex: 0 0 auto;
-  margin-inline-start: auto;
-  min-height: 1.857143rem;
-  height: auto;
-  padding: 3px 8px;
-  font-size: var(--text-small);
 }
 .batch-editor h2 {
   font-size: 21px;
@@ -1478,58 +1463,6 @@ body .editor #settingsForm .settings-requirement {
   gap: 0.428571rem;
   margin: 0;
 }
-body #workCityOptions {
-  position: fixed;
-  z-index: 1000;
-  max-height: 24rem;
-  box-sizing: border-box;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border: 1px solid var(--control-border);
-  border-radius: var(--ui-radius);
-  background: #fff;
-  padding: 0;
-  box-shadow: 0 6px 18px rgba(var(--theme-rgb, 36, 91, 74), 0.078431);
-}
-body #workCityOptions:not([hidden]) {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-body #workCityOptions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  border: 0;
-  border-radius: 0 !important;
-  background: transparent;
-  color: var(--clock-ink);
-  font-size: var(--ui-font-size, var(--clock-font));
-  font-weight: 650;
-  line-height: 1.4;
-  height: 3.285714rem !important;
-  min-height: 3.285714rem !important;
-  max-height: 3.285714rem !important;
-  padding: 0.2rem 0.4rem;
-  gap: 0.1rem;
-  margin: 0;
-  box-shadow: none;
-}
-body #workCityOptions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):is(:hover, [aria-selected="true"]) {
-  background: var(--theme-surface-soft, #e7f1eb);
-}
-body #workCityOptions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):nth-child(odd) { border-right: var(--ui-stroke) solid var(--line); }
-body #workCityOptions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):nth-child(n + 3) { border-top: 1px solid var(--line); }
-body #workCityOptions .work-city-name { font-size: 1rem; font-weight: 650; line-height: 1.3; }
-body #workCityOptions .work-city-office { font-size: 0.75rem; font-weight: 400; color: var(--muted); opacity: 0.8; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
-body #workCityOptions .work-city-empty {
-  grid-column: 1 / -1;
-  padding: 0.571429rem 0.285714rem;
-  color: var(--muted);
-  font-size: var(--text-small);
-  text-align: center;
-}
 body .editor #settingsForm #breaksList > .breakrow:first-child { margin-top: 0; }
 body .editor #settingsForm .breakrow button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
   background: var(--ui-surface, white);
@@ -1645,14 +1578,6 @@ body .editor #batchForm .batch-calc-fields .field {
 body .editor #settingsForm .settings-breaks {
   margin-top: var(--section-spacing);
   gap: var(--field-spacing);
-}
-body .editor #settingsForm #breaksList {
-  display: grid;
-  gap: var(--row-spacing);
-}
-body .editor #settingsForm #breaksList > .breakrow {
-  margin: 0;
-  gap: var(--row-spacing);
 }
 body .editor #settingsForm #scheduleEditingDate {
   margin-block: var(--section-spacing) 0;
@@ -1811,25 +1736,6 @@ body .editor #personalSettingsForm {
   padding: 0;
   border: 0;
 }
-body .editor #personalSettingsForm .settings-employment {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
-  gap: 0.571429rem;
-  margin: 0;
-  padding: 0;
-}
-body .editor #personalSettingsForm .field { margin: 0; gap: 0.428571rem; }
-body .editor #personalSettingsForm .field > label { padding-inline-start: 8px; }
-body .editor #personalSettingsForm :is(#employmentDate:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)), #workCity:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn))) {
-  width: 100%;
-  min-width: 0;
-  text-align: center;
-}
-body .editor #personalSettingsForm #workCity:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
-  font-weight: 650;
-  cursor: pointer;
-}
 #personalSettingsError:empty { display: none; }
 
 /* Shared language-independent action slots; leave editing swaps their contents. */
@@ -1886,66 +1792,6 @@ body .editor .settings-tabs .settings-tab[aria-selected="true"] { color: var(--u
 
 body .workspace > .editor.is-settings-open { display: flex; flex-direction: column; }
 
-/* Keep the batch tools above a stationary divider between both button rows. */
-#batchBar:not(.hidden) .batch-toolbar { animation: batch-toolbar-enter 180ms ease-out both; }
-@keyframes batch-toolbar-enter { from { opacity: 0; } }
-.editor .batch-toolbar.batch-toolbar-outgoing {
-  position: fixed;
-  z-index: 5;
-  margin: 0;
-  pointer-events: none;
-}
-.batch-toolbar {
-  --batch-toolbar-height: var(--action-control-height);
-  position: absolute;
-  inset-inline: 0;
-  inset-block-start: var(--section-spacing);
-  z-index: 1;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--row-spacing);
-}
-.batch-selection-group {
-  display: flex;
-  min-width: 0;
-  border: 1px solid var(--control-border, var(--line));
-  border-radius: var(--ui-button-radius);
-  overflow: hidden;
-  background: var(--theme-surface-paper, var(--paper));
-}
-body .editor .batch-toolbar .batch-selection-group > button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
-  min-width: 0;
-  margin: 0;
-  padding-inline: 0.35rem;
-  border: 0;
-  border-radius: 0 !important;
-  box-shadow: none;
-  background: transparent;
-}
-body .editor .batch-toolbar .batch-selection-group > button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) + button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
-  border-inline-start: var(--ui-stroke) solid var(--control-border, var(--line));
-}
-body .editor .batch-toolbar .batch-selection-group > button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):hover:not(:disabled) {
-  background: var(--ui-highlight, var(--accent-light));
-}
-.batch-selection-group > button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):first-child { flex: 1 1 auto; }
-.batch-selection-group > button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):last-child { flex-shrink: 0; }
-body .editor .batch-toolbar .ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
-  --control-height: var(--batch-toolbar-height);
-  min-width: 0;
-  font-size: var(--ui-font-size, var(--text-small));
-}
-body .editor .batch-mode-toggle { background: var(--theme-surface-paper, var(--ui-surface, var(--paper))); }
-body .editor .batch-mode-toggle:hover:not(:disabled) { background: var(--ui-highlight, var(--accent-light)); }
-.batch-selection-group .button-label, .batch-mode-toggle .button-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.batch-mode-toggle .batch-mode-icon { width: 1rem; height: 1rem; }
-body .editor .batch-toolbar .batch-selection-group > button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
-  --control-height: calc(var(--batch-toolbar-height) - 2px);
-}
 body .editor #batchForm .batch-editor-actions {
   --button-icon-inset: 0.285714rem;
   margin-top: 0;

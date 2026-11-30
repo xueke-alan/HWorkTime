@@ -202,9 +202,37 @@ function mount(initial = {}, ownerDocument) {
       },
     ]),
   );
+  const placeholderDisplay = { textContent: "" };
+  const display = {};
+  const fades = [];
+  const ui = {
+    animationCompat: {
+      animate(element, frames, options) {
+        assert.equal(element, display);
+        const { promise, resolve } = Promise.withResolvers();
+        const fade = {
+          frames,
+          options,
+          finish: resolve,
+          cancelled: false,
+          cancel() {
+            fade.cancelled = true;
+            resolve();
+          },
+          finished: promise,
+        };
+        fades.push(fade);
+        return fade;
+      },
+    },
+  };
   const host = {
     dataset: {},
-    querySelector: (name) => parts[name.slice(11, -1)],
+    querySelector(name) {
+      if (name === ".time-input-display") return display;
+      if (name === "[data-time-placeholder]") return placeholderDisplay;
+      return parts[name.slice(11, -1)];
+    },
   };
   const hooks = {
     ...React,
@@ -234,6 +262,7 @@ function mount(initial = {}, ownerDocument) {
     "src/components/TimeInput.tsx",
     { react: hooks, "./time-input-model": model },
     {
+      WorkTimeApp: { ui },
       MutationObserver: class {
         constructor(callback) {
           this.callback = callback;
@@ -262,6 +291,9 @@ function mount(initial = {}, ownerDocument) {
     input,
     host,
     parts,
+    placeholderDisplay,
+    fades,
+    ui,
     component,
     type,
     handle: () => handle,
@@ -607,6 +639,47 @@ function verifyRange() {
 }
 async function verify() {
   verifyRange();
+  const templateClock = mount({ placeholder: "09:00" });
+  const { input: clock, fades } = templateClock;
+  const writeClock = (text, options) =>
+    templateClock.component.setTimeValue(clock, text, options);
+  const fadeFromPlaceholder = { fadeFromPlaceholder: true };
+  writeClock("08:00", fadeFromPlaceholder);
+  assert.equal(clock.value, "08:00");
+  assert.equal(clock.placeholder, "09:00");
+  assert.equal(templateClock.placeholderDisplay.textContent, "");
+  assert.equal(templateClock.parts.hour.textContent, "08");
+  assert.equal(fades[0].frames[0].color, "var(--time-placeholder)");
+  assert.equal(fades[0].frames[1].color, "var(--time-color)");
+  assert.equal(fades[0].options.duration, 180);
+  writeClock("08:00", fadeFromPlaceholder);
+  assert.equal(fades.length, 1);
+  assert.equal(fades[0].cancelled, false);
+  writeClock("10:15", fadeFromPlaceholder);
+  assert.equal(fades[0].cancelled, true);
+  await Promise.resolve();
+  templateClock.handle().selectMinute();
+  templateClock.type("3");
+  assert.equal(fades[1].cancelled, true);
+  writeClock("10:30", fadeFromPlaceholder);
+  fades[2].finish();
+  await Promise.resolve();
+  writeClock("");
+  assert.equal(fades[2].cancelled, false);
+  assert.equal(templateClock.placeholderDisplay.textContent, "09:00");
+  writeClock("08:00", fadeFromPlaceholder);
+  writeClock("08:00");
+  assert.equal(fades[3].cancelled, true);
+  clock.ownerDocument.defaultView = { matchMedia: () => ({ matches: true }) };
+  writeClock("07:30", fadeFromPlaceholder);
+  assert.equal(clock.value, "07:30");
+  assert.equal(fades.length, 4);
+  clock.ownerDocument.defaultView = undefined;
+  delete templateClock.ui.animationCompat;
+  writeClock("08:30", fadeFromPlaceholder);
+  assert.equal(clock.value, "08:30");
+  assert.equal(fades.length, 4);
+  templateClock.dispose();
   const selection = mount({ defaultValue: "08:00" });
   const selectionText = () =>
     [selection.parts.hour, selection.parts.separator, selection.parts.minute]
@@ -784,8 +857,16 @@ async function verify() {
     placeholder: "17:30",
     enterUsesPlaceholder: true,
   });
+  assert.equal(placeholder.placeholderDisplay.textContent, "17:30");
+  assert.equal(placeholder.input.value, "");
   event(placeholder.input, "keydown", { key: "Enter" });
   assert.equal(placeholder.input.value, "17:30");
+  assert.equal(placeholder.placeholderDisplay.textContent, "");
+  placeholder.component.setTimeValue(placeholder.input, "");
+  assert.equal(placeholder.placeholderDisplay.textContent, "17:30");
+  placeholder.input.placeholder = "08:00";
+  placeholder.observe();
+  assert.equal(placeholder.placeholderDisplay.textContent, "08:00");
   const disabled = mount({ disabled: true });
   disabled.type("1234");
   assert.equal(disabled.input.value, "");
@@ -975,7 +1056,7 @@ async function verify() {
   for (const file of [
     "src/workspace/DayEditor.tsx",
     "src/workspace/BatchEditor.tsx",
-    "src/workspace/SettingsPane.tsx",
+    "src/workspace/WorkScheduleSettings.tsx",
     "src/workspace/TimeTemplateDialog.tsx",
     "src/workspace/views/BreakFields.tsx",
     "src/workspace/views/AgendaScheduleFields.tsx",
@@ -989,6 +1070,117 @@ async function verify() {
       'type="time"',
     ),
   );
+  const button = require("antd/lib/button");
+  const timeRange = load("src/components/TimeRange.tsx", {
+    "antd/es/button": button,
+  });
+  const timeRangeHooks = load("src/components/time-range.ts", {
+    "./TimeInput": real,
+    "./time-input-model": model,
+  });
+  const settingsI18n = {
+    WorkTimeApp: {
+      i18n: {
+        t: (key) =>
+          ({
+            "settings.breakOne": "休息时间 一",
+            "settings.breakTwo": "休息时间 二",
+            "settings.scheduleDay": "仅该日",
+            "settings.scheduleTargetDate": "已选目标日期",
+            "settings.scheduleEditMode": "编辑模式",
+            "settings.confirmSchedule": "确认",
+          })[key] || key,
+      },
+    },
+  };
+  const breaks = load(
+    "src/workspace/views/BreakFields.tsx",
+    {
+      "../../ApplicationTheme": { useLanguage() {} },
+      "../../components/TimeInput": real,
+      "../../components/TimeRange": timeRange,
+      "../../components/time-range": timeRangeHooks,
+    },
+    settingsI18n,
+  );
+  const settingsIcons = load("src/tabler-icons.tsx");
+  const settings = load(
+    "src/workspace/WorkScheduleSettings.tsx",
+    {
+      "antd/es/button": button,
+      "../ApplicationTheme": { useLanguage() {} },
+      "../components/Btn": { default: require("./verify-btn.cjs").loadBtn() },
+      "../components/DateInput": load("src/components/DateInput.tsx", {
+        "./date-input-model": load("src/components/date-input-model.ts"),
+      }),
+      "../components/Select": load("src/components/Select.tsx", {
+        "./select-model": load("src/components/select-model.ts"),
+        "../tabler-icons": settingsIcons,
+      }),
+      "../components/TimeInput": real,
+      "../components/TimeRange": timeRange,
+      "../components/time-range": timeRangeHooks,
+      "../tabler-icons": settingsIcons,
+      "./number-field": { NumberField: () => null },
+      "./schedule-range-choice": load(
+        "src/workspace/schedule-range-choice.ts",
+        {
+          "../controller-state": load("src/controller-state.ts"),
+        },
+      ),
+      "./views/BreakFields": breaks,
+    },
+    settingsI18n,
+  );
+  const scheduleHtml = renderToStaticMarkup(
+    React.createElement(settings.default),
+  );
+  assert.match(scheduleHtml, /<fieldset id="scheduleEditFields" disabled=""/);
+  assert.match(
+    scheduleHtml,
+    /id="currentScheduleTitle".*id="settingsForm".*id="scheduleConfirm".*<\/form><hr class="settings-content-divider"\/?><form id="overtimeRequirementsForm"/,
+  );
+  assert.match(
+    scheduleHtml,
+    /class="schedule-work-header".*id="editScheduleTitle".*上下班时间.*id="scheduleEditToggle".*id="scheduleEditToggleLabel"[^>]*>编辑<\/span>.*<fieldset id="scheduleEditFields"/,
+  );
+  assert.match(
+    scheduleHtml,
+    /<button(?=[^>]*id="scheduleEditToggle")[^>]*class="[^"]*\bant-btn-lg\b/,
+  );
+  const clocks = scheduleHtml.slice(
+    scheduleHtml.indexOf('id="scheduleEditFields"'),
+    scheduleHtml.indexOf('class="schedule-apply-row"'),
+  );
+  assert.match(
+    clocks,
+    /id="standardStart".*id="standardEnd".*休息时间 一.*休息时间 二/,
+  );
+  assert.equal((clocks.match(/time-range-same-day/g) ?? []).length, 3);
+  assert.equal((clocks.match(/<input /g) ?? []).length, 6);
+  assert.doesNotMatch(clocks, /<button /);
+  assert.doesNotMatch(clocks, /nextday-control/);
+  assert.match(
+    scheduleHtml,
+    /<label [^>]*for="scheduleRangeDate">已选目标日期<\/label>/,
+  );
+  assert.match(
+    scheduleHtml,
+    /<label id="scheduleRangeChoiceLabel"[^>]*for="scheduleRangeChoice">编辑模式<\/label>/,
+  );
+  assert.match(
+    scheduleHtml,
+    /<input(?=[^>]*id="scheduleRangeDate")[^>]*readonly=""/i,
+  );
+  assert.match(
+    scheduleHtml,
+    /<button id="scheduleRangeChoice" role="combobox"[^>]*aria-labelledby="scheduleRangeChoiceLabel"[^>]*>.*?仅该日.*?<\/button>/,
+  );
+  assert.match(
+    scheduleHtml,
+    /<button(?=[^>]*id="scheduleConfirm")(?=[^>]*type="submit")[^>]*class="[^"]*\bhw-btn\b[^"]*"[^>]*>.*?href="#icon-check".*?确认.*?<\/button>/,
+  );
+
   // Run the daily page's actual focus handoff with real TimeInput handlers.
   const dailyPage = load("src/workspace/DayEditor.tsx", {
     react: { ...React, useRef: (current) => ({ current }) },
@@ -1180,7 +1372,8 @@ async function verify() {
   });
   let calendarRenders = 0,
     statsRenders = 0,
-    persist = true;
+    persist = true,
+    saveBarrier;
   const actions = {
     saveFeedback: (saved, message, error) =>
       saveOutcomes.push({ saved, message, error }),
@@ -1224,6 +1417,7 @@ async function verify() {
       async saveDay(date, day) {
         saves.push(day);
         state.state.days[date] = day;
+        if (saveBarrier) await saveBarrier;
         return { persisted: persist };
       },
     },
@@ -1533,6 +1727,76 @@ async function verify() {
     "LOCK_BUSY",
     "Reset failures forward their actual cause to the shared warning path",
   );
+  const templateControllerCode = process.argv.includes("--published")
+    ? extract(
+        "_site/assets/js/ui/application-runtime.min.js",
+        (node) =>
+          node.type === "AssignmentExpression" &&
+          node.left.type === "MemberExpression" &&
+          node.left.property.name === "createTemplateController",
+      ) + ";"
+    : read("assets/js/controllers/templates.js");
+  vm.runInNewContext(templateControllerCode, { WorkTimeApp: app });
+  app.domain.state = { TIME_TEMPLATE_LIMIT: 8 };
+  app.ui.workspaceViews.timeTemplateDialog = {};
+  app.ui.workspaceViews.setTimeValue = (input, value, options) =>
+    (input === start.input ? start : end).component.setTimeValue(
+      input,
+      value,
+      options,
+    );
+  actions.saveDayEdit = controller.saveDayEdit;
+  const updateResetCode = extract(
+    "assets/js/ui/editor.js",
+    (node) =>
+      node.type === "FunctionDeclaration" &&
+      node.id.name === "updateResetDayButton",
+  );
+  actions.updateResetDayButton = vm.runInNewContext(
+    "(" + updateResetCode + ")",
+    {
+      $: element,
+      getState: () => state.state,
+      getView: () => state,
+      WorkTimeApp: app,
+    },
+  );
+  state.month = state.selected.slice(0, 7);
+  delete state.state.days[state.selected];
+  state.state.timeTemplates = [
+    { id: "night", name: "Night", start: "22:00", end: "06:00", nextDay: true },
+  ];
+  actions.updateResetDayButton({});
+  persist = true;
+  start.component.setTimeValue(start.input, "");
+  end.component.setTimeValue(end.input, "");
+  const { promise, resolve } = Promise.withResolvers();
+  saveBarrier = promise;
+  const templates = app.ui.createTemplateController({
+    model: state,
+    element,
+    actions,
+  });
+  templates.bind();
+  const templateList = element("timeTemplateList");
+  templateList.closest = (selector) =>
+    selector === "[data-template-fill]"
+      ? { dataset: { templateFill: "night" } }
+      : null;
+  event(templateList, "click");
+  assert.equal(start.input.value, "22:00");
+  assert.equal(end.input.value, "06:00");
+  assert.equal(element("dayNext").checked, true);
+  assert.equal(start.fades.length, 1);
+  assert.equal(end.fades.length, 1);
+  start.fades[0].finish();
+  end.fades[0].finish();
+  await Promise.resolve();
+  assert.equal(element("clearManual").disabled, true);
+  resolve();
+  await new Promise(setImmediate);
+  assert.equal(element("clearManual").disabled, false);
+  templates.dispose();
   controller.dispose();
   start.dispose();
   end.dispose();
@@ -1571,10 +1835,13 @@ async function verify() {
     assert.ok(
       js.includes("data-time-input") &&
         js.includes("data-time-hour") &&
+        js.includes("data-time-placeholder") &&
+        js.includes("fadeFromPlaceholder") &&
         js.includes("insertFromPaste"),
     );
     assert.ok(
       css.includes(".time-input-display") &&
+        css.includes("[data-time-placeholder]") &&
         css.includes("--time-danger") &&
         css.includes("[data-time-input]") &&
         css.includes("--time-selection-start") &&
@@ -1583,7 +1850,12 @@ async function verify() {
     );
     assert.ok(
       read("_site/assets/js/ui/workspace-file.min.css").includes(
-        ".time-input-display",
+        "[data-time-placeholder]",
+      ),
+    );
+    assert.ok(
+      files(path.join(root, "_site/assets/js/ui/file-chunks")).some((file) =>
+        fs.readFileSync(file, "utf8").includes("fadeFromPlaceholder"),
       ),
     );
     assert.ok(

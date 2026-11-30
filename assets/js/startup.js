@@ -11,42 +11,6 @@
   let delayTimer = null;
   let finishDelay = null;
   let homeTimer = null;
-  const prefetchAbort = new AbortController();
-  let prefetchRetried = false;
-  function prefetch() {
-    if (disposed) return;
-    if (document.readyState !== "complete") {
-      window.addEventListener("load", prefetch, {
-        once: true,
-        signal: prefetchAbort.signal,
-      });
-      return;
-    }
-    void WorkTimeApp.services.vocabularyIdle
-      .whenIdle({ signal: prefetchAbort.signal })
-      .then(() =>
-        WorkTimeApp.services.assets.whenIdle({ signal: prefetchAbort.signal }),
-      )
-      .then(() => {
-        if (disposed) return;
-        return WorkTimeApp.services.assets
-          .script("assets/js/services/game-prefetch.js", {
-            fetchPriority: "low",
-          })
-          .then(() => {
-            if (!disposed) WorkTimeApp.services.gamePrefetch.start();
-          });
-      })
-      .catch(() => {
-        if (!disposed && !prefetchRetried) {
-          prefetchRetried = true;
-          window.addEventListener("online", prefetch, {
-            once: true,
-            signal: prefetchAbort.signal,
-          });
-        }
-      });
-  }
   function schedule(callback) {
     frame = requestAnimationFrame(() => {
       frame = 0;
@@ -82,7 +46,6 @@
   function dispose() {
     if (disposed) return;
     disposed = true;
-    prefetchAbort.abort();
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
     clearTimeout(numberTimer);
@@ -134,7 +97,6 @@
         root.classList.remove("app-revealing");
         WorkTimeApp.ui.background?.reveal();
         WorkTimeApp.ui.secondaryControllers?.afterIntro();
-        prefetch();
       };
       if (animate) homeTimer = setTimeout(afterIntro, 350);
       else afterIntro();

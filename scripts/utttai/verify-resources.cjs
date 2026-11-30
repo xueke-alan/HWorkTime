@@ -32,8 +32,7 @@ async function main() {
       return res.end(`<!doctype html><script>window.WorkTimeApp={games:{},services:{},data:{}};</script>
         <script src="assets/js/services/assets.js"></script>
         <script src="assets/js/games/ultimate-ttt-rules.js"></script>
-        <script src="assets/js/games/ultimate-ttt-engine.js"></script>
-        <script src="assets/js/services/utttai-prefetch.js"></script>`);
+        <script src="assets/js/games/ultimate-ttt-engine.js"></script>`);
     }
     if (url.pathname.endsWith("/prerequisite.js")) {
       releasePrerequisite = () => {
@@ -78,7 +77,10 @@ async function main() {
       void WorkTimeApp.services.assets.script(
         "assets/js/services/prerequisite.js",
       );
-      WorkTimeApp.services.utttaiPrefetch.start();
+      const waitForIdle = WorkTimeApp.services.assets.whenIdle;
+      void WorkTimeApp.games.utttaiResources.prefetch(undefined, {
+        waitForIdle,
+      });
     });
     await page.waitForTimeout(400);
     assert.equal(requests.length, 0, "prefetch waits for startup assets");

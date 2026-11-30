@@ -12,20 +12,14 @@ WorkTimeApp.ui.reader = (() => {
     try {
       if (!workspace) {
         pending ??= (async () => {
-          await WorkTimeApp.services.assets.script(
-            "assets/js/ui/secondary-runtime.min.js",
-          );
-          if (!enabled()) return;
-          const [mountToolbar] = await Promise.all([
-            WorkTimeApp.ui.loadReaderToolbar(),
-            WorkTimeApp.i18n.loadModule("reader"),
-            WorkTimeApp.services.assets.style("assets/css/reader.css"),
-            WorkTimeApp.services.assets.script(
-              "assets/js/ui/reader-runtime.min.js",
-            ),
-          ]);
+          await WorkTimeApp.ui.loadFeature("reader", {
+            validate: () =>
+              typeof WorkTimeApp.ui.createReaderWorkspace === "function",
+          });
           if (enabled() && !workspace)
-            workspace = WorkTimeApp.ui.createReaderWorkspace(mountToolbar);
+            workspace = WorkTimeApp.ui.createReaderWorkspace(
+              WorkTimeApp.ui.mountReaderToolbar,
+            );
         })().finally(() => {
           pending = null;
         });

@@ -49,6 +49,14 @@ const entry = path.resolve(
     : path.join(root, "index.html"),
 );
 
+async function toggleSelectedDates(page) {
+  const dates = await page
+    .locator(".day.batchselected[data-date]")
+    .evaluateAll((cards) => cards.map((card) => card.dataset.date));
+  for (const date of dates)
+    await page.locator('.day[data-date="' + date + '"] > .day-select').click();
+}
+
 async function verifyFill() {
   const assert = require("node:assert/strict");
   const fs = require("node:fs");
@@ -369,13 +377,13 @@ async function verifyFill() {
       await page.locator("#batchModeToggle").click();
       assert.equal(await page.locator("#batchStart").inputValue(), "23:00");
       assert.equal(await page.locator("#batchCalcOvertime").inputValue(), "24");
-      await page.locator("#batchClearSelection").click();
+      await toggleSelectedDates(page);
       assert.equal(await page.locator(".batchselected").count(), 0);
       assert.match(
         await page.locator("#batchPreviewStatus").innerText(),
         /请在日历/,
       );
-      await page.locator("#batchCancel").click();
+      await page.locator("#batchToggle").click();
       assert.equal(await statsText(), stats);
       assert.deepEqual(await stored(page), baseline);
       assert.equal(await page.locator("#nextMonth").isEnabled(), true);
@@ -466,177 +474,6 @@ async function verifyFill() {
   })().finally(async () => browser?.close());
 }
 
-async function verifyClear() {
-  const assert = require("node:assert/strict");
-  const fs = require("node:fs");
-  const vm = require("node:vm");
-  const { pathToFileURL } = require("node:url");
-  const realm = vm.createContext({ document: {} });
-  vm.runInContext(
-    readCoreSource() +
-      fs.readFileSync("assets/js/services/application.js", "utf8") +
-      fs.readFileSync("assets/js/controllers/navigation.js", "utf8") +
-      ";globalThis.C=DomainTest;globalThis.W=WorkTimeApp",
-    realm,
-  );
-  const { C } = realm;
-  vm.runInContext(fs.readFileSync("assets/js/locales/zh-CN.js", "utf8"), realm);
-  const plain = (value) => JSON.parse(JSON.stringify(value));
-  const first = "2026-09-01",
-    second = "2026-09-02",
-    untouched = "2026-09-03";
-  const record = {
-    start: "08:00",
-    end: "18:30",
-    nextDay: false,
-    effectiveMinutes: null,
-  };
-  const initial = C.defaultState();
-  initial.days[first] = {
-    oa: {
-      ...record,
-      date: first,
-      source: "OA",
-      status: "complete",
-      raw: "OA original",
-      importId: "",
-    },
-    actual: { ...record, end: "20:00" },
-    draft: { start: "09:00", end: "", nextDay: false },
-    leaveMinutes: 60,
-    note: "remove",
-    kind: "work",
-    extension: { keep: true },
-  };
-  initial.days[second] = { estimate: record, note: "remove" };
-  initial.days[untouched] = { estimate: record, note: "keep" };
-  initial.days["2025-08-01"] = { estimate: record, note: "past month" };
-  initial.days["2027-01-01"] = {
-    leaveMinutes: 480,
-    kind: "rest",
-    note: "future month",
-  };
-  initial.days["2026-09-05"] = { plannedOvertime: true, estimate: record };
-
-  async function stored(page) {
-    return page.evaluate(async () => {
-      const db = WorkTimeApp.services.indexedStorage.create({
-        key: WorkTimeApp.domain.state.KEY,
-        defaultState: WorkTimeApp.domain.state.defaultState,
-        getStorage: () => localStorage,
-      });
-      try {
-        return (await db.load()).state;
-      } finally {
-        db.releaseWriteAccess();
-      }
-    });
-  }
-  let browser;
-  return (async () => {
-    browser = await launchBrowser();
-    for (const width of [1440, 390, 320]) {
-      const page = await browser.newPage({
-        locale: "zh-CN",
-        viewport: { width, height: 1000 },
-        timezoneId: "Asia/Shanghai",
-        reducedMotion: "reduce",
-      });
-      const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      await page.route(/^https?:/, (route) => route.abort());
-      await page.clock.setFixedTime(new Date("2026-09-15T04:00:00Z"));
-      await page.addInitScript((state) => {
-        if (!localStorage.getItem("batch-reset-seed")) {
-          localStorage.setItem("worktime-local-v1", JSON.stringify(state));
-          localStorage.setItem("batch-reset-seed", "yes");
-        }
-      }, plain(initial));
-      await page.goto(pathToFileURL(entry).href);
-      const ready = () =>
-        page.waitForFunction(
-          () =>
-            document.documentElement.dataset.appState === "ready" &&
-            !document.documentElement.classList.contains("app-loading"),
-        );
-      await ready();
-      const baseline = await stored(page);
-      const select = (date) =>
-        page
-          .locator('.day[data-date="' + date + '"] > .day-select')
-          .click({ force: true, position: { x: 10, y: 10 } });
-      await page.locator("#batchToggle").click();
-      assert.equal(await page.locator("#batchReset").isDisabled(), true);
-      assert.equal(await page.locator("#batchResetAll").count(), 0);
-      await select(first);
-      await page.locator("#batchStart").fill("08:00");
-      await page.locator("#batchEnd").fill("22:00");
-      await page.evaluate(() => {
-        const original = IDBDatabase.prototype.transaction;
-        window.batchFailWrites = true;
-        IDBDatabase.prototype.transaction = function (...args) {
-          if (window.batchFailWrites && args[1] === "readwrite")
-            throw new DOMException("test disk full", "QuotaExceededError");
-          return original.apply(this, args);
-        };
-      });
-      await page.locator("#batchReset").click();
-      await page.waitForFunction(() =>
-        document.getElementById("batchError").textContent.includes("保存失败"),
-      );
-      assert.deepEqual(await stored(page), baseline);
-      assert.equal(await page.locator("#batchReset").isEnabled(), true);
-      await page.evaluate(async () => {
-        window.batchFailWrites = false;
-        const pending = document.getElementById("batchReset").onclick();
-        document.getElementById("batchReset").onclick();
-        document.getElementById("batchCancel").onclick();
-        if (document.getElementById("batchBar").classList.contains("hidden"))
-          throw Error("Pending clear must not exit");
-        await pending;
-      });
-      assert.equal(await page.locator("#batchBar").isVisible(), true);
-      assert.equal(await page.locator("#batchReset").isEnabled(), true);
-      assert.equal(
-        await page.locator("#batchSelectionCount").textContent(),
-        "已选 1 天",
-      );
-      const selectedResult = await stored(page);
-      assert.deepEqual(selectedResult.days[first], {
-        oa: baseline.days[first].oa,
-        leaveMinutes: 60,
-        extension: { keep: true },
-      });
-      assert.deepEqual(selectedResult.days[second], baseline.days[second]);
-      assert.deepEqual(
-        selectedResult.days["2027-01-01"],
-        baseline.days["2027-01-01"],
-      );
-      assert.deepEqual(
-        selectedResult.days[untouched],
-        baseline.days[untouched],
-      );
-      assert.deepEqual(
-        selectedResult.days["2026-09-05"],
-        baseline.days["2026-09-05"],
-      );
-      assert.deepEqual(
-        selectedResult.days["2025-08-01"],
-        baseline.days["2025-08-01"],
-      );
-      assert.deepEqual(selectedResult.timeTemplates, baseline.timeTemplates);
-      await page.reload();
-      await ready();
-      assert.deepEqual(await stored(page), selectedResult);
-      assert.deepEqual(errors, []);
-      await page.close();
-    }
-    console.log(
-      "Selected-only deletion passed: one click, failure/retry, duplicate guards, preserved fields and months, reload, desktop and mobile.",
-    );
-  })().finally(async () => browser?.close());
-}
-
 async function verifyLayout() {
   const assert = require("node:assert/strict");
   const { pathToFileURL } = require("node:url");
@@ -674,7 +511,7 @@ async function verifyLayout() {
     const directCardHeight = await cardHeight();
     assert.equal(
       await page.locator("#batchSave .button-label").innerText(),
-      "确认",
+      "提交并退出",
     );
     await page.locator("#batchModeToggle").click();
     const hoursInput = page.locator("#batchCalcOvertime");
@@ -693,7 +530,7 @@ async function verifyLayout() {
       () => document.getElementById("batchCalcOvertime").value === "1",
     );
     assert.equal(await cardHeight(), directCardHeight);
-    await page.locator("#batchClearSelection").click();
+    await toggleSelectedDates(page);
     assert.equal(await cardHeight(), directCardHeight);
     await page
       .locator('.day[data-date="2026-10-19"] .day-select')
@@ -719,7 +556,7 @@ async function verifyLayout() {
           const problems = [],
             bounds = form.getBoundingClientRect();
           for (const node of form.querySelectorAll(
-            ".batch-editor-actions button,#batchPreviewStatus,#batchModeToggle,#batchAutoSelect,#batchClearSelection,#batchNextToggle",
+            ".batch-editor-actions button,#batchPreviewStatus,#batchMode,#batchNextToggle",
           )) {
             const box = node.getBoundingClientRect();
             if (box.left < bounds.left - 1 || box.right > bounds.right + 1)
@@ -729,51 +566,6 @@ async function verifyLayout() {
           }
           const rect = (id) =>
             form.querySelector("#" + id).getBoundingClientRect();
-          for (const group of form.querySelectorAll(".batch-button-group")) {
-            const children = [...group.children];
-            if (getComputedStyle(group).borderTopWidth !== "1px")
-              problems.push("group outer border");
-            for (const [index, child] of children.entries()) {
-              const style = getComputedStyle(child);
-              if (
-                style.borderTopWidth !== "0px" ||
-                style.borderRightWidth !== "0px" ||
-                style.borderBottomWidth !== "0px" ||
-                style.borderLeftWidth !== (index ? "1px" : "0px")
-              )
-                problems.push(child.id + " double border");
-              if (
-                style.borderTopLeftRadius !== "0px" ||
-                style.borderTopRightRadius !== "0px"
-              )
-                problems.push(child.id + " rounded inner edge");
-            }
-          }
-          const toolbar = rect("batchModeToggle");
-          const selection = rect("batchAutoSelect");
-          const selectionGroup = form
-            .querySelector(".batch-selection-group")
-            .getBoundingClientRect();
-          if (
-            Math.abs(selectionGroup.width - toolbar.width) > 1 ||
-            Math.abs(selectionGroup.height - toolbar.height) > 1 ||
-            Math.abs(selectionGroup.top - toolbar.top) > 1
-          )
-            problems.push("toolbar height mismatch");
-          const footer = form.querySelector(".batch-editor-actions");
-          const clear = rect("batchReset");
-          const gap = parseFloat(getComputedStyle(footer).columnGap);
-          if (
-            Math.abs(
-              clear.width / (footer.getBoundingClientRect().width - 2 * gap) -
-                0.4,
-            ) > 0.01
-          )
-            problems.push("delete must occupy two fifths");
-          if (Math.abs(rect("batchSave").width - rect("batchCancel").width) > 1)
-            problems.push("cancel/save widths differ");
-          if (Math.abs(toolbar.top - selection.top) > 2)
-            problems.push("toolbar controls wrap");
           const start = rect("batchStart"),
             end = rect("batchEnd"),
             next = rect("batchNextToggle");
@@ -790,35 +582,20 @@ async function verifyLayout() {
           const actions = form
             .querySelector(".batch-editor-actions")
             .getBoundingClientRect();
-          const toolbarBottom = form
-            .querySelector(".batch-toolbar")
-            .getBoundingClientRect().bottom;
-          if (rect("batchReset").top - toolbarBottom < 12)
-            problems.push("batch tools too close to action buttons");
-          const batchFooter = form.querySelector(".batch-footer");
-          const divider =
-            batchFooter.getBoundingClientRect().top +
-            parseFloat(getComputedStyle(batchFooter, "::before").top);
-          if (divider <= toolbarBottom || divider >= rect("batchReset").top)
-            problems.push("divider must sit between both button rows");
+          const continueButton = rect("batchSubmitContinue");
+          const exitButton = rect("batchSave");
+          if (Math.abs(continueButton.width - actions.width * 0.4) > 1)
+            problems.push("submit and continue width");
+          if (Math.abs(exitButton.width - actions.width * 0.5) > 1)
+            problems.push("submit and exit width");
           if (
-            status.top < actions.bottom - 1 ||
-            status.top - actions.bottom > 20
+            Math.abs(continueButton.right - actions.right) > 1 ||
+            Math.abs(exitButton.right - actions.right) > 1 ||
+            exitButton.top < continueButton.bottom
           )
-            problems.push("summary detached from footer");
-          const buttons = [
-            ...form.querySelectorAll(".batch-editor-actions button"),
-          ];
-          if (
-            buttons.some(
-              (button) =>
-                Math.abs(
-                  button.getBoundingClientRect().top -
-                    buttons[0].getBoundingClientRect().top,
-                ) > 2,
-            )
-          )
-            problems.push("desktop action wrap");
+            problems.push("submit buttons must stack at the right edge");
+          if (status.bottom > rect("batchInputSection").top + 1)
+            problems.push("preview must be above the form inputs");
           return problems;
         });
         assert.deepEqual(issues, [], `${language} ${width}`);
@@ -882,10 +659,9 @@ async function verifyLayout() {
         form.classList.contains("motion-sidebar-forward") ||
         form.classList.contains("motion-sidebar-back");
 
-      document.getElementById("batchCancel").click();
+      document.getElementById("batchToggle").click();
       const exit = {
         page: hasPageMotion(dayForm),
-        toolbar: !!document.querySelector(".batch-toolbar-outgoing"),
         title: document.getElementById("editorDate").getAnimations().length > 0,
       };
       document.getElementById("batchToggle").click();
@@ -896,25 +672,19 @@ async function verifyLayout() {
           title:
             document.querySelector(".batch-editor-header h2").getAnimations()
               .length > 0,
-          toolbar: batchForm
-            .querySelector(".batch-toolbar")
-            .getAnimations()
-            .some(
-              (animation) => animation.animationName === "batch-toolbar-enter",
-            ),
         },
       };
     });
     assert.deepEqual(editorMotion, {
-      exit: { page: false, toolbar: true, title: true },
-      enter: { page: false, toolbar: true, title: true },
+      exit: { page: false, title: true },
+      enter: { page: false, title: true },
     });
     // Check the painted baseline immediately before and after animation cleanup.
     // Ink alignment owns transform and may refresh while the title is entering.
     for (const batch of [false, true, false, true]) {
-      await page.evaluate((batch) => {
-        document.getElementById(batch ? "batchToggle" : "batchCancel").click();
-      }, batch);
+      await page.evaluate(() => {
+        document.getElementById("batchToggle").click();
+      });
       const baseline = await page.evaluate(async (batch) => {
         const title = document.querySelector(
           batch ? ".batch-editor-header h2" : "#editorDate",
@@ -968,7 +738,7 @@ async function verifyLayout() {
         ),
       0,
     );
-    await page.locator("#batchCancel").click();
+    await page.locator("#batchToggle").click();
     assert.equal(await page.locator("#nextMonth").isEnabled(), true);
     assert.equal(
       await page.locator("#monthTitle").getAttribute("aria-disabled"),
@@ -992,7 +762,7 @@ async function verifyLayout() {
                 .querySelector(".workspace > .editor")
                 .getBoundingClientRect();
               const ids = batch
-                ? ["batchReset", "batchCancel", "batchSave"]
+                ? ["batchSubmitContinue", "batchSave"]
                 : [
                     document.getElementById("dayLeaveToggle").disabled
                       ? "plannedOvertimeToggle"
@@ -1032,7 +802,7 @@ async function verifyLayout() {
           const direct = await geometry(true);
           await page.locator("#batchModeToggle").click();
           const overtime = await geometry(true);
-          await page.locator("#batchCancel").click();
+          await page.locator("#batchToggle").click();
           const returned = await geometry(false);
           // Each page owns its geometry; only compare states of the same page.
           for (const [mode, actual, expected] of [
@@ -1066,7 +836,6 @@ async function verifyLayout() {
 
 (async () => {
   await verifyFill();
-  await verifyClear();
   await verifyLayout();
 })().catch((error) => {
   console.error(error);

@@ -44,17 +44,6 @@ WorkTimeApp.ui.createSiteFooter = function (host, expanded = false) {
   if (expanded) {
     meta.querySelectorAll("[id]").forEach((node) => node.removeAttribute("id"));
   }
-  const activity = document.createElement("span");
-  activity.className = "site-audio-activity";
-  activity.hidden = true;
-  activity.tabIndex = 0;
-  activity.setAttribute("role", "status");
-  activity.dataset.hint = "detail";
-  activity.innerHTML =
-    '<svg class="ui-icon" aria-hidden="true"><use href="#icon-text-to-speech"/></svg><svg class="ui-icon site-audio-spinner" aria-hidden="true"><use href="#icon-progress-activity"/></svg><svg class="site-audio-divider" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4v8"/></svg>';
-  // The source may already contain the calendar's live indicator.
-  meta.querySelector(".site-audio-activity")?.remove();
-  meta.prepend(activity);
   const footer = expanded ? document.createElement("footer") : host;
   const status = document.createElement("div");
   status.className = "site-footer-status";
@@ -68,158 +57,10 @@ WorkTimeApp.ui.createSiteFooter = function (host, expanded = false) {
     status.append(meta);
   }
   const disposePlayback = WorkTimeApp.ui.footerPlayback.mount(status);
-  const idle = WorkTimeApp.services.vocabularyIdle;
-  let detailTimer = null,
-    pendingPhase = "",
-    displayedDetail = "";
-  function cancelDetail() {
-    clearTimeout(detailTimer);
-    detailTimer = null;
-    pendingPhase = "";
-  }
-  function setHint(label) {
-    if (activity.dataset.dateMarkerHint !== label)
-      activity.dataset.dateMarkerHint = label;
-    if (activity.getAttribute("aria-label") !== label)
-      activity.setAttribute("aria-label", label);
-  }
-  function updateLabel(state, detail = displayedDetail) {
-    displayedDetail = detail;
-    // Preparation runs again between batches; only cache validity determines
-    // whether the count is known, independently of the worker lifecycle.
-    const progressKnown =
-      state.available &&
-      state.indexStatus === "ready" &&
-      state.progressExact !== false;
-    const label =
-      detail +
-      "\n" +
-      WorkTimeApp.i18n.t("footer.audioSynthesizers", {
-        count: state.poolSize,
-      }) +
-      "\n" +
-      WorkTimeApp.i18n.t("footer.audioProgress", {
-        completed: progressKnown ? state.generatedTotal : "?",
-        total: state.audioTotal,
-      });
-    setHint(label);
-  }
-  function refresh() {
-    const state = idle.state;
-    const model = WorkTimeApp.services.vocabularyModels?.state;
-    if (model && ["downloading", "importing"].includes(model.phase)) {
-      cancelDetail();
-      displayedDetail = "";
-      activity.hidden = false;
-      activity.classList.add("is-busy");
-      const downloading = model.phase === "downloading";
-      const total = downloading ? model.modelTotal || model.total : model.total;
-      const loaded =
-        downloading && model.modelTotal ? model.modelLoaded : model.loaded;
-      const label = [
-        WorkTimeApp.i18n.t("vocabulary.models_" + model.phase),
-        ...(downloading && model.accent
-          ? [
-              WorkTimeApp.i18n.t(
-                "vocabulary.model" + model.accent.toUpperCase(),
-              ),
-            ]
-          : []),
-        ...(total
-          ? [
-              Math.floor((loaded / total) * 100) +
-                "%" +
-                (downloading
-                  ? " · " + (total / 1024 / 1024).toFixed(1) + " MiB"
-                  : ""),
-            ]
-          : []),
-      ].join(downloading ? "\n" : " ");
-      setHint(label);
-      return;
-    }
-    activity.removeAttribute("data-hint-text");
-    if (
-      idle.settings.enabled === false ||
-      ["disabled", "paused", "complete"].includes(state.audioPhase)
-    ) {
-      activity.hidden = true;
-      activity.classList.remove("is-busy");
-      cancelDetail();
-      displayedDetail = "";
-      return;
-    }
-    // Consecutive words share one activity session. Hiding here restarts the
-    // spinner and closes the tooltip at every synthesis completion.
-    if (state.audioPhase === "betweenWords") {
-      cancelDetail();
-      if (displayedDetail) updateLabel(state);
-      return;
-    }
-    activity.hidden =
-      state.audioPhase.startsWith("waiting") || state.audioPhase === "otherTab";
-    // Do not replace the open hint with a transient inter-word waiting label.
-    if (activity.hidden) {
-      cancelDetail();
-      displayedDetail = "";
-      return;
-    }
-    // Indexing, cache checks and saving belong to the same activity session;
-    // worker-level busy flags may briefly fall between these stages.
-    activity.classList.toggle(
-      "is-busy",
-      !["error", "capacity", "folder", "unsupported", "complete"].includes(
-        state.audioPhase,
-      ),
-    );
-    const phase =
-      state.audioPhase === "generating" && state.generatingKind
-        ? "generating_" + state.generatingKind
-        : state.audioPhase;
-    const detail = WorkTimeApp.i18n.t("footer.audioPhase_" + phase);
-    const transient = [
-      "checkingFolder",
-      "loadingAssets",
-      "scanningCache",
-      "buildingQueue",
-      "checkingFiles",
-      "checkingBrowser",
-      "loadingResources",
-      "loadingModel",
-      "initializingModel",
-      "loading",
-      "ready",
-    ].includes(state.audioPhase);
-    if (transient && displayedDetail && detail !== displayedDetail) {
-      if (pendingPhase !== state.audioPhase) {
-        cancelDetail();
-        pendingPhase = state.audioPhase;
-        detailTimer = setTimeout(() => {
-          cancelDetail();
-          updateLabel(idle.state, detail);
-        }, 650);
-      }
-      updateLabel(state);
-    } else {
-      cancelDetail();
-      updateLabel(state, detail);
-    }
-  }
-  const unsubscribe = idle.subscribe(refresh);
-  document.addEventListener("worktime:modelschange", refresh);
-  document.addEventListener("worktime:languagechange", refresh);
-  refresh();
   return () => {
     disposePlayback();
-    cancelDetail();
-    unsubscribe();
-    document.removeEventListener("worktime:modelschange", refresh);
-    document.removeEventListener("worktime:languagechange", refresh);
     if (expanded) footer.remove();
-    else {
-      activity.remove();
-      status.replaceWith(meta);
-    }
+    else status.replaceWith(meta);
   };
 };
 /** Coordinate owned views and the shared footer boundary; no persistence access. */
@@ -256,24 +97,44 @@ WorkTimeApp.ui.createWorkspace = function ({
       tabs.parentElement.style.setProperty("--sidebar-tabs-height", value);
     }
   }
-  function render({ animateEditorUpdate = false } = {}) {
+  function render({
+    animateEditorUpdate = false,
+    animateCalendarContent = true,
+    revealImportDeletion = false,
+    revealImportedDates,
+    startPhase,
+    startCalendarTiming,
+  } = {}) {
     if (disposed) return;
     notifications.renderOAStaleNotice();
     renderStats();
-    renderCalendar();
+    startPhase?.("calendarRefresh");
+    renderCalendar(false, {
+      animateContent: animateCalendarContent,
+      revealImportDeletion,
+      revealImportedDates,
+      startTiming: startCalendarTiming,
+    });
+    startPhase?.("workspaceRefresh");
     renderEditor({ animateUpdate: animateEditorUpdate });
     renderAgenda();
     notifications.updateNotificationEmptyState();
   }
   function leaveBatch() {
     if (disposed || !model.batchMode || model.batchSaving) return;
+    const motion = WorkTimeApp.ui.rightSidebarMotion;
+    if (motion) return motion.run("dayEditor", leaveBatchNow);
+    leaveBatchNow();
+  }
+  function leaveBatchNow() {
+    if (disposed || !model.batchMode || model.batchSaving) return;
     model.batchMode = false;
     model.calendarSelected = null;
     model.batchDays.clear();
     model.batchAnchor = null;
+    model.batchCutoff = null;
     model.batchInput = null;
     model.batchDraft = null;
-    model.batchStaged = [];
     model.batchPreview = null;
     renderStats();
     renderCalendar();
@@ -350,6 +211,7 @@ WorkTimeApp.ui.createWorkspace = function ({
     dateChanged(today) {
       if (disposed) return;
       model.today = today;
+      if (!$("settingsPane").hidden) refreshSettings();
       onDateChanged();
       notifications.renderOAStaleNotice();
       renderStats();

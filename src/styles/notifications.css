@@ -12,13 +12,12 @@
   unicode-range: U+0000-024F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF;
 }
 body .editor .sidebar-functions .date-info-area > #editorInfo {
-  --notice-gutter: 6px;
-  --notice-scroll-gap: 10px;
+  --notice-panel-surface: var(--theme-surface-paper, var(--paper));
+  --notice-filter-inset: 6px;
   --notification-font: "HWorkTime Notification Latin", var(--font-ui-medium);
   position: relative;
   display: block;
-  padding-block: 0;
-  padding-inline: var(--notice-gutter) 0;
+  padding: 0;
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -37,9 +36,10 @@ body .editor #editorInfo .notification-summary {
   align-items: center;
   gap: 0;
   min-height: 0;
-  padding: 0;
+  padding-inline: var(--notice-filter-inset);
   overflow: hidden;
   box-sizing: border-box;
+  pointer-events: none;
   color: var(--muted);
   font-size: 11px;
   line-height: 1.4;
@@ -84,19 +84,23 @@ body .editor #editorInfo .notification-total {
   padding: 4px 0;
   border: 0;
   border-radius: 3px;
-  background: transparent;
+  background: var(--notice-panel-surface);
   color: inherit;
   box-shadow: none;
   font: inherit;
   cursor: pointer;
+  pointer-events: auto;
   overflow-wrap: anywhere;
 }
 body .editor #editorInfo .notification-total > .ui-icon {
   width: 16px;
   height: 16px;
 }
-body .editor #editorInfo .notification-total:is(:hover, [aria-pressed="true"]) {
-  background: color-mix(in srgb, currentColor 10%, transparent);
+body
+  .editor
+  #editorInfo
+  .notification-total:is(:hover:enabled, [aria-pressed="true"]) {
+  background: color-mix(in srgb, currentColor 10%, var(--notice-panel-surface));
 }
 body
   .editor
@@ -116,9 +120,9 @@ body .editor #editorInfo .notification-clear {
   margin-block-start: 4px;
 }
 body .editor #editorInfo .notification-clear:disabled {
-  opacity: 0.35;
+  opacity: 1;
   cursor: default;
-  background: transparent;
+  color: color-mix(in srgb, var(--muted) 35%, var(--notice-panel-surface));
 }
 body .editor #editorInfo .notification-total.tone-error {
   color: var(--ui-danger);
@@ -132,7 +136,7 @@ body .editor #editorInfo .notification-list {
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
-  width: calc(100% - var(--sidebar-tab-width) - var(--notice-gutter));
+  width: 100%;
   height: 100%;
   box-sizing: border-box;
   min-width: 0;
@@ -151,8 +155,10 @@ body .editor #editorInfo .notification-scroll-track {
   position: absolute;
   z-index: 1;
   inset-block: 6px;
-  inset-inline-end: calc(var(--sidebar-tab-width) + var(--notice-gutter));
-  width: var(--notice-scroll-gap);
+  inset-inline-end: calc(
+    var(--sidebar-tab-width) - var(--notice-filter-inset) + 2px
+  );
+  width: var(--notice-filter-inset);
   cursor: pointer;
   touch-action: none;
 }
@@ -219,16 +225,17 @@ body .editor #editorInfo .notification-filter-empty {
   text-align: center;
 }
 body .editor #editorInfo .info-notification {
+  --notice-row-inset: 6px;
   display: flex;
   align-items: flex-start;
   box-sizing: border-box;
   flex: none;
   gap: 7px;
-  width: 100%;
   min-width: 0;
-  margin: 0;
-  padding: 7px 8px;
-  padding-inline-end: calc(8px + var(--notice-scroll-gap));
+  margin-block: 0;
+  margin-inline: var(--notice-row-inset) calc(var(--sidebar-tab-width) + 4px);
+  padding-block: 7px;
+  padding-inline: calc(15px - var(--notice-row-inset)) 8px;
   border: 0;
   border-radius: 0;
   box-shadow: none;
@@ -241,14 +248,14 @@ body .editor #editorInfo .info-notification.tone-error {
   background: color-mix(
     in srgb,
     var(--ui-danger) 8%,
-    var(--theme-surface-paper, var(--paper))
+    var(--notice-panel-surface)
   );
 }
 body .editor #editorInfo .info-notification.tone-warning {
   background: color-mix(
     in srgb,
     var(--warning, #986719) 10%,
-    var(--theme-surface-paper, var(--paper))
+    var(--notice-panel-surface)
   );
 }
 body .editor #editorInfo .notification-icon {

@@ -97,6 +97,16 @@ WorkTimeApp.ui.createCalendarWeather = function ({
       settle();
     for (const picture of new Set([...animations.keys(), ...decodes.keys()]))
       if (!picture.isConnected) cancel(picture);
+    if (calendar.classList.contains("is-schedule-preview")) {
+      for (const picture of calendar.querySelectorAll(
+        ".calendar-weather-icon, .calendar-weather-outgoing",
+      )) {
+        cancel(picture);
+        picture.parentElement?.classList.remove("has-weather");
+        picture.remove();
+      }
+      return;
+    }
     if (calendar.classList.contains("year-calendar")) return;
     const value = weather.snapshot();
     const today = businessDate(now());

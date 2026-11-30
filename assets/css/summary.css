@@ -1742,16 +1742,6 @@ body .summary-sidebar #importDialog .import-footer-actions { grid-template-colum
 .sidebar-history-heading h3 { margin: 0; font-size: 1rem; }
 .sidebar-history-heading > span { font-size: 0.785714rem; white-space: nowrap; }
 body .summary-sidebar .sidebar-import-history .import-history-item h3 { font-size: 1rem; }
-body .summary-sidebar .sidebar-import-history .import-history-item .row button {
-  --control-height: 1.428571rem;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  padding: 0;
-  width: 1.428571rem;
-  height: 1.428571rem;
-}
-body .summary-sidebar .sidebar-import-history .import-history-item .row button .ui-icon { width: 1.142857rem; height: 1.142857rem; }
 /* Override the shared button surface for the history's lightweight icon actions. */
 body #importDialog #importHistoryList .import-history-item .row button.ui-button,
 body #importDialog #importHistoryList .import-history-item .row button.ui-button:hover {

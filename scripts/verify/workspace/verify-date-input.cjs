@@ -675,9 +675,19 @@ async function personalIntegration() {
   );
   assert.equal(controller.hasDraft(), true);
   assert.ok(errors.includes("VALIDATION"));
-  element("workCity").value = "深圳市";
-  event(element("personalSettingsForm"), "input");
+  const writeCount = writes.length;
+  const forwardInput = (target) => {
+    const next = new Event("input");
+    Object.defineProperty(next, "target", { value: target });
+    element("personalSettingsForm").dispatchEvent(next);
+  };
+  forwardInput(element("workCityTrigger"));
   await new Promise(setImmediate);
+  assert.equal(writes.length, writeCount, "Only committed city values save");
+  element("workCity").value = "深圳市";
+  forwardInput(element("workCity"));
+  await new Promise(setImmediate);
+  assert.equal(writes.length, writeCount + 1);
   assert.equal(state.personal.workCity, "深圳市");
   assert.equal(
     state.personal.employmentDate,

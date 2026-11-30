@@ -365,14 +365,14 @@ async function verifyLifecycle() {
   guarded.render();
   assert.equal(
     guardedRequests.length,
-    0,
-    "Late-data reveal must not stack over page entry",
+    2,
+    "Report late mounts to the coordinator before paint, even during entry",
   );
   guarded.records.historyTransitioning = false;
   guarded.render();
   assert.equal(
     guardedRequests.length,
-    1,
+    3,
     "Page handoff retries the rows that arrived while it was running",
   );
   guarded.dispose();
@@ -659,6 +659,34 @@ async function verifyLifecycle() {
   interrupted.advance(1);
   assert.equal(interrupted.effects.length, 7);
   interrupted.dispose();
+
+  const staleTimer = fixture();
+  staleTimer.records.historyVisible = true;
+  staleTimer.render();
+  staleTimer.advance(299);
+  // The controller can advance the visit before React cleans up old effects.
+  staleTimer.records.historySession++;
+  staleTimer.advance(1);
+  assert(!staleTimer.records.historySkeletonElapsed);
+  staleTimer.advance(300);
+  assert(staleTimer.records.historySkeletonElapsed);
+  staleTimer.dispose();
+
+  const staleReveal = fixture();
+  staleReveal.records.historyVisible = true;
+  staleReveal.records.historyLoadStatus = "ready";
+  staleReveal.records.historySkeletonElapsed = true;
+  staleReveal.records.history = [{ id: "stale" }];
+  staleReveal.document.hidden = true;
+  staleReveal.render();
+  staleReveal.records.historySession++;
+  staleReveal.records.history = [];
+  staleReveal.records.historyLoadStatus = "loading";
+  staleReveal.records.historySkeletonElapsed = false;
+  staleReveal.visibility(false);
+  assert.equal(staleReveal.effects.length, 0);
+  assert(!staleReveal.records.historyRevealed);
+  staleReveal.dispose();
 
   const hiddenMidway = fixture();
   hiddenMidway.records.historyVisible = true;

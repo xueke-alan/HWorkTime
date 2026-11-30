@@ -17,16 +17,20 @@ const icon = (href: string) => (
   </svg>
 );
 
-export function DayResetButton() {
+export function DayResetButton({ batch = false }: { batch?: boolean }) {
+  const hint = batch ? "重置" : "重置当天填写";
+  const hintKey = batch ? "copy.3d81345303" : "copy.26490f361a";
   return (
     <Button
-      id="clearManual"
+      id={batch ? "batchResetTime" : "clearManual"}
+      className="manual-time-reset"
       size="small"
       htmlType="button"
-      data-hint-text="重置当天填写"
-      aria-label="重置当天填写"
-      data-i18n-hint-text="copy.26490f361a"
-      data-i18n-aria-label="copy.26490f361a"
+      data-hint-text={hint}
+      aria-label={hint}
+      aria-controls={batch ? "batchStart batchEnd" : undefined}
+      data-i18n-hint-text={hintKey}
+      data-i18n-aria-label={hintKey}
       autoInsertSpace={false}
       icon={icon("#icon-eraser")}
     >

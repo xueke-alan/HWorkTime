@@ -2,10 +2,22 @@
 importScripts("./offline-shell.js");
 const SHELL = self.WORKTIME_SHELL;
 const CACHE = SHELL.cache;
+const RUNTIME = CACHE.replace("worktime-shell-", "worktime-app-runtime-");
 const ENTRY = new URL("./index.html", self.registration.scope).href;
 const PRECACHE = new Set(
   SHELL.assets.map((asset) => new URL(asset, self.registration.scope).href),
 );
+const APPS = new Map(SHELL.apps.map((app) => [app.id, app]));
+const APP_URLS = new Map();
+const INSTALLING = new Map();
+const absoluteUrl = (file) => new URL(file, self.registration.scope).href;
+const marker = absoluteUrl(".worktime-offline-pack");
+for (const app of APPS.values())
+  for (const file of app.files) {
+    const url = absoluteUrl(file);
+    if (!APP_URLS.has(url)) APP_URLS.set(url, []);
+    APP_URLS.get(url).push({ app, file });
+  }
 function executableAssetType(pathname) {
   if (/\.m?js$/i.test(pathname))
     return /^(?:application|text)\/(?:x-)?(?:java|ecma)script$/i;
@@ -18,6 +30,136 @@ function matchesAssetType(response, type) {
     type.test(response?.headers.get("content-type")?.split(";")[0].trim() || "")
   );
 }
+async function appReady(app) {
+  if (!(await caches.match(marker, { cacheName: app.cache }))) return false;
+  const cache = await caches.open(app.cache);
+  const urls = new Set((await cache.keys()).map(({ url }) => url));
+  return app.files.every((file) => urls.has(absoluteUrl(file)));
+}
+async function applicationResponse(url) {
+  const names = await caches.keys();
+  for (const { app, file } of APP_URLS.get(url) || []) {
+    const older = appCacheNames(app, names).filter(
+      (name) => name !== app.cache,
+    );
+    for (const cacheName of [app.cache, ...older]) {
+      if (!(await caches.match(marker, { cacheName }))) continue;
+      const cached = await caches.match(url, { cacheName });
+      // A new pack identifier may still refer to unchanged, installed assets.
+      if (
+        cached &&
+        (cacheName === app.cache || (await verifyResponse(file, cached)))
+      )
+        return cached;
+    }
+  }
+}
+function appCacheNames(app, names) {
+  const prefix = "worktime-app-" + app.id + "-";
+  return names.filter(
+    (name) =>
+      name.startsWith(prefix) &&
+      /^[a-f0-9]{16}$/.test(name.slice(prefix.length)),
+  );
+}
+async function verifyResponse(file, response) {
+  const spec = SHELL.resources[file];
+  if (
+    !response?.ok ||
+    !matchesAssetType(response, executableAssetType(file.split("?")[0]))
+  )
+    return false;
+  let data = await response.clone().arrayBuffer();
+  if (spec.normalize)
+    data = new TextEncoder().encode(
+      new TextDecoder("utf-8", { ignoreBOM: true })
+        .decode(data)
+        .replace(/\r\n?/g, "\n"),
+    );
+  if (data.byteLength !== spec.size) return false;
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+  return (
+    [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("") ===
+    spec.hash
+  );
+}
+async function appDownload(app) {
+  if (await appReady(app)) return;
+  const cache = await caches.open(app.cache);
+  try {
+    await cache.delete(marker);
+    for (const file of app.files) {
+      const url = absoluteUrl(file);
+      let response =
+        (await applicationResponse(url)) || (await caches.match(url));
+      if (!(await verifyResponse(file, response))) {
+        response = await fetch(new Request(url, { cache: "reload" }));
+        if (!(await verifyResponse(file, response)))
+          throw Error("Invalid offline resource: " + file);
+      }
+      await cache.put(url, response);
+    }
+    await cache.put(marker, new Response(app.id));
+  } catch (error) {
+    await caches.delete(app.cache);
+    throw error;
+  }
+  for (const name of appCacheNames(app, await caches.keys()))
+    if (name !== app.cache) await caches.delete(name).catch(() => {});
+}
+function changeApp(app, action) {
+  const pending = INSTALLING.get(app.id);
+  if (pending?.action === action) return pending.task;
+  const task = Promise.resolve(pending?.task)
+    .catch(() => {})
+    .then(async () => {
+      if (action === "offline:download") await appDownload(app);
+      else
+        for (const name of appCacheNames(app, await caches.keys()))
+          await caches.delete(name);
+    })
+    .finally(() => {
+      if (INSTALLING.get(app.id)?.task === task) INSTALLING.delete(app.id);
+    });
+  INSTALLING.set(app.id, { action, task });
+  return task;
+}
+self.addEventListener("message", (event) => {
+  const port = event.ports[0];
+  const { action, id } = event.data || {};
+  if (
+    !port ||
+    !["offline:list", "offline:download", "offline:remove"].includes(action)
+  )
+    return;
+  event.waitUntil(
+    (async () => {
+      try {
+        if (action === "offline:list") {
+          const apps = await Promise.all(
+            [...APPS.values()].map(
+              async ({ id, nameKey, development, size }) => ({
+                id,
+                nameKey,
+                development,
+                size,
+                ready: await appReady(APPS.get(id)),
+              }),
+            ),
+          );
+          port.postMessage({ apps });
+          return;
+        }
+        const app = APPS.get(id);
+        if (!app) throw Error("Unknown offline app");
+        await changeApp(app, action);
+        port.postMessage({ ready: await appReady(app) });
+      } catch {
+        port.postMessage({ error: true });
+      }
+    })(),
+  );
+});
 self.addEventListener("install", (event) => {
   // A failed dependency keeps the previous worker and its complete shell active.
   event.waitUntil(
@@ -40,7 +182,10 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       for (const name of await caches.keys())
-        if (name.startsWith("worktime-shell-") && name !== CACHE)
+        if (
+          (name.startsWith("worktime-shell-") && name !== CACHE) ||
+          (name.startsWith("worktime-app-runtime-") && name !== RUNTIME)
+        )
           await caches.delete(name);
       await self.clients.claim();
     })(),
@@ -55,13 +200,19 @@ self.addEventListener("fetch", (event) => {
   )
     return;
   // Engines own their large binary/offline packages, avoiding duplicate model storage.
-  if (
+  const engineAsset =
     /\/assets\/vendor\/(pikafish|utttai|rapfi|misty-jungle)\//.test(
       url.pathname,
-    ) &&
-    !/\/(manifest|worker|worker-source)\.js$/.test(url.pathname)
-  )
+    ) && !/\/(manifest|worker|worker-source)\.js$/.test(url.pathname);
+  if (engineAsset) {
+    if (APP_URLS.has(url.href))
+      event.respondWith(
+        applicationResponse(url.href)
+          .catch(() => undefined)
+          .then((cached) => cached || fetch(event.request)),
+      );
     return;
+  }
   const navigation = event.request.mode === "navigate";
   const isEntry =
     url.pathname === new URL(ENTRY).pathname ||
@@ -73,6 +224,7 @@ self.addEventListener("fetch", (event) => {
     url.searchParams.has("v") && /\/assets\//.test(url.pathname);
   const cachedFirst = !navigation && (immutable || PRECACHE.has(url.href));
   const assetType = executableAssetType(url.pathname);
+  const optional = !navigation && APP_URLS.has(url.href);
   async function network(cache) {
     const response = await fetch(event.request);
     // A static host can return its HTML entry with 200 for a missing asset.
@@ -101,7 +253,7 @@ self.addEventListener("fetch", (event) => {
   const response = (async () => {
     let cache, cached;
     try {
-      cache = await caches.open(CACHE);
+      cache = await caches.open(optional ? RUNTIME : CACHE);
       cached = await cache.match(
         installedPage
           ? isEntry
@@ -114,6 +266,12 @@ self.addEventListener("fetch", (event) => {
       // Private browsing or storage pressure can disable CacheStorage.
     }
     if ((installedPage || cachedFirst) && cached) return cached;
+    if (optional) {
+      const installed = await applicationResponse(url.href).catch(
+        () => undefined,
+      );
+      if (matchesAssetType(installed, assetType) && installed) return installed;
+    }
     const request = network(cache);
     background.push(request);
     if (navigation && cached) {

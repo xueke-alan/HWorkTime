@@ -63,6 +63,14 @@ class Element {
         if (!this.classList.contains(name))
           this.attrs.class = `${this.attrs.class || ""} ${name}`.trim();
       },
+      toggle: (name, enabled) => {
+        if (enabled) this.classList.add(name);
+        else
+          this.className = this.className
+            .split(" ")
+            .filter((item) => item !== name)
+            .join(" ");
+      },
     };
   }
   get attributes() {
@@ -309,13 +317,19 @@ function fixture() {
       )
         insertions.push({ field, opacity: field.style.opacity });
   };
-  const flags = { loading: false, hidden: false, reduced: false };
+  const flags = {
+    loading: false,
+    hidden: false,
+    reduced: false,
+    artwork: false,
+  };
   const document = {
     activeElement: null,
     get hidden() {
       return flags.hidden;
     },
     documentElement: { classList: { contains: () => flags.loading } },
+    defaultView: { matchMedia: () => ({ matches: flags.reduced }) },
     createElement(tag) {
       if (tag !== "template") return new Element(tag);
       return {
@@ -328,6 +342,7 @@ function fixture() {
   };
   const W = {
     ui: {
+      motion: { calendar: { contentDuration: 300, easing: "ease-out" } },
       native: {
         createElement: (tag) => new Element(tag),
       },
@@ -346,7 +361,7 @@ function fixture() {
       animationCompat: {
         preference: () => ({ matches: flags.reduced }),
         animate(field, frames, options) {
-          if ("opacity" in frames[0])
+          if ("opacity" in frames[0] && !options.pseudoElement)
             assert.equal(
               field.style.opacity,
               String(frames[0].opacity),
@@ -396,6 +411,7 @@ function fixture() {
     Element,
     getComputedStyle: (field, pseudo) => {
       styleReads++;
+      const artwork = flags.artwork && pseudo === "::before";
       const toggle = field.closest(".source-toggle"),
         secondary =
           toggle &&
@@ -407,7 +423,8 @@ function fixture() {
           ? "#c87318"
           : "#19876b",
         display: "block",
-        content: pseudo ? "none" : "normal",
+        content: artwork ? '\"\"' : pseudo ? "none" : "normal",
+        backgroundImage: artwork ? "url(holiday.svg)" : "none",
         transform:
           field.sampleTransform ||
           (secondary
@@ -430,6 +447,7 @@ function fixture() {
     document,
     weatherLayer: { refresh() {} },
     numbers: {
+      settle() {},
       set(field, value, options) {
         numberMotions.push(options.motion);
         numberWrites.push({ field, value, options });
@@ -457,10 +475,91 @@ function fixture() {
   };
 }
 async function main() {
-  const batch = fixture();
   const batchDates = Array.from({ length: 42 }, (_, index) =>
     new Date(Date.UTC(2026, 10, index + 1)).toISOString().slice(0, 10),
   );
+  const scheduleTimes = (start) => [start + "–17:30", "12:00–13:30", "—"];
+  for (const reduced of [false, true]) {
+    const preview = fixture();
+    preview.flags.reduced = reduced;
+    preview.render(
+      "attendance",
+      batchDates.map((date) => card(date, true)),
+      {
+        animateContent: false,
+      },
+    );
+    const header = preview.calendar.querySelector(".daytop");
+    const attendance = preview.calendar.querySelector(".daytime");
+    const before = preview.stats().styleReads;
+    const writes = preview.numberWrites.length;
+    preview.renderer.updateSchedulePreview(() => scheduleTimes("08:00"));
+    assert.equal(preview.calendar.querySelector(".daytop"), header);
+    assert.ok(preview.calendar.classList.contains("is-schedule-preview"));
+    assert.equal(preview.calendar.querySelector(".daytime"), attendance);
+    assert.equal(preview.numberWrites.length - writes, batchDates.length * 3);
+    assert.ok(
+      preview.numberWrites
+        .slice(writes)
+        .every(
+          ({ field, options }) =>
+            field.parentElement.matches(".day-schedule-preview") &&
+            options.animateInitial === false,
+        ),
+    );
+    assert.equal(preview.stats().styleReads, before);
+    assert.equal(
+      preview.calendar.querySelector(".day-schedule-preview").children.length,
+      3,
+    );
+    const moving = preview.effects.length;
+    assert.equal(moving, reduced ? 0 : 42);
+    if (!reduced)
+      assert.ok(
+        preview.effects.some(({ field }) =>
+          field.matches(".day-schedule-preview"),
+        ),
+      );
+    const body = preview.calendar.querySelector(".day-schedule-preview");
+    const updatedTimes = ["08:30–17:30", "12:15–13:45", "17:30–18:00"];
+    const initialWrites = preview.numberWrites.length;
+    preview.renderer.updateSchedulePreview(() => updatedTimes);
+    assert.equal(preview.calendar.querySelector(".day-schedule-preview"), body);
+    assert.deepEqual(
+      body.children.map((field) => field.textContent),
+      updatedTimes,
+    );
+    const updatedWrites = preview.numberWrites.slice(initialWrites);
+    assert.equal(updatedWrites.length, batchDates.length * 3);
+    assert.ok(
+      updatedWrites.every(
+        ({ options }) => options.motion === !reduced && options.preserveText,
+      ),
+    );
+    preview.renderer.updateSchedulePreview(() => updatedTimes);
+    assert.equal(
+      preview.numberWrites.length,
+      initialWrites + updatedWrites.length,
+    );
+    assert.equal(preview.effects.length, moving);
+    preview.renderer.updateSchedulePreview(null);
+    assert.equal(preview.calendar.querySelector(".daytop"), header);
+    assert.equal(
+      preview.calendar.classList.contains("is-schedule-preview"),
+      false,
+    );
+    assert.equal(preview.calendar.querySelector(".daytime"), attendance);
+    assert.equal(preview.calendar.querySelector(".day-schedule-preview"), null);
+    assert.equal(preview.stats().styleReads, before);
+    await settle(preview.effects);
+    assert.equal(
+      preview.calendar.querySelectorAll(".calendar-day-content-outgoing")
+        .length,
+      0,
+    );
+    preview.renderer.dispose();
+  }
+  const batch = fixture();
   const month = fixture();
   const monthCards = (editedHours) =>
     batchDates.map((date, index) => {
@@ -510,6 +609,12 @@ async function main() {
       if (enabled) {
         if (index < 21) node.classList.add("batch-eligible");
         else node.setAttribute("aria-disabled", "true");
+        if (index === 0) {
+          node
+            .querySelector(".daytop")
+            .append(new Element("span", "date-markers batch-date-checkbox"));
+          if (preview) node.classList.add("batchselected");
+        }
       }
       if (preview) {
         const average = node.querySelector(".day-average");
@@ -526,9 +631,11 @@ async function main() {
     ".day, .dayhours, .day-footer, .day-average, .daystatus, .worktime-corner",
   );
   for (let index = 0; index < 3; index++) {
+    let checkbox;
     for (const [mode, enabled, preview] of [
       ["enter", true, false],
       ["preview", true, true],
+      ["uncheck", true, false],
       ["leave", false, false],
     ]) {
       batch.render(`${mode} batch ${index}`, batchCards(enabled, preview), {
@@ -546,6 +653,22 @@ async function main() {
         "Opacity transitions must stay connected, including the lower rows",
       );
       assert.equal(batch.effects.length, 0, "CSS alone owns batch dimming");
+      const marker = batch.calendar.querySelector(".batch-date-checkbox");
+      if (mode === "enter") {
+        assert(marker);
+        checkbox = marker;
+      } else if (enabled) {
+        assert.equal(
+          marker,
+          checkbox,
+          "Keep the checkbox transition connected",
+        );
+        assert.equal(
+          marker.closest(".day").classList.contains("batchselected"),
+          preview,
+        );
+        assert(!batch.detachments.includes(marker));
+      }
       assert.equal(
         batch.calendar.querySelector(".day-average-value").textContent,
         preview ? "1.80" : "1.60",
@@ -604,6 +727,16 @@ async function main() {
     "transform 320ms var(--motion-ease)",
   );
   assert.equal(sourceDeclarations["will-change"], "transform");
+  const nextDayTransition = sourceStyles.find((rule) =>
+    rule.selector?.includes(".day-next-day[data-next-day-transition]"),
+  );
+  assert.ok(
+    nextDayTransition?.nodes.some(
+      ({ prop, value }) =>
+        prop === "transition" && value === "opacity 180ms var(--motion-ease)",
+    ),
+    "The next-day marker transitions opacity in both directions",
+  );
   batch.renderer.dispose();
   const batchPlans = fixture();
   const summaryCard = (value) => {
@@ -642,6 +775,38 @@ async function main() {
     "Batch updates need no decorative snapshots",
   );
   batchPlans.renderer.dispose();
+  const artwork = fixture();
+  artwork.flags.artwork = true;
+  const holiday = card("2026-11-28", false);
+  holiday.setAttribute("data-holiday", "holiday");
+  artwork.render("before artwork transition", [holiday], {
+    animateContent: false,
+  });
+  const changedHoliday = holiday.cloneNode(true);
+  changedHoliday.classList.add("rest-overtime");
+  artwork.render("artwork transition", [changedHoliday]);
+  assert.equal(artwork.effects.length, 2, "Artwork crossfades both layers");
+  const outgoingArtwork = artwork.calendar.querySelector(
+    ".calendar-artwork-outgoing",
+  );
+  assert.ok(outgoingArtwork, "The old decoration still paints mid-transition");
+  assert.equal(
+    outgoingArtwork.style.opacity,
+    "0",
+    "Releasing the native fill cannot make the old decoration visible again",
+  );
+  artwork.render("artwork transition", [changedHoliday], {
+    animateContent: false,
+  });
+  assert.ok(
+    !artwork.calendar.contains(outgoingArtwork),
+    "A snapshot cannot keep painting when batch mode disables content motion",
+  );
+  assert.ok(
+    artwork.effects.every((effect) => effect.cancelled),
+    "Both artwork layers stop even when the calendar markup is unchanged",
+  );
+  artwork.renderer.dispose();
   const planned = fixture();
   function plannedCard(label, minutes) {
     const day = card("2026-11-30", false);
@@ -669,7 +834,7 @@ async function main() {
   planned.renderer.dispose();
   const bulk = fixture();
   const dates = Array.from(
-    { length: 21 },
+    { length: 29 },
     (_, index) => "2026-08-" + String(index + 1).padStart(2, "0"),
   );
   bulk.render(
@@ -687,7 +852,7 @@ async function main() {
     dates.map((date) => card(date, false)),
     { animateContent: false },
   );
-  assert.equal(bulk.calendar.children.length, 21);
+  assert.equal(bulk.calendar.children.length, dates.length);
   assert.equal(
     bulk.stats().styleReads,
     readsBeforeDelete,
@@ -697,6 +862,32 @@ async function main() {
     bulk.effects.length,
     0,
     "Bulk deletion must not schedule one animation per disappearing field",
+  );
+  assert.equal(
+    bulk.calendar.querySelectorAll(".calendar-day-content-outgoing").length,
+    0,
+  );
+  bulk.render(
+    "bulk pending",
+    dates.map((date) => {
+      const node = card(date, false);
+      tags(node, ["待录入"]);
+      return node;
+    }),
+    { animateContent: false },
+  );
+  const readsBeforeAdding = bulk.stats().styleReads;
+  bulk.render(
+    "bulk added",
+    dates.map((date) => card(date, true)),
+    {
+      animateContent: false,
+    },
+  );
+  assert.equal(
+    bulk.stats().styleReads,
+    readsBeforeAdding,
+    "Bulk import does not snapshot outgoing status tags",
   );
   assert.equal(
     bulk.calendar.querySelectorAll(".calendar-day-content-outgoing").length,
@@ -1160,6 +1351,40 @@ async function main() {
     retainedToggle.querySelectorAll("[data-source-transition]").length,
     0,
   );
+  const clockRange = (nextDay, priority) => {
+    const node = card("2026-11-20", true),
+      end = new Element("span", "day-time-end"),
+      marker = new Element("span", "day-next-day", "⁺¹");
+    marker.setAttribute("aria-hidden", String(!nextDay));
+    end.append(new Element("span", "day-time-value", "00:00"), marker);
+    node.querySelector(".daytime-content").append(end);
+    if (priority) sourcePair(node, priority);
+    return node;
+  };
+  for (const priority of [null, "oa"]) {
+    const clocks = fixture(),
+      sameDay = clockRange(false, priority),
+      nextDay = clockRange(true, priority);
+    clocks.render("same-day end", [sameDay], { animateContent: false });
+    const marker = clocks.calendar.querySelector(".day-next-day"),
+      source = clocks.calendar.querySelector(".source-toggle");
+    assert.equal(marker.hasAttribute("data-next-day-transition"), false);
+    clocks.render("next-day end", [nextDay]);
+    assert.equal(clocks.calendar.querySelector(".day-next-day"), marker);
+    assert.equal(marker.getAttribute("aria-hidden"), "false");
+    assert.equal(marker.hasAttribute("data-next-day-transition"), true);
+    clocks.render("return to same day", [sameDay]);
+    assert.equal(clocks.calendar.querySelector(".day-next-day"), marker);
+    assert.equal(marker.getAttribute("aria-hidden"), "true");
+    assert.equal(marker.hasAttribute("data-next-day-transition"), true);
+    assert.equal(clocks.calendar.querySelector(".source-toggle"), source);
+    clocks.render("next-day end without motion", [nextDay], {
+      animateContent: false,
+    });
+    assert.equal(marker.getAttribute("aria-hidden"), "false");
+    assert.equal(marker.hasAttribute("data-next-day-transition"), false);
+    clocks.renderer.dispose();
+  }
   const partial = fixture(),
     twoTags = card("2026-11-21", true),
     oneTag = card("2026-11-21", true);

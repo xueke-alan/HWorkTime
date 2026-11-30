@@ -130,29 +130,109 @@ body .editor .theme-settings > legend {
   color: var(--muted);
   overflow-wrap: anywhere;
 }
-body .editor :is(.page-settings-body, #settingsForm .dialog-body) {
+body .editor .page-settings-body {
   padding-block: 16px;
 }
-body .editor .settings-layout {
-  gap: 20px;
-}
-body .editor :is(.settings-schedule, .settings-goal) {
-  min-width: 0;
-}
-body .editor .settings-goal {
-  column-gap: 8px;
-  row-gap: 6px;
-}
-body .editor .settings-work-time,
-body .editor .breakrow,
 body .editor .editor-time-fields {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 36px;
   gap: 8px;
   align-items: end;
 }
+body .editor .work-schedule-settings h3 {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 650;
+}
+body .editor .current-schedule-times {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 4px 10px;
+  margin: 0;
+}
+body .editor .current-schedule-times dt {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+body .editor .current-schedule-times dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+body .editor .work-schedule-settings fieldset {
+  min-inline-size: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+body .editor .schedule-work-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 6px 8px;
+  margin-block-end: 8px;
+}
+body .editor .schedule-work-header > h3 {
+  margin: 0;
+}
+body .editor .schedule-work-header > #scheduleEditToggle {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  position: relative;
+  inset-block-end: 4px;
+}
+body .editor #scheduleEditToggle[data-editing="true"] {
+  --ant-btn-solid-bg-color: color-mix(in srgb, var(--amber) 94%, black);
+  --ant-btn-solid-bg-color-hover: color-mix(in srgb, var(--amber) 88%, black);
+  --ant-btn-solid-bg-color-active: color-mix(in srgb, var(--amber) 82%, black);
+}
+body .editor :is(#scheduleEditFields, #overtimeRequirementsFields):disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+body .editor :is(#scheduleEditFields, #overtimeRequirementsFields):disabled * {
+  pointer-events: none;
+}
+body .editor #scheduleConfirm:disabled {
+  color: var(--muted);
+  background: var(--control-hover);
+  border-color: var(--control-border);
+  cursor: not-allowed;
+}
+body .editor .schedule-time-field {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  grid-template-rows: subgrid;
+  grid-row: span 2;
+}
+body .editor #breaksList .time-input {
+  --time-inline-padding: 2px;
+}
+body .editor .schedule-apply-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 8px;
+  margin-block-start: 12px;
+}
+body .editor .schedule-apply-row .date-input {
+  --date-height: var(--input-height);
+}
+body .editor .schedule-apply-row #scheduleConfirm {
+  grid-column: 1 / -1;
+  justify-self: end;
+}
+body .editor .work-schedule-settings .warnings:empty {
+  display: none;
+}
+body .editor #overtimeRequirementsFields {
+  display: grid;
+  gap: 6px;
+}
 body .editor :is(.settings-requirement-labels, .settings-requirement-inputs) {
   display: grid;
-  grid-column: 1 / -1;
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 body .editor .settings-requirement-labels {
@@ -160,14 +240,14 @@ body .editor .settings-requirement-labels {
   padding-inline: 1px;
 }
 body .editor .settings-requirement-labels > label {
+  padding-inline: 8px 4px;
   color: var(--muted);
   font-size: 12px;
-  line-height: 18px;
-  text-align: center;
+  line-height: 16px;
+  text-align: start;
   overflow-wrap: anywhere;
 }
 body .editor .settings-requirement-inputs {
-  height: var(--input-height);
   overflow: hidden;
   border: 1px solid var(--control-border);
   border-radius: var(--ui-radius);
@@ -184,25 +264,17 @@ body
   border-inline-start: 1px solid var(--control-border);
 }
 body .editor .settings-requirement-inputs > .sidebar-number-field:focus-within {
-  outline: none;
   background: var(--control-hover);
 }
 body .editor .settings-requirement-inputs .ant-input-number-input {
-  height: 100%;
   padding: 0 4px;
   font-weight: 600;
 }
 body .editor #breaksList {
   display: grid;
-  gap: 8px;
-}
-body .editor .settings-breaks {
-  margin-top: 16px;
-}
-body .editor .settings-employment,
-body .editor .settings-select-row {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 4px 8px;
+  margin-block-start: 8px;
 }
 body .editor #employmentDateDescription:has(> #personalSettingsError:empty) {
   display: none;
@@ -211,13 +283,7 @@ body .editor #employmentDateDescription > #personalSettingsError {
   margin: 0;
   white-space: normal;
 }
-body .editor .schedule-editing-date {
-  margin-top: 12px;
-  font-size: 12px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-body .editor :is(.settings-content-divider, .settings-goal) {
+body .editor .settings-content-divider {
   border-color: var(--line);
 }
 body .editor .settings-content-divider {
@@ -225,17 +291,16 @@ body .editor .settings-content-divider {
 }
 body .editor .theme-grid {
   display: grid;
-  grid-template-columns: repeat(var(--theme-count), minmax(0, 1fr));
-  gap: 4px;
   margin-top: 8px;
 }
 body .editor .theme-grid .theme-card {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
   height: 28px;
+  margin: 0;
   padding: 0;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: 4px;
   background: transparent;
   box-shadow: none;
@@ -243,19 +308,43 @@ body .editor .theme-grid .theme-card {
 body .editor .theme-grid .theme-card::before {
   display: none;
 }
-body .editor .theme-grid .theme-card.ant-radio-button-wrapper-checked {
-  border-color: var(--theme-option-color);
+body .editor .theme-grid .theme-card > .ant-radio-button-label,
+body .editor .theme-grid .theme-card::after {
+  grid-area: 1 / 1;
+}
+body .editor .theme-grid .theme-card::after {
+  content: "";
+  width: min(28px, 100%);
+  aspect-ratio: 1;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--theme-option-color) 16%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+body
+  .editor
+  .theme-grid
+  .theme-card:is(
+    :hover:not(.ant-radio-button-wrapper-disabled),
+    :has(:focus-visible)
+  )::after {
+  opacity: 1;
+}
+body .editor .theme-grid .theme-card:has(:focus-visible) {
+  outline: none;
+}
+body .editor .theme-grid .theme-card:has(:focus-visible)::after {
+  outline: 1px dashed var(--theme-option-color);
+  outline-offset: -1px;
 }
 body .editor .theme-swatch {
+  position: relative;
+  z-index: 1;
   display: block;
-  width: 16px;
-  height: 16px;
 }
 body .editor .theme-save-notice:empty {
   display: none;
-}
-body .editor .theme-settings-host {
-  margin-bottom: 16px;
 }
 body .editor .calendar-mascot-setting {
   display: flex;
@@ -661,14 +750,4 @@ body .editor .agenda-schedule-toggle {
 body .editor .vocabulary-mini-expand {
   border: 0;
   background: transparent;
-}
-.sidebar-city-option {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.sidebar-city-option small {
-  color: var(--muted);
-  font-size: 12px;
-  white-space: normal;
 }

@@ -29,7 +29,9 @@ async function unit() {
     failure = false,
     quota = false,
     status = 200,
-    htmlFallback = "";
+    htmlFallback = "",
+    readPack = false,
+    corrupt = "";
   const key = (request) =>
     typeof request === "string" ? request : request.url;
   function assetResponse(body, url) {
@@ -81,15 +83,30 @@ async function unit() {
       open: async (name) => cacheFor(name),
       keys: async () => [...stores.keys()],
       delete: async (name) => stores.delete(name),
+      async match(request, { cacheName } = {}) {
+        for (const name of cacheName ? [cacheName] : stores.keys()) {
+          const found = stores.get(name)?.get(key(request));
+          if (found) return found.clone();
+        }
+      },
     },
     fetch: async (request) => {
       requests++;
       if (failure) throw Error("offline");
-      return assetResponse("network", key(request));
+      const url = key(request);
+      const file = new URL(url).pathname.slice(new URL(scope).pathname.length);
+      const body =
+        readPack && !url.includes(corrupt || "never-matches")
+          ? fs.readFileSync(path.join(root, file))
+          : "network";
+      return assetResponse(body, url);
     },
     URL,
     Request,
     Response,
+    TextEncoder,
+    TextDecoder,
+    crypto: require("node:crypto").webcrypto,
     setTimeout,
     clearTimeout,
   });
@@ -198,8 +215,94 @@ async function unit() {
     undefined,
   );
   assert.equal(requests, outside);
+  quota = false;
+  const { assets, apps, resources } = context.self.WORKTIME_SHELL;
+  assert(
+    !assets.some((asset) =>
+      /\/(game-session\.css|rummikub[^/]*\.js|vocabulary-runtime\.min\.js)/.test(
+        asset,
+      ),
+    ),
+  );
+  assert.equal(new Set(apps.map((app) => app.id)).size, apps.length);
+  const game = apps.find((app) => app.id === "game-2048");
+  const worker = apps.find((app) => app.id === "game-rummikub");
+  assert(
+    worker.files.some((asset) => asset.includes("rummikub/worker-source.js")),
+  );
+  async function message(action, id) {
+    let task, reply;
+    handlers.get("message")({
+      data: { action, id },
+      ports: [
+        {
+          postMessage: (value) => {
+            reply = value;
+          },
+        },
+      ],
+      waitUntil: (value) => {
+        task = value;
+      },
+    });
+    await task;
+    return reply;
+  }
+  assert.equal(
+    (await message("offline:list")).apps.find(({ id }) => id === game.id).ready,
+    false,
+  );
+  assert.equal((await message("offline:download", "absent")).error, true);
+  readPack = true;
+  const asset = game.files.find((file) => file.includes("/2048.js"));
+  corrupt = asset;
+  assert.equal((await message("offline:download", game.id)).error, true);
+  assert.equal(
+    stores.has(game.cache),
+    false,
+    "An incomplete download cannot leave an installed cache",
+  );
+  corrupt = "";
+  const downloads = await Promise.all([
+    message("offline:download", game.id),
+    message("offline:download", game.id),
+  ]);
+  assert(downloads.every((value) => value.ready));
+  assert.equal(
+    (await message("offline:list")).apps.find(({ id }) => id === game.id).ready,
+    true,
+  );
+  const previousCache = game.cache.replace(/[a-f0-9]{16}$/, "0".repeat(16));
+  const installed = stores.get(game.cache);
+  stores.set(previousCache, installed);
+  stores.delete(game.cache);
+  await lifecycle("activate");
+  assert.equal(stores.get(previousCache), installed);
+  failure = true;
+  const content = await (await fetchAsset(asset)).arrayBuffer();
+  assert.equal(
+    Buffer.from(content).toString(),
+    fs.readFileSync(path.join(root, asset.split("?")[0]), "utf8"),
+  );
+  assert.ok(resources[asset].size > 0);
+  const installedUrl = new URL(asset, scope).href;
+  installed.set(installedUrl, assetResponse("older bytes", installedUrl));
+  assert.equal((await fetchAsset(asset)).type, "error");
+  assert.equal((await message("offline:remove", game.id)).ready, false);
+  assert.ok(!stores.has(previousCache));
+  assert.equal((await fetchAsset(asset)).type, "error");
+  failure = false;
+  const jungle = apps.find((app) => app.id === "game-jungle");
+  const wasm = jungle.files.find((file) => file.endsWith(".wasm"));
+  assert.equal((await message("offline:download", jungle.id)).ready, true);
+  failure = true;
+  assert.equal(
+    (await (await fetchAsset(wasm)).arrayBuffer()).byteLength,
+    resources[wasm].size,
+  );
+  assert.equal(stores.get(cacheName).has(new URL(wasm, scope).href), false);
   console.log(
-    "Offline shell: full precache, version cleanup, immutable hits, offline/503 fallback, binary bypass and quota tolerance passed.",
+    "Offline shell: core precache, version cleanup, transport/cache fallback, verified app download, duplicate requests and removal passed.",
   );
 }
 async function browser() {

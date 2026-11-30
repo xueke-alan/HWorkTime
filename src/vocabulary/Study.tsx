@@ -9,7 +9,6 @@ import {
   type DetailsProps,
   type History,
 } from "./WordDetails";
-import type { Morphology } from "./WordMorphology";
 import { SplitWord } from "./SplitWord";
 
 const t = (key: string) => WorkTimeApp.i18n.t("vocabulary." + key);
@@ -20,11 +19,14 @@ interface HeaderProps {
   disabled: boolean;
   accent: string;
   phonetic: string;
+  singleWord: boolean;
   splitWords: boolean;
-  morphology?: Morphology;
+  syllableBreaks?: readonly number[];
+  primaryStress?: number;
   toggleSplit?: () => void;
   retrySplit?: () => void;
-  play: (synthesis: (loading: boolean) => void) => void;
+  hasAudio: boolean;
+  play: () => void;
 }
 export function WordHeader({
   p,
@@ -34,7 +36,6 @@ export function WordHeader({
   mini?: boolean;
 }) {
   const [feedback, setFeedback] = useState("");
-  const [loading, setLoading] = useState(false);
   const attempt = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(
@@ -62,18 +63,17 @@ export function WordHeader({
   const splitLabel = WorkTimeApp.i18n.t("vocabulary.splitWordToggle", {
     word: p.word,
   });
-  const parts = p.morphology?.parts;
   const voice = t(p.accent === "uk" ? "shortUK" : "shortUS");
   const copyButton = (
     <Button
       type="text"
-      className={"vocabulary-word-copy" + (p.toggleSplit ? " is-icon" : "")}
+      className={"vocabulary-word-copy" + (p.singleWord ? " is-icon" : "")}
       data-hint-text={copyLabel}
       aria-label={copyLabel}
       disabled={p.disabled}
       onClick={copy}
     >
-      {p.toggleSplit ? (
+      {p.singleWord ? (
         <svg className="ui-icon" aria-hidden="true">
           <use href="#icon-copy" />
         </svg>
@@ -88,7 +88,7 @@ export function WordHeader({
         <>
           <div className="vocabulary-word-title">
             <h3 className={mini ? "vocabulary-mini-word" : undefined}>
-              {p.toggleSplit ? (
+              {p.syllableBreaks && p.toggleSplit ? (
                 <Button
                   type="text"
                   className="vocabulary-word-split"
@@ -98,22 +98,21 @@ export function WordHeader({
                   disabled={p.disabled}
                   onClick={p.toggleSplit}
                 >
-                  {parts && parts.length > 1 ? (
-                    <SplitWord
-                      key={p.word}
-                      word={p.word}
-                      parts={parts}
-                      split={p.splitWords}
-                    />
-                  ) : (
-                    <span lang="en">{p.word}</span>
-                  )}
+                  <SplitWord
+                    key={`${p.word}:${p.syllableBreaks.join(",")}`}
+                    word={p.word}
+                    breaks={p.syllableBreaks}
+                    primaryStress={p.primaryStress}
+                    split={p.splitWords}
+                  />
                 </Button>
+              ) : p.singleWord ? (
+                <span lang="en">{p.word}</span>
               ) : (
                 copyButton
               )}
             </h3>
-            {p.toggleSplit && copyButton}
+            {p.singleWord && copyButton}
           </div>
           <span
             role="status"
@@ -150,12 +149,13 @@ export function WordHeader({
             type="text"
             className="vocabulary-pronunciation-play"
             aria-label={t("play") + " · " + voice}
-            aria-busy={loading || undefined}
-            loading={loading}
-            disabled={p.disabled}
-            onClick={() => p.play(setLoading)}
+            disabled={p.disabled || !p.hasAudio}
+            data-hint-text={
+              p.hasAudio ? undefined : t("dictionaryAudioMissing")
+            }
+            onClick={p.play}
           >
-            {!loading && <SpeakerHighIcon aria-hidden="true" />}
+            <SpeakerHighIcon aria-hidden="true" />
             <span className="vocabulary-voice-label">{voice}</span>
           </Button>
         </div>
@@ -328,7 +328,7 @@ export function Study(p: StudyProps) {
           <p className="vocabulary-muted">{t("tapReveal")}</p>
         </div>
       )}
-      {p.details && <WordDetails {...p.details} />}
+      {p.details && <WordDetails key={p.details.entry.id} {...p.details} />}
       {p.history && <MemoryHistory {...p.history} />}
     </>
   );

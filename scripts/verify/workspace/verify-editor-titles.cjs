@@ -150,7 +150,7 @@ async function main() {
         );
       };
       await check(".batch-editor-header h2", "#batchToggle");
-      await check("#editorDate", "#batchCancel");
+      await check("#editorDate", "#batchToggle");
       await check("#pageSettingsTitle", "#pageSettingsOpen");
       await check("#editorDate", "#pageSettingsOpen");
       await check("#editorDate", "#nextMonth");

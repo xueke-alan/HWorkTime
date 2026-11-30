@@ -155,6 +155,10 @@ export default function WorkspaceMenubar() {
         </h1>
       </header>
       <header ref={header} className="workspace-header panel-head">
+        <span className="workspace-header-divider" aria-hidden="true">
+          <span className="workspace-header-divider-leading" />
+          <span className="workspace-header-divider-main" />
+        </span>
         <div className="workspace-header-controls">
           <div className="row month-controls" data-ui="toolbar">
             <Btn
@@ -327,6 +331,11 @@ export default function WorkspaceMenubar() {
             icon={<ChartLineUpIcon size="1em" />}
           />
         </div>
+        <div
+          id="gameToolbar"
+          className="game-toolbar workspace-toolbar"
+          hidden
+        />
       </header>
     </>
   );

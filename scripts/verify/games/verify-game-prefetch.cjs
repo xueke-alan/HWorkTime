@@ -5,63 +5,50 @@ const vm = require("node:vm");
 const path = require("node:path");
 const tick = () => new Promise(setImmediate);
 async function verify() {
-  const handlers = new Map(),
-    calls = [],
-    gates = [];
-  let active = 0,
-    maximum = 0,
-    fail = false;
-  const warmed = [],
-    idleWaiters = [];
+  const handlers = new Map();
+  const warmed = [];
+  const idleWaiters = [];
   let idleAllowed = true;
-  const resources = Object.fromEntries(
-    [
-      "pikafishResources",
-      "utttaiResources",
-      "rapfiResources",
-      "jungleResources",
-    ].map((name) => [
-      name,
-      {
-        async prefetch() {
-          calls.push(name);
-          maximum = Math.max(maximum, ++active);
-          try {
-            await new Promise((resolve, reject) =>
-              gates.push({ resolve, reject }),
-            );
-            if (fail) throw Error("offline");
-          } finally {
-            active--;
-          }
-        },
-      },
-    ]),
-  );
+  const games = [
+    {
+      id: "game-snake",
+      rules: ["snake-rules.js"],
+      style: "snake.css",
+      source: "snake.js",
+      prefetchBytes: 128 * 1024,
+    },
+    {
+      id: "game-puzzle",
+      rules: ["puzzle-rules.js"],
+      style: "puzzle.css",
+      source: "puzzle.js",
+      prefetchBytes: 250 * 1024,
+    },
+    {
+      id: "game-chess",
+      rules: [],
+      style: "chess.css",
+      source: "chess.js",
+      prefetchBytes: 32 * 1024,
+    },
+  ];
   const context = vm.createContext({
     AbortController,
     setTimeout,
     clearTimeout,
-    localStorage: { getItem: () => null },
-    navigator: { onLine: true },
+    document: { hidden: false },
+    navigator: {
+      onLine: true,
+      connection: { saveData: false, effectiveType: "4g" },
+    },
     location: { protocol: "https:" },
     window: {
       addEventListener: (name, handler) => handlers.set(name, handler),
     },
     WorkTimeApp: {
-      games: {
-        ...resources,
-        resources: () => [
-          {
-            id: "game-snake",
-            rules: ["rules.js"],
-            style: "snake.css",
-            source: "snake.js",
-          },
-        ],
-      },
+      games: { resources: () => games },
       services: {
-        vocabularyIdle: {
+        backgroundActivity: {
           whenIdle: () =>
             idleAllowed
               ? Promise.resolve()
@@ -69,85 +56,86 @@ async function verify() {
         },
         assets: {
           whenIdle: async () => {},
-          script: async () => {},
-          prefetch: async (path) => {
-            warmed.push(path);
-            if (warmed.length === 1) idleAllowed = false;
+          prefetch: async (file, style) => {
+            assert.equal(style, file.endsWith(".css"));
+            warmed.push(file);
           },
         },
       },
     },
   });
-  vm.runInContext(
-    fs.readFileSync(
-      path.join(__dirname, "../../../assets/js/services/game-prefetch.js"),
-      "utf8",
-    ),
-    context,
-  );
+  const source = (file) =>
+    fs.readFileSync(path.join(__dirname, "../../../assets/js", file), "utf8");
+  vm.runInContext(source("services/game-prefetch.js"), context);
   const scheduler = context.WorkTimeApp.services.gamePrefetch;
-  scheduler.start();
-  scheduler.start();
+  const current = () => true;
   await tick();
-  assert.equal(warmed.length, 1);
+  assert(!source("startup.js").includes("game-prefetch.js"));
   assert.deepEqual(
-    calls,
+    warmed,
     [],
-    "Interaction pauses warming before any engine download",
+    "Work-only sessions fetch no optional game assets",
   );
+
+  context.navigator.connection.saveData = true;
+  scheduler.select("game-snake", current);
+  context.navigator.connection.saveData = false;
+  context.navigator.connection.effectiveType = "2g";
+  scheduler.select("game-snake", current);
+  context.navigator.connection.effectiveType = "4g";
+  context.location.protocol = "file:";
+  scheduler.select("game-snake", current);
+  context.location.protocol = "https:";
+  assert.deepEqual(warmed, [], "Save-data, 2G and file sessions skip prefetch");
+
+  idleAllowed = false;
+  scheduler.select("game-chess", current);
+  scheduler.select("game-snake", current);
+  await tick();
+  assert.deepEqual(warmed, []);
   idleAllowed = true;
   idleWaiters.splice(0).forEach((resolve) => resolve());
   await tick();
-  assert(warmed.includes("snake.js"));
-  assert(warmed.includes("assets/js/ui/music-runtime.min.js"));
-  assert(warmed.includes("assets/js/ui/typing-runtime.min.js"));
-  assert(!warmed.includes("assets/js/ui/reader-runtime.min.js"));
-  assert.equal(
-    new Set(warmed).size,
-    warmed.length,
-    "Repeated start deduplicates workspace resources",
-  );
-  assert.deepEqual(calls, ["pikafishResources"]);
-  scheduler.prioritize("game-jungle");
-  gates.shift().resolve();
+  assert.deepEqual(warmed, ["snake-rules.js", "snake.css", "snake.js"]);
+  scheduler.select("game-snake", current);
   await tick();
-  assert.deepEqual(calls, ["pikafishResources", "jungleResources"]);
-  // Reconnection during a still-pending failure must not lose the one retry.
-  fail = true;
-  handlers.get("online")();
-  gates.shift().resolve();
+  assert.equal(warmed.length, 3, "A completed game is not prefetched twice");
+
+  idleAllowed = false;
+  scheduler.select("game-puzzle", current);
+  scheduler.cancel();
+  idleAllowed = true;
+  idleWaiters.splice(0).forEach((resolve) => resolve());
   await tick();
-  fail = false;
-  assert.equal(calls.at(-1), "jungleResources");
-  gates.shift().resolve();
+  assert.equal(warmed.length, 3, "Foreground launch cancels queued work");
+  scheduler.select("game-puzzle", () => false);
   await tick();
-  assert.equal(calls.at(-1), "utttaiResources");
-  gates.shift().resolve();
+  assert.equal(warmed.length, 3, "A closed menu cannot trigger a download");
+  scheduler.select("game-puzzle", current);
   await tick();
-  assert.equal(calls.at(-1), "rapfiResources");
-  gates.shift().reject(Error("503"));
+  assert.deepEqual(warmed.slice(3), [
+    "puzzle-rules.js",
+    "puzzle.css",
+    "puzzle.js",
+  ]);
+  scheduler.select("game-chess", current);
   await tick();
-  assert.equal(scheduler.status.gomoku, "failed");
-  handlers.get("online")();
-  await tick();
-  gates.shift().reject(Error("503"));
-  await tick();
-  handlers.get("online")();
-  await tick();
-  assert.equal(calls.filter((name) => name === "rapfiResources").length, 2);
-  assert.equal(maximum, 1, "background engines must not overlap");
+  assert.equal(warmed.length, 6, "The page cannot exceed its prefetch budget");
   handlers.get("pagehide")();
-  scheduler.start();
+  scheduler.select("game-chess", current);
   await tick();
-  assert.equal(active, 0);
+  assert.equal(warmed.length, 6);
   vm.runInContext(
     fs.readFileSync(
-      path.join(__dirname, "../../../assets/js/services/vocabulary-idle.js"),
+      path.join(
+        __dirname,
+        "../../../assets/js/services/background-activity.js",
+      ),
       "utf8",
     ),
     context,
   );
-  const idle = context.WorkTimeApp.services.vocabularyIdle;
+  const idle = context.WorkTimeApp.services.backgroundActivity;
   let finishLoad;
   const engine = idle.trackModel({
     load: () =>
@@ -156,33 +144,56 @@ async function verify() {
       }),
     search: () => Promise.reject(Error("cancelled search")),
   });
-  assert.notEqual(
-    idle.state.audioPhase,
-    "waitingGame",
-    "Creating an engine does not pause idle work",
-  );
+  let time = 0;
+  const timers = new Set();
+  context.Date = class extends Date {
+    static now() {
+      return time;
+    }
+  };
+  context.setTimeout = (fn) => {
+    timers.add(fn);
+    return fn;
+  };
+  context.clearTimeout = (fn) => timers.delete(fn);
+  context.document.readyState = "complete";
+  context.document.documentElement = { classList: { contains: () => false } };
+  context.document.body = { classList: { contains: () => false } };
+  context.document.querySelector = () => null;
+  context.window.removeEventListener = () => {};
+  context.MutationObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  async function advance() {
+    time += 2100;
+    const pending = [...timers];
+    timers.clear();
+    pending.forEach((fn) => fn());
+    await tick();
+  }
+  idle.start();
+  await advance();
+  await idle.whenIdle();
   const loading = engine.load();
-  assert.equal(
-    idle.state.audioPhase,
-    "waitingGame",
-    "Actual model loading pauses idle work",
-  );
+  let open = false;
+  const wait = idle.whenIdle().then(() => {
+    open = true;
+  });
+  await advance();
+  assert(!open, "Active model loading gates background tasks");
   const finishOther = idle.beginModelTask();
   finishLoad();
   await loading;
-  assert.equal(
-    idle.state.audioPhase,
-    "waitingGame",
-    "One completed model cannot release another active model",
-  );
+  await advance();
+  assert(!open, "One completed task cannot release another model");
   finishOther();
-  assert.notEqual(idle.state.audioPhase, "waitingGame");
+  await advance();
+  await wait;
   await assert.rejects(engine.search(), /cancelled search/);
-  assert.notEqual(
-    idle.state.audioPhase,
-    "waitingGame",
-    "Model errors and cancellation release the idle gate",
-  );
+  await advance();
+  await idle.whenIdle();
+  idle.dispose();
   let downloadCount = 0,
     idleRequested = false;
   const jungleContext = vm.createContext({
@@ -236,7 +247,7 @@ async function verify() {
     "Workers receive independent buffers",
   );
   console.log(
-    "Shared game prefetch: serial work, deduplication, foreground priority and bounded reconnect retries passed.",
+    "Game prefetch: selection, save-data, cancellation, budget and foreground engine deduplication passed.",
   );
 }
 if (require.main === module)

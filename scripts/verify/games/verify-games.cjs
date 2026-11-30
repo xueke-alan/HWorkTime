@@ -372,131 +372,6 @@ async function state(page, value) {
     value,
   );
 }
-async function sampleMotion(page, moments, trigger) {
-  return page.evaluate(
-    ({ moments, trigger }) => {
-      if (trigger) document.querySelector(trigger).click();
-      const workspace = document.querySelector(".workspace");
-      const targets = {
-        left: workspace.querySelector(".summary-sidebar"),
-        right: workspace.querySelector(".editor"),
-        center: workspace.querySelector(".work-body > section.panel"),
-        shell: document.getElementById("gameShell"),
-        surface: workspace.querySelector(".game-surface"),
-        toolbar: workspace.querySelector(".game-toolbar"),
-        content: workspace.querySelector(".game-content"),
-      };
-      const running = Object.entries(targets).flatMap(([target, element]) =>
-        element
-          .getAnimations()
-          .filter((animation) => !("transitionProperty" in animation))
-          .map((animation) => ({
-            target,
-            animation,
-            time: animation.currentTime,
-          })),
-      );
-      const read = (element) => {
-        const style = getComputedStyle(element);
-        const matrix = new DOMMatrixReadOnly(
-          style.transform === "none" ? undefined : style.transform,
-        );
-        return {
-          opacity: Number(style.opacity),
-          x: matrix.m41,
-          y: matrix.m42,
-          scaleX: matrix.m11,
-          scaleY: matrix.m22,
-          clip: style.clipPath,
-        };
-      };
-      const timing = running.map(({ target, animation }) => ({
-        target,
-        start: animation.startTime,
-        ...animation.effect.getTiming(),
-      }));
-      running.forEach(({ animation }) => animation.pause());
-      const samples = moments.map((at) => {
-        running.forEach(({ animation }) => (animation.currentTime = at));
-        return {
-          at,
-          ...Object.fromEntries(
-            Object.entries(targets).map(([key, element]) => [
-              key,
-              read(element),
-            ]),
-          ),
-        };
-      });
-      for (const { animation, time } of running) {
-        animation.currentTime = time;
-        animation.play();
-      }
-      return { timing, samples };
-    },
-    { moments, trigger },
-  );
-}
-function assertMotion(result, opening) {
-  const { timing, samples } = result;
-  assert.equal(
-    timing.length,
-    10,
-    "Three background opacity, two slide, shell, surface, toolbar and two content tracks",
-  );
-  assert.equal(
-    new Set(timing.map((track) => track.start)).size,
-    1,
-    "one timeline epoch for all tracks",
-  );
-  for (const sample of samples) {
-    assert.equal(
-      sample.shell.opacity,
-      1,
-      "shell must not multiply foreground opacity",
-    );
-    assert.equal(sample.content.scaleX, 1);
-    assert.equal(sample.content.scaleY, 1);
-    assert.ok(sample.left.x <= 0 && sample.left.x >= -28);
-    assert.ok(sample.right.x >= 0 && sample.right.x <= 28);
-  }
-  if (opening) {
-    const [early, middle, late, end] = samples;
-    assert.ok(
-      early.center.opacity > 0 && early.center.opacity < early.left.opacity,
-      "center fades before side columns finish",
-    );
-    assert.equal(early.toolbar.opacity, 0);
-    assert.equal(middle.center.opacity, 0);
-    assert.ok(middle.toolbar.opacity > 0 && middle.toolbar.opacity < 1);
-    assert.equal(middle.content.opacity, 0, "content waits for the expansion");
-    assert.equal(late.left.opacity, 0);
-    assert.ok(late.content.opacity > 0 && late.content.opacity < 1);
-    assert.ok(late.content.y > 0 && late.content.y < 6);
-    assert.ok(end.content.opacity > 0.99);
-    assert.equal(
-      timing.find((track) => track.target === "shell").duration,
-      380,
-    );
-  } else {
-    const [early, middle, end] = samples;
-    for (const column of [early.left, early.right, early.center])
-      assert.ok(
-        column.opacity > 0 && column.opacity < 1,
-        "original columns return from the start",
-      );
-    assert.ok(early.surface.opacity > 0 && early.surface.opacity < 1);
-    assert.equal(middle.content.opacity, 0);
-    assert.equal(middle.toolbar.opacity, 0);
-    assert.equal(end.center.opacity, 1);
-    assert.equal(end.left.opacity, 1);
-    assert.equal(end.surface.opacity, 0);
-    assert.equal(
-      timing.find((track) => track.target === "shell").duration,
-      360,
-    );
-  }
-}
 async function enter(page) {
   await page.locator("#date-tab-games").click();
   await launchGame(page, "game-2048");
@@ -529,9 +404,7 @@ async function close(page) {
   }
   assert.equal(
     await page
-      .locator(
-        ".workspace.is-game-expanded, .game-origin-muted, .workspace.is-game-transitioning",
-      )
+      .locator(".workspace.is-game-expanded, .workspace.is-game-transitioning")
       .count(),
     0,
   );
@@ -581,16 +454,9 @@ async function verify() {
     await page.screenshot({
       path: path.join(root, "test-results/games/menu.png"),
     });
-    assertMotion(
-      await sampleMotion(
-        page,
-        [80, 180, 280, 410],
-        "#gamesPanel .game-menu-play",
-      ),
-      true,
-    );
+    await page.locator("#gamesPanel .game-menu-play").click();
     await state(page, "open");
-    const box = await page.locator("#gameShell").boundingBox();
+    const box = await page.locator(".workspace > .work-main").boundingBox();
     for (const key of ["x", "y", "width", "height"])
       assert.ok(
         Math.abs(box[key] - before[key]) <= 1,
@@ -598,9 +464,9 @@ async function verify() {
       );
     for (const selector of [
       ".summary-sidebar",
-      ".work-body > section.panel",
+      "#panelContent",
       ".editor",
-      ".workspace-header",
+      ".workspace-header-controls",
     ])
       assert.ok(
         await page
@@ -613,7 +479,7 @@ async function verify() {
       let probes = 0;
       const observer = new MutationObserver((records) => {
         for (const record of records) {
-          if (record.target.closest?.(".game-shell")) continue;
+          if (record.target.closest?.("#gameShell, #gameToolbar")) continue;
           probes += [...record.addedNodes].filter(
             (node) => node.nodeName === "I" && node.getAttribute("aria-hidden"),
           ).length;
@@ -640,7 +506,7 @@ async function verify() {
     await page.screenshot({
       path: path.join(root, "test-results/games/open.png"),
     });
-    // Focus cannot escape into the preserved editor or footer.
+    // Focus stays within the active left panel, including its shared footer.
     assert.equal(await page.locator(".puzzle-directions").count(), 0);
     await page.locator(".puzzle-board").focus();
     let steps = 0;
@@ -648,7 +514,7 @@ async function verify() {
       await page.keyboard.press("Tab");
       assert.ok(
         await page.evaluate(
-          () => !!document.activeElement.closest("#gameShell"),
+          () => !!document.activeElement.closest(".work-main"),
         ),
         "Tab stays inside the game",
       );
@@ -671,18 +537,7 @@ async function verify() {
       await page.locator("#gameShell [data-game]").count(),
       await page.evaluate(() => WorkTimeApp.games.list().length),
     );
-    const closing = await sampleMotion(
-      page,
-      [80, 180, 240, 350],
-      "#gameExitButton",
-    );
-    assertMotion(
-      { ...closing, samples: closing.samples.filter(({ at }) => at !== 240) },
-      false,
-    );
-    const middle = closing.samples.find(({ at }) => at === 240);
-    assert.equal(middle.content.opacity, 0);
-    assert.notEqual(middle.shell.clip, "none");
+    await page.locator("#gameExitButton").click();
     await state(page, "closed");
     assert.equal(
       await page.evaluate(() => document.activeElement.id),
@@ -812,46 +667,10 @@ async function verify() {
       document.getElementById("gameExitButton").click();
     });
     await state(page, "closed");
-    const reversal = await page.evaluate(() => {
+    await page.evaluate(() => {
       document.querySelector("#gamesPanel .game-menu-play").click();
-      const targets = [
-        ...document.querySelectorAll(
-          ".workspace > .panel, .game-shell, .game-surface, .game-toolbar, .game-content",
-        ),
-      ];
-      for (const animation of targets.flatMap((element) =>
-        element.getAnimations(),
-      )) {
-        animation.pause();
-        animation.currentTime = 90;
-      }
-      const snapshot = () =>
-        targets.map((element) => {
-          const style = getComputedStyle(element);
-          return {
-            opacity: Number(style.opacity),
-            transform: style.transform,
-            clip: style.clipPath,
-          };
-        });
-      const before = snapshot();
       document.getElementById("gameExitButton").click();
-      const after = snapshot();
-      const duration = document
-        .getElementById("gameShell")
-        .getAnimations()[0]
-        .effect.getTiming().duration;
-      return { before, after, duration };
     });
-    assert.deepEqual(
-      reversal.after,
-      reversal.before,
-      "reversing preserves the exact painted frame across all layers",
-    );
-    assert.ok(
-      reversal.duration > 0 && reversal.duration < 360,
-      "partial expansion returns over the remaining distance",
-    );
     await state(page, "closed");
     await page.evaluate(() => {
       document.querySelector("#gamesPanel .game-menu-play").click();
@@ -956,7 +775,8 @@ async function verify() {
     await state(page, "open");
     const priorDisposals = await page.evaluate(() => window.gameProbe.disposed);
     await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
-    assert.equal(await page.locator("#gameShell").count(), 0);
+    assert.equal(await page.locator("#gameShell").isHidden(), true);
+    assert.equal(await page.locator("#gameShell .game-content > *").count(), 0);
     assert.equal(await page.locator(".workspace > [inert]").count(), 0);
     assert.equal(
       await page.evaluate(() => window.gameProbe.disposed),

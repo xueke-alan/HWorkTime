@@ -212,14 +212,15 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
           type="text"
           className="overtime-back"
           aria-label={t("back")}
-          onClick={() => {
-            overtimeApplication.close();
-            document
-              .querySelector<HTMLButtonElement>(
-                `#calendar .day[data-date="${context.date}"] .day-select`,
-              )
-              ?.focus({ preventScroll: true });
-          }}
+          onClick={() =>
+            overtimeApplication.close(() => {
+              document
+                .querySelector<HTMLButtonElement>(
+                  `#calendar .day[data-date="${context.date}"] .day-select`,
+                )
+                ?.focus({ preventScroll: true });
+            })
+          }
         >
           <svg className="ui-icon" aria-hidden="true">
             <use href="#icon-arrow-back" />

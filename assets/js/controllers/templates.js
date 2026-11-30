@@ -71,8 +71,10 @@ WorkTimeApp.ui.createTemplateController = function (options) {
   }
   function applyTimeTemplate(template, prefix) {
     const { setTimeValue } = WorkTimeApp.ui.workspaceViews;
-    setTimeValue($(prefix + "Start"), template.start);
-    setTimeValue($(prefix + "End"), template.end);
+    const options =
+      prefix === "day" ? { fadeFromPlaceholder: true } : undefined;
+    setTimeValue($(prefix + "Start"), template.start, options);
+    setTimeValue($(prefix + "End"), template.end, options);
     $(prefix + "Next").checked = template.nextDay;
   }
   function renderTemplateButtons(host, batch) {

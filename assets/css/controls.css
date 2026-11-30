@@ -209,11 +209,11 @@ body #batchAddTimeTemplate {
   padding: 0 !important;
 }
 /* Joined button groups share one outside border and a single inner divider. */
-body :is(.settings-button-group, .calendar-view-button-group, .batch-button-group) button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+body :is(.settings-button-group, .calendar-view-button-group) button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
   border: 0 !important;
   box-shadow: none !important;
 }
-body :is(.settings-button-group, .calendar-view-button-group, .batch-button-group) button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) + button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+body :is(.settings-button-group, .calendar-view-button-group) button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) + button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
   border-left: var(--ui-stroke) solid var(--ui-border, var(--control-border)) !important;
 }
 /* Keep OA text and symbols on stable raster sizes at desktop scaling. */

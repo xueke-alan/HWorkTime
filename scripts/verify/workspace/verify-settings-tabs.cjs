@@ -34,6 +34,7 @@ async function verify() {
         );
       const open = () => page.locator("#pageSettingsOpen").click();
       const tab = (id) => page.locator(id).click();
+      const editSchedule = () => page.locator("#scheduleEditToggle").click();
       assert.equal(
         await page.locator("#settingsOpen, #personalSettingsOpen").count(),
         0,
@@ -53,8 +54,18 @@ async function verify() {
       assert.equal(await page.locator("#languageOptions").isVisible(), false);
       const initial = await page.locator("#standardStart").inputValue();
       const draft = initial === "09:13" ? "09:14" : "09:13";
+      assert.equal(await page.locator("#standardStart").isDisabled(), true);
+      await editSchedule();
+      await page.locator(".day-schedule-preview").first().waitFor();
+      assert.equal(
+        await page.locator("#settingsGeneralTab").isDisabled(),
+        true,
+      );
+      assert.equal(
+        await page.locator("#settingsPersonalTab").isDisabled(),
+        true,
+      );
       await page.locator("#standardStart").fill("25:00");
-      await tab("#settingsGeneralTab");
       await open();
       await page.waitForSelector("#scheduleDraftDialog[open]");
       await page.locator("#scheduleDraftApply").click();
@@ -63,32 +74,17 @@ async function verify() {
       assert.ok((await page.locator("#settingsError").textContent()).trim());
       assert.equal(await page.locator("#standardStart").inputValue(), "25:00");
       await page.locator("#standardStart").fill(draft);
-      await tab("#settingsPersonalTab");
-      await page.locator("#employmentDate").fill("2020-09-09");
-      await page.locator("#employmentDate").press("Tab");
-      await page.locator("#workCity").click();
-      assert.equal(await page.locator("#workCityOptions").isVisible(), true);
-      await tab("#settingsGeneralTab");
-      assert.equal(await page.locator("#workCityOptions").isVisible(), false);
-      await tab("#settingsWorkTab");
-      assert.equal(await page.locator("#standardStart").inputValue(), draft);
-      await tab("#settingsGeneralTab");
       await open();
       await page.waitForSelector("#scheduleDraftDialog[open]");
       await page.locator("#scheduleDraftContinue").click();
-      await selected("#settingsGeneralTab");
-      await tab("#settingsWorkTab");
+      await selected("#settingsWorkTab");
       assert.equal(await page.locator("#standardStart").inputValue(), draft);
-      await tab("#settingsGeneralTab");
       await page.locator("#nextMonth").click();
-      await page.waitForSelector("#scheduleDraftDialog[open]");
-      await page.locator("#scheduleDraftContinue").click();
-      // Applying from a different tab must still apply the retained schedule.
-      await open();
-      await page.waitForSelector("#scheduleDraftDialog[open]");
-      await page.locator("#scheduleDraftApply").click();
-      await page.waitForSelector("#scheduleRangeDialog[open]");
-      await page.locator("#scheduleRangeDialog [data-close]").first().click();
+      assert.equal(
+        await page.locator("#scheduleDraftDialog").isVisible(),
+        false,
+      );
+      assert.equal(await page.locator("#standardStart").inputValue(), draft);
       await open();
       await page.waitForSelector("#scheduleDraftDialog[open]");
       await page.locator("#scheduleDraftDiscard").click();
@@ -100,7 +96,14 @@ async function verify() {
         "#icon-settings",
       );
       await open();
-      await selected("#settingsGeneralTab");
+      await selected("#settingsWorkTab");
+      await tab("#settingsPersonalTab");
+      await page.locator("#employmentDate").fill("2020-09-09");
+      await page.locator("#employmentDate").press("Tab");
+      await page.locator("#workCity").click();
+      assert.equal(await page.locator("#workCityOptions").isVisible(), true);
+      await tab("#settingsGeneralTab");
+      assert.equal(await page.locator("#workCityOptions").isVisible(), false);
       await tab("#settingsPersonalTab");
       await page.locator("#pageSettingsOpen").click();
       await open();
@@ -113,11 +116,15 @@ async function verify() {
       await selected("#settingsPersonalTab");
       await tab("#settingsWorkTab");
       assert.equal(await page.locator("#standardStart").inputValue(), initial);
+      await editSchedule();
       await page.locator("#standardStart").fill(draft);
-      await page.locator("#scheduleApplyOpen").click();
-      await page.locator('#scheduleRangeForm button[type="submit"]').click();
+      await page.locator("#scheduleConfirm").click();
       await page.waitForFunction(
-        () => !document.getElementById("scheduleRangeDialog").open,
+        (value) =>
+          document
+            .getElementById("currentScheduleWork")
+            .textContent.startsWith(value + "–"),
+        draft,
       );
       await page.locator("#pageSettingsOpen").click();
       assert.equal(await page.locator("#settingsPane").isVisible(), false);
@@ -130,6 +137,7 @@ async function verify() {
       await open();
       await page.locator("#nextMonth").click();
       assert.equal(await settings.isVisible(), true);
+      await editSchedule();
       await page.locator("#standardStart").fill("09:21");
       await agendaMode.press("Enter");
       await page.waitForSelector("#scheduleDraftDialog[open]");

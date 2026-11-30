@@ -422,7 +422,7 @@ async function verifyCalendarAndRestore(page) {
   );
   await selectWorkspaceCommand(page, "batchToggle");
   await page.locator("#batchForm").waitFor();
-  await page.locator("#batchCancel").click();
+  await page.locator("#batchToggle").click();
   await page.locator("#batchForm").waitFor({ state: "hidden" });
   await page.locator("#monthTitle").focus();
   assert.ok(

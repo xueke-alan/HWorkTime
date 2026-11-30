@@ -42,20 +42,20 @@ body .editor #dayForm .day-manual-data {
 body .editor #dayForm .day-data-sections .day-data-title {
   padding-inline-end: 58px;
 }
-body .editor #dayForm .day-manual-time-fields {
+body .editor :is(#dayForm, #batchForm) .day-manual-time-fields {
   grid-template-columns: minmax(0, 1fr) max-content;
   gap: 6px;
 }
-body .editor #dayForm .day-manual-time-fields .day-time-range {
+body .editor :is(#dayForm, #batchForm) .day-manual-time-fields .day-time-range {
   width: 100%;
   max-width: 100%;
   font: 700 16px/22px var(--font-ui);
 }
-body .editor #dayForm .day-reset-area {
+body .editor :is(#dayForm, #batchForm) .day-reset-area {
   position: relative;
   padding-inline-start: 7px;
 }
-body .editor #dayForm .day-reset-area::before {
+body .editor :is(#dayForm, #batchForm) .day-reset-area::before {
   content: "";
   position: absolute;
   inset-inline-start: 0;
@@ -63,7 +63,7 @@ body .editor #dayForm .day-reset-area::before {
   width: 1px;
   background: var(--line);
 }
-body .editor #dayForm #clearManual {
+body .editor :is(#dayForm, #batchForm) .manual-time-reset {
   --icon-size-button: 16px;
   height: var(--input-height);
   gap: 4px;
@@ -71,7 +71,10 @@ body .editor #dayForm #clearManual {
   padding-inline: 6px 10px;
   font-size: 12px;
 }
-body .editor #dayForm #clearManual:not(:disabled, :hover, :focus-visible) {
+body
+  .editor
+  :is(#dayForm, #batchForm)
+  .manual-time-reset:not(:disabled, :hover, :focus-visible) {
   color: color-mix(in srgb, var(--ui-text) 65%, var(--muted));
   border-color: var(--control-border);
   background: var(--ui-surface);

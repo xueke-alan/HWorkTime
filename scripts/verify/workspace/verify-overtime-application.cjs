@@ -488,6 +488,7 @@ function navigationTests() {
     "(" + source.slice(handler.start, handler.end) + ")",
     {
       resettingBatch: false,
+      changeSidebar: (_, commit) => commit(),
       model,
       C: {
         calendarInfo: () => ({ work: false }),
@@ -994,6 +995,7 @@ async function imageAndStateTests() {
   const state = loader(
     {},
     {
+      WorkTimeApp: { ui: {} },
       document: {
         querySelector: () => ({
           classList: {

@@ -403,7 +403,14 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
   const viewSelectionDelay = 150;
   function selectWorkspaceView(view) {
     if (view === "agenda" && !isDevelopmentEnabled()) return Promise.resolve();
-    WorkTimeApp.ui.overtimeApplication?.close();
+    if (model.schedulePreview) {
+      if (view === "calendar") return Promise.resolve();
+      let transition;
+      actions.requestSettingsExit(() => {
+        transition = selectWorkspaceView(view);
+      });
+      return transition ?? Promise.resolve();
+    }
     const request = (requested = {});
     const startsAt = window.performance.now() + viewSelectionDelay;
     const isCurrent = () =>
@@ -530,6 +537,10 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
     bind,
     render,
     renderToolbar,
+    leaveForSchedule() {
+      requested = null;
+      return controller?.leaveForSchedule() ?? true;
+    },
     hasDraft: () => controller?.hasDraft() ?? false,
     prepareAgendaArchive: () => controller?.prepareAgendaArchive(),
     dispose() {

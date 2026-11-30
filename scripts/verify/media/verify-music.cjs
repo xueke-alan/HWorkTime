@@ -1257,7 +1257,7 @@ async function animationChecks(browser, { musicOnly = false } = {}) {
                 .map((animation) => {
                   const frames = animation.effect.getKeyframes();
                   const keys = Object.keys(frames[0]).filter((key) =>
-                    ["opacity", "transform", "clipPath"].includes(key),
+                    ["opacity", "transform", "width"].includes(key),
                   );
                   const timing = animation.effect.getTiming();
                   return {
@@ -1302,7 +1302,7 @@ async function animationChecks(browser, { musicOnly = false } = {}) {
     assert.equal(
       music.background,
       game.background,
-      "The shell must not mask the independently fading surface",
+      "The shared wrapper uses the same background for each app",
     );
     assert.equal(music.state, "closing");
     assert.deepEqual(
@@ -1475,7 +1475,7 @@ async function animationChecks(browser, { musicOnly = false } = {}) {
           e
             .getAnimations()
             .some((a) =>
-              a.effect.getKeyframes().some((frame) => "clipPath" in frame),
+              a.effect.getKeyframes().some((frame) => "opacity" in frame),
             ),
         ),
       "Fullscreen return runs the collapse animation",
@@ -1528,7 +1528,7 @@ async function animationChecks(browser, { musicOnly = false } = {}) {
     );
     assert.deepEqual(errors, []);
     console.log(
-      "Workspace motion: reader/music/games share transparent shells, timing, easing and reversal behavior; slow/failed reader storage and fullscreen return passed.",
+      "Workspace motion: reader/music/games share the workspace transition and reversal behavior; slow/failed reader storage and fullscreen return passed.",
     );
   } finally {
     await page.close();
@@ -2333,26 +2333,9 @@ async function browserChecks() {
     );
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.locator("#musicOpen").click();
-    const motion = await page
-      .locator("#musicDialog")
-      .evaluate(async (element) => {
-        await new Promise(requestAnimationFrame);
-        const animation = element
-          .getAnimations()
-          .find((entry) =>
-            entry.effect.getKeyframes().some((frame) => frame.clipPath),
-          );
-        return {
-          state: element.dataset.state,
-          frames: animation?.effect
-            .getKeyframes()
-            .map((frame) => frame.clipPath),
-          duration: animation?.effect.getTiming().duration,
-        };
-      });
-    assert.equal(motion.state, "opening");
-    assert.equal(motion.duration, 380);
-    assert.notEqual(motion.frames[0], motion.frames[1]);
+    await page.waitForFunction(
+      () => document.querySelector("#musicDialog").dataset.state === "opening",
+    );
     await page.locator("#musicExitButton").click();
     await page.waitForFunction(
       () => document.querySelector("#musicDialog").hidden,

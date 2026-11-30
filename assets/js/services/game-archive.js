@@ -9,6 +9,7 @@ WorkTimeApp.services.gameArchive = (() => {
   const REVISION = "worktime.games.archive.revision.v1";
   const JOURNAL = "worktime.games.archive.journal.v1";
   const BACKUP = "worktime.games.archive.before.v1";
+  const retired = "game-tile-meld";
   const keys = Object.freeze(
     Object.fromEntries(
       [
@@ -29,6 +30,7 @@ WorkTimeApp.services.gameArchive = (() => {
         "jungle",
         "ultimate-ttt",
         "uno",
+        "rummikub",
         "aeroplane",
       ].map((id) => [
         "game-" + id,
@@ -301,6 +303,65 @@ WorkTimeApp.services.gameArchive = (() => {
       result = G.aeroplaneRules.restore(input.state);
       requireValue(result, id);
       return { version: 1, state: result };
+    }
+    if (id === "game-rummikub") {
+      const { rummikubRules: rules, rummikubGrid: grid } = G;
+      result = rules.restore(input.state);
+      requireValue(result, id);
+      const legacyLayout = input.layoutVersion === undefined;
+      requireValue(
+        legacyLayout || input.layoutVersion === grid.layoutVersion,
+        id,
+      );
+      const layout = grid.restore(input.layout, result.board, legacyLayout);
+      requireValue(layout, id);
+      const rackLayout = grid.restoreRackLayout(
+        input.rackLayout,
+        result.hands[0],
+      );
+      const active = !rules.finished(result) && !rules.checking(result);
+      const draft =
+        input.draft === undefined
+          ? null
+          : active &&
+            result.turn === 0 &&
+            grid.restoreDraft(
+              input.draft,
+              layout,
+              result.hands[0],
+              result.opened[0],
+              legacyLayout,
+            );
+      requireValue(input.draft === undefined || draft, id);
+      const choice = input.draftChoice;
+      if (choice !== undefined) {
+        const options =
+          draft && rules.playOptions(rules.view(result), grid.groups(draft));
+        requireValue(
+          options?.length > 1 && integer(choice, options.length - 1),
+          id,
+        );
+      }
+      const clock = input.clock;
+      const timed = active && result.timed;
+      requireValue(
+        timed
+          ? plain(clock) &&
+              integer(clock.remaining, rules.turnLimit) &&
+              (clock.deadline === null || integer(clock.deadline))
+          : clock === undefined,
+        id,
+      );
+      return {
+        version: 1,
+        state: result,
+        layoutVersion: grid.layoutVersion,
+        layout: grid.ordered(layout),
+        ...(rackLayout ? { rackLayout } : {}),
+        ...(draft ? { draft: grid.ordered(draft) } : {}),
+        ...(choice === undefined ? {} : { draftChoice: choice }),
+        ...(timed ? { clock: fields(clock, ["remaining", "deadline"]) } : {}),
+      };
     }
     if (id === "game-uno") {
       requireValue(
@@ -676,7 +737,7 @@ WorkTimeApp.services.gameArchive = (() => {
     );
     const games = {};
     for (const [id, save] of Object.entries(value.games))
-      games[id] = normalize(id, save);
+      if (id !== retired) games[id] = normalize(id, save);
     return { type: TYPE, version: 1, exportedAt: value.exportedAt, games };
   }
   function create(getStorage, notify = () => {}, notifySaved = () => {}) {
@@ -720,6 +781,8 @@ WorkTimeApp.services.gameArchive = (() => {
         }
         case "game-aeroplane":
           return summary("best", 0, Array.isArray(save.state?.pieces));
+        case "game-rummikub":
+          return summary("best", 0, Array.isArray(save.state?.hands));
         case "game-uno":
           return summary(
             "best",
@@ -869,6 +932,7 @@ WorkTimeApp.services.gameArchive = (() => {
             "game-jungle",
             "game-ultimate-ttt",
             "game-uno",
+            "game-rummikub",
             "game-aeroplane",
             "game-sliding-puzzle",
             "game-lights-out",
@@ -877,7 +941,8 @@ WorkTimeApp.services.gameArchive = (() => {
       );
       requireValue(
         plain(raw) &&
-          Object.keys(raw).length === ids.length &&
+          Object.keys(raw).filter((id) => id !== retired).length ===
+            ids.length &&
           ids.every((id) => raw[id] === null || typeof raw[id] === "string"),
         "",
       );

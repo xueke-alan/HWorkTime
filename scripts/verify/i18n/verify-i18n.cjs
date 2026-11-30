@@ -748,7 +748,7 @@ async function verify() {
         );
         assert.equal(
           await page
-            .locator('[data-preview-date="2026-09-28"] .daynum small')
+            .locator('[data-preview-date="2026-09-28"] .day-date small')
             .textContent(),
           "Sep",
         );

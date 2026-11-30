@@ -52,10 +52,27 @@
           // Optional clock alignment must not cancel an otherwise valid effect.
         }
       }
-      timer = setTimeout(
-        complete,
-        (options.delay || 0) + options.duration + 100,
-      );
+      const end = (options.delay || 0) + options.duration;
+      let lastTime = -1;
+      function checkCompletion() {
+        // The wall-clock deadline can expire before the compositor has played
+        // the final frame. Keep a progressing held effect until it lands, but
+        // still settle a stalled effect if its clock stops advancing.
+        const time = nativeAnimation.currentTime ?? 0;
+        if (
+          hold &&
+          nativeAnimation.playState === "running" &&
+          Number.isFinite(time) &&
+          time > lastTime &&
+          time < end
+        ) {
+          lastTime = time;
+          timer = setTimeout(checkCompletion, end - time + 100);
+          return;
+        }
+        complete();
+      }
+      timer = setTimeout(checkCompletion, end + 100);
       const completion = nativeAnimation.finished;
       if (completion && typeof completion.then === "function")
         completion.then(complete, complete);
@@ -89,27 +106,36 @@
     return { finished, cancel: complete };
   }
   const workspaceMotion = {
-    expandEase: "cubic-bezier(0.22, 1, 0.36, 1)",
-    sideEase: "cubic-bezier(0.16, 1, 0.3, 1)",
-    open: {
-      surface: 380,
-      surfaceFade: 90,
-      sides: 240,
-      center: 160,
-      toolbar: 160,
-      toolbarDelay: 160,
-      content: 200,
-      contentDelay: 220,
-    },
+    expandEase: "cubic-bezier(0.25, 0.75, 0.25, 1)",
+    sideEase: "cubic-bezier(0.3, 0.5, 0.3, 1)",
+    open: { sidebar: 330, expandAt: 48, expand: 352, fade: 200 },
     close: {
-      surface: 360,
-      surfaceFade: 260,
-      sides: 340,
-      center: 300,
-      toolbar: 100,
-      toolbarDelay: 0,
-      content: 120,
-      contentDelay: 0,
+      fade: 200,
+      expand: 352,
+      sidebarAt: 90,
+      sidebar: 310,
+    },
+    summary: { duration: 240, stagger: 32, maxStagger: 128 },
+    compact: 600,
+    game: {
+      open: {
+        move: 400,
+        resize: 400,
+        sidebar: 630,
+      },
+      close: { fade: 440, resizeAt: 280, resize: 520, move: 528, sidebar: 500 },
+      moveDelay: 32,
+      settle: 12,
+      fade: 240,
+      compactFade: 360,
+      fadeInExtra: 420,
+      titleLead: 24,
+      fadeOverlap: 24,
+      sidebarOverlap: 100,
+      layoutEase: "cubic-bezier(0.36, 0, 0.4, 1)",
+      moveEase: "cubic-bezier(0.28, 0.12, 0.36, 1)",
+      fadeEase: "cubic-bezier(0.3, 0.1, 0.35, 1)",
+      sideEase: "cubic-bezier(0.32, 0.12, 0.32, 1)",
     },
   };
   WorkTimeApp.ui.animationCompat = {

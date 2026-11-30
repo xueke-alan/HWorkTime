@@ -16,7 +16,7 @@ then compiles the WASM and packages it with the worker into a classic script.
 The manifest records both source and WASM SHA-256 hashes. HTTP loads the separate
 103 KB WASM binary, verifies its SHA-256, and caches it in
 `dependencies/misty-jungle/misty-jungle.wasm` when the runtime folder is authorized,
-otherwise in browser Cache Storage. Idle prefetch prepares the binary without
+otherwise in browser Cache Storage. The resource preparation method can fetch the binary without
 starting a Worker. Folder reads are verified; missing or corrupt files are
 downloaded again. Folder persistence removes the browser binary copy. Cache
 failures do not prevent play. `file://` retains the self-contained `engine.js`

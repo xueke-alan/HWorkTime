@@ -60,25 +60,13 @@ async function main() {
         "Typing postpones startup warming even when audio caching is disabled",
       );
       await page.evaluate(() => clearInterval(window.preloadTyping));
-      console.log("Checking resource queue: " + url);
-      await page.waitForFunction(
-        () => {
-          const status = WorkTimeApp.services.gamePrefetch?.status;
-          return (
-            status &&
-            Object.entries(status)
-              .filter(
-                ([id]) =>
-                  id === "shared" ||
-                  id.startsWith("game-") ||
-                  id.startsWith("app-") ||
-                  id === "typing-lessons",
-              )
-              .every(([, state]) => state === "complete")
-          );
-        },
-        null,
-        { timeout: 90000 },
+      await page.evaluate(() =>
+        WorkTimeApp.services.backgroundActivity.whenIdle(),
+      );
+      assert.equal(
+        await page.locator('link[rel="prefetch"]').count(),
+        initialPrefetches,
+        "A work-only session does not warm game or media resources",
       );
       assert.equal(
         await page
@@ -95,7 +83,7 @@ async function main() {
       );
       console.log("Checking shared idle rules: " + url);
       const idleRules = await page.evaluate(async () => {
-        const idle = WorkTimeApp.services.vocabularyIdle;
+        const idle = WorkTimeApp.services.backgroundActivity;
         const input = document.getElementById("idle-preload-input");
         const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         let ready = false;
@@ -157,7 +145,7 @@ async function main() {
       );
       assert.equal(await page.locator("#musicPanel").isVisible(), true);
       const mediaIdle = await page.evaluate(async () => {
-        const idle = WorkTimeApp.services.vocabularyIdle;
+        const idle = WorkTimeApp.services.backgroundActivity;
         await WorkTimeApp.ui.music.expand();
         await new Promise((resolve) => setTimeout(resolve, 0));
         let started = performance.now();
@@ -182,7 +170,7 @@ async function main() {
       await page.close();
     }
     console.log(
-      "Idle preload passed over HTTP and file: delayed startup, audio-independent warming, shared input/game rules, all game/app resources and foreground opening.",
+      "Idle preload passed over HTTP and file: quiet work-only startup, shared input/game rules and foreground opening.",
     );
   } finally {
     await browser.close();

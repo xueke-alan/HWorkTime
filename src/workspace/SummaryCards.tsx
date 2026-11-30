@@ -75,8 +75,15 @@ function NumberValue({
 }
 function Summary({ metrics, target, negative, paint }: SummaryProps) {
   const { t } = WorkTimeApp.i18n;
-  const [attendance, workOvertime, restOvertime, totalHours, pending, leave] =
-    metrics.slice(2);
+  const [
+    attendance,
+    workOvertime,
+    restOvertime,
+    totalHours,
+    pending,
+    leave,
+    workOvertimeRequirement,
+  ] = metrics.slice(2);
   return (
     <>
       {["average", "target", "balance", "totals"].map((kind) => {
@@ -194,6 +201,7 @@ function Summary({ metrics, target, negative, paint }: SummaryProps) {
                   totalHours,
                   leave,
                   attendance,
+                  workOvertimeRequirement,
                   workOvertime,
                   restOvertime,
                   pending,
@@ -201,6 +209,13 @@ function Summary({ metrics, target, negative, paint }: SummaryProps) {
                   <div
                     key={m.title}
                     data-summary-metric=""
+                    data-summary-divider={
+                      m === workOvertime
+                        ? "before"
+                        : m === restOvertime
+                          ? "after"
+                          : undefined
+                    }
                     className={
                       m === totalHours
                         ? "overview-metric-heading"
@@ -215,7 +230,10 @@ function Summary({ metrics, target, negative, paint }: SummaryProps) {
                       {m.label}
                     </dt>
                     <dd data-stat-value="">
-                      {m.parts ? (
+                      {m.value === null &&
+                      m.options.placeholder !== undefined ? (
+                        m.options.placeholder
+                      ) : m.parts ? (
                         <>
                           <NumberValue
                             paint={paint}

@@ -350,6 +350,7 @@ WorkTimeApp.games.createUltimateTttEngine = function () {
     },
   };
   return (
-    WorkTimeApp.services.vocabularyIdle?.trackModel?.(controller) || controller
+    WorkTimeApp.services.backgroundActivity?.trackModel?.(controller) ||
+    controller
   );
 };

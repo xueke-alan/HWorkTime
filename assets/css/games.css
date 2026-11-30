@@ -1,6 +1,7 @@
 /* Game feedback stays flat and is scoped to the active game session. */
 .games-panel,
-.game-shell {
+.game-shell,
+#gameShell {
   --game-control: #fff;
   --game-control-hover: var(--control-hover);
   --game-control-border: var(--control-border);
@@ -120,6 +121,62 @@
 .game-shell[hidden] {
   display: none !important;
 }
+#gameToolbar[hidden],
+#gameShell[hidden] {
+  display: none !important;
+}
+body .work-layout > .workspace.is-game-panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+body .workspace.is-game-panel > :is(.editor, .calendar-mascot-perch),
+body .workspace.is-game-panel .work-body > :not(.workspace-header, .workspace-content),
+body .workspace.is-game-panel .workspace-header > :not(#gameToolbar, .workspace-header-divider) {
+  display: none;
+}
+.workspace.is-game-panel .work-body {
+  --workspace-column-divider-width: 0px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: "tools" "calendar";
+}
+body .workspace.is-game-panel .work-body > .workspace-header {
+  grid-area: tools;
+  padding: 0;
+}
+body .workspace.is-game-panel .work-body > .workspace-content {
+  grid-area: calendar;
+}
+.workspace.is-game-panel .workspace-content .panel-content-viewport {
+  position: relative;
+}
+.workspace.is-game-panel #panelContent {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  visibility: hidden;
+}
+.workspace.is-game-panel .calendar-footer > :is(.calendar-foot, #yearLegend) {
+  visibility: hidden;
+}
+#gameShell {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.workspace.is-game-panel.is-game-transitioning :is(#gameToolbar, #gameShell) {
+  pointer-events: none;
+}
+@media (min-width: 851px) {
+  body .workspace.is-game-panel #gameToolbar {
+    padding-block: 0;
+  }
+}
+@media (max-width: 1150px) {
+  .workspace.is-game-panel > .work-main {
+    block-size: 100dvh;
+  }
+}
 .games-panel h2,
 .game-content > h2 {
   margin: 0 0 0.75rem;
@@ -150,7 +207,7 @@
   position: fixed;
 }
 /* Games, music and reading share workspace navigation and toolbar controls. */
-body .game-shell .workspace-toolbar {
+body :is(.game-shell, .work-main) .workspace-toolbar {
   position: relative;
   display: flex;
   flex: none;
@@ -161,7 +218,7 @@ body .game-shell .workspace-toolbar {
   border-bottom: var(--ui-stroke) solid var(--line);
   flex-wrap: wrap;
 }
-body .game-shell .workspace-toolbar h2 {
+body :is(.game-shell, .work-main) .workspace-toolbar h2 {
   flex: 1;
   min-width: 0;
   margin: 0;
@@ -174,7 +231,10 @@ body .game-shell .workspace-toolbar h2 {
 .game-toolbar .ui-button {
   flex: none;
 }
-body .game-shell .workspace-toolbar .workspace-toolbar-action {
+body .work-main #gameToolbar {
+  border-bottom: 0;
+}
+body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -191,27 +251,40 @@ body .game-shell .workspace-toolbar .workspace-toolbar-action {
   box-shadow: none;
   cursor: pointer;
 }
-body .game-shell .workspace-toolbar .workspace-toolbar-action:is(:hover, :active):not(:disabled) {
+body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-action:is(:hover, :active):not(:disabled) {
   background: color-mix(in srgb, var(--ui-accent, var(--accent)) 5%, var(--ui-surface, var(--paper)));
 }
 /* Match the shared workspace toolbar icon size and theme color. */
-body .game-shell .workspace-toolbar .workspace-toolbar-action :is(.ui-icon, .music-glyph, .reader-glyph) {
+body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-action :is(.ui-icon, .music-glyph, .reader-glyph) {
   width: var(--icon-size);
   height: var(--icon-size);
   color: var(--toolbar-icon-color);
   shape-rendering: geometricPrecision;
 }
 /* The return-calendar action uses the same ink as its adjacent heading. */
-body .game-shell .workspace-toolbar :is(#gameExitButton, #musicExitButton) {
+body :is(.game-shell, .work-main) .workspace-toolbar :is(#gameExitButton, #musicExitButton) {
   color: var(--ink);
 }
+body :is(.game-shell, .work-main) .workspace-toolbar #gameExitButton {
+  --icon-button-width: calc(var(--control-height) * sqrt(2));
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+}
+body :is(.game-shell, .work-main) .workspace-toolbar #gameExitButton:is(:hover, :focus-visible, :active):not(:disabled) {
+  background: color-mix(in srgb, var(--ui-accent, var(--accent)) 10%, transparent);
+  color: var(--ui-accent, var(--accent));
+}
+body :is(.game-shell, .work-main) .workspace-toolbar #gameExitButton:is(:focus-visible, :active):not(:disabled) {
+  background: color-mix(in srgb, var(--ui-accent, var(--accent)) 22%, transparent);
+}
 /* Calendar Month has inset SVG artwork; enlarge its slot to match title ink. */
-body .game-shell .workspace-toolbar :is(#gameExitButton, #musicExitButton) > .ui-icon {
+body :is(.game-shell, .work-main) .workspace-toolbar :is(#gameExitButton, #musicExitButton) > .ui-icon {
   width: 1.75rem;
   height: 1.75rem;
   color: inherit;
 }
-body .game-shell .workspace-toolbar .workspace-toolbar-action:disabled {
+body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-action:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -222,6 +295,9 @@ body .game-shell .workspace-toolbar .workspace-toolbar-action:disabled {
   min-width: 0;
   overflow: auto;
   padding: 1.5rem;
+}
+#gameShell > .game-content {
+  box-sizing: border-box;
 }
 .game-demo {
   display: flex;
@@ -243,43 +319,68 @@ body .game-shell .workspace-toolbar .workspace-toolbar-action:disabled {
   max-width: 32rem;
   color: var(--theme-text-muted, #668b77);
 }
-/* Stable endpoints survive canceled or unavailable animations. */
-.workspace.is-game-expanded {
-  /* Sidebars move outside the frame while hidden; keep them from widening mobile pages. */
-  overflow-x: clip;
+.workspace.has-expansion-backdrop > .work-main {
+  position: relative;
+  z-index: 3;
+  overflow: visible;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  transition-property: color;
 }
-.workspace.is-game-expanded .summary-sidebar {
-  opacity: 0;
-  transform: translateX(-28px);
+.workspace.has-expansion-backdrop > .editor {
+  z-index: 1;
+  transform-origin: center;
 }
-.workspace.is-game-expanded > .editor {
-  opacity: 0;
-  transform: translateX(28px);
+.workspace-expansion-backdrop {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  pointer-events: none;
+  transform-origin: left center;
 }
-.game-origin-muted {
-  opacity: 0;
+.workspace.is-game-panel-revealing > .workspace-expansion-backdrop {
+  contain: layout;
 }
-/* Release promoted layers after each transition rather than retaining large
-   surfaces in GPU memory while the game is idle. */
-.workspace.is-game-transitioning :is(.summary-sidebar, .editor) {
-  will-change: transform, opacity;
+.workspace-expansion-header {
+  position: absolute;
+  inset-inline: 0;
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
 }
-.workspace.is-game-transitioning .game-origin-muted,
-.workspace.is-game-transitioning > section.panel {
-  will-change: opacity;
+body .workspace.is-game-panel-revealing .work-body > :is(.sidebar-brand, .workspace-header) {
+  background: transparent;
 }
-.workspace.is-game-transitioning > .game-shell {
-  will-change: clip-path;
+.workspace-expansion-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
 }
-.workspace.is-game-transitioning .game-surface,
-.workspace.is-game-transitioning .game-toolbar {
-  will-change: opacity;
+.workspace-expansion-divider {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  transform-origin: left center;
 }
-.workspace.is-game-transitioning .game-content {
-  will-change: transform, opacity;
+.workspace.is-game-panel-revealing > .work-main > .calendar-footer {
+  box-sizing: border-box;
+  border-end-start-radius: calc(var(--ui-radius) - var(--ui-stroke));
+  border-end-end-radius: calc(var(--ui-radius) - var(--ui-stroke));
+}
+.workspace.has-expansion-backdrop:not(.is-game-panel-revealing) .workspace-header-divider {
+  visibility: hidden;
+}
+.workspace.has-expansion-backdrop > .game-shell:not([data-state="open"]) > :is(.game-surface, .workspace-footer) {
+  visibility: hidden;
+}
+.workspace.has-expansion-backdrop > .game-shell > .workspace-footer {
+  align-items: center;
+}
+.game-shell:is([data-state="opening"], [data-state="closing"]) {
+  pointer-events: none;
 }
 @media (max-width: 540px) {
-  body .game-shell .workspace-toolbar {
+  body :is(.game-shell, .work-main) .workspace-toolbar {
     gap: 1rem;
     padding: 0.75rem;
   }

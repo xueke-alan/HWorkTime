@@ -18,24 +18,14 @@ WorkTimeApp.ui.typing = (() => {
       const entry = document.getElementById("typingOpen");
       try {
         if (!pending)
-          pending = (async () => {
-            await Promise.all([
-              WorkTimeApp.ui.loadTypingViews(),
-              WorkTimeApp.services.assets.script(
-                "assets/js/ui/secondary-runtime.min.js",
-              ),
-            ]);
-            await Promise.all([
-              WorkTimeApp.i18n.loadModule("typing"),
-              WorkTimeApp.services.assets.style("assets/css/typing.css"),
-              WorkTimeApp.services.assets.script(
-                "assets/js/ui/typing-runtime.min.js",
-              ),
-            ]);
-          })().catch((error) => {
-            pending = null;
-            throw error;
-          });
+          pending = WorkTimeApp.ui
+            .loadFeature("typing", {
+              validate: () => WorkTimeApp.ui.typing !== loader,
+            })
+            .catch((error) => {
+              pending = null;
+              throw error;
+            });
         entry.setAttribute("aria-busy", "true");
         entry.dataset.hintText = t("loading");
         entry.querySelector("span").textContent = t("loading");

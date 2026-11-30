@@ -405,18 +405,20 @@ vm.runInNewContext(transpiled, {
   },
 });
 const paints = [];
-const metrics = Array.from({ length: 8 }, (_, i) => ({
+const metrics = Array.from({ length: 9 }, (_, i) => ({
   label: String(i),
   title: String(i),
-  value: i === 7 ? 2.25 : null,
+  value: i === 7 ? 2.25 : i === 8 ? 3.75 : null,
   options: {
     unit: i === 2 || i === 6 ? "d" : "h",
     decimals: 2,
-    ...(i === 7 ? { reserveSign: false } : {}),
+    ...(i >= 7 ? { reserveSign: false } : {}),
+    ...(i === 8 ? { placeholder: "—" } : {}),
   },
   parts: i === 2 ? { days: "17", hours: "6.5" } : undefined,
 }));
-exportsObject.mountSummary(new Node()).render({
+const summaryView = exportsObject.mountSummary(new Node());
+const summaryViewProps = {
   metrics,
   negative: false,
   target: {
@@ -427,18 +429,31 @@ exportsObject.mountSummary(new Node()).render({
     remainingText: null,
   },
   paint: (element, value, options) => paints.push({ value, ...options }),
-});
+};
+summaryView.render(summaryViewProps);
 const rowLabels = [];
+const dividerRows = [];
+let hasMissingValue = false;
 function visit(node) {
   if (Array.isArray(node)) return node.forEach(visit);
   if (!node || typeof node !== "object") return;
   if (typeof node.type === "function") return visit(node.type(node.props));
   if (node.type === "dt") rowLabels.push(node.props.children);
+  if (node.props?.["data-summary-divider"])
+    dividerRows.push([
+      node.props.children[0].props.children,
+      node.props["data-summary-divider"],
+    ]);
+  if (node.type === "dd" && node.props.children === "—") hasMissingValue = true;
   visit(node.props?.children);
 }
 visit(tree);
-assert.deepEqual(rowLabels, ["5", "7", "2", "3", "4", "6"]);
-assert.equal(paints.length, 14);
+assert.deepEqual(rowLabels, ["5", "7", "2", "8", "3", "4", "6"]);
+assert.deepEqual(dividerRows, [
+  ["3", "before"],
+  ["4", "after"],
+]);
+assert.equal(paints.length, 15);
 assert.ok(paints.every(({ value }) => value !== null));
 const dailyTarget = paints.find(({ value }) => value === 1.5);
 assert.equal(dailyTarget.reserveSign, false);
@@ -495,7 +510,15 @@ assert.equal(restDays.reserveSign, false);
 const attendanceDays = paints.find(({ value }) => value === "17");
 const attendanceHours = paints.find(({ value }) => value === "6.5");
 const leave = paints.find(({ value }) => value === 2.25);
-for (const paint of [attendanceDays, attendanceHours, leave])
+const workOvertimeRequirement = paints.find(({ value }) => value === 3.75);
+assert.equal(workOvertimeRequirement.unit, "h");
+assert.equal(workOvertimeRequirement.decimals, 2);
+for (const paint of [
+  attendanceDays,
+  attendanceHours,
+  leave,
+  workOvertimeRequirement,
+])
   assert.equal(paint.reserveSign, false);
 const leaveField = new Node();
 numbers.set(leaveField, 0, leave);
@@ -517,11 +540,18 @@ assert.ok(
           attendanceDays,
           attendanceHours,
           leave,
+          workOvertimeRequirement,
         ].includes(paint),
     )
     .every(({ reserveSign }) => reserveSign),
   "Signed summary fields, including workday overtime, reserve and fade their sign",
 );
+const unavailableMetrics = metrics.map((metric, i) =>
+  i === 8 ? { ...metric, value: null } : metric,
+);
+summaryView.render({ ...summaryViewProps, metrics: unavailableMetrics });
+visit(tree);
+assert.equal(hasMissingValue, true);
 // Exercise the sidebar's real hook across updates using the real number renderer.
 const sidebarValueExports = {};
 const sidebarRefs = [];
@@ -992,6 +1022,9 @@ const targetMinutes = core.selectOvertimeRequirement(
   state,
   ...range,
 ).targetMinutes;
+assert.equal(targetMinutes, 90);
+assert.equal(summaryProps.metrics[8].label, "summary.workOvertimeRequirement");
+assert.equal(summaryProps.metrics[8].value, (1.8125 * targetMinutes) / 60);
 for (const difference of [-60, 0, 60]) {
   core.summary = (...args) => ({
     ...referenceSummary(...args),
@@ -1016,17 +1049,34 @@ for (const [attendance, standardMinutes, days, hours] of [
   controller.renderStats();
   assert.equal(summaryProps.metrics[2].parts.days, days);
   assert.equal(summaryProps.metrics[2].parts.hours, hours);
+  assert.equal(
+    summaryProps.metrics[8].value,
+    (attendance * targetMinutes) / 60,
+  );
 }
 state.days = {};
 core.summary = referenceSummary;
 controller.renderStats();
 assert.equal(summaryProps.metrics[7].value, 0, "No leave renders as 0.00 h");
+assert.equal(summaryProps.metrics[8].value, 0);
+state.days = { "2026-10-01": { kind: "work", actual: record } };
+const originalTargetMinutes = state.overtimeRequirements[0];
+state.overtimeRequirements[0] = 0;
+controller.renderStats();
+assert.equal(summaryProps.metrics[8].value, 0);
+state.overtimeRequirements[0] = null;
+controller.renderStats();
+assert.equal(summaryProps.metrics[8].value, null);
+state.overtimeRequirements[0] = originalTargetMinutes;
 state.settings.configured = false;
 controller.renderStats();
+assert.equal(summaryProps.metrics[8].value, null);
 assert.equal(summaryProps.metrics[2].parts.days, "00");
 assert.equal(summaryProps.metrics[2].parts.hours, "0.0");
 range = ["invalid", "invalid"];
+state.settings.configured = true;
 controller.renderStats();
+assert.equal(summaryProps.metrics[8].value, null);
 assert.equal(summaryProps.metrics[2].parts.days, "00");
 console.log(
   "Summary formatting, leave aggregation, day/hour conversion and numeric rolls verified.",

@@ -54,9 +54,11 @@ const site = path.resolve(
       "Chooser does not load typing runtime",
     );
     assert.equal(
-      await page.evaluate(() => !!WorkTimeApp.services.vocabularySpeech),
+      await page.evaluate(
+        () => !!WorkTimeApp.services.vocabularyLocalDictionary,
+      ),
       false,
-      "Chooser does not load speech",
+      "Chooser does not load the local dictionary",
     );
     async function assertDevelopment(visible) {
       await page.locator("#vocabularyOpen").waitFor({ state: "visible" });

@@ -1,8 +1,9 @@
-import Select from "antd/es/select";
 import Switch from "antd/es/switch";
 import Radio from "antd/es/radio";
 import { useState, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { useLanguage } from "../ApplicationTheme";
+import Label from "../components/Label";
+import Select from "../components/Select";
 import { showCalendarMascot } from "./CalendarMascot";
 
 type PreferenceKey =
@@ -93,6 +94,7 @@ export function ThemeSetting() {
   const setting = usePreference("pageTheme", currentTheme, service.saveTheme);
   const { t, message } = WorkTimeApp.i18n;
   const themes = WorkTimeApp.domain.preferences.themes;
+  const selectedIndex = themes.findIndex((theme) => theme.id === setting.value);
   return (
     <fieldset className="theme-settings" data-ui="fieldset">
       <legend>{t("copy.808b0205aa")}</legend>
@@ -101,7 +103,12 @@ export function ThemeSetting() {
         value={setting.value}
         onChange={(event) => void setting.save(event.target.value)}
         className="theme-grid"
-        style={{ "--theme-count": themes.length } as CSSProperties}
+        style={
+          {
+            "--theme-count": themes.length,
+            "--theme-index": selectedIndex,
+          } as CSSProperties
+        }
       >
         {themes.map((theme) => (
           <Radio.Button
@@ -117,6 +124,13 @@ export function ThemeSetting() {
             <span className="theme-name">{message(theme.name)}</span>
           </Radio.Button>
         ))}
+        {selectedIndex >= 0 && (
+          <span
+            className="theme-selection"
+            aria-hidden="true"
+            style={{ color: themes[selectedIndex].color }}
+          />
+        )}
       </Radio.Group>
       <p className="theme-save-notice" data-ui="status" role="status">
         {setting.failed && t("copy.121c73541e")}
@@ -126,7 +140,7 @@ export function ThemeSetting() {
 }
 function PreferenceSelect<T extends string | number>({
   id,
-  labelId,
+  labelId = id + "Label",
   label,
   error,
   setting,
@@ -140,26 +154,28 @@ function PreferenceSelect<T extends string | number>({
   options: { value: T; label: string }[];
 }) {
   return (
-    <div className="field language-settings">
-      <label id={labelId} htmlFor={id}>
-        {label}
-      </label>
-      <Select
+    <Label
+      htmlFor={id}
+      labelId={labelId}
+      title={label}
+      description={
+        <span className="theme-save-notice" data-ui="status" role="status">
+          {setting.failed && error}
+        </span>
+      }
+    >
+      <Select<T>
         id={id}
-        size="large"
-        virtual={false}
-        classNames={{ popup: { root: "preference-select-popup" } }}
+        className="preference-select"
         aria-labelledby={labelId}
-        aria-label={label}
         value={setting.value}
-        options={options.map((option) => ({ ...option, title: "" }))}
+        options={options}
         disabled={setting.busy}
-        onChange={setting.save}
+        onChange={(value) => {
+          if (value !== undefined) void setting.save(value);
+        }}
       />
-      <p className="theme-save-notice" data-ui="status" role="status">
-        {setting.failed && error}
-      </p>
-    </div>
+    </Label>
   );
 }
 export function WeatherSetting() {
@@ -208,10 +224,8 @@ export function WeatherSetting() {
 export default function PreferenceFields() {
   return (
     <>
-      <div className="theme-settings-host">
-        <ThemeSetting />
-      </div>
-      <div id="weather-settings" className="settings-select-row">
+      <ThemeSetting />
+      <div id="weather-settings" className="settings-field-row">
         <WeatherSetting />
       </div>
     </>

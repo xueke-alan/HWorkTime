@@ -145,7 +145,7 @@ async function verify() {
         await audit("leave-selected");
         await page.locator("#batchToggle").click();
         await audit("batch-disabled");
-        await page.locator("#batchCancel").click();
+        await page.locator("#batchToggle").click();
         for (const [open, close] of [
           ["#settingsWorkTab", "#pageSettingsOpen"],
           ["#settingsPersonalTab", "#pageSettingsOpen"],
@@ -188,8 +188,7 @@ async function verify() {
         "importOpen",
         "oaShortcut",
         "commitImport",
-        "batchReset",
-        "batchCancel",
+        "batchSubmitContinue",
         "batchSave",
         "dayLeaveFull",
         "dayLeaveDone",

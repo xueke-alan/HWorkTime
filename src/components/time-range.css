@@ -31,8 +31,15 @@ body .editor .day-time-range .time-input {
   background: transparent;
   box-shadow: none;
 }
-body .editor .day-time-range .day-end-entry .time-input {
+body
+  .editor
+  .day-time-range:not(.time-range-same-day)
+  .day-end-entry
+  .time-input {
   --time-inline-padding-end: 16px;
+}
+body .editor .time-range-same-day {
+  grid-template-columns: minmax(0, 1fr) 12px minmax(0, 1fr);
 }
 /* The hidden full clock fixes the suffix position independently of drafts. */
 body .editor .day-end-nextday {

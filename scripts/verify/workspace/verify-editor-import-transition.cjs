@@ -267,7 +267,7 @@ async function main() {
   }
   assert.match(
     read("assets/js/controllers/imports.js"),
-    /actions\.render\(\{ animateEditorUpdate: true \}\)/,
+    /actions\.render\(\{\s*animateEditorUpdate:\s*true\b/,
   );
   assert.match(
     read("assets/js/ui/workspace.js"),

@@ -121,6 +121,20 @@ body .editor .editor-content {
   overflow: auto;
   padding: 15px;
 }
+/* A sliding row can extend beyond its scrollport without adding a scrollbar. */
+body
+  .editor
+  > .sidebar-content
+  :is(
+    .editor-content,
+    .page-settings-body,
+    #settingsForm .dialog-body,
+    .overtime-application,
+    .agenda-editor-body,
+    .agenda-list
+  ) {
+  overflow-x: hidden;
+}
 body .editor #analysisSidebar {
   margin: 0;
 }
@@ -139,8 +153,7 @@ body .editor #analysisSidebar .analysis-sidebar-section:last-child {
   margin-bottom: 0;
 }
 body .editor .page-settings-body,
-body .editor #settingsForm .dialog-body,
-body .editor #personalSettingsForm .personal-settings-fields {
+body .editor #settingsForm .dialog-body {
   padding-inline: 15px;
 }
 body .editor .settings-tab-commands[hidden] {
@@ -201,9 +214,6 @@ body
     .ant-segmented-item-selected-text:nth-child(3 of .ant-segmented-item)
   ) {
   --settings-indicator-offset: 200%;
-}
-body .editor .settings-option-switcher::after {
-  transition: transform 400ms ease;
 }
 body .editor > .sidebar-functions {
   /* Keep the original content height; the synchronized Tabs height is extra. */

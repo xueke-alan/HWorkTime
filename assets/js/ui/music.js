@@ -602,8 +602,7 @@ WorkTimeApp.ui.music = (() => {
   dialog.append(main);
   const expansion = WorkTimeApp.ui.createWorkspaceExpansion({
     shell: dialog,
-    surface,
-    toolbar: header,
+    header,
     content: main,
     returnFocus: () => document.getElementById("musicOpen"),
     onChange() {

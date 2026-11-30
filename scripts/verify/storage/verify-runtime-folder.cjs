@@ -129,13 +129,7 @@ async function main() {
       for await (const child of directory.values()) names.push(child.name);
       return names.sort();
     });
-    assert.deepEqual(directories, [
-      "backups",
-      "ebooks",
-      "english",
-      "game",
-      "music",
-    ]);
+    assert.deepEqual(directories, ["backups", "ebooks", "game", "music"]);
     const resourceLayout = await page.evaluate(async () => {
       const root = await window.showDirectoryPicker();
       const put = async (dir, name, text) => {
@@ -164,12 +158,6 @@ async function main() {
       });
       await put(newConflict, "conflict.bin", "new-content");
       const S = WorkTimeApp.services.runtimeFolder;
-      const english = await S.withEnglish(
-        async (dir) =>
-          await (
-            await (await dir.getFileHandle("english-fixture.bin")).getFile()
-          ).text(),
-      );
       const game = await S.withGameResources(
         async (dir) =>
           await (
@@ -181,7 +169,12 @@ async function main() {
           ).text(),
       );
       return {
-        english,
+        english: await (
+          await (
+            await vocabulary.getFileHandle("english-fixture.bin")
+          ).getFile()
+        ).text(),
+        exposesEnglish: typeof S.withEnglish !== "undefined",
         game,
         unknown: await (
           await (await old.getFileHandle("unknown-fixture.txt")).getFile()
@@ -196,6 +189,7 @@ async function main() {
     });
     assert.deepEqual(resourceLayout, {
       english: "english-model",
+      exposesEnglish: false,
       game: "chess-model",
       unknown: "keep me",
       oldConflict: "old-content",

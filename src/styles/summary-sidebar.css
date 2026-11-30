@@ -109,9 +109,31 @@
 .overview-totals > .overview-metric-heading + .overview-detail-row {
   border-top: 1px solid var(--line);
   padding-top: 8px;
-}
-.overview-totals > .overview-metric-heading + .overview-detail-row {
   margin-top: 4px;
+}
+.overview-totals > [data-summary-divider] {
+  position: relative;
+}
+.overview-totals > [data-summary-divider]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  block-size: 1px;
+  background: var(--line);
+  /* Center the line between the baseline-aligned labels. */
+  transform: translateY(4px);
+}
+.overview-totals > [data-summary-divider="before"] {
+  padding-block-start: 9px;
+}
+.overview-totals > [data-summary-divider="before"]::after {
+  inset-block-start: 0;
+}
+.overview-totals > [data-summary-divider="after"] {
+  padding-block-end: 9px;
+}
+.overview-totals > [data-summary-divider="after"]::after {
+  inset-block-end: 0;
 }
 .overview-detail-row {
   color: var(--ui-muted, var(--muted));
@@ -437,10 +459,34 @@ body #importDialog .import-history-item [data-delete-import] {
   position: relative;
   z-index: 2;
 }
+body .summary-sidebar :is(#importDialog, #sourceDialog) [data-delete-import] {
+  --control-height: 1.428571rem;
+  flex: none;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+body
+  .summary-sidebar
+  :is(#importDialog, #sourceDialog)
+  [data-delete-import]
+  .ui-icon {
+  width: 1.142857rem;
+  height: 1.142857rem;
+}
+body
+  .summary-sidebar
+  :is(#importDialog, #sourceDialog)
+  [data-delete-import]:enabled:is(:hover, :focus-visible) {
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
+}
 body #importDialog .import-history-workdays {
   display: inline-flex;
   align-items: flex-end;
-  gap: 4px;
+  gap: 8px;
   white-space: nowrap;
 }
 body #importDialog .import-history-complete {
@@ -569,13 +615,16 @@ body #importDialog .import-history-region {
   min-width: 0;
   min-height: 0;
 }
-/* Keep both the mask and dialog inside the area below the history heading. */
-body #importDialog .import-history-modal-root {
+/* Keep the confirmation and mask inside the active import view. */
+body :is(#importDialog, #sourceDialog) .import-history-modal-root {
   position: absolute;
   inset: 0;
   z-index: 10;
 }
-body #importDialog .import-history-modal-root .ant-modal-mask {
+body
+  :is(#importDialog, #sourceDialog)
+  .import-history-modal-root
+  .ant-modal-mask {
   position: absolute;
   background: color-mix(
     in srgb,
@@ -583,7 +632,10 @@ body #importDialog .import-history-modal-root .ant-modal-mask {
     transparent
   );
 }
-body #importDialog .import-history-modal-root .ant-modal-wrap {
+body
+  :is(#importDialog, #sourceDialog)
+  .import-history-modal-root
+  .ant-modal-wrap {
   position: absolute;
   display: flex;
   align-items: safe center;
@@ -594,14 +646,17 @@ body #importDialog .import-history-modal-root .ant-modal-wrap {
   padding-inline: 20px;
   overscroll-behavior: contain;
 }
-body #importDialog .import-history-modal {
+body :is(#importDialog, #sourceDialog) .import-history-modal {
   flex: none;
   top: 0;
   max-width: none;
   margin: 0;
   padding-bottom: 0;
 }
-body #importDialog .import-history-modal .ant-modal-container {
+body
+  :is(#importDialog, #sourceDialog)
+  .import-history-modal
+  .ant-modal-container {
   padding: 20px;
   border: 1px solid var(--ui-border, var(--line));
   background: var(--ui-surface, var(--paper));
@@ -609,29 +664,29 @@ body #importDialog .import-history-modal .ant-modal-container {
     0 4px 12px -4px rgb(0 0 0 / 18%),
     0 2px 4px -2px rgb(0 0 0 / 8%);
 }
-body #importDialog .import-history-modal .ant-modal-header {
+body :is(#importDialog, #sourceDialog) .import-history-modal .ant-modal-header {
   margin-bottom: 12px;
   background: transparent;
 }
-body #importDialog .import-history-modal .ant-modal-title {
+body :is(#importDialog, #sourceDialog) .import-history-modal .ant-modal-title {
   font-size: 18px;
   line-height: 1.4;
 }
-body #importDialog .import-history-modal p {
+body :is(#importDialog, #sourceDialog) .import-history-modal p {
   margin: 0;
   font-size: 14px;
   line-height: 1.65;
   overflow-wrap: break-word;
   text-wrap: pretty;
 }
-body #importDialog .import-history-action-copy {
+body :is(#importDialog, #sourceDialog) .import-history-action-copy {
   display: grid;
   gap: 8px;
 }
-body #importDialog .import-history-action-detail {
+body :is(#importDialog, #sourceDialog) .import-history-action-detail {
   color: var(--ui-muted, var(--muted));
 }
-body #importDialog .import-history-action-range {
+body :is(#importDialog, #sourceDialog) .import-history-action-range {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -640,19 +695,22 @@ body #importDialog .import-history-action-range {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-body #importDialog .import-history-action-range > time {
+body :is(#importDialog, #sourceDialog) .import-history-action-range > time {
   white-space: nowrap;
 }
-body #importDialog .import-history-modal .ant-modal-footer {
+body :is(#importDialog, #sourceDialog) .import-history-modal .ant-modal-footer {
   margin-top: 20px;
 }
-body #importDialog .import-history-action-buttons {
+body :is(#importDialog, #sourceDialog) .import-history-action-buttons {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   gap: 8px;
 }
-body #importDialog .import-history-action-buttons > .ant-btn {
+body
+  :is(#importDialog, #sourceDialog)
+  .import-history-action-buttons
+  > .ant-btn {
   min-width: 0;
   min-height: 36px;
   height: auto;
@@ -664,7 +722,7 @@ body #importDialog .import-history-action-buttons > .ant-btn {
 /* Loading replaces the painted label without changing its measured footprint.
    An extra inline icon otherwise wraps narrow confirmation buttons and makes
    the centered dialog jump as its footer grows. Keep the label in normal flow. */
-body #importDialog .import-history-busy-button {
+body :is(#importDialog, #sourceDialog) .import-history-busy-button {
   position: relative;
 }
 /* Keep text-button hydration and hover changes smooth across history visits. */
@@ -786,6 +844,18 @@ body .summary-sidebar #sourceDialog.sidebar-oa-pane .dialog-head {
 }
 body .summary-sidebar #sourceDialog.import-detail-view .dialog-head {
   background: transparent;
+}
+body .summary-sidebar #sourceDialog.import-detail-view .dialog-head h2 {
+  flex: 1;
+}
+body
+  .summary-sidebar
+  #sourceDialog.import-detail-view
+  .dialog-head
+  > [data-delete-import] {
+  position: relative;
+  top: -2px;
+  left: -6px;
 }
 body .summary-sidebar #sourceDialog.import-detail-view #sourceBody {
   padding-inline: 0;

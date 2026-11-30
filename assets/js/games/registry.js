@@ -9,27 +9,24 @@ WorkTimeApp.games = (() => {
   const entries = new Map();
   const definitions = new Map();
   async function load(id, rulesOnly = false) {
-    if (!rulesOnly) WorkTimeApp.services.gamePrefetch?.prioritize(id);
+    if (!rulesOnly) WorkTimeApp.services.gamePrefetch?.cancel();
     const definition = definitions.get(id);
     if (!definition) {
       if (entries.has(id)) return entries.get(id);
       throw Error("Unknown game: " + id);
     }
-    await WorkTimeApp.services.assets.scripts(definition.rules);
-    if (!rulesOnly) {
-      await WorkTimeApp.services.assets.script(
-        "assets/js/ui/secondary-runtime.min.js",
-        { fetchPriority: "high" },
-      );
+    const { assets } = WorkTimeApp.services;
+    const rules = assets.scripts(definition.rules);
+    if (rulesOnly) await rules;
+    else {
       await Promise.all([
-        WorkTimeApp.ui.loadGameViews(),
-        WorkTimeApp.i18n.loadModule("games"),
-        WorkTimeApp.services.assets.style("assets/css/game-session.css", {
-          before: document.querySelector('link[rel="stylesheet"]'),
-        }),
-        WorkTimeApp.services.assets.style(definition.style),
-        WorkTimeApp.services.assets.script(definition.source),
+        rules,
+        WorkTimeApp.ui.loadFeature("game-session"),
+        assets.style(definition.style),
       ]);
+      await assets.script(definition.source, {
+        validate: () => typeof entries.get(id)?.create === "function",
+      });
     }
     return entries.get(id);
   }
@@ -48,7 +45,9 @@ WorkTimeApp.games = (() => {
     load,
     resources: () => [...definitions.values()],
     prepareArchive: (ids = [...definitions.keys()]) =>
-      Promise.all(ids.map((id) => load(id, true))),
+      Promise.all(
+        ids.filter((id) => id !== "game-tile-meld").map((id) => load(id, true)),
+      ),
     register(entry) {
       if (
         !entry ||

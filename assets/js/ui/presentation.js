@@ -126,7 +126,14 @@ WorkTimeApp.ui.scheduleDescription = function (schedule) {
 
 /** Create an isolated presentation view; state/view getters remain live after restore and navigation. */
 WorkTimeApp.ui.createDayPresentation = function (options) {
-  const { core: C, getState, getView, now = () => new Date() } = options;
+  const {
+    core: C,
+    getState,
+    getView,
+    getRevision = () => 0,
+    now = () => new Date(),
+  } = options;
+  let importedPunchRange = null;
 
   function isFullLeave(day = {}, date = getView().selected) {
     const state = getState();
@@ -143,10 +150,46 @@ WorkTimeApp.ui.createDayPresentation = function (options) {
       ? { start: r.start, end: r.end }
       : null;
   }
+  function isBetweenImportedPunches(days, date, today) {
+    const revision = getRevision();
+    if (
+      !importedPunchRange ||
+      importedPunchRange.days !== days ||
+      importedPunchRange.today !== today ||
+      importedPunchRange.revision !== revision
+    ) {
+      let first = null,
+        last = null;
+      for (const [key, { oa }] of Object.entries(days)) {
+        if (key > today || !oa) continue;
+        if (C.timeMin(oa.start) === null && C.timeMin(oa.end) === null)
+          continue;
+        if (first === null || key < first) first = key;
+        if (last === null || key > last) last = key;
+      }
+      importedPunchRange = { days, today, revision, first, last };
+    }
+    const { first, last } = importedPunchRange;
+    return first !== null && first < date && date < last;
+  }
   function stateLabel(day = {}, r = null, k = null) {
     const state = getState();
     const { today } = getView();
-    if (timeAnomaly(day, r || day.oa)) return "anomaly";
+    const { oa } = day;
+    const past = k && k < today,
+      hasImportedStart = C.timeMin(oa?.start) !== null,
+      hasImportedEnd = C.timeMin(oa?.end) !== null;
+    if (past && hasImportedStart !== hasImportedEnd) return "missingPunch";
+    if (timeAnomaly(day, r || oa)) return "anomaly";
+    if (
+      past &&
+      !hasImportedStart &&
+      !hasImportedEnd &&
+      !day.leaveMinutes &&
+      C.calendarInfo(k, day).work &&
+      isBetweenImportedPunches(state.days, k, today)
+    )
+      return "suspectedLeave";
     if (r && C.complete(r)) return r.manual ? "manual" : "oa";
     if (
       k === today &&
@@ -157,7 +200,7 @@ WorkTimeApp.ui.createDayPresentation = function (options) {
     )
       return "waiting";
     if (r && r.manual && (r.start || r.end)) return "pending";
-    if (day.oa) return day.oa.status === "off" ? "absent" : "pending";
+    if (oa) return oa.status === "off" ? "absent" : "pending";
     if (
       k &&
       k <= today &&
@@ -174,6 +217,8 @@ WorkTimeApp.ui.createDayPresentation = function (options) {
     return WorkTimeApp.i18n.t(
       {
         anomaly: "copy.5caf279339",
+        missingPunch: "status.missingPunch",
+        suspectedLeave: "status.suspectedLeave",
         manual: "copy.85f1f8dfaf",
         oa: "copy.079b8cd375",
         pending: "copy.eb87bec8ca",

@@ -182,7 +182,7 @@ async function verifyOfficialIcons(page) {
   );
   const refs = await page
     .locator(
-      ":is(.game-shell, #gamesPanel) svg:not(.backup-hold-icon, .site-audio-divider, .copyright-mark)",
+      ":is(#gameShell, #gameToolbar, #gamesPanel) svg:not(.backup-hold-icon, .site-audio-divider, .copyright-mark)",
     )
     .evaluateAll((elements) =>
       elements.map((svg) =>

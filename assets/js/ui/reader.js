@@ -1479,8 +1479,7 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
   }
   const expansion = WorkTimeApp.ui.createWorkspaceExpansion({
     shell,
-    surface,
-    toolbar: header,
+    header,
     content: main,
     returnFocus: () => document.getElementById("readerOpen"),
     onChange() {

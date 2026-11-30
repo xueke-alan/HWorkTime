@@ -2404,6 +2404,15 @@ async function verifyNavigation() {
       "Returning retains the analysis month",
     );
   }
+  document.hidden = true;
+  model.yearMode = true;
+  model.month = "2027-01";
+  model.returnMonth = "2026-11";
+  element("settingsPane").hidden = false;
+  await navigation.showAttendanceMonth();
+  assert.equal(model.yearMode, false);
+  assert.equal(model.month, "2026-11");
+  assert.equal(element("settingsPane").hidden, false);
 }
 
 (async () => {

@@ -847,6 +847,23 @@ for (const [language, label] of Object.entries({
     WorkTimeApp.data.locales[language]["status.waitingForEnd"] = label;
 })();
 (() => {
+  const labels = {
+    "zh-CN": ["疑似旷工", "考勤异常"],
+    "zh-TW": ["疑似曠工", "出勤異常"],
+    "zh-HK": ["疑似曠工", "考勤異常"],
+    en: ["Possible unexcused absence", "Attendance issue"],
+    ja: ["無断欠勤の疑い", "打刻不備"],
+    ko: ["무단결근 의심", "출퇴근 기록 이상"],
+  };
+  for (const [language, [suspectedLeave, missingPunch]] of Object.entries(
+    labels,
+  ))
+    Object.assign(WorkTimeApp.data.locales[language], {
+      "status.suspectedLeave": suspectedLeave,
+      "status.missingPunch": missingPunch,
+    });
+})();
+(() => {
   const messages = {
     "zh-CN": ["显示虚拟形象", "让小猫抬头", "未能保存虚拟形象设置"],
     "zh-TW": ["顯示虛擬形象", "讓小貓抬頭", "無法儲存虛擬形象設定"],
@@ -886,317 +903,6 @@ for (const [language, label] of Object.entries({
   for (const [language, label] of Object.entries(labels))
     WorkTimeApp.data.locales[language]["vocabulary.autoRead"] = label;
 })();
-(() => {
-  const labels = {
-    "zh-CN": "发音预生成中",
-    en: "Pre-generating pronunciations",
-    "zh-TW": "發音預先產生中",
-    "zh-HK": "發音預先產生中",
-    ja: "発音を事前生成中",
-    ko: "발음 사전 생성 중",
-  };
-  for (const [language, label] of Object.entries(labels))
-    WorkTimeApp.data.locales[language]["footer.audioGenerating"] = label;
-  const loading = {
-    "zh-CN": "正在加载语音模型",
-    en: "Loading speech model",
-    "zh-TW": "正在載入語音模型",
-    "zh-HK": "正在載入語音模型",
-    ja: "音声モデルを読み込み中",
-    ko: "음성 모델 로딩 중",
-  };
-  for (const [language, label] of Object.entries(loading))
-    WorkTimeApp.data.locales[language]["footer.audioLoading"] = label;
-  const preparing = {
-    "zh-CN": "正在准备音频",
-    en: "Preparing audio",
-    "zh-TW": "正在準備音訊",
-    "zh-HK": "正在準備音訊",
-    ja: "音声を準備中",
-    ko: "오디오 준비 중",
-  };
-  for (const [language, label] of Object.entries(preparing))
-    WorkTimeApp.data.locales[language]["footer.audioPreparing"] = label;
-  const phases = {
-    ready: [
-      "语音模型已就绪",
-      "Speech model ready",
-      "語音模型已就緒",
-      "語音模型已就緒",
-      "音声モデルの準備完了",
-      "음성 모델 준비 완료",
-    ],
-    checkingFolder: [
-      "正在检查运行文件夹",
-      "Checking runtime folder",
-      "正在檢查執行資料夾",
-      "正在檢查執行資料夾",
-      "実行フォルダーを確認中",
-      "실행 폴더 확인 중",
-    ],
-    loadingAssets: [
-      "正在加载词库和语音组件",
-      "Loading vocabulary and speech components",
-      "正在載入詞庫與語音元件",
-      "正在載入詞庫與語音元件",
-      "単語帳と音声機能を読み込み中",
-      "단어장 및 음성 구성 요소 로딩 중",
-    ],
-    scanningCache: [
-      "正在扫描已有发音缓存",
-      "Scanning cached pronunciations",
-      "正在掃描現有發音快取",
-      "正在掃描現有發音快取",
-      "発音キャッシュを走査中",
-      "발음 캐시 검색 중",
-    ],
-    buildingQueue: [
-      "正在整理待生成单词",
-      "Building pronunciation queue",
-      "正在整理待產生單字",
-      "正在整理待產生單字",
-      "生成する単語を整理中",
-      "생성할 단어 정리 중",
-    ],
-    checkingFiles: [
-      "正在检查文件缓存",
-      "Checking file cache",
-      "正在檢查檔案快取",
-      "正在檢查檔案快取",
-      "ファイルキャッシュを確認中",
-      "파일 캐시 확인 중",
-    ],
-    checkingBrowser: [
-      "正在检查浏览器缓存",
-      "Checking browser cache",
-      "正在檢查瀏覽器快取",
-      "正在檢查瀏覽器快取",
-      "ブラウザーキャッシュを確認中",
-      "브라우저 캐시 확인 중",
-    ],
-    loadingResources: [
-      "正在加载语音组件",
-      "Loading speech components",
-      "正在載入語音元件",
-      "正在載入語音元件",
-      "音声機能を読み込み中",
-      "음성 구성 요소 로딩 중",
-    ],
-    loadingModel: [
-      "正在加载语音模型",
-      "Loading speech model",
-      "正在載入語音模型",
-      "正在載入語音模型",
-      "音声モデルを読み込み中",
-      "음성 모델 로딩 중",
-    ],
-    initializingModel: [
-      "正在初始化语音模型",
-      "Initializing speech model",
-      "正在初始化語音模型",
-      "正在初始化語音模型",
-      "音声モデルを初期化中",
-      "음성 모델 초기화 중",
-    ],
-    loading: [
-      "正在加载语音模型",
-      "Loading speech model",
-      "正在載入語音模型",
-      "正在載入語音模型",
-      "音声モデルを読み込み中",
-      "음성 모델 로딩 중",
-    ],
-    generating: [
-      "正在合成发音",
-      "Synthesizing audio",
-      "正在合成發音",
-      "正在合成發音",
-      "音声を合成中",
-      "음성 합성 중",
-    ],
-    generating_word: [
-      "正在合成单词发音",
-      "Synthesizing word audio",
-      "正在合成單詞發音",
-      "正在合成單詞發音",
-      "単語の音声を合成中",
-      "단어 음성 합성 중",
-    ],
-    generating_example: [
-      "正在合成例句发音",
-      "Synthesizing example audio",
-      "正在合成例句發音",
-      "正在合成例句發音",
-      "例文の音声を合成中",
-      "예문 음성 합성 중",
-    ],
-    generating_mixed: [
-      "正在合成单词和例句发音",
-      "Synthesizing words and examples",
-      "正在合成單詞和例句發音",
-      "正在合成單詞和例句發音",
-      "単語・例文の音声を合成中",
-      "단어·예문 음성 합성 중",
-    ],
-    savingFiles: [
-      "正在保存发音文件",
-      "Saving pronunciation file",
-      "正在儲存發音檔案",
-      "正在儲存發音檔案",
-      "発音ファイルを保存中",
-      "발음 파일 저장 중",
-    ],
-    savingBrowser: [
-      "正在保存到浏览器缓存",
-      "Saving to browser cache",
-      "正在儲存至瀏覽器快取",
-      "正在儲存至瀏覽器快取",
-      "ブラウザーキャッシュに保存中",
-      "브라우저 캐시에 저장 중",
-    ],
-    betweenWords: [
-      "等待处理下一条音频",
-      "Waiting for the next audio item",
-      "等待處理下一條音訊",
-      "等待處理下一條音訊",
-      "次の音声の処理を待機中",
-      "다음 오디오 처리 대기 중",
-    ],
-    waitingIdle: [
-      "等待空闲后继续",
-      "Waiting for idle time",
-      "等待閒置後繼續",
-      "等待閒置後繼續",
-      "操作終了後の再開を待機中",
-      "유휴 시간 대기 중",
-    ],
-    waitingInput: [
-      "等待输入结束后继续",
-      "Waiting for typing to finish",
-      "等待輸入結束後繼續",
-      "等待輸入結束後繼續",
-      "入力終了を待機中",
-      "입력 종료 대기 중",
-    ],
-    waitingDrag: [
-      "等待拖拽结束后继续",
-      "Waiting for dragging to finish",
-      "等待拖曳結束後繼續",
-      "等待拖曳結束後繼續",
-      "ドラッグ終了を待機中",
-      "드래그 종료 대기 중",
-    ],
-    waitingGame: [
-      "等待 AI 模型任务结束",
-      "Waiting for the AI model task",
-      "等待 AI 模型工作結束",
-      "等待 AI 模型工作結束",
-      "AIモデルの処理終了を待機中",
-      "AI 모델 작업 완료 대기 중",
-    ],
-    waitingPlayback: [
-      "等待前台发音结束",
-      "Waiting for foreground pronunciation",
-      "等待前景發音結束",
-      "等待前景發音結束",
-      "再生中の発音の終了を待機中",
-      "전경 발음 종료 대기 중",
-    ],
-    complete: [
-      "当前词库发音已全部生成",
-      "All pronunciations in this book are cached",
-      "目前詞庫發音已全部產生",
-      "目前詞庫發音已全部產生",
-      "現在の単語帳の発音生成が完了",
-      "현재 단어장 발음 생성 완료",
-    ],
-    paused: [
-      "发音预生成已暂停",
-      "Pronunciation pre-generation paused",
-      "發音預先產生已暫停",
-      "發音預先產生已暫停",
-      "発音の事前生成を一時停止中",
-      "발음 사전 생성 일시 중지됨",
-    ],
-    disabled: [
-      "自动预生成已关闭",
-      "Automatic pre-generation disabled",
-      "自動預先產生已關閉",
-      "自動預先產生已關閉",
-      "自動事前生成は無効",
-      "자동 사전 생성 꺼짐",
-    ],
-    folder: [
-      "等待运行文件夹写入授权",
-      "Waiting for runtime folder write access",
-      "等待執行資料夾寫入授權",
-      "等待執行資料夾寫入授權",
-      "実行フォルダーへの書き込み許可を待機中",
-      "실행 폴더 쓰기 권한 대기 중",
-    ],
-    capacity: [
-      "缓存已满，请调整容量",
-      "Cache full; increase the limit",
-      "快取已滿，請調整容量",
-      "快取已滿，請調整容量",
-      "キャッシュが満杯です。容量を変更してください",
-      "캐시가 가득 참; 용량을 늘려 주세요",
-    ],
-    error: [
-      "预生成失败，等待自动重试",
-      "Pre-generation failed; waiting to retry",
-      "預先產生失敗，等待自動重試",
-      "預先產生失敗，等待自動重試",
-      "事前生成に失敗。自動再試行を待機中",
-      "사전 생성 실패; 자동 재시도 대기 중",
-    ],
-    otherTab: [
-      "其他页面正在预生成发音",
-      "Another tab is pre-generating pronunciations",
-      "其他頁面正在預先產生發音",
-      "其他頁面正在預先產生發音",
-      "別のタブで発音を事前生成中",
-      "다른 탭에서 발음 사전 생성 중",
-    ],
-    unsupported: [
-      "当前环境不支持后台预生成",
-      "Background pre-generation is unsupported",
-      "目前環境不支援背景預先產生",
-      "目前環境不支援背景預先產生",
-      "この環境はバックグラウンド事前生成に非対応",
-      "현재 환경은 백그라운드 사전 생성 미지원",
-    ],
-  };
-  const languages = ["zh-CN", "en", "zh-TW", "zh-HK", "ja", "ko"];
-  for (const [phase, values] of Object.entries(phases))
-    languages.forEach((language, index) => {
-      WorkTimeApp.data.locales[language]["footer.audioPhase_" + phase] =
-        values[index];
-    });
-  const progress = {
-    "zh-CN": "{completed} / {total}",
-    en: "{completed} / {total}",
-    "zh-TW": "{completed} / {total}",
-    "zh-HK": "{completed} / {total}",
-    ja: "{completed} / {total}",
-    ko: "{completed} / {total}",
-  };
-  for (const [language, label] of Object.entries(progress))
-    WorkTimeApp.data.locales[language]["footer.audioProgress"] = label;
-  const synthesizers = [
-    "合成器：{count}",
-    "Synthesizers: {count}",
-    "合成器：{count}",
-    "合成器：{count}",
-    "合成器：{count}",
-    "합성기: {count}",
-  ];
-  languages.forEach((language, index) => {
-    WorkTimeApp.data.locales[language]["footer.audioSynthesizers"] =
-      synthesizers[index];
-  });
-})();
-
 (() => {
   const catalogs = {
     "zh-CN": ["申报加班时长", "参考 {date} 的日均加班工时"],
@@ -2029,35 +1735,14 @@ for (const [language, labels] of Object.entries({
     WorkTimeApp.data.locales[language]["agenda." + key] = labels[index];
   });
 }
-for (const [language, labels] of Object.entries({
-  "zh-CN": ["自动选择", "选择本月所有可批量填写且信息不全的日期"],
-  "zh-TW": ["自動選取", "選取本月所有可批次填寫且資料不完整的日期"],
-  "zh-HK": ["自動選擇", "選擇本月所有可批量填寫且資料不完整的日期"],
-  en: [
-    "Auto-select",
-    "Select all eligible dates with incomplete records this month",
-  ],
-  ja: [
-    "自動選択",
-    "今月の一括入力可能な日付のうち、記録が不完全な日をすべて選択",
-  ],
-  ko: [
-    "자동 선택",
-    "이번 달 일괄 입력 가능한 날짜 중 기록이 불완전한 날짜 모두 선택",
-  ],
+for (const [language, inputMode] of Object.entries({
+  "zh-CN": "切换输入模式",
+  "zh-TW": "切換輸入模式",
+  "zh-HK": "切換輸入模式",
+  en: "Switch input mode",
+  ja: "入力モードの切り替え",
+  ko: "입력 모드 전환",
 })) {
-  WorkTimeApp.data.locales[language]["batch.autoSelect"] = labels[0];
-  WorkTimeApp.data.locales[language]["batch.autoSelectHint"] = labels[1];
-}
-for (const [language, [quickSelect, inputMode]] of Object.entries({
-  "zh-CN": ["快速选择", "切换输入模式"],
-  "zh-TW": ["快速選取", "切換輸入模式"],
-  "zh-HK": ["快速選擇", "切換輸入模式"],
-  en: ["Quick selection", "Switch input mode"],
-  ja: ["クイック選択", "入力モードの切り替え"],
-  ko: ["빠른 선택", "입력 모드 전환"],
-})) {
-  WorkTimeApp.data.locales[language]["batch.quickSelect"] = quickSelect;
   WorkTimeApp.data.locales[language]["batch.inputMode"] = inputMode;
 }
 for (const [language, labels] of Object.entries({
@@ -3212,7 +2897,7 @@ for (const [language, value] of Object.entries({
       "全部重置 {count} 天",
       "填写 {count} 天",
       "批量修改已保存。",
-      "保存失败，预览尚未录入，请重试或取消。",
+      "保存失败，当前输入已保留，请重试。",
     ],
     "zh-TW": [
       "確認",
@@ -3221,7 +2906,7 @@ for (const [language, value] of Object.entries({
       "全部重設 {count} 天",
       "填寫 {count} 天",
       "批次修改已儲存。",
-      "儲存失敗，預覽尚未寫入，請重試或取消。",
+      "儲存失敗，目前輸入已保留，請重試。",
     ],
     "zh-HK": [
       "確認",
@@ -3230,7 +2915,7 @@ for (const [language, value] of Object.entries({
       "全部重設 {count} 天",
       "填寫 {count} 天",
       "批次修改已儲存。",
-      "儲存失敗，預覽尚未寫入，請重試或取消。",
+      "儲存失敗，目前輸入已保留，請重試。",
     ],
     en: [
       "Confirm",
@@ -3239,7 +2924,7 @@ for (const [language, value] of Object.entries({
       "Reset all {count} days",
       "Fill {count} days",
       "Batch changes saved.",
-      "Save failed. Preview has not been saved. Retry or cancel.",
+      "Save failed. Your entries are still here. Please try again.",
     ],
     ja: [
       "確定",
@@ -3248,7 +2933,7 @@ for (const [language, value] of Object.entries({
       "全 {count} 日をリセット",
       "{count} 日を入力",
       "一括変更を保存しました。",
-      "保存できませんでした。プレビューは未保存です。再試行またはキャンセルしてください。",
+      "保存できませんでした。入力内容は保持されています。もう一度お試しください。",
     ],
     ko: [
       "확인",
@@ -3257,7 +2942,7 @@ for (const [language, value] of Object.entries({
       "전체 {count}일 초기화",
       "{count}일 입력",
       "일괄 변경 사항이 저장되었습니다.",
-      "저장하지 못했습니다. 미리 보기는 저장되지 않았습니다. 다시 시도하거나 취소하세요.",
+      "저장하지 못했습니다. 입력 내용은 유지됩니다. 다시 시도해 주세요.",
     ],
   };
   const keys = [
@@ -3349,6 +3034,7 @@ for (const [language, value] of Object.entries({
     "short.preview.employment",
     "short.preview.starts",
     "summary.leaveHours",
+    "summary.workOvertimeRequirement",
   ];
   const rows = {
     "zh-CN": [
@@ -3367,6 +3053,7 @@ for (const [language, value] of Object.entries({
       "入职 {count} 天",
       "距入职 {count} 天",
       "请假时长",
+      "工作日加班要求",
     ],
     "zh-TW": [
       "工時記錄",
@@ -3384,6 +3071,7 @@ for (const [language, value] of Object.entries({
       "到職 {count} 天",
       "距到職 {count} 天",
       "請假時長",
+      "工作日加班要求",
     ],
     "zh-HK": [
       "工時記錄",
@@ -3401,6 +3089,7 @@ for (const [language, value] of Object.entries({
       "入職 {count} 天",
       "距入職 {count} 天",
       "請假時長",
+      "工作日加班要求",
     ],
     en: [
       "Timesheet",
@@ -3418,6 +3107,7 @@ for (const [language, value] of Object.entries({
       "Day {count} at work",
       "Starts in {count} days",
       "Leave hours",
+      "Required weekday OT",
     ],
     ko: [
       "근무 기록",
@@ -3435,6 +3125,7 @@ for (const [language, value] of Object.entries({
       "입사 {count}일째",
       "입사까지 {count}일",
       "휴가 시간",
+      "평일 초과근무 목표",
     ],
     ja: [
       "勤務記録",
@@ -3452,6 +3143,7 @@ for (const [language, value] of Object.entries({
       "勤続{count}日目",
       "開始まで{count}日",
       "休暇時間",
+      "平日残業の必要時間",
     ],
   };
   for (const [locale, values] of Object.entries(rows))
@@ -5602,20 +5294,20 @@ for (const [key, values] of Object.entries({
     "입력 방식",
   ],
   direct: [
-    "直接填时间",
-    "直接填時間",
-    "直接填時間",
-    "Enter times",
-    "時刻を入力",
-    "시간 입력",
+    "打卡时间",
+    "打卡時間",
+    "打卡時間",
+    "Clock times",
+    "打刻時刻",
+    "출퇴근 시간",
   ],
   overtime: [
-    "按加班时长",
-    "按加班時長",
-    "按加班時長",
-    "By overtime",
-    "残業時間から",
-    "초과 근무 기준",
+    "加班时长",
+    "加班時長",
+    "加班時長",
+    "Overtime",
+    "残業時間",
+    "초과 근무 시간",
   ],
   nextDay: [
     "次日下班",
@@ -5633,22 +5325,6 @@ for (const [key, values] of Object.entries({
     "1日の残業 / 時間",
     "하루 초과 근무 / 시간",
   ],
-  selectMissing: [
-    "选本月未填",
-    "選本月未填",
-    "選本月未填",
-    "Missing this month",
-    "今月の未入力",
-    "이달 미입력",
-  ],
-  clearSelection: [
-    "清空选择",
-    "清空選擇",
-    "清空選擇",
-    "Clear selection",
-    "選択を解除",
-    "선택 해제",
-  ],
   selected: [
     "已选 {count} 天",
     "已選 {count} 天",
@@ -5656,6 +5332,78 @@ for (const [key, values] of Object.entries({
     "{count} days selected",
     "{count}日を選択",
     "{count}일 선택됨",
+  ],
+  averageOvertime: [
+    "累计平均加班",
+    "累計平均加班",
+    "累計平均加班",
+    "Average overtime",
+    "累計平均残業",
+    "누적 평균 초과 근무",
+  ],
+  chooseCutoff: [
+    "点击一个截止日期，将补齐本月截至当天未填完整的工作日。",
+    "點選一個截止日期，將補齊本月截至當天未填完整的工作日。",
+    "點擊一個截止日期，將補齊本月截至當天未填完整的工作日。",
+    "Choose a cutoff date. Incomplete workdays this month through that date will be filled.",
+    "締め日を選択すると、今月のその日までの未入力勤務日を補完します。",
+    "기준일을 선택하면 이번 달 해당 날짜까지 미완료 근무일을 채웁니다.",
+  ],
+  cutoffMarker: [
+    "截止日",
+    "截止日",
+    "截止日",
+    "Cutoff date",
+    "締め日",
+    "기준일",
+  ],
+  pendingMarker: [
+    "待补填",
+    "待補填",
+    "待補填",
+    "To fill",
+    "補完予定",
+    "채울 날짜",
+  ],
+  averagePendingCount: [
+    "待补 {count} 天",
+    "待補 {count} 天",
+    "待補 {count} 天",
+    "{count} days to fill",
+    "補完予定 {count}日",
+    "채울 날짜 {count}일",
+  ],
+  averageNoMissing: [
+    "截至所选日期，没有需要补填的工作日。",
+    "截至所選日期，沒有需要補填的工作日。",
+    "截至所選日期，沒有需要補填的工作日。",
+    "There are no incomplete workdays to fill through this date.",
+    "締め日までに補完できる勤務日はありません。",
+    "기준일까지 채울 근무일이 없습니다.",
+  ],
+  needAverage: [
+    "请输入已知的累计平均加班时长。",
+    "請輸入已知的累計平均加班時長。",
+    "請輸入已知的累計平均加班時長。",
+    "Enter the known average overtime in hours.",
+    "既知の累計平均残業時間を入力してください。",
+    "알고 있는 누적 평균 초과 근무 시간을 입력하세요.",
+  ],
+  averageUnreachable: [
+    "按现有打卡和排班无法达到这个平均值。请检查记录或调整输入值。",
+    "按現有打卡和排班無法達到這個平均值。請檢查記錄或調整輸入值。",
+    "按現有打卡和排班無法達到這個平均值。請檢查記錄或調整輸入值。",
+    "This average is unreachable with the existing punches and schedules. Check the records or adjust the value.",
+    "現在の打刻と勤務設定ではこの平均値に届きません。記録または入力値を見直してください。",
+    "기존 출퇴근 기록과 근무 일정으로는 이 평균값에 도달할 수 없습니다. 기록이나 입력값을 확인하세요.",
+  ],
+  averageResult: [
+    "补齐后预计累计平均加班 {average}",
+    "補齊後預計累計平均加班 {average}",
+    "補齊後預計累計平均加班 {average}",
+    "Estimated average overtime after filling: {average}",
+    "補完後の平均残業見込み {average}",
+    "채운 후 예상 평균 초과 근무 {average}",
   ],
   saveDays: [
     "保存 {count} 天",
@@ -5666,12 +5414,12 @@ for (const [key, values] of Object.entries({
     "{count}일 저장",
   ],
   chooseDates: [
-    "请在日历中选择日期",
-    "請在日曆中選擇日期",
-    "請在日曆中選擇日期",
-    "Select dates in the calendar.",
-    "カレンダーで日付を選択してください。",
-    "달력에서 날짜를 선택하세요.",
+    "点击选择日期，或按住拖动鼠标选取多天",
+    "點選日期，或按住滑鼠拖曳以選取多天",
+    "點擊選擇日期，或按住滑鼠拖動以選取多天",
+    "Click a date or click and drag to select multiple days.",
+    "日付をクリックするか、ドラッグして複数の日付を選択できます。",
+    "날짜를 클릭하거나 마우스로 드래그해 여러 날짜를 선택하세요.",
   ],
   needStart: [
     "请填写有效的上班时间",
@@ -5808,46 +5556,25 @@ for (const [key, values] of Object.entries({
 }
 
 for (const [key, values] of Object.entries({
-  saveShort: ["确认", "確認", "確認", "Confirm", "確定", "확인"],
-  clearSelectedShort: [
-    "删除所选",
-    "刪除所選",
-    "刪除所選",
-    "Delete",
-    "選択を削除",
-    "선택 삭제",
+  submitContinue: [
+    "提交并继续",
+    "提交並繼續",
+    "提交並繼續",
+    "Submit and continue",
+    "保存して続ける",
+    "저장 후 계속",
   ],
-  clearAllShort: ["清除全部", "清除全部", "清除全部", "All", "全日", "전체"],
-  clearSelectedAction: [
-    "删除所选日期的已填数据",
-    "清除所選日期的已填資料",
-    "清除所選日期的已填資料",
-    "Clear data for selected dates",
-    "選択した日付の入力データを消去",
-    "선택한 날짜의 입력 데이터 지우기",
+  submitExit: [
+    "提交并退出",
+    "提交並退出",
+    "提交並退出",
+    "Submit and exit",
+    "保存して終了",
+    "저장 후 종료",
   ],
-  clearAllAction: [
-    "清除本月全部日期的已填数据",
-    "清除本月全部日期的已填資料",
-    "清除本月全部日期的已填資料",
-    "Clear data for all dates this month",
-    "今月すべての日付の入力データを消去",
-    "이번 달 전체 날짜의 입력 데이터 지우기",
-  ],
-})) {
-  ["zh-CN", "zh-TW", "zh-HK", "en", "ja", "ko"].forEach((language, index) => {
-    WorkTimeApp.data.locales[language]["batch." + key] = values[index];
-  });
-}
-
-for (const [key, values] of Object.entries({
-  clearSelectedLabel: ["所选", "所選", "所選", "Selected", "選択分", "선택"],
-  clearAllLabel: ["全部", "全部", "全部", "All", "全日", "전체"],
-  confirmShort: ["确认", "確認", "確認", "Confirm", "確認", "확인"],
-  cancelShort: ["取消", "取消", "取消", "Cancel", "中止", "취소"],
   countadded: ["新增", "新增", "新增", "New", "追加", "신규"],
   countcompleted: ["补全", "補全", "補全", "Completed", "補完", "보완"],
-  countreplaced: ["替换", "取代", "取代", "Replaced", "置換", "교체"],
+  countreplaced: ["覆盖", "覆蓋", "覆蓋", "Overwritten", "上書き", "덮어쓰기"],
   previewNote: [
     "保存后生效，导入优先规则不变。",
     "儲存後生效，匯入優先規則不變。",
@@ -5855,30 +5582,6 @@ for (const [key, values] of Object.entries({
     "Preview only · OA priority unchanged.",
     "保存後に反映。OA優先は維持。",
     "저장 후 반영 · OA 우선순위 유지.",
-  ],
-  inlineClearHelp: [
-    "再次点击确认，Esc 取消。保留 OA、请假和计划加班。",
-    "再次點擊確認，Esc 取消。保留 OA、請假和計劃加班。",
-    "再次點擊確認，Esc 取消。保留 OA、請假和計劃加班。",
-    "Click Confirm again; Esc cancels. OA, leave and planned overtime stay.",
-    "再度確認で実行、Escで中止。OA・休暇・予定残業は保持。",
-    "확인을 다시 누르면 실행, Esc로 취소. OA·휴가·예정 초과 근무 유지.",
-  ],
-  scopeSelected: [
-    "所选日期",
-    "所選日期",
-    "所選日期",
-    "Selected dates",
-    "選択した日付",
-    "선택한 날짜",
-  ],
-  nothingToClear: [
-    "此范围没有可清除的手动数据。",
-    "此範圍沒有可清除的手動資料。",
-    "此範圍沒有可清除的手動資料。",
-    "No manual data to clear in this scope.",
-    "この範囲に消去できる手動データはありません。",
-    "이 범위에 지울 수동 데이터가 없습니다.",
   ],
 })) {
   ["zh-CN", "zh-TW", "zh-HK", "en", "ja", "ko"].forEach((language, index) => {
@@ -6019,24 +5722,7 @@ for (const [language, values] of Object.entries({
       WorkTimeApp.data.locales[language]["tools." + key] = text;
 })();
 (() => {
-  const rows = {
-    "footer.audioPhase_indexingCache": [
-      "正在重建缓存索引",
-      "Rebuilding cache index",
-      "正在重建快取索引",
-      "正在重建快取索引",
-      "キャッシュ索引を再構築中",
-      "캐시 색인 재구축 중",
-    ],
-    "footer.audioProgressIndexing": [
-      "统计中，已确认 {completed} 条",
-      "Counting: {completed} confirmed",
-      "統計中，已確認 {completed} 條",
-      "統計中，已確認 {completed} 條",
-      "集計中：{completed} 件確認済み",
-      "집계 중: {completed}개 확인됨",
-    ],
-  };
+  const rows = {};
   const languages = ["zh-CN", "en", "zh-TW", "zh-HK", "ja", "ko"];
   for (const [key, values] of Object.entries(rows))
     languages.forEach((language, i) => {
@@ -6074,55 +5760,6 @@ for (const [language, labels] of Object.entries({
   });
 }
 
-// Batch edits remain in the session until the final confirmation.
-for (const [key, values] of Object.entries({
-  stageShort: ["暂存", "暫存", "暫存", "Stage", "仮保存", "임시 저장"],
-  stageAction: [
-    "暂存当前填写并继续选择下一批",
-    "暫存目前填寫並繼續選擇下一批",
-    "暫存目前填寫並繼續選擇下一批",
-    "Stage these entries and select the next batch",
-    "現在の入力を仮保存して次の日付を選択",
-    "현재 입력을 임시 저장하고 다음 날짜 선택",
-  ],
-  staged: [
-    "已暂存，请选择下一批；点击确认后统一保存。",
-    "已暫存，請選擇下一批；點擊確認後統一儲存。",
-    "已暫存，請選擇下一批；點擊確認後統一儲存。",
-    "Staged. Select another batch, then confirm to save all changes.",
-    "仮保存しました。次の日付を選択し、最後に確定して保存してください。",
-    "임시 저장했어요. 다음 날짜를 선택하고 마지막에 확인을 눌러 모두 저장하세요.",
-  ],
-  deletionStaged: [
-    "删除已暂存，点击确认后生效。",
-    "刪除已暫存，點擊確認後生效。",
-    "刪除已暫存，點擊確認後生效。",
-    "Deletion staged. Confirm to save changes.",
-    "削除を仮保存しました。確定すると反映されます。",
-    "삭제를 임시 저장했어요. 확인을 누르면 반영돼요.",
-  ],
-  stagedCount: [
-    "已暂存 {count} 天，确认后保存，取消将丢弃全部修改。",
-    "已暫存 {count} 天，確認後儲存，取消將捨棄全部修改。",
-    "已暫存 {count} 天，確認後儲存，取消將捨棄全部修改。",
-    "{count} days staged. Confirm saves; Cancel discards all changes.",
-    "{count}日分を仮保存中。確定で保存、キャンセルですべての変更を破棄。",
-    "{count}일 임시 저장 중. 확인하면 저장하고 취소하면 모든 변경을 버려요.",
-  ],
-  previewNote: [
-    "点击确认后统一保存，取消将丢弃本次全部修改。导入优先规则不变。",
-    "點擊確認後統一儲存，取消將捨棄本次全部修改。匯入優先規則不變。",
-    "點擊確認後統一儲存，取消將捨棄本次全部修改。匯入優先規則不變。",
-    "Confirm saves all changes; Cancel discards this session. OA priority unchanged.",
-    "確定ですべて保存、キャンセルですべて破棄。OA優先は維持。",
-    "확인하면 모두 저장하고 취소하면 모든 변경을 버려요. OA 우선순위는 유지돼요.",
-  ],
-})) {
-  ["zh-CN", "zh-TW", "zh-HK", "en", "ja", "ko"].forEach((language, index) => {
-    WorkTimeApp.data.locales[language]["batch." + key] = values[index];
-  });
-}
-
 // Compact legend text keeps the full status wording available in hints.
 for (const [language, catalog] of Object.entries(WorkTimeApp.data.locales)) {
   for (const [key, label] of Object.entries({
@@ -6137,4 +5774,122 @@ for (const [language, catalog] of Object.entries(WorkTimeApp.data.locales)) {
     catalog["analysis.legend." + key] =
       language === "en" ? label : catalog["analysis." + key];
   }
+}
+
+for (const [language, labels] of Object.entries({
+  "zh-CN": [
+    "今日 {date} 排班时间",
+    "上下班时间",
+    "休息时段",
+    "无休息时段",
+    "修改排班时间",
+    "确认",
+    "仅该日",
+    "该日起7日",
+    "该日起所有",
+    "休息时间 一",
+    "休息时间 二",
+    "编辑",
+    "已选目标日期",
+    "编辑模式",
+  ],
+  "zh-TW": [
+    "今日 {date} 排班時間",
+    "上下班時間",
+    "休息時段",
+    "無休息時段",
+    "修改排班時間",
+    "確認",
+    "僅該日",
+    "該日起7日",
+    "該日起所有",
+    "休息時間 一",
+    "休息時間 二",
+    "編輯",
+    "已選目標日期",
+    "編輯模式",
+  ],
+  "zh-HK": [
+    "今日 {date} 排班時間",
+    "上下班時間",
+    "休息時段",
+    "無休息時段",
+    "修改排班時間",
+    "確認",
+    "僅該日",
+    "該日起7日",
+    "該日起所有",
+    "休息時間 一",
+    "休息時間 二",
+    "編輯",
+    "已選目標日期",
+    "編輯模式",
+  ],
+  en: [
+    "Today’s schedule ({date})",
+    "Work hours",
+    "Breaks",
+    "No breaks",
+    "Edit schedule",
+    "Confirm",
+    "This day only",
+    "7 days from this day",
+    "From this day onward",
+    "Break one",
+    "Break two",
+    "Edit",
+    "Selected target date",
+    "Edit mode",
+  ],
+  ja: [
+    "{date}（今日）の勤務時間",
+    "出退勤時刻",
+    "休憩時間",
+    "休憩なし",
+    "勤務時間を変更",
+    "確定",
+    "この日のみ",
+    "この日から7日間",
+    "この日以降すべて",
+    "休憩時間 1",
+    "休憩時間 2",
+    "編集",
+    "選択した対象日",
+    "編集モード",
+  ],
+  ko: [
+    "오늘 {date} 근무 일정",
+    "출퇴근 시간",
+    "휴식 시간",
+    "휴식 시간 없음",
+    "근무 일정 수정",
+    "확인",
+    "이 날짜만",
+    "이 날짜부터 7일간",
+    "이 날짜부터 모두",
+    "휴식 시간 1",
+    "휴식 시간 2",
+    "편집",
+    "선택한 대상 날짜",
+    "편집 모드",
+  ],
+})) {
+  [
+    "currentSchedule",
+    "workHours",
+    "breakHours",
+    "noBreakHours",
+    "editSchedule",
+    "confirmSchedule",
+    "scheduleDay",
+    "scheduleWeek",
+    "scheduleFuture",
+    "breakOne",
+    "breakTwo",
+    "edit",
+    "scheduleTargetDate",
+    "scheduleEditMode",
+  ].forEach((key, index) => {
+    WorkTimeApp.data.locales[language]["settings." + key] = labels[index];
+  });
 }

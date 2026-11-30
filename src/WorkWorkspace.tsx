@@ -24,6 +24,9 @@ export default function WorkWorkspace({ stage }: { stage: number }) {
               {menubar}
               {stage >= 1 && sidebar}
               {stage >= 2 && calendar}
+              <span className="workspace-column-divider" aria-hidden="true">
+                <span className="workspace-column-divider-heading" />
+              </span>
             </div>
             <footer className="calendar-footer">
               <div id="calendarFoot" className="calendar-foot"></div>

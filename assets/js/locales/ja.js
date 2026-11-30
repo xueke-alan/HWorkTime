@@ -233,7 +233,7 @@ WorkTimeApp.data.locales["ja"] = {
   "settings.breakEnd": "休憩終了",
   "copy.b32b652361":
     '"><input class="breakend clock-input" type="text" maxlength="5" autocomplete="off" inputmode="numeric" placeholder="13:00" aria-label="休憩終了" value="',
-  "settings.clearBreak": "休憩を削除",
+  "settings.clearBreak": "すべての休憩時間を消去",
   "copy.ab28b7393b":
     '"><button class="ui-button icon-only" type="button" aria-label="休憩を削除" data-hint-text="休憩を削除">',
   "copy.b5b41e6754": "編集中のスケジュール： ",

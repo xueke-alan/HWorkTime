@@ -274,7 +274,7 @@ body #calendar .day.agenda-drop-target:is([data-holiday], .weekend, .full-leave)
   border-color: transparent;
 }
 .agenda-editor {
-  --agenda-gutter: 1.428571rem;
+  --agenda-gutter: var(--editor-gutter, 15px);
   --agenda-field-height: 3.142857rem;
   flex: 1;
   min-height: 0;
@@ -282,8 +282,7 @@ body #calendar .day.agenda-drop-target:is([data-holiday], .weekend, .full-leave)
   flex-direction: column;
   overflow: hidden;
 }
-.editor.is-page-settings-open > .agenda-editor,
-.editor.is-settings-open > .agenda-editor {
+.editor:is(.is-page-settings-open, .is-settings-open, .is-overtime-application-open) > .sidebar-content > .agenda-editor {
   display: none;
 }
 body .editor .agenda-heading {

@@ -1,12 +1,12 @@
-import TimeInput from "../components/TimeInput";
 import DateInput from "../components/DateInput";
 import Label from "../components/Label";
-import { NumberField } from "./number-field";
 import SettingsSwitcher from "./SettingsTabs";
+import WorkScheduleSettings from "./WorkScheduleSettings";
 import { SidebarHeader } from "./SidebarLayout";
 import Button from "antd/es/button";
 import PreferenceFields, { CalendarMascotSetting } from "./PreferenceFields";
 import useDevelopmentEnabled from "../useDevelopmentEnabled";
+import "../styles/settings-pane.css";
 export default function SettingsPane() {
   const development = useDevelopmentEnabled();
   return (
@@ -68,12 +68,15 @@ export default function SettingsPane() {
           hidden
           aria-labelledby="settingsGeneralTabLabel"
         >
-          <div className="page-settings-body">
+          <div className="page-settings-body settings-pane-content">
             <PreferenceFields />
             <hr className="settings-content-divider" />
             <div className="auto-backup-settings">
               <div className="field auto-backup-folder" id="autoBackupFolder">
-                <label id="autoBackupFolderLabel" />
+                <label
+                  id="autoBackupFolderLabel"
+                  htmlFor="autoBackupFolderChoose"
+                />
                 <div
                   className="auto-backup-folder-control"
                   role="group"
@@ -121,135 +124,7 @@ export default function SettingsPane() {
           hidden
           aria-labelledby="settingsWorkTabLabel"
         >
-          <form id="settingsForm">
-            <div className="dialog-body">
-              <div className="settings-layout">
-                <section
-                  className="settings-schedule"
-                  aria-label="标准工时设置"
-                  data-i18n-aria-label="copy.e638050747"
-                >
-                  <div className="two settings-work-time">
-                    <div className="field" data-ui="field">
-                      <label
-                        htmlFor="standardStart"
-                        data-i18n-text='{"0":"copy.ab9e21f1dc"}'
-                      >
-                        标准上班时间
-                      </label>
-                      <TimeInput
-                        enterUsesPlaceholder
-                        id="standardStart"
-                        required
-                        defaultValue="08:00"
-                      />
-                    </div>
-                    <div className="field" data-ui="field">
-                      <label
-                        htmlFor="standardEnd"
-                        data-i18n-text='{"0":"copy.7af358a422"}'
-                      >
-                        标准下班时间
-                      </label>
-                      <TimeInput
-                        enterUsesPlaceholder
-                        id="standardEnd"
-                        required
-                        defaultValue="17:30"
-                      />
-                    </div>
-                    <Button
-                      id="scheduleApplyOpen"
-                      htmlType="button"
-                      data-hint-text="应用作息"
-                      aria-label="应用作息，选择日期范围"
-                      aria-haspopup="dialog"
-                      aria-controls="scheduleRangeDialog"
-                      data-i18n-hint-text="copy.073381b8eb"
-                      data-i18n-aria-label="copy.3bd2694e07"
-                      className="hw-button ui-button icon-only schedule-apply-button"
-                    >
-                      <svg className="ui-icon" aria-hidden="true">
-                        <use href="#icon-event-note" />
-                      </svg>
-                    </Button>
-                  </div>
-                  <div className="field settings-breaks">
-                    <span
-                      className="label"
-                      data-i18n-text='{"0":"copy.b3802fd5fa"}'
-                    >
-                      每天扣除的休息时段
-                    </span>
-                    <div id="breaksList"></div>
-                  </div>
-                  <p
-                    id="scheduleEditingDate"
-                    className="schedule-editing-date"
-                  ></p>
-                </section>
-                <section
-                  className="settings-goal"
-                  aria-label="加班目标"
-                  data-i18n-aria-label="copy.f9e1e13ee0"
-                >
-                  <p
-                    className="requirements-unit"
-                    data-i18n-text='{"0":"copy.aa0a705310"}'
-                  >
-                    动态加班要求
-                  </p>
-                  <div className="settings-requirement-labels">
-                    <label
-                      htmlFor="overtimeRequirement0"
-                      data-i18n-text='{"0":"copy.2c342e954b"}'
-                    >
-                      0天
-                    </label>
-                    <label
-                      htmlFor="overtimeRequirement1"
-                      data-i18n-text='{"0":"copy.5afaef2c3f"}'
-                    >
-                      1天
-                    </label>
-                    <label
-                      htmlFor="overtimeRequirement2"
-                      data-i18n-text='{"0":"copy.f9683b03e7"}'
-                    >
-                      2天
-                    </label>
-                    <label
-                      htmlFor="overtimeRequirement3"
-                      data-i18n-text='{"0":"copy.b30a92c957"}'
-                    >
-                      3天
-                    </label>
-                    <label
-                      htmlFor="overtimeRequirement4"
-                      data-i18n-text='{"0":"copy.6c966a6bf6"}'
-                    >
-                      ≥4天
-                    </label>
-                  </div>
-                  <div className="settings-requirement-inputs">
-                    {[0, 1, 2, 3, 4].map((day) => (
-                      <NumberField
-                        key={day}
-                        id={`overtimeRequirement${day}`}
-                        variant="borderless"
-                        min={0}
-                        max={24}
-                        step={0.1}
-                        precision={1}
-                        required
-                      />
-                    ))}
-                  </div>
-                </section>
-              </div>
-              <div id="settingsError" className="warnings" role="alert"></div>
-            </div>
-          </form>
+          <WorkScheduleSettings />
         </section>
         <section
           id="personalSettingsPane"
@@ -258,13 +133,13 @@ export default function SettingsPane() {
           hidden
           aria-labelledby="settingsPersonalTabLabel"
         >
-          <div className="page-settings-body">
+          <div className="page-settings-body settings-pane-content">
             <form
               id="personalSettingsForm"
               aria-label="个人信息"
               data-i18n-aria-label="copy.c241ef1b93"
             >
-              <div className="settings-employment">
+              <div className="settings-field-row">
                 <Label
                   htmlFor="employmentDate"
                   labelId="employmentDateLabel"
@@ -291,17 +166,18 @@ export default function SettingsPane() {
                     placeholder="YYYY-MM-DD"
                   />
                 </Label>
-                <div className="field" data-ui="field">
-                  <label
-                    id="workCityLabel"
-                    htmlFor="workCityTrigger"
-                    data-i18n-text='{"0":"copy.acb666728b"}'
-                  >
-                    工作城市
-                  </label>
+                <Label
+                  htmlFor="workCityTrigger"
+                  labelId="workCityLabel"
+                  title={
+                    <span data-i18n-text='{"0":"copy.acb666728b"}'>
+                      工作城市
+                    </span>
+                  }
+                >
                   <input id="workCity" type="hidden" />
                   <div id="workCityField" />
-                </div>
+                </Label>
               </div>
             </form>
             {development && (

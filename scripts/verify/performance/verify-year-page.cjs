@@ -292,8 +292,19 @@ const surfaces = css.nodes.find(
     node.selector === ".panel-content > :is(.month-page, .year-page)",
 );
 assert.ok(surfaces);
+assert.ok(!surfaces.nodes.some((node) => node.prop === "will-change"));
+const composited = css.nodes.find(
+  (node) =>
+    node.type === "rule" &&
+    node.selectors.includes(".panel-content > .year-page"),
+);
 assert.ok(
-  surfaces.nodes.some(
+  composited?.selectors.includes(
+    ".panel-content > .month-page:is(.is-attendance-incoming, .is-attendance-outgoing)",
+  ),
+);
+assert.ok(
+  composited.nodes.some(
     (node) =>
       node.prop === "will-change" && node.value === "transform, opacity",
   ),

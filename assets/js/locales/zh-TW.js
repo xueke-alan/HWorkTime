@@ -216,7 +216,7 @@ WorkTimeApp.data.locales["zh-TW"] = {
   "settings.breakEnd": "休息結束時間",
   "copy.b32b652361":
     '"><input class="breakend clock-input" type="text" maxlength="5" autocomplete="off" inputmode="numeric" placeholder="13:00" aria-label="休息結束時間" value="',
-  "settings.clearBreak": "清空休息時段",
+  "settings.clearBreak": "清空全部休息時段",
   "copy.ab28b7393b":
     '"><button class="ui-button icon-only" type="button" aria-label="清空休息時段" data-hint-text="清空休息時段">',
   "copy.b5b41e6754": "正在編輯 ",

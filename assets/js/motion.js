@@ -17,14 +17,15 @@
     navigationDuration: 320,
     pageNavigationDuration: 520,
     pageNavigationEasing: "cubic-bezier(0.4, 0, 0.2, 1)",
-    monthNavigationDuration: 420,
-    monthNavigationEasing: "cubic-bezier(0.22, 0.7, 0.5, 1)",
+    // Total time from the first month's column start to the shared landing.
+    monthNavigationDuration: 540,
+    monthNavigationEasing: "cubic-bezier(0.28, 0, 0.36, 1)",
     yearCellLeaveDuration: 140,
     yearCellEnterDuration: 200,
     yearCellStagger: 4,
     yearDisplayLeaveDuration: 360,
     yearDisplayEnterDuration: 280,
-    monthColumnDelays: Object.freeze([0, 12, 28, 48, 68, 84, 96]),
+    monthColumnDelays: Object.freeze([0, 12, 26, 42, 58, 72, 84]),
     contentDuration: 300,
     contentLeaveDuration: 200,
     analysisEnterDuration: 280,
@@ -36,12 +37,14 @@
     weekReturnEasing: "cubic-bezier(0.32, 0, 0.22, 1)",
     easing: "cubic-bezier(0.22, 1, 0.36, 1)",
   });
-  function animateCalendar(plans) {
+  function animateCalendar(plans, { hold = false } = {}) {
     // All geometry must be read before this write-only phase. Pending native
     // animations resolve together on the next frame, without backdating their
     // clocks to the document-timeline timestamp from before a costly render.
+    const { animate, animateHeld } = WorkTimeApp.ui.animationCompat;
+    const play = hold ? animateHeld : animate;
     return plans.map(({ element, frames, options }) =>
-      WorkTimeApp.ui.animationCompat.animate(element, frames, options),
+      play(element, frames, options),
     );
   }
   function playYearCells(grid, entering) {
@@ -191,7 +194,10 @@
     if (previous) stop(previous);
     editorHeading = heading;
     editorHeadingText = text;
-    if (previous && !document.documentElement.classList.contains("app-loading"))
+    if (
+      previous === heading &&
+      !document.documentElement.classList.contains("app-loading")
+    )
       play(heading, "motion-title");
   }
   function playEditorSurface(element, name, delay = 0) {

@@ -28,14 +28,17 @@ function verifySprite(file, entries) {
   );
   for (const [, id, attrs, body] of symbols) {
     assert.match(attrs, /viewBox="0 0 24 24"/, id + ": Tabler coordinates");
-    assert.ok(entries[id], id + ": mapped official icon");
-    const group =
-      /^<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">([\s\S]*)<\/g>$/.exec(
-        body,
-      );
-    assert.ok(group, id + ": isolated 2 outline drawing");
+    const glyph = entries[id];
+    assert.ok(glyph, id + ": mapped official icon");
+    const asset = glyph.includes("/") ? glyph : `outline/${glyph}`;
+    const group = (
+      asset.startsWith("filled/")
+        ? /^<g fill="currentColor" stroke="none">([\s\S]*)<\/g>$/
+        : /^<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">([\s\S]*)<\/g>$/
+    ).exec(body);
+    assert.ok(group, id + ": isolated drawing attributes");
     const svg = fs.readFileSync(
-      require.resolve(`@tabler/icons/outline/${entries[id]}.svg`),
+      require.resolve(`@tabler/icons/${asset}.svg`),
       "utf8",
     );
     const official = svg.match(/<svg\b[^>]*>([\s\S]*)<\/svg>/)[1];

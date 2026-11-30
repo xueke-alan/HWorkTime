@@ -41,6 +41,10 @@
   contain: layout paint style;
   opacity: 0;
   z-index: 0;
+}
+/* The static month grid scrolls and repaints without a forced page layer. */
+.panel-content > .year-page,
+.panel-content > .month-page:is(.is-attendance-incoming, .is-attendance-outgoing) {
   will-change: transform, opacity;
 }
 .panel-content > :is(.month-page, .year-page)[data-active="true"] {
@@ -209,8 +213,8 @@ body .editor .analysis-sidebar-header {
 }
 .day {
   isolation: isolate;
+  --workday-surface: #fcfefd;
   --day-selection-border: color-mix(in srgb, var(--theme-edge, #439e7f) 85%, var(--paper, white));
-  --day-selection-surface: color-mix(in srgb, var(--theme-edge, #439e7f) 12%, var(--day-surface, var(--paper, white)));
   --day-hover-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme-edge, #439e7f) 30%, transparent);
   --day-selection-shadow: inset 0 0 0 1px var(--theme-edge, #439e7f);
   border: 1px solid var(--theme-border-soft, #e6ede8);
@@ -247,6 +251,40 @@ body .editor .analysis-sidebar-header {
   font-size: 11px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+.calendar .day > .day-schedule-preview {
+  display: grid;
+  justify-items: start;
+  row-gap: clamp(2px, 0.55cqi, 6px);
+  min-width: 0;
+  margin-block-start: 4px;
+  color: var(--muted);
+  font-size: clamp(5.5px, 1.38cqi, 13px);
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.calendar .day.selected > .day-schedule-preview {
+  color: var(--ink);
+}
+.calendar .day-schedule-preview > :first-child {
+  font-size: 1.24em;
+  font-weight: 650;
+}
+.calendar .day-schedule-preview .summary-number {
+  display: flex;
+}
+.calendar.is-schedule-preview .day > :is(
+    .daytime,
+    .dayhours,
+    .day-footer,
+    .overtime-application-trigger,
+    .calendar-planned-outgoing,
+    .calendar-day-content-outgoing,
+    .calendar-weather-icon,
+    .calendar-weather-outgoing
+  ) {
+  display: none;
 }
 .dayhours {
   font-size: 12px;
@@ -492,7 +530,6 @@ body .calendar .worktime-corner.is-short {
     box-shadow 0.14s;
 }
 .day:hover:not(:disabled) {
-  background: var(--theme-surface-paper, #f4faf6);
   border-color: var(--theme-border, #bfd7c8);
 }
 @media (hover: hover) {
@@ -510,11 +547,10 @@ body .calendar .worktime-corner.is-short {
 .day.batchselected,
 .day.batchselected:hover {
   border-color: var(--day-selection-border);
-  background: var(--day-selection-surface);
   box-shadow: var(--day-selection-shadow);
 }
-.day:has(> .dayhours):not(.selected):not(.batchselected):not(.restday) {
-  background: #fcfefd;
+.day:has(> .dayhours):not(.restday) {
+  background: var(--workday-surface);
 }
 .daynum {
   font-weight: 650;
@@ -545,7 +581,15 @@ body .calendar .day-next-day.manual-time {
   white-space: nowrap;
 }
 .calendar .day-next-day[aria-hidden="true"] {
-  visibility: hidden;
+  opacity: 0;
+}
+.calendar .day-next-day[data-next-day-transition] {
+  transition: opacity 180ms var(--motion-ease);
+}
+/* Align the visible icon strokes with the time text. */
+.record-source-dot,
+.calendar .day .source-toggle {
+  vertical-align: -1.5px;
 }
 .record-source-dot {
   display: inline-block;
@@ -557,7 +601,6 @@ body .calendar .day-next-day.manual-time {
   background: none;
   border: 0;
   box-shadow: none;
-  vertical-align: -0.22em;
   fill: none;
 }
 .record-source-dot.manual {
@@ -610,7 +653,6 @@ body .calendar .day-next-day.manual-time {
   min-width: 0;
   min-height: 0;
   margin-left: 7px;
-  vertical-align: -0.22em;
   z-index: 3;
   pointer-events: auto;
   padding: 0;
@@ -918,15 +960,12 @@ body .calendar .day-footer:not(:has(.day-average:not(:empty))) .daystatus {
     padding: 11px 15px;
   }
 }
-.calendar .day[data-holiday]:not(.selected):not(.batchselected) {
-  background: var(--holiday-base);
-}
 .day[data-holiday] {
   background-color: var(--holiday-base);
   border-color: var(--theme-border-soft, #e6ede8);
   isolation: isolate;
 }
-.day[data-holiday]::before {
+.day[data-holiday]:not(.full-leave)::before {
   content: "";
   position: absolute;
   inset: auto 0 0;
@@ -943,9 +982,6 @@ body .calendar .day-footer:not(:has(.day-average:not(:empty))) .daystatus {
   position: relative;
   z-index: 1;
 }
-.day[data-holiday]:hover {
-  background-color: var(--holiday-base);
-}
 :where(.workspace:not(.agenda-mode)) .calendar .day.adjacent {
   border: 1px solid var(--theme-border-soft, #e6ede8);
   --day-opacity: 0.4;
@@ -953,8 +989,7 @@ body .calendar .day-footer:not(:has(.day-average:not(:empty))) .daystatus {
   pointer-events: none;
   cursor: default;
 }
-.day.adjacent .daynum small {
-  margin-left: 4px;
+.day.adjacent .day-date small {
   font-size: 10px;
   font-weight: 500;
   color: var(--muted);
@@ -975,7 +1010,7 @@ body .calendar .day-footer:not(:has(.day-average:not(:empty))) .daystatus {
   --holiday-scenery: url("../images/qingming-scenery.svg");
 }
 .day[data-holiday="劳动节"] {
-  --holiday-base: #fff7ee;
+  --holiday-base: #f8f5ed;
   --holiday-art: url("../images/labour-day.svg");
   --holiday-scenery: url("../images/labour-day-scenery.svg");
 }
@@ -993,10 +1028,21 @@ body .calendar .day-footer:not(:has(.day-average:not(:empty))) .daystatus {
   --holiday-base: #fff9f6;
   --holiday-art: url("../images/national-day.svg");
 }
-.day[data-holiday="国庆"]::before {
+.day:not(.full-leave):is(
+    [data-holiday="元旦"],
+    [data-holiday="春节"],
+    [data-holiday="劳动节"]
+  )::before {
+  inset: 0;
+  aspect-ratio: auto;
+  background-size: contain;
+  background-position: left bottom;
+  opacity: 0.34;
+}
+.day[data-holiday="国庆"]:not(.full-leave)::before {
   opacity: 0.4;
 }
-.day[data-holiday="国庆"]::after {
+.day[data-holiday="国庆"]:not(.full-leave)::after {
   content: "";
   position: absolute;
   left: 3%;
@@ -1008,39 +1054,18 @@ body .calendar .day-footer:not(:has(.day-average:not(:empty))) .daystatus {
   pointer-events: none;
   z-index: -1;
 }
-.calendar .day.full-leave:not(.selected):not(.batchselected) {
-  background: #f5f1fa;
-}
-.day.full-leave {
-  isolation: isolate;
-}
-.day.full-leave::before {
+.calendar .day.weekend:not([data-holiday], .full-leave, .rest-overtime)::before {
   content: "";
   position: absolute;
-  /* Live cards and ID-free month snapshots share the same left anchor. */
-  inset: auto auto 0.5rem 0.5rem;
-  width: 95px;
-  aspect-ratio: 1;
-  max-width: calc(100% - clamp(32px, 3.5vw, 56px) - 1.5rem);
-  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2096%2096%22%3E%3Ccircle%20cx%3D%2276%22%20cy%3D%2220%22%20r%3D%2210%22%20fill%3D%22%23e5ddf0%22%2F%3E%3Cpath%20d%3D%22M14%2043q23-34%2047%200Z%22%20fill%3D%22%23dfd3ee%22%2F%3E%3Cpath%20d%3D%22M37%2025q-8%205-8%2018m8-18q8%205%208%2018M37%2044v34%22%20fill%3D%22none%22%20stroke%3D%22%23c5b5da%22%20stroke-width%3D%221.7%22%2F%3E%3Cpath%20d%3D%22m47%2051%2012%2019h22M51%2078l8-8m12%200%208%208M59%2070l-6-14h16%22%20fill%3D%22none%22%20stroke%3D%22%23c5b5da%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M10%2087q24-8%2073-1%22%20fill%3D%22none%22%20stroke%3D%22%23ded3ea%22%20stroke-width%3D%222%22%2F%3E%3C%2Fsvg%3E");
-  background-position: bottom left;
-  background-repeat: no-repeat;
-  background-size: contain;
-  opacity: 0.7;
+  inset: 0;
+  background: url("../images/weekend.svg") center 70% / cover no-repeat;
+  opacity: 0.29;
   pointer-events: none;
   z-index: -1;
 }
 .day.full-leave > div {
   position: relative;
   z-index: 1;
-}
-@media (min-width: 1800px) and (min-height: 900px) {
-  .day.full-leave::before {
-    width: 115px;
-  }
-}
-.day.full-leave::before {
-  opacity: 0.4;
 }
 
 .day-average {
@@ -1268,12 +1293,10 @@ body .calendar .day-lunar::before {
   }
 }
 .day.weekend:not([data-holiday]):not(.selected):not(.batchselected) {
-  background: var(--day-surface);
   border-color: var(--theme-border-soft, #e6ede8);
   box-shadow: none;
 }
 .day.weekend:not([data-holiday]):not(.selected):not(.batchselected):hover {
-  background: color-mix(in srgb, var(--day-surface) 92%, var(--day-tone));
   border-color: var(--theme-border, #bfd7c8);
   box-shadow: none;
 }
@@ -1603,41 +1626,52 @@ body .calendar .day.weekend {
 body .calendar .day[data-holiday] {
   --day-surface: var(--holiday-base, #fff5f1);
   --day-tone: #aa624c;
-  --day-edge: #ecd9d1;
+  --day-edge: #e6c3b7;
   --day-muted: #987b6e;
+}
+body .calendar .day[data-holiday="元旦"] {
+  --day-tone: #517f9f;
+  --day-edge: #bdd4e7;
 }
 body .calendar .day[data-holiday="清明"],
 body .calendar .day[data-holiday="端午"] {
   --day-tone: #4c806b;
-  --day-edge: #cfe3d8;
+  --day-edge: #bcd6c8;
   --day-muted: #708c7d;
 }
-body .calendar .day[data-holiday="劳动"],
+body .calendar .day[data-holiday="劳动节"] {
+  --day-tone: #607c8d;
+  --day-edge: #c7d4db;
+  --day-muted: #72838a;
+}
 body .calendar .day[data-holiday="中秋"] {
   --day-tone: #947339;
-  --day-edge: #e7dbc0;
+  --day-edge: #dfc99f;
   --day-muted: #958666;
-}
-body .calendar .day.full-leave {
-  --day-surface: #f5f1fa;
-  --day-tone: #82649f;
-  --day-edge: #e1d5ed;
-  --day-muted: #9786a7;
 }
 body .calendar .day:is([data-holiday], .weekend, .full-leave) {
   background: var(--day-surface);
-  border-color: var(--theme-border-soft, #e6ede8);
   color: var(--ink);
   transition:
     background-color 300ms var(--motion-ease),
     border-color 0.15s,
     box-shadow 0.15s;
 }
-body
-  .calendar
-  .day:is([data-holiday], .weekend, .full-leave):hover:not(:disabled) {
-  background: color-mix(in srgb, var(--day-surface) 92%, var(--day-tone));
-  border-color: var(--theme-border, #bfd7c8);
+body .calendar .day.full-leave {
+  --day-surface: var(--workday-surface);
+  --day-tone: #82649f;
+  --day-edge: #d1bde3;
+  --day-muted: #9786a7;
+  /* The card's inset selection shadow paints above its own background. */
+  background: var(--day-surface) url("../images/full-leave-beach.svg") center 70% /
+    cover no-repeat padding-box;
+}
+body .calendar .day:is([data-holiday], .full-leave) {
+  border-color: var(--day-edge);
+  --day-hover-shadow: inset 0 0 0 1px color-mix(in srgb, var(--day-tone) 20%, transparent);
+}
+body .calendar .day:is([data-holiday], .full-leave):hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--day-edge) 76%, var(--day-tone));
 }
 body
   .calendar
@@ -1662,7 +1696,6 @@ body
     .selected,
     .batchselected
   ):hover {
-  background: var(--day-selection-surface);
   border-color: var(--day-selection-border);
   box-shadow: var(--day-selection-shadow);
 }
@@ -2090,6 +2123,12 @@ body button.year-day:hover:not(:disabled) {
   transform-origin: center;
   transition: color 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+/* Keep parked dates at their measured positions without compositing every
+   number and its overlapping note during month scrolling. */
+.year-page[data-active="false"]:not(.is-attendance-incoming, .is-attendance-outgoing)
+  .year-day-number {
+  transform: translateY(var(--year-number-shift)) scale(var(--year-number-scale));
+}
 .year-calendar:not(.year-calendar-detail)
   .year-month:is(:hover, :focus-within)
   .year-day-number,
@@ -2370,6 +2409,9 @@ body .calendar .day-date {
   gap: 0.571429rem;
   flex: none;
 }
+body .calendar .day.adjacent .day-date {
+  gap: 4px;
+}
 body .calendar .day > .daytime {
   display: flex;
   flex-wrap: wrap;
@@ -2379,6 +2421,13 @@ body .calendar .day > .daytime {
 body .calendar .daytime-content {
   min-width: 0;
   max-width: 100%;
+}
+.workspace:not(.agenda-mode) .calendar:where(:not(.is-schedule-preview)) .day > .daytime {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.workspace:not(.agenda-mode) .calendar .day-lunar {
+  grid-column: 2;
 }
 body .calendar .day-planned-label {
   /* Match the visible baseline of the rolling clock digits in the same row. */
@@ -2485,8 +2534,6 @@ body .calendar .worktime-corner {
   justify-self: end;
   width: 16px;
   height: 16px;
-  filter: opacity(1);
-  transition: filter 180ms var(--motion-ease);
   z-index: 0;
   pointer-events: none;
 }
@@ -2498,7 +2545,7 @@ body .calendar .worktime-corner > svg {
   height: 100%;
 }
 body .calendar.is-batch-editing .worktime-corner {
-  filter: opacity(0);
+  opacity: 0;
 }
 body .calendar .payday-icon {
   --date-marker-background: #efd5ce;
@@ -2581,7 +2628,7 @@ body .calendar .day-date .daynum-text .summary-number-column {
   body .calendar .day-date {
     gap: 4px;
   }
-  body .calendar .day:has(> .daytop .payday-icon) .daytop {
+  body .calendar .day:has(> .daytop .date-markers) .daytop {
     flex-wrap: wrap;
   }
 }
@@ -2678,14 +2725,17 @@ body .calendar .day-date .daynum-text .summary-number-column {
   z-index: 0;
   fill: currentColor;
   color: var(--theme-text-muted, #458b83);
+  /* Weather refresh animates the picture independently of its visibility. */
   opacity: 0.4;
-  filter: opacity(1);
-  transition: filter 280ms ease-in-out;
 }
 :is(.calendar-weather-icon, .calendar-weather-outgoing) img {
   display: block;
   width: 100%;
   height: 100%;
+}
+.calendar .day.has-overtime-application
+  > :is(.calendar-weather-icon, .calendar-weather-outgoing) img {
+  transition: opacity 280ms ease-in-out;
 }
 .calendar .day .overtime-application-trigger {
   box-sizing: border-box;
@@ -2734,8 +2784,8 @@ body .calendar .day-date .daynum-text .summary-number-column {
 }
 .calendar
   .day.has-overtime-application:is(:hover, :has(:focus-visible))
-  > :is(.calendar-weather-icon, .calendar-weather-outgoing) {
-  filter: opacity(0);
+  > :is(.calendar-weather-icon, .calendar-weather-outgoing) img {
+  opacity: 0;
 }
 .calendar .day .overtime-application-trigger:focus-visible {
   outline: 2px solid var(--ui-accent);
@@ -2748,18 +2798,17 @@ body .calendar .day-date .daynum-text .summary-number-column {
   }
   .calendar
     .day.has-overtime-application
-    > :is(.calendar-weather-icon, .calendar-weather-outgoing) {
-    filter: opacity(0);
+    > :is(.calendar-weather-icon, .calendar-weather-outgoing) img {
+    opacity: 0;
   }
 }
 .calendar.is-batch-editing
   .day
-  > :is(.calendar-weather-icon, .calendar-weather-outgoing) {
-  filter: opacity(0);
+  > :is(.calendar-weather-icon, .calendar-weather-outgoing) img {
+  opacity: 0;
 }
 /* Soft holiday scenery and motifs extend beneath text and weather. */
-.calendar
-  .day[data-holiday]:not([data-holiday="国庆"]):not(.full-leave)::after {
+.calendar .day[data-holiday]:not([data-holiday="国庆"], .full-leave)::after {
   content: "";
   position: absolute;
   inset: auto 0 0;
@@ -2769,8 +2818,18 @@ body .calendar .day-date .daynum-text .summary-number-column {
   pointer-events: none;
   z-index: -1;
 }
+.calendar .day[data-holiday="劳动节"]:not(.full-leave)::after {
+  inset: 0;
+  aspect-ratio: auto;
+  background: var(--holiday-scenery) top left / 64px 64px repeat;
+  mask-image: radial-gradient(ellipse at bottom left, #000 12%, #0008 52%, #0001 100%);
+  opacity: 0.4;
+  z-index: -2;
+}
 body .calendar .day:is(.planned-overtime-day, .rest-overtime):not(.full-leave) {
-  background-color: var(--day-surface);
+  --day-surface: #fffaef;
+  background: var(--day-surface) url("../images/overtime.svg") center 70% / cover
+    no-repeat padding-box;
 }
 .calendar .day[data-holiday].rest-overtime:not(.full-leave)::before,
 .calendar .day[data-holiday].rest-overtime:not(.full-leave)::after {
@@ -2906,6 +2965,79 @@ body .calendar .date-markers {
   flex: none;
   overflow: hidden;
   border-radius: 50%;
+}
+/* Keep the date header's flex size without drawing or intercepting clicks. */
+body .calendar .date-markers.date-marker-spacer {
+  pointer-events: none;
+}
+body .calendar .date-markers.batch-date-checkbox {
+  width: clamp(20px, calc(var(--date-circle-size) + 2px), 24px);
+  height: clamp(20px, calc(var(--date-circle-size) + 2px), 24px);
+  border-radius: 0;
+  color: var(--theme-edge, var(--accent));
+  pointer-events: none;
+}
+body .calendar .batchselected .batch-date-checkbox {
+  color: var(--theme-accent-deep, var(--accent));
+}
+body .calendar .batch-date-checkbox > svg {
+  width: 100%;
+  height: 100%;
+}
+body .calendar .batch-date-checkbox .batch-checkbox-filled,
+body .calendar .batchselected .batch-date-checkbox .batch-checkbox-outline {
+  opacity: 0;
+}
+body .calendar .batchselected .batch-date-checkbox .batch-checkbox-filled {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body .calendar .batch-date-checkbox {
+    transition: width var(--motion-fast) ease, height var(--motion-fast) ease,
+      color var(--motion-fast) ease;
+  }
+  body .calendar .batch-date-checkbox > svg {
+    animation: batch-checkbox-enter var(--motion-fast) ease-out;
+  }
+  body .calendar .batch-date-checkbox use {
+    transition: opacity var(--motion-fast) ease;
+  }
+  @keyframes batch-checkbox-enter {
+    from {
+      scale: 0.82;
+    }
+    to {
+      scale: 1;
+    }
+  }
+}
+body .calendar .date-markers.batch-cutoff-radio {
+  box-sizing: border-box;
+  width: clamp(12px, calc(var(--date-circle-size) - 6px), 16px);
+  height: clamp(12px, calc(var(--date-circle-size) - 6px), 16px);
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--theme-edge, var(--accent));
+  background: var(--ui-surface, var(--paper));
+  pointer-events: none;
+}
+body .calendar .batch-cutoff-selected .batch-cutoff-radio::after {
+  content: "";
+  width: 55%;
+  height: 55%;
+  border-radius: 50%;
+  background: var(--theme-accent-deep, var(--accent));
+}
+body .calendar.is-batch-editing > .day.batch-fill-pending {
+  border-style: dashed;
+  border-color: var(--day-selection-border);
+}
+body .calendar.is-batch-editing > .day.batch-fill-pending:not(.batchselected) {
+  background-color: color-mix(in srgb, var(--theme-edge, #439e7f) 12%, var(--day-surface, var(--paper, white)));
+}
+body .calendar.is-batch-editing .day.batch-fill-pending > :is(.daytime, .dayhours),
+body .calendar.is-batch-editing .day.batch-fill-pending .day-footer > :is(.day-average, .daystatus) {
+  opacity: 1;
 }
 body .calendar .date-marker-track {
   display: block;
@@ -3149,6 +3281,52 @@ body #monthTitle[aria-disabled="true"] {
   contain: layout paint;
   pointer-events: none;
 }
+.calendar-navigation-columns > #calendar {
+  will-change: opacity;
+}
+.calendar-navigation-columns > #calendar.calendar-month-covered {
+  opacity: 0;
+}
+.calendar-month-shared {
+  position: absolute;
+  contain: size layout paint;
+  isolation: isolate;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+body .workspace .calendar.calendar-month-shared-face {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 0;
+  display: block;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+  will-change: opacity;
+}
+.calendar-month-shared-face > .day {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  box-sizing: border-box;
+}
+.calendar-month-shared-face :is(.daynum, .daykind, .day-lunar) {
+  transform-origin: 0 0;
+}
+/* Blend the two paint states inside one card without an opacity dip. */
+.calendar-month-shared-face:last-child {
+  mix-blend-mode: plus-lighter;
+}
 /* Class changes during a month redraw must follow their column's clock. */
 html:not(.app-loading) body .calendar-navigation-columns > #calendar > .day {
   transition: none;
@@ -3336,6 +3514,8 @@ body .calendar .day .day-planned-hours,
 body .calendar .day .day-planned-hours *,
 body .calendar .day .daynum,
 body .calendar .day .daynum *,
+body .calendar .day .day-date small,
+body .calendar .day .day-date small *,
 body .calendar .day .daykind .calendar-label-number {
   font-family: var(--font-ui);
   font-weight: 700;

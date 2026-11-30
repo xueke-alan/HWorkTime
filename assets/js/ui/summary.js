@@ -47,10 +47,10 @@ WorkTimeApp.ui.createSummary = function (options) {
         ready && valid
           ? C.selectOvertimeRequirement(state, a, b).targetMinutes
           : null,
+      requiredMinutes =
+        requirement === null ? null : requirement * actual.attendance,
       surplus =
-        requirement === null
-          ? null
-          : actual.workOvertime - requirement * actual.attendance,
+        requiredMinutes === null ? null : actual.workOvertime - requiredMinutes,
       surplusMinutes = surplus === null ? null : Math.round(Math.abs(surplus)),
       surplusNegative = surplus < 0 && surplusMinutes > 0,
       surplusLabel = "summary.hoursBalance";
@@ -103,6 +103,12 @@ WorkTimeApp.ui.createSummary = function (options) {
         "",
         { decimals: 2, unit: "h", reserveSign: false },
       ],
+      [
+        WorkTimeApp.i18n.t("summary.workOvertimeRequirement"),
+        requiredMinutes === null ? null : requiredMinutes / 60,
+        "",
+        { decimals: 2, unit: "h", reserveSign: false, placeholder: "—" },
+      ],
     ];
     const titles = [
       "copy.cc954e610b",
@@ -113,6 +119,7 @@ WorkTimeApp.ui.createSummary = function (options) {
       "copy.016315b388",
       "copy.eb87bec8ca",
       "summary.leaveHours",
+      "summary.workOvertimeRequirement",
     ];
     const metrics = data.map(([label, value, description, options], i) => ({
       label,

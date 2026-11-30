@@ -1,4 +1,5 @@
 import Segmented, { type SegmentedProps } from "antd/es/segmented";
+import ConfigProvider from "antd/es/config-provider";
 import {
   useCallback,
   useLayoutEffect,
@@ -22,6 +23,7 @@ type ToolbarProps<T extends string | number> = Pick<
   controlRef?: RefObject<HTMLDivElement | null>;
   className?: string;
   compactOnNarrow?: boolean;
+  instantSelection?: boolean;
   size?: "small" | "middle";
   "data-hint-text"?: string;
   value: T;
@@ -40,6 +42,7 @@ export default function ToolbarSegmented<T extends string | number>({
   disabled,
   className = "",
   compactOnNarrow = false,
+  instantSelection = false,
   size = "middle",
   ...props
 }: ToolbarProps<T>) {
@@ -87,7 +90,7 @@ export default function ToolbarSegmented<T extends string | number>({
     )
       ? pending.value
       : (getValue?.() ?? value);
-  return (
+  const control = (
     <Segmented<T>
       {...props}
       ref={ref}
@@ -121,5 +124,12 @@ export default function ToolbarSegmented<T extends string | number>({
       size={size}
       className={classes.filter(Boolean).join(" ")}
     />
+  );
+  return instantSelection ? (
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      {control}
+    </ConfigProvider>
+  ) : (
+    control
   );
 }

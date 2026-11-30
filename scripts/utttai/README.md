@@ -26,7 +26,7 @@ referee, ensuring clearing, terminal rewards and legality match the UI.
 Re-run packaging after editing the referee or worker.
 
 HTTP uses separately downloaded model/WASM binaries with SHA-256 validation.
-Startup prefetch waits for asset-network idle and does not instantiate ORT.
+Opening an AI game loads the engine resources on demand. Explicit resource preparation can download the binaries without starting ORT.
 Shared requests save to `dependencies/utttai/` where available, otherwise Cache
 Storage; a successful folder save removes the duplicate browser resource.
 The offline compatibility script is only requested by `file://` AI play.
@@ -42,7 +42,7 @@ upstream standard rules, so these results are specific to this adaptation.
   persistence, real offline NMCTS2 at all levels, tactics, cancellation,
   failure/retry and human-vs-AI undo. Add `--unit` for referee-only tests;
   pass `_site` to validate the published artifact.
-- `node scripts/utttai/verify-resources.cjs` — HTTP inference, startup prefetch,
+- `node scripts/utttai/verify-resources.cjs` — HTTP inference, resource preparation,
   shared downloads, corruption repair, folder/cache deduplication and retry.
 - `node scripts/utttai/bakeoff.cjs` — resumable full-budget difficulty matches.
   Results are saved in `bakeoff-results.json`; delete that result explicitly

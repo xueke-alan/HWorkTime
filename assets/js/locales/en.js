@@ -222,7 +222,7 @@ WorkTimeApp.data.locales["en"] = {
   "settings.breakEnd": "Break end",
   "copy.b32b652361":
     '"><input class="breakend clock-input" type="text" maxlength="5" autocomplete="off" inputmode="numeric" placeholder="13:00" aria-label="Break end" value="',
-  "settings.clearBreak": "Clear break",
+  "settings.clearBreak": "Clear all breaks",
   "copy.ab28b7393b":
     '"><button class="ui-button icon-only" type="button" aria-label="Clear break" data-hint-text="Clear break">',
   "copy.b5b41e6754": "Editing schedule: ",

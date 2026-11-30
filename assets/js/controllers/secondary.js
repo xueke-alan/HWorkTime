@@ -340,7 +340,8 @@ WorkTimeApp.ui.createSettingsController = function (options) {
     hasDraft: () => record.value?.hasDraft() || false,
     hasScheduleDraft: () => record.value?.hasScheduleDraft() || false,
     onSaveRecovered: () => record.value?.onSaveRecovered(),
-    refreshSettings: () => record.value?.refreshSettings(),
+    refreshSettings: (renderPreview) =>
+      record.value?.refreshSettings(renderPreview),
     requestSettingsLeave(continuation) {
       if (record.value) record.value.requestSettingsLeave(continuation);
       else continuation();

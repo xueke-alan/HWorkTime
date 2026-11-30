@@ -2,15 +2,10 @@
 WorkTimeApp.ui.vocabulary = (() => {
   const S = WorkTimeApp.services.vocabularyStorage;
   const E = WorkTimeApp.services.vocabularyEngine;
-  const speech = WorkTimeApp.services.vocabularySpeech;
-  const idle = WorkTimeApp.services.vocabularyIdle;
-  const models = WorkTimeApp.services.vocabularyModels;
-  const entries = WorkTimeApp.data.vocabularyCatalog.entries;
-  const lookup = new Map(entries.map((e) => [e.id, e]));
-  const morphology = WorkTimeApp.data.vocabularyMorphology || {
-    entries: {},
-    families: {},
-  };
+  const localDictionary = WorkTimeApp.services.vocabularyLocalDictionary;
+  const catalog = WorkTimeApp.data.vocabularyCatalog;
+  const entries = catalog.entries;
+  const { byId: lookup, byBook } = E.indexCatalog(catalog);
   let data = S.read(),
     panel,
     session = null,
@@ -28,7 +23,6 @@ WorkTimeApp.ui.vocabulary = (() => {
     renderCount = 0,
     viewedBook = null,
     viewedEntry = null,
-    wordTrail = [],
     bookScroll = 0,
     revealAnimation = false,
     previousReview = null,
@@ -41,11 +35,18 @@ WorkTimeApp.ui.vocabulary = (() => {
     studyHosts = null,
     saveStatus = null,
     saveRetry = null;
-  let modelImportStatus = "";
+  let localSelection;
+  let bindingDictionary = false;
+  let localDictionaryLoaded = false;
+  const unavailableAudio = new Set();
+  const unavailableMeaning = new Set();
+  void localDictionary.load().then(() => {
+    localDictionaryLoaded = true;
+    if (!disposed) render();
+  });
   let audioReady = false,
     view = "home",
-    notice = "saved",
-    speechStatus = speech.status;
+    notice = "saved";
   const t = (key, values) => WorkTimeApp.i18n.t("vocabulary." + key, values);
   const host = document.getElementById("vocabularyPanel");
   const editor = host.closest(".editor");
@@ -235,7 +236,7 @@ WorkTimeApp.ui.vocabulary = (() => {
     }
   }
   function updateSettings(key, value, after) {
-    speech.stop();
+    localDictionary.stop();
     const next = structuredClone(data);
     if (key === "accent" && inputDraft && inputDraft.id === next.draft?.id)
       next.draft.answer = inputDraft.answer;
@@ -256,7 +257,7 @@ WorkTimeApp.ui.vocabulary = (() => {
     return persist(
       next,
       () => {
-        if (!["accent", "autoRead"].includes(key)) {
+        if (key !== "autoRead") {
           session = null;
           current = null;
           previousReview = correction = null;
@@ -285,47 +286,81 @@ WorkTimeApp.ui.vocabulary = (() => {
           ?.focus({ preventScroll: true });
     });
   }
-  function phoneticText(entry) {
-    const accent = data.settings.accent;
-    const ipa =
-      entry.phonetics?.[accent] ||
-      entry.pronunciationVariants?.[accent]?.[0]?.ipa;
-    return ipa ? "/" + ipa + "/" : "";
+  function eligibleEntries() {
+    const { mode, accent } = data.settings;
+    return byBook
+      .get(data.settings.book)
+      .filter((entry) =>
+        mode === "dictation"
+          ? localDictionary.has(entry.id, accent) &&
+            !unavailableAudio.has(accent + ":" + entry.id)
+          : localDictionary.has(entry.id, "meaning") &&
+            !unavailableMeaning.has(entry.id),
+      );
   }
-
-  function refreshStatus() {
-    const status = panel?.querySelector(".vocabulary-speech-status");
-    if (status) {
-      status.textContent = t(speechStatus);
-      status.hidden =
-        view === "preferences" ||
-        ["idle", "ready", "loading", "generating"].includes(speechStatus);
+  function studyQueue() {
+    return E.queue(data, eligibleEntries());
+  }
+  function localFor(entry) {
+    if (!entry) return null;
+    if (localSelection?.entry !== entry) {
+      const selection = { entry, value: null };
+      localSelection = selection;
+      selection.pending = localDictionary.read(entry).then((record) => {
+        selection.value = record;
+        if (!disposed && localSelection === selection) {
+          if (
+            view === "study" &&
+            current === entry &&
+            data.settings.mode !== "dictation" &&
+            !record?.meaning
+          ) {
+            unavailableMeaning.add(entry.id);
+            correction = null;
+            if (!busy) nextCard();
+          } else if (miniMode || view === "study" || view === "word") {
+            renderSplitView();
+          }
+        }
+        return record;
+      });
+    }
+    return localSelection;
+  }
+  async function bindDictionary() {
+    if (bindingDictionary || !localDictionary) return;
+    bindingDictionary = true;
+    refreshPreferences();
+    try {
+      if (!(await localDictionary.bind())) return;
+      localSelection = null;
+      unavailableAudio.clear();
+      unavailableMeaning.clear();
+      session = current = null;
+      previousReview = correction = null;
+      audioReady = false;
+    } finally {
+      bindingDictionary = false;
+      refreshPreferences();
     }
   }
-  const unsubscribe = speech.subscribe(() => {
-    speechStatus = speech.status;
-    refreshStatus();
-  });
   function refreshPreferences() {
     if (pageView && view === "preferences") preferences();
   }
-  const unsubscribeCache = idle.subscribe(refreshPreferences);
-  const unsubscribeModels = models.subscribe(refreshPreferences);
   const unsubscribeStorage = S.subscribe((changes, reset) => {
     if (!reset || disposed) return;
-    speech.stop();
+    localDictionary.stop();
     clearTimeout(draftTimer);
     data = S.read();
     current = null;
     session = null;
     previousReview = correction = null;
     clearTimeout(advanceTimer);
-    wordTrail = [];
     view = "home";
     failed = null;
     render();
   });
-  async function play(entry = current, miniPlayback = false, onSynthesis) {
+  async function play(entry = current, miniPlayback = false, exampleClip) {
     if (
       !entry ||
       (miniPlayback
@@ -336,38 +371,44 @@ WorkTimeApp.ui.vocabulary = (() => {
         : !visible())
     )
       return;
-    const id = current?.id,
-      mode = data.settings.mode;
-    try {
-      const played = await speech.play(
-        entry,
-        data.settings.accent,
-        onSynthesis,
-      );
-      if (
-        played &&
-        !miniPlayback &&
-        view === "study" &&
-        current?.id === id &&
-        mode === "dictation" &&
-        entry.id === id
-      ) {
-        audioReady = true;
-        if (!disposed && visible() && !data.draft?.revealed) {
-          render();
-          content.querySelector(".vocabulary-answer")?.focus();
-        }
+    const id = current?.id;
+    const { mode, accent } = data.settings;
+    const result = await localDictionary.play(async () => {
+      const record = exampleClip?.record || (await localFor(entry)?.pending);
+      const reference = exampleClip
+        ? exampleClip.audio[accent]
+        : record?.readings?.[accent]?.audio;
+      return record && localDictionary.clip(record, reference);
+    });
+    if (
+      disposed ||
+      miniPlayback ||
+      view !== "study" ||
+      mode !== "dictation" ||
+      data.settings.accent !== accent ||
+      current?.id !== id ||
+      entry.id !== id ||
+      data.draft?.revealed
+    )
+      return;
+    if (result === "played") {
+      audioReady = true;
+      if (visible()) {
+        renderSplitView();
+        content.querySelector(".vocabulary-answer")?.focus();
       }
-    } catch {
-      /* Speech status exposes a retryable failure; no online fallback. */
+    } else if (result === "unavailable" || !localDictionary.available) {
+      unavailableAudio.add(accent + ":" + id);
+      if (correction) correction = null;
+      nextCard();
     }
   }
   function start() {
-    if (busy || failed) return;
+    if (!localDictionaryLoaded || busy || failed) return;
     panel.scrollTop = 0;
-    speech.stop();
+    localDictionary.stop();
     previousReview = correction = null;
-    const items = E.queue(data, entries).items;
+    const items = studyQueue().items;
     if (
       data.draft &&
       data.draft.mode === data.settings.mode &&
@@ -387,7 +428,7 @@ WorkTimeApp.ui.vocabulary = (() => {
     advancePending = false;
     panel.scrollTop = 0;
     if (session && !correction) {
-      session = E.queue(data, entries).items;
+      session = studyQueue().items;
       if (data.draft?.mode === data.settings.mode) {
         const index = session.findIndex((entry) => entry.id === data.draft.id);
         if (index > 0) session.unshift(...session.splice(index, 1));
@@ -397,7 +438,11 @@ WorkTimeApp.ui.vocabulary = (() => {
     audioReady = false;
     if (current) {
       const next = structuredClone(data);
-      if (!next.draft || next.draft.id !== current.id)
+      if (
+        !next.draft ||
+        next.draft.id !== current.id ||
+        next.draft.mode !== data.settings.mode
+      )
         next.draft = {
           id: current.id,
           mode: data.settings.mode,
@@ -408,6 +453,16 @@ WorkTimeApp.ui.vocabulary = (() => {
       void persist(next, () => {
         if (!visible() || view !== "study") return;
         if (data.settings.mode === "dictation") void play();
+      }).then((saved) => {
+        if (
+          saved &&
+          !disposed &&
+          view === "study" &&
+          current &&
+          data.settings.mode !== "dictation" &&
+          unavailableMeaning.has(current.id)
+        )
+          nextCard();
       });
     } else {
       view = "home";
@@ -415,7 +470,16 @@ WorkTimeApp.ui.vocabulary = (() => {
     }
   }
   function reveal() {
-    if (busy || failed || !current || data.draft?.revealed) return;
+    if (
+      busy ||
+      failed ||
+      !current ||
+      data.draft?.revealed ||
+      (data.settings.mode === "dictation"
+        ? !audioReady
+        : !localFor(current)?.value?.meaning)
+    )
+      return;
     const next = structuredClone(data);
     const answer =
       content.querySelector(".vocabulary-answer")?.value ?? next.draft.answer;
@@ -455,7 +519,7 @@ WorkTimeApp.ui.vocabulary = (() => {
         next.draft = correction.resumeDraft;
       before.log = structuredClone(next.logs.at(-1));
       void persist(next, () => {
-        speech.stop();
+        localDictionary.stop();
         previousReview = before;
         correction = null;
         session.shift();
@@ -486,7 +550,7 @@ WorkTimeApp.ui.vocabulary = (() => {
     inputDraft = null;
     void persist(next, () => {
       clearTimeout(advanceTimer);
-      speech.stop();
+      localDictionary.stop();
       previousReview = null;
       correction = {
         id: previous.entry.id,
@@ -518,7 +582,7 @@ WorkTimeApp.ui.vocabulary = (() => {
     if (
       target instanceof Element &&
       (target.closest(
-        'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]',
+        'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], .vocabulary-detail-tab-list, .vocabulary-detail-tabs-popup',
       ) ||
         (target !== document.body &&
           target !== document.documentElement &&
@@ -553,11 +617,11 @@ WorkTimeApp.ui.vocabulary = (() => {
       newLearned: stats.newLearned,
       reviewCount: stats.reviewCount,
       today: stats.today,
-      pendingPractice: E.queue(data, entries).practice.length,
+      pendingPractice: studyQueue().practice.length,
     });
   }
   function bookSummary(book) {
-    const words = entries.filter((e) => e.books.includes(book)),
+    const words = byBook.get(book),
       known = new Set(data.logs.map((l) => l.id));
     return words.filter((e) => known.has(e.id)).length + " / " + words.length;
   }
@@ -565,12 +629,12 @@ WorkTimeApp.ui.vocabulary = (() => {
     const global = view === "books";
     const book = global ? null : viewedBook || data.settings.book;
     panel.classList.toggle("vocabulary-book-selection", global);
-    const queue = E.queue(data, entries);
-    const days = E.estimateLearningDays(data, entries);
+    const queue = studyQueue();
+    const days = E.estimateLearningDays(data, eligibleEntries());
     pageView.books({
       book,
       current: data.settings.book,
-      entries,
+      entries: book ? byBook.get(book) : entries,
       disabled: busy || !!failed,
       initialQuery: global ? booksQuery : query,
       initialLimit: global ? booksShown : shown,
@@ -596,7 +660,7 @@ WorkTimeApp.ui.vocabulary = (() => {
             books();
             navView.update(
               "books",
-              new Set(E.queue(data, entries).items.map((item) => item.id)).size,
+              new Set(studyQueue().items.map((item) => item.id)).size,
             );
           }
         }),
@@ -609,8 +673,8 @@ WorkTimeApp.ui.vocabulary = (() => {
           shown = limit;
         }
       },
-      phonetic: phoneticText,
-      play: (entry, synthesis) => play(entry, false, synthesis),
+      hasAudio: (entry) => localDictionary.has(entry.id, data.settings.accent),
+      play: (entry) => play(entry),
       openWord: (entry, scroll) => {
         if (busy || failed) return;
         bookScroll = scroll;
@@ -649,19 +713,6 @@ WorkTimeApp.ui.vocabulary = (() => {
       report,
     );
   }
-  async function installModel(file) {
-    if (modelImportStatus === "models_importing") return;
-    modelImportStatus = "models_importing";
-    refreshPreferences();
-    try {
-      await models.install(file);
-      modelImportStatus = "models_installed";
-    } catch {
-      modelImportStatus = "models_failed";
-    } finally {
-      refreshPreferences();
-    }
-  }
   function preferences() {
     panel.classList.add("vocabulary-preferences");
     pageView.preferences({
@@ -669,38 +720,20 @@ WorkTimeApp.ui.vocabulary = (() => {
       accent: data.settings.accent,
       autoRead: data.settings.autoRead !== false,
       splitWords: data.settings.splitWords,
-      autoCache: idle.settings.enabled && !idle.settings.paused,
-      limit: idle.settings.limit,
-      limits: idle.limits,
-      poolSize: idle.settings.poolSize,
-      poolSizes: idle.poolSizes,
-      modelStatus: modelImportStatus,
-      importing:
-        modelImportStatus === "models_importing" ||
-        ["downloading", "importing"].includes(models.state.phase),
+      localDictionaryStatus: localDictionary.reason,
+      bindDictionary,
+      bindingDictionary,
       setAccent: (value) =>
         updateSettings("accent", value).finally(refreshPreferences),
       setAutoRead: (value) =>
         updateSettings("autoRead", value).finally(refreshPreferences),
       setSplitWords,
-      setAutoCache: (enabled) => idle.configure({ enabled, paused: false }),
-      setPool: (poolSize) => idle.configure({ poolSize }),
-      setLimit: (limit) => idle.configure({ limit }),
-      clear: async () => {
-        try {
-          await speech.clear();
-        } catch {
-          speechStatus = "cacheWarning";
-          refreshStatus();
-        }
-      },
-      install: installModel,
     });
   }
   function enterReview() {
     if (busy || failed) return;
     if (session && !correction) {
-      session = E.queue(data, entries).items;
+      session = studyQueue().items;
     }
     if (session === null || session.length === 0) {
       start();
@@ -710,74 +743,15 @@ WorkTimeApp.ui.vocabulary = (() => {
   }
   function changePage(next) {
     flushInput();
-    speech.stop();
+    localDictionary.stop();
     panel.scrollTop = 0;
-    if (next !== "word") wordTrail = [];
     view = next;
     render();
   }
   function isSingleWord(entry) {
     return entry.kind !== "phrase" && !/\s/.test(entry.word);
   }
-  function wordMorphology(entry) {
-    return Object.hasOwn(morphology.entries, entry.id)
-      ? morphology.entries[entry.id]
-      : undefined;
-  }
-  function morphologyDetails(entry, disabled) {
-    const structure = wordMorphology(entry);
-    const page = view;
-    return {
-      morphology: structure,
-      disabled,
-      related: (structure?.roots || []).flatMap((id) => {
-        const family = morphology.families[id];
-        const words = [];
-        const seen = new Set([entry.word.toLowerCase()]);
-        for (const wordId of family.words) {
-          const word = lookup.get(wordId);
-          if (!word || seen.has(word.word.toLowerCase())) continue;
-          seen.add(word.word.toLowerCase());
-          words.push({ id: word.id, word: word.word });
-          if (words.length === 6) break;
-        }
-        return words.length ? [{ id, root: family.root, words }] : [];
-      }),
-      open: (id, group) => {
-        if (busy || failed || page !== view) return;
-        if (
-          page === "study" &&
-          (current !== entry ||
-            data.draft?.id !== entry.id ||
-            !data.draft.revealed)
-        )
-          return;
-        const target = lookup.get(id);
-        if (!target || target === entry) return;
-        wordTrail.push({ page, entry, scroll: panel.scrollTop, id, group });
-        viewedEntry = target;
-        changePage("word");
-        content
-          .querySelector(".vocabulary-word-back")
-          ?.focus({ preventScroll: true });
-      },
-    };
-  }
   function backFromWord(entry) {
-    const previous = wordTrail.pop();
-    if (previous) {
-      viewedEntry = previous.page === "word" ? previous.entry : null;
-      changePage(previous.page);
-      panel.scrollTop = previous.scroll;
-      [...panel.querySelectorAll("[data-related-word]")]
-        .find(
-          (button) =>
-            button.dataset.relatedWord === previous.id &&
-            button.dataset.root === previous.group,
-        )
-        ?.focus({ preventScroll: true });
-      return;
-    }
     changePage(wordReturn);
     const list =
       wordReturn === "book" ? panel.querySelector(".vocabulary-list") : panel;
@@ -787,25 +761,37 @@ WorkTimeApp.ui.vocabulary = (() => {
       ?.focus({ preventScroll: true });
   }
   function headerProps(entry, miniPlayback, detail) {
-    const splitWords = data.settings.splitWords;
+    const { accent, splitWords } = data.settings;
     const single = isSingleWord(entry);
+    const local = localFor(entry)?.value?.readings?.[accent];
+    const ipa = local?.ipa;
+    const syllables = local?.syllables;
+    const syllableBreaks =
+      syllables?.status === "split" ? syllables.breaks : undefined;
     return {
       word: entry.word,
       mode: detail ? "recall" : data.settings.mode,
       revealed: detail || !!data.draft?.revealed,
       disabled: busy || !!failed,
-      accent: data.settings.accent,
-      phonetic: phoneticText(entry),
+      accent,
+      phonetic: ipa ? "/" + ipa + "/" : "",
+      singleWord: single,
       splitWords,
-      morphology: single ? wordMorphology(entry) : undefined,
-      toggleSplit: single ? () => setSplitWords(!splitWords) : undefined,
+      syllableBreaks,
+      primaryStress: syllables?.stress?.primary,
+      toggleSplit: syllableBreaks
+        ? () => setSplitWords(!splitWords)
+        : undefined,
       retrySplit:
         miniPlayback &&
         failed &&
         failed.candidate.settings.splitWords !== splitWords
           ? retrySave
           : undefined,
-      play: (synthesis) => play(entry, miniPlayback, synthesis),
+      hasAudio:
+        !!local?.audio ||
+        (!localFor(entry)?.value && localDictionary.has(entry.id, accent)),
+      play: () => play(entry, miniPlayback),
     };
   }
   function study(detail = false, hosts) {
@@ -815,6 +801,12 @@ WorkTimeApp.ui.vocabulary = (() => {
       return;
     }
     const header = headerProps(entry, false, detail);
+    const local = localFor(entry)?.value;
+    const book =
+      (detail && wordReturn === "book" && viewedBook) || data.settings.book;
+    const bookMeaning = local?.bookMeanings?.[book];
+    const meaning =
+      typeof bookMeaning === "string" ? bookMeaning : local?.meaning;
     const draft = detail
       ? { answer: "", correct: null }
       : data.draft || { answer: "", correct: null };
@@ -882,7 +874,7 @@ WorkTimeApp.ui.vocabulary = (() => {
       header,
       headerHost,
       actionsHost,
-      meaning: entry.zh,
+      meaning: meaning || (header.revealed ? t("dictionaryPending") : ""),
       draft,
       initialAnswer:
         inputDraft?.id === entry.id ? inputDraft.answer : draft.answer,
@@ -891,16 +883,15 @@ WorkTimeApp.ui.vocabulary = (() => {
       early:
         !detail &&
         data.reinforcement?.[E.key(entry.id, header.mode)] &&
-        E.queue(data, entries).early,
+        studyQueue().early,
       details: header.revealed
         ? {
             entry,
+            local,
             disabled: header.disabled,
-            speak: (word, synthesis) =>
-              play({ word, kind: "example" }, false, synthesis),
-            morphologyDetails: isSingleWord(entry)
-              ? morphologyDetails(entry, header.disabled)
-              : undefined,
+            accent: header.accent,
+            speak: (word, audio) =>
+              play({ word, kind: "example" }, false, { record: local, audio }),
           }
         : undefined,
       history: detail ? memoryHistory(entry) : undefined,
@@ -1013,7 +1004,13 @@ WorkTimeApp.ui.vocabulary = (() => {
     }
     if (disposed || !panel || !visible() || !data) return;
     if (view === "word" && !viewedEntry) view = "book";
-    if (view === "home" && session === null && !busy && !failed) {
+    if (
+      view === "home" &&
+      localDictionaryLoaded &&
+      session === null &&
+      !busy &&
+      !failed
+    ) {
       start();
       return;
     }
@@ -1046,21 +1043,31 @@ WorkTimeApp.ui.vocabulary = (() => {
     else if (view === "analysis") analysis();
     else if (view === "preferences") preferences();
     else home();
-    const status = node("p", t(speechStatus), "vocabulary-speech-status");
-    status.setAttribute("role", "status");
-    status.hidden =
-      view === "preferences" ||
-      ["idle", "ready", "loading", "generating"].includes(speechStatus);
-    panel.append(status);
+    if (view === "home" && localDictionaryLoaded) {
+      const prompt = node(
+        "p",
+        t(
+          localDictionary.available ? "dictionaryNoStudy" : "dictionaryConnect",
+        ),
+        "vocabulary-muted",
+      );
+      panel.append(prompt);
+      if (!localDictionary.available) {
+        const connect = WorkTimeApp.ui.native.createElement("button");
+        connect.type = "button";
+        connect.className = "ui-button vocabulary-primary";
+        connect.textContent = t("localDictionaryBind");
+        connect.onclick = () => changePage("preferences");
+        panel.append(connect);
+      }
+    }
     saveStatus = node("p", undefined, "vocabulary-save-status");
     saveStatus.setAttribute("role", "status");
     panel.append(saveStatus);
     saveRetry = null;
     updateSaveStatus();
     navigation.setAttribute("aria-label", t("title"));
-    const planned = new Set(
-      E.queue(data, entries).items.map((entry) => entry.id),
-    );
+    const planned = new Set(studyQueue().items.map((entry) => entry.id));
     navView.update(activePage, planned.size);
     (panel.querySelector(".vocabulary-list") || panel).scrollTop = scroll;
     if (previousPage && previousPage !== activePage)
@@ -1099,7 +1106,7 @@ WorkTimeApp.ui.vocabulary = (() => {
       WorkTimeApp.ui.motion?.stop(pageSurface);
       pageView?.dispose();
       pageView = null;
-      speech.stop();
+      localDictionary.stop();
       flushInput();
     }
     if (!next && suspended) render();
@@ -1327,9 +1334,8 @@ WorkTimeApp.ui.vocabulary = (() => {
     get isMini() {
       return miniMode;
     },
-    open(options = {}) {
+    open() {
       if (disposed) return;
-      if (!options.fromSettings) void models.prepare().catch(() => {});
       setMini(false);
     },
     refresh() {
@@ -1351,11 +1357,8 @@ WorkTimeApp.ui.vocabulary = (() => {
       document.removeEventListener("keydown", keyboard);
       document.removeEventListener("click", collapseOnClick, true);
       observer.disconnect();
-      unsubscribe();
       unsubscribeStorage();
-      unsubscribeCache();
-      unsubscribeModels();
-      speech.dispose();
+      localDictionary.stop();
       pageView?.dispose();
       pageView = null;
       navView.dispose();

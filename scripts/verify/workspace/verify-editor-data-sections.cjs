@@ -1005,8 +1005,9 @@ async function main() {
   // Render the actual page structure with Ant buttons and stub unrelated views.
   const container = ({ children, id, className }) =>
     React.createElement("div", { id, className }, children);
-  const input = ({ id, "aria-label": label }) =>
-    React.createElement("input", { id, "aria-label": label });
+  const btn = Object.assign(container, { Group: container });
+  const input = ({ id, disabled, "aria-label": label }) =>
+    React.createElement("input", { id, disabled, "aria-label": label });
   const submissions = [];
   const templateView = {
     open: true,
@@ -1046,6 +1047,7 @@ async function main() {
               "./DayActions",
               "./MonthManualClear",
               "./SidebarLayout",
+              "./ToolbarSegmented",
               "./TimeTemplateDialog",
             ].includes(name)
           )
@@ -1056,7 +1058,13 @@ async function main() {
             return { SidebarTheme: container };
           if (name.endsWith("/TimeRange"))
             return loadEditorComponent("src/components/TimeRange.tsx");
-          if (name.endsWith("/Btn")) return { default: container };
+          if (name.endsWith("/Btn")) return { default: btn };
+          if (name === "../controller-state")
+            return loadEditorComponent("src/controller-state.ts");
+          if (["./batch-input-mode", "./selection-queue"].includes(name))
+            return loadEditorComponent(
+              "src/workspace/" + name.slice(2) + ".ts",
+            );
           if (name.endsWith("ApplicationTheme")) return { useLanguage() {} };
           if (name.endsWith("/time-range")) return { useTimeRange() {} };
           if (name.endsWith("useOutsideDismiss"))
@@ -1089,6 +1097,8 @@ async function main() {
           if (name === "../tabler-icons")
             return loadEditorComponent("src/tabler-icons.tsx");
           if (name === "antd/es/button") return require("antd/lib/button");
+          if (name === "antd/es/segmented")
+            return require("antd/lib/segmented");
           if (
             name === "antd/es/modal" &&
             file.endsWith("TimeTemplateDialog.tsx")
@@ -1254,18 +1264,22 @@ async function main() {
     "sidebar-modal-secondary-action",
   );
   const batchOrder = [
-    "batchAutoSelect",
-    "batchModeToggle",
+    "batchPreview",
+    "batchSelectionCount",
+    "batchMode",
+    "batchPreviewTime",
+    "batchPreviewStatus",
+    "batchInputSection",
     "batchManualTitle",
     "batchStart",
     "batchEnd",
+    "batchNextToggle",
+    "batchResetTime",
+    "batchCutoffDate",
+    "batchCalcOvertime",
     "batchTimeTemplateList",
-    "batchReset",
-    "batchStage",
-    "batchCancel",
+    "batchSubmitContinue",
     "batchSave",
-    "batchPreview",
-    "batchStagedCount",
   ];
   let previousBatch = -1;
   for (const id of batchOrder) {
@@ -1273,37 +1287,113 @@ async function main() {
     assert(index > previousBatch, "Batch section order: " + id);
     previousBatch = index;
   }
+  assert.doesNotMatch(
+    batchForm,
+    /batch-toolbar|batchAutoSelect|batchClearSelection/,
+  );
+  const batchHeading = batchForm.slice(
+    batchForm.indexOf('class="batch-preview-heading"'),
+    batchForm.indexOf('class="batch-preview-details"'),
+  );
+  assert.match(batchHeading, /id="batchSelectionCount"/);
+  const [batchModeControl] = batchHeading.match(
+    /<div\b[^>]*id="batchMode"[^>]*>/,
+  );
+  assert.match(batchModeControl, /class="[^"]*toolbar-segmented/);
+  assert.match(batchModeControl, /aria-label="batch\.method"/);
+  assert.match(batchModeControl, /aria-controls="batchInputSection"/);
+  assert.match(batchHeading, /role="radiogroup"/);
+  const modeItems = [
+    ...batchHeading.matchAll(/<label\b[^>]*>(.*?)<\/label>/g),
+  ].map(([, markup]) => markup);
+  assert.equal(modeItems.length, 2);
+  for (const item of modeItems)
+    assert.match(item, /<input\b[^>]*type="radio"[^>]*name="batchMode"/);
+  assert.match(modeItems[0], /checked=""[^>]*\/>.*>batch\.direct<\/div>/);
+  assert.match(modeItems[1], />batch\.averageOvertime<\/div>/);
+  assert.doesNotMatch(modeItems[1], /checked=""/);
+  assert.match(batchForm, /<div id="batchOvertimeFields" hidden="">/);
+  const [overtimeInput] = batchForm.match(
+    /<input\b[^>]*id="batchCalcOvertime"[^>]*>/,
+  );
+  assert.doesNotMatch(overtimeInput, /\bdisabled\b/);
+  const [cutoffDisplay] = batchForm.match(
+    /<output\b[^>]*id="batchCutoffDate"[^>]*><\/output>/,
+  );
+  assert.match(cutoffDisplay, /class="date-input batch-cutoff-display"/);
+  assert.doesNotMatch(cutoffDisplay, /tabindex/i);
+  assert.match(
+    batchForm,
+    /<label[^>]*for="batchCutoffDate"[^>]*>截止日<\/label>/,
+  );
   assert(
     batchForm.includes('class="day-time-range"'),
     "Batch clocks reuse the daily editor's joined input outline",
   );
+  const [batchResetButton] = batchForm.match(
+    /<button\b[^>]*id="batchResetTime"[^>]*>.*?<\/button>/,
+  );
+  assert.match(batchResetButton, /\btype="button"/);
+  assert.match(batchResetButton, /aria-controls="batchStart batchEnd"/);
+  assert.match(batchResetButton, /href="#icon-eraser"/);
+  assert.match(batchResetButton, />重置<\/span>/);
   assert(
     batchForm.includes('class="day-action-group batch-editor-actions"'),
     "Batch actions reuse the daily editor's action group",
   );
   assert(
     /<form[^>]*id="batchForm"[^>]*novalidate=""/i.test(html),
-    "Confirmation of staged entries must not be blocked by cleared required inputs",
+    "The active batch mode determines submission validity",
   );
   const batchCss = postcss.parse(read("src/styles/batch-editor.css"));
-  let batchColumns;
-  batchCss.walkRules(
-    "body .editor #batchForm .batch-editor-actions",
-    (rule) => {
-      rule.walkDecls("--day-action-columns", (decl) => {
-        batchColumns = decl.value;
-      });
-    },
+  const batchRules = new Map(
+    batchCss.nodes
+      .filter((node) => node.type === "rule")
+      .map((rule) => [
+        rule.selector,
+        Object.fromEntries(rule.nodes.map(({ prop, value }) => [prop, value])),
+      ]),
+  );
+  const batchActionLayout = batchRules.get(
+    "body .editor #batchForm .batch-footer .day-action-row .batch-editor-actions",
+  );
+  assert.equal(batchActionLayout["grid-template-columns"], "minmax(0, 1fr)");
+  assert.equal(batchActionLayout["justify-items"], "end");
+  assert.equal(
+    batchRules.get("body .editor #batchPreview .batch-preview-heading")[
+      "grid-template-columns"
+    ],
+    "minmax(0, 1fr) minmax(0, 2fr)",
   );
   assert.equal(
-    batchColumns,
-    "repeat(2, minmax(0, 1fr))",
-    "Four batch actions form two rows",
+    batchRules.get("body .editor #batchPreview #batchMode")["justify-self"],
+    "end",
   );
-  assert(
-    !/<label\b/.test(batchForm),
-    "Batch time inputs use the shared section heading and accessible names",
+  assert.equal(
+    batchRules.get("body .editor #batchForm #batchSubmitContinue").width,
+    "40%",
   );
+  assert.deepEqual(
+    batchRules.get(
+      'body .editor #batchForm[data-input-mode="overtime"] #batchSubmitContinue',
+    ),
+    { visibility: "hidden" },
+  );
+  assert.equal(
+    batchRules.get("body .editor #batchForm #batchSave").width,
+    "50%",
+  );
+  assert.match(batchForm, /<button\b[^>]*id="batchSave"[^>]*ant-btn-primary/);
+  const batchActions = batchForm.slice(
+    batchForm.indexOf('class="day-action-group batch-editor-actions"'),
+  );
+  const buttons = [...batchActions.matchAll(/<button[^>]*>/g)].map(
+    ([button]) => button,
+  );
+  assert.equal(buttons.length, 2);
+  assert.match(buttons[0], /id="batchSubmitContinue"[^>]*type="button"/);
+  assert.match(buttons[1], /id="batchSave"[^>]*type="submit"/);
+  assert.equal((batchForm.match(/ant-btn-primary/g) || []).length, 1);
   for (const [id, label] of [
     ["batchStart", "上班打卡时间"],
     ["batchEnd", "下班打卡时间"],
@@ -1603,7 +1693,7 @@ async function main() {
   assert.equal(rules.get("body .editor .day-imported-stage").display, "grid");
   assert.equal(rules.get("body .editor #dayForm")["padding-top"], "0");
   assert.equal(
-    rules.get("body .editor #dayForm .day-manual-time-fields")[
+    rules.get("body .editor :is(#dayForm, #batchForm) .day-manual-time-fields")[
       "grid-template-columns"
     ],
     "minmax(0, 1fr) max-content",
@@ -1708,7 +1798,9 @@ async function main() {
     "hidden",
   );
   assert.equal(
-    rules.get("body .editor #dayForm #clearManual")["--icon-size-button"],
+    rules.get("body .editor :is(#dayForm, #batchForm) .manual-time-reset")[
+      "--icon-size-button"
+    ],
     "16px",
   );
   assert.equal(
@@ -1828,11 +1920,12 @@ async function main() {
     assert(
       built.includes("dayImportedTitle") && built.includes("dayManualTitle"),
     );
+    assert.match(built, /"batchResetTime"/);
+    assert.match(built, /"clearManual"/);
     assert.match(
       built,
-      /id:\s*"clearManual"[^}]*重置当天填写[^}]*"#icon-eraser"/,
+      /\.manual-time-reset\s*\{[^}]*--icon-size-button:\s*16px/,
     );
-    assert.match(built, /#clearManual\s*\{[^}]*--icon-size-button:\s*16px/);
     assert.match(built, /id:\s*"clearMonthManual"[^}]*danger:\s*!0/);
     assert.match(
       built,
@@ -1911,8 +2004,8 @@ async function main() {
     );
     assert.match(read("_site/index.html"), /<symbol id="icon-refresh"/);
     assert(
-      built.includes("batchStage") && built.includes("batchStagedCount"),
-      "Published workspace includes staging and session status",
+      built.includes("batchSubmitContinue") && built.includes("batchSave"),
+      "Published workspace includes both submission actions",
     );
     const locales = vm.createContext({ WorkTimeApp: { data: {} } });
     for (const language of ["zh-CN", "zh-TW", "zh-HK", "en", "ja", "ko"]) {
@@ -1930,17 +2023,11 @@ async function main() {
           typeof locales.WorkTimeApp.data.locales[language]["editor." + key],
           "string",
         );
-      for (const key of [
-        "stageShort",
-        "stageAction",
-        "staged",
-        "deletionStaged",
-        "stagedCount",
-      ])
+      for (const key of ["submitContinue", "submitExit", "saveFailed"])
         assert.equal(
           typeof locales.WorkTimeApp.data.locales[language]["batch." + key],
           "string",
-          "Published staging translation: " + language + "/" + key,
+          "Published submission translation: " + language + "/" + key,
         );
     }
   }

@@ -372,7 +372,9 @@ function fixture() {
         ? "createSidebarTransition"
         : file.endsWith("sidebar-scrollbars.js")
           ? "createSidebarScrollbars"
-          : "createSidebarPanels";
+          : file.endsWith("right-sidebar-motion.js")
+            ? "createRightSidebarMotion"
+            : "createSidebarPanels";
       source = fs.readFileSync(
         path.join(rootPath, "_site/assets/js/ui/application-runtime.min.js"),
         "utf8",

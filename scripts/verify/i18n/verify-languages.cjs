@@ -385,7 +385,7 @@ async function verify() {
       await eligible.click();
       await capture("batch-selected");
       await eligible.click();
-      await page.locator("#batchCancel").click();
+      await page.locator("#batchToggle").click();
       // A half-size CSS viewport at DPR 2 exercises the reflow and pixel size
       // of 200% browser zoom on the two target displays (no pinch/CSS zoom).
       if (!selectedViews && ["zh-CN", "en", "ko"].includes(language)) {
@@ -426,10 +426,10 @@ async function verify() {
                   () => !document.getElementById("panelContent").inert,
                 );
                 await zoomPage.locator("#batchToggle").click();
-                await zoomPage.locator("#batchCancel").waitFor();
+                await zoomPage.locator("#batchForm").waitFor();
               }
               if (view === "preferences") {
-                await zoomPage.locator("#batchCancel").click();
+                await zoomPage.locator("#batchToggle").click();
                 await clickSettingsControl(zoomPage, "#pageSettingsOpen");
               }
 
@@ -779,7 +779,7 @@ async function verify() {
       await capture("populated-overnight");
       await page.locator("#batchToggle").click();
       await capture("populated-batch");
-      await page.locator("#batchCancel").click();
+      await page.locator("#batchToggle").click();
       const units = await page
         .locator(".summary-number-value > small")
         .allTextContents();

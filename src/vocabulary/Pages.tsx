@@ -1,11 +1,9 @@
 import { Books, type BooksProps } from "./Books";
 import { Study, MiniStudy, type StudyProps, type MiniProps } from "./Study";
 import Button from "antd/es/button";
-import Modal from "antd/es/modal";
-import Select from "antd/es/select";
 import Switch from "antd/es/switch";
 import ConfigProvider from "antd/es/config-provider";
-import { useRef, useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { mountView } from "../mount-view";
 import { studyCalendar, type ActivityDay } from "./calendar";
 
@@ -117,35 +115,18 @@ interface Settings {
   accent: string;
   autoRead: boolean;
   splitWords: boolean;
-  autoCache: boolean;
-  limit: number;
-  limits: number[];
-  poolSize: number | "auto";
-  poolSizes: (number | "auto")[];
-  modelStatus: string;
-  importing: boolean;
+  localDictionaryStatus?: string;
+  bindingDictionary?: boolean;
+  bindDictionary?: () => void;
   setAccent: (value: string) => void;
   setAutoRead: (value: boolean) => void;
   setSplitWords: (value: boolean) => void;
-  setAutoCache: (value: boolean) => void;
-  setPool: (value: number | "auto") => void;
-  setLimit: (value: number) => void;
-  clear: () => Promise<void>;
-  install: (file: File) => void;
 }
 function Preferences(p: Settings) {
-  const upload = useRef<HTMLInputElement>(null);
-  const [confirming, setConfirming] = useState(false);
-  const [clearing, setClearing] = useState(false);
   return (
     <>
       <div className="vocabulary-switch-row">
-        <span>
-          {t("accent")}
-          <small className="vocabulary-accent-caution">
-            {t("accentCaution")}
-          </small>
-        </span>
+        <span>{t("accent")}</span>
         <Switch
           aria-label={t("accent") + ": " + t(p.accent)}
           data-setting="accent"
@@ -160,7 +141,6 @@ function Preferences(p: Settings) {
         [
           ["autoRead", p.setAutoRead],
           ["splitWords", p.setSplitWords],
-          ["autoCache", p.setAutoCache],
         ] as const
       ).map(([key, setValue]) => (
         <div key={key} className="vocabulary-switch-row">
@@ -174,109 +154,23 @@ function Preferences(p: Settings) {
           />
         </div>
       ))}
-      <div className="vocabulary-resource-settings">
-        <div className="vocabulary-field">
-          <span>{t("workerPool")}</span>
-          <Select
-            virtual={false}
-            aria-label={t("workerPool")}
-            value={p.poolSize}
+      {p.bindDictionary && (
+        <div className="vocabulary-switch-row">
+          <span>
+            {t("localDictionary")}
+            <small className="vocabulary-accent-caution" role="status">
+              {t(p.localDictionaryStatus || "localDictionaryNone")}
+            </small>
+          </span>
+          <Button
+            onClick={p.bindDictionary}
             disabled={p.disabled}
-            onChange={p.setPool}
-            options={p.poolSizes.map((value) => ({
-              value,
-              label: value === "auto" ? t("workerAuto") : String(value),
-              title: "",
-            }))}
-          />
+            loading={p.bindingDictionary}
+          >
+            {t("localDictionaryBind")}
+          </Button>
         </div>
-        <div className="vocabulary-field vocabulary-capacity">
-          <span>{t("cacheCapacity")}</span>
-          <Select
-            virtual={false}
-            aria-label={t("cacheCapacity")}
-            value={p.limit}
-            disabled={p.disabled}
-            onChange={p.setLimit}
-            options={p.limits.map((value) => ({
-              value,
-              title: "",
-              label:
-                value === Number.MAX_SAFE_INTEGER
-                  ? t("cacheUnlimited")
-                  : value / 1024 ** 3 + " GiB",
-            }))}
-          />
-        </div>
-      </div>
-      <div className="vocabulary-management-groups">
-        <section className="vocabulary-model-settings">
-          <h4>{t("modelGroup")}</h4>
-          <div className="vocabulary-cache-actions">
-            <Button
-              data-model-action="download"
-              disabled={p.disabled}
-              onClick={() =>
-                window.open(
-                  "https://github.com/xueke-alan/WorkTime/releases",
-                  "_blank",
-                  "noopener,noreferrer",
-                )
-              }
-            >
-              {t("modelDownloadShort")}
-            </Button>
-            <Button
-              data-model-action="import"
-              disabled={p.disabled || p.importing}
-              onClick={() => upload.current?.click()}
-            >
-              {t("modelImportShort")}
-            </Button>
-            <Button
-              className="vocabulary-clear-cache"
-              aria-haspopup="dialog"
-              disabled={p.disabled || clearing}
-              onClick={() => setConfirming(true)}
-            >
-              {t("cacheClearShort")}
-            </Button>
-          </div>
-        </section>
-      </div>
-      <input
-        type="file"
-        hidden
-        accept=".wtmodels"
-        ref={upload}
-        onChange={(event) => {
-          const file = event.currentTarget.files?.[0];
-          event.currentTarget.value = "";
-          if (file) p.install(file);
-        }}
-      />
-      <p className="vocabulary-model-status" role="status">
-        {p.modelStatus && t(p.modelStatus)}
-      </p>
-      <Modal
-        open={confirming}
-        title={t("clear")}
-        okText={t("confirm")}
-        cancelText={t("cancel")}
-        cancelButtonProps={{ autoFocus: true }}
-        onCancel={() => setConfirming(false)}
-        onOk={async () => {
-          setConfirming(false);
-          setClearing(true);
-          try {
-            await p.clear();
-          } finally {
-            setClearing(false);
-          }
-        }}
-      >
-        <p>{t("clearCacheConfirm")}</p>
-      </Modal>
+      )}
     </>
   );
 }

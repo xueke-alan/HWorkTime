@@ -262,29 +262,100 @@ WorkTimeApp.ui.secondary.imports = function (options) {
       );
     }
   }
+  function createOAImportTiming() {
+    const startedAt = performance.now(),
+      phasesMs = {},
+      calendarPhasesMs = {};
+    let phase = "selectRecords",
+      phaseStartedAt = startedAt;
+    const round = (ms) => Number(ms.toFixed(2));
+    const rounded = (times) =>
+      Object.fromEntries(
+        Object.entries(times).map(([name, ms]) => [name, round(ms)]),
+      );
+    function startPhase(next) {
+      const now = performance.now();
+      phasesMs[phase] = (phasesMs[phase] ?? 0) + (now - phaseStartedAt);
+      phase = next;
+      phaseStartedAt = now;
+      return now;
+    }
+    return {
+      startPhase,
+      startCalendarTiming(name) {
+        const started = performance.now();
+        return () => {
+          calendarPhasesMs[name] = performance.now() - started;
+        };
+      },
+      historyRefresh: null,
+      finish(status, recordCount) {
+        const totalMs = round(startPhase(null) - startedAt);
+        if (phasesMs.calendarRefresh !== undefined) {
+          const measured = Object.values(calendarPhasesMs).reduce(
+            (sum, elapsed) => sum + elapsed,
+            0,
+          );
+          calendarPhasesMs.other = phasesMs.calendarRefresh - measured;
+        }
+        // Reporting can wait for background history refresh without delaying the action.
+        void Promise.resolve(this.historyRefresh).then((historyRefreshMs) => {
+          console.info("[HWorkTime 考勤导入]", {
+            status,
+            recordCount,
+            totalMs,
+            phasesMs: rounded(phasesMs),
+            calendarPhasesMs: rounded(calendarPhasesMs),
+            historyRefreshMs:
+              historyRefreshMs === null ? null : round(historyRefreshMs),
+          });
+        });
+      },
+    };
+  }
   async function commitOARecords(
+    timing,
     records,
     year,
     sources,
     count = records.length,
     focusDate = records[0]?.date,
   ) {
+    timing.startPhase("historyCleanup");
     await historyCleanup;
-    const result = await application.importRecords({
-      id: WorkTimeApp.services.archive.uuid(),
-      at: clock.now().toISOString(),
-      year,
-      sources,
-      count,
-      records,
-    });
+    timing.startPhase("prepareImport");
+    const result = await application.importRecords(
+      {
+        id: WorkTimeApp.services.archive.uuid(),
+        at: clock.now().toISOString(),
+        year,
+        sources,
+        count,
+        records,
+      },
+      timing.startPhase,
+    );
+    timing.startPhase("finishImport");
     if (result.duplicate || !result.applied || disposed) return result;
     if (focusDate) {
       model.month = focusDate.slice(0, 7);
       model.selected = model.calendarSelected = focusDate;
     }
-    actions.render({ animateEditorUpdate: true });
-    renderImportHistory();
+    const importedDates = result.affectedDates;
+    timing.startPhase("workspaceRefresh");
+    actions.render({
+      animateEditorUpdate: true,
+      animateCalendarContent: importedDates.length === 0,
+      revealImportedDates: result.persisted ? importedDates : undefined,
+      startPhase: timing.startPhase,
+      startCalendarTiming: timing.startCalendarTiming,
+    });
+    const historyStartedAt = timing.startPhase("historyRefreshStart");
+    timing.historyRefresh = renderImportHistory().then(
+      () => performance.now() - historyStartedAt,
+      () => null,
+    );
+    timing.startPhase("finishImport");
     return result;
   }
   let importToDelete = null;
@@ -293,16 +364,37 @@ WorkTimeApp.ui.secondary.imports = function (options) {
     view.historyAction = null;
     importToDelete = null;
   }
-  function canRequestHistoryAction() {
+  function canRequestHistoryAction(fromDetail = false) {
     return (
       !view.mergeBusy &&
       !view.actionBusy &&
       !importSaving &&
-      !preview &&
       !disposed &&
-      view.historyMode &&
-      !$("pasteText").value.trim()
+      (fromDetail
+        ? $("sourceDialog").open && !$("sourceDialog").inert
+        : !preview && view.historyMode && !$("pasteText").value.trim())
     );
+  }
+  function requestImportDeletion(id, fromDetail = false) {
+    const log = model.state.imports.find((item) => item.id === id);
+    if (!log) return;
+    importToDelete = log.id;
+    const previewState = actions.clone(model.state),
+      impact = C.deleteImport(previewState, log.id);
+    const description = importIndex.describe(log);
+    const dates = description.acceptedDates.length
+      ? description.acceptedDates
+      : description.rawDates;
+    view.historyAction = {
+      kind: "delete",
+      fromDetail,
+      dateRange: dates.length
+        ? { start: dates[0], end: dates.at(-1) }
+        : undefined,
+      message: WorkTimeApp.i18n.t("import.deleteSummary", {
+        affected: impact.affected,
+      }),
+    };
   }
   function requestMergeHistory() {
     if (!canRequestHistoryAction() || !view.canMerge) return;
@@ -552,28 +644,40 @@ WorkTimeApp.ui.secondary.imports = function (options) {
   }
   async function confirmHistoryAction() {
     if (view.historyAction?.kind === "merge") return mergeImportHistory();
+    const deletion = view.historyAction;
     if (
-      view.historyAction?.kind !== "delete" ||
+      deletion?.kind !== "delete" ||
       !importToDelete ||
-      !canRequestHistoryAction()
+      (deletion.fromDetail && detailId !== importToDelete) ||
+      !canRequestHistoryAction(deletion.fromDetail)
     )
       return;
     view.actionBusy = true;
-    const deletion = view.historyAction;
+    const id = importToDelete;
     const input = $("pasteText"),
       inputDisabled = input.disabled;
     input.disabled = true;
     try {
-      const commit = await application.removeImport(importToDelete);
+      const commit = await application.removeImport(id);
       if (disposed) return;
-      const result = commit.impact;
       importToDelete = null;
       view.historyAction = null;
-      if (!result.removed) {
+      if (!commit.impact.removed) {
         actions.toast(WorkTimeApp.i18n.t("copy.38e1e768da"), "error");
         return;
       }
-      actions.render({ animateEditorUpdate: true });
+      if (commit.persisted) {
+        const fade = actions.fadeImportDeletion(commit.affectedDates);
+        if (fade) await fade;
+        if (disposed) return;
+      }
+      actions.render({
+        animateEditorUpdate: true,
+        animateCalendarContent: false,
+        revealImportDeletion: commit.persisted,
+      });
+      if (deletion.fromDetail && detailId === id && $("sourceDialog").open)
+        $("sourceDialog").close();
       await renderImportHistory();
       if (!commit.persisted)
         actions.saveFeedback(false, undefined, commit.error);
@@ -740,6 +844,7 @@ WorkTimeApp.ui.secondary.imports = function (options) {
       stopSourceRecordReveal();
       pane.classList.add("import-detail-view");
       pane.classList.remove("import-detail-raw");
+      view.sourceImportId = id;
       pane.querySelector("h2").innerHTML =
         "<span>" +
         esc(
@@ -827,8 +932,7 @@ WorkTimeApp.ui.secondary.imports = function (options) {
     $("oaLinkInput").focus();
   }
   function openImport(openOptions) {
-    parseImport();
-    actions.open("importDialog", openOptions);
+    actions.open("importDialog", { ...openOptions, beforeOpen: parseImport });
   }
   async function readReturnedClipboard(valid) {
     const input = $("pasteText"),
@@ -881,6 +985,8 @@ WorkTimeApp.ui.secondary.imports = function (options) {
     });
     events.listen($("sourceDialog"), "close", () => {
       if ($("sourceDialog").open) return;
+      view.sourceImportId = null;
+      if (view.historyAction?.fromDetail) cancelHistoryAction();
       pendingSourceReveal = null;
       stopSourceRecordReveal();
       if ($("importDialog").open && !view.historyVisible) {
@@ -891,6 +997,16 @@ WorkTimeApp.ui.secondary.imports = function (options) {
     events.listen($("importDialog"), "sidebar-open", openImportHistory);
     events.listen($("sourceDialog"), "sidebar-entered", revealSourceRecord);
     events.listen($("sourceDialog"), "sidebar-hide", stopSourceRecordReveal);
+    events.handler($("sourceDialog"), "onclick", (e) => {
+      const remove = e.target.closest("[data-delete-import]");
+      if (
+        remove &&
+        !remove.disabled &&
+        remove.dataset.deleteImport === detailId &&
+        canRequestHistoryAction(true)
+      )
+        requestImportDeletion(detailId, true);
+    });
     events.listen(document, "visibilitychange", () => {
       if (document.hidden) stopSourceRecordReveal();
     });
@@ -919,27 +1035,7 @@ WorkTimeApp.ui.secondary.imports = function (options) {
         if (ready && !disposed && valid()) actions.open("sourceDialog");
         return;
       }
-      if (!remove) return;
-      const log = model.state.imports.find(
-        (x) => x.id === remove.dataset.deleteImport,
-      );
-      if (!log) return;
-      importToDelete = log.id;
-      const previewState = actions.clone(model.state),
-        impact = C.deleteImport(previewState, log.id);
-      const description = importIndex.describe(log);
-      const dates = description.acceptedDates.length
-        ? description.acceptedDates
-        : description.rawDates;
-      view.historyAction = {
-        kind: "delete",
-        dateRange: dates.length
-          ? { start: dates[0], end: dates.at(-1) }
-          : undefined,
-        message: WorkTimeApp.i18n.t("import.deleteSummary", {
-          affected: impact.affected,
-        }),
-      };
+      if (remove) requestImportDeletion(remove.dataset.deleteImport);
     });
     events.handler($("oaLinkForm"), "onsubmit", async (event) => {
       event.preventDefault();
@@ -966,6 +1062,7 @@ WorkTimeApp.ui.secondary.imports = function (options) {
     });
     events.handler($("commitImport"), "onclick", async () => {
       if (importSaving || !preview?.rows.length) return;
+      const timing = createOAImportTiming();
       const plan = preview;
       const revision = inputRevision;
       const processed = plan.rows.length;
@@ -973,14 +1070,23 @@ WorkTimeApp.ui.secondary.imports = function (options) {
         WorkTimeApp.services.imports.acceptedRecords(plan);
       importSaving = true;
       $("commitImport").disabled = true;
+      let status = "failed";
       try {
         const result = await commitOARecords(
+          timing,
           acceptedRecords,
           plan.year,
           plan.sources,
           processed,
           plan.rows[0]?.record.date,
         );
+        status = result.duplicate
+          ? "duplicate"
+          : result.persisted
+            ? "saved"
+            : result.applied
+              ? "unsaved"
+              : "failed";
         if (disposed) return;
         const originalInput =
           $("importDialog").open && revision === inputRevision;
@@ -997,6 +1103,7 @@ WorkTimeApp.ui.secondary.imports = function (options) {
             WorkTimeApp.i18n.t("copy.bed75b3651"),
         );
       } catch (error) {
+        status = "failed";
         if (!disposed)
           actions.toast(WorkTimeApp.i18n.message(error.message), "error");
       } finally {
@@ -1005,6 +1112,7 @@ WorkTimeApp.ui.secondary.imports = function (options) {
           $("commitImport").disabled = !preview?.rows.length;
           refreshMergeAvailability();
         }
+        timing.finish(status, acceptedRecords.length);
       }
     });
   }
@@ -1020,6 +1128,7 @@ WorkTimeApp.ui.secondary.imports = function (options) {
     view.historyVisible = false;
     discardImportHistory();
     view.retryHistory = undefined;
+    view.sourceImportId = null;
     view.historyAction = null;
     view.actionBusy = false;
     view.confirmHistoryAction = view.cancelHistoryAction = undefined;

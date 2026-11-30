@@ -534,10 +534,12 @@ async function main() {
       .screenshot({ path: path.join(output, "artwork-preview.png") });
     await page.setViewportSize({ width: 390, height: 844 });
     await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
-    await page.waitForFunction(() =>
-      document
-        .querySelector("#gameShell")
-        .classList.contains("game-shell-compact"),
+    await page.waitForFunction(
+      () =>
+        matchMedia("(max-width: 1150px)").matches &&
+        document
+          .querySelector(".workspace")
+          .classList.contains("is-game-panel"),
     );
     const bounds = await board.boundingBox();
     const phoneStage = await page.locator(".sokoban-stage").boundingBox();

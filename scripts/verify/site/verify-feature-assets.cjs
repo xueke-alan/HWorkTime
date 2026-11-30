@@ -1,0 +1,188 @@
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const ts = require("typescript");
+const root = path.resolve(__dirname, "../../..");
+const definitions = require("../../../src/features/manifest.json");
+const { MAX_CORE_BYTES } = require("../../lib/offline-shell.cjs");
+
+async function verifyLoader() {
+  const calls = [];
+  let valid = false;
+  let fail = false;
+  const context = vm.createContext({
+    exports: {},
+    require: (name) => {
+      if (name === "./manifest.json") return { default: definitions };
+      if (name === "../media/music-entry")
+        return {
+          registerMusicViews() {
+            calls.push("music-view");
+          },
+        };
+      if (name === "../vocabulary/entry")
+        return {
+          registerVocabularyViews() {
+            calls.push("vocabulary-view");
+          },
+        };
+      throw Error("Unexpected view " + name);
+    },
+    document: {
+      querySelector() {
+        throw Error(
+          "Only session styles require insertion before the base stylesheet",
+        );
+      },
+    },
+    WorkTimeApp: {
+      services: {
+        assets: {
+          async script(file, options) {
+            calls.push(file);
+            assert.equal(options.fetchPriority, "high");
+            if (fail && file.endsWith("/fsrs.js"))
+              throw Error("Missing prerequisite");
+            if (options.validate && !options.validate())
+              throw Error("Runtime failed to register");
+          },
+          async style(file, options) {
+            calls.push(file);
+            assert.equal(options.before, null);
+          },
+        },
+      },
+      i18n: {
+        async loadModule(group) {
+          calls.push(group);
+        },
+      },
+    },
+  });
+  const source = fs.readFileSync(
+    path.join(root, "src/features/load.ts"),
+    "utf8",
+  );
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.CommonJS,
+    },
+  });
+  vm.runInContext(compiled.outputText, context);
+  const load = context.exports.loadFeature;
+  const music = definitions.music;
+  await assert.rejects(
+    load("music", { validate: () => valid }),
+    /failed to register/,
+  );
+  assert.equal(calls.at(-1), music.runtime);
+  assert(
+    calls.includes("music-view") &&
+      calls.includes("music") &&
+      calls.includes(music.style),
+  );
+  assert(calls.includes("assets/js/ui/secondary-runtime.min.js"));
+  valid = true;
+  await load("music", { validate: () => valid });
+
+  const vocabulary = definitions.vocabulary;
+  calls.length = 0;
+  fail = true;
+  await assert.rejects(load("vocabulary"), /Missing prerequisite/);
+  assert(!calls.includes(vocabulary.runtime));
+  fail = false;
+  calls.length = 0;
+  await load("vocabulary", {
+    styleReady() {
+      calls.push("style-ready");
+    },
+  });
+  assert.deepEqual(
+    calls.filter((file) => vocabulary.scripts.includes(file)),
+    vocabulary.scripts,
+  );
+  assert(calls.indexOf("style-ready") < calls.indexOf(vocabulary.runtime));
+  assert.equal(calls.at(-1), vocabulary.runtime);
+}
+
+function verifyArtifacts() {
+  const published = path.join(root, "_site");
+  const read = (file) => fs.readFileSync(path.join(published, file), "utf8");
+  const shell = { self: {} };
+  vm.runInNewContext(read("offline-shell.js"), shell);
+  const { assets, apps } = shell.self.WORKTIME_SHELL;
+  const vite = JSON.parse(read("workspace/.vite/manifest.json"));
+  const versions = JSON.parse(
+    read("assets/js/site.js").match(/assetVersions,(\{[^\n]+\})\);/)[1],
+  );
+  const defaultPaths = new Set(assets.map((url) => url.split("?")[0]));
+  for (const [id, definition] of Object.entries(definitions)) {
+    assert.equal(
+      vite[definition.view].isDynamicEntry,
+      true,
+      id + " view is lazy",
+    );
+    const view = "workspace/" + vite[definition.view].file;
+    assert(!defaultPaths.has(view), id + " view is outside the default cache");
+    const packId = id.startsWith("game-") ? "game-2048" : id;
+    const app = apps.find((pack) => pack.id === packId);
+    assert(app.files.includes(view), id + " view is in its offline package");
+    assert(app.files.some((url) => url.split("?")[0] === definition.style));
+  }
+  for (const app of apps)
+    for (const url of app.files) {
+      const [file, version] = url.split("?v=");
+      assert.equal(
+        version,
+        versions[file],
+        "Offline application URLs must match the runtime loader",
+      );
+    }
+  const local = { self: {} };
+  vm.runInNewContext(
+    fs.readFileSync(path.join(root, "offline-shell.js"), "utf8"),
+    local,
+  );
+  assert(
+    local.self.WORKTIME_SHELL.assets.some((file) =>
+      file.startsWith("assets/js/ui/file-chunks/"),
+    ),
+  );
+  for (const app of local.self.WORKTIME_SHELL.apps) {
+    const chunks = app.files.filter((file) =>
+      file.startsWith("assets/js/ui/file-chunks/"),
+    );
+    assert(
+      chunks.length,
+      app.id + " has a separately installable classic view",
+    );
+    assert(
+      chunks.every((file) => !local.self.WORKTIME_SHELL.assets.includes(file)),
+    );
+  }
+  const coreBytes = assets.reduce(
+    (sum, url) =>
+      sum + fs.statSync(path.join(published, url.split("?")[0])).size,
+    0,
+  );
+  assert(coreBytes <= MAX_CORE_BYTES);
+  console.log(
+    "Published offline core: " +
+      assets.length +
+      " URLs, " +
+      (coreBytes / 1024 / 1024).toFixed(2) +
+      " MiB. Verified " +
+      apps.length +
+      " application packages and classic/module entry parity.",
+  );
+}
+
+verifyLoader()
+  .then(verifyArtifacts)
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });

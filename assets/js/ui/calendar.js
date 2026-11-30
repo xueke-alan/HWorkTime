@@ -124,6 +124,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
   const {
     updateText,
     updateCalendar,
+    updateSchedulePreview,
     dispose: disposeRenderer,
   } = WorkTimeApp.ui.createCalendarRenderer({
     element: $,
@@ -240,8 +241,17 @@ WorkTimeApp.ui.createCalendar = function (options) {
   const dateDivider =
     '<span class="calendar-date-divider month-title-divider" aria-hidden="true">/</span>';
 
-  function dateMarkers(date, payday, paydayHint) {
-    if (getView().batchMode) return { label: "", html: "" };
+  function dateMarkers(date, payday, paydayHint, batchEligible, selectCutoff) {
+    if (batchEligible && selectCutoff)
+      return {
+        label: "",
+        html: '<span class="date-markers batch-cutoff-radio" aria-hidden="true"></span>',
+      };
+    if (batchEligible)
+      return {
+        label: "",
+        html: '<span class="date-markers batch-date-checkbox" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use class="batch-checkbox-outline" href="#icon-square-rounded-check"/><use class="batch-checkbox-filled" href="#icon-square-rounded-check-filled"/></svg></span>',
+      };
     const state = getState(),
       start = state.personal.employmentDate,
       markers = [];
@@ -335,6 +345,13 @@ WorkTimeApp.ui.createCalendar = function (options) {
         { count: WorkTimeApp.i18n.number(progress.days) },
         { employmentDate: start },
       );
+    if (getView().batchMode)
+      return {
+        label: "",
+        html: markers.length
+          ? '<span class="date-markers date-marker-spacer" aria-hidden="true"></span>'
+          : "",
+      };
     const drawMarker = (marker) =>
       '<svg class="payday-icon' +
       marker.className +
@@ -496,6 +513,40 @@ WorkTimeApp.ui.createCalendar = function (options) {
       return { date: reference, minutes: cache.get(reference) };
     }
   }
+  function dayHeading(number, kind, detail) {
+    return (
+      '<div class="daytop"><span class="day-date"><span class="daynum"><span class="daynum-text">' +
+      number +
+      "</span></span>" +
+      detail +
+      '</span><span class="daykind">' +
+      esc(kind) +
+      "</span></div>"
+    );
+  }
+  function schedulePreviewTimes(schedule) {
+    const clock = (minutes) =>
+      C.pad(Math.floor(minutes / 60)) + ":" + C.pad(minutes % 60);
+    const times = [schedule.workStart + "–" + schedule.workEnd];
+    for (let index = 0; index < 2; index++) {
+      const rest = schedule.breaks[index];
+      times.push(rest ? clock(rest.start) + "–" + clock(rest.end) : "—");
+    }
+    return times;
+  }
+  function renderSchedulePreview(animateContent = true) {
+    const { schedulePreview, yearMode, analysisMode, batchMode } = getView();
+    if (!schedulePreview || yearMode || analysisMode || batchMode) {
+      updateSchedulePreview(null, animateContent);
+      return;
+    }
+    const state = getState();
+    updateSchedulePreview(
+      (date) =>
+        schedulePreviewTimes(C.scheduleForDate(state, date, schedulePreview)),
+      animateContent,
+    );
+  }
   function adjacentDayCard(k) {
     const state = getState();
     const view = getView();
@@ -530,13 +581,13 @@ WorkTimeApp.ui.createCalendar = function (options) {
       " " +
       esc(kind) +
       (scheduleChanged ? WorkTimeApp.i18n.t("copy.591a8a36f9") : "") +
-      '"><div class="daytop"><span class="daynum">' +
-      date.getDate() +
-      "<small>" +
-      esc(WorkTimeApp.i18n.monthName(k)) +
-      '</small></span><span class="daykind">' +
-      esc(kind) +
-      '</span></div><div class="daytime">' +
+      '">' +
+      dayHeading(
+        date.getDate(),
+        kind,
+        "<small>" + esc(WorkTimeApp.i18n.monthName(k)) + "</small>",
+      ) +
+      '<div class="daytime">' +
       dayLunar(k) +
       "</div>" +
       (scheduleChanged
@@ -547,9 +598,167 @@ WorkTimeApp.ui.createCalendar = function (options) {
       "</div>"
     );
   }
+  const importContentGroups =
+    ".daytime-content, .dayhours, .day-footer, .overtime-application-trigger";
+  let importContentMotion = null;
+  function stopImportContentMotion() {
+    const motion = importContentMotion;
+    if (!motion) return null;
+    importContentMotion = null;
+    document.removeEventListener("visibilitychange", stopHiddenImportMotion);
+    window.removeEventListener("pagehide", stopImportContentMotion);
+    if (motion.frame !== null) window.cancelAnimationFrame(motion.frame);
+    motion.restoreStart?.();
+    for (const effect of motion.effects) effect.cancel();
+    return motion;
+  }
+  function stopHiddenImportMotion() {
+    if (document.hidden) stopImportContentMotion();
+  }
+  const importMotionAllowed = () =>
+    !document.hidden &&
+    !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  function startImportContentMotion(cards, outgoing, importedView) {
+    const fields = cards.flatMap(({ card, groups }) =>
+      [...card.querySelectorAll(groups)].filter(
+        (field) =>
+          (!field.matches(".overtime-application-trigger") ||
+            card.matches(":hover, :has(:focus-visible)")) &&
+          (field.textContent.trim() || field.querySelector("svg")),
+      ),
+    );
+    if (!fields.length && !outgoing) return;
+    // Keep the outgoing card list even when only the new contents can fade.
+    const motion = {
+      cards,
+      effects: [],
+      outgoing,
+      importedView,
+      frame: null,
+      restoreStart: null,
+    };
+    importContentMotion = motion;
+    document.addEventListener("visibilitychange", stopHiddenImportMotion);
+    window.addEventListener("pagehide", stopImportContentMotion);
+    function playFields() {
+      const frames = outgoing
+        ? [{ opacity: 1 }, { opacity: 0 }]
+        : [{ opacity: 0 }, { opacity: 1 }];
+      const { animate, animateHeld } = WorkTimeApp.ui.animationCompat;
+      const play = outgoing ? animateHeld : animate;
+      const targets = importedView
+        ? fields.filter((field) => $("calendar").contains(field))
+        : fields;
+      motion.effects = targets.map((field) =>
+        play(field, frames, {
+          duration: importedView ? 260 : 120,
+          easing: "ease-out",
+          fill: outgoing ? "both" : "backwards",
+        }),
+      );
+      const finished = Promise.all(
+        motion.effects.map(({ finished }) => finished),
+      );
+      if (!outgoing)
+        void finished.then(() => {
+          if (importContentMotion === motion) stopImportContentMotion();
+        });
+      else if (fields.length) return finished;
+    }
+    if (!importedView || !window.requestAnimationFrame) return playFields();
+    // Hold the first pose before paint, then start once the import's other views have rendered.
+    const opacity = fields.map((field) => field.style.opacity);
+    for (const field of fields) field.style.opacity = "0";
+    motion.restoreStart = () => {
+      fields.forEach((field, index) => {
+        if (field.style.opacity === "0") field.style.opacity = opacity[index];
+      });
+    };
+    motion.frame = window.requestAnimationFrame(() => {
+      motion.frame = null;
+      motion.restoreStart();
+      motion.restoreStart = null;
+      if (importMotionAllowed()) playFields();
+      else stopImportContentMotion();
+    });
+  }
+  function importContentCards(dates, statusChanged) {
+    const affected = new Set(dates);
+    const earliestByMonth = new Map();
+    for (const date of [...affected].sort()) {
+      const key = date.slice(0, 7);
+      if (!earliestByMonth.has(key)) earliestByMonth.set(key, date);
+    }
+    const averageMayChange = (date) => {
+      const earliest = earliestByMonth.get(date.slice(0, 7));
+      return earliest !== undefined && date >= earliest;
+    };
+    const candidates = [];
+    for (const card of $("calendar").children) {
+      const { date, attendanceStatus } = card.dataset;
+      if (!date || typeof card.animate !== "function") continue;
+      if (affected.has(date)) {
+        candidates.push({ card, groups: importContentGroups });
+        continue;
+      }
+      const groups = [];
+      if (averageMayChange(date)) groups.push(".day-average");
+      if (attendanceStatus && statusChanged(date, attendanceStatus))
+        groups.push(".daystatus");
+      const reference =
+        card.querySelector(".day-planned-hours")?.dataset.referenceDate;
+      if (reference && averageMayChange(reference))
+        groups.push(".day-planned-summary", ".overtime-application-trigger");
+      if (groups.length) candidates.push({ card, groups: groups.join(", ") });
+    }
+    return candidates;
+  }
+  function fadeImportDeletion(dates) {
+    const { batchMode, yearMode, analysisMode, month } = getView();
+    const state = getState();
+    if (
+      !dates.length ||
+      !importMotionAllowed() ||
+      batchMode ||
+      yearMode ||
+      analysisMode ||
+      $("monthPage").dataset.active !== "true" ||
+      $("panelContent").classList.contains("is-attendance-transition") ||
+      $("calendar").dataset.calendarTravel ||
+      renderedMonth?.month !== month ||
+      renderedMonth.state === state
+    )
+      return;
+    const cards = importContentCards(dates, (date, status) => {
+      const day = state.days[date];
+      return status !== stateLabel(day, C.effectiveRecord(day, true), date);
+    });
+    if (!cards.length) return;
+    const viewport = $("monthPage").getBoundingClientRect();
+    const visible = cards.filter(({ card }) => {
+      const bounds = card.getBoundingClientRect();
+      return (
+        bounds.width > 0 &&
+        bounds.height > 0 &&
+        bounds.right > Math.max(0, viewport.left) &&
+        bounds.bottom > Math.max(0, viewport.top) &&
+        bounds.left < Math.min(window.innerWidth, viewport.right) &&
+        bounds.top < Math.min(window.innerHeight, viewport.bottom)
+      );
+    });
+    if (!visible.length) return;
+    stopImportContentMotion();
+    return startImportContentMotion(visible, true);
+  }
   function renderCalendar(
     keepLeavePanel = false,
-    { surfaceOnly = false } = {},
+    {
+      surfaceOnly = false,
+      animateContent = true,
+      revealImportDeletion = false,
+      revealImportedDates,
+      startTiming,
+    } = {},
   ) {
     window.clearTimeout(workEndTimer);
     workEndTimer = null;
@@ -559,14 +768,31 @@ WorkTimeApp.ui.createCalendar = function (options) {
       month,
       selected,
       calendarSelected = selected,
+      schedulePreview,
       batchMode,
       batchDays,
+      batchInput,
+      batchCutoff,
       batchDraft,
-      batchStaged = [],
       batchSaving,
       yearMode,
       analysisMode,
     } = getView();
+    const importedView = importContentMotion?.importedView;
+    const keepImportReveal =
+      importedView &&
+      importedView.state === state &&
+      importedView.month === month &&
+      !yearMode &&
+      !analysisMode &&
+      !batchMode &&
+      !schedulePreview &&
+      !revealImportedDates?.length &&
+      importMotionAllowed();
+    const previousImportMotion = keepImportReveal
+      ? null
+      : stopImportContentMotion();
+    const averageBatch = batchMode && batchInput?.mode === "overtime";
     WorkTimeApp.ui.overtimeApplication?.reconcile(
       !batchMode &&
         !yearMode &&
@@ -694,7 +920,9 @@ WorkTimeApp.ui.createCalendar = function (options) {
       ])
         $(id).setAttribute("aria-label", WorkTimeApp.i18n.t(key));
       updateFooterText(WorkTimeApp.i18n.t("analysis.footer"));
+      const finishAnalysis = startTiming?.("analysisRender");
       options.renderAnalysis();
+      finishAnalysis?.();
       return;
     }
     $("monthTitle").setAttribute("aria-pressed", String(yearMode));
@@ -720,8 +948,10 @@ WorkTimeApp.ui.createCalendar = function (options) {
         : WorkTimeApp.i18n.t("copy.8c9b38e26d"),
     );
     if (yearMode) {
+      const finishYear = startTiming?.("yearRender");
       renderYear({ surfaceOnly });
       syncNoteTicker(true);
+      finishYear?.();
       // The page transition already animates the incoming year.
       return;
     }
@@ -742,9 +972,10 @@ WorkTimeApp.ui.createCalendar = function (options) {
       updateFooterText(renderedMonth.footer);
       if (renderedMonth.refreshAt !== null)
         scheduleMonthRefresh(renderedMonth.refreshAt);
-      if (!surfaceOnly) prepareYearEntry();
+      if (!surfaceOnly) prepareYearEntry(startTiming);
       return;
     }
+    const finishMonthData = startTiming?.("monthData");
     const [first, last] = monthBounds(),
       d = C.localDate(first),
       offset = (d.getDay() + 6) % 7,
@@ -784,7 +1015,14 @@ WorkTimeApp.ui.createCalendar = function (options) {
     for (let i = 1; i <= total; i++) {
       const k = month + "-" + C.pad(i),
         day = state.days[k] || {},
-        batchEligible = batchMode && C.canBatchEditDate(batchState, k),
+        batchEligible =
+          batchMode &&
+          (averageBatch ? k <= today : C.canBatchEditDate(batchState, k)),
+        cutoffSelected = averageBatch && k === batchCutoff,
+        fillPending = averageBatch && batchDays.has(k),
+        batchSelected = averageBatch
+          ? cutoffSelected
+          : batchMode && batchDays.has(k),
         info = C.calendarInfo(k, day),
         r = C.effectiveRecord(day, true),
         schedule = C.scheduleForDate(state, k),
@@ -819,7 +1057,13 @@ WorkTimeApp.ui.createCalendar = function (options) {
           : "",
         restOvertime = !info.work && calc.minutes > 0,
         label = stateLabel(day, r, k),
-        markers = dateMarkers(k, payday, paydayHint),
+        markers = dateMarkers(
+          k,
+          payday,
+          paydayHint,
+          batchEligible,
+          averageBatch,
+        ),
         kindLabel =
           calendarKind(info) + (info.work ? " " + ++workdayNumber : "");
       if (label === "waiting") {
@@ -844,11 +1088,28 @@ WorkTimeApp.ui.createCalendar = function (options) {
             ? "partial-leave"
             : "",
         calendarSelected === k && !batchMode ? "selected" : "",
-        batchDays.has(k) && batchMode ? "batchselected" : "",
+        batchSelected ? "batchselected" : "",
+        cutoffSelected ? "batch-cutoff-selected" : "",
+        fillPending ? "batch-fill-pending" : "",
         k === today ? "today" : "",
       ]
         .filter(Boolean)
         .join(" ");
+      const cardStart =
+        '<div class="' +
+        classes +
+        '" data-date="' +
+        k +
+        '"' +
+        (batchMode && !batchEligible ? ' aria-disabled="true"' : "") +
+        (info.holiday ? ' data-holiday="' + esc(info.holiday) + '"' : "") +
+        (info.festival ? ' data-festival="' + esc(info.festival) + '"' : "") +
+        ' aria-pressed="' +
+        (batchMode ? batchSelected : calendarSelected === k) +
+        '" aria-label="' +
+        k +
+        " " +
+        esc(kindLabel);
       const average = dailyAverages[k]?.averageMinutes,
         showAverage =
           calc.minutes !== null &&
@@ -913,22 +1174,15 @@ WorkTimeApp.ui.createCalendar = function (options) {
               : "",
         sourceDot = showPlannedHours ? "" : sourceIndicator(day, r);
       html +=
-        '<div class="' +
-        classes +
-        '" data-date="' +
-        k +
-        '"' +
-        (batchMode && !batchEligible ? ' aria-disabled="true"' : "") +
-        (info.holiday ? ' data-holiday="' + esc(info.holiday) + '"' : "") +
-        (info.festival ? ' data-festival="' + esc(info.festival) + '"' : "") +
-        ' aria-pressed="' +
-        (batchMode ? batchDays.has(k) : calendarSelected === k) +
-        '" aria-label="' +
-        k +
+        cardStart +
         " " +
-        esc(kindLabel) +
-        " " +
-        visibleStatus(label, info) +
+        esc(visibleStatus(label, info)) +
+        (cutoffSelected
+          ? " · " + esc(WorkTimeApp.i18n.t("batch.cutoffMarker"))
+          : "") +
+        (fillPending
+          ? " · " + esc(WorkTimeApp.i18n.t("batch.pendingMarker"))
+          : "") +
         (scheduleChanged ? WorkTimeApp.i18n.t("copy.591a8a36f9") : "") +
         (calc.minutes !== null
           ? info.work
@@ -958,13 +1212,11 @@ WorkTimeApp.ui.createCalendar = function (options) {
               "h"
             : "") +
         markers.label +
-        '"><div class="daytop"><span class="day-date"><span class="daynum"><span class="daynum-text">' +
-        i +
-        "</span></span>" +
-        markers.html +
-        '</span><span class="daykind">' +
-        esc(kindLabel) +
-        '</span></div><div class="daytime"><span class="daytime-content">' +
+        '" data-attendance-status="' +
+        esc(label) +
+        '">' +
+        dayHeading(i, kindLabel, markers.html) +
+        '<div class="daytime"><span class="daytime-content">' +
         (showPlannedHours
           ? '<span class="day-planned-label">' +
             esc(WorkTimeApp.i18n.t("calendar.plannedHours")) +
@@ -1026,7 +1278,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
           : statusTag(
               label,
               info,
-              label === "anomaly"
+              ["anomaly", "missingPunch", "suspectedLeave"].includes(label)
                 ? "red"
                 : label === "pending"
                   ? "amber"
@@ -1103,12 +1355,54 @@ WorkTimeApp.ui.createCalendar = function (options) {
         next.setDate(next.getDate() + 1);
       }
     }
-    $("calendar").dataset.weeks = weeks;
+    finishMonthData?.();
+    const finishDateCells = startTiming?.("dateCellsAndMotion");
+    const container = $("calendar");
+    container.dataset.weeks = weeks;
+    const previousStatuses =
+      revealImportedDates?.length &&
+      !batchMode &&
+      !schedulePreview &&
+      importMotionAllowed() &&
+      !container.dataset.calendarTravel &&
+      !$("panelContent").classList.contains("is-attendance-transition")
+        ? new Map(
+            [...container.children].map(({ dataset }) => [
+              dataset.date,
+              dataset.attendanceStatus,
+            ]),
+          )
+        : null;
     // Batch mode only changes controls and selection, not attendance content.
     // Bulk preview must not synchronously snapshot and clone every disappearing
     // field's computed styles. Commit its content directly; ordinary day edits
     // retain their fades and number animations.
-    updateCalendar(html, { animateContent: !modeChanged && !batchMode });
+    updateCalendar(html, {
+      animateContent:
+        animateContent &&
+        !previousImportMotion?.outgoing &&
+        !modeChanged &&
+        !batchMode,
+    });
+    renderSchedulePreview(animateContent);
+    if (
+      revealImportDeletion &&
+      previousImportMotion?.outgoing &&
+      importMotionAllowed()
+    ) {
+      const cards = previousImportMotion.cards.filter(({ card }) =>
+        container.contains(card),
+      );
+      startImportContentMotion(cards, false);
+    } else if (previousStatuses) {
+      const cards = importContentCards(
+        revealImportedDates,
+        (date, status) =>
+          previousStatuses.has(date) && previousStatuses.get(date) !== status,
+      );
+      startImportContentMotion(cards, false, { month, state });
+    }
+    finishDateCells?.();
     updateFooterText(
       WorkTimeApp.i18n.t("copy.222e6cef7c") +
         (counts.actual + counts.estimate) +
@@ -1117,48 +1411,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
         WorkTimeApp.i18n.t("copy.85bd9f454a"),
     );
     renderTimeAnomalyNotice();
-    const batchBar = $("batchBar");
-    if (batchMode === batchBar.classList.contains("hidden")) {
-      const toolbar = batchBar.querySelector(".batch-toolbar");
-      const parent = batchBar.parentElement;
-      parent.querySelector(".batch-toolbar-outgoing")?.remove();
-      if (!batchMode) {
-        const { left, top, width, height } = toolbar.getBoundingClientRect();
-        if (width && height) {
-          const outgoing = toolbar.cloneNode(true);
-          outgoing.classList.add("batch-toolbar-outgoing");
-          outgoing.inert = true;
-          outgoing.setAttribute("aria-hidden", "true");
-          for (const child of outgoing.querySelectorAll("[id]"))
-            child.removeAttribute("id");
-          Object.assign(outgoing.style, {
-            left: left + "px",
-            top: top + "px",
-            width: width + "px",
-            height: height + "px",
-          });
-          outgoing.style.setProperty(
-            "--row-spacing",
-            getComputedStyle(toolbar).columnGap,
-          );
-          parent.append(outgoing);
-          WorkTimeApp.ui.animationCompat
-            .animate(
-              outgoing,
-              [
-                { opacity: Number(getComputedStyle(toolbar).opacity) },
-                { opacity: 0 },
-              ],
-              { duration: 160, easing: "ease-out", fill: "forwards" },
-            )
-            .finished.then(
-              () => outgoing.remove(),
-              () => outgoing.remove(),
-            );
-        }
-      }
-      batchBar.classList.toggle("hidden", !batchMode);
-    }
+    $("batchBar").classList.toggle("hidden", !batchMode);
     $("dayEditor").classList.toggle("hidden", batchMode);
     if (modeChanged) {
       WorkTimeApp.ui.motion?.refreshEditorTitle();
@@ -1182,33 +1435,24 @@ WorkTimeApp.ui.createCalendar = function (options) {
         ? WorkTimeApp.i18n.t("copy.03b15bbfb8")
         : WorkTimeApp.i18n.t("copy.3f712eac83"),
     );
-    $("batchSave").disabled = !batchDraft?.canConfirm || !!batchSaving;
-    $("batchStage").disabled = !batchDraft?.canStage || !!batchSaving;
-    $("batchCancel").disabled = batchToggle.disabled = !!batchSaving;
-    $("batchAutoSelect").disabled = !!batchSaving;
-    $("batchReset").disabled = !!batchSaving || !batchDays.size;
-    $("batchClearSelection").disabled = !!batchSaving || !batchDays.size;
+    const submitDisabled = !batchDraft?.canSubmit || !!batchSaving;
+    $("batchSave").disabled = submitDisabled;
+    $("batchSubmitContinue").disabled = submitDisabled || averageBatch;
+    batchToggle.disabled = !!batchSaving;
     updateText(
       $("batchSelectionCount"),
-      WorkTimeApp.i18n.t("batch.selected", { count: batchDays.size }),
-    );
-    updateText(
-      $("batchSave").querySelector(".button-label"),
-      WorkTimeApp.i18n.t("batch.saveShort"),
-    );
-    const stagedCount = new Set(
-      batchStaged.flatMap((operation) => operation.dates),
-    ).size;
-    $("batchStagedCount").hidden = !stagedCount;
-    updateText(
-      $("batchStagedCount"),
-      WorkTimeApp.i18n.t("batch.stagedCount", { count: stagedCount }),
+      WorkTimeApp.i18n.t(
+        averageBatch ? "batch.averagePendingCount" : "batch.selected",
+        {
+          count: batchDays.size,
+        },
+      ),
     );
     $("cards").classList.toggle("is-batch-preview", batchMode);
     // Keep the independently mounted year ready before the workspace unlocks.
     // Record/settings/date changes refresh it during the existing render batch,
     // never as a prerequisite of a later title click.
-    prepareYearEntry();
+    prepareYearEntry(startTiming);
     if (refreshAt !== null) scheduleMonthRefresh(refreshAt);
     renderedMonth = batchMode
       ? null
@@ -1342,7 +1586,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
 
   let preparedEntry = null,
     renderedLegendMonths = null;
-  function prepareYearEntry() {
+  function prepareYearEntry(startTiming) {
     const view = getView();
     if (
       view.yearMode ||
@@ -1351,6 +1595,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
       $("yearPage").classList.contains("is-attendance-outgoing")
     )
       return;
+    const finishYearPreparation = startTiming?.("yearPreparation");
     const snapshot = getYearSnapshot(
       Number(view.month.slice(0, 4)),
       view.today,
@@ -1374,6 +1619,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
     }
     if (renderedLegendMonths !== snapshot.months)
       renderYearLegend(snapshot.months);
+    finishYearPreparation?.();
   }
 
   let yearPreparation = null;
@@ -1542,6 +1788,8 @@ WorkTimeApp.ui.createCalendar = function (options) {
     monthWorkdayNumber,
     adjacentDayCard,
     renderCalendar,
+    renderSchedulePreview,
+    fadeImportDeletion,
     renderAttendanceView,
     holdAttendanceFooter,
     renderYear,
@@ -1555,6 +1803,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
       return updateDetails;
     },
     dispose: () => {
+      stopImportContentMotion();
       disposeRenderer?.();
       window.clearTimeout(workEndTimer);
       stopNoteTicker();

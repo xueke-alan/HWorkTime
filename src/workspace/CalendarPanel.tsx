@@ -26,7 +26,7 @@ export default function CalendarPanel() {
   }, []);
   return (
     <>
-      <section className="panel" data-ui="panel">
+      <section className="panel workspace-content" data-ui="panel">
         <div className="panel-content-viewport">
           <div id="panelContent" className="panel-content">
             <section
@@ -112,6 +112,9 @@ export default function CalendarPanel() {
               <CalendarGrid />
             </section>
             <YearCalendar />
+          </div>
+          <div id="gameShell" hidden>
+            <div className="game-content" />
           </div>
         </div>
       </section>

@@ -360,14 +360,8 @@ async function verifyLateRowEntry() {
   const existing = f.row(history, 40, 60);
   const motion = f.app.ui.createSidebarTransition(f);
   motion.transition({ to: history });
-  f.frame();
-  const late = f.row(history, 140, 60);
-  assert.equal(
-    motion.revealRows([late]),
-    null,
-    "Rows arriving during page travel wait for its handoff",
-  );
   await complete(f);
+  const late = f.row(history, 140, 60);
   const second = f.row(history, 230, 60);
   second.style.transition = "opacity 180ms ease-out";
   const offscreen = f.row(history, 1200, 60);
@@ -417,16 +411,47 @@ async function verifyLateRowEntry() {
     ),
   );
   const newest = f.row(history, 320, 60);
-  const interrupted = motion.revealRows([newest]);
+  const waiting = f.row(history, 390, 60);
+  const interrupted = motion.revealRows([newest, waiting]);
+  const [partialEntry, delayedEntry] = f.effects.slice(-2);
+  const readStyle = f.context.getComputedStyle;
+  f.context.getComputedStyle = (element) => {
+    const style = readStyle(element);
+    if (element === newest && !partialEntry.cancelled)
+      return { ...style, opacity: "0.35", translate: "11px 0px" };
+    if (element === waiting && !delayedEntry.cancelled)
+      return { ...style, opacity: "0", translate: "24px 0px" };
+    return style;
+  };
   motion.transition({ to: overview, direction: -1 });
   await interrupted.finished;
   assert.equal(
-    newest.style.translate,
-    undefined,
-    "Page departure releases a late reveal before measuring its own rows",
+    newest.style.opacity,
+    "0.35",
+    "A partially visible skeleton keeps its opacity until the departure frame",
+  );
+  assert.equal(newest.style.translate, "11px 0px");
+  assert.equal(waiting.style.opacity, "0", "Delayed skeletons stay concealed");
+  const beforeExit = f.effects.length;
+  f.frame();
+  const exiting = f.effects.slice(beforeExit);
+  assert.equal(
+    exiting.find((effect) => effect.element === newest).keyframes[0].opacity,
+    "0.35",
+  );
+  assert.equal(
+    exiting.find((effect) => effect.element === newest).keyframes[0].translate,
+    "11px 0px",
+  );
+  assert.equal(
+    exiting.find((effect) => effect.element === waiting).keyframes[0].opacity,
+    "0",
   );
   await complete(f);
-  const hidden = f.row(history, 390, 60);
+  assert.equal(newest.style.opacity, undefined);
+  assert.equal(newest.style.translate, undefined);
+  assert.equal(waiting.style.opacity, undefined);
+  const hidden = f.row(history, 460, 60);
   assert.equal(
     motion.revealRows([hidden]),
     null,
@@ -434,7 +459,7 @@ async function verifyLateRowEntry() {
   );
   motion.transition({ to: history, direction: -1 });
   await complete(f);
-  const reverse = f.row(history, 470, 60);
+  const reverse = f.row(history, 530, 60);
   const reverseReveal = motion.revealRows([reverse]);
   assert.equal(
     f.effects.at(-1).keyframes[0].translate,
@@ -447,6 +472,49 @@ async function verifyLateRowEntry() {
   motion.dispose();
   assert.equal(f.timers.size + f.frames.size, 0);
   assert.equal(displayHolds, 0);
+}
+async function verifyLateHistoryHandoff() {
+  const f = fixture();
+  f.root.setAttribute("data-left-stage", "");
+  const overview = page(f, f.root, "overview", "center");
+  const history = page(f, f.root, "history");
+  f.row(overview, 20, 80);
+  const first = f.row(history, 40, 60);
+  const motion = f.app.ui.createSidebarTransition(f);
+
+  motion.transition({ to: history });
+  f.frame();
+  const entryEffects = f.effects.slice();
+  const late = f.row(history, 130, 60);
+  late.style.setProperty("visibility", "visible");
+  assert.equal(motion.revealRows([first, late]), null);
+  assert.equal(
+    late.style.visibility,
+    "hidden",
+    "Hide rows mounted after entry measurement",
+  );
+  assert.equal(first.style.visibility, undefined);
+  motion.transition({ to: overview, direction: -1 });
+
+  entryEffects.forEach((effect) => effect.finish());
+  await settle();
+  const lateEntry = f.effects.find((effect) => effect.element === late);
+  assert(lateEntry.cancelled, "Queued return takes over the late entry");
+  assert.equal(late.style.visibility, "visible");
+  assert.equal(
+    late.style.opacity,
+    "0",
+    "The queued exit inherits a concealed first frame",
+  );
+  f.frame();
+  const lateExit = f.effects.findLast((effect) => effect.element === late);
+  assert.notEqual(lateExit, lateEntry);
+  assert.equal(lateExit.keyframes[0].opacity, "0");
+  await complete(f);
+  assert.equal(history.getAttribute("data-left-place"), "right");
+  assert.equal(late.style.opacity, undefined);
+  assert.equal(late.style.visibility, "visible");
+  motion.dispose();
 }
 async function verifyNestedStages() {
   const f = fixture();
@@ -816,6 +884,57 @@ async function verifyPanels() {
   f.closeEvents();
   assert(!imports.open, "A background activation uses up the skipped click");
   await verifyNavigationExits(f, panels);
+
+  panels.open("importDialog");
+  f.frame();
+  const initialEntry = f.effects.findLast((effect) => effect.element === input);
+  assert.equal(initialEntry.keyframes[0].translate, "24px 0px");
+  await complete(f);
+
+  open.dispatchEvent({ type: "click" });
+  f.frame();
+  const returnTrack = f.effects.findLast((effect) => effect.element === input);
+  const parsed = [];
+  for (let index = 0; index < 250; index++) {
+    panels.open("importDialog", {
+      beforeOpen() {
+        assert(!imports.open, "Prepare the text before the dialog is shown");
+        parsed.push(index);
+      },
+    });
+    if (index < 249) open.dispatchEvent({ type: "click" });
+  }
+  panels.open("importDialog", {
+    beforeOpen() {
+      assert.fail("A duplicate request for the queued import must not parse");
+    },
+  });
+  assert.deepEqual(parsed, [], "Queued requests do no parse work");
+  assert.equal(f.frames.size, 0, "Reopening waits for the active return");
+  assert.equal(returnTrack.cancelled, false, "The active return keeps running");
+  const beforeReopen = f.effects.length;
+  await complete(f);
+  f.closeEvents();
+  assert.deepEqual(parsed, [249], "Only the last queued import prepares text");
+  const queuedEntry = f.effects
+    .slice(beforeReopen)
+    .find((effect) => effect.element === input);
+  assert.deepEqual(
+    queuedEntry.keyframes,
+    initialEntry.keyframes,
+    "A queued reopen uses the same entry direction as an ordinary open",
+  );
+  panels.open("importDialog", {
+    beforeOpen() {
+      assert(
+        imports.open,
+        "An explicit refresh of the active dialog can parse",
+      );
+      parsed.push("refresh");
+    },
+  });
+  assert.deepEqual(parsed, [249, "refresh"]);
+
   imports.removeEventListener("sidebar-hide", onHidden);
   panels.dispose();
   assert(!Object.hasOwn(imports, "close") && !Object.hasOwn(source, "close"));
@@ -1295,6 +1414,7 @@ async function verifyNavigationExits(f, panels) {
   await verifyRecovery();
   await verifyMotionWorkBudget();
   await verifyLateRowEntry();
+  await verifyLateHistoryHandoff();
   await verifyNestedStages();
   await verifyParkedSiblingRepair();
   await verifyPanels();

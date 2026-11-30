@@ -72,7 +72,9 @@ export function ImportHistoryMergeButton() {
     </Btn>
   );
 }
-export function ImportHistoryAction() {
+export function ImportHistoryAction({
+  fromDetail = false,
+}: { fromDetail?: boolean } = {}) {
   const {
     historyMode,
     historyAction,
@@ -82,11 +84,15 @@ export function ImportHistoryAction() {
     cancelHistoryAction,
   } = useImportRecords();
   useLanguage();
+  const currentAction =
+    historyAction && !!historyAction.fromDetail === fromDetail
+      ? historyAction
+      : null;
   // Preserve the confirmation's content while the modal finishes closing.
-  const [lastAction, setLastAction] = useState(historyAction);
-  if (historyAction && historyAction !== lastAction)
-    setLastAction(historyAction);
-  const action = historyAction || lastAction;
+  const [lastAction, setLastAction] = useState(currentAction);
+  if (currentAction && currentAction !== lastAction)
+    setLastAction(currentAction);
+  const action = currentAction || lastAction;
   const { t } = WorkTimeApp.i18n;
   const busy = actionBusy || mergeBusy;
   const deleting = action?.kind === "delete";
@@ -104,7 +110,7 @@ export function ImportHistoryAction() {
       )}
       rootClassName="import-history-modal-root"
       className="import-history-modal"
-      open={historyMode && !!historyAction}
+      open={!!currentAction && (fromDetail || historyMode)}
       getContainer={false}
       scrollLock={false}
       destroyOnHidden
@@ -196,6 +202,37 @@ export function ImportHistoryAction() {
     </Modal>
   );
 }
+function DeleteImportButton({
+  id,
+  disabled,
+}: {
+  id: string;
+  disabled: boolean;
+}) {
+  return (
+    <Btn
+      type="text"
+      danger
+      data-delete-import={id}
+      disabled={disabled}
+      aria-label={WorkTimeApp.i18n.t("oa.remove")}
+      icon={<TrashIcon className="ui-icon" aria-hidden="true" />}
+    />
+  );
+}
+
+export function ImportSourceDeleteButton() {
+  const { sourceImportId, actionBusy, mergeBusy, historyTransitioning } =
+    useImportRecords();
+  useLanguage();
+  return sourceImportId ? (
+    <DeleteImportButton
+      id={sourceImportId}
+      disabled={actionBusy || mergeBusy || historyTransitioning}
+    />
+  ) : null;
+}
+
 export function ImportRows() {
   const { rows } = useImportRecords();
   useLanguage();
@@ -293,9 +330,11 @@ function ImportHistorySession() {
     )
       return;
     return afterHistorySkeleton(container.current, () => {
-      records.historySkeletonElapsed = true;
+      if (records.historySession === historySession)
+        records.historySkeletonElapsed = true;
     });
   }, [
+    historySession,
     historyVisible,
     historyMode,
     historyTransitioning,
@@ -324,7 +363,7 @@ function ImportHistorySession() {
         records.historyPresented = true;
     };
     const reveal = () => {
-      if (revealed.current) return;
+      if (revealed.current || records.historySession !== historySession) return;
       const count = document.getElementById("importHistoryDates");
       if (!count) return;
       cancel = revealHistoryGroup(
@@ -363,9 +402,9 @@ function ImportHistorySession() {
     historySession,
   ]);
   // Hydration can add rows after the page's measured entry has finished. Give
-  // those real rows the shared stagger; the coordinator skips existing entrants.
+  // the coordinator those rows before paint so it can stage them during entry.
   useLayoutEffect(() => {
-    if (!historyVisible || !historyMode || historyTransitioning) {
+    if (!historyVisible || !historyMode) {
       rowReveals.current.forEach((reveal) => reveal.cancel());
       rowReveals.current.clear();
       return;
@@ -575,16 +614,10 @@ function ImportHistoryEntry({
                 <div className="row between" data-history-reveal-row="">
                   <h3>{log.title}</h3>
                   <div className="row">
-                    <Btn
-                      type="text"
-                      data-delete-import={log.id}
+                    <DeleteImportButton
+                      id={log.id}
                       disabled={busy || leaving}
-                      aria-label={t("oa.remove")}
-                      className="hw-button ui-button danger"
-                      icon={
-                        <TrashIcon className="ui-icon" aria-hidden="true" />
-                      }
-                    ></Btn>
+                    />
                   </div>
                 </div>
                 <div className="import-history-meta">

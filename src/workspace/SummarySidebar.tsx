@@ -10,6 +10,7 @@ import {
   ImportHistoryCount,
   ImportHistoryMergeButton,
   ImportHistoryAction,
+  ImportSourceDeleteButton,
 } from "../imports/ImportRecords";
 import "../styles/summary-sidebar.css";
 export default function SummarySidebar() {
@@ -315,6 +316,7 @@ export default function SummarySidebar() {
                 <h2 tabIndex={-1} data-i18n-text='{"0":"copy.d82c9100ca"}'>
                   记录来源
                 </h2>
+                <ImportSourceDeleteButton />
                 <Btn
                   data-close="sourceDialog"
                   aria-label="关闭"
@@ -329,6 +331,7 @@ export default function SummarySidebar() {
                 ></Btn>
               </div>
               <div id="sourceBody" className="dialog-body"></div>
+              <ImportHistoryAction fromDetail />
             </dialog>
           </div>
         </div>

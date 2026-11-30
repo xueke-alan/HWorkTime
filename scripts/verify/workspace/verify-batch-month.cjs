@@ -138,12 +138,14 @@ async function verifyAutoSelection() {
     assert.equal(await dateButton.getAttribute("aria-pressed"), "true");
     await dateButton.press("Space");
     assert.equal(await dateButton.getAttribute("aria-pressed"), "false");
-    await page.locator('.day[data-date="2026-10-20"] > .day-select').click();
     const selected = () =>
       page
         .locator(".day.batchselected")
         .evaluateAll((cards) => cards.map((card) => card.dataset.date));
-    await page.locator("#batchAutoSelect").click();
+    for (const date of expected)
+      await page
+        .locator('.day[data-date="' + date + '"] > .day-select')
+        .click();
     assert.deepEqual(await selected(), expected);
     assert.ok(expected.includes("2026-10-21"));
     assert.ok(expected.includes("2026-10-27"));
@@ -156,7 +158,6 @@ async function verifyAutoSelection() {
     );
     await page.locator("#batchStart").fill("08:00");
     await page.locator("#batchEnd").fill("18:00");
-    await page.locator("#batchAutoSelect").click();
     assert.deepEqual(
       await selected(),
       expected,
@@ -174,39 +175,7 @@ async function verifyAutoSelection() {
     assert.equal(await dateButton.getAttribute("aria-pressed"), "false");
     await dateButton.press("Enter");
     assert.equal(await dateButton.getAttribute("aria-pressed"), "true");
-    for (const width of [1920, 1365, 390]) {
-      await page.setViewportSize({ width, height: 900 });
-      for (const language of ["zh-CN", "en", "zh-TW", "zh-HK", "ja", "ko"]) {
-        await page.evaluate(
-          (language) => WorkTimeApp.i18n.setLanguage(language),
-          language,
-        );
-        const geometry = await page
-          .locator("#batchAutoSelect")
-          .evaluate((button) => {
-            const bounds = button.getBoundingClientRect(),
-              row = button.parentElement.getBoundingClientRect(),
-              count = document
-                .querySelector("#batchSelectionCount")
-                .getBoundingClientRect();
-            return {
-              text: button.textContent,
-              outside:
-                bounds.right > row.right + 1 || bounds.left < row.left - 1,
-              overlap:
-                count.top < bounds.bottom - 1 &&
-                count.bottom > bounds.top + 1 &&
-                count.right > bounds.left,
-              height: bounds.height,
-            };
-          });
-        assert.ok(geometry.text && !geometry.text.includes("batch.autoSelect"));
-        assert.equal(geometry.outside, false);
-        assert.equal(geometry.overlap, false);
-        assert.ok(geometry.height <= 34);
-      }
-    }
-    await page.locator("#batchCancel").click();
+    await page.locator("#batchToggle").click();
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

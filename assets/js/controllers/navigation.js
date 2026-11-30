@@ -6,6 +6,8 @@ WorkTimeApp.ui.createNavigationController = function (options) {
   const animationCompat = WorkTimeApp.ui.animationCompat;
   const calendarMotion = WorkTimeApp.ui.motion.calendar;
   const calendarFooter = document.querySelector(".calendar-footer");
+  const changeSidebar = (page, commit, options) =>
+    WorkTimeApp.ui.rightSidebarMotion?.run(page, commit, options) ?? commit();
   let todayAttention = null,
     todayAttentionTimer = null,
     pageTransition = null,
@@ -38,7 +40,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       !batchSweep ||
       !date ||
       date.slice(0, 7) !== model.month ||
-      !C.canBatchEditDate(stagedBatchState(), date) ||
+      !C.canBatchEditDate(model.state, date) ||
       batchSweep.visited.has(date)
     )
       return;
@@ -60,18 +62,9 @@ WorkTimeApp.ui.createNavigationController = function (options) {
   function commitPageTransition(transition) {
     if (transition.committed) return;
     transition.committed = true;
-    const wasYearMode = model.yearMode;
     transition.update();
     actions.render();
     if (transition.sidebarTransition) actions.closeImport();
-    if (wasYearMode !== model.yearMode && $("settingsPane").hidden) {
-      const content = document.querySelector(".editor .editor-content");
-      WorkTimeApp.ui.motion?.stop(content);
-      WorkTimeApp.ui.motion?.play(
-        content,
-        model.yearMode ? "motion-sidebar-forward" : "motion-sidebar-back",
-      );
-    }
     transition.afterRender?.();
     // Page transitions own the entire content surface; suppress nested reveals.
     WorkTimeApp.ui.motion?.stopWithin($("panelContent"));
@@ -143,12 +136,6 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       actions.renderEditor();
     }
     if (!model.yearMode) yearOrigin = null;
-    if ($("settingsPane").hidden)
-      WorkTimeApp.ui.motion.playEditorSurface(
-        document.querySelector(".editor .editor-content"),
-        model.yearMode ? "motion-sidebar-forward" : "motion-sidebar-back",
-        transition.sidebarDelay || 0,
-      );
     transition.afterRender?.();
   }
 
@@ -274,7 +261,6 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       targetYearMode,
       outgoing,
       incoming,
-      sidebarDelay: delay,
       committed: false,
       animations: [],
       footerOutgoing: visibleAttendanceFooter(),
@@ -296,7 +282,15 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     }
     try {
       if (animate) transition.releaseFooter = actions.holdAttendanceFooter?.();
-      commitAttendanceTransition(transition);
+      const updateSidebar = () => {
+        if (attendanceTransition === transition)
+          commitAttendanceTransition(transition);
+      };
+      const handoff = changeSidebar(
+        targetYearMode ? "yearAnalysisSidebar" : "dayEditor",
+        updateSidebar,
+      );
+      if (handoff && !(await handoff)) return;
       if (attendanceTransition !== transition || !animate) return;
       // Let the changed chrome and interaction state paint before starting the
       // clocks. The outgoing drawing stays opaque throughout this preparation.
@@ -371,6 +365,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     onComplete,
     sidebarTransition = false,
     yearTitle,
+    rightPage,
   }) {
     if (resettingBatch || model.batchMode) return;
     if (yearTitle !== undefined)
@@ -399,6 +394,8 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     };
     pageTransition = transition;
     const play = (entering) => {
+      if (entering)
+        for (const animation of transition.animations) animation.cancel();
       const distance = -24 * transition.direction,
         offset = entering ? -distance : distance,
         shifted = {
@@ -407,44 +404,26 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         },
         resting = { opacity: 1, transform: "none" };
       const content = $("panelContent"),
-        elements = [
-          content,
-          $("calendarFoot"),
-          $("yearLegend"),
-          ...(transition.sidebarTransition
-            ? []
-            : [
-                ...document.querySelectorAll(
-                  "#dayForm, #analysisSidebar > .analysis-sidebar-section, #agendaDayDetails, #agendaEditor .agenda-editor-body",
-                ),
-              ].filter(
-                (element) =>
-                  element.getClientRects().length &&
-                  getComputedStyle(element).display !== "none",
-              )),
-        ];
+        elements = [content, $("calendarFoot"), $("yearLegend")];
       transition.animations = elements.map((element) => {
         if (!transition.elements.has(element))
           transition.elements.set(element, element.inert);
         element.inert = true;
         WorkTimeApp.ui.motion?.stop(element);
-        const sidebar = element.closest(".editor");
-        const frames = sidebar
-          ? [{ opacity: 0, transform: `translateY(${offset / 3}px)` }, resting]
-          : element === content
+        const frames =
+          element === content
             ? [shifted, resting]
             : [{ opacity: 0 }, { opacity: 1 }];
-        return animationCompat.animate(
-          element,
-          entering ? frames : frames.toReversed(),
-          {
-            duration: entering
-              ? calendarMotion.analysisEnterDuration
-              : calendarMotion.analysisLeaveDuration,
-            easing: entering ? calendarMotion.easing : "ease-in",
-            fill: "both",
-          },
-        );
+        const animate = entering
+          ? animationCompat.animate
+          : (animationCompat.animateHeld ?? animationCompat.animate);
+        return animate(element, entering ? frames : frames.toReversed(), {
+          duration: entering
+            ? calendarMotion.analysisEnterDuration
+            : calendarMotion.analysisLeaveDuration,
+          easing: entering ? calendarMotion.easing : "ease-in",
+          fill: "both",
+        });
       });
       return Promise.all(
         transition.animations.map((animation) => animation.finished),
@@ -455,9 +434,21 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         commitPageTransition(transition);
         return;
       }
-      await play(false);
+      const leaving = play(false);
+      const handoff = WorkTimeApp.ui.rightSidebarMotion?.run(
+        rightPage,
+        () => {
+          if (pageTransition === transition) commitPageTransition(transition);
+        },
+        { ready: leaving },
+      );
+      if (handoff) {
+        if (!(await handoff)) return;
+      } else {
+        await leaving;
+        if (pageTransition === transition) commitPageTransition(transition);
+      }
       if (pageTransition !== transition) return;
-      commitPageTransition(transition);
       await play(true);
     } finally {
       if (pageTransition === transition) stopPageTransition();
@@ -469,7 +460,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     target,
     beforeRender = null,
     afterRender = null,
-    { focusAttendance = false } = {},
+    { focusAttendance = false, rightPage } = {},
   ) {
     const request = ++analysisStyleRequest;
     pendingAnalysis = target;
@@ -488,6 +479,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     pendingAnalysis = null;
     return transitionPage({
       direction: target ? 1 : -1,
+      rightPage: rightPage ?? (target ? "analysisSidebar" : "dayEditor"),
       update() {
         if (model.yearMode) {
           model.month = model.returnMonth;
@@ -505,6 +497,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
           else model.calendarSelected = null;
         }
         beforeRender?.();
+        actions.closeSettings?.({ animate: false });
       },
       afterRender,
     });
@@ -514,6 +507,11 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     return transitionAnalysis(target, null, null, {
       focusAttendance: !target,
     });
+  }
+  function showAttendanceMonth() {
+    if (model.yearMode) model.month = model.returnMonth;
+    model.yearMode = false;
+    model.analysisMode = false;
   }
   function highlightToday() {
     stopTodayAttention();
@@ -535,30 +533,21 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     todayAttentionTimer = window.setTimeout(finish, 900);
   }
 
-  function releaseMonthColumn(column) {
-    if (column.released) return;
-    column.released = true;
-    for (const { card, visibility, priority, hadStyle } of column.live) {
-      if (visibility)
-        card.style.setProperty("visibility", visibility, priority);
-      else card.style.removeProperty("visibility");
-      if (!hadStyle && !card.getAttribute("style"))
-        card.removeAttribute("style");
-    }
-    column.viewport.remove();
-  }
-
   function stopMonthTransition() {
     const transition = monthTransition;
     monthTransition = null;
+    if (transition?.columns) {
+      for (const viewport of transition.columns) viewport.remove();
+      transition.element.classList.remove("calendar-month-covered");
+      transition.element.inert = transition.inert;
+      transition.host.classList.remove("calendar-navigation-columns");
+    }
+    // Release held frames after the snapshot DOM is detached.
     for (const animation of monthAnimations) animation.cancel();
     monthAnimations = [];
     if (!transition) return;
-    if (transition.columns) {
-      transition.columns.forEach(releaseMonthColumn);
-      transition.host.classList.remove("calendar-navigation-columns");
-    } else if (transition.copy) transition.copy.remove();
-    else {
+    if (transition.copy) transition.copy.remove();
+    else if (transition.viewport) {
       transition.viewport.replaceWith(transition.element);
       if (transition.style === null)
         transition.element.removeAttribute("style");
@@ -567,7 +556,18 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     transition.onComplete?.();
   }
 
-  function monthPageSnapshot(element) {
+  function monthSnapshotNode(node, copies) {
+    if (!node || copies.has(node)) return copies.get(node);
+    const parent = node.parentElement;
+    const parentCopy = monthSnapshotNode(parent, copies);
+    const copy =
+      parentCopy?.children[Array.prototype.indexOf.call(parent.children, node)];
+    copies.set(node, copy);
+    return copy;
+  }
+
+  const monthHeadingSelectors = [".daynum", ".daykind", ".day-lunar"];
+  function monthPageSnapshot(element, fromBottom) {
     const bounds = element.getBoundingClientRect();
     const originals = [...element.querySelectorAll(":scope > .day")];
     const rects = originals.map((card) => card.getBoundingClientRect());
@@ -577,15 +577,14 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     // Static descendants retain their normal CSS and their month's own sizing.
     const animations = element.getAnimations?.({ subtree: true }) || [];
     if (animations.length) {
-      const sources = [element, ...element.querySelectorAll("*")];
-      const targets = [copy, ...copy.querySelectorAll("*")];
-      const nodes = new Map(
-        sources.map((node, index) => [node, targets[index]]),
-      );
+      // Resolve only animated paths through the clone. Most card descendants
+      // do not need a computed style or a source-to-copy lookup.
+      const nodes = new Map([[element, copy]]);
       for (const animation of animations) {
         const effect = animation.effect;
-        const target = nodes.get(effect?.target);
-        if (!target || effect.pseudoElement) continue;
+        if (!effect?.target || effect.pseudoElement) continue;
+        const target = monthSnapshotNode(effect.target, nodes);
+        if (!target) continue;
         const paint = getComputedStyle(effect.target);
         const properties = new Set(
           (effect.getKeyframes?.() || []).flatMap((frame) =>
@@ -613,16 +612,29 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     copy.classList.add("calendar-navigation-copy");
     copy.inert = true;
     copy.setAttribute("aria-hidden", "true");
-    return {
-      bounds,
-      copy,
-      cards: originals.map((card, index) => ({
-        card,
-        copy: copies[index],
-        rect: rects[index],
-        column: index % 7,
-      })),
-    };
+    const cards = originals.map((card, index) => ({
+      card,
+      date: card.dataset.date || card.dataset.previewDate,
+      copy: copies[index],
+      rect: rects[index],
+      column: index % 7,
+    }));
+    // Only the visible boundary card of each weekday can be shared. Read its
+    // live label positions before the renderer reuses the date's DOM.
+    const boundary = new Map();
+    for (const entry of cards) {
+      if (
+        entry.rect.width &&
+        entry.rect.height &&
+        (fromBottom || !boundary.has(entry.column))
+      )
+        boundary.set(entry.column, entry);
+    }
+    for (const entry of boundary.values())
+      entry.heading = monthHeadingSelectors.map((selector) =>
+        entry.card.querySelector(selector)?.getBoundingClientRect(),
+      );
+    return { bounds, copy, cards };
   }
 
   function monthColumnLayer(page, cards, left, top, width) {
@@ -665,6 +677,103 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     return layer;
   }
 
+  // Express the other label's bounds in this face's native coordinate system.
+  // Both faces then interpolate between the same two rectangles inside the mover.
+  function monthHeadingTransform(label, card, otherLabel, otherCard) {
+    const x = card.width / otherCard.width;
+    const y = card.height / otherCard.height;
+    const dx =
+      (otherLabel.left - otherCard.left) * x - (label.left - card.left);
+    const dy = (otherLabel.top - otherCard.top) * y - (label.top - card.top);
+    const width = otherLabel.width * x;
+    const height = otherLabel.height * y;
+    if (
+      Math.max(
+        Math.abs(dx),
+        Math.abs(dy),
+        Math.abs(width - label.width),
+        Math.abs(height - label.height),
+      ) < 0.01
+    )
+      return null;
+    return `translate(${dx}px, ${dy}px) scale(${width / label.width}, ${height / label.height})`;
+  }
+
+  function monthSharedCard(viewport, before, after, pair, left, top, timing) {
+    const mover = document.createElement("div");
+    mover.className = "calendar-month-shared";
+    const oldRect = pair.old.rect;
+    const newRect = pair.next.rect;
+    Object.assign(mover.style, {
+      left: newRect.left - left + "px",
+      top: newRect.top - top + "px",
+      width: newRect.width + "px",
+      height: newRect.height + "px",
+    });
+    const start = {
+      transform: `translate(${oldRect.left - newRect.left}px, ${oldRect.top - newRect.top}px)`,
+    };
+    const finish = { transform: "translate(0px, 0px)" };
+    const oldFace = before.copy.cloneNode(false);
+    const newFace = after.copy.cloneNode(false);
+    if (oldRect.width !== newRect.width || oldRect.height !== newRect.height) {
+      // Lay out each snapshot at its native size once. Map the old face into
+      // the destination box; the mover's initial scale reverses that mapping.
+      oldFace.style.width = oldRect.width + "px";
+      oldFace.style.height = oldRect.height + "px";
+      oldFace.style.transform = `scale(${newRect.width / oldRect.width}, ${newRect.height / oldRect.height})`;
+      start.transform += ` scale(${oldRect.width / newRect.width}, ${oldRect.height / newRect.height})`;
+      finish.transform += " scale(1, 1)";
+    }
+    oldFace.classList.add("calendar-month-shared-face");
+    newFace.classList.add("calendar-month-shared-face");
+    oldFace.style.opacity = "0";
+    newFace.style.opacity = "1";
+    oldFace.append(pair.old.copy);
+    newFace.append(pair.next.copy);
+    mover.append(oldFace, newFace);
+    viewport.append(mover);
+    const plans = [
+      {
+        element: mover,
+        frames: [start, finish],
+        options: timing,
+      },
+      {
+        element: oldFace,
+        frames: [{ opacity: 1 }, { opacity: 0 }],
+        options: timing,
+      },
+      {
+        element: newFace,
+        frames: [{ opacity: 0 }, { opacity: 1 }],
+        options: timing,
+      },
+    ];
+    for (const [index, selector] of monthHeadingSelectors.entries()) {
+      const old = pair.old.heading[index];
+      const next = pair.next.heading[index];
+      if (!old?.width || !old.height || !next?.width || !next.height) continue;
+      const outgoing = monthHeadingTransform(old, oldRect, next, newRect);
+      const incoming = monthHeadingTransform(next, newRect, old, oldRect);
+      if (!outgoing && !incoming) continue;
+      const rest = "translate(0px, 0px) scale(1, 1)";
+      plans.push(
+        {
+          element: pair.old.copy.querySelector(selector),
+          frames: [{ transform: rest }, { transform: outgoing || rest }],
+          options: timing,
+        },
+        {
+          element: pair.next.copy.querySelector(selector),
+          frames: [{ transform: incoming || rest }, { transform: rest }],
+          options: timing,
+        },
+      );
+    }
+    return plans;
+  }
+
   function animateMonthColumns(direction, update, onComplete) {
     actions.closeImport();
     stopMonthTransition();
@@ -679,7 +788,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       return;
     }
     WorkTimeApp.ui.motion.stop(element);
-    const before = monthPageSnapshot(element);
+    const before = monthPageSnapshot(element, direction > 0);
     const host = element.parentElement;
     host.classList.add("calendar-navigation-columns");
     element.dataset.calendarTravel = "month";
@@ -687,7 +796,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     try {
       update();
       WorkTimeApp.ui.motion.stopWithin(element);
-      after = monthPageSnapshot(element);
+      after = monthPageSnapshot(element, direction < 0);
     } catch (error) {
       host.classList.remove("calendar-navigation-columns");
       throw error;
@@ -700,6 +809,8 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       return;
     }
     const parent = host.getBoundingClientRect();
+    const hostTop = parent.top + host.clientTop;
+    const hostLeft = parent.left + host.clientLeft;
     const top = after.bounds.top;
     const bottom = after.bounds.bottom;
     // The two page edges stay adjacent even when mobile months have different
@@ -708,6 +819,14 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       direction > 0
         ? before.bounds.bottom - after.bounds.top + 1
         : -(after.bounds.bottom - before.bounds.top + 1);
+    const columnDelays = [...calendarMotion.monthColumnDelays];
+    for (let index = columnDelays.length - 1; index > 0; index--) {
+      const other = Math.floor(Math.random() * (index + 1));
+      [columnDelays[index], columnDelays[other]] = [
+        columnDelays[other],
+        columnDelays[index],
+      ];
+    }
     const columns = [],
       plans = [];
     for (let column = 0; column < 7; column++) {
@@ -719,6 +838,10 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         (entry) =>
           entry.column === column && entry.rect.width && entry.rect.height,
       );
+      const old = direction > 0 ? oldCards.at(-1) : oldCards[0];
+      const next = direction > 0 ? newCards[0] : newCards.at(-1);
+      const shared =
+        old?.date && old.date === next?.date ? { old, next } : null;
       const cards = [...oldCards, ...newCards];
       if (!cards.length) continue;
       const left = Math.min(...cards.map(({ rect }) => rect.left));
@@ -731,76 +854,113 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       viewport.inert = true;
       viewport.setAttribute("aria-hidden", "true");
       Object.assign(viewport.style, {
-        top: top - parent.top - host.clientTop + "px",
-        left: left - parent.left - host.clientLeft + "px",
+        top: top - hostTop + "px",
+        left: left - hostLeft + "px",
         width: right - left + "px",
         height: bottom - top + "px",
       });
       const outgoing = monthColumnLayer(
         before,
-        oldCards,
+        oldCards.filter((entry) => entry !== shared?.old),
         left,
         top,
         right - left,
       );
       const incoming = monthColumnLayer(
         after,
-        newCards,
+        newCards.filter((entry) => entry !== shared?.next),
         left,
         top,
         right - left,
       );
-      outgoing.style.transform = `translateY(${-distance}px)`;
+      let exit = -distance;
+      let enter = distance;
+      if (shared) {
+        // Keep each set of exclusive rows attached to its edge of the shared
+        // card as its measured height changes between months.
+        const topShift = shared.next.rect.top - shared.old.rect.top;
+        const bottomShift = shared.next.rect.bottom - shared.old.rect.bottom;
+        exit = direction > 0 ? topShift : bottomShift;
+        enter = direction > 0 ? -bottomShift : -topShift;
+      }
+      outgoing.style.transform = `translateY(${exit}px)`;
+      if (shared) outgoing.style.opacity = "0";
       incoming.style.transform = "translateY(0px)";
       viewport.append(outgoing, incoming);
-      const live = newCards.map(({ card }) => {
-        const state = {
-          card,
-          visibility: card.style.getPropertyValue("visibility"),
-          priority: card.style.getPropertyPriority("visibility"),
-          hadStyle: card.getAttribute("style") !== null,
-        };
-        card.style.visibility = "hidden";
-        return state;
-      });
-      const state = { viewport, live, released: false };
-      columns.push(state);
-      host.append(viewport);
+      columns.push(viewport);
+      const delay = columnDelays[column];
       const timing = {
-        duration: calendarMotion.monthNavigationDuration,
+        // Keep the stagger at departure while all columns land together.
+        duration: calendarMotion.monthNavigationDuration - delay,
         easing: calendarMotion.monthNavigationEasing,
-        delay:
-          calendarMotion.monthColumnDelays[direction > 0 ? column : 6 - column],
+        delay,
         fill: "both",
       };
+      const fadeBoundary = 0.75;
       plans.push({
         element: outgoing,
-        frames: [
-          { transform: "translateY(0px)" },
-          { transform: `translateY(${-distance}px)` },
-        ],
+        frames: shared
+          ? [
+              { transform: "translateY(0px)", opacity: 1 },
+              { offset: fadeBoundary, opacity: 1 },
+              { transform: `translateY(${exit}px)`, opacity: 0 },
+            ]
+          : [
+              { transform: "translateY(0px)" },
+              { transform: `translateY(${exit}px)` },
+            ],
         options: timing,
       });
       plans.push({
         element: incoming,
         frames: [
-          { transform: `translateY(${distance}px)`, opacity: 0 },
+          { transform: `translateY(${enter}px)`, opacity: 0 },
+          // The trailing row enters through the crop late in the scroll.
+          // Finish fading the new rows during travel so the crop is their
+          // only reveal toward the end.
+          { offset: fadeBoundary, opacity: 1 },
           { transform: "translateY(0px)", opacity: 1 },
         ],
         options: timing,
       });
+      if (shared)
+        plans.push(
+          ...monthSharedCard(
+            viewport,
+            before,
+            after,
+            shared,
+            left,
+            top,
+            timing,
+          ),
+        );
     }
-    const transition = { host, columns, onComplete };
+    // Insert the detached columns together after measuring the host and cards.
+    host.append(...columns);
+    element.classList.add("calendar-month-covered");
+    const transition = {
+      host,
+      columns,
+      element,
+      inert: element.inert,
+      onComplete,
+    };
+    element.inert = true;
     monthTransition = transition;
-    monthAnimations = WorkTimeApp.ui.motion.animateCalendar(plans);
-    columns.forEach((column, index) => {
-      monthAnimations[index * 2 + 1].finished.then(() => {
-        if (monthTransition === transition) releaseMonthColumn(column);
-      });
+    monthAnimations = WorkTimeApp.ui.motion.animateCalendar(plans, {
+      hold: true,
     });
     Promise.all(monthAnimations.map((animation) => animation.finished)).then(
       () => {
-        if (monthTransition === transition) stopMonthTransition();
+        if (monthTransition !== transition) return;
+        for (const viewport of columns) viewport.style.opacity = "0";
+        element.classList.remove("calendar-month-covered");
+        element.inert = transition.inert;
+        if (document.hidden) return stopMonthTransition();
+        WorkTimeApp.ui.motion.afterCalendarPaint().then(() => {
+          if (monthTransition === transition) stopMonthTransition();
+        });
       },
     );
   }
@@ -1197,38 +1357,23 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       if (direction && !selectToday) model.calendarSelected = null;
       model.batchDays.clear();
       model.batchAnchor = null;
+      if (!$("settingsPane").hidden) actions.refreshSettings(false);
       actions.render();
     });
-    if (!$("settingsPane").hidden) actions.refreshSettings();
   }
   const batchText = (key, values = {}) =>
     WorkTimeApp.i18n.t("batch." + key, values);
-  let stagedPreview = null;
-  function stagedBatchState() {
-    if (
-      stagedPreview?.base !== model.state ||
-      stagedPreview.operations !== model.batchStaged
-    )
-      stagedPreview = {
-        base: model.state,
-        operations: model.batchStaged,
-        state: WorkTimeApp.domain.batch.applyBatchOperations(
-          model.state,
-          model.batchStaged,
-        ),
-      };
-    return stagedPreview.state;
-  }
-  function prepareBatchEditor() {
-    model.batchInput = {
-      mode: "direct",
-      direct: { start: "", end: "", nextDay: false },
-      overtime: { start: "", hours: "" },
-    };
-    model.batchDraft = null;
-    model.batchPreview = null;
+  const averageBatchMode = () => model.batchInput?.mode === "overtime";
+  function clearBatchTimeInputs() {
     WorkTimeApp.ui.workspaceViews.setTimeValue($("batchStart"), "");
     WorkTimeApp.ui.workspaceViews.setTimeValue($("batchEnd"), "");
+  }
+  function prepareBatchEditor() {
+    model.batchInput = { mode: "direct" };
+    model.batchCutoff = null;
+    model.batchDraft = null;
+    model.batchPreview = null;
+    clearBatchTimeInputs();
     WorkTimeApp.ui.workspaceViews.setNumberValue($("batchCalcOvertime"), "");
     $("batchNext").checked = false;
     $("batchError").textContent = "";
@@ -1237,160 +1382,122 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     refreshBatchPreview();
   }
   function updateBatchMode() {
-    const overtime = model.batchInput.mode === "overtime";
-    $("batchInputSection").dataset.inputMode = overtime ? "overtime" : "direct";
-    $("batchModeToggle").querySelector(".button-label").textContent = batchText(
-      overtime ? "direct" : "overtime",
-    );
-    $("batchModeToggle").dataset.hintText = batchText(
-      overtime ? "switchDirect" : "switchOvertime",
-    );
-    $("batchModeToggle").setAttribute(
-      "aria-label",
-      $("batchModeToggle").dataset.hintText,
-    );
-    $("batchEndField").hidden = overtime;
-    $("batchNextField").inert = overtime;
-    document.querySelector(".batch-template-area").inert = overtime;
+    const overtime = averageBatchMode();
+    $("batchForm").dataset.inputMode = model.batchInput.mode;
+    WorkTimeApp.ui.workspaceViews.batchInputMode.value = model.batchInput.mode;
+    $("batchDirectFields").hidden = overtime;
+    $("batchDirectTemplates").hidden = overtime;
     $("batchOvertimeFields").hidden = !overtime;
-    $("batchEnd").disabled = overtime;
-    $("batchCalcOvertime").disabled = !overtime;
-    $("batchCalcOvertime").required = overtime;
+    $("batchResetTime").disabled =
+      !$("batchStart").value && !$("batchEnd").value;
     updateBatchNextToggle();
   }
-  function rememberBatchInput() {
-    const input = model.batchInput;
-    if (input.mode === "direct")
-      input.direct = {
-        start: $("batchStart").value,
-        end: $("batchEnd").value,
-        nextDay: $("batchNext").checked,
-      };
-    else
-      input.overtime = {
-        start: $("batchStart").value,
-        hours: $("batchCalcOvertime").value,
-      };
-  }
   function switchBatchMode(mode) {
-    if (model.batchSaving || model.batchInput.mode === mode) return;
-    rememberBatchInput();
-    const input = model.batchInput;
-    input.mode = mode;
-    if (mode === "overtime") {
-      if (!input.overtime.start)
-        input.overtime.start =
-          input.direct.start ||
-          C.scheduleForDate(model.state, model.selected).workStart;
-      WorkTimeApp.ui.workspaceViews.setTimeValue(
-        $("batchStart"),
-        input.overtime.start,
-      );
-      WorkTimeApp.ui.workspaceViews.setNumberValue(
-        $("batchCalcOvertime"),
-        input.overtime.hours,
-      );
-    } else {
-      WorkTimeApp.ui.workspaceViews.setTimeValue(
-        $("batchStart"),
-        input.direct.start,
-      );
-      WorkTimeApp.ui.workspaceViews.setTimeValue(
-        $("batchEnd"),
-        input.direct.end,
-      );
-      $("batchNext").checked = input.direct.nextDay;
-    }
-    $("batchError").textContent = "";
-    updateBatchMode();
-    actions.renderBatchTimeTemplates();
-    refreshBatchPreview();
+    if (!model.batchMode || model.batchSaving) return;
+    const revision = WorkTimeApp.ui.workspaceViews.batchInputMode.revision;
+    stopBatchSweep();
+    return changeSidebar("batch:" + mode, () => {
+      if (
+        !model.batchMode ||
+        model.batchSaving ||
+        model.batchInput.mode === mode ||
+        revision !== WorkTimeApp.ui.workspaceViews.batchInputMode.revision
+      )
+        return;
+      model.batchInput.mode = mode;
+      model.batchCutoff = model.batchAnchor = null;
+      model.batchDays.clear();
+      $("batchError").textContent = "";
+      actions.renderBatchTimeTemplates();
+      refreshBatchPreview();
+    });
   }
   function refreshBatchPreview() {
     if (!model.batchMode || model.batchSaving) return;
     updateBatchMode();
-    rememberBatchInput();
-    const staged = stagedBatchState();
-    const dates = [...model.batchDays].filter(
-      (date) =>
-        date.slice(0, 7) === model.month && C.canBatchEditDate(staged, date),
-    );
-    let record = {
-      start: $("batchStart").value,
-      end: $("batchEnd").value,
-      nextDay: $("batchNext").checked,
-      effectiveMinutes: null,
-    };
+    const batch = WorkTimeApp.domain.batch;
+    const state = model.state;
+    const overtime = averageBatchMode();
+    const cutoff = model.batchCutoff;
+    const cutoffDisplay = $("batchCutoffDate");
+    const cutoffValue = cutoff ?? "";
+    if (cutoffDisplay.textContent !== cutoffValue)
+      cutoffDisplay.textContent = cutoffValue;
+    const dates = overtime
+      ? batch.averageBatchDays(state, model.month, cutoff)
+      : [...model.batchDays].filter(
+          (date) =>
+            date.slice(0, 7) === model.month && C.canBatchEditDate(state, date),
+        );
+    let operations = [];
+    let candidate = state;
+    let expectedAverage = null;
+    let record = null;
     let issue = "";
-    const overtime = model.batchInput.mode === "overtime";
-    $("batchSchedule").textContent = WorkTimeApp.ui.scheduleDescription(
-      C.scheduleForDate(model.state, model.selected),
-    );
-    $("batchCalcResult").textContent = "";
     if (overtime) {
-      record = null;
-      const schedules = dates.map((date) =>
-        C.scheduleForDate(model.state, date),
-      );
-      const hours = $("batchCalcOvertime").value;
-      if (!model.state.settings.configured)
+      model.batchDays = new Set(dates);
+      const input = $("batchCalcOvertime");
+      const hours = Number(input.value);
+      if (!cutoff) issue = batchText("chooseCutoff");
+      else if (!state.settings.configured)
         issue = WorkTimeApp.i18n.t("copy.99d09d1bd5");
-      else if (C.timeMin($("batchStart").value) === null)
-        issue = batchText("needStart");
+      else if (!dates.length) issue = batchText("averageNoMissing");
       else if (
-        hours === "" ||
-        !$("batchCalcOvertime").validity.valid ||
-        !Number.isFinite(Number(hours)) ||
-        Number(hours) < 0
+        !input.value.trim() ||
+        !input.validity.valid ||
+        !Number.isFinite(hours) ||
+        Math.abs(hours) > 24
       )
-        issue = batchText("needHours");
-      else if (
-        schedules.some(
-          (item) =>
-            C.scheduleSignature(item) !== C.scheduleSignature(schedules[0]),
-        )
-      )
-        issue = batchText("mixedSchedules");
-      else if (schedules.length) {
-        const minutes =
-          schedules[0].standardMinutes + Math.round(Number(hours) * 60);
-        const match =
-          minutes < 1440
-            ? C.endForDuration($("batchStart").value, minutes, schedules[0])
-            : null;
-        if (!match) issue = WorkTimeApp.i18n.t("copy.0e1112168e");
-        else {
-          record = {
-            start: $("batchStart").value,
-            end: match.end,
-            nextDay: match.nextDay,
-            effectiveMinutes: null,
-          };
-          $("batchCalcResult").textContent = batchText("calculated", {
-            time:
-              match.end + (match.nextDay ? " · " + batchText("nextDay") : ""),
-          });
+        issue = batchText("needAverage");
+      else {
+        const planned = batch.planAverageBatch(
+          state,
+          model.month,
+          cutoff,
+          dates,
+          hours,
+        );
+        if (planned) {
+          const preview = batch.applyBatchOperations(state, planned);
+          expectedAverage = C.cumulativeAverageOvertime(
+            preview,
+            model.month + "-01",
+            cutoff,
+          )[cutoff]?.averageMinutes;
+          if (Number.isFinite(expectedAverage)) {
+            operations = planned;
+            candidate = preview;
+          }
         }
+        if (!operations.length) issue = batchText("averageUnreachable");
       }
-    } else if (C.timeMin(record.start) === null) issue = batchText("needStart");
-    else if (C.timeMin(record.end) === null) issue = batchText("needEnd");
-    else if (!C.complete(record)) issue = batchText("invalidRange");
-    const valid = !!record && !issue && C.complete(record);
+    } else {
+      $("batchSchedule").textContent = WorkTimeApp.ui.scheduleDescription(
+        C.scheduleForDate(state, model.selected),
+      );
+      record = {
+        start: $("batchStart").value,
+        end: $("batchEnd").value,
+        nextDay: $("batchNext").checked,
+        effectiveMinutes: null,
+      };
+      if (C.timeMin(record.start) === null) issue = batchText("needStart");
+      else if (C.timeMin(record.end) === null) issue = batchText("needEnd");
+      else if (!C.complete(record)) issue = batchText("invalidRange");
+      if (!issue && dates.length) {
+        operations = [{ reset: "none", month: model.month, dates, record }];
+        candidate = batch.applyBatchChanges(state, operations[0]);
+      }
+    }
     model.batchDraft = {
-      reset: "none",
-      month: model.month,
       dates,
-      record: valid ? record : null,
-      valid,
-      canStage: valid && dates.length > 0,
-      canConfirm: dates.length > 0 ? valid : model.batchStaged.length > 0,
+      operations,
+      issue,
+      canSubmit: operations.length > 0,
     };
     model.batchPreview = {
-      base: model.state,
-      state: WorkTimeApp.domain.batch.applyBatchChanges(
-        staged,
-        model.batchDraft,
-      ),
+      base: state,
+      state: candidate,
     };
     const status = $("batchPreviewStatus");
     const line = (tag, text, className = "") => {
@@ -1403,12 +1510,13 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     status.removeAttribute("data-hint-text");
     const previewTime = $("batchPreviewTime");
     previewTime.textContent = "";
-    if (!dates.length) status.append(line("p", batchText("chooseDates")));
-    else if (!valid) status.append(line("p", issue));
+    if (!overtime && !dates.length)
+      status.append(line("p", batchText("chooseDates")));
+    else if (issue) status.append(line("p", issue));
     else {
       const counts = { added: 0, completed: 0, replaced: 0 };
       for (const date of dates) {
-        const day = staged.days[date];
+        const day = state.days[date];
         const previous = C.effectiveRecord(day, true);
         if (C.complete(previous)) counts.replaced++;
         else if (
@@ -1419,13 +1527,26 @@ WorkTimeApp.ui.createNavigationController = function (options) {
           counts.completed++;
         else counts.added++;
       }
-      previewTime.textContent =
-        record.start +
-        " – " +
-        record.end +
-        (record.nextDay ? " · " + batchText("nextDay") : "");
+      if (overtime)
+        status.append(
+          line(
+            "p",
+            batchText("averageResult", {
+              average: WorkTimeApp.i18n.duration(expectedAverage),
+            }),
+            "batch-average-result",
+          ),
+        );
+      else
+        previewTime.textContent =
+          record.start +
+          " – " +
+          record.end +
+          (record.nextDay ? " · " + batchText("nextDay") : "");
       const summary = line("p", "", "batch-preview-counts");
-      for (const key of ["added", "completed", "replaced"]) {
+      for (const key of overtime
+        ? ["added", "completed"]
+        : ["added", "completed", "replaced"]) {
         const item = line("span", "");
         item.append(line("span", batchText("count" + key)));
         item.append(line("b", String(counts[key])));
@@ -1445,76 +1566,66 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       String($("batchNext").checked),
     );
   }
-  function stageBatchOperation(operation, state) {
-    stopBatchSweep();
-    model.batchStaged = [...model.batchStaged, operation];
-    // Promote the candidate already computed by preview/clear instead of
-    // replaying every previous batch during the following form reset.
-    stagedPreview = { base: model.state, operations: model.batchStaged, state };
-    model.batchDays.clear();
-    model.batchAnchor = null;
-    prepareBatchEditor();
-    $("batchAutoSelect").focus();
-  }
-  function handleBatchStage() {
-    if (!model.batchMode || model.batchSaving) return;
+  async function submitBatch(continueEditing) {
+    if (
+      !model.batchMode ||
+      model.batchSaving ||
+      (continueEditing && averageBatchMode())
+    )
+      return;
     refreshBatchPreview();
-    const draft = model.batchDraft;
-    if (!draft.canStage) return;
-    stageBatchOperation(
-      {
-        reset: draft.reset,
-        month: draft.month,
-        dates: [...draft.dates],
-        record: { ...draft.record },
-      },
-      model.batchPreview.state,
-    );
-    actions.toast(batchText("staged"));
-  }
-  async function persistBatch(operations, message) {
+    const { canSubmit, issue, operations, dates } = model.batchDraft;
+    if (!canSubmit) {
+      $("batchError").textContent = issue || batchText("chooseDates");
+      return;
+    }
     stopBatchSweep();
     model.batchSaving = resettingBatch = true;
-    $("batchForm").setAttribute("aria-busy", "true");
-    $("batchForm").inert = true;
+    // Queued segmented clicks belong to the draft being submitted.
+    WorkTimeApp.ui.workspaceViews.batchInputMode.revision++;
+    const form = $("batchForm");
+    form.setAttribute("aria-busy", "true");
+    form.inert = true;
     $("batchError").textContent = "";
     actions.renderCalendar();
+    let saved = false;
     try {
       const result = await application.confirmBatch(operations);
       if (!result.persisted) throw result.error || Error("Save failed");
-      model.batchSaving = resettingBatch = false;
-      actions.leaveBatch();
-      actions.render();
-      actions.saveFeedback(true, message);
-      WorkTimeApp.ui.workspaceViews.focusMenu();
+      saved = true;
     } catch (error) {
       $("batchError").textContent = batchText("saveFailed");
       actions.saveFeedback(false, undefined, error);
     } finally {
       model.batchSaving = resettingBatch = false;
-      $("batchForm").removeAttribute("aria-busy");
-      $("batchForm").inert = false;
-      if (model.batchMode) refreshBatchPreview();
+      form.removeAttribute("aria-busy");
+      form.inert = false;
     }
-  }
-  function handleBatchClear() {
-    if (!model.batchMode || model.batchSaving || !model.batchDays.size) return;
-    const draft = {
-      reset: "selected",
-      month: model.month,
-      dates: [...model.batchDays],
-      record: null,
-    };
-    const staged = stagedBatchState();
-    const candidate = WorkTimeApp.domain.batch.applyBatchChanges(staged, draft);
-    if (
-      !draft.dates.some((date) => candidate.days[date] !== staged.days[date])
-    ) {
-      actions.toast(batchText("nothingToClear"));
+    if (!saved) {
+      refreshBatchPreview();
+      $(continueEditing ? "batchSubmitContinue" : "batchSave").focus({
+        preventScroll: true,
+      });
       return;
     }
-    stageBatchOperation(draft, candidate);
-    actions.toast(batchText("deletionStaged"));
+    if (continueEditing) {
+      model.batchDays.clear();
+      model.batchAnchor = null;
+      prepareBatchEditor();
+      $("batchStart").focus({ preventScroll: true });
+    } else {
+      await changeSidebar("dayEditor", () => {
+        actions.leaveBatch();
+        actions.render();
+        WorkTimeApp.ui.workspaceViews.focusMenu();
+      });
+    }
+    actions.saveFeedback(
+      true,
+      WorkTimeApp.i18n.t("copy.f54a93c893") +
+        dates.length +
+        WorkTimeApp.i18n.t("copy.a68e14c5a6"),
+    );
   }
   let bound = false;
   async function switchSourcePriority(date, fromSidebar = false) {
@@ -1611,6 +1722,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         event.altKey ||
         event.metaKey ||
         !model.batchMode ||
+        averageBatchMode() ||
         model.batchSaving ||
         resettingBatch
       )
@@ -1620,7 +1732,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       if (
         !date ||
         date.slice(0, 7) !== model.month ||
-        !C.canBatchEditDate(stagedBatchState(), date)
+        !C.canBatchEditDate(model.state, date)
       )
         return;
       event.preventDefault();
@@ -1642,6 +1754,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       if (
         !(event.buttons & 1) ||
         !model.batchMode ||
+        averageBatchMode() ||
         model.batchSaving ||
         resettingBatch
       ) {
@@ -1716,21 +1829,25 @@ WorkTimeApp.ui.createNavigationController = function (options) {
           return;
         e.preventDefault();
         const average = applicationButton.dataset.averageMinutes;
-        actions.requestSettingsExit(() => {
-          if (!model.state.days[date]?.plannedOvertime || date < model.today)
-            return;
-          const schedule = C.scheduleForDate(model.state, date);
-          model.selected = model.calendarSelected = date;
-          actions.renderCalendar();
-          actions.renderEditor();
-          WorkTimeApp.ui.overtimeApplication.open({
-            date,
-            workStart: schedule.workStart,
-            workEnd: schedule.workEnd,
-            averageMinutes:
-              average === "" || average === undefined ? null : Number(average),
-          });
-        });
+        actions.requestSettingsExit(() =>
+          changeSidebar("overtimeApplication", () => {
+            if (!model.state.days[date]?.plannedOvertime || date < model.today)
+              return;
+            const schedule = C.scheduleForDate(model.state, date);
+            model.selected = model.calendarSelected = date;
+            actions.renderCalendar();
+            actions.renderEditor();
+            WorkTimeApp.ui.overtimeApplication.open({
+              date,
+              workStart: schedule.workStart,
+              workEnd: schedule.workEnd,
+              averageMinutes:
+                average === "" || average === undefined
+                  ? null
+                  : Number(average),
+            });
+          }),
+        );
         return;
       }
       const source = e.target.closest("[data-source-date]");
@@ -1746,9 +1863,16 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       WorkTimeApp.ui.overtimeApplication?.close();
       const k = b.dataset.date;
       if (model.batchMode) {
+        if (averageBatchMode()) {
+          if (k.slice(0, 7) !== model.month || k > model.today) return;
+          model.batchCutoff = k === model.batchCutoff ? null : k;
+          $("batchError").textContent = "";
+          refreshBatchPreview();
+          return;
+        }
         if (
           k.slice(0, 7) !== model.month ||
-          !C.canBatchEditDate(stagedBatchState(), k)
+          !C.canBatchEditDate(model.state, k)
         )
           return;
         if (e.shiftKey && model.batchAnchor) {
@@ -1761,7 +1885,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
               date >= first &&
               date <= last &&
               date.slice(0, 7) === model.month &&
-              C.canBatchEditDate(stagedBatchState(), date)
+              C.canBatchEditDate(model.state, date)
             )
               model.batchDays.add(date);
           }
@@ -1774,9 +1898,9 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         refreshBatchPreview();
       } else {
         model.selected = model.calendarSelected = k;
+        if (!$("settingsPane").hidden) actions.refreshSettings(false);
         actions.renderCalendar();
         actions.renderEditor();
-        if (!$("settingsPane").hidden) actions.refreshSettings();
       }
     });
     events.handler($("monthTitle"), "onclick", () => {
@@ -1789,6 +1913,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       return transitionPage({
         direction: target ? 1 : -1,
         sidebarTransition: true,
+        rightPage: target ? "yearAnalysisSidebar" : "dayEditor",
         yearTitle: model.analysisMode ? undefined : target,
         update() {
           model.analysisMode = false;
@@ -1888,57 +2013,39 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       stopPageTransition();
       if (resettingBatch || model.analysisMode) return;
       stopTodayAttention();
-      if (!$("settingsPane").hidden) actions.closeSettings();
-      if (model.batchMode) {
-        actions.leaveBatch();
-        return;
-      }
-      model.batchMode = true;
-      model.batchStaged = [];
-      model.batchDays.clear();
-      model.batchAnchor = null;
-      if (model.batchMode) prepareBatchEditor();
+      const target = WorkTimeApp.ui.rightSidebarMotion?.target;
+      const leaving =
+        target === "batchBar" || (target !== "dayEditor" && model.batchMode);
+      return changeSidebar(leaving ? "dayEditor" : "batchBar", () => {
+        if (resettingBatch || model.analysisMode) return;
+        if (!$("settingsPane").hidden)
+          actions.closeSettings({ animate: false });
+        if (leaving) {
+          actions.leaveBatch();
+          return;
+        }
+        if (model.batchMode) return;
+        model.batchMode = true;
+        WorkTimeApp.ui.workspaceViews.batchInputMode.revision++;
+        model.batchDays.clear();
+        model.batchAnchor = null;
+        prepareBatchEditor();
+      });
     });
-    events.handler($("batchAutoSelect"), "onclick", () => {
-      if (resettingBatch || model.batchSaving || !model.batchMode) return;
-      model.batchDays.clear();
-      model.batchAnchor = null;
-      const staged = stagedBatchState();
-      const end = new Date(
-        Number(model.month.slice(0, 4)),
-        Number(model.month.slice(5)),
-        0,
-      ).getDate();
-      for (let day = 1; day <= end; day++) {
-        const date = model.month + "-" + String(day).padStart(2, "0");
-        if (
-          C.canBatchEditDate(staged, date) &&
-          !C.complete(C.effectiveRecord(staged.days[date], true))
-        )
-          model.batchDays.add(date);
-      }
-      refreshBatchPreview();
+    events.listen($("batchForm"), "worktime:batch-mode-change", (event) => {
+      const { detail } = event;
+      if (detail === "direct" || detail === "overtime")
+        event.transition = switchBatchMode(detail);
     });
-    events.handler($("batchCancel"), "onclick", () => {
-      stopBatchSweep();
-      if (resettingBatch) return;
-      stopTodayAttention();
-      actions.leaveBatch();
-      WorkTimeApp.ui.workspaceViews.focusMenu();
-    });
-    events.handler($("batchClearSelection"), "onclick", () => {
-      if (model.batchSaving) return;
-      model.batchDays.clear();
-      model.batchAnchor = null;
-      refreshBatchPreview();
-    });
-    events.handler($("batchModeToggle"), "onclick", () =>
-      switchBatchMode(
-        model.batchInput.mode === "direct" ? "overtime" : "direct",
-      ),
+    events.handler($("batchSubmitContinue"), "onclick", () =>
+      submitBatch(true),
     );
-    events.handler($("batchReset"), "onclick", handleBatchClear);
-    events.handler($("batchStage"), "onclick", handleBatchStage);
+    events.handler($("batchResetTime"), "onclick", () => {
+      if (!model.batchMode || model.batchSaving || averageBatchMode()) return;
+      clearBatchTimeInputs();
+      $("batchError").textContent = "";
+      refreshBatchPreview();
+    });
     events.handler($("batchNextToggle"), "onclick", () => {
       updateBatchNextToggle();
       if ($("batchNextToggle").disabled) return;
@@ -1947,28 +2054,9 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       actions.renderBatchTimeTemplates();
       refreshBatchPreview();
     });
-    events.handler($("batchForm"), "onsubmit", async (e) => {
+    events.handler($("batchForm"), "onsubmit", (e) => {
       e.preventDefault();
-      if (model.batchSaving || !model.batchMode) return;
-      refreshBatchPreview();
-      const draft = model.batchDraft;
-      if (!draft.canConfirm) {
-        $("batchError").textContent = WorkTimeApp.i18n.t(
-          draft.valid ? "copy.03ee2fc8fc" : "copy.f950d3ddc0",
-        );
-        return;
-      }
-      const operations = draft.canStage
-        ? [...model.batchStaged, draft]
-        : model.batchStaged;
-      const count = new Set(operations.flatMap((operation) => operation.dates))
-        .size;
-      await persistBatch(
-        operations,
-        WorkTimeApp.i18n.t("copy.f54a93c893") +
-          count +
-          WorkTimeApp.i18n.t("copy.a68e14c5a6"),
-      );
+      return submitBatch(false);
     });
   }
 
@@ -1988,6 +2076,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     updateBatchNextToggle,
     refreshBatchPreview,
     transitionAnalysis,
+    showAttendanceMonth,
     transitionPage,
     animateCalendarNavigation: animateMonth,
     retainCalendarSelection,

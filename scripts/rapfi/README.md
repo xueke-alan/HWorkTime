@@ -39,7 +39,7 @@ networks, direct coordinates, and a 16 MB transposition table.
 HTTP loads separate WASM/model binaries (about 11.3 MB for freestyle and 21.1 MB for Renju), verifies
 SHA-256, shares downloads, and caches them in `dependencies/rapfi/` when a runtime
 folder is available, otherwise Cache Storage. Folder persistence removes the
-duplicate browser copy. Idle prefetch warms freestyle resources. Foreground loads select the models
+duplicate browser copy. The foreground loader selects the models
 for the requested rule.
 `file://` instead loads the bundled `offline.js` compatibility script. These
 resources are omitted from data backups. Cancel, undo, restart, backgrounding

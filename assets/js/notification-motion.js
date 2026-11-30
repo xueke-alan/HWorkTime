@@ -36,6 +36,7 @@
     if (
       !observer ||
       document.hidden ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ||
       panel.hidden ||
       panel.classList.contains("hidden") ||
       document.documentElement.classList.contains("app-loading") ||

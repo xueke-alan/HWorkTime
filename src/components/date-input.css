@@ -70,7 +70,7 @@
 }
 .date-input-display {
   position: absolute;
-  inset-inline: 8px;
+  inset-inline: var(--date-inset, 8px);
   top: 50%;
   transform: translateY(-50%);
   line-height: inherit;
@@ -102,7 +102,7 @@ body
   min-height: 0 !important;
   max-height: none !important;
   margin: 0;
-  padding: 0 8px !important;
+  padding: 0 var(--date-inset, 8px) !important;
   border: 0 !important;
   border-radius: inherit !important;
   outline: none;

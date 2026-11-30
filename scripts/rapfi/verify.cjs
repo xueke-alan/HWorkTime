@@ -64,19 +64,25 @@ async function verifyPrefetch(browser, origin, interceptBinaries) {
         engine.dispose();
       }
     };
+    window.prepareRapfi = async () => {
+      await WorkTimeApp.services.assets.script(
+        "assets/js/games/gomoku-engine.js",
+      );
+      await WorkTimeApp.games.rapfiResources.prefetch();
+    };
   });
   try {
     const entry = origin + "/index.html";
     let failures = 1;
     interceptBinaries(() => (failures-- > 0 ? 503 : undefined));
     await page.goto(entry);
-    await page.waitForFunction(
-      () => WorkTimeApp.services.gamePrefetch?.status.gomoku === "failed",
-      null,
-      { timeout: 120000 },
+    await page.evaluate(() =>
+      WorkTimeApp.services.backgroundActivity.whenIdle(),
     );
+    assert.equal(await page.evaluate(() => window.rapfiRequests.length), 0);
+    await assert.rejects(page.evaluate(() => window.prepareRapfi()));
     assert.equal(await page.evaluate(() => window.rapfiRequests.length), 1);
-    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await page.evaluate(() => window.prepareRapfi());
     await waitForStorage(
       page,
       async () => (await window.rapfiCacheCount()) === 3,
@@ -85,7 +91,11 @@ async function verifyPrefetch(browser, origin, interceptBinaries) {
       requests: window.rapfiRequests,
       workers: window.workers,
     }));
-    assert.equal(first.requests.length, 4, "one background retry");
+    assert.equal(
+      first.requests.length,
+      4,
+      "an explicit retry reuses the resource loader",
+    );
     assert.ok(
       first.requests.every(
         (request) =>
@@ -97,6 +107,7 @@ async function verifyPrefetch(browser, origin, interceptBinaries) {
     assert.deepEqual(errors, [], "background failure stays silent");
 
     await page.goto(entry + "?directory");
+    await page.evaluate(() => window.prepareRapfi());
     await waitForStorage(page, async () => {
       const root = await window.rapfiDirectory();
       const folder = await root.getDirectoryHandle("rapfi").catch(() => null);
@@ -134,6 +145,9 @@ async function verifyPrefetch(browser, origin, interceptBinaries) {
     interceptBinaries(() => hold);
     try {
       await page.goto(entry + "?directory");
+      await page.evaluate(() => {
+        void window.prepareRapfi();
+      });
       await page.waitForFunction(
         () => window.rapfiRequests.length === 1,
         null,
@@ -161,7 +175,7 @@ async function verifyPrefetch(browser, origin, interceptBinaries) {
       "overlapping prefetch and first move share the same downloads",
     );
     console.log(
-      "Idle Rapfi prefetch, online retry, disk migration and first move reuse passed.",
+      "Rapfi resource preparation, explicit retry, disk migration and first move reuse passed.",
     );
   } finally {
     interceptBinaries(null);

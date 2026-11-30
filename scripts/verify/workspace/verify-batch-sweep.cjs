@@ -96,7 +96,9 @@ async function verify() {
     await expectDays([19, 21, 26, 27]);
     await card(21).locator(".day-select").press("Space");
     await expectDays([19, 26, 27]);
-    await page.locator("#batchClearSelection").click();
+    for (const day of [19, 26, 27])
+      await card(day).locator(".day-select").click();
+    await expectDays([]);
     await card(19).locator(".day-select").click();
     await card(21)
       .locator(".day-select")
@@ -115,7 +117,7 @@ async function verify() {
     await page.mouse.up();
     await expectDays([19, 20, 21, 26, 27]);
     assert.equal(await page.locator(".is-batch-sweeping").count(), 0);
-    await page.locator("#batchCancel").click();
+    await page.locator("#batchToggle").click();
     await card(20).locator(".day-select").click();
     assert.equal(
       await card(20).locator(".day-select").getAttribute("aria-pressed"),

@@ -542,7 +542,9 @@ WorkTimeApp.services.indexedStorage = (() => {
       replacement = false,
       retried = false,
       moduleMigration = false,
+      startPhase,
     ) {
+      startPhase?.("storageChecks");
       try {
         if (
           replacement &&
@@ -552,15 +554,18 @@ WorkTimeApp.services.indexedStorage = (() => {
         )
           throw A.error("请先保存或导出未保存修改，再恢复。", "UNSAVED");
         if (!replacement) await checkLegacy();
-        const before =
-          replacement || (await needsDaily())
-            ? await documentFromDatabase()
-            : null;
+        let before = null;
+        if (replacement || (await needsDaily())) {
+          startPhase?.("buildSnapshot");
+          before = await documentFromDatabase();
+        }
         const recovery = before
           ? snapshot(before, replacement ? "operation" : "daily")
           : null;
+        startPhase?.("encodePatch");
         const doc = replacement ? A.encode(state) : null,
           modules = replacement ? doc.modules : patchModules(state, changes);
+        startPhase?.("transactionRequests");
         const tx = transaction(
           ["archives", "modules", "records", "snapshots", "migrations"],
           "readwrite",
@@ -568,7 +573,11 @@ WorkTimeApp.services.indexedStorage = (() => {
         let next;
         try {
           const stored = await guard(tx, replacement);
-          if (recovery) await retain(tx, recovery);
+          if (recovery) {
+            startPhase?.("retainSnapshot");
+            await retain(tx, recovery);
+            startPhase?.("transactionRequests");
+          }
           if (moduleMigration)
             tx.objectStore("migrations").put({
               id: A.uuid(),
@@ -682,7 +691,9 @@ WorkTimeApp.services.indexedStorage = (() => {
           tx._error = error;
           tx.abort();
         }
+        startPhase?.("transactionCommit");
         await tx.done;
+        startPhase?.("saveResult");
         active = next;
         revision = next.revision;
         loadIssue = null;
@@ -695,6 +706,7 @@ WorkTimeApp.services.indexedStorage = (() => {
         });
       } catch (error) {
         if (error.name === "QuotaExceededError" && !retried) {
+          startPhase?.("quotaRetry");
           try {
             await cache.clear();
             return await write(
@@ -703,9 +715,11 @@ WorkTimeApp.services.indexedStorage = (() => {
               replacement,
               true,
               moduleMigration,
+              startPhase,
             );
           } catch {}
         }
+        startPhase?.("saveResult");
         return fail(error);
       }
     }
@@ -783,8 +797,11 @@ WorkTimeApp.services.indexedStorage = (() => {
       load,
       migrate,
       checkLegacy,
-      commit(state, changes) {
-        return enqueue(() => write(state, changes));
+      commit(state, changes, startPhase) {
+        startPhase?.("writeQueue");
+        return enqueue(() =>
+          write(state, changes, false, false, false, startPhase),
+        );
       },
       restore(state) {
         return enqueue(() => write(state, {}, true));

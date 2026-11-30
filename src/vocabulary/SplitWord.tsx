@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef } from "react";
-import type { WordPart } from "./WordMorphology";
 
 export function fitSplitWord(
   available: number,
@@ -15,11 +14,13 @@ export function fitSplitWord(
 
 export function SplitWord({
   word,
-  parts,
+  breaks,
+  primaryStress,
   split,
 }: {
   word: string;
-  parts: WordPart[];
+  breaks: readonly number[];
+  primaryStress?: number;
   split: boolean;
 }) {
   const label = useRef<HTMLSpanElement>(null);
@@ -27,15 +28,9 @@ export function SplitWord({
   const closed = useRef<HTMLSpanElement>(null);
   const expanded = useRef<HTMLSpanElement>(null);
   const gap = useRef<HTMLSpanElement>(null);
-  const hyphen = useRef<HTMLSpanElement>(null);
-  let offset = 0;
-  const segments = parts.map(({ text }, index) => {
-    const separated = index > 0 && word[offset] === "-";
-    if (separated) offset++;
-    const original = word.slice(offset, offset + text.length);
-    offset += text.length;
-    return { original, text, separated };
-  });
+  const segments = [...breaks, word.length].map((end, index) =>
+    word.slice(breaks[index - 1] ?? 0, end),
+  );
 
   useLayoutEffect(() => {
     const row = label.current;
@@ -43,7 +38,6 @@ export function SplitWord({
     const closedWidth = closed.current;
     const splitWidth = expanded.current;
     const gapWidth = gap.current;
-    const hyphenWidth = hyphen.current;
     const title = row?.closest(".vocabulary-word-title");
     const header = title?.closest(".vocabulary-word-header");
     const copy = title?.querySelector(".vocabulary-word-copy.is-icon");
@@ -53,7 +47,6 @@ export function SplitWord({
       !closedWidth ||
       !splitWidth ||
       !gapWidth ||
-      !hyphenWidth ||
       !title ||
       !header ||
       !copy
@@ -86,10 +79,6 @@ export function SplitWord({
       setLength("--vocabulary-closed-size", closedSize);
       setLength("--vocabulary-split-size", splitSize);
       setLength(
-        "--vocabulary-closed-hyphen",
-        (hyphenWidth.getBoundingClientRect().width * closedSize) / defaultSize,
-      );
-      setLength(
         "--vocabulary-open-gap",
         (gapWidth.getBoundingClientRect().width * splitSize) / defaultSize,
       );
@@ -101,14 +90,7 @@ export function SplitWord({
     };
     updateFit();
     const observer = new ResizeObserver(updateFit);
-    for (const element of [
-      header,
-      copy,
-      closedWidth,
-      splitWidth,
-      gapWidth,
-      hyphenWidth,
-    ])
+    for (const element of [header, copy, closedWidth, splitWidth, gapWidth])
       observer.observe(element);
     return () => observer.disconnect();
   }, []);
@@ -116,35 +98,33 @@ export function SplitWord({
   return (
     <span className="vocabulary-split-label" lang="en" ref={label}>
       <span className="vocabulary-split-parts" data-split={split} ref={visible}>
-        {segments.map(({ original, text, separated }, index) => (
-          <span className="vocabulary-split-segment" key={index}>
+        {segments.map((text, index) => (
+          <span
+            className="vocabulary-split-segment"
+            data-primary-stress={
+              split && index === primaryStress ? "" : undefined
+            }
+            key={index}
+          >
             {index > 0 && (
-              <span
-                className="vocabulary-split-separator"
-                data-hyphen={separated || undefined}
-                aria-hidden="true"
-              >
-                {separated && (
-                  <span className="vocabulary-split-hyphen">-</span>
-                )}
+              <span className="vocabulary-split-separator" aria-hidden="true">
                 <span className="vocabulary-split-dot" />
               </span>
             )}
-            {split ? text : original}
+            {text}
           </span>
         ))}
       </span>
       <span className="vocabulary-split-measure" aria-hidden="true">
         <span ref={closed}>
-          {segments.map(({ original, separated }, index) => (
+          {segments.map((text, index) => (
             <span className="vocabulary-split-segment" key={index}>
-              {separated && <span className="vocabulary-split-hyphen">-</span>}
-              {original}
+              {text}
             </span>
           ))}
         </span>
         <span ref={expanded}>
-          {segments.map(({ text }, index) => (
+          {segments.map((text, index) => (
             <span className="vocabulary-split-segment" key={index}>
               {index > 0 && <span className="vocabulary-split-gap-measure" />}
               {text}
@@ -153,9 +133,6 @@ export function SplitWord({
         </span>
         <span>
           <span className="vocabulary-split-gap-measure" ref={gap} />
-          <span className="vocabulary-split-hyphen" ref={hyphen}>
-            -
-          </span>
         </span>
       </span>
     </span>

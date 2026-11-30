@@ -28,6 +28,13 @@ WorkTimeApp.ui.createAgenda = function ({
   const scope = new AbortController();
   const workspace = document.querySelector(".workspace");
   const editor = document.querySelector(".workspace > .editor");
+  function changeSidebar(page, commit) {
+    const motion = WorkTimeApp.ui.rightSidebarMotion;
+    if (!motion) return commit();
+    return motion.run(page, commit, {
+      ready: page === "agendaForm" && !formOpen ? loadEditor() : undefined,
+    });
+  }
   const oaActions = document.querySelector(".sidebar-actions");
   const t = (key, values) => WorkTimeApp.i18n.t("agenda." + key, values);
   let active = false,
@@ -274,6 +281,14 @@ WorkTimeApp.ui.createAgenda = function ({
     actions.finishCalendarNavigation();
   }
   function navigateAgenda(date, retainSelection = true) {
+    if (formOpen) {
+      if (!canLeaveForm()) return;
+      return changeSidebar("agendaDayDetails", () => {
+        discardForm();
+        navigateAgenda(date, retainSelection);
+        actions.render();
+      });
+    }
     if (!leaveForm()) return;
     const previous = weekView ? weekDates()[0] : model.month;
     const next = WorkTimeApp.domain.time.localDate(date);
@@ -2197,21 +2212,30 @@ WorkTimeApp.ui.createAgenda = function ({
         : document.querySelector(".summary-sidebar");
     if (summary.parentElement !== host) host.append(summary);
   }
-  function leaveForm() {
-    if (formOpen && hasDraft() && !window.confirm(t("discard"))) return false;
+  function canLeaveForm() {
+    return !formOpen || !hasDraft() || window.confirm(t("discard"));
+  }
+  function discardForm() {
     reset();
     formOpen = false;
+  }
+  function leaveForm() {
+    if (!canLeaveForm()) return false;
+    discardForm();
     return true;
   }
   function returnToList() {
-    if (!leaveForm()) return;
-    actions.render();
-    $("agendaList").scrollTop = listScroll;
-    const target =
-      returnFocus?.isConnected && returnFocus.getClientRects().length
-        ? returnFocus
-        : $("agendaNew");
-    target.focus({ preventScroll: true });
+    if (!canLeaveForm()) return;
+    return changeSidebar("agendaDayDetails", () => {
+      discardForm();
+      actions.render();
+      $("agendaList").scrollTop = listScroll;
+      const target =
+        returnFocus?.isConnected && returnFocus.getClientRects().length
+          ? returnFocus
+          : $("agendaNew");
+      target.focus({ preventScroll: true });
+    });
   }
   function openForm() {
     if (!formOpen) listScroll = $("agendaList").scrollTop;
@@ -2298,14 +2322,8 @@ WorkTimeApp.ui.createAgenda = function ({
         $("cards"),
         document.querySelector(".summary-sidebar > .target-panel"),
         oaActions,
-        $("dayForm"),
       ],
-      agenda: [
-        summary,
-        formOpen
-          ? pane.querySelector(".agenda-editor-body")
-          : $("agendaDayDetails"),
-      ],
+      agenda: [summary],
     };
   }
   function stopSidebarMotion() {
@@ -2447,15 +2465,18 @@ WorkTimeApp.ui.createAgenda = function ({
           }))
         )
           return false;
-        model.selected = model.calendarSelected = target;
-        openForm();
-        reset(candidate);
-        actions.render();
-        const button = [...calendar.querySelectorAll(".agenda-chip")].find(
-          (node) =>
-            node.dataset.agendaEdit === item.id && node.getClientRects().length,
-        );
-        button?.focus({ preventScroll: true });
+        await changeSidebar("agendaForm", () => {
+          model.selected = model.calendarSelected = target;
+          openForm();
+          reset(candidate);
+          actions.render();
+          const button = [...calendar.querySelectorAll(".agenda-chip")].find(
+            (node) =>
+              node.dataset.agendaEdit === item.id &&
+              node.getClientRects().length,
+          );
+          button?.focus({ preventScroll: true });
+        });
         // The drag controller owns release-to-destination motion and handoff.
         return true;
       } finally {
@@ -2509,21 +2530,26 @@ WorkTimeApp.ui.createAgenda = function ({
     select,
     focusDraft() {
       actions.requestSettingsExit(() => {
-        openForm();
-        focusTitle({ preventScroll: true });
+        changeSidebar("agendaForm", () => {
+          openForm();
+          actions.render();
+          focusTitle({ preventScroll: true });
+        });
       });
     },
     create(fields) {
       if (busy || model.loadIssue === "unsupported") return;
       actions.requestSettingsExit(() => {
         if (hasDraft() && !window.confirm(t("discard"))) return;
-        model.selected = model.calendarSelected = fields.date;
-        openForm();
-        reset();
-        schedule.setValue(fields);
-        baseline = JSON.stringify(values());
-        actions.render();
-        focusTitle({ preventScroll: true });
+        changeSidebar("agendaForm", () => {
+          model.selected = model.calendarSelected = fields.date;
+          openForm();
+          reset();
+          schedule.setValue(fields);
+          baseline = JSON.stringify(values());
+          actions.render();
+          focusTitle({ preventScroll: true });
+        });
       });
     },
     async save(item, date) {
@@ -2965,6 +2991,13 @@ WorkTimeApp.ui.createAgenda = function ({
     navigate = false,
     retainSelection = false,
   ) {
+    if (!keepEditor && formOpen) {
+      if (!canLeaveForm()) return;
+      return changeSidebar("agendaDayDetails", () => {
+        discardForm();
+        select(date, keepEditor, navigate, retainSelection);
+      });
+    }
     if (!keepEditor && !leaveForm()) return;
     if (!keepEditor) agendaLayout.selectTextDate(date);
     if (!keepEditor && date !== model.selected) listScroll = 0;
@@ -3004,32 +3037,40 @@ WorkTimeApp.ui.createAgenda = function ({
     const retainDraft = !focusEditor && formOpen && editingId === id;
     if (!retainDraft && hasDraft() && !window.confirm(t("discard")))
       return false;
-    openForm();
-    if (!retainDraft) reset(item);
-    if (keepView || rules.overlaps(item, model.selected, model.selected)) {
-      // A list item may span the selected date. Keep that day's list and its
-      // scroll position while editing; timetable clicks explicitly choose a date.
-      if (keepView) {
-        const date =
-          clickedDate && rules.overlaps(item, clickedDate, clickedDate)
-            ? clickedDate
-            : item.date;
-        model.selected = model.calendarSelected = date;
-        if (clickedDate) agendaLayout.selectTextDate(date);
-      }
-      actions.render();
-    } else select(item.date, true);
-    // A resize press selects the item without moving focus or scrolling the
-    // pointer's surface away, and retains edits to the already active item.
-    if (!focusEditor) return true;
-    const behavior = canAnimate() ? "smooth" : "instant";
-    pane
-      .querySelector(".agenda-editor-body")
-      .scrollTo({ top: 0, left: 0, behavior });
-    if (window.innerWidth <= 1150)
-      pane.scrollIntoView({ block: "start", behavior });
-    focusTitle({ preventScroll: true });
+    if ($("settingsPane").hidden) changeSidebar("agendaForm", paintEdit);
+    else paintEdit();
     return true;
+
+    function paintEdit() {
+      if (disposed) return;
+      const current = (model.state.agenda || []).find(
+        (entry) => entry.id === id,
+      );
+      if (!current) return;
+      openForm();
+      if (!retainDraft) reset(current);
+      if (keepView || rules.overlaps(current, model.selected, model.selected)) {
+        // A list item can span several days. Keep the chosen date if it overlaps.
+        if (keepView) {
+          const date =
+            clickedDate && rules.overlaps(current, clickedDate, clickedDate)
+              ? clickedDate
+              : current.date;
+          model.selected = model.calendarSelected = date;
+          if (clickedDate) agendaLayout.selectTextDate(date);
+        }
+        actions.render();
+      } else select(current.date, true);
+      // Keep pointer gestures on their original surface while opening the form.
+      if (!focusEditor) return;
+      const behavior = canAnimate() ? "smooth" : "instant";
+      pane
+        .querySelector(".agenda-editor-body")
+        .scrollTo({ top: 0, left: 0, behavior });
+      if (window.innerWidth <= 1150)
+        pane.scrollIntoView({ block: "start", behavior });
+      focusTitle({ preventScroll: true });
+    }
   }
   async function perform(operation, { deferRender = false } = {}) {
     if (busy) return false;
@@ -3116,11 +3157,14 @@ WorkTimeApp.ui.createAgenda = function ({
     model.agendaViewWeeks = active ? weekView : 0;
   }
   function openAnalysisFromAgenda() {
-    if (busy || !leaveForm()) return;
+    if (busy || !canLeaveForm()) return;
     finishTransitions();
     return actions.transitionAnalysis(
       true,
-      () => setActive(false),
+      () => {
+        discardForm();
+        setActive(false);
+      },
       revealSidebars,
     );
   }
@@ -3170,8 +3214,8 @@ WorkTimeApp.ui.createAgenda = function ({
         );
       actions.render();
     });
-    const switchAgendaMode = () => {
-      if (model.batchMode || busy || (active && !leaveForm())) return;
+    const switchAgendaMode = async (atHandoff = false) => {
+      if (model.batchMode || busy) return;
       actions.closeImport();
       // Read painted surfaces before cancelling an interrupted mode animation.
       const surfaces = new Map(
@@ -3197,7 +3241,9 @@ WorkTimeApp.ui.createAgenda = function ({
         finishTransitions();
         return actions.transitionPage({
           direction: -1,
+          rightPage: "agendaDayDetails",
           update() {
+            actions.closeSettings?.({ animate: false });
             setActive(true);
             model.yearMode = model.analysisMode = false;
             model.month = model.selected.slice(0, 7);
@@ -3214,8 +3260,19 @@ WorkTimeApp.ui.createAgenda = function ({
           false,
           () => setActive(true),
           revealAgendaPage,
+          { rightPage: "agendaDayDetails" },
         );
       }
+      if (!atHandoff) {
+        let pageMotion;
+        await changeSidebar(active ? "dayEditor" : "agendaDayDetails", () => {
+          if (!disposed) pageMotion = switchAgendaMode(true);
+        });
+        return pageMotion;
+      }
+      if (active) discardForm();
+      actions.closeSettings?.({ animate: false });
+      WorkTimeApp.ui.overtimeApplication?.close();
       const staged = !!weekLayout && workdaysOnly;
       const movingDates = staged ? new Set(weekDates()) : null;
       const snapshots = new Map(
@@ -3347,7 +3404,7 @@ WorkTimeApp.ui.createAgenda = function ({
     };
     changeAgendaMode = async (target) => {
       if (target && !isDevelopmentEnabled()) return;
-      if (model.batchMode || busy || (active && !leaveForm())) return;
+      if (model.batchMode || busy || (active && !canLeaveForm())) return;
       weekSequence = null;
       const request = { target };
       modeSequence = request;
@@ -3591,10 +3648,12 @@ WorkTimeApp.ui.createAgenda = function ({
     listen($("agendaNew"), "click", () => {
       if (busy) return;
       if (!hasDraft() || window.confirm(t("discard"))) {
-        openForm();
-        reset();
-        actions.render();
-        focusTitle();
+        return changeSidebar("agendaForm", () => {
+          openForm();
+          reset();
+          actions.render();
+          focusTitle();
+        });
       }
     });
     listen($("agendaBack"), "click", returnToList);
@@ -3650,9 +3709,9 @@ WorkTimeApp.ui.createAgenda = function ({
       pendingCreateId = old ? null : candidate.id;
       const saved = await perform(() => application.saveAgenda(candidate));
       pendingCreateId = null;
-      if (saved) {
-        reset();
-        formOpen = false;
+      if (!saved) return;
+      await changeSidebar("agendaDayDetails", () => {
+        discardForm();
         if (rules.overlaps(candidate, model.selected, model.selected)) {
           model.calendarSelected = model.selected;
           actions.render();
@@ -3669,7 +3728,7 @@ WorkTimeApp.ui.createAgenda = function ({
             )
           : null;
         (savedEntry || $("agendaNew")).focus({ preventScroll: true });
-      }
+      });
     });
     render();
   }
@@ -3678,6 +3737,14 @@ WorkTimeApp.ui.createAgenda = function ({
     render,
     renderToolbar,
     selectView,
+    leaveForSchedule() {
+      if (!active) return true;
+      if (busy || !leaveForm()) return false;
+      finishTransitions();
+      setActive(false);
+      model.month = model.selected.slice(0, 7);
+      return true;
+    },
     hasDraft: () => hasDraft() || memoDirty || memoSaving || agendaDrag?.active,
     async prepareAgendaArchive() {
       await saveMemo();

@@ -273,7 +273,6 @@
 .uno-color-swatch.uno-color-green { color: #268053; }
 .uno-color-swatch.uno-color-blue { color: #2e6ab1; }
 .uno-paused .uno-player-pointer svg { animation-play-state: paused; }
-#gameShell:has(.game-uno) .workspace-toolbar h2 { visibility: visible; }
 
 /* All marks and card backs are original vector paths, shared by every pile. */
 .uno-card-symbol, .uno-card-corner { display: block; fill: currentColor; stroke: var(--uno-glyph-outline,#314b42); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; paint-order: stroke fill; overflow: visible; }

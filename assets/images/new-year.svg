@@ -1,8 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 200" preserveAspectRatio="xMidYMax slice" fill="none">
-  <g transform="translate(-10 40) scale(1.5)"><g fill="#adc9df"><path d="M32 9l3 17 9-13-5 17 16-6-13 12 17 3-18 4 12 13-17-8 3 18-8-16-7 16 1-18-15 9 10-14-17-2 17-4-13-11 17 5-7-16 12 12z"/><circle cx="32" cy="36" r="7" fill="#f5e6b4"/></g></g>
-  <g transform="translate(25 20) scale(1.5)"><g fill="#e8ca83"><path d="m73 12 3 9 10 1-8 6 2 10-8-6-8 5 3-10-7-6 10-1z"/><path d="m65 57 3 6 7 1-5 5 1 7-6-4-6 3 2-7-5-5 7-1z"/></g></g>
-  <g transform="translate(0 65) scale(1.5)"><path d="M12 67q8-9 14 0t14 0l-3 9q-8 7-15 0t-13 0z" fill="#c0d8e8"/></g>
-  <g transform="translate(8 40) scale(1.5)"><path d="m75 43 5-3 4 7-5 3zM12 18l5-2 3 6-5 2z" fill="#d8c9a6"/></g>
-  <g transform="translate(0 38) scale(1.5)"><circle cx="51" cy="10" r="2" fill="#d6b979"/></g>
-  <g transform="translate(0 60) scale(1.5)"><circle cx="86" cy="78" r="2" fill="#adc9df"/></g>
+  <g stroke="#5385af" stroke-width="2" stroke-linecap="round">
+    <path d="M50 102q-3-12-2-25m11 27q5-12 15-20m-9 28q13-6 26-4m-25 13q11 2 20 10m-24-2q7 10 8 22m-16-18q-1 11-7 20m-1-23q-9 8-21 11m15-18q-11 2-22-2m22-7q-11-5-18-14m22 7q-8-9-10-20"/>
+    <path d="M49 71v-3m28 13 3-2m15 29h4m-11 26 3 3m-20 18v4m-26-2-2 3m-23-18-3 1m-4-23-3-1m10-22-2-3" opacity=".65"/>
+  </g>
+  <circle cx="53" cy="118" r="3.5" fill="#bc914f"/>
+  <path d="M111 111q-1-6 1-12m5 14q4-5 11-6m-9 12q7 1 12 5m-15 0q4 5 4 11m-10-10q0 6-4 10m-1-15q-6 4-12 2m11-8q-6-2-9-8" stroke="#bf9555" stroke-width="1.7" stroke-linecap="round"/>
+  <path d="M105 76q1 6 6 7-5 1-6 7-1-6-6-7 5-1 6-7Z" fill="#c8a065"/>
+  <path d="M83 146q1 4 5 5-4 1-5 5-1-4-5-5 4-1 5-5Z" fill="#83a7c3"/>
 </svg>

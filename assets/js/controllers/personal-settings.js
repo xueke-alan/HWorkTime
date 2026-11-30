@@ -144,7 +144,9 @@ WorkTimeApp.ui.secondary.personal = function ({
     const onPersonalInput = (event) => {
       if (event.target === $("employmentDate")) {
         savePersonal();
-      } else savePersonal({ cityOnly: true });
+      } else if (event.target === $("workCity")) {
+        savePersonal({ cityOnly: true });
+      }
     };
     events.handler($("personalSettingsForm"), "oninput", onPersonalInput);
     events.handler($("personalSettingsForm"), "onchange", onPersonalInput);

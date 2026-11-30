@@ -21,6 +21,7 @@ interface HistoryAction {
   message: string;
   dateRange?: { start: string; end: string };
   error?: boolean;
+  fromDetail?: boolean;
 }
 export const {
   state: records,
@@ -46,6 +47,7 @@ export const {
   mergeBusy: false,
   canMerge: false,
   merge: undefined as (() => void) | undefined,
+  sourceImportId: null as string | null,
   historyAction: null as HistoryAction | null,
   actionBusy: false,
   confirmHistoryAction: undefined as (() => void | Promise<void>) | undefined,

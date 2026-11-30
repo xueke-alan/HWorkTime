@@ -8,6 +8,7 @@ const assert = require("node:assert/strict");
 const { minify_sync: minify } = require("terser");
 const CleanCSS = require("clean-css");
 const postcss = require("postcss");
+const { extraGameAssets } = require("../lib/offline-resources.cjs");
 const root = path.resolve(__dirname, "../..");
 function prepareAssets({ check = false } = {}) {
   function write(relative, source) {
@@ -79,11 +80,12 @@ function prepareAssets({ check = false } = {}) {
   );
   // Generate identities/dependencies before embedding this catalog in view-runtime.
   // Classic bundles also work when a browser forbids ES module imports over file://.
-  require("./file-workspace-bundle.cjs").fileWorkspaceBundle(
-    root,
-    write,
-    check,
-  );
+  const fileModules =
+    require("./file-workspace-bundle.cjs").fileWorkspaceBundle(
+      root,
+      write,
+      check,
+    );
   for (const [name, entry] of Object.entries({
     converter: "src/converter/mount.ts",
   })) {
@@ -104,6 +106,7 @@ function prepareAssets({ check = false } = {}) {
       write(path.relative(root, file.path), file.text.replace(/\r\n/g, "\n"));
     }
   }
+  require("./rummikub-worker.cjs").rummikubWorker(root, write);
   const games = [
     "2048",
     "minesweeper",
@@ -122,6 +125,7 @@ function prepareAssets({ check = false } = {}) {
     "jungle",
     "ultimate-ttt",
     "uno",
+    "rummikub",
     "aeroplane",
   ];
   const entries = games.map((id) => {
@@ -178,6 +182,12 @@ function prepareAssets({ check = false } = {}) {
         "assets/js/games/uno-ranking.js",
       );
     if (id === "aeroplane") rules.push("assets/js/games/aeroplane-ai.js");
+    if (id === "rummikub")
+      rules.push(
+        "assets/js/games/rummikub-ai.js",
+        "assets/js/games/rummikub-engine.js",
+        "assets/js/games/rummikub-grid.js",
+      );
     let archiveMetadata = {};
     if (id === "klotski") {
       const bank = { WorkTimeApp: { data: {} } };
@@ -189,12 +199,25 @@ function prepareAssets({ check = false } = {}) {
         retiredIds: bank.WorkTimeApp.data.klotskiRetired.map((l) => l.id),
       };
     }
+    const gameScript = "assets/js/games/" + id + ".js";
+    const style = "assets/css/" + id + ".css";
     return {
       ...metadata,
       ...archiveMetadata,
       rules,
-      source: "assets/js/games/" + id + ".js",
-      style: "assets/css/" + id + ".css",
+      source: gameScript,
+      style,
+      offline: extraGameAssets(root, id),
+      prefetchBytes: [...rules, gameScript, style].reduce(
+        (bytes, file) =>
+          bytes +
+          Buffer.byteLength(
+            fs
+              .readFileSync(path.join(root, file), "utf8")
+              .replace(/\r\n/g, "\n"),
+          ),
+        0,
+      ),
     };
   });
   write(
@@ -277,7 +300,7 @@ function prepareAssets({ check = false } = {}) {
         "legacy-conversion",
         "services/typing-storage",
         "services/vocabulary-storage",
-        "services/vocabulary-idle",
+        "services/background-activity",
         "archive",
         "ui/presentation",
         "ui/elements",
@@ -309,6 +332,7 @@ function prepareAssets({ check = false } = {}) {
         "ui/analysis-graphics",
         "ui/sidebar-scrollbars",
         "ui/sidebar-transition",
+        "ui/right-sidebar-motion",
         "ui/sidebar-panels",
         "controllers/templates",
         "controllers/secondary",
@@ -335,7 +359,6 @@ function prepareAssets({ check = false } = {}) {
   }
   const secondary = minify(
     [
-      "controllers/schedule-range",
       "controllers/settings",
       "controllers/personal-settings",
       "controllers/imports",
@@ -421,7 +444,6 @@ function prepareAssets({ check = false } = {}) {
       `services/${feature}-library`,
       ...(feature === "reader" ? ["services/reader-adapters"] : []),
       `controllers/${feature}`,
-      "controllers/workspace-expansion",
       "ui/runtime-import",
       `ui/${feature}`,
     ];
@@ -441,12 +463,7 @@ function prepareAssets({ check = false } = {}) {
     );
   }
   const typingRuntime = minify(
-    [
-      "typing-engine",
-      "../data/typing/catalog",
-      "controllers/workspace-expansion",
-      "ui/typing",
-    ]
+    ["typing-engine", "../data/typing/catalog", "ui/typing"]
       .map((name) =>
         fs.readFileSync(path.join(root, "assets/js", name + ".js"), "utf8"),
       )
@@ -461,7 +478,7 @@ function prepareAssets({ check = false } = {}) {
   );
   // Larger view definitions are staged after core services, before the app.
   const vocabularyRuntime = minify(
-    ["ui/vocabulary"]
+    ["services/vocabulary-local-dictionary", "ui/vocabulary"]
       .map((name) =>
         fs.readFileSync(path.join(root, "assets/js", name + ".js"), "utf8"),
       )
@@ -596,6 +613,7 @@ function prepareAssets({ check = false } = {}) {
     "media",
     "oa",
     "additions",
+    "offline-applications",
     "snake",
     "sudoku",
     "jump",
@@ -611,6 +629,7 @@ function prepareAssets({ check = false } = {}) {
     "jungle",
     "ultimate-ttt",
     "uno",
+    "rummikub",
     "aeroplane",
     "typing",
     "vocabulary",
@@ -725,7 +744,7 @@ function prepareAssets({ check = false } = {}) {
   }
   write(
     "offline-shell.js",
-    require("../lib/offline-shell.cjs").offlineShell(root),
+    require("../lib/offline-shell.cjs").offlineShell(root, { fileModules }),
   );
 }
 if (require.main === module)

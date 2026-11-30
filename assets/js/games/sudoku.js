@@ -776,7 +776,9 @@ WorkTimeApp.games.register({
       save();
       render();
       if (won) {
-        celebration.play(container.closest(".game-shell") || container);
+        celebration.play(
+          container.closest(".work-main, .game-shell") || container,
+        );
         coverView.focus("accept");
       }
     }

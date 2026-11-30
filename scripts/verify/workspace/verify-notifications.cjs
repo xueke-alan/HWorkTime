@@ -135,7 +135,7 @@ Object.assign(f.context, {
 });
 let source = read("assets/js/ui/notifications.js");
 if (process.argv.includes("--built")) {
-  source = read("_site/assets/js/ui/application-runtime.min.js");
+  source = read("_site/assets/js/ui/view-runtime.min.js");
   let assignment;
   function visit(node) {
     if (!node || typeof node !== "object") return;
@@ -768,3 +768,135 @@ console.log(
 console.log(
   "Painted scrollbar dragging, track input, overflow visibility and plain-language storage notices verified without a browser.",
 );
+
+async function verifyAnimatedClear() {
+  const clear = $("notificationClear");
+  const clickClear = () => clear.dispatchEvent({ type: "click" });
+  const waitForClear = () => new Promise(setImmediate);
+  const count = (tone) => $("notification" + tone + "Count").textContent;
+  function place(item, top) {
+    item.animate = () => assert.fail("Use the animation compatibility layer");
+    Object.assign(item.rect, { top, bottom: top + 12, height: 12 });
+    return item;
+  }
+  function add(text, top, tone = "info") {
+    notices.toast(text, tone);
+    return place(list.children.at(-1), top);
+  }
+  filter("all");
+  const only = add("last notification", 4);
+  clickClear();
+  assert.equal($("notificationEmpty").classList.contains("hidden"), true);
+  f.effects.at(-1).finish();
+  await waitForClear();
+  assert.equal(only.isConnected, false);
+  assert.equal($("notificationEmpty").classList.contains("hidden"), false);
+
+  const first = add("visible info", 4);
+  const second = add("partly visible info", 33);
+  const offscreen = add("offscreen info", 45);
+  const warning = add("filtered warning", 4, "warning");
+  const error = add("protected error", 4, "error");
+  filter("info");
+  list.scrollTop = 12;
+  let effectsStart = f.effects.length;
+  clickClear();
+  const effects = f.effects.slice(effectsStart);
+  assert.deepEqual(
+    effects.map((effect) => effect.element),
+    [first, second],
+  );
+  for (const effect of effects) {
+    assert.equal(effect.options.duration, 180);
+    assert.equal(effect.options.fill, "forwards");
+    assert.equal(effect.keyframes.at(-1).opacity, 0);
+    assert.equal(effect.keyframes.at(-1).transform, "translateY(-3px)");
+  }
+  assert.equal(count("All"), "5");
+  assert.equal(clear.disabled, true);
+  const arriving = add("arrived while clearing", 5);
+  clickClear();
+  f.frame();
+  assert.equal(list.scrollTop, 12);
+  assert.equal(f.effects.length, effectsStart + 2);
+  effects[0].finish();
+  await waitForClear();
+  assert.equal(first.isConnected, true);
+  assert.equal(count("All"), "6");
+  effects[1].finish();
+  await waitForClear();
+  assert.ok(effects.every((effect) => effect.cancelled));
+  assert.ok(
+    [first, second, offscreen, warning].every((item) => !item.isConnected),
+  );
+  assert.ok(error.isConnected && arriving.isConnected);
+  assert.equal(count("All"), "2");
+  assert.equal(clear.disabled, false);
+
+  filter("all");
+  const status = place($("setupNotice"), 21);
+  status.classList.remove("hidden");
+  notices.updateNotificationEmptyState();
+  effectsStart = f.effects.length;
+  clickClear();
+  const statusExit = f.effects.find(
+    (effect, index) => index >= effectsStart && effect.element === status,
+  );
+  assert.ok(statusExit);
+  status.classList.add("hidden");
+  notices.updateNotificationEmptyState();
+  status.classList.remove("hidden");
+  notices.updateNotificationEmptyState();
+  assert.equal(statusExit.cancelled, true);
+  f.effects.slice(effectsStart).forEach((effect) => effect.finish());
+  await waitForClear();
+  assert.equal(arriving.isConnected, false);
+  assert.equal(status.classList.contains("notification-dismissed"), false);
+  assert.equal(count("Warning"), "1");
+
+  clickClear();
+  const switching = f.effects.at(-1);
+  assert.equal(switching.element, status);
+  filter("error");
+  assert.equal(switching.cancelled, true);
+  assert.equal(count("All"), "1");
+  assert.equal(error.classList.contains("notification-filtered"), false);
+  filter("all");
+
+  const closingRow = add("cleared when panel closes", 5);
+  clickClear();
+  const closing = f.effects.at(-1);
+  assert.equal(closing.element, closingRow);
+  panel.hidden = true;
+  notices.updateNotificationEmptyState();
+  assert.equal(closing.cancelled, true);
+  assert.equal(closingRow.isConnected, false);
+  panel.hidden = false;
+  notices.updateNotificationEmptyState();
+
+  const reduced = add("reduced motion", 5);
+  reducedScroll = true;
+  effectsStart = f.effects.length;
+  clickClear();
+  reducedScroll = false;
+  assert.equal(reduced.isConnected, false);
+  assert.equal(f.effects.length, effectsStart);
+  assert.equal(count("All"), "1");
+
+  const disposingRow = add("controller disposed during clear", 5);
+  clickClear();
+  const disposing = f.effects.at(-1);
+  assert.equal(disposing.element, disposingRow);
+  notices.dispose();
+  await waitForClear();
+  assert.equal(disposing.cancelled, true);
+  assert.equal(f.frames.size, 0);
+  console.log(
+    "Notification clear animation, interruption and reduced motion verified without a browser.",
+  );
+}
+
+verifyAnimatedClear().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -1,132 +1,253 @@
 "use strict";
-/** settings controller. Instantiate once, then bind after all actions are connected. */
-WorkTimeApp.ui.secondary.settings = function (options) {
+/** The work tab shows today's saved schedule alongside a separate edit draft. */
+WorkTimeApp.ui.secondary.settings = function ({
+  core: C,
+  element: $,
+  model,
+  actions,
+  application,
+  clock,
+}) {
   const events = WorkTimeApp.ui.createEventScope();
-  const {
-    core: C,
-    element: $,
-    model,
-    actions,
-    escape: esc,
-    application,
-  } = options;
-  const rangeController = WorkTimeApp.ui.createScheduleRangeController({
-    element: $,
-    rangeForChoice: C.scheduleRangeForChoice,
-    today: options.clock.today,
-  });
-  let editingDate = model.selected,
-    originalDraft = "",
-    preferredRange = null,
-    pendingLeave = null;
+  const { fieldErrors, workspaceViews } = WorkTimeApp.ui;
+  const t = WorkTimeApp.i18n.t;
+  const scheduleError = $("settingsError");
+  const overtimeError = $("overtimeRequirementsError");
+  let originalDraft = "",
+    loadedRequirements = null,
+    pendingLeave = null,
+    editingSchedule = false,
+    savingSchedule = false,
+    bound = false;
 
-  function refreshSettings() {
-    if (hasScheduleDraft()) return;
-    editingDate = model.selected;
-    preferredRange = null;
-    loadSchedule(C.scheduleForDate(model.state, editingDate));
-    const requirements = model.state.overtimeRequirements;
-    for (let i = 0; i < 5; i++)
-      WorkTimeApp.ui.workspaceViews.setNumberValue(
-        $("overtimeRequirement" + i),
-        requirements[i] === null ? "" : (requirements[i] / 60).toFixed(1),
-      );
-    WorkTimeApp.ui.fieldErrors.clear($("settingsError"));
+  function scheduleInputs() {
+    return [
+      $("standardStart"),
+      $("standardEnd"),
+      ...$("breaksList").querySelectorAll("input"),
+    ];
   }
-  function readSettingsBreaks() {
+  function draftValues() {
+    return scheduleInputs().map((input) => input.value);
+  }
+  function hasScheduleDraft() {
+    return editingSchedule && JSON.stringify(draftValues()) !== originalDraft;
+  }
+  function clockTime(minutes) {
+    return C.pad(Math.floor(minutes / 60)) + ":" + C.pad(minutes % 60);
+  }
+  function renderCurrentSchedule() {
+    const today = clock.today();
+    const schedule = C.scheduleForDate(model.state, today);
+    const work = schedule.workStart + "–" + schedule.workEnd;
+    const breaks = schedule.breaks
+      .map(({ start, end }) => clockTime(start) + "–" + clockTime(end))
+      .join(" · ");
+    $("currentScheduleTitle").textContent = t("settings.currentSchedule", {
+      date: today.replaceAll("-", "/"),
+    });
+    $("currentScheduleWork").textContent = work;
+    $("currentScheduleBreaks").textContent =
+      breaks || t("settings.noBreakHours");
+    return schedule;
+  }
+  function loadSchedule(todaySchedule, force = false) {
+    const date = model.calendarSelected;
+    const dateInput = $("scheduleRangeDate");
+    if (dateInput.value !== (date ?? ""))
+      workspaceViews.setDateValue(dateInput, date ?? "");
+    if (savingSchedule || (!force && hasScheduleDraft())) return;
+    const schedule = date
+      ? C.scheduleForDate(model.state, date)
+      : todaySchedule;
+    const values = [schedule.workStart, schedule.workEnd];
+    for (let i = 0; i < 2; i++) {
+      const rest = schedule.breaks[i];
+      values.push(
+        rest ? clockTime(rest.start) : "",
+        rest ? clockTime(rest.end) : "",
+      );
+    }
+    const snapshot = JSON.stringify(values);
+    if (!force && snapshot === originalDraft) return;
+    scheduleInputs().forEach((input, index) =>
+      workspaceViews.setTimeValue(input, values[index]),
+    );
+    originalDraft = snapshot;
+    fieldErrors.clear(scheduleError);
+  }
+  function refreshSettings(renderPreview = true) {
+    loadSchedule(renderCurrentSchedule());
+    syncScheduleControls();
+    if (!savingSchedule) updateSchedulePreview(renderPreview);
+    const requirements = model.state.overtimeRequirements;
+    if (requirements === loadedRequirements) return;
+    loadedRequirements = requirements;
+    requirements.forEach((minutes, index) =>
+      workspaceViews.setNumberValue(
+        $("overtimeRequirement" + index),
+        minutes === null ? "" : (minutes / 60).toFixed(1),
+      ),
+    );
+  }
+  function readSchedule() {
+    const [workStart, workEnd, ...breakTimes] = draftValues();
     const breaks = [];
-    for (const row of $("breaksList").children) {
-      const start = row.querySelector(".breakstart").value.trim(),
-        end = row.querySelector(".breakend").value.trim();
+    for (let i = 0; i < breakTimes.length; i += 2) {
+      const start = breakTimes[i].trim(),
+        end = breakTimes[i + 1].trim();
       if (!start && !end) continue;
       const a = C.breakMin(start),
         b = C.breakMin(end);
       if (a === null || b === null || a >= b || a === 1440)
-        throw Error(WorkTimeApp.i18n.t("copy.4e08bf2cca"));
+        throw Error(t("copy.4e08bf2cca"));
       breaks.push({ start: a, end: b });
     }
-    return breaks;
+    return C.validateSchedule({ workStart, workEnd, breaks });
   }
-  function rawDraft() {
-    return JSON.stringify([
-      $("standardStart").value,
-      $("standardEnd").value,
-      [...$("breaksList").children].map((row) =>
-        [...row.querySelectorAll("input")].map((input) => input.value),
-      ),
-    ]);
+  function resetRange() {
+    workspaceViews.scheduleRangeChoice.value = "day";
   }
-  function hasScheduleDraft() {
-    return rawDraft() !== originalDraft;
-  }
-  function readSchedule() {
-    return C.validateSchedule({
-      workStart: $("standardStart").value,
-      workEnd: $("standardEnd").value,
-      breaks: readSettingsBreaks(),
-    });
-  }
-  function loadSchedule(schedule) {
-    WorkTimeApp.ui.workspaceViews.setTimeValue(
-      $("standardStart"),
-      schedule.workStart,
+  function readRange() {
+    return C.scheduleRangeForChoice(
+      workspaceViews.scheduleRangeChoice.value,
+      model.calendarSelected,
     );
-    WorkTimeApp.ui.workspaceViews.setTimeValue(
-      $("standardEnd"),
-      schedule.workEnd,
-    );
-    const fmt = (m) => C.pad(Math.floor(m / 60)) + ":" + C.pad(m % 60);
-    const rows = Array.from(
-      { length: Math.max(2, schedule.breaks.length) },
-      (_, i) => {
-        const value = schedule.breaks[i];
-        return {
-          start: value ? fmt(value.start) : "",
-          end: value ? fmt(value.end) : "",
-        };
-      },
-    );
-    // Reset unsaved DOM edits even when the newly selected schedule has identical values.
-    WorkTimeApp.ui.workspaceViews.dispose($("breaksList"));
-    WorkTimeApp.ui.workspaceViews.BreakFields($("breaksList"), {
-      rows,
-      startLabel: WorkTimeApp.i18n.t("settings.breakStart"),
-      endLabel: WorkTimeApp.i18n.t("settings.breakEnd"),
-      clearLabel: WorkTimeApp.i18n.t("settings.clearBreak"),
-    });
-    originalDraft = rawDraft();
-    updateSchedulePreview();
   }
-  function updateSchedulePreview() {
-    $("scheduleEditingDate").textContent =
-      WorkTimeApp.i18n.t("copy.b5b41e6754") +
-      editingDate +
-      WorkTimeApp.i18n.t("copy.47cbad548a") +
-      (hasScheduleDraft() ? WorkTimeApp.i18n.t("copy.5db8ce7daa") : "");
+  function updateSchedulePreview(render, reportErrors = false) {
+    if (!editingSchedule) return;
+    let preview = { schedule: null, start: null, end: null };
     try {
-      readSchedule();
-      WorkTimeApp.ui.fieldErrors.clear($("settingsError"));
+      if (model.calendarSelected)
+        preview = { schedule: readSchedule(), ...readRange() };
+      if (reportErrors) fieldErrors.clear(scheduleError);
     } catch (error) {
-      WorkTimeApp.ui.fieldErrors.show($("settingsError"), {
-        code: "VALIDATION",
-        message: error.message,
-      });
+      if (reportErrors)
+        fieldErrors.show(scheduleError, {
+          code: "VALIDATION",
+          message: error.userMessage || error.message,
+        });
     }
+    if (JSON.stringify(model.schedulePreview) === JSON.stringify(preview))
+      return;
+    model.schedulePreview = preview;
+    if (render) actions.renderSchedulePreview();
   }
-  function describeSchedule(schedule) {
-    const fmt = (m) => C.pad(Math.floor(m / 60)) + ":" + C.pad(m % 60);
-    return (
-      schedule.workStart +
-      "–" +
-      schedule.workEnd +
-      WorkTimeApp.i18n.t("copy.33bc47eea7") +
-      C.hours(schedule.standardMinutes) +
-      WorkTimeApp.i18n.t("copy.7f5ae7de18") +
-      (schedule.breaks.map((r) => fmt(r.start) + "–" + fmt(r.end)).join("、") ||
-        WorkTimeApp.i18n.t("copy.1a8b4ad549"))
-    );
+  function syncScheduleControls() {
+    const toggle = $("scheduleEditToggle");
+    const label = t(editingSchedule ? "copy.4d0b4688c7" : "settings.edit");
+    toggle.disabled = savingSchedule;
+    toggle.dataset.editing = String(editingSchedule);
+    $("scheduleEditToggleLabel").textContent = label;
+    toggle.dataset.hintText = editingSchedule
+      ? label
+      : t("settings.editSchedule");
+    toggle
+      .querySelector("use")
+      .setAttribute("href", editingSchedule ? "#icon-close" : "#icon-edit");
+    const locked = !editingSchedule || savingSchedule;
+    $("scheduleEditFields").disabled = locked;
+    workspaceViews.scheduleRangeChoice.disabled = locked;
+    const cannotApply = locked || !model.calendarSelected;
+    $("scheduleConfirm").disabled = cannotApply;
+    $("scheduleDraftApply").disabled = cannotApply;
+    $("overtimeRequirementsFields").disabled =
+      editingSchedule || savingSchedule;
+    $("settingsGeneralTab").disabled = editingSchedule;
+    $("settingsPersonalTab").disabled = editingSchedule;
+  }
+  function endScheduleEdit(render = true, focus = false) {
+    editingSchedule = false;
+    model.schedulePreview = null;
+    loadSchedule(renderCurrentSchedule(), true);
+    resetRange();
+    syncScheduleControls();
+    if (render) actions.renderSchedulePreview();
+    if (focus) $("scheduleEditToggle").focus({ preventScroll: true });
+  }
+  function toggleScheduleEdit() {
+    if (savingSchedule) return;
+    if (editingSchedule) {
+      endScheduleEdit(true, true);
+      return;
+    }
+    let ready;
+    try {
+      ready = actions.showScheduleMonth();
+    } catch (error) {
+      if (bound)
+        fieldErrors.show(scheduleError, {
+          code: "VALIDATION",
+          message: error.userMessage || error.message,
+        });
+    }
+    if (
+      !ready ||
+      !bound ||
+      $("settingsPane").hidden ||
+      $("settingsDialog").hidden
+    )
+      return;
+    loadSchedule(renderCurrentSchedule(), true);
+    resetRange();
+    editingSchedule = true;
+    syncScheduleControls();
+    updateSchedulePreview(true);
+    $("standardStart").focus({ preventScroll: true });
+  }
+  function setSavingSchedule(saving) {
+    savingSchedule = saving;
+    syncScheduleControls();
+    $("settingsForm").setAttribute("aria-busy", String(saving));
+  }
+  async function applySchedule(continuation) {
+    if (!editingSchedule || savingSchedule || !model.calendarSelected) return;
+    let candidate;
+    try {
+      const range = readRange();
+      candidate = C.applyScheduleRange(
+        model.state,
+        readSchedule(),
+        range.start,
+        range.end,
+      );
+    } catch (error) {
+      actions.open("settingsDialog");
+      fieldErrors.show(scheduleError, {
+        code: "VALIDATION",
+        message: error.userMessage || error.message,
+      });
+      return;
+    }
+    fieldErrors.clear(scheduleError);
+    setSavingSchedule(true);
+    try {
+      const result = await application.applySchedule(candidate);
+      if (!result.persisted)
+        throw Error(result.error?.message || t("copy.3b3b385082"));
+    } catch (error) {
+      if (!bound) return;
+      setSavingSchedule(false);
+      refreshSettings();
+      actions.open("settingsDialog");
+      fieldErrors.show(scheduleError, {
+        code: "SAVE_FAILED",
+        message:
+          t("copy.53e34e04b0") +
+          WorkTimeApp.i18n.message(error.message) +
+          t("copy.2ee102ceda"),
+      });
+      return;
+    }
+    if (!bound) return;
+    setSavingSchedule(false);
+    endScheduleEdit(false, !continuation);
+    actions.render();
+    actions.toast(t("copy.68847eebb3"));
+    continuation?.();
   }
   function requestSettingsLeave(continuation) {
+    if (savingSchedule) return;
     if (!hasScheduleDraft()) {
       continuation();
       return;
@@ -140,127 +261,57 @@ WorkTimeApp.ui.secondary.settings = function (options) {
       return;
     }
     requestSettingsLeave(() => {
-      actions.closeSettings();
-      continuation();
-    });
-  }
-  function openScheduleRange() {
-    try {
-      const schedule = readSchedule();
-      const fmt = (m) => C.pad(Math.floor(m / 60)) + ":" + C.pad(m % 60);
-      $("scheduleDraftSummary").innerHTML =
-        WorkTimeApp.i18n.t("copy.2d6cb608fd") +
-        esc(schedule.workStart + "–" + schedule.workEnd) +
-        WorkTimeApp.i18n.t("copy.6582dde62a") +
-        esc(C.hours(schedule.standardMinutes)) +
-        WorkTimeApp.i18n.t("copy.67bce3b1e9") +
-        (schedule.breaks.length
-          ? schedule.breaks
-              .map(
-                (r) =>
-                  '<span class="schedule-break-chip">' +
-                  fmt(r.start) +
-                  "–" +
-                  fmt(r.end) +
-                  "</span>",
-              )
-              .join("")
-          : WorkTimeApp.i18n.t("copy.7e233e4c7e")) +
-        "</div></div>";
-    } catch (error) {
-      // A retained draft can be applied from any settings tab. Reveal its
-      // validation feedback before returning control to the user.
-      actions.open("settingsDialog");
-      WorkTimeApp.ui.fieldErrors.show($("settingsError"), {
-        code: "VALIDATION",
-        message: error.message,
-      });
-      pendingLeave = null;
-      return;
-    }
-    rangeController.open({ preferred: preferredRange, editingDate });
-    renderScheduleList();
-    actions.open("scheduleRangeDialog");
-  }
-  function renderScheduleList() {
-    const items = [
-      { start: null, end: null, schedule: model.state.settings },
-      ...model.state.scheduleRanges,
-    ];
-    const fmt = (m) => C.pad(Math.floor(m / 60)) + ":" + C.pad(m % 60);
-    const choices = items.map((r, i) => {
-      const title = r.start
-        ? r.start +
-          WorkTimeApp.i18n.t("copy.9f96f7e891") +
-          (r.end || WorkTimeApp.i18n.t("copy.5971bd41a3"))
-        : WorkTimeApp.i18n.t("copy.32fdb2d9ea");
-      const selected =
-        !!preferredRange &&
-        preferredRange.start === r.start &&
-        preferredRange.end === r.end;
-      return {
-        title,
-        selected,
-        label: title + "，" + describeSchedule(r.schedule),
-        hours: C.hours(r.schedule.standardMinutes),
-        detail:
-          r.schedule.workStart +
-          "–" +
-          r.schedule.workEnd +
-          WorkTimeApp.i18n.t("copy.846ab5a883") +
-          (r.schedule.breaks
-            .map((b) => fmt(b.start) + "–" + fmt(b.end))
-            .join("、") || WorkTimeApp.i18n.t("copy.1a8b4ad549")),
-      };
-    });
-    WorkTimeApp.ui.workspaceViews.ScheduleChoices($("scheduleList"), {
-      items: choices,
+      actions.closeSettings({ after: continuation });
     });
   }
   function guardSettingsClose(event) {
-    if (!hasScheduleDraft()) return;
+    if (!savingSchedule && !hasScheduleDraft()) return;
     event.preventDefault();
     requestSettingsLeave(() => actions.closeSettings());
   }
+  let resumingNavigation = false;
   function guardNavigation(event) {
-    if ($("settingsPane").hidden) return;
-    // Agenda controls guard the editor action themselves, including pointer
-    // gestures that open it without a click.
+    if ($("settingsPane").hidden || resumingNavigation) return;
+    // Agenda controls guard their own editor actions, including pointer gestures.
     if (
       event.target.closest(
         "#calendar :is([data-agenda-edit], [data-agenda-date])",
       )
     )
       return;
-    const target = event.target.closest(
-      "#calendar .day[data-date], #calendar [data-year-date], #prevMonth, #nextMonth, #todayButton, #monthTitle, #agendaMode, #batchToggle, #restore, #analysisToggle, .notification-tab, .tool-card, .vocabulary-mini-expand",
-    );
+    const target =
+      event.target.closest(
+        "#agendaMode, #batchToggle, #restore, #analysisToggle, .notification-tab, .tool-card, .vocabulary-mini-expand",
+      ) ||
+      (editingSchedule && event.target.closest("#monthTitle"));
     if (!target) return;
-    const keepSettings = target.matches(
-      "#calendar .day[data-date], #calendar [data-year-date], #prevMonth, #nextMonth, #todayButton, #monthTitle",
-    );
-    if (keepSettings && !hasScheduleDraft()) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     const shiftKey = event.shiftKey;
     const resume = () => {
-      target.dispatchEvent(
-        new MouseEvent("click", { bubbles: true, shiftKey }),
-      );
+      resumingNavigation = true;
+      try {
+        target.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, shiftKey }),
+        );
+      } finally {
+        resumingNavigation = false;
+      }
     };
-    if (keepSettings) requestSettingsLeave(resume);
-    else if (target.matches(".vocabulary-mini-expand"))
+    if (target.matches(".vocabulary-mini-expand"))
       requestSettingsLeave(() => {
         actions.closeSettings({ animate: false });
         WorkTimeApp.ui.vocabulary.open({ fromSettings: true });
       });
+    else if (
+      target.matches("#agendaMode, #batchToggle, #analysisToggle, #monthTitle")
+    )
+      requestSettingsLeave(resume);
     else requestSettingsExit(resume);
   }
   function trapScheduleFocus(event) {
     if (event.key !== "Tab") return;
-    const modal = document.querySelector(
-      "#scheduleRangeDialog:modal, #scheduleDraftDialog:modal",
-    );
+    const modal = document.querySelector("#scheduleDraftDialog:modal");
     if (!modal) return;
     const controls = [
       ...modal.querySelectorAll("button, input, select, [tabindex]"),
@@ -291,19 +342,59 @@ WorkTimeApp.ui.secondary.settings = function (options) {
     event.preventDefault();
     event.returnValue = "";
   }
-
-  let bound = false;
+  function requirementMinutes(input) {
+    return input.value === ""
+      ? null
+      : Number((Number(input.value) * 60).toFixed(2));
+  }
+  async function saveRequirements() {
+    if (editingSchedule || savingSchedule) return;
+    try {
+      const requirements = C.validateOvertimeRequirements(
+        Array.from({ length: 5 }, (_, i) => {
+          const input = $("overtimeRequirement" + i);
+          if (input.validity.badInput || !input.validity.valid)
+            throw Error(t("copy.1c37af8ae2"));
+          return requirementMinutes(input);
+        }),
+      );
+      fieldErrors.clear(overtimeError);
+      const result = await application.saveSettings(
+        model.state.settings,
+        requirements,
+      );
+      if (!result.persisted)
+        fieldErrors.show(overtimeError, {
+          code: "UNSAVED",
+          message: t("copy.3b3b385082"),
+        });
+      if (result.changed) actions.render();
+      if (!result.persisted) actions.saveFeedback(false, t("copy.594854becd"));
+    } catch (error) {
+      fieldErrors.show(overtimeError, {
+        code: "VALIDATION",
+        message: error.userMessage || error.message,
+      });
+    }
+  }
   function bind() {
     if (bound) return;
     bound = true;
+    originalDraft = JSON.stringify(draftValues());
+    syncScheduleControls();
     events.listen(document, "worktime:languagechange", () => {
-      updateSchedulePreview();
-      renderScheduleList();
+      renderCurrentSchedule();
+      syncScheduleControls();
     });
-    rangeController.bind();
-    originalDraft = rawDraft();
-    events.listen($("settingsPane"), "settings-open", refreshSettings);
-
+    events.listen($("settingsPane"), "settings-open", () => {
+      loadedRequirements = null;
+      resetRange();
+      refreshSettings();
+    });
+    events.listen($("settingsPane"), "settings-closed", () => {
+      if (editingSchedule) endScheduleEdit();
+    });
+    events.handler($("scheduleEditToggle"), "onclick", toggleScheduleEdit);
     for (let i = 0; i < 5; i++)
       events.listen($("overtimeRequirement" + i), "blur", (event) => {
         const input = event.target,
@@ -315,89 +406,22 @@ WorkTimeApp.ui.secondary.settings = function (options) {
           value >= 0 &&
           value <= 24
         )
-          WorkTimeApp.ui.workspaceViews.setNumberValue(input, value.toFixed(1));
+          workspaceViews.setNumberValue(input, value.toFixed(1));
       });
-    const saveSettings = async () => {
-      try {
-        const requirements = C.validateOvertimeRequirements(
-          Array.from({ length: 5 }, (_, i) => {
-            const input = $("overtimeRequirement" + i);
-            if (input.validity.badInput || !input.validity.valid)
-              throw Error(WorkTimeApp.i18n.t("copy.1c37af8ae2"));
-            return input.value === ""
-              ? null
-              : Number((Number(input.value) * 60).toFixed(2));
-          }),
-        );
-        WorkTimeApp.ui.fieldErrors.clear($("settingsError"));
-        const result = await application.saveSettings(
-          model.state.settings,
-          requirements,
-        );
-        if (!result.persisted)
-          WorkTimeApp.ui.fieldErrors.show($("settingsError"), {
-            code: "UNSAVED",
-            message: WorkTimeApp.i18n.t("copy.3b3b385082"),
-          });
-        if (result.changed) actions.render();
-        if (!result.persisted)
-          actions.saveFeedback(false, WorkTimeApp.i18n.t("copy.594854becd"));
-      } catch (error) {
-        WorkTimeApp.ui.fieldErrors.show($("settingsError"), {
-          code: "VALIDATION",
-          message: error.userMessage || error.message,
-        });
-      }
+    const onScheduleInput = () => {
+      if (!editingSchedule || savingSchedule) return;
+      updateSchedulePreview(true, true);
     };
-    const onSettingsInput = (event) => {
-      if (event.target.closest(".settings-schedule")) updateSchedulePreview();
-      else saveSettings();
-    };
-    events.handler($("settingsForm"), "oninput", onSettingsInput);
-    events.handler($("settingsForm"), "onchange", onSettingsInput);
-    events.handler($("settingsForm"), "onsubmit", (event) => {
+    for (const type of ["input", "change"]) {
+      events.listen($("overtimeRequirementsForm"), type, saveRequirements);
+      events.listen($("settingsForm"), type, onScheduleInput);
+    }
+    events.listen($("overtimeRequirementsForm"), "submit", (event) =>
+      event.preventDefault(),
+    );
+    events.listen($("settingsForm"), "submit", (event) => {
       event.preventDefault();
-      openScheduleRange();
-    });
-    events.handler($("scheduleApplyOpen"), "onclick", () => {
-      pendingLeave = null;
-      openScheduleRange();
-    });
-    events.handler($("scheduleRangeForm"), "onsubmit", async (event) => {
-      event.preventDefault();
-      try {
-        const range = rangeController.read();
-        const candidate = C.applyScheduleRange(
-          model.state,
-          readSchedule(),
-          range.start,
-          range.end,
-        );
-        const result = await application.applySchedule(candidate);
-        if (!result.persisted)
-          throw Error(
-            WorkTimeApp.i18n.t("copy.53e34e04b0") +
-              WorkTimeApp.i18n.message(result.error.message) +
-              WorkTimeApp.i18n.t("copy.2ee102ceda"),
-          );
-        const continuation = pendingLeave;
-        pendingLeave = null;
-        originalDraft = rawDraft();
-        $("scheduleRangeDialog").close();
-        preferredRange = null;
-        loadSchedule(C.scheduleForDate(model.state, editingDate));
-        WorkTimeApp.ui.fieldErrors.clear($("settingsError"));
-        actions.render();
-        actions.toast(WorkTimeApp.i18n.t("copy.68847eebb3"));
-        continuation?.();
-      } catch (error) {
-        $("scheduleRangeError").textContent = WorkTimeApp.i18n.message(
-          error.message,
-        );
-      }
-    });
-    events.listen($("scheduleRangeDialog"), "close", () => {
-      pendingLeave = null;
+      return applySchedule();
     });
     events.handler($("scheduleDraftContinue"), "onclick", () => {
       pendingLeave = null;
@@ -406,34 +430,18 @@ WorkTimeApp.ui.secondary.settings = function (options) {
     events.handler($("scheduleDraftDiscard"), "onclick", () => {
       const continuation = pendingLeave;
       pendingLeave = null;
-      loadSchedule(C.scheduleForDate(model.state, editingDate));
+      endScheduleEdit();
       $("scheduleDraftDialog").close();
       continuation?.();
     });
     events.handler($("scheduleDraftApply"), "onclick", () => {
+      const continuation = pendingLeave;
+      pendingLeave = null;
       $("scheduleDraftDialog").close();
-      openScheduleRange();
+      return applySchedule(continuation);
     });
     events.listen($("scheduleDraftDialog"), "cancel", () => {
       pendingLeave = null;
-    });
-    events.handler($("scheduleList"), "onclick", (event) => {
-      const button = event.target.closest("[data-schedule-index]");
-      if (!button) return;
-      const index = Number(button.dataset.scheduleIndex);
-      const r = index
-        ? model.state.scheduleRanges[index - 1]
-        : { start: null, end: null, schedule: model.state.settings };
-      requestSettingsLeave(() => {
-        if (r.start) editingDate = r.start;
-        loadSchedule(r.schedule);
-        preferredRange = {
-          choice: r.start ? "custom" : "all",
-          start: r.start,
-          end: r.end,
-        };
-        openScheduleRange();
-      });
     });
     events.listen(
       $("settingsPane"),
@@ -445,35 +453,27 @@ WorkTimeApp.ui.secondary.settings = function (options) {
     events.listen(document, "keydown", trapScheduleFocus);
   }
 
-  function dispose() {
-    rangeController.dispose();
-    WorkTimeApp.ui.workspaceViews.dispose($("breaksList"));
-    events.dispose();
-    bound = false;
-  }
   return {
     bind,
-    dispose,
+    dispose() {
+      model.schedulePreview = null;
+      events.dispose();
+      bound = false;
+    },
     refreshSettings,
     hasScheduleDraft,
     requestSettingsLeave,
     requestSettingsExit,
     onSaveRecovered() {
-      WorkTimeApp.ui.fieldErrors.saved($("settingsError"));
+      fieldErrors.saved(overtimeError);
     },
     hasDraft() {
-      if (hasScheduleDraft()) return true;
+      if (savingSchedule || hasScheduleDraft()) return true;
       if ($("settingsPane").hidden) return false;
-      for (let i = 0; i < 5; i++) {
+      return model.state.overtimeRequirements.some((minutes, i) => {
         const input = $("overtimeRequirement" + i);
-        if (!input.validity.valid) return true;
-        const minutes =
-          input.value === ""
-            ? null
-            : Number((Number(input.value) * 60).toFixed(2));
-        if (minutes !== model.state.overtimeRequirements[i]) return true;
-      }
-      return false;
+        return !input.validity.valid || requirementMinutes(input) !== minutes;
+      });
     },
   };
 };

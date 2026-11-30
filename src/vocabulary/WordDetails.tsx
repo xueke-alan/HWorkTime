@@ -1,56 +1,63 @@
 import Button from "antd/es/button";
+import Tabs, { type TabsProps, type TabsRef } from "antd/es/tabs";
 import { useRef, useState } from "react";
-import {
-  MorphologyDetails,
-  type MorphologyDetailsProps,
-} from "./WordMorphology";
+import { MoreIcon } from "../tabler-icons";
 
 const t = (key: string) => WorkTimeApp.i18n.t("vocabulary." + key);
+interface AudioReference {
+  offset: number;
+  size: number;
+  sha256: string;
+}
+type ExampleAudio = Partial<Record<"uk" | "us", AudioReference>>;
 interface Example {
   en: string;
   zh: string;
+  audio?: ExampleAudio;
 }
-interface Word {
-  word: string;
-  examples?: Example[];
+interface LocalDetails {
+  senses?: { pos: string; en: string; zh: string; examples: Example[] }[];
   forms?: string[];
-  mnemonic?: string;
+  collocations?: string[];
+  idioms?: string[];
+  phrasalVerbs?: string[];
+  family?: string[];
+  derived?: string[];
+  origin?: string[];
+  morphology?: string[];
 }
-type Speak = (sentence: string, synthesis: (busy: boolean) => void) => void;
+type Speak = (sentence: string, audio: ExampleAudio) => void;
 function ExampleSentence({
   example,
   word,
+  accent,
   disabled,
   speak,
 }: {
   example: Example;
   word: string;
+  accent: string;
   disabled: boolean;
   speak: Speak;
 }) {
-  const [loading, setLoading] = useState(false);
   const index = example.en.toLowerCase().indexOf(word.toLowerCase());
+  const audio = example.audio;
   return (
     <div className="vocabulary-example">
       <p>
-        <Button
-          type="text"
-          className="vocabulary-example-play"
-          aria-label={t("play") + ": " + example.en}
-          disabled={disabled}
-          aria-busy={loading || undefined}
-          onClick={() => speak(example.en, setLoading)}
-        >
-          {loading ? (
-            <svg className="site-audio-spinner" aria-hidden="true">
-              <use href="#icon-progress-activity" />
-            </svg>
-          ) : (
+        {audio && audio[accent === "uk" ? "uk" : "us"] && (
+          <Button
+            type="text"
+            className="vocabulary-example-play"
+            aria-label={t("play") + " · " + example.en}
+            disabled={disabled}
+            onClick={() => speak(example.en, audio)}
+          >
             <svg className="ui-icon" aria-hidden="true">
               <use href="#icon-text-to-speech" />
             </svg>
-          )}
-        </Button>
+          </Button>
+        )}
         {index < 0 ? (
           example.en
         ) : (
@@ -65,50 +72,129 @@ function ExampleSentence({
     </div>
   );
 }
+
 export interface DetailsProps {
-  entry: Word;
+  entry: { id: string; word: string };
+  local?: LocalDetails;
+  accent: string;
   disabled: boolean;
   speak: Speak;
-  morphologyDetails?: MorphologyDetailsProps;
 }
 export function WordDetails({
   entry,
+  local,
+  accent,
   disabled,
   speak,
-  morphologyDetails,
 }: DetailsProps) {
+  const [selected, setSelected] = useState<string>();
+  const tabs = useRef<TabsRef>(null);
+  const senses = local?.senses || [];
+  const fields = [
+    ["forms", local?.forms],
+    ["dictionaryCollocations", local?.collocations],
+    ["dictionaryIdioms", local?.idioms],
+    ["dictionaryPhrasalVerbs", local?.phrasalVerbs],
+    ["dictionaryFamily", local?.family],
+    ["dictionaryDerived", local?.derived],
+    ["dictionaryOrigin", local?.origin],
+    ["morphologyMemory", local?.morphology],
+  ] as const;
+  const pending = fields
+    .filter(([, values]) => !values?.length)
+    .map(([label]) => t(label));
+  if (!senses.length) pending.unshift(t("dictionarySenses"));
+  if (!senses.some((sense) => sense.examples.length))
+    pending.unshift(t("examples"));
+  const items: NonNullable<TabsProps["items"]> = [];
+  if (senses.length) {
+    items.push({
+      key: "dictionarySenses",
+      label: t("dictionarySenses"),
+      children: (
+        <ol className="vocabulary-dictionary-senses">
+          {senses.map(({ en, zh, pos, examples }, index) => (
+            <li key={index}>
+              {pos && <small>{pos}</small>}
+              <p lang="en">{en}</p>
+              <p>{zh}</p>
+              {examples.map((example, exampleIndex) => (
+                <ExampleSentence
+                  key={exampleIndex}
+                  word={entry.word}
+                  {...{ example, accent, disabled, speak }}
+                />
+              ))}
+            </li>
+          ))}
+        </ol>
+      ),
+    });
+  }
+  for (const [title, values] of fields) {
+    if (!values?.length) continue;
+    items.push({
+      key: title,
+      label: t(title),
+      children:
+        title === "dictionaryOrigin" || title === "forms" ? (
+          values.map((value) => <p key={value}>{value}</p>)
+        ) : (
+          <p lang="en">{values.join(" · ")}</p>
+        ),
+    });
+  }
+  const pendingContent = (
+    <p className="vocabulary-muted">{pending.join(" · ")}</p>
+  );
+  if (!items.length) {
+    return (
+      <section className="vocabulary-detail-section">
+        <h4>{t("dictionaryPending")}</h4>
+        {pendingContent}
+      </section>
+    );
+  }
+  if (pending.length) {
+    items.push({
+      key: "dictionaryPending",
+      label: t("dictionaryPending"),
+      children: pendingContent,
+    });
+  }
+  const activeKey =
+    items.find(({ key }) => key === selected)?.key ?? items[0].key;
   return (
-    <>
-      <section className="vocabulary-detail-section">
-        <h4>{t("examples")}</h4>
-        {entry.examples?.length ? (
-          entry.examples.map((example, index) => (
-            <ExampleSentence
-              key={index}
-              word={entry.word}
-              {...{ example, disabled, speak }}
-            />
-          ))
-        ) : (
-          <p className="vocabulary-muted">{t("noExamples")}</p>
-        )}
-      </section>
-      {entry.mnemonic && (
-        <section className="vocabulary-detail-section">
-          <h4>{t("mnemonic")}</h4>
-          <p>{entry.mnemonic}</p>
-        </section>
-      )}
-      {morphologyDetails && <MorphologyDetails {...morphologyDetails} />}
-      <section className="vocabulary-detail-section">
-        <h4>{t("forms")}</h4>
-        {entry.forms?.length ? (
-          entry.forms.map((form, index) => <p key={index}>{form}</p>)
-        ) : (
-          <p className="vocabulary-muted">{t("noForms")}</p>
-        )}
-      </section>
-    </>
+    <Tabs
+      ref={tabs}
+      className="vocabulary-detail-tabs"
+      classNames={{
+        header: "vocabulary-detail-tab-list",
+        content: "vocabulary-detail-pane",
+        popup: { root: "vocabulary-detail-tabs-popup" },
+      }}
+      size="small"
+      tabPlacement="top"
+      tabBarGutter={16}
+      destroyOnHidden
+      more={{ trigger: ["click"] }}
+      moreIcon={
+        <MoreIcon
+          size="1em"
+          role="img"
+          aria-hidden={false}
+          aria-label={t("more")}
+        />
+      }
+      locale={{ dropdownAriaLabel: t("more") }}
+      items={items}
+      activeKey={activeKey}
+      onChange={(key) => {
+        setSelected(key);
+        const page = tabs.current?.nativeElement?.closest(".vocabulary-page");
+        if (page) page.scrollTop = 0;
+      }}
+    />
   );
 }
 interface Review {

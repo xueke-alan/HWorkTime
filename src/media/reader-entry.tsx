@@ -3,6 +3,11 @@ import { mountReaderShelf } from "./ReaderShelf";
 import { CaretLeftIcon, BooksIcon, SidebarSimpleIcon } from "../tabler-icons";
 import { mountView } from "../mount-view";
 import { useLanguage } from "../ApplicationTheme";
+import { createMediaSelectGroup } from "./selects";
+
+export function registerReaderViews() {
+  Object.assign(WorkTimeApp.ui, { mountReaderToolbar, createMediaSelectGroup });
+}
 
 type Props = {
   reading: boolean;

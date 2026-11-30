@@ -1,12 +1,16 @@
 import { useRef } from "react";
+import { useLanguage } from "../ApplicationTheme";
 import TimeInput, { type TimeInputHandle } from "../components/TimeInput";
 import TimeRange from "../components/TimeRange";
 import { useTimeRange } from "../components/time-range";
+import { DayResetButton } from "./DayActions";
 import { NumberField } from "./number-field";
 import Button from "antd/es/button";
 import Card from "antd/es/card";
-import Compact from "antd/es/space/Compact";
 import { SidebarHeader } from "./SidebarLayout";
+import ToolbarSegmented from "./ToolbarSegmented";
+import { batchInputMode, useBatchInputMode } from "./batch-input-mode";
+import "../components/date-input.css";
 import "../styles/batch-editor.css";
 
 const actionIcon = (href: string) => (
@@ -24,8 +28,12 @@ const actionIcon = (href: string) => (
 );
 
 export default function BatchEditor() {
+  useLanguage();
+  const { t } = WorkTimeApp.i18n;
   const startTime = useRef<TimeInputHandle>(null);
   const endTime = useRef<TimeInputHandle>(null);
+  const modeControl = useRef<HTMLDivElement>(null);
+  const { value: mode, revision } = useBatchInputMode();
   const advanceToEnd = useTimeRange(startTime, endTime);
   return (
     <section
@@ -37,82 +45,62 @@ export default function BatchEditor() {
       <SidebarHeader className="batch-editor-header editor-mode-header">
         <h2 data-i18n-text='{"0":"copy.3f712eac83"}'>批量填写</h2>
       </SidebarHeader>
-      <form id="batchForm" className="batch-inline-form" noValidate>
-        <div className="batch-toolbar" data-ui="toolbar">
-          <div className="batch-toolbar-group">
-            <h3
-              id="batchQuickSelectTitle"
-              className="batch-toolbar-title"
-              data-i18n-text='{"0":"batch.quickSelect"}'
-            >
-              快速选择
-            </h3>
-            <Compact
-              className="batch-selection-group batch-button-group"
-              aria-labelledby="batchQuickSelectTitle"
-              data-ui="group"
-              role="group"
-            >
-              <Button
-                id="batchAutoSelect"
-                htmlType="button"
-                data-i18n-hint-text="batch.autoSelectHint"
-                data-hint-text="选择本月所有可批量填写且信息不全的日期"
-                className="hw-button ui-button subtle"
-              >
-                <span
-                  className="button-label"
-                  data-i18n-text='{"0":"batch.selectMissing"}'
-                >
-                  选本月未填
-                </span>
-              </Button>
-              <Button
-                id="batchClearSelection"
-                htmlType="button"
-                aria-label="清空选择"
-                data-hint-text="清空选择"
-                data-i18n-aria-label="batch.clearSelection"
-                data-i18n-hint-text="batch.clearSelection"
-                className="hw-button ui-button subtle icon-only"
-              >
-                <svg className="ui-icon" aria-hidden="true">
-                  <use href="#icon-close" />
-                </svg>
-              </Button>
-            </Compact>
-          </div>
-          <div
-            className="batch-toolbar-group"
-            role="group"
-            aria-labelledby="batchInputModeTitle"
-          >
-            <h3
-              id="batchInputModeTitle"
-              className="batch-toolbar-title"
-              data-i18n-text='{"0":"batch.inputMode"}'
-            >
-              切换输入模式
-            </h3>
-            <Button
-              id="batchModeToggle"
-              htmlType="button"
-              aria-controls="batchInputSection"
-              className="hw-button ui-button subtle batch-mode-toggle"
-            >
-              <svg className="ui-icon batch-mode-icon" aria-hidden="true">
-                <use href="#icon-arrows-left-right" />
-              </svg>
-              <span className="button-label">按加班时长</span>
-            </Button>
-          </div>
-        </div>
-        <div
-          id="batchInputSection"
-          className="batch-input-section"
-          data-input-mode="direct"
+      <form
+        id="batchForm"
+        className="batch-inline-form"
+        data-input-mode="direct"
+        noValidate
+      >
+        <Card
+          id="batchPreview"
+          size="small"
+          className="calc-preview editor-preview batch-preview-card"
         >
+          <div className="batch-preview-heading">
+            <div role="status" aria-live="polite" aria-atomic="true">
+              <span id="batchSelectionCount">已选 0 天</span>
+            </div>
+            <ToolbarSegmented
+              key={revision}
+              controlRef={modeControl}
+              id="batchMode"
+              name="batchMode"
+              size="small"
+              aria-label={t("batch.method")}
+              aria-controls="batchInputSection"
+              value={mode}
+              getValue={() => batchInputMode.value}
+              instantSelection
+              options={[
+                { value: "direct", label: t("batch.direct") },
+                { value: "overtime", label: t("batch.averageOvertime") },
+              ]}
+              onChange={(value) => {
+                if (revision !== batchInputMode.revision) return;
+                const event: CustomEvent & { transition?: Promise<unknown> } =
+                  new CustomEvent("worktime:batch-mode-change", {
+                    bubbles: true,
+                    detail: value,
+                  });
+                modeControl.current?.dispatchEvent(event);
+                return event.transition;
+              }}
+            />
+          </div>
+          <div className="batch-preview-details">
+            <strong id="batchPreviewTime" className="batch-preview-time" />
+            <div
+              id="batchPreviewStatus"
+              className="batch-preview-status"
+              aria-live="polite"
+              data-ui="status"
+              role="status"
+            />
+          </div>
+        </Card>
+        <div id="batchInputSection" className="batch-input-section">
           <section
+            id="batchDirectFields"
             className="day-data-section day-manual-data"
             aria-labelledby="batchManualTitle"
           >
@@ -127,7 +115,7 @@ export default function BatchEditor() {
               </svg>
               <span data-i18n-text='{"0":"editor.manualData"}'>手动录入</span>
             </h3>
-            <div className="two time-fields batch-input-fields editor-time-fields">
+            <div className="two time-fields editor-time-fields day-manual-time-fields">
               <TimeRange
                 prefix="batch"
                 labelledBy="batchManualTitle"
@@ -158,40 +146,50 @@ export default function BatchEditor() {
                     data-i18n-hint-text="copy.b1da808151"
                   />
                 }
-                alternateEnd={
-                  <div
-                    id="batchOvertimeFields"
-                    hidden
-                    className="time-entry"
-                    data-ui="field"
-                  >
-                    <NumberField
-                      id="batchCalcOvertime"
-                      aria-label="每天加班 / 小时"
-                      data-i18n-aria-label="batch.dailyOvertime"
-                      placeholder="0"
-                      suffix="h"
-                      min={0}
-                      max={24}
-                      step={0.5}
-                      aria-describedby="batchCalcResult"
-                      className="hw-field number-input"
-                    />
-                  </div>
-                }
               />
+              <div className="day-reset-area">
+                <DayResetButton batch />
+              </div>
             </div>
             <div className="batch-schedule-line">
               <p id="batchSchedule" className="day-schedule"></p>
-              <p
-                id="batchCalcResult"
-                className="day-schedule"
-                aria-live="polite"
-              ></p>
             </div>
           </section>
+          <div id="batchOvertimeFields" hidden>
+            <div className="field">
+              <label
+                htmlFor="batchCutoffDate"
+                data-i18n-text='{"0":"batch.cutoffMarker"}'
+              >
+                截止日
+              </label>
+              <output
+                id="batchCutoffDate"
+                className="date-input batch-cutoff-display"
+                dir="ltr"
+              />
+            </div>
+            <div className="field">
+              <label
+                htmlFor="batchCalcOvertime"
+                data-i18n-text='{"0":"batch.averageOvertime"}'
+              >
+                累计平均加班
+              </label>
+              <NumberField
+                id="batchCalcOvertime"
+                placeholder="1.50"
+                suffix="h"
+                min={-24}
+                max={24}
+                step={0.01}
+                aria-describedby="batchPreviewStatus"
+              />
+            </div>
+          </div>
           <div className="day-editor-bottom">
             <section
+              id="batchDirectTemplates"
               className="time-template-area batch-template-area"
               aria-label="模板填写"
               data-i18n-aria-label="copy.a3aafbc510"
@@ -237,108 +235,28 @@ export default function BatchEditor() {
               <div className="editor-actions day-action-row" data-ui="toolbar">
                 <div className="day-action-group batch-editor-actions">
                   <Button
-                    id="batchReset"
-                    danger
-                    block
+                    id="batchSubmitContinue"
                     autoInsertSpace={false}
-                    icon={actionIcon("#icon-delete-outline")}
-                    htmlType="button"
-                    data-hint-text="删除所选日期的已填数据"
-                    aria-label="删除所选日期的已填数据"
-                    data-i18n-hint-text="batch.clearSelectedAction"
-                    data-i18n-aria-label="batch.clearSelectedAction"
-                  >
-                    <span
-                      className="button-label"
-                      data-i18n-text='{"0":"batch.clearSelectedShort"}'
-                    >
-                      删除所选
-                    </span>
-                  </Button>
-                  <Button
-                    id="batchStage"
-                    block
-                    autoInsertSpace={false}
-                    icon={actionIcon("#icon-stacks")}
-                    htmlType="button"
-                    aria-label="暂存当前填写并继续选择下一批"
-                    data-hint-text="暂存当前填写并继续选择下一批"
-                    data-i18n-aria-label="batch.stageAction"
-                    data-i18n-hint-text="batch.stageAction"
-                  >
-                    <span
-                      className="button-label"
-                      data-i18n-text='{"0":"batch.stageShort"}'
-                    >
-                      暂存
-                    </span>
-                  </Button>
-                  <Button
-                    id="batchCancel"
-                    block
-                    autoInsertSpace={false}
-                    icon={actionIcon("#icon-close")}
+                    icon={actionIcon("#icon-arrow-forward")}
                     htmlType="button"
                   >
-                    <span
-                      className="button-label"
-                      data-i18n-text='{"0":"batch.cancelShort"}'
-                    >
-                      取消
+                    <span className="button-label">
+                      {t("batch.submitContinue")}
                     </span>
                   </Button>
                   <Button
                     id="batchSave"
                     type="primary"
-                    block
                     autoInsertSpace={false}
                     icon={actionIcon("#icon-check")}
                     htmlType="submit"
                   >
-                    <span
-                      className="button-label"
-                      data-i18n-text='{"0":"batch.saveShort"}'
-                    >
-                      确认
+                    <span className="button-label">
+                      {t("batch.submitExit")}
                     </span>
                   </Button>
                 </div>
               </div>
-              <Card
-                id="batchPreview"
-                size="small"
-                className="calc-preview editor-preview batch-preview-card"
-              >
-                <div className="batch-preview-heading">
-                  <strong
-                    id="batchSelectionCount"
-                    className="batch-selection-count"
-                    aria-live="polite"
-                    data-ui="status"
-                    role="status"
-                  >
-                    已选 0 天
-                  </strong>
-                  <strong
-                    id="batchPreviewTime"
-                    className="batch-preview-time"
-                  />
-                </div>
-                <div
-                  id="batchPreviewStatus"
-                  className="batch-preview-status"
-                  aria-live="polite"
-                  data-ui="status"
-                  role="status"
-                ></div>
-                <p
-                  id="batchStagedCount"
-                  className="batch-staged-count"
-                  aria-live="polite"
-                  role="status"
-                  hidden
-                />
-              </Card>
             </div>
           </div>
         </div>

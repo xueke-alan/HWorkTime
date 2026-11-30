@@ -18,6 +18,14 @@ WorkTimeApp.services.bootstrap.run(
     elements.initialize();
     await new Promise((resolve) => window.setTimeout(resolve, 0));
     if (lifecycle.closed) return;
+    const rightSidebarMotion = WorkTimeApp.ui.createRightSidebarMotion(
+      $("sidebarContent"),
+    );
+    WorkTimeApp.ui.rightSidebarMotion = rightSidebarMotion;
+    lifecycle.defer(() => {
+      rightSidebarMotion.dispose();
+      delete WorkTimeApp.ui.rightSidebarMotion;
+    });
     const sidebarPanels = WorkTimeApp.ui.createSidebarPanels({
       document,
       window,
@@ -99,9 +107,9 @@ WorkTimeApp.services.bootstrap.run(
       if (model.batchPreview?.base !== model.state)
         model.batchPreview = {
           base: model.state,
-          state: D.batch.applyBatchChanges(
-            D.batch.applyBatchOperations(model.state, model.batchStaged),
-            model.batchDraft,
+          state: D.batch.applyBatchOperations(
+            model.state,
+            model.batchDraft.operations,
           ),
         };
       return model.batchPreview.state;
@@ -142,10 +150,12 @@ WorkTimeApp.services.bootstrap.run(
       month: model.month,
       selected: model.selected,
       calendarSelected: model.calendarSelected,
+      schedulePreview: model.schedulePreview,
       batchMode: model.batchMode,
       batchDays: model.batchDays,
+      batchInput: model.batchInput,
+      batchCutoff: model.batchCutoff,
       batchDraft: model.batchDraft,
-      batchStaged: model.batchStaged,
       batchSaving: model.batchSaving,
       yearMode: model.yearMode,
       yearViewMode: model.yearViewMode,
@@ -469,6 +479,26 @@ WorkTimeApp.services.bootstrap.run(
       formDay,
       renderStats,
       renderCalendar,
+      fadeImportDeletion: calendarUI.fadeImportDeletion,
+      renderSchedulePreview: calendarUI.renderSchedulePreview,
+      showScheduleMonth() {
+        const calendar = $("calendar");
+        const agendaMode = calendar.closest(".agenda-mode");
+        if (!agendaMode && !model.yearMode && !model.analysisMode) {
+          if (
+            calendar.classList.contains("calendar-month-covered") ||
+            $("panelContent").classList.contains("is-attendance-transition")
+          )
+            actions.finishCalendarNavigation();
+          return true;
+        }
+        actions.finishCalendarNavigation();
+        if (agenda && !agenda.leaveForSchedule()) return false;
+        actions.showAttendanceMonth();
+        if (agendaMode) agenda?.renderToolbar();
+        render();
+        return true;
+      },
       renderYearToolbar: () => agenda?.renderToolbar(),
       renderAttendanceView: calendarUI.renderAttendanceView,
       holdAttendanceFooter: calendarUI.holdAttendanceFooter,
@@ -573,7 +603,6 @@ WorkTimeApp.services.bootstrap.run(
         {
           applyScheduleRange: D.schedule.applyScheduleRange,
           breakMin: D.time.breakMin,
-          hours: D.time.hours,
           pad: D.time.pad,
           scheduleForDate: D.schedule.scheduleForDate,
           scheduleRangeForChoice: D.schedule.scheduleRangeForChoice,
@@ -695,8 +724,8 @@ WorkTimeApp.services.bootstrap.run(
       () => new Promise((resolve) => window.setTimeout(resolve, 0)),
     );
     if (lifecycle.closed) return;
-    WorkTimeApp.services.vocabularyIdle.start();
-    lifecycle.defer(() => WorkTimeApp.services.vocabularyIdle.dispose());
+    WorkTimeApp.services.backgroundActivity.start();
+    lifecycle.defer(() => WorkTimeApp.services.backgroundActivity.dispose());
     const gamesPanel = $("gamesPanel");
     let games, openingGames;
     async function openGamesPanel() {
@@ -704,13 +733,10 @@ WorkTimeApp.services.bootstrap.run(
         return;
       openingGames = true;
       try {
-        await Promise.all([
-          WorkTimeApp.services.assets.style("assets/css/game-menu.css"),
-          WorkTimeApp.services.assets.script(
-            "assets/js/ui/games-panel-runtime.min.js",
-          ),
-          WorkTimeApp.i18n.loadModule("games"),
-        ]);
+        await WorkTimeApp.ui.loadFeature("game-menu", {
+          validate: () =>
+            typeof WorkTimeApp.ui.createGamesController === "function",
+        });
         if (!gamesPanel.hidden && !lifecycle.closed)
           games = WorkTimeApp.ui.createGamesController({ document, window });
       } catch (error) {

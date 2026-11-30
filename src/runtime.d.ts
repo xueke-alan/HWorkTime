@@ -19,6 +19,13 @@ declare global {
       createIcon(icon: string): Element;
     };
     ui: {
+      animationCompat?: {
+        animate(
+          element: HTMLElement,
+          frames: Keyframe[],
+          options: KeyframeAnimationOptions & { duration: number },
+        ): { finished: Promise<void>; cancel(): void };
+      };
       revealSidebarRows?: (
         elements: HTMLElement[],
       ) => { finished: Promise<void>; cancel(): void } | null;
@@ -38,6 +45,14 @@ declare global {
         settle(element: HTMLElement): void;
       };
       overtimeApplication: typeof import("./overtime/state").overtimeApplication;
+      rightSidebarMotion?: {
+        run(
+          page: string,
+          commit: () => void,
+          options?: { valid?: () => boolean },
+        ): Promise<boolean>;
+      };
+      selectSettingsTab?: (id: string) => void | Promise<boolean>;
       selectWorkspaceView?: (
         view: import("./workspace/WorkspaceMenubar").WorkspaceView,
       ) => Promise<void>;
@@ -54,7 +69,7 @@ declare global {
       renderYearCalendar: typeof import("./workspace/YearCalendar").renderYearCalendar;
       mountTimetable: typeof import("./agenda/Timetable").mountTimetable;
       mountMusicLibrary: typeof import("./media/MusicLibrary").mountMusicLibrary;
-      loadGameViews: () => Promise<void>;
+      loadFeature: typeof import("./features/load").loadFeature;
       fileWorkspace?: {
         mountWorkspace: typeof import("./workspace-entry").mountWorkspace;
         loadAgenda: () => Promise<typeof import("./agenda/mount")>;
@@ -66,12 +81,7 @@ declare global {
       mountMusicTransport: typeof import("./media/mount").mountMusicTransport;
       importRecords: typeof import("./imports/records").records;
       holdImportRecords: typeof import("./imports/records").holdImportRecords;
-      loadTypingViews: () => Promise<void>;
-      loadMusicViews: () => Promise<void>;
-      loadVocabularyViews: () => Promise<void>;
-      loadReaderToolbar: () => Promise<
-        typeof import("./media/reader-entry").mountReaderToolbar
-      >;
+      mountReaderToolbar: typeof import("./media/reader-entry").mountReaderToolbar;
       createMediaSelectGroup: typeof import("./media/selects").createMediaSelectGroup;
       createRestartPrompt: typeof import("./games/restart").createRestartPrompt;
 
@@ -95,6 +105,19 @@ declare global {
       preferences: { themes: { id: string; name: string; color: string }[] };
     };
     services: {
+      assets: {
+        script(
+          path: string,
+          options?: {
+            fetchPriority?: "high" | "low";
+            validate?: () => boolean;
+          },
+        ): Promise<void>;
+        style(
+          path: string,
+          options?: { fetchPriority?: "high" | "low"; before?: Element | null },
+        ): Promise<void>;
+      };
       gameArchive: {
         progressSummary(id: string): { kind: string; value?: number };
       };
@@ -130,6 +153,7 @@ declare global {
       };
     };
     i18n: {
+      loadModule(group: string): Promise<void>;
       setTranslator(
         fn: (key: string, values: Record<string, string | number>) => string,
       ): void;

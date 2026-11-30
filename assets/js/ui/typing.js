@@ -42,7 +42,6 @@ WorkTimeApp.ui.typing = (() => {
     pause();
     expansion.close();
   });
-  const surface = shell.querySelector(".game-surface");
   const toolbar = shell.querySelector(".typing-toolbar");
   const body = shell.querySelector(".typing-main");
   const sectionBar = body.querySelector(".typing-section-bar");
@@ -51,8 +50,7 @@ WorkTimeApp.ui.typing = (() => {
   workspace.append(shell);
   const expansion = WorkTimeApp.ui.createWorkspaceExpansion({
     shell,
-    surface,
-    toolbar,
+    header: toolbar,
     content: body,
     returnFocus: () =>
       document.getElementById(

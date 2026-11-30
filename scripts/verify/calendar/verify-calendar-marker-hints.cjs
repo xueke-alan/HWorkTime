@@ -397,14 +397,32 @@ const batchDrawing = realm.dateMarkers(
 );
 assert.equal(
   batchDrawing.html,
-  "",
-  "Batch editing omits all date markers, including payday and holiday eve",
+  '<span class="date-markers date-marker-spacer" aria-hidden="true"></span>',
+  "Batch editing preserves only the marker slot's layout",
 );
 assert.equal(
   batchDrawing.label,
   "",
   "Hidden date markers do not remain in the date's accessible label",
 );
+assert.equal(
+  realm.dateMarkers("2026-04-28", eveSalary, "payday detail").html,
+  "",
+  "A date without markers gains no slot during batch editing",
+);
+for (const date of [employmentDate, "2026-04-28"]) {
+  const eligible = realm.dateMarkers(date, eveSalary, "payday detail", true);
+  assert.match(eligible.html, /class="date-markers batch-date-checkbox"/);
+  assert.match(
+    eligible.html,
+    /class="batch-checkbox-outline" href="#icon-square-rounded-check"/,
+  );
+  assert.match(
+    eligible.html,
+    /class="batch-checkbox-filled" href="#icon-square-rounded-check-filled"/,
+  );
+  assert.equal(eligible.label, "");
+}
 batchMode = false;
 assert.equal(
   realm.dateMarkers(employmentDate, eveSalary, "payday detail").html,

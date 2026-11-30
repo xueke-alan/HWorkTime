@@ -1,0 +1,59 @@
+{
+  "music": {
+    "nameKey": "media.music.title",
+    "view": "src/media/music-entry.ts",
+    "locale": "music",
+    "style": "assets/css/music.css",
+    "runtime": "assets/js/ui/music-runtime.min.js",
+    "secondary": true,
+    "offline": ["assets/js/services/runtime-import.js"],
+    "scripts": ["assets/js/controllers/workspace-expansion.js"]
+  },
+  "reader": {
+    "nameKey": "tools.reader",
+    "development": true,
+    "view": "src/media/reader-entry.tsx",
+    "locale": "reader",
+    "style": "assets/css/reader.css",
+    "runtime": "assets/js/ui/reader-runtime.min.js",
+    "secondary": true,
+    "offline": ["assets/js/services/runtime-import.js"],
+    "scripts": ["assets/js/controllers/workspace-expansion.js"]
+  },
+  "typing": {
+    "nameKey": "tools.typing",
+    "development": true,
+    "view": "src/typing/mount.tsx",
+    "locale": "typing",
+    "style": "assets/css/typing.css",
+    "runtime": "assets/js/ui/typing-runtime.min.js",
+    "secondary": true,
+    "scripts": ["assets/js/controllers/workspace-expansion.js"]
+  },
+  "vocabulary": {
+    "nameKey": "tools.vocabulary",
+    "view": "src/vocabulary/entry.ts",
+    "locale": "vocabulary",
+    "style": "assets/css/vocabulary.css",
+    "runtime": "assets/js/ui/vocabulary-runtime.min.js",
+    "scripts": [
+      "assets/data/vocabulary/catalog.js",
+      "assets/vendor/vocabulary/fsrs.js",
+      "assets/js/vocabulary-engine.js"
+    ]
+  },
+  "game-menu": {
+    "view": "src/games/menu.tsx",
+    "locale": "games",
+    "style": "assets/css/game-menu.css",
+    "runtime": "assets/js/ui/games-panel-runtime.min.js",
+    "scripts": ["assets/js/controllers/workspace-expansion.js"]
+  },
+  "game-session": {
+    "view": "src/games/session-views.ts",
+    "locale": "games",
+    "style": "assets/css/game-session.css",
+    "secondary": true,
+    "styleBefore": true
+  }
+}

@@ -16,75 +16,51 @@ body .editor #batchForm {
   margin: 0;
   padding: 0;
 }
-body .editor #batchForm .batch-toolbar {
-  position: static;
-  inset: auto;
-  flex: none;
-  gap: 8px;
-  margin: 0 0 16px;
-}
-.editor .batch-toolbar-group {
-  display: grid;
-  grid-template-rows: 1fr auto;
-  gap: 6px;
-  min-width: 0;
-}
-.editor .batch-toolbar-title {
-  margin: 0;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.4;
-}
-body .editor #batchForm .batch-selection-group {
-  border: 0;
-  background: transparent;
-}
-body .editor #batchForm #batchAutoSelect {
-  flex: 1 1 0;
-  min-width: 0;
-  padding-inline: 8px;
-}
-body .editor #batchForm #batchClearSelection {
-  flex: 0 0 36px;
+body
+  .editor
+  #batchForm
+  :is(#batchDirectFields, #batchDirectTemplates, #batchOvertimeFields)[hidden] {
+  display: none;
 }
 body .editor #batchForm .batch-input-section {
   display: flex;
   flex-direction: column;
   flex: 1 0 auto;
   min-height: 0;
+  padding-block-start: var(--section-spacing);
 }
 body .editor #batchForm #batchNextField {
   position: relative;
   grid-area: auto;
   transform: none;
 }
-body .editor #batchForm .time-fields.batch-input-fields {
-  grid-template-columns: minmax(0, 1fr);
+body .editor #batchForm .day-manual-time-fields {
   padding: 0;
-}
-body
-  .editor
-  #batchForm
-  .batch-input-section[data-input-mode="overtime"]
-  .day-time-range {
-  grid-template-columns: minmax(0, 1fr) 12px minmax(0, 1fr);
-}
-body
-  .editor
-  #batchForm
-  .batch-input-section[data-input-mode="overtime"]
-  #batchNextField {
-  display: none;
 }
 body .editor #batchForm .day-time-range > .time-entry {
   min-width: 0;
 }
+body .editor #batchForm #batchOvertimeFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--row-spacing);
+}
 body .editor #batchForm #batchOvertimeFields .ant-input-number {
-  height: calc(var(--input-height) - 2px);
-  border: 0;
-  background: transparent;
-  box-shadow: none;
+  height: var(--input-height);
+}
+body .editor #batchForm #batchCalcOvertime {
+  font-weight: 600;
+}
+body .editor #batchForm .batch-cutoff-display {
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  user-select: none;
+}
+body .editor #batchForm .batch-cutoff-display:empty::before {
+  content: "YYYY-MM-DD";
+  color: var(--date-placeholder);
 }
 body .editor #batchForm .batch-schedule-line {
   margin-top: 8px;
@@ -93,35 +69,76 @@ body .editor #batchForm .batch-schedule-line > .day-schedule {
   margin: 0;
   padding-inline: 0;
 }
-body .editor #batchForm .batch-editor-actions {
-  --day-action-columns: repeat(2, minmax(0, 1fr));
+body .editor #batchForm .batch-footer .day-action-row .batch-editor-actions {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: end;
   margin: 0;
   padding: 0;
   border: 0;
 }
-body .editor #batchForm .batch-staged-count {
-  margin: 10px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
+body .editor #batchForm #batchSubmitContinue {
+  width: 40%;
+}
+body .editor #batchForm[data-input-mode="overtime"] #batchSubmitContinue {
+  visibility: hidden;
+}
+body .editor #batchForm #batchSave {
+  width: 50%;
+}
+body .editor #batchForm .batch-editor-actions .ant-btn-icon > svg {
+  transform: none;
+}
+body .editor #batchForm .batch-editor-actions .ant-btn {
+  min-width: 0;
+  height: auto;
+  min-height: var(--control-height);
+  padding: 4px 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 body .editor #batchPreview .batch-preview-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: center;
+  gap: 8px;
   padding-bottom: 10px;
   border-bottom: 1px solid var(--line);
   color: var(--muted);
-  font-size: 12px;
+  font-size: 16px;
   line-height: 1.5;
 }
-body .editor #batchPreview .batch-preview-heading > strong {
+body .editor #batchPreview #batchMode {
+  justify-self: end;
+  min-width: 0;
+  min-height: 28px;
+  height: auto;
+}
+body
+  .editor
+  #batchPreview
+  #batchMode
+  :is(.ant-segmented-group, .ant-segmented-item, .ant-segmented-item-label) {
+  min-width: 0;
+  height: auto;
+}
+body .editor #batchPreview #batchMode .ant-segmented-item-label {
+  padding-block: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+body .editor #batchPreview .batch-preview-details {
+  display: grid;
+  gap: 4px;
+  padding-top: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+body .editor #batchPreview .batch-preview-time {
   display: block;
   margin: 0;
   padding: 0;
-  color: inherit;
+  color: var(--muted);
   font-size: inherit;
   font-weight: 400;
   line-height: inherit;
@@ -131,12 +148,16 @@ body .editor #batchPreview .batch-preview-time:empty {
 }
 body .editor #batchForm #batchPreviewStatus {
   min-height: 42px;
-  margin-top: 10px;
-  font-size: 12px;
-  line-height: 1.5;
 }
 body .editor #batchPreview .batch-preview-counts {
   gap: 6px;
+}
+body .editor #batchForm[data-input-mode="overtime"] .batch-preview-counts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+body .editor #batchPreview .batch-average-result {
+  margin-bottom: 8px;
+  font-weight: 600;
 }
 body .editor #batchPreview .batch-preview-counts > span {
   flex-direction: column;

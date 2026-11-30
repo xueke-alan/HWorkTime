@@ -228,7 +228,7 @@ WorkTimeApp.data.locales["ko"] = {
   "settings.breakEnd": "휴게 종료",
   "copy.b32b652361":
     '"><input class="breakend clock-input" type="text" maxlength="5" autocomplete="off" inputmode="numeric" placeholder="13:00" aria-label="휴게 종료" value="',
-  "settings.clearBreak": "휴게 삭제",
+  "settings.clearBreak": "모든 휴식 시간 지우기",
   "copy.ab28b7393b":
     '"><button class="ui-button icon-only" type="button" aria-label="휴게 삭제" data-hint-text="휴게 삭제">',
   "copy.b5b41e6754": "일정 편집: ",

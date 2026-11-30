@@ -17,25 +17,14 @@ WorkTimeApp.ui.music = (() => {
       );
       try {
         if (!pending)
-          pending = (async () => {
-            await Promise.all([
-              WorkTimeApp.ui.loadMusicViews(),
-              WorkTimeApp.services.assets.script(
-                "assets/js/ui/secondary-runtime.min.js",
-                { fetchPriority: "high" },
-              ),
-            ]);
-            await Promise.all([
-              WorkTimeApp.i18n.loadModule("music"),
-              WorkTimeApp.services.assets.style("assets/css/music.css"),
-              WorkTimeApp.services.assets.script(
-                "assets/js/ui/music-runtime.min.js",
-              ),
-            ]);
-          })().catch((error) => {
-            pending = null;
-            throw error;
-          });
+          pending = WorkTimeApp.ui
+            .loadFeature("music", {
+              validate: () => WorkTimeApp.ui.music !== loader,
+            })
+            .catch((error) => {
+              pending = null;
+              throw error;
+            });
         await pending;
         if (!current()) return;
         if (WorkTimeApp.ui.music === loader)

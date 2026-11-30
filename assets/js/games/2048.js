@@ -469,8 +469,8 @@ WorkTimeApp.games.register({
       a: "left",
       d: "right",
     };
-    const shell = container.closest(".game-shell") || container;
-    shell.addEventListener(
+    const panel = container.closest(".work-main, .game-shell") || container;
+    panel.addEventListener(
       "keydown",
       (event) => {
         if (

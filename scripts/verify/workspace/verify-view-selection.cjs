@@ -319,6 +319,7 @@ function verifyPointerRequests() {
         useCallback: (fn) => fn,
         useLayoutEffect() {},
       },
+      "antd/es/config-provider": { default: "config-provider" },
       "antd/es/segmented": { default: "segmented" },
       "./selection-queue": { createSegmentedSelection },
     },

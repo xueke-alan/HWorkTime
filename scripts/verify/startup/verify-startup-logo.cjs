@@ -11,21 +11,61 @@ const root = path.resolve(__dirname, "../../..");
 const published = process.argv.includes("--published");
 if (published) {
   const site = path.join(root, "_site");
-  for (const entry of fs.readdirSync(site, {
-    recursive: true,
-    withFileTypes: true,
-  })) {
-    if (!entry.isFile() || !/\.(?:css|html|m?js|svg)$/.test(entry.name))
-      continue;
-    const file = path.join(entry.parentPath, entry.name);
-    const asset = path.relative(site, file);
+  const scopedMotionAssets = new Set([
+    "assets/js/ui/application-runtime.min.js",
+    "assets/js/ui/calendar.js",
+    "assets/js/ui/view-runtime.min.js",
+    "assets/js/ui/startup-runtime.min.js",
+  ]);
+  const manifest = { self: {} };
+  vm.runInNewContext(
+    fs.readFileSync(path.join(site, "offline-shell.js"), "utf8"),
+    manifest,
+  );
+  const core = new Set(
+    manifest.self.WORKTIME_SHELL.assets.map((url) => url.split("?")[0]),
+  );
+  for (const asset of core) {
+    if (!/\.(?:css|html|m?js|svg)$/.test(asset)) continue;
+    const file = path.join(site, asset);
     const contents = fs.readFileSync(file, "utf8");
+    // Local interaction fallbacks must stay scoped away from the startup animation.
+    let startupMotion = contents;
+    if (scopedMotionAssets.has(asset))
+      startupMotion = contents.replaceAll(
+        "(prefers-reduced-motion: reduce)",
+        "",
+      );
+    if (asset.endsWith(".css") && contents.includes("prefers-reduced-motion")) {
+      const css = postcss.parse(contents);
+      css.walkAtRules("media", (rule) => {
+        if (
+          rule.params.includes("prefers-reduced-motion") &&
+          rule.nodes.every(
+            (node) =>
+              (node.type === "rule" &&
+                /^(?:\.theme-selection$|body\s+\.calendar\s+\.batch-date-checkbox(?:\s|>|$))/.test(
+                  node.selector,
+                )) ||
+              (node.type === "atrule" &&
+                node.name === "keyframes" &&
+                node.params === "batch-checkbox-enter"),
+          )
+        )
+          rule.remove();
+      });
+      startupMotion = css.toString();
+    }
     assert.doesNotMatch(
-      contents,
+      startupMotion,
       /prefers-reduced-motion|data-reduced-motion|worktime:motionchange/i,
       `System motion preference rule in ${asset}`,
     );
   }
+  assert.doesNotMatch(
+    fs.readFileSync(path.join(site, "assets/js/startup.js"), "utf8"),
+    /prefers-reduced-motion|data-reduced-motion|worktime:motionchange/i,
+  );
 }
 const html = fs.readFileSync(
   path.join(root, published ? "_site/index.html" : "index.html"),
@@ -207,7 +247,9 @@ async function fixture({
           },
         },
       },
-      services: { vocabularyIdle: { whenIdle: () => new Promise(() => {}) } },
+      services: {
+        backgroundActivity: { whenIdle: () => new Promise(() => {}) },
+      },
     },
   });
   async function flush() {

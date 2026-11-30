@@ -1,147 +1,76 @@
 "use strict";
-/** Warm optional workspaces first, then engines; foreground consumers share the bytes. */
+/** Warm the game selected in the menu within one page's background budget. */
 WorkTimeApp.services.gamePrefetch = (() => {
-  const definitions = {
-    xiangqi: ["xiangqi-engine", "pikafishResources"],
-    "ultimate-ttt": ["ultimate-ttt-engine", "utttaiResources"],
-    gomoku: ["gomoku-engine", "rapfiResources"],
-    jungle: ["jungle-resources", "jungleResources"],
-  };
-  const jobs = new Map();
-  const abort = new AbortController();
-  let running = false,
-    reconnect = 0;
-  async function waitForIdle() {
-    const { assets, vocabularyIdle } = WorkTimeApp.services;
-    await vocabularyIdle.whenIdle({ signal: abort.signal });
-    await assets.whenIdle({ signal: abort.signal });
-    // Input may have started while a foreground resource was still loading.
-    await vocabularyIdle.whenIdle({ signal: abort.signal });
-  }
-  function queueAssets() {
-    const add = (id, paths) => {
-      if (!jobs.has(id))
-        jobs.set(id, {
-          id,
-          paths: [...new Set(paths)],
-          state: "queued",
-          retried: false,
-        });
-    };
-    add("shared", [
-      "assets/js/ui/secondary-runtime.min.js",
-      "assets/css/game-session.css",
-    ]);
-    for (const game of WorkTimeApp.games.resources())
-      add(game.id, [...game.rules, game.style, game.source]);
-    for (const app of ["music", "typing"])
-      add("app-" + app, [
-        "assets/css/" + app + ".css",
-        "assets/js/ui/" + app + "-runtime.min.js",
-      ]);
-    add(
-      "typing-lessons",
-      Array.from(
-        { length: 12 },
-        (_, i) => "assets/data/typing/en-" + (i + 1) + ".js",
-      ),
+  const budget = 384 * 1024;
+  const lifetime = new AbortController();
+  const completed = new Set();
+  let remaining = budget;
+  let selected = null;
+  let running = false;
+
+  function canWarm() {
+    const connection = navigator.connection;
+    return (
+      /^https?:$/.test(location.protocol) &&
+      navigator.onLine !== false &&
+      !connection?.saveData &&
+      !["slow-2g", "2g"].includes(connection?.effectiveType) &&
+      !document.hidden &&
+      !lifetime.signal.aborted
     );
   }
+
   async function drain() {
-    if (running || abort.signal.aborted) return;
+    if (running) return;
     running = true;
+    const { assets, backgroundActivity } = WorkTimeApp.services;
+    const options = { signal: lifetime.signal };
     try {
-      while (!abort.signal.aborted) {
-        const job = [...jobs.values()].find((item) => item.state === "queued");
-        if (!job) break;
-        job.state = "running";
-        const attempt = reconnect;
+      while (selected) {
+        const job = selected;
+        const { game, isCurrent } = job;
+        const current = () => selected === job && isCurrent() && canWarm();
         try {
-          const assets = WorkTimeApp.services.assets;
-          await waitForIdle();
-          if (abort.signal.aborted) break;
-          if (/^https?:$/.test(location.protocol) && navigator.onLine === false)
-            throw Error("Offline");
-          if (job.paths) {
-            for (const path of job.paths) {
-              await waitForIdle();
-              await assets.prefetch(path, path.endsWith(".css"));
+          for (const file of [...game.rules, game.style, game.source]) {
+            await backgroundActivity.whenIdle(options);
+            await assets.whenIdle(options);
+            await backgroundActivity.whenIdle(options);
+            if (!current()) break;
+            // Count every admitted job, including a partial or failed download.
+            if (!job.admitted) {
+              if (game.prefetchBytes > remaining) break;
+              remaining -= game.prefetchBytes;
+              job.admitted = true;
             }
-          } else {
-            const [script, resource] = definitions[job.id];
-            await assets.script("assets/js/games/" + script + ".js", {
-              fetchPriority: "low",
-            });
-            await waitForIdle();
-            await WorkTimeApp.games[resource].prefetch(undefined, {
-              waitForIdle,
-            });
+            await assets.prefetch(file, file.endsWith(".css"));
+            if (file === game.source) completed.add(game.id);
           }
-          job.state = abort.signal.aborted ? "cancelled" : "complete";
         } catch {
-          job.state = abort.signal.aborted ? "cancelled" : "failed";
-          // A reconnect can arrive while a failed request is still settling.
-          if (!job.retried && reconnect > attempt) {
-            job.retried = true;
-            job.state = "queued";
-          }
+          // The loader evicts failed hints so a later selection can retry.
+        } finally {
+          if (selected === job) selected = null;
         }
       }
     } finally {
       running = false;
     }
   }
-  window.addEventListener(
-    "online",
-    () => {
-      reconnect++;
-      for (const job of jobs.values())
-        if (job.state === "failed" && !job.retried) {
-          job.retried = true;
-          job.state = "queued";
-        }
-      void drain();
-    },
-    { signal: abort.signal },
-  );
-  window.addEventListener(
-    "pagehide",
-    () => {
-      abort.abort();
-      for (const job of jobs.values())
-        if (job.state === "running" || job.state === "queued")
-          job.state = "cancelled";
-    },
-    { once: true },
-  );
+
+  window.addEventListener("pagehide", () => lifetime.abort(), { once: true });
   return {
-    start(id) {
-      if (abort.signal.aborted) return;
-      if (!id) queueAssets();
-      if (!/^https?:$/.test(location.protocol)) {
-        void drain();
-        return;
-      }
-      for (const key of id ? [id] : Object.keys(definitions)) {
-        if (!definitions[key]) throw Error("Unknown prefetch job: " + key);
-        if (!jobs.has(key))
-          jobs.set(key, { id: key, state: "queued", retried: false });
-      }
+    select(id, isCurrent) {
+      if (selected?.game.id === id) return;
+      selected = null;
+      if (!canWarm() || completed.has(id)) return;
+      const game = WorkTimeApp.games
+        .resources()
+        .find((entry) => entry.id === id);
+      if (!game?.prefetchBytes || game.prefetchBytes > remaining) return;
+      selected = { game, isCurrent, admitted: false };
       void drain();
     },
-    prioritize(id) {
-      const key = id.replace(/^game-/, "");
-      for (const candidate of [key, "game-" + key]) {
-        const job = jobs.get(candidate);
-        if (job?.state !== "queued") continue;
-        const rest = [...jobs].filter(([name]) => name !== candidate);
-        jobs.clear();
-        jobs.set(candidate, job);
-        for (const [name, item] of rest) jobs.set(name, item);
-      }
-    },
-    get status() {
-      return Object.fromEntries([...jobs].map(([id, job]) => [id, job.state]));
+    cancel() {
+      selected = null;
     },
   };
 })();

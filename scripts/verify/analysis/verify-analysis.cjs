@@ -1599,22 +1599,21 @@ async function verify() {
       .locator(".workspace > section.panel")
       .screenshot({ path: "test-results/analysis/empty-preview.png" });
     // Saving a schedule must redraw even when no attendance records change.
-    await clickSettingsControl(page, "#settingsWorkTab");
     for (const [start, end, minutes] of [
       ["08:10", "18:20", [490, 550, 1100, 1280]],
       ["09:05", "22:10", [545, 605, 1330, 1510]],
       ["08:00", "17:30", [480, 540, 1050, 1230]],
     ]) {
+      await clickSettingsControl(page, "#settingsWorkTab");
+      await page.locator("#scheduleEditToggle").click();
+      await page.locator('.day[data-date="2026-10-21"] .day-select').click();
       await page.locator("#standardStart").fill(start);
       await page.locator("#standardEnd").fill(end);
-      await page.locator("#scheduleApplyOpen").click();
-      await page.locator("#scheduleRangeChoice").selectOption("all", {
-        force: true,
-      });
-      await page.locator('#scheduleRangeForm button[type="submit"]').click();
-      await page.waitForFunction(
-        () => !document.querySelector("#scheduleRangeDialog").open,
-      );
+      await page.locator("#scheduleConfirm").click();
+      await page
+        .locator('#scheduleEditToggle use[href="#icon-edit"]')
+        .waitFor({ state: "attached" });
+      await page.locator("#analysisToggle").click();
       assert.deepEqual(
         await page.locator(".analysis-grid-reference").evaluateAll((grids) =>
           grids.map((grid) => ({
@@ -1633,7 +1632,6 @@ async function verify() {
         "Reference lines and labels follow the saved schedule, including next-day times",
       );
     }
-    await clickSettingsControl(page, "#settingsWorkTab");
     const results = await page.evaluate(() => {
       const D = WorkTimeApp.domain,
         state = D.state.defaultState(),

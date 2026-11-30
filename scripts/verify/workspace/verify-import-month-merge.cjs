@@ -8,9 +8,17 @@ const vm = require("node:vm");
 const { webcrypto } = require("node:crypto");
 const root = path.resolve(__dirname, "../../..");
 const published = process.argv.includes("--published");
+const importTimings = [];
 const context = vm.createContext({
   structuredClone,
   crypto: webcrypto,
+  performance,
+  console: {
+    ...console,
+    info(label, timing) {
+      if (label === "[HWorkTime 考勤导入]") importTimings.push(timing);
+    },
+  },
   setTimeout,
   clearTimeout,
   document: {},
@@ -327,13 +335,32 @@ async function verifyDomainAndPersistence() {
       );
   const deleted = owner(restored);
   const january = deleted.state.imports.find((entry) => entry.id === "tie-b");
-  await deleted.removeImport(january.id);
+  const deletion = await deleted.removeImport(january.id);
+  assert.deepEqual(plain(deletion.affectedDates).sort(), [
+    "2026-01-01",
+    "2026-01-02",
+    "2026-01-04",
+    "2026-01-05",
+  ]);
   assert.equal(deleted.state.imports.length, 1);
   assert.equal(deleted.state.days["2026-01-01"].oa, undefined);
   assert.equal(deleted.state.days["2026-01-01"].note, "keep");
   assert.equal(deleted.state.days["2026-01-01"].actual.effectiveMinutes, 510);
   assert(deleted.state.days["2025-12-31"].oa);
   A.decode(A.encode(deleted.state));
+  const overlapping = owner(fixture());
+  const fallback = await overlapping.removeImport("tie-b");
+  assert.deepEqual(plain(fallback.affectedDates), ["2026-01-05"]);
+  assert.equal(overlapping.state.days["2026-01-05"].oa.importId, "tie-a");
+  assert.equal(overlapping.state.days["2026-01-05"].oa.end, "18:30");
+  const mixed = owner(fixture());
+  const mixedImport = await mixed.importRecords(
+    log("mixed", "2026-01-06T00:00:00Z", [
+      record("2026-01-05", "08:00", "19:30"),
+      record("2026-01-06"),
+    ]),
+  );
+  assert.deepEqual(plain(mixedImport.affectedDates), ["2026-01-06"]);
   const update = log("new-import", "2026-01-04T00:00:00Z", [
     record("2026-01-02", "08:30", "20:00"),
   ]);
@@ -935,8 +962,10 @@ function verifyMarkup() {
   assert.match(html(), /inert=""/);
   view.historyMode = true;
   assert.match(html(), /id="mergeImports"/);
-  const actionHtml = () =>
-    renderToStaticMarkup(React.createElement(exports.ImportHistoryAction));
+  const actionHtml = (fromDetail = false) =>
+    renderToStaticMarkup(
+      React.createElement(exports.ImportHistoryAction, { fromDetail }),
+    );
   view.historyAction = {
     kind: "delete",
     message: catalogs["zh-CN"]["import.deleteSummary"].replace(
@@ -980,6 +1009,11 @@ function verifyMarkup() {
     "Do not dismiss via mask during deletion",
   );
   view.actionBusy = false;
+  view.historyAction.fromDetail = true;
+  view.historyMode = false;
+  assert.equal(actionHtml(), "");
+  assert.match(actionHtml(true), /id="confirmDeleteImport"/);
+  view.historyMode = true;
   view.historyAction = {
     kind: "merge",
     message: catalogs["zh-CN"]["import.mergePrompt"],
@@ -1344,21 +1378,25 @@ function verifyMarkup() {
     "relative",
   );
   for (const selector of [
-    "body #importDialog .import-history-modal-root",
-    "body #importDialog .import-history-modal-root .ant-modal-mask",
-    "body #importDialog .import-history-modal-root .ant-modal-wrap",
+    "body :is(#importDialog, #sourceDialog) .import-history-modal-root",
+    "body :is(#importDialog, #sourceDialog) .import-history-modal-root .ant-modal-mask",
+    "body :is(#importDialog, #sourceDialog) .import-history-modal-root .ant-modal-wrap",
   ])
     assert.equal(declarations(selector).position, "absolute");
   assert.equal(
-    declarations("body #importDialog .import-history-modal-root").inset,
+    declarations(
+      "body :is(#importDialog, #sourceDialog) .import-history-modal-root",
+    ).inset,
     "0",
   );
   const modalWrap = declarations(
-    "body #importDialog .import-history-modal-root .ant-modal-wrap",
+    "body :is(#importDialog, #sourceDialog) .import-history-modal-root .ant-modal-wrap",
   );
   assert.equal(modalWrap["padding-inline"], "20px");
   assert.equal(
-    declarations("body #importDialog .import-history-modal")["max-width"],
+    declarations(
+      "body :is(#importDialog, #sourceDialog) .import-history-modal",
+    )["max-width"],
     "none",
   );
   assert.equal(
@@ -1367,7 +1405,9 @@ function verifyMarkup() {
     "Short history areas must allow scrolling to all modal content",
   );
   assert.equal(
-    declarations("body #importDialog .import-history-action-buttons").display,
+    declarations(
+      "body :is(#importDialog, #sourceDialog) .import-history-action-buttons",
+    ).display,
     "grid",
   );
   const loadingIcon = declarations(".hw-btn-loading-overlay");
@@ -1387,9 +1427,9 @@ function verifyMarkup() {
     "Busy labels keep their original width, line wrapping and height",
   );
   assert.equal(
-    declarations("body #importDialog .import-history-action-range > time")[
-      "white-space"
-    ],
+    declarations(
+      "body :is(#importDialog, #sourceDialog) .import-history-action-range > time",
+    )["white-space"],
     "nowrap",
     "Keep each date intact when the range wraps",
   );
@@ -1401,6 +1441,41 @@ function verifyMarkup() {
   });
 }
 async function verifyController() {
+  run("assets/js/ui/workspace.js");
+  const calendarMotion = [],
+    deletionReveals = [],
+    importReveals = [],
+    fadedDates = [],
+    deletionSaveFailures = [];
+  let releaseDeletionFade;
+  const workspace = W.ui.createWorkspace({
+    document: { querySelector: () => null },
+    notifications: {
+      renderOAStaleNotice() {},
+      updateNotificationEmptyState() {},
+    },
+    renderStats() {},
+    renderCalendar(
+      _keepLeavePanel,
+      {
+        animateContent,
+        revealImportDeletion,
+        revealImportedDates,
+        startTiming,
+      } = {},
+    ) {
+      calendarMotion.push(animateContent);
+      deletionReveals.push(revealImportDeletion);
+      importReveals.push(revealImportedDates && plain(revealImportedDates));
+      for (const phase of [
+        "monthData",
+        "dateCellsAndMotion",
+        "yearPreparation",
+      ])
+        startTiming?.(phase)();
+    },
+    renderEditor() {},
+  });
   const makeController = (
     stateOwner,
     animated = false,
@@ -1568,13 +1643,21 @@ async function verifyController() {
       hydrateImports: hydrate,
       importIndex: index,
       actions: {
-        render() {
+        render(options) {
           renders++;
+          workspace.render(options);
+        },
+        fadeImportDeletion(dates) {
+          fadedDates.push(plain(dates));
+          return new Promise((resolve) => {
+            releaseDeletionFade = resolve;
+          });
         },
         toast(message, kind) {
           messages.push({ message, kind });
         },
-        open(id) {
+        open(id, options) {
+          options?.beforeOpen?.();
           const wasOpen = element(id).open;
           element(id).open = true;
           if (id === "importDialog" && !wasOpen)
@@ -1583,7 +1666,9 @@ async function verifyController() {
             listeners.get("importDialog:sidebar-hide")?.();
         },
         clone: plain,
-        saveFeedback() {},
+        saveFeedback(saved) {
+          if (!saved) deletionSaveFailures.push(saved);
+        },
       },
       clock: {
         year: () => 2026,
@@ -1901,20 +1986,89 @@ async function verifyController() {
   assert(retry.view.historyAction.message.startsWith("import.mergeFailed"));
   assert(retry.view.historyAction.error);
   retry.controller.dispose();
-  const incoming = owner(fixture());
+  const incoming = owner(fixture(), async (_state, _changes, startPhase) => {
+    startPhase?.("writeQueue");
+    await Promise.resolve();
+    startPhase?.("transactionCommit");
+    return { persisted: true };
+  });
   const confirmation = makeController(incoming);
   confirmation.element("pasteText").value = "01/05\n08:00\n20:15";
   confirmation.controller.openImport();
   assert(confirmation.view.rows[0].conflict.includes("19:30"));
   assert(confirmation.view.rows[0].conflict.includes("20:15"));
   await confirmation.element("commitImport").onclick();
+  await settle();
   assert.equal(
     incoming.state.days["2026-01-05"].oa.end,
     "20:15",
     "Confirming a conflict accepts the incoming record without an option control",
   );
   assert.equal(incoming.state.imports.at(-1).records[0].end, "20:15");
+  assert.equal(importTimings.length, 1);
+  const [timing] = importTimings;
+  assert.equal(timing.status, "saved");
+  assert.equal(timing.recordCount, 1);
+  assert.equal(
+    calendarMotion.at(-1),
+    false,
+    "Single-date imports also use the direct update and entry fade",
+  );
+  assert.deepEqual(importReveals.at(-1), ["2026-01-05"]);
+  for (const phase of [
+    "selectRecords",
+    "hydrateImports",
+    "mergeRecords",
+    "writeQueue",
+    "transactionCommit",
+    "calendarRefresh",
+    "historyRefreshStart",
+  ])
+    assert(timing.phasesMs[phase] >= 0, "Import measures " + phase);
+  for (const phase of [
+    "monthData",
+    "dateCellsAndMotion",
+    "yearPreparation",
+    "other",
+  ])
+    assert(timing.calendarPhasesMs[phase] >= 0, "Import measures " + phase);
+  assert(timing.historyRefreshMs >= 0 && timing.historyRefreshMs !== null);
+  const measured = Object.values(timing.phasesMs).reduce(
+    (sum, elapsed) => sum + elapsed,
+    0,
+  );
+  assert(
+    Math.abs(timing.totalMs - measured) <= 0.07,
+    "Background history timing is separate",
+  );
   confirmation.controller.dispose();
+  const batchOwner = owner(D.state.defaultState());
+  const batchImport = makeController(batchOwner);
+  batchImport.element("pasteText").value = Array.from(
+    { length: 20 },
+    (_, index) => "01/" + String(index + 1).padStart(2, "0") + "\n08:00\n18:00",
+  ).join("\n\n");
+  batchImport.controller.openImport();
+  const fadesBeforeImport = fadedDates.length;
+  await batchImport.element("commitImport").onclick();
+  await settle();
+  assert.equal(batchOwner.state.imports[0].records.length, 20);
+  assert.equal(
+    calendarMotion.at(-1),
+    false,
+    "Bulk imports use direct reconciliation",
+  );
+  assert.deepEqual(
+    importReveals.at(-1).sort(),
+    Object.keys(batchOwner.state.days).sort(),
+  );
+  assert.equal(
+    fadedDates.length,
+    fadesBeforeImport,
+    "Bulk imports do not wait for an outgoing fade",
+  );
+  assert.equal(importTimings.at(-1).recordCount, 20);
+  batchImport.controller.dispose();
   // Match the user's screen: one 26-day import plus four overlapping test imports.
   const screenState = D.state.defaultState();
   const sampleTexts = [
@@ -2489,7 +2643,10 @@ async function verifyController() {
   assert(!parsedWhileLoading.view.historyCountMode);
   parsedWhileLoading.controller.dispose();
 
-  const deletingOwner = owner(fixture());
+  let deletePersists = true;
+  const deletingOwner = owner(fixture(), async () => ({
+    persisted: deletePersists,
+  }));
   const deleting = makeController(deletingOwner);
   deleting.controller.openImport();
   await settle();
@@ -2538,8 +2695,53 @@ async function verifyController() {
   deleting.view.cancelHistoryAction();
   assert.equal(deleting.view.historyAction, null);
   assert.equal(deletingOwner.state, beforeDeletion, "Cancel keeps the import");
-  await requestDeletion();
-  await deleting.view.confirmHistoryAction();
+  assert.equal(fadedDates.length, 0, "Cancel leaves the calendar untouched");
+  await deleting.element("importHistoryPage").onclick({
+    target: {
+      closest: (selector) =>
+        selector === "[data-view-import]"
+          ? { dataset: { viewImport: "tie-b" } }
+          : null,
+    },
+  });
+  assert.equal(deleting.view.sourceImportId, "tie-b");
+  deleting.element("sourceDialog").onclick({
+    target: {
+      closest: (selector) =>
+        selector === "[data-delete-import]"
+          ? { dataset: { deleteImport: "tie-b" } }
+          : null,
+    },
+  });
+  assert.equal(deleting.view.historyAction.fromDetail, true);
+  const rendersBeforeDelete = calendarMotion.length;
+  const confirming = deleting.view.confirmHistoryAction();
+  await settle();
+  assert.equal(deleting.view.historyAction, null, "Close before fading");
+  assert(
+    deleting.view.actionBusy,
+    "Deletion retains its busy guard during the fade",
+  );
+  assert.deepEqual(fadedDates, [["2026-01-05"]]);
+  assert.equal(
+    calendarMotion.length,
+    rendersBeforeDelete,
+    "Hold the old cells during their fade",
+  );
+  releaseDeletionFade();
+  await confirming;
+  assert.equal(deleting.element("sourceDialog").open, false);
+  assert.equal(deleting.view.sourceImportId, null);
+  assert.equal(
+    deletionReveals.at(-1),
+    true,
+    "Saved deletions reveal their new date card contents",
+  );
+  assert.equal(
+    calendarMotion.at(-1),
+    false,
+    "Deletion uses direct calendar reconciliation",
+  );
   assert(!deletingOwner.state.imports.some((entry) => entry.id === "tie-b"));
   assert.equal(
     deleting.view.historyAction,
@@ -2552,6 +2754,26 @@ async function verifyController() {
     "Successful deletion needs no extra notice",
   );
   assert(!deleting.view.actionBusy && !deleting.element("pasteText").disabled);
+  deletePersists = false;
+  await requestDeletion("old");
+  await deleting.view.confirmHistoryAction();
+  assert.equal(
+    deletionReveals.at(-1),
+    false,
+    "Unsaved deletions skip the reveal as well",
+  );
+  assert.equal(fadedDates.length, 1, "An unsaved deletion skips the fade");
+  assert.equal(
+    calendarMotion.at(-1),
+    false,
+    "An unsaved deletion also updates directly",
+  );
+  assert.equal(deletionSaveFailures.at(-1), false);
+  assert.equal(
+    importTimings.length,
+    2,
+    "Deleting does not report import timings",
+  );
   deleting.controller.dispose();
 }
 (async () => {
