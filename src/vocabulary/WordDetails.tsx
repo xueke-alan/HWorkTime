@@ -1,5 +1,9 @@
 import Button from "antd/es/button";
 import { useRef, useState } from "react";
+import {
+  MorphologyDetails,
+  type MorphologyDetailsProps,
+} from "./WordMorphology";
 
 const t = (key: string) => WorkTimeApp.i18n.t("vocabulary." + key);
 interface Example {
@@ -65,8 +69,14 @@ export interface DetailsProps {
   entry: Word;
   disabled: boolean;
   speak: Speak;
+  morphologyDetails?: MorphologyDetailsProps;
 }
-export function WordDetails({ entry, disabled, speak }: DetailsProps) {
+export function WordDetails({
+  entry,
+  disabled,
+  speak,
+  morphologyDetails,
+}: DetailsProps) {
   return (
     <>
       <section className="vocabulary-detail-section">
@@ -89,6 +99,7 @@ export function WordDetails({ entry, disabled, speak }: DetailsProps) {
           <p>{entry.mnemonic}</p>
         </section>
       )}
+      {morphologyDetails && <MorphologyDetails {...morphologyDetails} />}
       <section className="vocabulary-detail-section">
         <h4>{t("forms")}</h4>
         {entry.forms?.length ? (

@@ -9,6 +9,8 @@ import {
   type DetailsProps,
   type History,
 } from "./WordDetails";
+import type { Morphology } from "./WordMorphology";
+import { SplitWord } from "./SplitWord";
 
 const t = (key: string) => WorkTimeApp.i18n.t("vocabulary." + key);
 interface HeaderProps {
@@ -18,9 +20,19 @@ interface HeaderProps {
   disabled: boolean;
   accent: string;
   phonetic: string;
+  splitWords: boolean;
+  morphology?: Morphology;
+  toggleSplit?: () => void;
+  retrySplit?: () => void;
   play: (synthesis: (loading: boolean) => void) => void;
 }
-function WordHeader({ p, mini = false }: { p: HeaderProps; mini?: boolean }) {
+export function WordHeader({
+  p,
+  mini = false,
+}: {
+  p: HeaderProps;
+  mini?: boolean;
+}) {
   const [feedback, setFeedback] = useState("");
   const [loading, setLoading] = useState(false);
   const attempt = useRef(0);
@@ -47,23 +59,62 @@ function WordHeader({ p, mini = false }: { p: HeaderProps; mini?: boolean }) {
     timer.current = setTimeout(() => setFeedback(""), 1800);
   }
   const copyLabel = WorkTimeApp.i18n.t("vocabulary.copyWord", { word: p.word });
+  const splitLabel = WorkTimeApp.i18n.t("vocabulary.splitWordToggle", {
+    word: p.word,
+  });
+  const parts = p.morphology?.parts;
   const voice = t(p.accent === "uk" ? "shortUK" : "shortUS");
+  const copyButton = (
+    <Button
+      type="text"
+      className={"vocabulary-word-copy" + (p.toggleSplit ? " is-icon" : "")}
+      data-hint-text={copyLabel}
+      aria-label={copyLabel}
+      disabled={p.disabled}
+      onClick={copy}
+    >
+      {p.toggleSplit ? (
+        <svg className="ui-icon" aria-hidden="true">
+          <use href="#icon-copy" />
+        </svg>
+      ) : (
+        <span lang="en">{p.word}</span>
+      )}
+    </Button>
+  );
   return (
     <div className="vocabulary-word-header">
       {(p.mode === "recall" || p.revealed) && (
         <>
-          <h3 className={mini ? "vocabulary-mini-word" : undefined}>
-            <Button
-              type="text"
-              className="vocabulary-word-copy"
-              data-hint-text={copyLabel}
-              aria-label={copyLabel}
-              disabled={p.disabled}
-              onClick={copy}
-            >
-              {p.word}
-            </Button>
-          </h3>
+          <div className="vocabulary-word-title">
+            <h3 className={mini ? "vocabulary-mini-word" : undefined}>
+              {p.toggleSplit ? (
+                <Button
+                  type="text"
+                  className="vocabulary-word-split"
+                  data-hint-text={t("splitWords")}
+                  aria-label={splitLabel}
+                  aria-pressed={p.splitWords}
+                  disabled={p.disabled}
+                  onClick={p.toggleSplit}
+                >
+                  {parts && parts.length > 1 ? (
+                    <SplitWord
+                      key={p.word}
+                      word={p.word}
+                      parts={parts}
+                      split={p.splitWords}
+                    />
+                  ) : (
+                    <span lang="en">{p.word}</span>
+                  )}
+                </Button>
+              ) : (
+                copyButton
+              )}
+            </h3>
+            {p.toggleSplit && copyButton}
+          </div>
           <span
             role="status"
             className={
@@ -73,6 +124,14 @@ function WordHeader({ p, mini = false }: { p: HeaderProps; mini?: boolean }) {
           >
             {feedback && t(feedback)}
           </span>
+          {mini && p.retrySplit && (
+            <div className="vocabulary-split-save" role="status">
+              <span>{t("saveFailed")}</span>
+              <Button type="text" onClick={p.retrySplit}>
+                {t("retry")}
+              </Button>
+            </div>
+          )}
         </>
       )}
       {(p.mode !== "spelling" || p.revealed) && (

@@ -139,6 +139,31 @@ export default function WorkEditor() {
                   >
                     暂无此类通知
                   </p>
+                  <div
+                    id="notificationEmpty"
+                    className="notification-empty hidden"
+                  >
+                    <svg
+                      className="notification-empty-icon"
+                      viewBox="0 0 64 64"
+                      aria-hidden="true"
+                      focusable="false"
+                    >
+                      <path d="M22 16a13 13 0 0 0-3 9v11l-5 7h36l-5-7v-8M27 12a13 13 0 0 1 9 0M26 49a6 6 0 0 0 12 0M29 6h6m8 9 4 4 9-9" />
+                    </svg>
+                    <p
+                      className="notification-empty-title"
+                      data-i18n-text='{"0":"notifications.allClear"}'
+                    >
+                      一切正常
+                    </p>
+                    <p
+                      className="notification-empty-description"
+                      data-i18n-text='{"0":"copy.9f144d4667"}'
+                    >
+                      暂无通知或异常
+                    </p>
+                  </div>
                 </div>
                 <div
                   id="notificationScrollTrack"
@@ -150,31 +175,6 @@ export default function WorkEditor() {
                     id="notificationScrollThumb"
                     className="notification-scroll-thumb"
                   />
-                </div>
-                <div
-                  id="notificationEmpty"
-                  className="notification-empty hidden"
-                >
-                  <svg
-                    className="notification-empty-icon"
-                    viewBox="0 0 64 64"
-                    aria-hidden="true"
-                    focusable="false"
-                  >
-                    <path d="M22 16a13 13 0 0 0-3 9v11l-5 7h36l-5-7v-8M27 12a13 13 0 0 1 9 0M26 49a6 6 0 0 0 12 0M29 6h6m8 9 4 4 9-9" />
-                  </svg>
-                  <p
-                    className="notification-empty-title"
-                    data-i18n-text='{"0":"notifications.allClear"}'
-                  >
-                    一切正常
-                  </p>
-                  <p
-                    className="notification-empty-description"
-                    data-i18n-text='{"0":"copy.9f144d4667"}'
-                  >
-                    暂无通知或异常
-                  </p>
                 </div>
               </section>
               <section

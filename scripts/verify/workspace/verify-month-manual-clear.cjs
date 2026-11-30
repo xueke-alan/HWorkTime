@@ -46,6 +46,14 @@ function factory(file, name, declaration = false) {
     (declaration ? "const " : "") + source.slice(found.start, found.end) + ";"
   );
 }
+const applicationSetup = factory("assets/js/app.js", "application", true);
+const startup = read(
+  published ? "_site/assets/js/ui/startup-runtime.min.js" : "assets/js/app.js",
+);
+const dayRoute = startup.match(/\.createDayController\s*,\s*(\[[^\]]+\])/);
+assert.ok(dayRoute, "Startup routes application operations to the day editor");
+const dayOperations = vm.runInNewContext(dayRoute[1]);
+
 function setup() {
   const context = vm.createContext({ structuredClone, document: {}, Event });
   const run = (source) => vm.runInContext(source, context);
@@ -167,12 +175,18 @@ function setup() {
         )
       : read("assets/js/controllers/day-editor.js"),
   );
+  const application = vm.runInNewContext(applicationSetup + "application;", {
+    stateOwner: owner,
+    saveSession: { commit: (operation) => operation },
+  });
   let renders = 0;
   const controller = W.ui.createDayController({
     core,
     model,
     element: $,
-    application: owner,
+    application: Object.fromEntries(
+      dayOperations.map((name) => [name, application[name]]),
+    ),
     actions: {
       previewDay() {},
       formDay: () => ({
@@ -212,10 +226,16 @@ function setup() {
 }
 
 async function verify() {
+  if (published)
+    assert.match(
+      startup,
+      /"resetDay","clearMonthManualTimes","resetBatch"/,
+      "Published save-session wrapper exposes monthly clearing",
+    );
   {
     const f = setup(),
       before = plain(f.owner.state);
-    await f.view.clear("2026-11");
+    assert.equal(await f.view.clear("2026-11"), true, plain(f.notices).join());
     assert.equal(
       f.writes.length,
       1,
@@ -324,30 +344,16 @@ async function verify() {
     f.model.batchMode = false;
     const module = { exports: {} };
     let requested = null,
+      layoutEffect,
       refIndex = 0;
     const host = { id: "sidebarContent" };
     const focusCalls = [];
-    const animations = [];
-    let boundsReads = 0;
-    let reducedMotion = false;
     const panel = {
-      ownerDocument: {
-        activeElement: null,
-        defaultView: { matchMedia: () => ({ matches: reducedMotion }) },
-      },
+      ownerDocument: { activeElement: null },
       contains: (element) => element === cancelControl,
       querySelector(selector) {
         assert.equal(selector, "#cancelClearMonthManual");
         return cancelControl;
-      },
-      getBoundingClientRect() {
-        boundsReads++;
-        return { left: 170, top: 100 };
-      },
-      animate(frames, options) {
-        const animation = { frames, options, cancelled: false };
-        animations.push(animation);
-        return { cancel: () => (animation.cancelled = true) };
       },
     };
     const cancelControl = {
@@ -358,9 +364,13 @@ async function verify() {
     };
     const refs = [{ current: { closest: () => host } }, { current: null }];
     const hooks = {
-      useState: () => [requested, (next) => (requested = next)],
+      useState: () => [
+        requested,
+        (next) =>
+          (requested = typeof next === "function" ? next(requested) : next),
+      ],
       useRef: () => refs[refIndex++],
-      useLayoutEffect() {},
+      useLayoutEffect: (effect) => (layoutEffect = effect),
       useCallback: (callback) => callback,
     };
     const motion = { exports: {} };
@@ -368,7 +378,7 @@ async function verify() {
       ts.transpileModule(read("src/workspace/sidebar-modal-motion.ts"), {
         compilerOptions: { module: ts.ModuleKind.CommonJS },
       }).outputText,
-      { exports: motion.exports, require: () => hooks },
+      { exports: motion.exports },
     );
     vm.runInNewContext(
       ts.transpileModule(read("src/workspace/MonthManualClear.tsx"), {
@@ -398,23 +408,26 @@ async function verify() {
     const render = () => {
       refIndex = 0;
       const [button, modal] = module.exports.default().props.children;
+      layoutEffect();
       return { button, modal };
     };
     let { button, modal } = render();
     assert.equal(button.props.id, "clearMonthManual");
+    assert.equal(button.props.children, "editor.clearMonth");
+    assert.equal(button.props.danger, true);
+    assert.equal(
+      button.props.icon.props.children.props.href,
+      "#icon-delete-outline",
+    );
     assert.equal(button.props.autoLoading, undefined);
     assert.equal(button.props.confirm, undefined, "No floating Popconfirm");
     assert.equal(modal.props.open, false);
-    await button.props.onAction({ detail: 1, clientX: 155, clientY: 156 });
+    await button.props.onAction({ detail: 1, pageX: 155, pageY: 156 });
     ({ button, modal } = render());
     assert.equal(modal.props.open, true);
-    const releasePanel = modal.props.modalRender(null).props.ref(panel);
-    assert.deepEqual(plain(animations[0].frames), [
-      { transform: "scale(0.2)", transformOrigin: "-15px 56px" },
-      { transform: "none", transformOrigin: "-15px 56px" },
-    ]);
-    assert.equal(animations[0].options.fill, "backwards");
-    assert.equal(boundsReads, 1);
+    const panelProps = modal.props.modalRender(null).props;
+    panelProps.ref.current = panel;
+    assert.equal(panelProps.inert, false);
     const [title, month] = modal.props.title.props.children;
     assert.equal(title.props.children, "editor.clearMonthTitle");
     assert.equal(month.type, "time");
@@ -443,30 +456,33 @@ async function verify() {
       "Portal stays in the right sidebar content",
     );
     assert.equal(modal.props.scrollLock, false);
-    assert.equal(modal.props.transitionName, "");
-    assert.equal(modal.props.maskTransitionName, "");
-    assert.deepEqual(plain(modal.props.mousePosition), { x: 0, y: 0 });
+    assert.equal(modal.props.destroyOnHidden, true);
+    assert.equal(modal.props.transitionName, "sidebar-modal-zoom");
+    assert.equal(modal.props.maskTransitionName, "sidebar-modal-mask");
+    assert.deepEqual(plain(modal.props.mousePosition), { x: 155, y: 156 });
     assert.equal(modal.props.width, "100%");
     assert.equal(modal.props.mask.closable, true);
     modal.props.onCancel();
-    releasePanel();
-    assert.equal(animations[0].cancelled, true);
-    assert.equal(render().modal.props.open, false);
+    const leaving = render().modal.props;
+    assert.equal(leaving.open, false);
+    assert.equal(leaving.modalRender(null).props.inert, true);
+    assert.equal(leaving.mousePosition, modal.props.mousePosition);
+    assert.equal(leaving.title.props.children[1].props.dateTime, "2026-11");
+    await leaving.footer.props.children[1].props.onAction();
     assert.equal(
       f.writes.length,
       0,
       "Showing/cancelling confirmation never invokes the action",
     );
-    await render().button.props.onAction({ detail: 0, clientX: 0, clientY: 0 });
+    await render().button.props.onAction({ detail: 0, pageX: 77, pageY: 88 });
+    leaving.afterOpenChange(false);
     modal = render().modal;
-    const attachPanel = modal.props.modalRender(null).props.ref;
-    attachPanel(panel)();
-    assert.equal(animations[1].frames[0].transformOrigin, "center");
-    reducedMotion = true;
-    const releaseWithSystemPreference = attachPanel(panel);
-    assert.equal(animations.length, 3);
-    releaseWithSystemPreference();
-    assert.equal(boundsReads, 1);
+    assert.equal(
+      modal.props.open,
+      true,
+      "Old leave cannot remove a new request",
+    );
+    assert.deepEqual(plain(modal.props.mousePosition), { x: 0, y: 0 });
     f.view.busy = true;
     const busy = render().modal;
     assert.equal(busy.props.keyboard, false);
@@ -492,11 +508,30 @@ async function verify() {
       2,
       "Only confirmation and explicit retry write",
     );
+    const cleared = render().modal.props;
+    assert.equal(cleared.open, false, "Success closes the local dialog");
+    assert.equal(cleared.modalRender(null).props.inert, true);
+    cleared.afterOpenChange(false);
+    assert.equal(requested, null, "Clear the request after the leave finishes");
+
+    await render().button.props.onAction({ detail: 1, pageX: 25, pageY: 50 });
+    f.view.month = "2026-12";
+    const changedMonth = render().modal.props;
+    assert.equal(changedMonth.open, false);
     assert.equal(
-      render().modal.props.open,
-      false,
-      "Success closes the local dialog",
+      changedMonth.title.props.children[1].props.dateTime,
+      "2026-11",
     );
+    assert.deepEqual(plain(changedMonth.mousePosition), { x: 25, y: 50 });
+    f.view.month = "2026-11";
+    const returned = render().modal.props;
+    assert.equal(
+      returned.open,
+      false,
+      "Returning to the month keeps it closed",
+    );
+    returned.afterOpenChange(false);
+    assert.equal(requested, null);
     f.view.disabled = true;
     assert.equal(render().button.props.disabled, true);
   }
@@ -580,6 +615,7 @@ async function verify() {
     ])
       assert.ok(catalog["editor." + key]);
   const chinese = catalogs.WorkTimeApp.data.locales["zh-CN"];
+  assert.equal(chinese["editor.clearMonth"], "清空全部");
   assert.equal(chinese["editor.clearMonthTitle"], "清空全部手录数据？");
   assert.equal(
     chinese["editor.clearMonthDescription"],

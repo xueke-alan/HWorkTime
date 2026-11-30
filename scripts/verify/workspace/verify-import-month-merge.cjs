@@ -7,6 +7,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { webcrypto } = require("node:crypto");
 const root = path.resolve(__dirname, "../../..");
+const published = process.argv.includes("--published");
 const context = vm.createContext({
   structuredClone,
   crypto: webcrypto,
@@ -20,6 +21,7 @@ const run = (file) =>
     filename: file,
   });
 run("assets/js/namespace.js");
+if (published) run("_site/assets/js/games/registry.js");
 run("assets/js/language-config.js");
 for (const name of ["calendars", "major-festivals", "struggle-days"])
   run("assets/data/" + name + ".js");
@@ -1528,7 +1530,11 @@ async function verifyController() {
       message: (value) => value,
       t: (key, values = {}) => key + JSON.stringify(values),
     };
-    run("assets/js/controllers/imports.js");
+    run(
+      published
+        ? "_site/assets/js/ui/secondary-runtime.min.js"
+        : "assets/js/controllers/imports.js",
+    );
     const index = W.services.importIndex.create({ core: D.observations });
     const metrics = { calendars: 0, descriptions: 0 };
     const describe = index.describe.bind(index);
@@ -1731,12 +1737,25 @@ async function verifyController() {
   };
   let reducedMotion = false;
   let narrowScreen = false;
+  let layoutObserver;
   const sidebarScrolls = [];
   sources.element("sourceDialog").closest = (selector) => {
     assert.equal(selector, ".summary-sidebar");
     return { scrollIntoView: (options) => sidebarScrolls.push(plain(options)) };
   };
   context.window = {
+    ResizeObserver: class {
+      constructor(callback) {
+        this.notify = callback;
+        layoutObserver = this;
+      }
+      observe(target) {
+        assert.equal(target, list);
+      }
+      disconnect() {
+        this.disconnected = true;
+      }
+    },
     matchMedia(query) {
       if (query === "(max-width: 1150px)") return { matches: narrowScreen };
       assert.equal(query, "(prefers-reduced-motion: reduce)");
@@ -1771,21 +1790,33 @@ async function verifyController() {
     assert(sources.element("sourceDialog").open);
     return row;
   };
-  await sources.controller.showSources("2026-01-04");
+  let entryValid = true;
+  await sources.controller.showSources("2026-01-04", () => entryValid);
   assert.match(body.innerHTML, /aria-current="true"><strong[^>]*>2026\/01\/04/);
   assert.deepEqual(scrolls, [], "Wait for the list to enter before scrolling");
   assert.equal(pulses.length, 0);
+  list.clientHeight = 0;
   sources.listeners.get("sourceDialog:sidebar-entered")();
+  assert.deepEqual(scrolls, [], "A zero-height list waits for layout");
+  list.clientHeight = 100;
+  layoutObserver.notify();
+  assert(layoutObserver.disconnected);
   assert.deepEqual(scrolls, [{ top: 178, behavior: "smooth" }]);
   assert.equal(list.scrollTop, 0, "Do not jump to the record");
   assert.equal(body.scrollTop, 0, "Leave the outer detail panel at the top");
   list.scrollTop = 130;
+  list.dispatchEvent(new Event("scrollend"));
   list.dispatchEvent(new Event("scroll"));
-  assert.equal(pulses.length, 0, "Wait until the whole row is in view");
+  assert.equal(pulses.length, 0, "An early scrollend cannot trigger the cue");
+  entryValid = false;
   list.scrollTop = 155;
   list.dispatchEvent(new Event("scroll"));
   list.dispatchEvent(new Event("scroll"));
-  assert.equal(pulses.length, 1, "The visible row breathes once per request");
+  assert.equal(
+    pulses.length,
+    1,
+    "A committed reveal cues the visible row once",
+  );
   await sources.controller.showSources("2026-01-04");
   assert.equal(detailPaints, 1, "Reuse the open detail and its scrollport");
   assert.equal(scrolls.length, 1, "Do not recenter a fully visible record");
@@ -1828,23 +1859,29 @@ async function verifyController() {
   reducedMotion = true;
   list.scrollTop = 0;
   await sources.controller.showSources("2026-01-05");
-  assert.deepEqual(scrolls.at(-1), { top: 178, behavior: "instant" });
-  assert.equal(pulses.length, 3, "Reduced motion keeps the static cue");
+  assert.deepEqual(scrolls.at(-1), { top: 178, behavior: "smooth" });
+  list.scrollTop = 178;
+  list.dispatchEvent(new Event("scrollend"));
+  assert.equal(
+    pulses.length,
+    4,
+    "The source click cues the row in reduced motion",
+  );
   assert.equal(detailPaints, 3);
-  reducedMotion = false;
   narrowScreen = true;
   await sources.controller.showSources("2026-01-05");
   assert.deepEqual(sidebarScrolls, [{ block: "nearest" }]);
-  assert.equal(pulses.length, 4);
+  assert.equal(pulses.length, 5);
+  assert(pulses[3].cancelled, "Repeat clicks replay the cue in reduced motion");
   sources.element("sourceDialog").close();
-  assert(pulses[3].cancelled, "Closing removes the running cue");
+  assert(pulses[4].cancelled, "Closing removes the running cue");
   list.scrollTop = 0;
   await sources.controller.showSources("2026-01-05");
   sources.listeners.get("sourceDialog:sidebar-entered")();
   sources.element("sourceDialog").close();
   list.scrollTop = 178;
   list.dispatchEvent(new Event("scroll"));
-  assert.equal(pulses.length, 4, "Closing also clears a pending cue");
+  assert.equal(pulses.length, 5, "Closing also clears a pending cue");
   sources.controller.dispose();
   delete W.ui.animationCompat;
   delete context.window;
@@ -2026,7 +2063,7 @@ async function verifyController() {
     log("partial", "2026-11-29T00:01:00Z", [
       record("2026-09-01"),
       record("2026-09-01"),
-      record("2026-09-02"),
+      record("2026-09-02", "22:00", "06:00", true),
       record("2026-09-06"),
     ]),
     log("rest-only", "2026-11-29T00:02:00Z", [record("2026-09-06")]),
@@ -2036,6 +2073,23 @@ async function verifyController() {
       record("2026-10-01"),
       record("2026-10-10"),
     ]),
+    log("missing-punches", "2026-11-29T00:05:00Z", [
+      record("2026-09-07", "08:00", ""),
+      record("2026-09-08", "", "18:00"),
+      record("2026-09-09", "", ""),
+      record("2026-09-10", "08:00", ""),
+      record("2026-09-10", "", "18:00"),
+      { ...record("2026-09-11", "22:00", "06:00"), status: "pending" },
+    ]),
+    log(
+      "november-missing-punch",
+      "2026-11-29T16:03:00Z",
+      Array.from({ length: 29 }, (_, index) => {
+        const day = index + 1;
+        const date = `2026-11-${String(day).padStart(2, "0")}`;
+        return day === 27 ? record(date, "08:00", "") : record(date);
+      }),
+    ),
   ];
   for (const id of ["partial", "rejected-only"])
     coverageState.imports.find((entry) => entry.id === id).sources[0].raw +=
@@ -2079,12 +2133,14 @@ async function verifyController() {
     ["rest-only", 0, 22],
     ["rejected-only", 0, 22],
     ["cross-month", 2, 40],
+    ["missing-punches", 0, 22],
+    ["november-missing-punch", 19, 21],
   ]) {
     const entry = coverageUI.view.history.find((entry) => entry.id === id);
     assert.equal(
       entry.recordedWorkdays,
       recorded,
-      `${id}: unique accepted workday dates only`,
+      `${id}: unique accepted workday dates with a complete punch pair only`,
     );
     assert.equal(
       entry.workdays,

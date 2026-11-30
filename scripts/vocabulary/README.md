@@ -3,6 +3,50 @@
 The application reads the static `assets/data/vocabulary/catalog.js`; no dictionary,
 translation service, Python package or translation model is needed at runtime.
 
+## Word morphology
+
+The checked-in `assets/data/vocabulary/morphology.js` is built against the current
+catalog from the 2026-10-01 English Wiktionary dump extracted by Wiktextract /
+Kaikki. The importer checks the decompressed SHA-256. It accepts explicit affix
+and compound analyses, aligns their spelling to the headword and retains source
+etymology numbers. Explicit construction statements can be retained when an
+independent historical note is uncertain. Equivalent suffix sense labels are
+normalized before comparing candidates. When every catalog definition line has
+a recognized part of speech, the importer can narrow competing origins to the
+displayed parts of speech. Other ambiguous entries fall back to the original
+word unless `morphology-review.json` selects a matching source etymology or one
+of the source's documented constructions. Reviewed selections are validated
+against the pinned snapshot during import. The review file can also supply a
+bilingual gloss for each component in the context of a particular word. The
+importer reuses a short ECDICT Chinese gloss when the matching part of speech has
+a single modern Wiktionary meaning.
+
+For cards without a direct Wiktionary analysis, the importer looks up English
+prefix and suffix relations in the pinned MorphyNet TSV. It checks the written
+boundary, the source and card parts of speech, and whether the base or the
+specific English Wiktionary sense matches the ECDICT definition on the card.
+A competing Wiktionary origin or MorphyNet relation requires a reviewed
+selection. `morphynet-review.json` records the checked source row, precise
+Wiktionary sense, and any context-specific glosses or stem alternations.
+Unresolved candidates keep their original spelling. Imported entries retain
+the source row and how it was matched. The adapted morphology asset includes
+the [MorphyNet source credit](https://aclanthology.org/2021.sigmorphon-1.5/).
+
+To rebuild after a catalog change, supply these verified local snapshots:
+
+- The pinned Kaikki `kaikki.org-dictionary-English.jsonl.gz`.
+- The [pinned English MorphyNet derivational TSV](https://raw.githubusercontent.com/kbatsuren/MorphyNet/f6cecb96a8bda785542f1c620462f0f4ca45ba86/eng/eng.derivational.v1.tsv).
+- The same pinned ECDICT `ecdict.csv` used by `prepare-vocabulary`.
+
+```text
+node scripts/vocabulary/import-morphology.cjs <Kaikki.jsonl.gz> <MorphyNet.tsv> <ecdict.csv> [audit.json]
+node scripts/verify/vocabulary/verify-vocabulary-morphology.cjs
+```
+
+The optional audit JSON records the decision on every fallback candidate,
+including available evidence for unresolved entries. Ordinary site builds use
+the checked-in compact asset and need none of the raw snapshots.
+
 ## Refresh workflow
 
 1. `npm run prepare:vocabulary` normally rebuilds from the reviewed snapshots below.

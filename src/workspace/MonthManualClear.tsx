@@ -1,11 +1,12 @@
 import Btn from "../components/Btn";
 import Modal from "antd/es/modal";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useLanguage } from "../ApplicationTheme";
 import { useMonthManualClear } from "./month-manual-clear";
 import { useOutsideDismiss } from "../components/useOutsideDismiss";
 import {
-  useSidebarModalPanel,
+  sidebarModalCenter,
+  sidebarModalMotion,
   type SidebarModalOrigin,
 } from "./sidebar-modal-motion";
 
@@ -15,20 +16,26 @@ export default function MonthManualClear() {
   const trigger = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   const [request, setRequest] = useState<{
     month: string;
+    open: boolean;
     origin?: SidebarModalOrigin;
   } | null>(null);
-  const requestedMonth = request?.month ?? null;
-  const open = requestedMonth !== null && requestedMonth === state.month;
-  const { panel, attachPanel } = useSidebarModalPanel(open, request?.origin);
-  const month = requestedMonth || state.month;
+  const open = !!request?.open && request.month === state.month;
+  const panel = useRef<HTMLDivElement>(null);
+  const month = request?.month ?? state.month;
+  const close = useCallback(() => {
+    setRequest((current) =>
+      current === request && current?.open
+        ? { ...current, open: false }
+        : current,
+    );
+  }, [request]);
   const cancel = () => {
-    if (!state.busy) setRequest(null);
+    if (!state.busy) close();
   };
   useOutsideDismiss(panel, open, state.busy, cancel);
   useLayoutEffect(() => {
-    if (requestedMonth !== null && requestedMonth !== state.month)
-      setRequest(null);
-  }, [requestedMonth, state.month]);
+    if (request?.open && request.month !== state.month) close();
+  }, [close, request, state.month]);
   const { t } = WorkTimeApp.i18n;
   return (
     <>
@@ -37,9 +44,10 @@ export default function MonthManualClear() {
         key={state.month}
         id="clearMonthManual"
         type="default"
-        size="small"
         htmlType="button"
-        className="month-manual-clear"
+        danger
+        block
+        align="center"
         gap={4}
         icon={
           <svg
@@ -60,10 +68,9 @@ export default function MonthManualClear() {
         onAction={(event) =>
           setRequest({
             month: state.month,
+            open: true,
             origin:
-              event.detail > 0
-                ? { x: event.clientX, y: event.clientY }
-                : undefined,
+              event.detail > 0 ? { x: event.pageX, y: event.pageY } : undefined,
           })
         }
       >
@@ -78,14 +85,14 @@ export default function MonthManualClear() {
         destroyOnHidden
         rootClassName="sidebar-modal-root"
         className="sidebar-modal"
-        transitionName=""
-        maskTransitionName=""
-        mousePosition={{ x: 0, y: 0 }}
+        {...sidebarModalMotion}
+        mousePosition={request?.origin ?? sidebarModalCenter}
         modalRender={(content) => (
           <div
             id="clearMonthManualDialog"
             className="sidebar-modal-panel"
-            ref={attachPanel}
+            ref={panel}
+            inert={!open}
             aria-busy={state.busy}
           >
             {content}
@@ -105,7 +112,12 @@ export default function MonthManualClear() {
         mask={{ closable: !state.busy, blur: false }}
         onCancel={cancel}
         afterOpenChange={(visible) => {
-          if (!visible) return;
+          if (!visible) {
+            if (!open)
+              setRequest((current) => (current === request ? null : current));
+            return;
+          }
+          if (!open) return;
           const content = panel.current;
           if (content && !content.contains(content.ownerDocument.activeElement))
             content
@@ -137,8 +149,8 @@ export default function MonthManualClear() {
               autoInsertSpace={false}
               wrap
               onAction={async () => {
-                if (!requestedMonth || state.busy) return;
-                if (await state.clear?.(requestedMonth)) setRequest(null);
+                if (!open || state.busy) return;
+                if (await state.clear?.(request.month)) close();
               }}
             >
               {t("editor.clearMonthConfirm")}

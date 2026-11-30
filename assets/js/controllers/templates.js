@@ -63,8 +63,7 @@ WorkTimeApp.ui.createTemplateController = function (options) {
     dialog.request = {
       version: ++formVersion,
       template,
-      origin:
-        event.detail > 0 ? { x: event.clientX, y: event.clientY } : undefined,
+      origin: event.detail > 0 ? { x: event.pageX, y: event.pageY } : undefined,
       save: saveTemplate,
       remove: removeTemplate,
     };

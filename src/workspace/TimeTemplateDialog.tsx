@@ -6,7 +6,7 @@ import TimeInput, { type TimeInputHandle } from "../components/TimeInput";
 import TimeRange from "../components/TimeRange";
 import { useTimeRange } from "../components/time-range";
 import { useOutsideDismiss } from "../components/useOutsideDismiss";
-import { useSidebarModalPanel } from "./sidebar-modal-motion";
+import { sidebarModalCenter, sidebarModalMotion } from "./sidebar-modal-motion";
 import {
   timeTemplateDialog,
   useTimeTemplateDialog,
@@ -131,7 +131,7 @@ function TimeTemplateFields({ request, busy, error }: FieldsProps) {
 export default function TimeTemplateDialog() {
   useLanguage();
   const { open, busy, request, error } = useTimeTemplateDialog();
-  const { panel, attachPanel } = useSidebarModalPanel(open, request?.origin);
+  const panel = useRef<HTMLDivElement>(null);
   const cancel = () => {
     if (!timeTemplateDialog.busy) timeTemplateDialog.open = false;
   };
@@ -146,14 +146,14 @@ export default function TimeTemplateDialog() {
       destroyOnHidden
       rootClassName="sidebar-modal-root"
       className="sidebar-modal"
-      transitionName=""
-      maskTransitionName=""
-      mousePosition={{ x: 0, y: 0 }}
+      {...sidebarModalMotion}
+      mousePosition={request?.origin ?? sidebarModalCenter}
       modalRender={(content) => (
         <div
           id="timeTemplateDialog"
           className="sidebar-modal-panel"
-          ref={attachPanel}
+          ref={panel}
+          inert={!open}
           aria-busy={busy}
         >
           {content}
@@ -170,7 +170,7 @@ export default function TimeTemplateDialog() {
       mask={{ closable: !busy, blur: false }}
       onCancel={cancel}
       afterOpenChange={(visible) => {
-        if (!visible) return;
+        if (!visible || !open) return;
         const content = panel.current;
         if (content && !content.contains(content.ownerDocument.activeElement))
           content

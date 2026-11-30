@@ -1,6 +1,7 @@
 import Button from "antd/es/button";
 import NumberInput from "../components/NumberInput";
 import { useDayActions } from "./day-actions-state";
+import MonthManualClear from "./MonthManualClear";
 
 const icon = (href: string) => (
   <svg
@@ -15,6 +16,26 @@ const icon = (href: string) => (
     <use href={href} />
   </svg>
 );
+
+export function DayResetButton() {
+  return (
+    <Button
+      id="clearManual"
+      size="small"
+      htmlType="button"
+      data-hint-text="重置当天填写"
+      aria-label="重置当天填写"
+      data-i18n-hint-text="copy.26490f361a"
+      data-i18n-aria-label="copy.26490f361a"
+      autoInsertSpace={false}
+      icon={icon("#icon-eraser")}
+    >
+      <span className="button-label" data-i18n-text='{"0":"copy.3d81345303"}'>
+        重置
+      </span>
+    </Button>
+  );
+}
 
 export default function DayActions() {
   const state = useDayActions();
@@ -55,25 +76,7 @@ export default function DayActions() {
             <span className="button-label">{state.overtimeLabel}</span>
           </Button>
         </div>
-        <Button
-          id="clearManual"
-          danger
-          htmlType="button"
-          data-hint-text="清除当天手动工时、请假、备注和日期类型；保留 OA 原始记录及时间模板"
-          aria-label="重置当天填写"
-          data-i18n-hint-text="copy.2bb2fc44a7"
-          data-i18n-aria-label="copy.26490f361a"
-          block
-          autoInsertSpace={false}
-          icon={icon("#icon-restore")}
-        >
-          <span
-            className="button-label"
-            data-i18n-text='{"0":"copy.3d81345303"}'
-          >
-            重置
-          </span>
-        </Button>
+        <MonthManualClear />
       </div>
       <div
         id="dayLeavePanel"

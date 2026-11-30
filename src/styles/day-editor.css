@@ -51,11 +51,11 @@ body .editor #dayForm .day-manual-time-fields .day-time-range {
   max-width: 100%;
   font: 700 16px/22px var(--font-ui);
 }
-body .editor #dayForm .month-manual-clear-area {
+body .editor #dayForm .day-reset-area {
   position: relative;
   padding-inline-start: 7px;
 }
-body .editor #dayForm .month-manual-clear-area::before {
+body .editor #dayForm .day-reset-area::before {
   content: "";
   position: absolute;
   inset-inline-start: 0;
@@ -63,26 +63,18 @@ body .editor #dayForm .month-manual-clear-area::before {
   width: 1px;
   background: var(--line);
 }
-body .editor #dayForm .month-manual-clear {
-  flex: none;
+body .editor #dayForm #clearManual {
+  --icon-size-button: 16px;
   height: var(--input-height);
-  padding: 0;
+  gap: 4px;
+  padding-block: 0;
   padding-inline: 6px 10px;
   font-size: 12px;
-  width: auto;
 }
-body .editor #dayForm .month-manual-clear:not(:disabled) {
+body .editor #dayForm #clearManual:not(:disabled, :hover, :focus-visible) {
   color: color-mix(in srgb, var(--ui-text) 65%, var(--muted));
   border-color: var(--control-border);
   background: var(--ui-surface);
-}
-body
-  .editor
-  #dayForm
-  .month-manual-clear:not(:disabled):is(:hover, :focus-visible) {
-  color: var(--red);
-  border-color: color-mix(in srgb, var(--control-border) 40%, var(--red));
-  background: color-mix(in srgb, var(--ui-surface) 94%, var(--red));
 }
 body .editor .month-manual-clear-month {
   display: block;
@@ -110,8 +102,8 @@ body .editor #dayForm .day-source-badge-track {
   --day-source-target: 0;
   --day-source-progress: var(--day-source-target);
   --day-source-travel-duration: 480ms;
-  --day-source-last-trail-delay: 144ms;
-  --day-source-travel-easing: cubic-bezier(0.22, 1, 0.36, 1);
+  --day-source-last-trail-delay: 80ms;
+  --day-source-travel-easing: cubic-bezier(0.45, 0, 0.55, 1);
   color: var(--day-source-oa-color);
   opacity: 0;
   transition: opacity 200ms ease;
@@ -120,7 +112,7 @@ body .editor #dayForm .day-source-badge-track[data-motion="travel"] {
   transition:
     --day-source-progress var(--day-source-travel-duration)
       var(--day-source-travel-easing),
-    color 480ms ease,
+    color var(--day-source-travel-duration) var(--day-source-travel-easing),
     opacity 200ms ease;
 }
 body .editor #dayForm .day-source-badge-track[data-source="oa"],
@@ -131,14 +123,15 @@ body .editor #dayForm .day-source-badge-track[data-position="manual"] {
   --day-source-target: 1;
   color: var(--day-source-manual-color);
 }
-/* The first row supplies the travel distance for every pose on the arc. */
+/* The first row supplies the vertical distance. Keep the bend below the
+   horizontal distance so the badge approaches both endpoints without reversing. */
 body .editor #dayForm .day-source-badge-pose {
   --day-source-pose-progress: var(--day-source-progress);
   position: absolute;
   inset: 0;
   transform: translate(
     calc(
-      -50px + 50px * var(--day-source-pose-progress) + 80px *
+      -50px + 50px * var(--day-source-pose-progress) + 44px *
         var(--day-source-pose-progress) * (1 - var(--day-source-pose-progress))
     ),
     calc(5px + (100% - 30px) * var(--day-source-pose-progress))
@@ -151,20 +144,20 @@ body .editor #dayForm .day-source-badge-trail {
   opacity: 0;
 }
 body .editor #dayForm .day-source-badge-trail[data-trail="1"] {
-  --day-source-trail-delay: 36ms;
-  --day-source-trail-opacity: 0.16;
+  --day-source-trail-delay: 20ms;
+  --day-source-trail-opacity: 0.12;
 }
 body .editor #dayForm .day-source-badge-trail[data-trail="2"] {
-  --day-source-trail-delay: 72ms;
-  --day-source-trail-opacity: 0.1;
+  --day-source-trail-delay: 40ms;
+  --day-source-trail-opacity: 0.08;
 }
 body .editor #dayForm .day-source-badge-trail[data-trail="3"] {
-  --day-source-trail-delay: 108ms;
-  --day-source-trail-opacity: 0.06;
+  --day-source-trail-delay: 60ms;
+  --day-source-trail-opacity: 0.05;
 }
 body .editor #dayForm .day-source-badge-trail[data-trail="4"] {
   --day-source-trail-delay: var(--day-source-last-trail-delay);
-  --day-source-trail-opacity: 0.04;
+  --day-source-trail-opacity: 0.03;
 }
 body
   .editor
@@ -189,31 +182,7 @@ body .editor #dayForm .day-source-badge-pose > svg {
   top: -4px;
   width: 48px;
   height: 48px;
-  transform: rotate(calc(15deg - 5deg * var(--day-source-pose-progress)));
-  transform-origin: center;
-}
-body .editor #dayForm .day-source-badge {
-  animation: day-source-badge-sway 3.6s ease-in-out infinite;
-  animation-play-state: paused;
-}
-body
-  .editor
-  #dayForm
-  .day-source-badge-track:not([data-source=""]):not([data-pulsing])
-  .day-source-badge {
-  animation-play-state: running;
-}
-@keyframes day-source-badge-sway {
-  0%,
-  100% {
-    transform: rotate(calc(15deg - 5deg * var(--day-source-progress)));
-  }
-  30% {
-    transform: rotate(calc(18deg - 5deg * var(--day-source-progress)));
-  }
-  70% {
-    transform: rotate(calc(12deg - 5deg * var(--day-source-progress)));
-  }
+  transform: rotate(12deg);
 }
 body .editor #dayForm .day-source-switch-pose {
   --day-source-pose-progress: 0;
@@ -225,7 +194,6 @@ body .editor #dayForm .day-source-switch-pose:has(> [data-target="manual"]) {
 }
 body .editor #dayForm .day-source-switch {
   --day-source-switch-fade-out: 120ms;
-  --day-source-switch-hidden-transform: rotate(-18deg) scale(0.86);
   position: absolute;
   inset-inline-end: 13px;
   top: 6px;
@@ -245,16 +213,13 @@ body .editor #dayForm .day-source-switch {
   cursor: pointer;
   pointer-events: auto;
   opacity: 1;
-  transform-origin: center;
   transition:
     opacity 180ms ease-out,
-    transform 180ms ease-out,
     color var(--ui-motion) ease-out;
 }
 @starting-style {
   body .editor #dayForm .day-source-switch:not([hidden]) {
     opacity: 0;
-    transform: var(--day-source-switch-hidden-transform);
   }
 }
 body .editor #dayForm .day-source-switch[hidden] {
@@ -263,10 +228,7 @@ body .editor #dayForm .day-source-switch[hidden] {
 body .editor #dayForm .day-source-switch[aria-disabled="true"] {
   pointer-events: none;
   opacity: 0;
-  transform: var(--day-source-switch-hidden-transform);
-  transition-duration:
-    var(--day-source-switch-fade-out), var(--day-source-switch-fade-out),
-    var(--ui-motion);
+  transition-duration: var(--day-source-switch-fade-out), var(--ui-motion);
 }
 body .editor #dayForm .day-source-switch:is(:hover, :focus-visible) {
   color: var(--day-source-switch-color);
@@ -278,27 +240,6 @@ body .editor #dayForm .day-source-switch:focus-visible {
 body .editor #dayForm .day-source-switch > svg {
   width: 18px;
   height: 18px;
-  transform: rotate(calc(15deg - 5deg * var(--day-source-pose-progress)));
-  animation: day-source-switch-sway 4.8s ease-in-out infinite paused;
-}
-body
-  .editor
-  #dayForm
-  .day-source-switch:not([aria-disabled="true"], :hover, :focus-visible)
-  > svg {
-  animation-play-state: running;
-}
-@keyframes day-source-switch-sway {
-  0%,
-  100% {
-    rotate: 0deg;
-  }
-  30% {
-    rotate: 5deg;
-  }
-  70% {
-    rotate: -5deg;
-  }
 }
 body .editor :is(#dayForm, #batchForm) .day-editor-bottom {
   display: flex;
@@ -367,13 +308,13 @@ body .editor #dayForm #dayLeaveToggle > .button-label {
   flex: 1;
   text-align: center;
 }
-body .editor :is(#dayForm, #batchForm) .day-action-group #clearManual {
+body .editor #dayForm #dayDefaultActions #clearMonthManual {
   grid-area: 1 / 2;
 }
 body .editor #dayForm #dayDefaultActions {
   --day-action-columns: minmax(0, 4fr) minmax(0, 3fr);
 }
-#dayDefaultActions :is(#dayLeaveToggle, #clearManual) {
+#dayDefaultActions :is(#dayLeaveToggle, #clearMonthManual) {
   box-shadow: none;
 }
 /* Match the visible Ant icon's exact box, including its native size. The input

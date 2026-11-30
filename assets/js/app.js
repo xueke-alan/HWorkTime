@@ -374,6 +374,7 @@ WorkTimeApp.services.bootstrap.run(
           "cancelPlanned",
           "toggleSourcePriority",
           "resetDay",
+          "clearMonthManualTimes",
           "resetBatch",
           "saveTemplate",
           "removeTemplate",

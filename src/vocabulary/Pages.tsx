@@ -116,6 +116,7 @@ interface Settings {
   disabled: boolean;
   accent: string;
   autoRead: boolean;
+  splitWords: boolean;
   autoCache: boolean;
   limit: number;
   limits: number[];
@@ -125,6 +126,7 @@ interface Settings {
   importing: boolean;
   setAccent: (value: string) => void;
   setAutoRead: (value: boolean) => void;
+  setSplitWords: (value: boolean) => void;
   setAutoCache: (value: boolean) => void;
   setPool: (value: number | "auto") => void;
   setLimit: (value: number) => void;
@@ -154,7 +156,13 @@ function Preferences(p: Settings) {
           onChange={(us) => p.setAccent(us ? "us" : "uk")}
         />
       </div>
-      {(["autoRead", "autoCache"] as const).map((key) => (
+      {(
+        [
+          ["autoRead", p.setAutoRead],
+          ["splitWords", p.setSplitWords],
+          ["autoCache", p.setAutoCache],
+        ] as const
+      ).map(([key, setValue]) => (
         <div key={key} className="vocabulary-switch-row">
           <span>{t(key)}</span>
           <Switch
@@ -162,7 +170,7 @@ function Preferences(p: Settings) {
             aria-label={t(key)}
             disabled={p.disabled}
             checked={p[key]}
-            onChange={key === "autoRead" ? p.setAutoRead : p.setAutoCache}
+            onChange={setValue}
           />
         </div>
       ))}

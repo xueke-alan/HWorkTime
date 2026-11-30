@@ -22,6 +22,9 @@ WorkTimeApp.ui.vocabulary = (() => {
         WorkTimeApp.ui.loadVocabularyViews(),
         WorkTimeApp.i18n.loadModule("vocabulary"),
         WorkTimeApp.services.vocabularyIdle.load(),
+        WorkTimeApp.services.assets.script(
+          "assets/data/vocabulary/morphology.js",
+        ),
         WorkTimeApp.services.assets
           .style("assets/css/vocabulary.css")
           .then(() => {

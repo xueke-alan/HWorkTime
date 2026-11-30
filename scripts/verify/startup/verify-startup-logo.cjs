@@ -11,29 +11,18 @@ const root = path.resolve(__dirname, "../../..");
 const published = process.argv.includes("--published");
 if (published) {
   const site = path.join(root, "_site");
-  const sourceRecordCue = new Set([
-    path.join("assets", "js", "controllers", "imports.js"),
-    path.join("assets", "js", "ui", "secondary-runtime.min.js"),
-  ]);
   for (const entry of fs.readdirSync(site, {
     recursive: true,
     withFileTypes: true,
   })) {
-    if (!entry.isFile() || !/\.(?:css|html|js|svg)$/.test(entry.name)) continue;
+    if (!entry.isFile() || !/\.(?:css|html|m?js|svg)$/.test(entry.name))
+      continue;
     const file = path.join(entry.parentPath, entry.name);
     const asset = path.relative(site, file);
     const contents = fs.readFileSync(file, "utf8");
-    // The source-record cue owns its one system preference query.
-    const appMotion = sourceRecordCue.has(asset)
-      ? contents.replace(
-          /\.matchMedia\("\(prefers-reduced-motion: reduce\)"\)/,
-          "",
-        )
-      : contents;
-    assert.ok(
-      !/prefers-reduced-motion|data-reduced-motion|worktime:motionchange/.test(
-        appMotion,
-      ),
+    assert.doesNotMatch(
+      contents,
+      /prefers-reduced-motion|data-reduced-motion|worktime:motionchange/i,
       `System motion preference rule in ${asset}`,
     );
   }

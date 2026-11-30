@@ -68,6 +68,7 @@ function offlineShell(root, { published = false, version } = {}) {
     "assets/vendor/lunar.min.js",
     "assets/data/international-festivals.js",
     "assets/data/festivals.js",
+    "assets/data/vocabulary/morphology.js",
     "assets/css/game-menu.css",
     "assets/css/analysis.css",
     "assets/css/agenda-details.css",

@@ -55,6 +55,7 @@ for (const file of [
     "schedule",
     "statistics",
     "batch",
+    "validation",
   ].map((name) => `assets/js/domain/${name}.js`),
 ]) {
   const target = published ? "_site/" + file : file;
@@ -149,7 +150,7 @@ $("dayLeavePanel").hidden = true;
 $("dayDefaultActions").children = [
   $("dayLeaveArea"),
   $("plannedOvertimeArea"),
-  $("clearManual"),
+  $("clearMonthManual"),
 ];
 context.document = $("document");
 context.document.createElement = () => ({ content: { childNodes: [] } });
@@ -324,7 +325,7 @@ async function verifySourceSwitch() {
     getPropertyValue: (name) =>
       ({
         "--day-source-travel-duration": published ? ".48s" : "480ms",
-        "--day-source-last-trail-delay": "144ms",
+        "--day-source-last-trail-delay": "80ms",
         "--day-source-switch-fade-out": published ? ".12s" : "120ms",
       })[name],
   });
@@ -334,7 +335,7 @@ async function verifySourceSwitch() {
     return id;
   };
   context.clearTimeout = (id) => timerQueue.delete(id);
-  const finishMotion = (expectedDuration = 424) => {
+  const finishMotion = (expectedDuration = 560) => {
     assert.equal(timerQueue.size, 1);
     const [id, { callback, duration }] = timerQueue.entries().next().value;
     assert.equal(duration, expectedDuration);
@@ -474,6 +475,16 @@ async function verifySourceSwitch() {
   assert.equal(button.getAttribute("aria-disabled"), undefined);
   assert.equal(timerQueue.size, 0, "Same-source entry uses its CSS transition");
 
+  const originalQuery = badge.querySelector;
+  badge.querySelector = () =>
+    assert.fail("A date change must not start a badge pulse during travel");
+  const bothOA = { ...both, sourcePriority: "oa" };
+  select(bothOA, "2026-11-23");
+  select(bothOA, "2026-11-24");
+  finishMotion();
+  assert.equal(button.getAttribute("data-date"), "2026-11-24");
+  badge.querySelector = originalQuery;
+
   navigation.dispose();
   badge.getClientRects = originalRects;
 }
@@ -500,7 +511,6 @@ async function verifyBadgePulse() {
   W.ui.animationCompat = {
     animate(element, frames, options) {
       assert.equal(element, icon);
-      assert.equal(badge.getAttribute("data-pulsing"), "");
       const beatEasing = "cubic-bezier(0.16, 1, 0.3, 1)";
       assert.deepEqual(JSON.parse(JSON.stringify(frames)), [
         { scale: "1", rotate: "0deg", offset: 0, easing: "ease-out" },
@@ -543,7 +553,10 @@ async function verifyBadgePulse() {
   assert.equal(pulses.length, 2);
   assert(pulses[0].cancelled, "A rapid switch cancels the preceding pulse");
   await Promise.resolve();
-  assert.equal(badge.getAttribute("data-pulsing"), "");
+  assert(
+    !pulses[1].cancelled,
+    "A stale completion leaves the new pulse running",
+  );
   select({ oa }, "2026-11-09");
   assert(pulses[1].cancelled, "Changing source cancels the latest pulse");
   assert.equal(pulses.length, 2);
@@ -568,12 +581,11 @@ async function verifyBadgePulse() {
   assert.equal(pulses.length, 5);
   pulses[4].finish();
   await Promise.resolve();
-  assert.equal(badge.getAttribute("data-pulsing"), undefined);
+  assert(pulses[4].cancelled, "Finishing a pulse clears its animation");
   select({ oa }, "2026-11-18");
   assert.equal(pulses.length, 6);
   editor.dispose();
-  assert(pulses[4].cancelled, "Disposal cancels the running pulse");
-  assert.equal(badge.getAttribute("data-pulsing"), undefined);
+  assert(pulses[5].cancelled, "Disposal cancels the running pulse");
 }
 async function main() {
   for (const [day, position, motion] of [
@@ -705,7 +717,7 @@ async function main() {
   assert.equal($("dayLeaveToggle").getAttribute("aria-expanded"), "true");
   assert.equal($("dayLeaveToggle").inert, true);
   assert.equal($("dayLeavePanel").inert, false);
-  assert.equal($("clearManual").inert, true);
+  assert.equal($("clearMonthManual").inert, true);
   assert($("dayLeave").focused && $("dayLeave").selected);
   $("dayLeave").value = "2";
   await fire($("document"), "keydown", { key: "Escape" });
@@ -713,7 +725,7 @@ async function main() {
   assert.equal(state.days[model.selected].leaveMinutes, 90);
   assert.equal($("dayLeavePanel").inert, true);
   assert.equal($("dayLeaveToggle").inert, false);
-  assert.equal($("clearManual").inert, false);
+  assert.equal($("clearMonthManual").inert, false);
   assert.equal($("dayLeavePanel").hidden, true);
   assert.equal($("dayDefaultActions").hidden, false);
   for (let i = 0; i < 5; i++) {
@@ -815,9 +827,19 @@ async function main() {
     .createTemplateController({
       model,
       element: $,
+      core: C,
+      application: {
+        async saveTemplate() {
+          return { persisted: true };
+        },
+        async removeTemplate() {
+          return { persisted: true };
+        },
+      },
       actions: {
         saveDayEdit: controller.saveDayEdit,
         toast() {},
+        saveFeedback() {},
         updateBatchNextToggle() {},
         refreshBatchPreview() {
           batchPunches = [
@@ -833,6 +855,61 @@ async function main() {
     $(id).dataset = {};
     $(id).querySelector = () => $(id + "Icon");
   }
+  for (const id of ["timeTemplateList", "batchTimeTemplateList"])
+    $(id).querySelectorAll = () => [];
+  const templateState = W.ui.workspaceViews.timeTemplateDialog;
+  const clickPoint = {
+    detail: 1,
+    pageX: 123,
+    pageY: 456,
+    clientX: 23,
+    clientY: 56,
+  };
+  await fire($("addTimeTemplate"), "click", clickPoint);
+  assert.equal(templateState.open, true);
+  assert.deepEqual({ ...templateState.request.origin }, { x: 123, y: 456 });
+  await fire($("batchAddTimeTemplate"), "click", { ...clickPoint, detail: 0 });
+  assert.equal(templateState.request.origin, undefined);
+  await fire($("timeTemplateList"), "click", {
+    ...clickPoint,
+    target: {
+      closest: (selector) =>
+        selector === "[data-template-edit]"
+          ? { dataset: { templateEdit: "start-only" } }
+          : null,
+    },
+  });
+  const editRequest = templateState.request;
+  assert.deepEqual({ ...editRequest.origin }, { x: 123, y: 456 });
+  await editRequest.save({
+    name: "Start only",
+    start: "09:00",
+    end: "",
+    nextDay: false,
+  });
+  assert.equal(templateState.open, false, "Saving starts the leave animation");
+  assert.equal(
+    templateState.request,
+    editRequest,
+    "Keep the form for the leave",
+  );
+  await fire($("batchTimeTemplateList"), "click", {
+    ...clickPoint,
+    target: {
+      closest: (selector) =>
+        selector === "[data-batch-template-edit]"
+          ? { dataset: { batchTemplateEdit: "start-only" } }
+          : null,
+    },
+  });
+  const deleteRequest = templateState.request;
+  await deleteRequest.remove();
+  assert.equal(
+    templateState.open,
+    false,
+    "Deleting starts the leave animation",
+  );
+  assert.equal(templateState.request, deleteRequest);
   function clickTemplate(id, batch = false) {
     const key = batch ? "batchTemplate" : "templateFill";
     const selector = batch ? "[data-batch-template]" : "[data-template-fill]";
@@ -1021,10 +1098,10 @@ async function main() {
                 assert.equal(props.getContainer, false);
                 assert.equal(props.rootClassName, "sidebar-modal-root");
                 assert.equal(props.className, "sidebar-modal");
-                assert.equal(props.transitionName, "");
-                assert.equal(props.maskTransitionName, "");
-                assert.equal(props.mousePosition.x, 0);
-                assert.equal(props.mousePosition.y, 0);
+                assert.equal(props.destroyOnHidden, true);
+                assert.equal(props.transitionName, "sidebar-modal-zoom");
+                assert.equal(props.maskTransitionName, "sidebar-modal-mask");
+                assert.equal(props.mousePosition, templateView.request.origin);
                 return props.modalRender(
                   React.createElement(
                     React.Fragment,
@@ -1081,7 +1158,6 @@ async function main() {
     {
       ...React,
       useRef: (current) => ({ current }),
-      useCallback: (callback) => callback,
       useLayoutEffect() {},
       useState(initial) {
         const slot = hook++;
@@ -1101,16 +1177,7 @@ async function main() {
     return fields.type(fields.props).props;
   }
   const templateModal = templateDialog().props;
-  const attachTemplate = templateModal.modalRender(null).props.ref;
-  const releaseTemplate = attachTemplate({
-    ownerDocument: { defaultView: null },
-    getBoundingClientRect: () => ({ left: 150, top: 400 }),
-    animate(frames) {
-      assert.equal(frames[0].transformOrigin, "-27px 56px");
-      return { cancel() {} };
-    },
-  });
-  releaseTemplate();
+  assert.equal(templateModal.modalRender(null).props.inert, false);
   const [cancelTemplate, saveTemplate] =
     templateModal.footer.props.children[1].props.children;
   assert.equal(cancelTemplate.props.type, "default");
@@ -1165,8 +1232,19 @@ async function main() {
   ]);
   templateView.error = "Save failed";
   assert.equal(displayedError(), "Save failed");
+  templateView.busy = true;
+  const busyTemplate = templateDialog().props;
+  assert.equal(busyTemplate.keyboard, false);
+  assert.equal(busyTemplate.mask.closable, false);
+  busyTemplate.onCancel();
+  assert.equal(templateView.open, true, "Busy template cannot close");
+  templateView.busy = false;
   cancelTemplate.props.onClick();
   assert.equal(templateView.open, false);
+  const closingTemplate = templateDialog().props;
+  assert.equal(closingTemplate.modalRender(null).props.inert, true);
+  assert.equal(closingTemplate.children.key, templateModal.children.key);
+  assert.equal(closingTemplate.mousePosition, templateModal.mousePosition);
   templateView.request.template = { name: "Night shift", nextDay: true };
   const deleteTemplate = templateDialog().props.footer.props.children[0];
   assert.equal(deleteTemplate.props.variant, "text");
@@ -1294,14 +1372,24 @@ async function main() {
     "Manual heading reuses the manual card icon",
   );
   assert(dayForm.includes("手动录入"));
+  const resetPosition = dayForm.indexOf('id="clearManual"');
+  assert(
+    resetPosition > dayForm.indexOf('id="dayNextToggle"') &&
+      resetPosition < dayForm.indexOf('id="daySourceBadge"'),
+    "Day reset is beside the time inputs",
+  );
+  const [resetButton] = dayForm.match(
+    /<button\b[^>]*id="clearManual"[^>]*>.*?<\/button>/,
+  );
+  assert.match(resetButton, /aria-label="重置当天填写"/);
+  assert.match(resetButton, /href="#icon-eraser"/);
+  assert.match(resetButton, />重置<\/span>/);
+  assert.doesNotMatch(resetButton, /ant-btn-color-dangerous/);
   const clearMonth = dayForm.indexOf('id="clearMonthManual"');
   assert(
-    clearMonth > dayForm.indexOf('id="dayNextToggle"'),
-    "Clear all follows the overnight toggle",
-  );
-  assert(
-    clearMonth < dayForm.indexOf('id="daySourceBadge"'),
-    "Clear all stays in the time input row",
+    clearMonth > dayForm.indexOf('id="dayLeaveToggle"') &&
+      clearMonth < dayForm.indexOf('id="dayLeavePanel"'),
+    "Month clear is beside the leave toggle",
   );
   const badge = dayForm.slice(dayForm.indexOf('id="daySourceBadge"'));
   assert.match(
@@ -1353,18 +1441,41 @@ async function main() {
     ),
   );
   const modal = "body .editor .sidebar-modal";
-  let modalFade;
-  css.walkAtRules("keyframes", (rule) => {
-    if (rule.params === "sidebar-modal-enter") modalFade = rule;
-  });
-  assert.equal(modalFade.parent.type, "root");
+  assert.equal(rules.get(modal + "-root").animation, undefined);
   assert.equal(
-    rules.get(modal + "-root").animation,
-    "sidebar-modal-enter 120ms ease-out",
+    rules.get(modal + ".sidebar-modal-zoom-leave-active").animation,
+    "sidebar-modal-collapse 180ms cubic-bezier(1, 0, 0.8, 1) both",
   );
-  const fadeProperties = [];
-  modalFade.walkDecls((declaration) => fadeProperties.push(declaration.prop));
-  assert.deepEqual(fadeProperties, ["opacity"]);
+  assert.equal(
+    rules.get(modal + "-root .ant-modal-mask.sidebar-modal-mask-leave-active")
+      .animation,
+    "sidebar-modal-fade-out 180ms ease-in both",
+  );
+  const keyframes = new Map();
+  css.walkAtRules("keyframes", (rule) => {
+    if (rule.params.startsWith("sidebar-modal-"))
+      keyframes.set(
+        rule.params,
+        rule.nodes.map(({ nodes }) =>
+          Object.fromEntries(nodes.map(({ prop, value }) => [prop, value])),
+        ),
+      );
+  });
+  const expanded = { opacity: "1", transform: "none" };
+  const collapsed = { opacity: "0", transform: "scale(0.2)" };
+  assert.deepEqual(keyframes.get("sidebar-modal-expand"), [
+    collapsed,
+    expanded,
+  ]);
+  assert.deepEqual(keyframes.get("sidebar-modal-collapse"), [
+    expanded,
+    collapsed,
+  ]);
+  assert.deepEqual(keyframes.get("sidebar-modal-fade-out"), [
+    { opacity: "1" },
+    { opacity: "0" },
+  ]);
+  assert.doesNotMatch(css.toString(), /prefers-reduced-motion/);
   const wrap = rules.get(modal + "-root .ant-modal-wrap");
   assert.equal(wrap["inset-inline"], "20px");
   assert.equal(wrap.overflow, "visible");
@@ -1384,15 +1495,8 @@ async function main() {
   const pose = "body .editor #dayForm .day-source-badge-pose";
   const trail = "body .editor #dayForm .day-source-badge-trail";
   const travel = `${track}[data-motion="travel"] .day-source-badge-trail`;
-  const idleSway = css.nodes.find(
-    (node) => node.selector === "body .editor #dayForm .day-source-badge",
-  );
-  assert.equal(
-    idleSway.nodes.find((node) => node.prop === "animation-play-state").value,
-    "paused",
-  );
-  const runningSway = `${track}:not([data-source=""]):not([data-pulsing]) .day-source-badge`;
-  assert.equal(rules.get(runningSway)["animation-play-state"], "running");
+  assert.equal(rules.get(pose + " > svg").transform, "rotate(12deg)");
+  assert.doesNotMatch(css.toString(), /day-source-(?:badge|switch)-sway/);
   const sourceTrack =
     "body .editor #dayForm :is(.day-source-badge-track, .day-source-switch-track)";
   const sourceSwitch = "body .editor #dayForm .day-source-switch";
@@ -1400,7 +1504,7 @@ async function main() {
   assert.equal(rules.get(sourceTrack)["grid-area"], "1 / 1");
   assert.match(
     rules.get(sourceSwitch).transition,
-    /opacity 180ms ease-out,\s*transform 180ms ease-out,\s*color var\(--ui-motion\) ease-out/,
+    /^opacity 180ms ease-out,\s*color var\(--ui-motion\) ease-out$/,
   );
   assert.equal(rules.get(sourceSwitch).width, "28px");
   assert.equal(rules.get(sourceSwitch + " > svg").width, "18px");
@@ -1418,31 +1522,19 @@ async function main() {
   );
   const sourceSwitchExit = rules.get(sourceSwitch + '[aria-disabled="true"]');
   const sourceSwitchEntry = rules.get(sourceSwitch + ":not([hidden])");
-  assert.equal(rules.get(sourceSwitch)["transform-origin"], "center");
-  assert.equal(
-    rules.get(sourceSwitch)["--day-source-switch-hidden-transform"],
-    "rotate(-18deg) scale(0.86)",
-  );
   assert.equal(sourceSwitchEntry.opacity, "0");
-  assert.equal(sourceSwitchEntry.transform, sourceSwitchExit.transform);
+  assert.equal(sourceSwitchExit.opacity, "0");
+  assert.equal(sourceSwitchEntry.transform, undefined);
+  assert.equal(sourceSwitchExit.transform, undefined);
   assert.equal(
-    sourceSwitchExit.transform,
-    "var(--day-source-switch-hidden-transform)",
-  );
-  assert.match(
     sourceSwitchExit["transition-duration"],
-    /var\(--day-source-switch-fade-out\),\s*var\(--day-source-switch-fade-out\),\s*var\(--ui-motion\)/,
+    "var(--day-source-switch-fade-out), var(--ui-motion)",
   );
+  assert.equal(rules.get(sourceSwitch + " > svg").animation, undefined);
+  assert.equal(rules.get(sourceSwitch + " > svg").transform, undefined);
   assert.equal(
-    rules.get(sourceSwitch + " > svg").animation,
-    "day-source-switch-sway 4.8s ease-in-out infinite paused",
-  );
-  assert.equal(
-    rules.get(
-      sourceSwitch +
-        ':not([aria-disabled="true"], :hover, :focus-visible) > svg',
-    )["animation-play-state"],
-    "running",
+    rules.get(track)["--day-source-travel-easing"],
+    "cubic-bezier(0.45, 0, 0.55, 1)",
   );
   assert.equal(
     rules.get(track)["--day-source-progress"],
@@ -1460,7 +1552,16 @@ async function main() {
     rules.get(trail)["--day-source-pose-progress"],
     "var(--day-source-trail-progress)",
   );
-  assert.match(rules.get(pose).transform, /translate\(/);
+  const arc = rules
+    .get(pose)
+    .transform.match(
+      /-50px \+ (\d+)px \* var\(--day-source-pose-progress\) \+ (\d+)px \*/,
+    );
+  assert(arc, "Badge uses a curved translation");
+  assert(
+    Number(arc[2]) > 0 && Number(arc[2]) < Number(arc[1]),
+    "The arc's horizontal component stays monotonic",
+  );
   assert.equal(rules.get(trail).visibility, "hidden");
   assert.equal(rules.get(trail).opacity, "0");
   assert.equal(rules.get(travel).visibility, "visible");
@@ -1485,13 +1586,13 @@ async function main() {
       ];
     }),
     [
-      ["36ms", "0.16"],
-      ["72ms", "0.1"],
-      ["108ms", "0.06"],
-      ["var(--day-source-last-trail-delay)", "0.04"],
+      ["20ms", "0.12"],
+      ["40ms", "0.08"],
+      ["60ms", "0.05"],
+      ["var(--day-source-last-trail-delay)", "0.03"],
     ],
   );
-  assert.equal(rules.get(track)["--day-source-last-trail-delay"], "144ms");
+  assert.equal(rules.get(track)["--day-source-last-trail-delay"], "80ms");
   css.walkDecls("visibility", (decl) => {
     if (
       decl.value === "visible" &&
@@ -1575,7 +1676,7 @@ async function main() {
   assert.equal(sourceButtonStyle["align-self"], "end");
   assert.equal(sourceButtonStyle.width, "18px");
   assert.equal(sourceButtonStyle.height, "18px");
-  assert.equal(sourceButtonStyle["margin-block-end"], "2px");
+  assert.equal(sourceButtonStyle["margin-block-end"], "4px");
   assert.equal(sourceButtonStyle["--ant-btn-bg-color-hover"], "transparent");
   assert.equal(sourceButtonStyle["--ant-btn-bg-color-active"], "transparent");
   assert.equal(
@@ -1605,6 +1706,10 @@ async function main() {
   assert.equal(
     rules.get('body .editor #dayImportedNext[aria-hidden="true"]').visibility,
     "hidden",
+  );
+  assert.equal(
+    rules.get("body .editor #dayForm #clearManual")["--icon-size-button"],
+    "16px",
   );
   assert.equal(
     rules.get("body .editor #dayForm #dayDefaultActions")[
@@ -1692,8 +1797,46 @@ async function main() {
       .filter((file) => /\.(js|css)$/.test(file))
       .map((file) => fs.readFileSync(file, "utf8"))
       .join("\n");
+    for (const output of [
+      built,
+      read("_site/assets/js/ui/workspace-file.min.css"),
+    ]) {
+      assert.match(
+        output,
+        /\.sidebar-modal-zoom-leave-active\s*\{[^}]*animation:\s*sidebar-modal-collapse/,
+      );
+      assert.match(
+        output,
+        /\.sidebar-modal-mask-leave-active\s*\{[^}]*animation:\s*sidebar-modal-fade-out/,
+      );
+    }
+    const fileWorkspaceEntry = read(
+      "_site/assets/js/ui/workspace-file.min.js",
+    ).match(
+      /loadFileWorkspace = \(\) => WorkTimeApp\.ui\.fileChunks\.load\("([a-f0-9]{16})"\)/,
+    )?.[1];
+    assert(fileWorkspaceEntry, "Published local workspace entry exists");
+    for (const output of [
+      built,
+      read(`_site/assets/js/ui/file-chunks/${fileWorkspaceEntry}.js`),
+    ]) {
+      assert.match(output, /transitionName:\s*"sidebar-modal-zoom"/);
+      assert.match(output, /maskTransitionName:\s*"sidebar-modal-mask"/);
+      for (const id of ["timeTemplateDialog", "clearMonthManualDialog"])
+        assert(output.includes(id), "Published workspace contains " + id);
+    }
     assert(
       built.includes("dayImportedTitle") && built.includes("dayManualTitle"),
+    );
+    assert.match(
+      built,
+      /id:\s*"clearManual"[^}]*重置当天填写[^}]*"#icon-eraser"/,
+    );
+    assert.match(built, /#clearManual\s*\{[^}]*--icon-size-button:\s*16px/);
+    assert.match(built, /id:\s*"clearMonthManual"[^}]*danger:\s*!0/);
+    assert.match(
+      built,
+      /#dayDefaultActions\s+#clearMonthManual\s*\{[^}]*grid-area:\s*1\s*\/\s*2/,
     );
     assert(
       built.includes("day-imported-stage") &&
@@ -1705,7 +1848,7 @@ async function main() {
     );
     assert.match(
       built,
-      /\.day-imported-source-button\.ant-btn\s*\{[^}]*--icon-size-button:\s*18px[^}]*--ant-btn-bg-color-hover:\s*transparent[^}]*--ant-btn-bg-color-active:\s*transparent[^}]*align-self:\s*end[^}]*width:\s*18px[^}]*margin-block-end:\s*2px/,
+      /\.day-imported-source-button\.ant-btn\s*\{[^}]*--icon-size-button:\s*18px[^}]*--ant-btn-bg-color-hover:\s*transparent[^}]*--ant-btn-bg-color-active:\s*transparent[^}]*align-self:\s*end[^}]*width:\s*18px[^}]*margin-block-end:\s*4px/,
     );
     assert.match(
       built,
@@ -1737,28 +1880,34 @@ async function main() {
     assert.match(built, /daySourceSwitch/);
     assert.match(built, /"#icon-refresh"/);
     assert(
-      /\.day-source-switch\s*\{[^}]*transition:\s*opacity (?:180ms|0?\.18s)/.test(
+      /\.day-source-switch\s*\{[^}]*transition:\s*opacity (?:180ms|0?\.18s) ease-out,\s*color var\(--ui-motion\) ease-out/.test(
         built,
       ),
-      "Published button fades in as the travel settles",
+      "Published button fades in without a transform transition",
     );
     assert(
-      /@starting-style\s*\{[^{}]*\.day-source-switch:not\(\[hidden\]\)\s*\{[^}]*opacity:\s*0\s*;[^}]*transform:\s*var\(--day-source-switch-hidden-transform\)/.test(
+      /@starting-style\s*\{[^{}]*\.day-source-switch:not\(\[hidden\]\)\s*\{[^}]*opacity:\s*0/.test(
         built,
       ) &&
-        /\.day-source-switch\[aria-disabled="?true"?\]\s*\{[^}]*transform:\s*var\(--day-source-switch-hidden-transform\)/.test(
+        /\.day-source-switch\[aria-disabled="?true"?\]\s*\{[^}]*opacity:\s*0/.test(
           built,
         ),
-      "Published button animates from its exit pose when unhidden",
+      "Published button fades on entry and exit",
     );
     assert(
       /\.day-source-switch\s*\{[^}]*--day-source-switch-fade-out:\s*(?:120ms|0?\.12s)[^}]*width:\s*28px/.test(
         built,
-      ) &&
-        /\.day-source-switch\s*>\s*svg\s*\{[^}]*width:\s*18px[^}]*animation:[^}]*day-source-switch-sway/.test(
-          built,
-        ),
-      "Published button uses the smaller pose, fade-out duration and idle sway",
+      ) && /\.day-source-switch\s*>\s*svg\s*\{[^}]*width:\s*18px/.test(built),
+      "Published button uses the 18px glyph and 120ms fade-out",
+    );
+    assert.doesNotMatch(
+      built,
+      /day-source-(?:(?:badge|switch)-sway|switch-hidden-transform)/,
+    );
+    assert.match(built, /--day-source-last-trail-delay:\s*(?:80ms|0?\.08s)/);
+    assert.match(
+      built,
+      /--day-source-travel-easing:\s*cubic-bezier\(0?\.45,\s*0,\s*0?\.55,\s*1\)/,
     );
     assert.match(read("_site/index.html"), /<symbol id="icon-refresh"/);
     assert(

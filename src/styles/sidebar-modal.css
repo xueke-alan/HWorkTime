@@ -4,15 +4,6 @@ body .editor .sidebar-modal-root {
   inset: 0;
   z-index: 10;
 }
-/* Fade the mask and panel together while the panel expands. */
-body .editor .sidebar-modal-root {
-  animation: sidebar-modal-enter 120ms ease-out;
-}
-@keyframes sidebar-modal-enter {
-  from {
-    opacity: 0;
-  }
-}
 body .editor .sidebar-modal-root .ant-modal-mask {
   position: absolute;
   background: color-mix(in srgb, var(--ui-surface) 72%, transparent);
@@ -38,6 +29,78 @@ body .editor .sidebar-modal {
   max-block-size: 100%;
   margin: 0;
   padding-bottom: 0;
+}
+/* Set opacity before the active step so Ant can measure the unscaled panel. */
+body
+  .editor
+  .sidebar-modal:is(.sidebar-modal-zoom-appear, .sidebar-modal-zoom-enter),
+body
+  .editor
+  .sidebar-modal-root
+  .ant-modal-mask:is(.sidebar-modal-mask-appear, .sidebar-modal-mask-enter) {
+  opacity: 0;
+}
+body
+  .editor
+  .sidebar-modal:is(
+    .sidebar-modal-zoom-appear-active,
+    .sidebar-modal-zoom-enter-active
+  ) {
+  animation: sidebar-modal-expand 180ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+body .editor .sidebar-modal.sidebar-modal-zoom-leave-active {
+  animation: sidebar-modal-collapse 180ms cubic-bezier(1, 0, 0.8, 1) both;
+}
+body
+  .editor
+  .sidebar-modal-root
+  .ant-modal-mask:is(
+    .sidebar-modal-mask-appear-active,
+    .sidebar-modal-mask-enter-active
+  ) {
+  animation: sidebar-modal-fade-in 120ms ease-out both;
+}
+body
+  .editor
+  .sidebar-modal-root
+  .ant-modal-mask.sidebar-modal-mask-leave-active {
+  animation: sidebar-modal-fade-out 180ms ease-in both;
+}
+@keyframes sidebar-modal-expand {
+  from {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes sidebar-modal-collapse {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+}
+@keyframes sidebar-modal-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes sidebar-modal-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
 }
 body .editor .sidebar-modal :is(.sidebar-modal-panel, .ant-modal-container) {
   display: flex;

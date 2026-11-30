@@ -1430,42 +1430,36 @@ for (const [language, labels] of Object.entries({
     "不清楚、不了解、不知道、不是我\n上班直接睡、下班直接走",
     "上班三要素\n把电冲绿、把尿喝白、把事办黄",
     "大事办不成\n小事办成大事",
-    "上班拉屎\n带薪年假",
   ],
   "zh-TW": [
     "多幹多錯、少幹少錯\n不幹不錯、不錯不錯",
     "不清楚、不瞭解、不知道、不是我\n上班直接睡、下班直接走",
     "上班三要素\n把電衝綠、把尿喝白、把事辦黃",
     "大事辦不成\n小事辦成大事",
-    "上班拉屎\n帶薪年假",
   ],
   "zh-HK": [
     "多幹多錯、少幹少錯\n不幹不錯、不錯不錯",
     "不清楚、不了解、不知道、不是我\n上班直接睡、下班直接走",
     "上班三要素\n把電衝綠、把尿喝白、把事辦黃",
     "大事辦不成\n小事辦成大事",
-    "上班拉屎\n帶薪年假",
   ],
   en: [
     "Do more, err more. Do less, err less.\nDo nothing, make no mistakes. All good!",
     "Not sure. No idea. Don't know. Wasn't me.\nClock in, sleep. Clock out, leave.",
     "Three essentials of work\nCharge till green, drink till clear, mess things up.",
     "Big tasks go nowhere.\nSmall tasks become big problems.",
-    "Pooping at work\nPaid vacation",
   ],
   ja: [
     "働くほどミス、減らせばミスも減る\n手を出さなければミスもなし、よしよし",
     "不明、理解不能、知らない、私じゃない\n出勤したら寝る、退勤したら帰る",
     "仕事の三要素\n充電は緑まで、水分は尿が透明になるまで、仕事は台無しに",
     "大仕事は片付かず\n小仕事は大ごとに",
-    "勤務中のトイレ\n有給休暇",
   ],
   ko: [
     "많이 하면 실수도 많고, 적게 하면 실수도 적다\n안 하면 실수도 없다, 좋아 좋아",
     "불분명, 이해 못 함, 모름, 나 아님\n출근하면 자고, 퇴근하면 간다",
     "직장 생활의 세 가지 요소\n배터리는 초록까지, 물은 소변이 맑아질 때까지, 일은 망칠 때까지",
     "큰일은 못 끝내고\n작은 일은 큰일로 만든다",
-    "근무 중 화장실\n유급 휴가",
   ],
 }))
   labels.forEach((label, index) => {

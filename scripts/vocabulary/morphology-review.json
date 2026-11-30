@@ -1,0 +1,662 @@
+{
+  "parts": {
+    "+anti": ["against", "反对；抵抗"],
+    "+auto": ["self", "自身；自动"],
+    "+bi": ["two", "二；双"],
+    "+co": ["together", "共同"],
+    "+de#reversal": ["remove or reverse", "去除；逆转"],
+    "+ex#former": ["former", "以前的"],
+    "+fore": ["beforehand or in front", "在前；预先"],
+    "+inter": ["between or among", "在……之间"],
+    "+intra": ["within", "在……内部"],
+    "+micro": ["small", "微小"],
+    "+mis#wrong": ["wrongly", "错误地"],
+    "+mono": ["one or single", "一；单一"],
+    "+multi": ["many", "多；多个"],
+    "+non": ["not", "不；非"],
+    "+out#do more": ["more than or beyond", "超过"],
+    "+post": ["after", "在……之后"],
+    "+pre": ["before", "在……之前；预先"],
+    "+re#again": ["again", "再；重新"],
+    "+semi": ["half or partly", "半；部分"],
+    "+tele": ["at a distance", "远距离"],
+    "+trans#across, beyond": ["across or beyond", "跨越；穿过"],
+    "+tri": ["three", "三"],
+    "+un#negative": ["not", "不；非"],
+    "+un#reversive": ["reverse an action", "撤销；逆转动作"],
+    "-able": ["able to be or suitable for", "可以……的；适合……的"],
+    "-age": ["action, result or collection", "动作、结果或集合"],
+    "-er#agent noun": [
+      "a person or thing that does something",
+      "做某事的人或物"
+    ],
+    "-ful#adjective": ["having the quality of", "有……的"],
+    "-hood": ["state or condition", "状态；身份"],
+    "-ish#adjectival": ["somewhat like", "略带……的；像……的"],
+    "-less": ["without", "没有……的"],
+    "-like": ["similar to", "像……的"],
+    "-ly#adverbial": ["in the specified way", "以……的方式"],
+    "-ness": ["state or quality", "状态；性质"],
+    "-ship": ["state, position or relationship", "状态、身份或关系"],
+    "-ward": ["toward", "朝向……"],
+    "build": ["to make or construct", "建造"],
+    "cream": ["the fatty part of milk", "奶油"],
+    "happy": ["pleased or glad", "快乐的"],
+    "help": ["assistance or to assist", "帮助"],
+    "ice": ["frozen water", "冰"],
+    "paint": ["to make a picture or apply paint", "绘画；涂漆"],
+    "port#carry": ["to carry", "搬运"],
+    "use": ["to employ or make use of", "使用"],
+    "work": ["activity involving effort", "工作；劳动"]
+  },
+  "sharedRoots": ["help"],
+  "words": {
+    "airsickness": {
+      "etymology": "1",
+      "construction": [
+        ["air", "root"],
+        ["sickness", "root"]
+      ],
+      "glosses": [
+        ["travel by air", "乘飞机"],
+        ["the state of being ill", "不适；病症"]
+      ],
+      "meaning": ["nausea caused by air travel", "晕机"]
+    },
+    "amidst": {
+      "etymology": "1",
+      "construction": [
+        ["amid", "root"],
+        ["st", "suffix"]
+      ]
+    },
+    "amongst": {
+      "etymology": "1",
+      "construction": [
+        ["among", "root"],
+        ["st", "suffix"]
+      ]
+    },
+    "anything": {
+      "etymology": "1",
+      "glosses": [
+        ["of whatever kind", "任何"],
+        ["an entity, matter or object", "事物"]
+      ],
+      "meaning": ["any thing or matter", "任何事物"]
+    },
+    "banker": {
+      "etymology": "1",
+      "glosses": [
+        [
+          "a financial institution or the bank in a game",
+          "银行；赌局中的庄家资金"
+        ],
+        null
+      ],
+      "meaning": [
+        "a banking professional or a person who operates the bank in a game",
+        "银行家；庄家"
+      ]
+    },
+    "behavior": {
+      "glosses": [
+        ["to act or conduct oneself", "表现；举止"],
+        ["the noun ending modeled on haviour", "仿照 haviour 形成的名词词尾"]
+      ],
+      "meaning": ["how a person acts", "行为；举止"]
+    },
+    "bloody": {
+      "glosses": [
+        ["blood", "血"],
+        ["covered with or characterized by", "带有……的"]
+      ],
+      "meaning": ["covered with blood or involving bloodshed", "沾血的；血腥的"]
+    },
+    "civilization": {
+      "etymology": "1",
+      "construction": [
+        ["civilize", "root"],
+        ["ation", "suffix"]
+      ],
+      "glosses": [
+        ["to civilize", "使文明；教化"],
+        ["an action or process", "动作或过程"]
+      ],
+      "meaning": [
+        "an organized society or the process of becoming civilized",
+        "文明；教化"
+      ]
+    },
+    "classical": {
+      "etymology": "1",
+      "construction": [
+        ["classic", "root"],
+        ["al", "suffix"]
+      ]
+    },
+    "cooperation": {
+      "etymology": "1",
+      "construction": [
+        ["co", "prefix"],
+        ["operation", "root"]
+      ],
+      "glosses": [
+        ["together", "共同"],
+        ["working or acting", "工作；行动"]
+      ],
+      "meaning": ["working together", "合作；协作"]
+    },
+    "disagreement": {
+      "etymology": "1",
+      "construction": [
+        ["disagree", "root"],
+        ["ment", "suffix"]
+      ]
+    },
+    "disinterested": {
+      "etymology": "1",
+      "construction": [
+        ["disinterest", "root"],
+        ["ed", "suffix", "adjective"]
+      ]
+    },
+    "distasteful": {
+      "etymology": "1",
+      "construction": [
+        ["distaste", "root"],
+        ["ful", "suffix"]
+      ],
+      "glosses": [
+        ["dislike or unpleasant taste", "反感；令人不快的味道"],
+        ["having the quality of", "有……特点的"]
+      ],
+      "meaning": ["unpleasant or offensive", "令人不快的；令人反感的"]
+    },
+    "drawer": {
+      "glosses": [["to pull or draw up a bill", "拉；开立票据"], null],
+      "meaning": [
+        "a compartment pulled out or one who draws up a bill",
+        "抽屉；开票人"
+      ]
+    },
+    "electromagnetic": {
+      "etymology": "1",
+      "construction": [
+        ["electro", "prefix"],
+        ["magnetic", "root"]
+      ]
+    },
+    "employee": {
+      "glosses": [
+        ["to hire or give paid work to", "雇用"],
+        ["a person on the receiving end of the action", "接受该动作的人"]
+      ],
+      "meaning": [
+        "a person employed by an organization or person",
+        "员工；雇员"
+      ]
+    },
+    "engineer": {
+      "glosses": [
+        ["a machine or mechanism", "机器；发动机"],
+        [
+          "a person associated with the activity or occupation",
+          "从事某职业或活动的人"
+        ]
+      ],
+      "meaning": [
+        "a person trained in engineering or engaged in technical design or operation",
+        "工程师；技师"
+      ]
+    },
+    "forefather": {
+      "glosses": [
+        ["before or earlier", "在先；先前"],
+        ["a male parent", "父亲"]
+      ],
+      "meaning": ["an ancestor", "祖先"]
+    },
+    "forerunner": {
+      "etymology": "1",
+      "construction": [
+        ["fore", "prefix"],
+        ["runner", "root"]
+      ],
+      "glosses": [
+        ["before or ahead", "在前；先行"],
+        ["a person who runs", "跑步者"]
+      ],
+      "meaning": ["a predecessor, precursor, or early indication", "先驱；前兆"]
+    },
+    "foreshadow": {
+      "glosses": [
+        ["beforehand", "预先"],
+        ["a shadow or outline", "影子；轮廓"]
+      ],
+      "meaning": ["to indicate or suggest in advance", "预示；成为前兆"]
+    },
+    "formal": {
+      "etymology": "1",
+      "glosses": [
+        ["form or an established arrangement", "形式；成规"],
+        ["of or relating to", "与……有关的"]
+      ],
+      "meaning": [
+        "in accordance with established form or convention",
+        "正式的；合乎礼节的"
+      ]
+    },
+    "freely": { "etymology": "2" },
+    "fruition": { "etymology": "1" },
+    "genetically": {
+      "etymology": "1",
+      "construction": [
+        ["genetic", "root"],
+        ["ally", "suffix"]
+      ]
+    },
+    "golden": { "etymology": "1" },
+    "gunpowder": {
+      "etymology": "1",
+      "glosses": [
+        ["a firearm", "枪炮"],
+        ["a fine dry substance", "粉末"]
+      ],
+      "meaning": ["powder used as a propellant in firearms", "火药"]
+    },
+    "gusty": { "etymology": "1" },
+    "handwriting": {
+      "etymology": "1",
+      "construction": [
+        ["hand", "root"],
+        ["writing", "root"]
+      ],
+      "glosses": [
+        ["the hand", "手"],
+        ["writing or written marks", "书写；文字"]
+      ],
+      "meaning": [
+        "writing done by hand or a person's style of writing",
+        "手写；笔迹"
+      ]
+    },
+    "handy": {
+      "etymology": "1",
+      "glosses": [
+        ["the hand", "手"],
+        ["having the quality of or suited to", "有……特点的；适合……的"]
+      ],
+      "meaning": ["easy to use or readily available", "便利的；手边可用的"]
+    },
+    "happiness": {
+      "meaning": ["the state of being happy", "快乐"]
+    },
+    "helper": {
+      "meaning": ["a person who helps", "提供帮助的人；助手"]
+    },
+    "helpful": {
+      "meaning": ["giving help or being useful", "有帮助的"],
+      "refs": [null, "adjective"]
+    },
+    "helpless": {
+      "meaning": ["unable to help oneself", "无助的"]
+    },
+    "ice-cream": {
+      "parts": [
+        ["ice", "root"],
+        ["cream", "root"]
+      ],
+      "meaning": ["made with or relating to ice cream", "冰淇淋的"],
+      "sourceWord": "ice cream"
+    },
+    "immodesty": {
+      "etymology": "1",
+      "construction": [
+        ["im", "prefix"],
+        ["modesty", "root"]
+      ]
+    },
+    "impersonation": {
+      "etymology": "1",
+      "construction": [
+        ["impersonate", "root"],
+        ["ion", "suffix"]
+      ]
+    },
+    "inactivate": {
+      "etymology": "1",
+      "construction": [
+        ["inactive", "root"],
+        ["ate", "suffix", "verb"]
+      ]
+    },
+    "independence": {
+      "etymology": "1",
+      "construction": [
+        ["in", "prefix"],
+        ["dependence", "root"]
+      ]
+    },
+    "industrialization": {
+      "etymology": "1",
+      "construction": [
+        ["industrialize", "root"],
+        ["ation", "suffix"]
+      ]
+    },
+    "insanity": {
+      "etymology": "1",
+      "construction": [
+        ["insane", "root"],
+        ["ity", "suffix"]
+      ]
+    },
+    "insight": {
+      "glosses": [
+        ["inward", "向内"],
+        ["the power of seeing", "视觉；眼力"]
+      ],
+      "meaning": ["a deep understanding of something", "洞察力；见识"]
+    },
+    "invalidate": {
+      "etymology": "1",
+      "construction": [
+        ["invalid", "root"],
+        ["ate", "suffix", "verb"]
+      ]
+    },
+    "journalistic": {
+      "etymology": "1",
+      "construction": [
+        ["journalist", "root"],
+        ["ic", "suffix"]
+      ],
+      "glosses": [
+        ["a person who reports or writes for news media", "记者；新闻工作者"],
+        ["of or relating to", "与……有关的"]
+      ],
+      "meaning": [
+        "relating to journalism or journalists",
+        "新闻业的；新闻工作的"
+      ]
+    },
+    "mannerism": { "etymology": "1" },
+    "matchless": { "etymology": "1" },
+    "miner": { "etymology": "1" },
+    "normalization": {
+      "etymology": "1",
+      "construction": [
+        ["normalize", "root"],
+        ["ation", "suffix"]
+      ]
+    },
+    "notate": { "etymology": "1" },
+    "notation": {
+      "etymology": "1",
+      "construction": [
+        ["notate", "root"],
+        ["ion", "suffix"]
+      ]
+    },
+    "outer": { "etymology": "1" },
+    "outgoing": {
+      "etymology": "1",
+      "construction": [
+        ["out", "root"],
+        ["going", "root"]
+      ]
+    },
+    "outlook": { "etymology": "1" },
+    "outstanding": {
+      "etymology": "1",
+      "construction": [
+        ["out", "prefix"],
+        ["standing", "root"]
+      ]
+    },
+    "outwards": {
+      "etymology": "1",
+      "construction": [
+        ["out", "root"],
+        ["wards", "suffix"]
+      ]
+    },
+    "overhead": { "etymology": "1" },
+    "painstaking": {
+      "etymology": "1",
+      "construction": [
+        ["pains", "root"],
+        ["taking", "root"]
+      ]
+    },
+    "painter": {
+      "etymology": "1",
+      "meaning": ["an artist or worker who paints", "画家；油漆工"]
+    },
+    "peaceful": {
+      "etymology": "1",
+      "glosses": [
+        ["peace or calm", "和平；平静"],
+        ["having the quality of", "有……特点的"]
+      ],
+      "meaning": ["calm, quiet or free from conflict", "平静的；和平的"]
+    },
+    "phonetics": {
+      "etymology": "1",
+      "construction": [
+        ["phonetic", "root"],
+        ["s", "suffix", "pluralia tantum"]
+      ],
+      "glosses": [
+        ["related to the sounds of speech", "语音的"],
+        ["the -s ending in the name of the discipline", "学科名称中的 -s 词尾"]
+      ],
+      "meaning": ["the study of speech sounds", "语音学"]
+    },
+    "photographer": {
+      "etymology": "1",
+      "construction": [
+        ["photograph", "root"],
+        ["er", "suffix", "agent noun"]
+      ]
+    },
+    "physically": {
+      "etymology": "1",
+      "construction": [
+        ["physical", "root"],
+        ["ly", "suffix", "adverbial"]
+      ]
+    },
+    "precursor": {
+      "etymology": "1",
+      "glosses": [
+        ["to precede or come before", "先于；在前面"],
+        ["a person or thing that performs the action", "做某事的人或物"]
+      ],
+      "meaning": [
+        "a predecessor or something that comes before another thing",
+        "先驱；前体；前兆"
+      ]
+    },
+    "preference": {
+      "etymology": "1",
+      "meaning": [
+        "a liking for one thing over another or priority given to it",
+        "偏好；优先"
+      ]
+    },
+    "radioactivity": {
+      "etymology": "1",
+      "construction": [
+        ["radioactive", "root"],
+        ["ity", "suffix"]
+      ]
+    },
+    "rebuild": {
+      "meaning": ["to build again", "重建"],
+      "refs": ["again", null]
+    },
+    "recorder": { "etymology": "1" },
+    "regeneration": {
+      "etymology": "1",
+      "construction": [
+        ["regenerate", "root"],
+        ["ion", "suffix"]
+      ]
+    },
+    "repay": { "etymology": "1" },
+    "representation": {
+      "etymology": "1",
+      "glosses": [
+        ["to stand for or depict", "代表；描绘"],
+        ["an action or its result", "动作或其结果"]
+      ],
+      "meaning": [
+        "the act or result of depicting or standing for something",
+        "代表；表现；表述"
+      ]
+    },
+    "rusty": { "etymology": "1" },
+    "seller": {
+      "etymology": "1",
+      "construction": [
+        ["sell", "root"],
+        ["er", "suffix", "agent noun"]
+      ]
+    },
+    "sensory": {
+      "etymology": "1",
+      "construction": [
+        ["sense", "root"],
+        ["ory", "suffix", "adjectival"]
+      ]
+    },
+    "singer": {
+      "etymology": "1",
+      "meaning": ["a person who sings", "歌手"],
+      "glosses": [["to sing", "唱歌"], null]
+    },
+    "slavery": {
+      "etymology": "1",
+      "glosses": [
+        ["a person held in slavery", "奴隶"],
+        ["a state, condition or system", "状态或制度"]
+      ],
+      "meaning": [
+        "the state or system of holding people as slaves",
+        "奴隶状态；奴隶制度"
+      ]
+    },
+    "standard": {
+      "glosses": [
+        ["to stand or be set upright", "站立；竖立"],
+        [
+          "a historical noun-forming ending in this word",
+          "该词历史上的名词词尾"
+        ]
+      ],
+      "meaning": [
+        "a criterion or example used for comparison, or a banner",
+        "标准；旗帜"
+      ]
+    },
+    "statement": { "etymology": "1" },
+    "steamer": {
+      "etymology": "1",
+      "glosses": [
+        ["steam", "蒸汽"],
+        [
+          "a device or vessel associated with the activity",
+          "从事该活动的器具或交通工具"
+        ]
+      ],
+      "meaning": ["a steam-powered vessel or device", "汽船；蒸汽装置"]
+    },
+    "toed": {
+      "etymology": "1",
+      "glosses": [
+        ["a toe", "脚趾"],
+        ["having or furnished with", "带有……的"]
+      ],
+      "meaning": [
+        "having toes of the specified kind or number",
+        "有特定种类或数目脚趾的"
+      ]
+    },
+    "transport": {
+      "meaning": ["to carry from one place to another", "运输"]
+    },
+    "typical": {
+      "etymology": "1",
+      "construction": [
+        ["type", "root"],
+        ["ical", "suffix"]
+      ]
+    },
+    "unbecoming": {
+      "etymology": "1",
+      "construction": [
+        ["un", "prefix", "negative"],
+        ["becoming", "root"]
+      ]
+    },
+    "underground": {
+      "etymology": "1",
+      "construction": [
+        ["under", "root"],
+        ["ground", "root"]
+      ]
+    },
+    "understanding": { "etymology": "1" },
+    "underwater": {
+      "glosses": [
+        ["beneath", "在……下方"],
+        ["water", "水"]
+      ],
+      "meaning": ["beneath the surface of water", "在水下"]
+    },
+    "unevenly": {
+      "etymology": "1",
+      "construction": [
+        ["uneven", "root"],
+        ["ly", "suffix", "adverbial"]
+      ]
+    },
+    "unfold": { "etymology": "1" },
+    "unfortunately": {
+      "etymology": "1",
+      "construction": [
+        ["unfortunate", "root"],
+        ["ly", "suffix", "adverbial"]
+      ]
+    },
+    "unhappy": {
+      "meaning": ["not happy", "不快乐的"],
+      "refs": ["negative", null]
+    },
+    "unlike": { "etymology": "1" },
+    "untamed": {
+      "etymology": "1",
+      "construction": [
+        ["un", "prefix", "negative"],
+        ["tamed", "root"]
+      ]
+    },
+    "unusually": {
+      "etymology": "1",
+      "construction": [
+        ["unusual", "root"],
+        ["ly", "suffix", "adverbial"]
+      ]
+    },
+    "uproot": {
+      "glosses": [["up or out of the ground", "向上；从地里拔出"], null],
+      "meaning": [
+        "to tear up by the roots or remove completely",
+        "连根拔起；根除"
+      ]
+    },
+    "wedding": { "etymology": "1" }
+  }
+}

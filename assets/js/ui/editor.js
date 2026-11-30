@@ -253,11 +253,10 @@ WorkTimeApp.ui.createEditor = function (options) {
         : "#icon-today";
   }
   function stopSourceBadgePulse() {
-    const pulse = sourceBadgePulse;
-    if (!pulse) return;
+    const animation = sourceBadgePulse;
+    if (!animation) return;
     sourceBadgePulse = null;
-    pulse.animation.cancel();
-    pulse.badge.removeAttribute("data-pulsing");
+    animation.cancel();
   }
   function pulseSourceBadge(badge) {
     const icon = badge.querySelector(".day-source-badge");
@@ -274,7 +273,6 @@ WorkTimeApp.ui.createEditor = function (options) {
       window.getComputedStyle(icon).visibility !== "visible"
     )
       return;
-    badge.setAttribute("data-pulsing", "");
     const beatEasing = "cubic-bezier(0.16, 1, 0.3, 1)";
     const animation = compat.animate(
       icon,
@@ -291,10 +289,9 @@ WorkTimeApp.ui.createEditor = function (options) {
       ],
       { duration: 640 },
     );
-    const pulse = { badge, animation };
-    sourceBadgePulse = pulse;
+    sourceBadgePulse = animation;
     void animation.finished.then(() => {
-      if (sourceBadgePulse === pulse) stopSourceBadgePulse();
+      if (sourceBadgePulse === animation) stopSourceBadgePulse();
     });
   }
   function stopSourceSwitchMotion() {
@@ -352,12 +349,8 @@ WorkTimeApp.ui.createEditor = function (options) {
       ? sourceSwitchMilliseconds(style, "--day-source-travel-duration") +
         sourceSwitchMilliseconds(style, "--day-source-last-trail-delay")
       : sourceSwitchMilliseconds(style, "--day-source-switch-fade-out");
-    const fallback = traveling ? 624 : 120;
-    const revealLead = traveling ? 200 : 0;
-    const delay = Math.max(
-      0,
-      (Number.isFinite(duration) ? duration : fallback) - revealLead,
-    );
+    const fallback = traveling ? 560 : 120;
+    const delay = Number.isFinite(duration) ? duration : fallback;
     const motion = { target, date, traveling, timer: 0 };
     sourceSwitchMotion = motion;
     motion.timer = setTimeout(() => {
@@ -473,7 +466,11 @@ WorkTimeApp.ui.createEditor = function (options) {
     updatePlannedOvertime(day, info);
     renderTimeTemplates();
     previewDay();
-    if (previousSource && previousSource === badge.getAttribute("data-source"))
+    if (
+      previousSource &&
+      previousSource === badge.getAttribute("data-source") &&
+      !sourceSwitchMotion?.traveling
+    )
       pulseSourceBadge(badge);
     WorkTimeApp.services.countdown.setState(state);
     WorkTimeApp.services.weather?.setCity(state.personal.workCity);

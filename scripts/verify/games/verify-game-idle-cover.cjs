@@ -74,7 +74,7 @@ const { chromium } = require("playwright");
       assert.equal(await cover.getAttribute("aria-hidden"), "true");
       const motto = cover.locator(".game-idle-motto");
       const activeMotto = motto.locator(".is-active");
-      assert.equal(await motto.locator(".game-idle-motto-item").count(), 5);
+      assert.equal(await motto.locator(".game-idle-motto-item").count(), 4);
       assert.equal(await activeMotto.count(), 1);
       assert.ok(
         await motto.evaluate((el) => {

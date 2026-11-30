@@ -7,6 +7,10 @@ WorkTimeApp.ui.vocabulary = (() => {
   const models = WorkTimeApp.services.vocabularyModels;
   const entries = WorkTimeApp.data.vocabularyCatalog.entries;
   const lookup = new Map(entries.map((e) => [e.id, e]));
+  const morphology = WorkTimeApp.data.vocabularyMorphology || {
+    entries: {},
+    families: {},
+  };
   let data = S.read(),
     panel,
     session = null,
@@ -24,6 +28,7 @@ WorkTimeApp.ui.vocabulary = (() => {
     renderCount = 0,
     viewedBook = null,
     viewedEntry = null,
+    wordTrail = [],
     bookScroll = 0,
     revealAnimation = false,
     previousReview = null,
@@ -32,7 +37,10 @@ WorkTimeApp.ui.vocabulary = (() => {
     miniMode = false,
     advancePending = false,
     savedScroll = 0;
-  let pageView = null;
+  let pageView = null,
+    studyHosts = null,
+    saveStatus = null,
+    saveRetry = null;
   let modelImportStatus = "";
   let audioReady = false,
     view = "home",
@@ -169,12 +177,12 @@ WorkTimeApp.ui.vocabulary = (() => {
     el.onclick = fn;
     return el;
   }
-  async function persist(candidate, after, rerender = true) {
+  async function persist(candidate, after, rerender = true, redraw = render) {
     if (busy) return false;
     clearTimeout(draftTimer);
     busy = true;
     const previousRender = renderCount;
-    if (rerender) render();
+    if (rerender) redraw();
     try {
       const result = await S.save(candidate);
       if (!result?.persisted) throw Error("Save not persisted");
@@ -186,12 +194,44 @@ WorkTimeApp.ui.vocabulary = (() => {
     } catch {
       if (candidate.draft && candidate.draft.id === current?.id)
         data.draft = structuredClone(candidate.draft);
-      failed = { candidate, after };
+      failed = { candidate, after, redraw };
       notice = "saveFailed";
       return false;
     } finally {
       busy = false;
-      if (rerender || failed || renderCount !== previousRender) render();
+      if (rerender || failed || renderCount !== previousRender) redraw();
+    }
+  }
+  function retrySave() {
+    if (!failed || busy) return;
+    const job = failed;
+    failed = null;
+    return persist(job.candidate, job.after, true, job.redraw);
+  }
+  async function setSplitWords(value) {
+    if (busy || failed || data.settings.splitWords === value) return;
+    const focus = document.activeElement;
+    const focusSelector = focus?.matches(".vocabulary-word-split")
+      ? ".vocabulary-word-split"
+      : '[data-setting="splitWords"]';
+    const next = structuredClone(data);
+    if (inputDraft && inputDraft.id === next.draft?.id) {
+      next.draft.answer = inputDraft.answer;
+      inputDraft = null;
+    }
+    next.settings.splitWords = value;
+    if (!(await persist(next, null, false, renderSplitView)) || disposed)
+      return;
+    if (view === "preferences" && !miniMode) refreshPreferences();
+    else renderSplitView();
+    if (
+      focus?.matches(focusSelector) &&
+      !focus.isConnected &&
+      document.activeElement === document.body
+    ) {
+      (miniMode ? mini : content)
+        .querySelector(focusSelector)
+        ?.focus({ preventScroll: true });
     }
   }
   function updateSettings(key, value, after) {
@@ -280,6 +320,7 @@ WorkTimeApp.ui.vocabulary = (() => {
     session = null;
     previousReview = correction = null;
     clearTimeout(advanceTimer);
+    wordTrail = [];
     view = "home";
     failed = null;
     render();
@@ -627,6 +668,7 @@ WorkTimeApp.ui.vocabulary = (() => {
       disabled: busy || !!failed,
       accent: data.settings.accent,
       autoRead: data.settings.autoRead !== false,
+      splitWords: data.settings.splitWords,
       autoCache: idle.settings.enabled && !idle.settings.paused,
       limit: idle.settings.limit,
       limits: idle.limits,
@@ -640,6 +682,7 @@ WorkTimeApp.ui.vocabulary = (() => {
         updateSettings("accent", value).finally(refreshPreferences),
       setAutoRead: (value) =>
         updateSettings("autoRead", value).finally(refreshPreferences),
+      setSplitWords,
       setAutoCache: (enabled) => idle.configure({ enabled, paused: false }),
       setPool: (poolSize) => idle.configure({ poolSize }),
       setLimit: (limit) => idle.configure({ limit }),
@@ -669,10 +712,83 @@ WorkTimeApp.ui.vocabulary = (() => {
     flushInput();
     speech.stop();
     panel.scrollTop = 0;
+    if (next !== "word") wordTrail = [];
     view = next;
     render();
   }
+  function isSingleWord(entry) {
+    return entry.kind !== "phrase" && !/\s/.test(entry.word);
+  }
+  function wordMorphology(entry) {
+    return Object.hasOwn(morphology.entries, entry.id)
+      ? morphology.entries[entry.id]
+      : undefined;
+  }
+  function morphologyDetails(entry, disabled) {
+    const structure = wordMorphology(entry);
+    const page = view;
+    return {
+      morphology: structure,
+      disabled,
+      related: (structure?.roots || []).flatMap((id) => {
+        const family = morphology.families[id];
+        const words = [];
+        const seen = new Set([entry.word.toLowerCase()]);
+        for (const wordId of family.words) {
+          const word = lookup.get(wordId);
+          if (!word || seen.has(word.word.toLowerCase())) continue;
+          seen.add(word.word.toLowerCase());
+          words.push({ id: word.id, word: word.word });
+          if (words.length === 6) break;
+        }
+        return words.length ? [{ id, root: family.root, words }] : [];
+      }),
+      open: (id, group) => {
+        if (busy || failed || page !== view) return;
+        if (
+          page === "study" &&
+          (current !== entry ||
+            data.draft?.id !== entry.id ||
+            !data.draft.revealed)
+        )
+          return;
+        const target = lookup.get(id);
+        if (!target || target === entry) return;
+        wordTrail.push({ page, entry, scroll: panel.scrollTop, id, group });
+        viewedEntry = target;
+        changePage("word");
+        content
+          .querySelector(".vocabulary-word-back")
+          ?.focus({ preventScroll: true });
+      },
+    };
+  }
+  function backFromWord(entry) {
+    const previous = wordTrail.pop();
+    if (previous) {
+      viewedEntry = previous.page === "word" ? previous.entry : null;
+      changePage(previous.page);
+      panel.scrollTop = previous.scroll;
+      [...panel.querySelectorAll("[data-related-word]")]
+        .find(
+          (button) =>
+            button.dataset.relatedWord === previous.id &&
+            button.dataset.root === previous.group,
+        )
+        ?.focus({ preventScroll: true });
+      return;
+    }
+    changePage(wordReturn);
+    const list =
+      wordReturn === "book" ? panel.querySelector(".vocabulary-list") : panel;
+    if (list) list.scrollTop = bookScroll;
+    [...panel.querySelectorAll(".vocabulary-word-open")]
+      .find((button) => button.dataset.word === entry.id)
+      ?.focus({ preventScroll: true });
+  }
   function headerProps(entry, miniPlayback, detail) {
+    const splitWords = data.settings.splitWords;
+    const single = isSingleWord(entry);
     return {
       word: entry.word,
       mode: detail ? "recall" : data.settings.mode,
@@ -680,10 +796,19 @@ WorkTimeApp.ui.vocabulary = (() => {
       disabled: busy || !!failed,
       accent: data.settings.accent,
       phonetic: phoneticText(entry),
+      splitWords,
+      morphology: single ? wordMorphology(entry) : undefined,
+      toggleSplit: single ? () => setSplitWords(!splitWords) : undefined,
+      retrySplit:
+        miniPlayback &&
+        failed &&
+        failed.candidate.settings.splitWords !== splitWords
+          ? retrySave
+          : undefined,
       play: (synthesis) => play(entry, miniPlayback, synthesis),
     };
   }
-  function study(detail = false) {
+  function study(detail = false, hosts) {
     const entry = detail ? viewedEntry : current;
     if (!entry) {
       pageView.complete();
@@ -693,15 +818,19 @@ WorkTimeApp.ui.vocabulary = (() => {
     const draft = detail
       ? { answer: "", correct: null }
       : data.draft || { answer: "", correct: null };
-    const headerHost = node("div", undefined, "vocabulary-study-header");
-    pageSurface.insertBefore(headerHost, panel);
     const recall = !header.revealed && header.mode === "recall";
-    const actionsHost =
-      detail || recall
-        ? undefined
-        : node("div", undefined, "vocabulary-study-actions");
-    if (actionsHost) pageSurface.append(actionsHost);
-    if (recall) {
+    if (!hosts) {
+      const headerHost = node("div", undefined, "vocabulary-study-header");
+      const actionsHost =
+        detail || recall
+          ? undefined
+          : node("div", undefined, "vocabulary-study-actions");
+      pageSurface.insertBefore(headerHost, panel);
+      if (actionsHost) pageSurface.append(actionsHost);
+      hosts = { entry, detail, recall, headerHost, actionsHost };
+    }
+    const { headerHost, actionsHost } = hosts;
+    if (recall && !headerHost.onclick) {
       panel.classList.add("vocabulary-recall");
       panel.dataset.action = "reveal";
       panel.tabIndex = 0;
@@ -769,21 +898,13 @@ WorkTimeApp.ui.vocabulary = (() => {
             disabled: header.disabled,
             speak: (word, synthesis) =>
               play({ word, kind: "example" }, false, synthesis),
+            morphologyDetails: isSingleWord(entry)
+              ? morphologyDetails(entry, header.disabled)
+              : undefined,
           }
         : undefined,
       history: detail ? memoryHistory(entry) : undefined,
-      back: detail
-        ? () => {
-            changePage(wordReturn);
-            (wordReturn === "books"
-              ? panel
-              : panel.querySelector(".vocabulary-list")
-            ).scrollTop = bookScroll;
-            [...panel.querySelectorAll(".vocabulary-word-open")]
-              .find((button) => button.dataset.word === entry.id)
-              ?.focus({ preventScroll: true });
-          }
-        : undefined,
+      back: detail ? () => backFromWord(entry) : undefined,
       input: (answer) => {
         inputDraft = { id: entry.id, answer };
         clearTimeout(draftTimer);
@@ -797,6 +918,7 @@ WorkTimeApp.ui.vocabulary = (() => {
       panel.classList.add("vocabulary-revealing");
       revealAnimation = false;
     }
+    return hosts;
   }
   function memoryHistory(entry) {
     const logs = data.logs
@@ -847,6 +969,43 @@ WorkTimeApp.ui.vocabulary = (() => {
       dayNumber: (at) => daysBetween(at, first) + 1,
     };
   }
+  function updateSaveStatus() {
+    if (!saveStatus) return;
+    saveStatus.textContent = t(notice);
+    saveStatus.hidden = !failed;
+    if (failed) {
+      if (!saveRetry) {
+        saveRetry = button(t("retry"), retrySave);
+        panel.append(saveRetry);
+      }
+      saveRetry.disabled = busy;
+    } else {
+      saveRetry?.remove();
+      saveRetry = null;
+    }
+  }
+  function renderSplitView() {
+    const detail = view === "word";
+    const entry = detail ? viewedEntry : view === "study" ? current : null;
+    const recall =
+      !detail && !data.draft?.revealed && data.settings.mode === "recall";
+    if (
+      miniMode ||
+      disposed ||
+      !entry ||
+      !pageView ||
+      !visible() ||
+      studyHosts?.entry !== entry ||
+      studyHosts.detail !== detail ||
+      studyHosts.recall !== recall
+    ) {
+      render();
+      return;
+    }
+    renderCount++;
+    study(detail, studyHosts);
+    updateSaveStatus();
+  }
   function render() {
     if (miniMode) {
       renderMini();
@@ -864,6 +1023,7 @@ WorkTimeApp.ui.vocabulary = (() => {
     WorkTimeApp.ui.motion?.stopWithin(pageSurface);
     pageView?.dispose();
     pageView = null;
+    studyHosts = null;
     renderCount++;
     pageSurface.replaceChildren();
     content.dataset.page = view;
@@ -880,9 +1040,9 @@ WorkTimeApp.ui.vocabulary = (() => {
       panel.append(host);
       pageView = WorkTimeApp.ui.mountVocabularyPage(host);
     }
-    if (view === "study") study();
+    if (view === "study") studyHosts = study();
     else if (view === "book" || view === "books") books();
-    else if (view === "word") study(true);
+    else if (view === "word") studyHosts = study(true);
     else if (view === "analysis") analysis();
     else if (view === "preferences") preferences();
     else home();
@@ -892,19 +1052,11 @@ WorkTimeApp.ui.vocabulary = (() => {
       view === "preferences" ||
       ["idle", "ready", "loading", "generating"].includes(speechStatus);
     panel.append(status);
-    const saved = node("p", t(notice), "vocabulary-save-status");
-    saved.setAttribute("role", "status");
-    saved.hidden = !failed;
-    panel.append(saved);
-    if (failed) {
-      const retry = button(t("retry"), () => {
-        const job = failed;
-        failed = null;
-        void persist(job.candidate, job.after);
-      });
-      retry.disabled = busy;
-      panel.append(retry);
-    }
+    saveStatus = node("p", undefined, "vocabulary-save-status");
+    saveStatus.setAttribute("role", "status");
+    panel.append(saveStatus);
+    saveRetry = null;
+    updateSaveStatus();
     navigation.setAttribute("aria-label", t("title"));
     const planned = new Set(
       E.queue(data, entries).items.map((entry) => entry.id),

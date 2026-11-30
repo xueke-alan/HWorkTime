@@ -30,7 +30,7 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
   idleTime.className = "game-idle-time";
   const idleMotto = document.createElement("div");
   idleMotto.className = "game-idle-motto";
-  const idleMottos = Array.from({ length: 5 }, (_, index) => {
+  const idleMottos = Array.from({ length: 4 }, (_, index) => {
     const item = document.createElement("div");
     item.className = "game-idle-motto-item";
     item.textContent = WorkTimeApp.i18n.t(

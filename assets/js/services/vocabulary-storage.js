@@ -14,6 +14,7 @@ WorkTimeApp.services.vocabularyStorage = (() => {
       wordOrder: "ordered",
       orderSeed: 0,
       autoRead: true,
+      splitWords: false,
     },
     cards: {},
     logs: [],
@@ -48,6 +49,7 @@ WorkTimeApp.services.vocabularyStorage = (() => {
     }
     const s = data.settings;
     if (s.autoRead !== undefined && typeof s.autoRead !== "boolean") bad();
+    if (s.splitWords !== undefined && typeof s.splitWords !== "boolean") bad();
     if (
       s.wordOrder !== undefined &&
       !["ordered", "random"].includes(s.wordOrder)
@@ -166,6 +168,7 @@ WorkTimeApp.services.vocabularyStorage = (() => {
     result.settings.dailyTotal ??= result.settings.dailyNew;
     result.settings.wordOrder ??= "ordered";
     result.settings.orderSeed ??= 0;
+    result.settings.splitWords ??= false;
     return result;
   }
   const find = (state) =>

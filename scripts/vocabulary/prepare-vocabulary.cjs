@@ -4,6 +4,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const esbuild = require("esbuild");
 const { books: bookIds, parseCSV, memberships } = require("./source.cjs");
+const { source: morphyNet } = require("./morphynet.cjs");
 const root = path.resolve(__dirname, "../..");
 const cache = path.join(root, ".cache/vocabulary");
 const dest = path.join(root, "assets/vendor/vocabulary");
@@ -251,6 +252,8 @@ async function main() {
     "ECDICT — MIT; https://github.com/skywind3000/ECDICT",
     `${pronunciationSource.project} pronunciation data — CC-BY-SA-4.0; © Wiktionary contributors. Extracted by Wiktextract / Kaikki.org. Adapted and supplemented for WorkTime. Attribution and entry history: ${pronunciationSource.entryURL}{word} (replace {word} with the entry spelling). Snapshot: ${pronunciationSource.modified}; SHA-256 ${pronunciationSource.sha256}; ${pronunciationSource.url} . License: https://creativecommons.org/licenses/by-sa/4.0/ ; adapted data is distributed under CC-BY-SA-4.0.`,
     "Scenario phrases, supplemental examples and memory hints: original WorkTime content.",
+    "English word morphology: English Wiktionary contributors / Kaikki.org, CC-BY-SA-4.0, from the 2026-10-01 Wiktionary dump. Adapted analysis, spelling alignment and editorial glosses. Snapshot metadata and source entries are identified in assets/data/vocabulary/morphology.js. Attribution and entry history: https://en.wiktionary.org/wiki/{word} . License: https://creativecommons.org/licenses/by-sa/4.0/ .",
+    `English derivational relations: ${morphyNet.project} by ${morphyNet.attribution}, ${morphyNet.license}; ${morphyNet.url} . Filtered and adapted with spelling, sense, and gloss annotations. Source license: https://creativecommons.org/licenses/by-sa/3.0/ . Adapted morphology data: https://creativecommons.org/licenses/by-sa/4.0/ . Reference: https://aclanthology.org/2021.sigmorphon-1.5/ .`,
     "Dictionary usage examples: English Wiktionary contributors / Kaikki.org, CC-BY-SA-4.0. Adapted selection; English text unchanged. Per-example entry links and credits are included in the catalog. https://creativecommons.org/licenses/by-sa/4.0/",
     "Bilingual corpus examples: Tatoeba contributors, CC-BY-2.0-FR, via https://www.manythings.org/anki/ . Per-example sentence links and author names are included in the catalog. https://creativecommons.org/licenses/by/2.0/fr/",
     "Additional English examples: Tatoeba contributors, CC-BY-2.0-FR, English detailed export dated 2026-11-21; SHA-256 3a0e7a2fdd7cbad76f226de4c28371a15a2fc4d115001617288b16a35c6293db. https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_detailed.tsv.bz2 . Each example retains its sentence URL and contributor name; Chinese machine translations are separately marked. https://creativecommons.org/licenses/by/2.0/fr/",

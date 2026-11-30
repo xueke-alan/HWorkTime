@@ -394,7 +394,7 @@ body .editor .day-imported-source-button.ant-btn {
   width: 18px;
   min-width: 18px;
   height: 18px;
-  margin-block-end: 2px;
+  margin-block-end: 4px;
   padding: 0;
 }
 body .editor .day-imported-source-button.ant-btn:hover {

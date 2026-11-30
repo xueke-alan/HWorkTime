@@ -127,6 +127,8 @@ body .editor #editorInfo .notification-total.tone-warning {
   color: var(--warning, #986719);
 }
 body .editor #editorInfo .notification-list {
+  position: relative;
+  container-type: size;
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
@@ -174,12 +176,36 @@ body
   .info-notification:is(.notification-filtered, .notification-dismissed) {
   display: none !important;
 }
-body .editor #editorInfo > .notification-empty {
+body .editor #editorInfo .notification-list > .notification-empty {
+  box-sizing: border-box;
+  min-height: 0;
+  padding: 0 15px;
+  justify-content: safe center;
+  overflow-wrap: anywhere;
+}
+body .editor #editorInfo .notification-empty-icon {
+  flex: 0 1 auto;
+  min-height: 1.25rem;
+  max-width: 100%;
+  margin-block-end: min(1rem, 6cqh);
+}
+body .editor #editorInfo .notification-empty-description {
+  margin-block-start: min(0.8rem, 5cqh);
+}
+/* Let the empty state fade out without taking space from incoming notices. */
+body
+  .editor
+  #editorInfo
+  .notification-list:has(
+    > :is(.info-notification, .notification-filter-empty):not(
+        .hidden,
+        .notification-filtered,
+        .notification-dismissed
+      )
+  )
+  > .notification-empty {
   position: absolute;
   inset: 0;
-  box-sizing: border-box;
-  margin: 0;
-  padding: 15px;
   pointer-events: none;
 }
 body .editor #editorInfo .notification-filter-empty {

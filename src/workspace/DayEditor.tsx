@@ -2,8 +2,7 @@ import { useRef } from "react";
 import TimeInput, { type TimeInputHandle } from "../components/TimeInput";
 import TimeRange from "../components/TimeRange";
 import { useTimeRange } from "../components/time-range";
-import DayActions from "./DayActions";
-import MonthManualClear from "./MonthManualClear";
+import DayActions, { DayResetButton } from "./DayActions";
 import Button from "antd/es/button";
 import { SidebarHeader } from "./SidebarLayout";
 import Card from "antd/es/card";
@@ -139,8 +138,8 @@ export default function DayEditor() {
                   />
                 }
               />
-              <div className="month-manual-clear-area">
-                <MonthManualClear />
+              <div className="day-reset-area">
+                <DayResetButton />
               </div>
             </div>
           </section>

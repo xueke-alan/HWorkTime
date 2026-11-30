@@ -392,6 +392,7 @@ WorkTimeApp.ui.secondary.imports = function (options) {
     return read;
   }
   function publishImportHistory() {
+    const { complete } = WorkTimeApp.domain.records;
     const logs = WorkTimeApp.domain.observations.recentImports(
       model.state.imports,
     );
@@ -463,11 +464,15 @@ WorkTimeApp.ui.secondary.imports = function (options) {
         accepted[0] === bounds[0] &&
         accepted.at(-1) === bounds[1] &&
         accepted.length === Number(bounds[1].slice(-2));
+      const recordedWorkdays = new Set();
+      for (const record of log.records)
+        if (complete(record) && isWorkday(record.date))
+          recordedWorkdays.add(record.date);
       return {
         id: log.id,
         count: log.count,
         workdays: countMonthWorkdays(dates),
-        recordedWorkdays: description.acceptedDates.filter(isWorkday).length,
+        recordedWorkdays: recordedWorkdays.size,
         title: completeMonth ? month.replace("-", "/") : range,
         range,
         when: formatter.format(new Date(log.at)),
@@ -589,10 +594,10 @@ WorkTimeApp.ui.secondary.imports = function (options) {
   let detailRevision = 0;
   let renderedDetail = null;
   let pendingSourceReveal = null;
-  let cancelSourceScroll = null;
+  let cancelSourceReveal = null;
   let sourcePulse = null;
   function stopSourceRecordReveal() {
-    cancelSourceScroll?.();
+    cancelSourceReveal?.();
     sourcePulse?.cancel();
     sourcePulse = null;
   }
@@ -600,23 +605,33 @@ WorkTimeApp.ui.secondary.imports = function (options) {
     const pane = $("sourceDialog");
     if (!pendingSourceReveal || !pane.open || pane.inert) return;
     const { pulse, valid } = pendingSourceReveal;
-    pendingSourceReveal = null;
     stopSourceRecordReveal();
-    if (!valid()) return;
     const row = $("sourceBody").querySelector('article[aria-current="true"]');
-    if (!row) return;
+    if (!valid() || !row) {
+      pendingSourceReveal = null;
+      return;
+    }
+    const list = row.parentElement;
+    if (!list.clientHeight) {
+      if (!window.ResizeObserver) return;
+      // The pane can enter before its list has a usable scrollport.
+      const observer = new window.ResizeObserver(() => {
+        if (cancelSourceReveal === disconnect && list.clientHeight)
+          revealSourceRecord();
+      });
+      const disconnect = () => {
+        observer.disconnect();
+        cancelSourceReveal = null;
+      };
+      cancelSourceReveal = disconnect;
+      observer.observe(list);
+      return;
+    }
+    pendingSourceReveal = null;
     if (pulse && window.matchMedia("(max-width: 1150px)").matches)
       pane.closest(".summary-sidebar")?.scrollIntoView({ block: "nearest" });
-    const list = row.parentElement;
-    if (!list.clientHeight) return;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const compat = WorkTimeApp.ui.animationCompat;
-    const canPulse = () =>
-      pulse &&
-      compat?.animate &&
-      !reducedMotion.matches &&
-      !document.hidden &&
-      valid();
+    const canPulse = pulse && !document.hidden && compat?.animate;
     function offsetToRecord() {
       const { top, height } = row.getBoundingClientRect();
       const listTop = list.getBoundingClientRect().top + list.clientTop;
@@ -628,7 +643,7 @@ WorkTimeApp.ui.secondary.imports = function (options) {
       return top - listTop + (height - listHeight) / 2;
     }
     function playPulse() {
-      if (!canPulse() || !pane.open || pane.inert) return;
+      if (!canPulse || !pane.open || pane.inert || document.hidden) return;
       const rest = "var(--source-record-outline), inset 0 0 0 transparent";
       const glow =
         "inset 0 0 0 2px var(--ui-accent), inset 0 0 8px color-mix(in srgb, var(--ui-accent) 35%, transparent)";
@@ -650,28 +665,35 @@ WorkTimeApp.ui.secondary.imports = function (options) {
       playPulse();
       return;
     }
-    if (canPulse()) {
-      const onScroll = (event) => {
-        const visible = offsetToRecord() === null;
-        if (!visible && event.type !== "scrollend") return;
+    let checkVisibility;
+    if (canPulse) {
+      checkVisibility = () => {
+        // A scrollend can belong to an earlier scroll on the same list.
+        if (cancelSourceReveal !== finishScroll || offsetToRecord() !== null)
+          return;
         finishScroll();
-        if (visible) playPulse();
+        playPulse();
       };
       const finishScroll = () => {
+        if (cancelSourceReveal !== finishScroll) return;
         clearTimeout(timer);
-        list.removeEventListener("scroll", onScroll);
-        list.removeEventListener("scrollend", onScroll);
-        cancelSourceScroll = null;
+        list.removeEventListener("scroll", checkVisibility);
+        list.removeEventListener("scrollend", checkVisibility);
+        cancelSourceReveal = null;
       };
-      const timer = setTimeout(finishScroll, 2000);
-      cancelSourceScroll = finishScroll;
-      list.addEventListener("scroll", onScroll, { passive: true });
-      list.addEventListener("scrollend", onScroll, { once: true });
+      const timer = setTimeout(() => {
+        checkVisibility();
+        finishScroll();
+      }, 2000);
+      cancelSourceReveal = finishScroll;
+      list.addEventListener("scroll", checkVisibility, { passive: true });
+      list.addEventListener("scrollend", checkVisibility);
     }
     list.scrollTo({
       top: list.scrollTop + offset,
-      behavior: reducedMotion.matches ? "instant" : "smooth",
+      behavior: document.hidden ? "instant" : "smooth",
     });
+    checkVisibility?.();
   }
   async function showImportDetail(
     id,
