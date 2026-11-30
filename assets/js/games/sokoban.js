@@ -16,7 +16,6 @@ WorkTimeApp.games.register({
       replayState = null;
     const historySave = { completionHistory: {} };
     const compat = WorkTimeApp.ui.animationCompat;
-    const reduced = compat.preference();
     let animations = [],
       pendingMove = null,
       moving = false,
@@ -44,7 +43,6 @@ WorkTimeApp.games.register({
         pendingMove = null;
       }
     }
-    const releasePreference = compat.listen(reduced, () => stopMotion());
     signal.addEventListener("abort", () => stopMotion(), { once: true });
     const t = (name, params) =>
       WorkTimeApp.i18n.t("games.sokoban." + name, params);
@@ -429,8 +427,7 @@ WorkTimeApp.games.register({
     function render(animateMove = false) {
       history?.render();
       // Read layout once, before writes. Stable pieces share one tile geometry.
-      const bounds =
-        animateMove && !reduced.matches ? board.getBoundingClientRect() : null;
+      const bounds = animateMove ? board.getBoundingClientRect() : null;
       const previous = new Map(
         [...pieceNodes].map(([id, piece]) => [id, piece.index]),
       );
@@ -764,7 +761,6 @@ WorkTimeApp.games.register({
         history.dispose();
         disposed = true;
         stopMotion();
-        releasePreference();
         save();
         root.remove();
       },

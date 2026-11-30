@@ -30,6 +30,17 @@ const WorkTimeDomainRecords = (() => {
       return null;
     return draft || day.actual || day.estimate;
   }
+  /** @param {WorkDay} day @returns {""|"oa"|"manual"} */
+  function alternateSource(day) {
+    if (!day.oa?.start && !day.oa?.end) return "";
+    const manual = manualSource(day);
+    if (
+      !manual ||
+      (!manual.start && !manual.end && manual.effectiveMinutes == null)
+    )
+      return "";
+    return day.sourcePriority === "manual" ? "oa" : "manual";
+  }
   /** @param {WorkDay} [day] @returns {WorkEffectiveRecord|null} */
   function effectiveRecord(day = {}, includeEstimate = false) {
     const candidate = manualSource(day),
@@ -278,6 +289,7 @@ const WorkTimeDomainRecords = (() => {
   return {
     actualRecord,
     manualSource,
+    alternateSource,
     effectiveRecord,
     complete,
     editedDay,

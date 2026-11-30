@@ -9,7 +9,6 @@ WorkTimeApp.ui.createHoldAction = function ({
 }) {
   const events = WorkTimeApp.ui.createEventScope();
   const compat = WorkTimeApp.ui.animationCompat;
-  const reduced = compat.preference();
   let holding = false,
     completing = false,
     held = false,
@@ -30,7 +29,7 @@ WorkTimeApp.ui.createHoldAction = function ({
       ring,
       [{ strokeDashoffset: offset }, { strokeDashoffset: "100" }],
       {
-        duration: reduced.matches ? 0 : 300,
+        duration: 300,
         easing: "ease-out",
         fill: "forwards",
       },
@@ -82,9 +81,6 @@ WorkTimeApp.ui.createHoldAction = function ({
     }
     end();
   }
-  const unlisten = compat.listen(reduced, () => {
-    if (reduced.matches) resetAnimation?.cancel();
-  });
   events.listen(button, "pointerdown", (event) => {
     if (event.button !== 0) return;
     button.setPointerCapture(event.pointerId);
@@ -126,7 +122,6 @@ WorkTimeApp.ui.createHoldAction = function ({
     if (disposed) return;
     disposed = true;
     events.dispose();
-    unlisten();
     clearTimeout(holdTimer);
     clearTimeout(ringTimer);
     clearTimeout(finishTimer);

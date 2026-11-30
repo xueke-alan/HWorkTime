@@ -467,8 +467,7 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
       !contentHidden &&
       !state.transitioning &&
       sameDates &&
-      changedAxis &&
-      !WorkTimeApp.ui.animationCompat.preference().matches;
+      changedAxis;
     if (!keepAxisMotion) stopAxisMotion();
     // Read destinations with CSS column transitions disabled. Otherwise the
     // axis animation targets an intermediate width and snaps when released.

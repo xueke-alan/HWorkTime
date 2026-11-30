@@ -417,8 +417,7 @@ WorkTimeApp.games.register({
       }
       stop(true);
       state = next;
-      if (action.type === "play" && !reducedMotion())
-        shownDiscard = previous.discard.slice();
+      if (action.type === "play") shownDiscard = previous.discard.slice();
       presentingPlayer = previous.turn;
       const recycled = previous.discard.filter(
         (id) => !next.discard.includes(id),
@@ -426,18 +425,18 @@ WorkTimeApp.games.register({
       const hasDraws = next.hands.some((hand, i) =>
         hand.some((id) => !previous.hands[i].includes(id)),
       );
-      if ((hasDraws || recycled.length) && !reducedMotion()) {
+      if (hasDraws || recycled.length) {
         shownDeckCount = previous.deck.length;
         if (recycled.length && action.type !== "play")
           shownDiscard = previous.discard.slice(0, -1);
       }
-      revealResult = next.status === "playing" || reducedMotion();
+      revealResult = next.status === "playing";
       if (match && next.status !== "playing") {
         ranking.countRound(match, next);
         activeSettlement = ranking.settle(profile, match, next, Date.now());
       }
       save();
-      if (!reducedMotion()) busy();
+      busy();
       render();
       animateAction(previous, action, from, beforeHand, beforeAi);
     }
@@ -567,10 +566,6 @@ WorkTimeApp.games.register({
       if (paused() || visualBusy || !state) return;
       const next = R.nextRound(state);
       if (!next) return;
-      if (reducedMotion()) {
-        startRound(next);
-        return;
-      }
       stop();
       busy();
       root.dataset.handPhase = "collecting";
@@ -673,15 +668,15 @@ WorkTimeApp.games.register({
       pointerRadius = null;
       state = next;
       activeSettlement = null;
-      dealerSelection = reducedMotion() ? null : selection;
+      dealerSelection = selection;
       busy();
       shownDeckCount = R.cards.length;
       root.dataset.handPhase = "countdown";
       countdownPending = true;
       state.discardLimit = discardLimit;
-      openingCards = reducedMotion() ? null : state.discard.slice();
+      openingCards = state.discard.slice();
       openingShown = 0;
-      if (!reducedMotion()) handOrder = state.hands[0].slice();
+      handOrder = state.hands[0].slice();
       setup = false;
       temporarilyAway = false;
       localPause = false;
@@ -712,16 +707,15 @@ WorkTimeApp.games.register({
         setArt(digit, numberArt(value));
         counter.replaceChildren(digit);
         counter.setAttribute("aria-label", String(value));
-        if (!reducedMotion())
-          void track(
-            counter,
-            [
-              { transform: "scale(1)" },
-              { transform: "scale(1.07)", offset: 0.35 },
-              { transform: "scale(1)" },
-            ],
-            { duration: 300, easing: "ease-in-out" },
-          );
+        void track(
+          counter,
+          [
+            { transform: "scale(1)" },
+            { transform: "scale(1.07)", offset: 0.35 },
+            { transform: "scale(1)" },
+          ],
+          { duration: 300, easing: "ease-in-out" },
+        );
         await waitVisual(1000);
         if (!live()) return;
       }
@@ -729,7 +723,7 @@ WorkTimeApp.games.register({
       flights.delete(counter);
       countdownPending = false;
       save();
-      if (!openingCards || reducedMotion()) {
+      if (!openingCards) {
         finishVisuals(token, []);
       } else if (dealerSelection) {
         root.dataset.handPhase = "dealer";
@@ -792,9 +786,6 @@ WorkTimeApp.games.register({
       render();
     }
 
-    function reducedMotion() {
-      return WorkTimeApp.ui.animationCompat.preference().matches;
-    }
     function cancelVisuals() {
       for (const [timer, resolve] of visualDelays) {
         clearTimeout(timer);
@@ -1372,8 +1363,7 @@ WorkTimeApp.games.register({
         const beforeAi = state.status !== "playing" ? aiLayout() : null;
         cancelVisuals();
         render();
-        if (state.status !== "playing" && !reducedMotion())
-          void Promise.all(moveAiHands(beforeAi));
+        if (state.status !== "playing") void Promise.all(moveAiHands(beforeAi));
         schedule();
       });
     }
@@ -1393,10 +1383,6 @@ WorkTimeApp.games.register({
       if (typeof time === "number") ringMotion.currentTime = time;
     }
     function spinOnCompositor(ring) {
-      if (reducedMotion()) {
-        freezeRing();
-        return;
-      }
       if (
         !nativeSpinUnavailable &&
         (!ringMotion || ringMotionElement !== ring)
@@ -1485,14 +1471,6 @@ WorkTimeApp.games.register({
         spinBurst = 1050;
         if (!spinFrame) spinTime = 0;
       }
-      if (reducedMotion()) {
-        cancelAnimationFrame(spinFrame);
-        spinFrame = null;
-        spinMirror = state.direction;
-        pointerAngle = pointerTarget;
-        paintMotion();
-        return;
-      }
       paintMotion();
       if (
         pointerMotion?.playState === "paused" &&
@@ -1505,12 +1483,7 @@ WorkTimeApp.games.register({
       if (!spinTime) spinTime = performance.now();
       const tick = (now) => {
         spinFrame = null;
-        if (
-          disposed ||
-          paused() ||
-          reducedMotion() ||
-          state.status !== "playing"
-        ) {
+        if (disposed || paused() || state.status !== "playing") {
           spinTime = 0;
           return;
         }
@@ -1796,7 +1769,7 @@ WorkTimeApp.games.register({
     }
 
     function animateDeal() {
-      if (reducedMotion() || paused()) {
+      if (paused()) {
         schedule();
         return;
       }
@@ -1949,10 +1922,6 @@ WorkTimeApp.games.register({
       stop(true);
       state = next;
       save();
-      if (reducedMotion()) {
-        render();
-        return false;
-      }
       shownDiscard = cards;
       shownDeckCount = 0;
       busy();
@@ -2086,13 +2055,6 @@ WorkTimeApp.games.register({
       return Promise.all(tasks);
     }
     function animateAction(previous, action, from, beforeHand, beforeAi) {
-      if (reducedMotion()) {
-        presentingPlayer = null;
-        revealResult = true;
-        render();
-        schedule();
-        return;
-      }
       busy();
       const incoming = state.hands[0].find(
         (id) => !previous.hands[0].includes(id),
@@ -2510,7 +2472,7 @@ WorkTimeApp.games.register({
       return el;
     }
     function closeWildMenu(immediate = true) {
-      if (!immediate && wildMenu && !reducedMotion()) {
+      if (!immediate && wildMenu) {
         wildMenu.classList.add("uno-swatches-leaving");
         clearTimeout(wildTimer);
         wildTimer = setTimeout(() => closeWildMenu(), 150);
@@ -2592,15 +2554,14 @@ WorkTimeApp.games.register({
           wildFrame = requestAnimationFrame(position);
       };
       position();
-      if (!reducedMotion())
-        void track(
-          menu,
-          [
-            { opacity: 0, transform: "translateY(5px) scale(.94)" },
-            { opacity: 1, transform: "translateY(0) scale(1)" },
-          ],
-          { duration: 150, easing: "ease-out" },
-        );
+      void track(
+        menu,
+        [
+          { opacity: 0, transform: "translateY(5px) scale(.94)" },
+          { opacity: 1, transform: "translateY(0) scale(1)" },
+        ],
+        { duration: 150, easing: "ease-out" },
+      );
     }
     function signed(value, precision = 0) {
       return new Intl.NumberFormat(document.documentElement.lang, {
@@ -3474,13 +3435,11 @@ WorkTimeApp.games.register({
               : clockwise - 360);
       } else pointerTarget += angleDifference(targetAngle, pointerTarget);
       pointerSeat = displayTurn;
-      if (pointerAngle === null || reducedMotion() || paused())
-        pointerAngle = pointerTarget;
+      if (pointerAngle === null || paused()) pointerAngle = pointerTarget;
       pointerRadius = nextRadius;
       pointer.style.setProperty("--uno-pointer-radius", nextRadius + "px");
       pointer.style.setProperty("--player-angle", pointerAngle + "deg");
       if (
-        !reducedMotion() &&
         !paused() &&
         (Math.abs(pointerTarget - pointerAngle) > 0.1 ||
           Math.abs(nextRadius - startRadius) > 0.1) &&
@@ -3573,17 +3532,6 @@ WorkTimeApp.games.register({
         stop();
         render();
         schedule();
-      },
-      { signal },
-    );
-    document.addEventListener(
-      "worktime:motionchange",
-      () => {
-        if (visualBusy && reducedMotion()) {
-          stop();
-          render();
-          schedule();
-        } else syncSpin();
       },
       { signal },
     );

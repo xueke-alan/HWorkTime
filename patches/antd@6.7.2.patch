@@ -1,0 +1,156 @@
+diff --git a/es/_util/hooks/useReducedMotion.js b/es/_util/hooks/useReducedMotion.js
+index 1d37a68b3c75ba894972d2b1dd4ffbfa6344fed2..dbf6d667686ad4fab5c771a21ccfecec508ae1f0 100644
+--- a/es/_util/hooks/useReducedMotion.js
++++ b/es/_util/hooks/useReducedMotion.js
+@@ -1,19 +1 @@
+-import React from 'react';
+-import { canUseDom } from '@rc-component/util';
+-const getMediaQuery = () => {
+-  return canUseDom() ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : undefined;
+-};
+-const subscribe = onStoreChange => {
+-  const mediaQuery = getMediaQuery();
+-  mediaQuery?.addEventListener('change', onStoreChange);
+-  return () => {
+-    mediaQuery?.removeEventListener('change', onStoreChange);
+-  };
+-};
+-// 客户端快照，获取当前用户的 prefers-reduced-motion 设置
+-const getSnapshot = () => getMediaQuery()?.matches ?? false;
+-// 服务端快照，默认返回 false
+-const getServerSnapshot = () => false;
+-export const useReducedMotion = () => {
+-  return React.useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+-};
+\ No newline at end of file
++export const useReducedMotion = () => false;
+diff --git a/es/border-beam/style/index.js b/es/border-beam/style/index.js
+index 9889deb7967e9dd762a4f89f71549f63552325e1..93b4e8a2a24fc1f3cea944d0b0d7c88257080140 100644
+--- a/es/border-beam/style/index.js
++++ b/es/border-beam/style/index.js
+@@ -65,11 +65,6 @@ const genBorderBeamStyle = token => {
+             willChange: 'offset-distance'
+           }
+         }
+-      },
+-      '@media (prefers-reduced-motion: reduce)': {
+-        '&::before': {
+-          display: 'none'
+-        }
+       }
+     }
+   };
+diff --git a/es/style/motion/util.js b/es/style/motion/util.js
+index f7d10a70dcfd7d2c906d0118f8ac1c78a3ac723c..d03c8a776ec1c1c831d9e491c4d0ae7d60569e6d 100644
+--- a/es/style/motion/util.js
++++ b/es/style/motion/util.js
+@@ -1,21 +1,2 @@
+-export const genNoMotionStyle = () => {
+-  return {
+-    '@media (prefers-reduced-motion: reduce)': {
+-      '&, &::before, &::after': {
+-        transition: 'none',
+-        animation: 'none'
+-      }
+-    }
+-  };
+-};
+-/**
+- * For call sites already nested inside a pseudo-element selector.
+- */
+-export const genNoMotionRawStyle = () => {
+-  return {
+-    '@media (prefers-reduced-motion: reduce)': {
+-      transition: 'none',
+-      animation: 'none'
+-    }
+-  };
+-};
+\ No newline at end of file
++export const genNoMotionStyle = () => ({});
++export const genNoMotionRawStyle = () => ({});
+diff --git a/lib/_util/hooks/useReducedMotion.js b/lib/_util/hooks/useReducedMotion.js
+index 6314fa48845819ede1c7fbf7a9307ff71ab48033..ace87d2bf263be4cd9400f1089b9bbf67ae389e1 100644
+--- a/lib/_util/hooks/useReducedMotion.js
++++ b/lib/_util/hooks/useReducedMotion.js
+@@ -1,27 +1,6 @@
+ "use strict";
+ 
+-var _interopRequireDefault = require("@babel/runtime/helpers/interopRequireDefault").default;
+ Object.defineProperty(exports, "__esModule", {
+   value: true
+ });
+-exports.useReducedMotion = void 0;
+-var _react = _interopRequireDefault(require("react"));
+-var _util = require("@rc-component/util");
+-const getMediaQuery = () => {
+-  return (0, _util.canUseDom)() ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : undefined;
+-};
+-const subscribe = onStoreChange => {
+-  const mediaQuery = getMediaQuery();
+-  mediaQuery?.addEventListener('change', onStoreChange);
+-  return () => {
+-    mediaQuery?.removeEventListener('change', onStoreChange);
+-  };
+-};
+-// 客户端快照，获取当前用户的 prefers-reduced-motion 设置
+-const getSnapshot = () => getMediaQuery()?.matches ?? false;
+-// 服务端快照，默认返回 false
+-const getServerSnapshot = () => false;
+-const useReducedMotion = () => {
+-  return _react.default.useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+-};
+-exports.useReducedMotion = useReducedMotion;
+\ No newline at end of file
++exports.useReducedMotion = () => false;
+diff --git a/lib/border-beam/style/index.js b/lib/border-beam/style/index.js
+index baf54b88026431717f4c1b2bb865b9c7506d85be..3cf8a1f0811ddb5a040d63e530f5443ba43cea84 100644
+--- a/lib/border-beam/style/index.js
++++ b/lib/border-beam/style/index.js
+@@ -71,11 +71,6 @@ const genBorderBeamStyle = token => {
+             willChange: 'offset-distance'
+           }
+         }
+-      },
+-      '@media (prefers-reduced-motion: reduce)': {
+-        '&::before': {
+-          display: 'none'
+-        }
+       }
+     }
+   };
+diff --git a/lib/style/motion/util.js b/lib/style/motion/util.js
+index 73be2fca1386a60339e82a932b9980d796a49f33..40b65800f50a1edf2dba3b06f3d5531531abb6b5 100644
+--- a/lib/style/motion/util.js
++++ b/lib/style/motion/util.js
+@@ -3,27 +3,5 @@
+ Object.defineProperty(exports, "__esModule", {
+   value: true
+ });
+-exports.genNoMotionStyle = exports.genNoMotionRawStyle = void 0;
+-const genNoMotionStyle = () => {
+-  return {
+-    '@media (prefers-reduced-motion: reduce)': {
+-      '&, &::before, &::after': {
+-        transition: 'none',
+-        animation: 'none'
+-      }
+-    }
+-  };
+-};
+-/**
+- * For call sites already nested inside a pseudo-element selector.
+- */
+-exports.genNoMotionStyle = genNoMotionStyle;
+-const genNoMotionRawStyle = () => {
+-  return {
+-    '@media (prefers-reduced-motion: reduce)': {
+-      transition: 'none',
+-      animation: 'none'
+-    }
+-  };
+-};
+-exports.genNoMotionRawStyle = genNoMotionRawStyle;
+\ No newline at end of file
++exports.genNoMotionStyle = () => ({});
++exports.genNoMotionRawStyle = () => ({});

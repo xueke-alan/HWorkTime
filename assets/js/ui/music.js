@@ -22,7 +22,6 @@ WorkTimeApp.ui.music = (() => {
       );
     return WorkTimeApp.ui.musicText(key, n);
   };
-  const motionPreference = WorkTimeApp.ui.animationCompat.preference();
   const musicAnimations = new Map();
   const menuGhosts = new Set();
   const motionEase = "cubic-bezier(0.22, 1, 0.36, 1)";
@@ -42,12 +41,7 @@ WorkTimeApp.ui.music = (() => {
     };
     previous?.cancel();
     musicAnimations.delete(element);
-    if (
-      motionPreference.matches ||
-      document.hidden ||
-      WorkTimeApp.i18n.changing
-    )
-      return;
+    if (document.hidden || WorkTimeApp.i18n.changing) return;
     const animation = WorkTimeApp.ui.animationCompat.animate(
       element,
       start ? [start, frames[frames.length - 1]] : frames,
@@ -82,13 +76,6 @@ WorkTimeApp.ui.music = (() => {
       160,
     );
   }
-  const unlistenMusicMotion = WorkTimeApp.ui.animationCompat.listen(
-    motionPreference,
-    () => {
-      stopMusicMotion();
-      stopLyricScroll();
-    },
-  );
   function stopLyricScroll() {
     if (scrollFrame) cancelAnimationFrame(scrollFrame);
     scrollFrame = null;
@@ -356,7 +343,7 @@ WorkTimeApp.ui.music = (() => {
       render();
       list.querySelector('[aria-current="true"]')?.scrollIntoView({
         block: "center",
-        behavior: motionPreference.matches ? "instant" : "smooth",
+        behavior: "smooth",
       });
     },
     "◎",
@@ -705,7 +692,7 @@ WorkTimeApp.ui.music = (() => {
         const { rect, display, gap } = snapshot;
         const content = panel.cloneNode(true);
         snapshot = null;
-        if (motionPreference.matches || dialog.dataset.state !== "open") return;
+        if (dialog.dataset.state !== "open") return;
         content.removeAttribute("id");
         for (const child of content.querySelectorAll("[id]"))
           child.removeAttribute("id");
@@ -977,7 +964,7 @@ WorkTimeApp.ui.music = (() => {
               lyricView.offsetTop -
               lyricView.clientHeight / 2 +
               line.clientHeight / 2,
-            behavior: motionPreference.matches ? "instant" : "smooth",
+            behavior: "smooth",
           });
       });
     }
@@ -1242,7 +1229,6 @@ WorkTimeApp.ui.music = (() => {
     clearTimeout(renderTimer);
     stopMusicMotion();
     stopLyricScroll();
-    unlistenMusicMotion();
     document.removeEventListener("visibilitychange", musicVisibility);
     if (scrollFrame) cancelAnimationFrame(scrollFrame);
     unsubscribe();

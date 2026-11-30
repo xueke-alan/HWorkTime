@@ -10,7 +10,6 @@ WorkTimeApp.games.register({
     const storageKey = "worktime.games.jump.best.v1";
     const t = (name, params) =>
       WorkTimeApp.i18n.t("games.jump." + name, params);
-    const reduced = WorkTimeApp.ui.animationCompat.preference();
     let state = rules.create(),
       best = 0,
       saveFailed = false;
@@ -361,7 +360,7 @@ WorkTimeApp.games.register({
       trail = trail.filter((p) => p.time < 160);
       if (flight) {
         flight.time += dt;
-        if (!reduced.matches && flight.time < 450) {
+        if (flight.time < 450) {
           const p = Math.min(1, flight.time / 480);
           trail.push({
             x: flight.from.x + (flight.result.position.x - flight.from.x) * p,
@@ -386,18 +385,17 @@ WorkTimeApp.games.register({
               };
               if (result.advanced)
                 spawn = { platform: state.platforms.at(-1), time: 0 };
-              if (!reduced.matches)
-                particles = Array.from(
-                  { length: result.perfect ? 14 : 8 },
-                  (_, i) => ({
-                    x: state.position.x,
-                    z: state.position.z,
-                    angle: i * 2.39996,
-                    speed: 30 + (i % 4) * 12,
-                    life: 360 + (i % 3) * 70,
-                    time: 0,
-                  }),
-                );
+              particles = Array.from(
+                { length: result.perfect ? 14 : 8 },
+                (_, i) => ({
+                  x: state.position.x,
+                  z: state.position.z,
+                  angle: i * 2.39996,
+                  speed: 30 + (i % 4) * 12,
+                  life: 360 + (i % 3) * 70,
+                  time: 0,
+                }),
+              );
             }
             if (state.status === "lost") {
               mode = "over";
@@ -415,7 +413,7 @@ WorkTimeApp.games.register({
       }
       const current = state.platforms.at(-2);
       let cameraTarget = current;
-      if (flight?.result.advanced && !reduced.matches) {
+      if (flight?.result.advanced) {
         const target = state.platforms.at(-1);
         const follow = smooth(
           Math.max(0, Math.min(1, (flight.time - 120) / 360)),
@@ -425,7 +423,7 @@ WorkTimeApp.games.register({
           z: current.z + (target.z - current.z) * follow,
         };
       }
-      const blend = reduced.matches ? 1 : 1 - Math.exp(-dt / 100);
+      const blend = 1 - Math.exp(-dt / 100);
       camera.x += (cameraTarget.x - camera.x) * blend;
       camera.z += (cameraTarget.z - camera.z) * blend;
       draw();
@@ -483,7 +481,7 @@ WorkTimeApp.games.register({
           "#253e3108",
         );
       ctx.save();
-      if (!reduced.matches) {
+      {
         if (spawn?.platform === p) {
           const enter = Math.min(1, spawn.time / 400);
           ctx.globalAlpha = smooth(Math.min(1, enter * 2));
@@ -599,7 +597,7 @@ WorkTimeApp.games.register({
             flight.from.z +
             (flight.result.position.z - flight.from.z) * progress,
         };
-        lift = 4 * progress * (1 - progress) * (reduced.matches ? 35 : 145);
+        lift = 4 * progress * (1 - progress) * 145;
         if (flight.time > 480) {
           const fall = (flight.time - 480) / 320;
           lift = -190 * fall * fall;
@@ -624,7 +622,7 @@ WorkTimeApp.games.register({
           );
         ctx.save();
         ctx.translate(hero.x, hero.y);
-        if (!reduced.matches) {
+        {
           let squash = chargeValue * 0.3;
           if (flight && progress < 1) {
             // Rotate around the body's center, keeping both endpoints upright.
@@ -680,7 +678,7 @@ WorkTimeApp.games.register({
           platform(p);
         });
       if (!paintedHero) drawHero();
-      if (landing && !reduced.matches && landing.time < 400) {
+      if (landing && landing.time < 400) {
         const age = landing.time / 400,
           at = project(landing.position.x, landing.position.z);
         ctx.beginPath();
@@ -710,7 +708,7 @@ WorkTimeApp.games.register({
         );
       }
       ctx.globalAlpha = 1;
-      if (landing?.gain && !reduced.matches) {
+      if (landing?.gain) {
         const p = Math.min(1, landing.time / 650),
           at = project(landing.position.x, landing.position.z, 85 + 35 * p);
         ctx.globalAlpha = Math.min(1, (1 - p) * 3);

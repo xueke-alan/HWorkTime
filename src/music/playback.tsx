@@ -66,12 +66,10 @@ function ScrollingName({
     observer.observe(container);
     observer.observe(original.current!);
     schedule();
-    document.addEventListener("worktime:motionchange", schedule);
     return () => {
       observer.disconnect();
       if (frame !== undefined) cancelAnimationFrame(frame);
       animation?.cancel();
-      document.removeEventListener("worktime:motionchange", schedule);
     };
   }, [title, visible]);
   return (

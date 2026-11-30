@@ -234,8 +234,7 @@ WorkTimeApp.ui.createSidebarTransition = function ({
       stoppingReveals ||
       document.hidden ||
       (active && !active.settling) ||
-      !compat?.animateHeld ||
-      compat.preference().matches
+      !compat?.animateHeld
     )
       return null;
     const wanted = new Set(
@@ -390,12 +389,7 @@ WorkTimeApp.ui.createSidebarTransition = function ({
   function animate(task) {
     if (active !== task) return;
     const compat = WorkTimeApp.ui.animationCompat;
-    if (
-      task.instant ||
-      document.hidden ||
-      !compat?.animateHeld ||
-      compat.preference().matches
-    )
+    if (task.instant || document.hidden || !compat?.animateHeld)
       return settle(task);
     try {
       WorkTimeApp.ui.numbers?.settle(root);

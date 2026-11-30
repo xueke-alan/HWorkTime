@@ -12,7 +12,6 @@ WorkTimeApp.games.register({
     const rules = WorkTimeApp.games.xiangqiRules;
     const levels = WorkTimeApp.data.xiangqi;
     const compat = WorkTimeApp.ui.animationCompat;
-    const reduced = compat.preference();
     const t = (name, params) =>
       WorkTimeApp.i18n.t("games.xiangqi." + name, params);
     const groupFor = ({ goal }) =>
@@ -619,8 +618,7 @@ WorkTimeApp.games.register({
       resultEffect = effect;
       resultLayer.dataset.result = outcome;
       resultLayer.hidden = false;
-      const animated =
-        !reduced.matches && typeof resultArt.animate === "function";
+      const animated = typeof resultArt.animate === "function";
       brush.paint("assets/images/xiangqi/" + outcome + "-brush.png", animated);
       if (animated) {
         const track = (element, frames, options) => {
@@ -693,7 +691,7 @@ WorkTimeApp.games.register({
       render();
 
       function slide([from, to], duration, done) {
-        if (reduced.matches || typeof cells[to].piece.animate !== "function") {
+        if (typeof cells[to].piece.animate !== "function") {
           releaseCapture(to);
           done();
           return;
@@ -1187,7 +1185,6 @@ WorkTimeApp.games.register({
         const toRect = cells[to].cell.getBoundingClientRect();
         renderedPathLength = path.length;
         if (
-          !reduced.matches &&
           typeof movingPiece.animate === "function" &&
           fromRect.width > 0 &&
           toRect.width > 0
@@ -1265,7 +1262,6 @@ WorkTimeApp.games.register({
             !previous &&
             continuing &&
             ply >= captureHistory.length &&
-            !reduced.matches &&
             typeof token.animate === "function"
           )
             flights.push({ token, square });
@@ -1391,14 +1387,12 @@ WorkTimeApp.games.register({
         replyPuzzle();
       }
     });
-    const unlisten = compat.listen(reduced, settle);
     signal.addEventListener(
       "abort",
       () => {
         captureResize.disconnect();
         stopPresentation();
         cancelSearch(true);
-        unlisten();
       },
       { once: true },
     );

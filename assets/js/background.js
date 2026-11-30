@@ -3,13 +3,11 @@
 (() => {
   "use strict";
   const canvas = document.getElementById("particleBg"),
-    reduced = WorkTimeApp.ui.animationCompat.preference(),
     interval = 1000 / 30;
   let gl,
     program,
     buffer,
     uniforms,
-    unlisten,
     revealTimer = null,
     revealRequested = false,
     revealed = false,
@@ -143,14 +141,7 @@
   }
   function draw(timestamp = performance.now()) {
     frame = null;
-    if (
-      disposed ||
-      !revealed ||
-      contextLost ||
-      document.hidden ||
-      reduced.matches
-    )
-      return;
+    if (disposed || !revealed || contextLost || document.hidden) return;
     frame = requestAnimationFrame(draw);
     if (lastTick !== null && timestamp - lastTick < interval) return;
     if (lastDraw !== null)
@@ -170,12 +161,6 @@
   function synchronize() {
     stop();
     if (disposed || contextLost) return;
-    if (reduced.matches) {
-      canvas.hidden = true;
-      canvas.width = canvas.height = 0;
-      release();
-      return;
-    }
     if (!revealed || document.hidden) return;
     try {
       if (!program) initialize();
@@ -239,8 +224,6 @@
     document.removeEventListener("worktime:failed", dispose);
     canvas.removeEventListener("webglcontextlost", loseContext);
     canvas.removeEventListener("webglcontextrestored", restoreContext);
-    unlisten?.();
-    unlisten = null;
     release();
     canvas.hidden = true;
     canvas.classList.remove("is-visible");
@@ -264,7 +247,6 @@
     document.addEventListener("worktime:failed", dispose);
     canvas.addEventListener("webglcontextlost", loseContext);
     canvas.addEventListener("webglcontextrestored", restoreContext);
-    unlisten = WorkTimeApp.ui.animationCompat.listen(reduced, synchronize);
     synchronize();
     if (revealRequested) reveal();
   }

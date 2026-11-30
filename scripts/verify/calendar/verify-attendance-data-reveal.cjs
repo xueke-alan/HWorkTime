@@ -352,7 +352,6 @@ function fixture() {
               String(frames[0].opacity),
               "Data must already have its starting opacity when the animation is created",
             );
-          else field.sampleTransform = frames[0].transform;
           let resolve;
           const effect = {
             field,
@@ -366,7 +365,6 @@ function fixture() {
             effect: { getComputedTiming: () => ({ progress: 0.5 }) },
             cancel() {
               this.opacityAfterNativeCancel = field.style.opacity || "1";
-              if ("transform" in frames[0]) delete field.sampleTransform;
               this.cancelled = true;
               resolve();
             },
@@ -374,13 +372,6 @@ function fixture() {
           effects.push(effect);
           return effect;
         },
-      },
-      motion: {
-        calendar: { navigationDuration: 320, easing: "ease-out" },
-        animateCalendar: (plans) =>
-          plans.map(({ element, frames, options }) =>
-            W.ui.animationCompat.animate(element, frames, options),
-          ),
       },
     },
   };
@@ -470,6 +461,45 @@ async function main() {
   const batchDates = Array.from({ length: 42 }, (_, index) =>
     new Date(Date.UTC(2026, 10, index + 1)).toISOString().slice(0, 10),
   );
+  const month = fixture();
+  const monthCards = (editedHours) =>
+    batchDates.map((date, index) => {
+      const node = card(date, true);
+      if (index === 10)
+        node.querySelector(".day-total-hours").textContent = editedHours;
+      return node;
+    });
+  month.render("before edit", monthCards("10.00 h"), { animateContent: false });
+  const initialNumberWrites = month.numberWrites.length;
+  const retainedNumber = month.calendar.querySelector(".day-total-hours");
+  month.render("after edit", monthCards("11.00 h"));
+  const changedWrites = month.numberWrites.slice(initialNumberWrites);
+  assert.equal(initialNumberWrites, 126, "Three fields per date in the grid");
+  assert.equal(changedWrites.length, 3, "Only the edited date updates numbers");
+  assert.equal(
+    changedWrites.find((entry) => entry.value === "11.00").options.motion,
+    true,
+  );
+  assert.equal(
+    month.calendar.querySelector(".day-total-hours"),
+    retainedNumber,
+  );
+  month.calendar.classList.add("agenda-mode");
+  month.render("after edit", monthCards("11.00 h"));
+  assert.equal(
+    month.numberWrites.length,
+    initialNumberWrites + changedWrites.length,
+  );
+  month.calendar.className = "calendar";
+  month.render("after edit", monthCards("11.00 h"), { animateContent: false });
+  assert.equal(
+    month.numberWrites.length,
+    initialNumberWrites * 2 + changedWrites.length,
+  );
+  console.log(
+    `42-day grid: ${changedWrites.length} number writes for a single edit, ${initialNumberWrites} for initial render.`,
+  );
+
   const batchCards = (enabled, preview = false) =>
     batchDates.map((date, index) => {
       const node = card(date, true);
@@ -557,6 +587,23 @@ async function main() {
     ),
     "Retained footer fields keep the existing opacity transition",
   );
+  const sourceStyles = process.argv.includes("--published")
+    ? require("postcss").parse(
+        fs.readFileSync(path.join(root, "_site/assets/css/site.css"), "utf8"),
+      ).nodes
+    : rules;
+  const sourceTransition = sourceStyles.find((rule) =>
+    rule.selector?.includes(".record-source-dot[data-source-transition]"),
+  );
+  assert.ok(sourceTransition, "Only marked source icons get the transition");
+  const sourceDeclarations = Object.fromEntries(
+    sourceTransition.nodes.map(({ prop, value }) => [prop, value]),
+  );
+  assert.equal(
+    sourceDeclarations.transition,
+    "transform 320ms var(--motion-ease)",
+  );
+  assert.equal(sourceDeclarations["will-change"], "transform");
   batch.renderer.dispose();
   const batchPlans = fixture();
   const summaryCard = (value) => {
@@ -1044,14 +1091,29 @@ async function main() {
   sourcePair(newPair);
   concurrent.render("manual icon entering", [newPair]);
   const iconReveal = concurrent.effects[0],
-    retainedIcon = iconReveal.field;
+    retainedIcon = iconReveal.field,
+    retainedToggle = concurrent.calendar.querySelector(".source-toggle"),
+    retainedDots = retainedToggle.children.slice();
+  assert.equal(
+    concurrent.calendar.querySelectorAll("[data-source-transition]").length,
+    0,
+  );
   const manualFirst = card("2026-11-19", true);
   sourcePair(manualFirst, "manual");
   concurrent.render("switch priority during fade", [manualFirst]);
   assert.equal(
     concurrent.effects.length,
-    3,
-    "Opacity and the two source transforms run independently",
+    1,
+    "Switching priority leaves transform entirely to CSS",
+  );
+  assert.equal(
+    concurrent.calendar.querySelector(".source-toggle"),
+    retainedToggle,
+  );
+  assert.equal(retainedToggle.getAttribute("aria-pressed"), "true");
+  assert.deepEqual(
+    retainedToggle.querySelectorAll("[data-source-transition]"),
+    retainedDots,
   );
   assert.ok(
     !iconReveal.cancelled,
@@ -1061,29 +1123,42 @@ async function main() {
     concurrent.calendar.querySelector(".record-source-dot.manual"),
     retainedIcon,
   );
-  const oldMoves = concurrent.effects.slice(1),
-    systemFirst = card("2026-11-19", true);
+  const systemFirst = card("2026-11-19", true);
   sourcePair(systemFirst);
   concurrent.render("reverse priority during overlap", [systemFirst]);
-  assert.equal(concurrent.effects.length, 5);
-  assert.ok(
-    oldMoves.every((effect) => effect.cancelled),
-    "Rapid switches release only previous transform effects",
-  );
+  assert.equal(retainedToggle.getAttribute("aria-pressed"), "false");
+  assert.equal(concurrent.effects.length, 1);
   assert.ok(
     !iconReveal.cancelled,
     "Reversing priority leaves the same reveal running",
   );
   await settle([iconReveal]);
   assert.equal(iconReveal.opacityAfterNativeCancel, "1");
-  assert.ok(
-    concurrent.effects.slice(3).every((effect) => !effect.cancelled),
-    "Finishing opacity cannot interrupt source motion",
+  assert.deepEqual(
+    retainedToggle.querySelectorAll("[data-source-transition]"),
+    retainedDots,
+  );
+  const readsBeforeSwitch = concurrent.stats().styleReads;
+  concurrent.render("switch priority at rest", [manualFirst]);
+  assert.equal(concurrent.stats().styleReads, readsBeforeSwitch);
+  assert.equal(concurrent.effects.length, 1);
+  concurrent.render("suppress motion", [systemFirst], {
+    animateContent: false,
+  });
+  assert.equal(retainedToggle.getAttribute("aria-pressed"), "false");
+  assert.equal(
+    retainedToggle.querySelectorAll("[data-source-transition]").length,
+    0,
+  );
+  concurrent.render("switch priority again", [manualFirst]);
+  assert.deepEqual(
+    retainedToggle.querySelectorAll("[data-source-transition]"),
+    retainedDots,
   );
   concurrent.renderer.dispose();
-  assert.ok(
-    concurrent.effects.every((effect) => effect.cancelled),
-    "Disposal also releases current transform handles after stale completions",
+  assert.equal(
+    retainedToggle.querySelectorAll("[data-source-transition]").length,
+    0,
   );
   const partial = fixture(),
     twoTags = card("2026-11-21", true),
@@ -1103,13 +1178,7 @@ async function main() {
     partial.effects[0].cancelled,
     "Removed cards release outgoing animation handles",
   );
-  for (const suppress of [
-    "hidden",
-    "loading",
-    "reduced",
-    "navigation",
-    "disabled",
-  ]) {
+  for (const suppress of ["hidden", "loading", "navigation", "disabled"]) {
     const off = fixture(),
       before = card("2026-11-21", true);
     sourceIcon(before, "manual");
@@ -1132,7 +1201,7 @@ async function main() {
     );
   }
   console.log(
-    "Attendance content motion verified: 42-cell batch fade continuity, planned/artwork suppression, reveal, reset fade-out, individual source icons and tags, frozen paint, interruption, cleanup and navigation/reduced-motion suppression without a browser.",
+    "Attendance content motion verified: 42-cell batch fade continuity, planned/artwork suppression, reveal, reset fade-out, individual source icons and tags, frozen paint, interruption, cleanup and navigation suppression without a browser.",
   );
 }
 main().catch((error) => {

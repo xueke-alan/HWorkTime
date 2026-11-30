@@ -381,9 +381,9 @@ assert.equal(normal.canvas.hidden, false);
 assert.equal(normal.frames.size, 1);
 normal.preference.matches = true;
 normal.preference.emit("change");
-assert.equal(normal.frames.size, 0);
-assert.equal(normal.resources.size, 0);
-assert.equal(normal.canvas.width + normal.canvas.height, 0);
+assert.equal(normal.frames.size, 1);
+assert.ok(normal.resources.size > 0);
+assert.equal(normal.canvas.hidden, false);
 normal.preference.matches = false;
 normal.preference.emit("change");
 assert.equal(normal.canvas.hidden, false);
@@ -418,10 +418,11 @@ for (const failure of [
   broken.assertStopped();
 }
 const reduced = fixture({ reduced: true });
+reduced.tick(200);
 assert.equal(
   reduced.contexts(),
-  0,
-  "Disabled animation does not allocate WebGL",
+  1,
+  "System motion preferences do not suppress the background after the intro",
 );
 reduced.app.ui.background.dispose();
 reduced.assertStopped();

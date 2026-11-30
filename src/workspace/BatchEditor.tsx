@@ -26,7 +26,7 @@ const actionIcon = (href: string) => (
 export default function BatchEditor() {
   const startTime = useRef<TimeInputHandle>(null);
   const endTime = useRef<TimeInputHandle>(null);
-  useTimeRange(startTime, endTime);
+  const advanceToEnd = useTimeRange(startTime, endTime);
   return (
     <section
       id="batchBar"
@@ -138,21 +138,7 @@ export default function BatchEditor() {
                     enterUsesPlaceholder
                     id="batchStart"
                     ref={startTime}
-                    onChange={(text, meta) => {
-                      const input = startTime.current?.getInput();
-                      const next = endTime.current?.getInput();
-                      if (
-                        meta.status === "valid" &&
-                        input &&
-                        input.ownerDocument.activeElement === input &&
-                        input.selectionStart === text.length &&
-                        input.selectionEnd === text.length &&
-                        next &&
-                        !next.disabled &&
-                        !next.readOnly
-                      )
-                        endTime.current?.selectHour();
-                    }}
+                    onChange={advanceToEnd}
                     required
                     aria-label="上班打卡时间"
                     data-i18n-aria-label="copy.111190d5c0"

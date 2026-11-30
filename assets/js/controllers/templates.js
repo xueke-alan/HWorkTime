@@ -70,20 +70,11 @@ WorkTimeApp.ui.createTemplateController = function (options) {
     };
     dialog.open = true;
   }
-  // Empty fields leave the existing punch time (and its overnight flag) intact.
   function applyTimeTemplate(template, prefix) {
-    if (template.start)
-      WorkTimeApp.ui.workspaceViews.setTimeValue(
-        $(prefix + "Start"),
-        template.start,
-      );
-    if (template.end) {
-      WorkTimeApp.ui.workspaceViews.setTimeValue(
-        $(prefix + "End"),
-        template.end,
-      );
-      $(prefix + "Next").checked = template.nextDay;
-    }
+    const { setTimeValue } = WorkTimeApp.ui.workspaceViews;
+    setTimeValue($(prefix + "Start"), template.start);
+    setTimeValue($(prefix + "End"), template.end);
+    $(prefix + "Next").checked = template.nextDay;
   }
   function renderTemplateButtons(host, batch) {
     WorkTimeApp.ui.workspaceViews.TimeTemplates(host, {

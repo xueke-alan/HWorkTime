@@ -596,12 +596,13 @@ function verifyRange() {
     ],
     "6px",
   );
-  assert.ok(
+  assert.equal(
     css.nodes.some(
       (node) =>
         node.type === "atrule" &&
         node.params === "(prefers-reduced-motion: reduce)",
     ),
+    false,
   );
 }
 async function verify() {
@@ -995,7 +996,11 @@ async function verify() {
     "../components/TimeRange": load("src/components/TimeRange.tsx", {
       "antd/es/button": { default: () => null },
     }),
-    "../components/time-range": { useTimeRange() {} },
+    "../components/time-range": load("src/components/time-range.ts", {
+      react: { useLayoutEffect() {} },
+      "./TimeInput": real,
+      "./time-input-model": model,
+    }),
     "../tabler-icons": load("src/tabler-icons.tsx"),
     "./DayActions": { default: () => null },
     "./MonthManualClear": { default: () => null },

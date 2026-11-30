@@ -9,7 +9,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  useSyncExternalStore,
   type CSSProperties,
   type ReactNode,
 } from "react";
@@ -28,15 +27,6 @@ import "./btn.css";
 export type * from "./btn-types";
 export type { BtnGroupProps, BtnSplitProps } from "./BtnGroup";
 
-const mediaQuery = "(prefers-reduced-motion: reduce)";
-function observeMotion(listener: () => void) {
-  const media = window.matchMedia?.(mediaQuery);
-  media?.addEventListener("change", listener);
-  return () => media?.removeEventListener("change", listener);
-}
-function readMotion() {
-  return window.matchMedia?.(mediaQuery).matches ?? false;
-}
 function Spinner() {
   return (
     <svg
@@ -139,8 +129,7 @@ function BtnRoot(original: BtnProps) {
   const config = useContext(ConfigContext);
   const { componentDisabled, componentSize } = ConfigProvider.useConfig();
   const { token } = theme.useToken();
-  const reduced = useSyncExternalStore(observeMotion, readMotion, () => false);
-  const motion = token.motion !== false && !reduced;
+  const motion = token.motion !== false;
   const disabled = ownDisabled ?? componentDisabled;
   const [pending, setPending] = useState(false);
   const [localPressed, setLocalPressed] = useState(defaultPressed);

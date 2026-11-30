@@ -1,6 +1,6 @@
 {
   "name": "hworktime",
-  "version": "4.6.3",
+  "version": "4.6.4",
   "private": true,
   "description": "HWorkTime on GitHub Pages",
   "scripts": {
@@ -12,14 +12,14 @@
     "check:vocabulary": "node scripts/verify/vocabulary/verify-vocabulary.cjs",
     "check:reader": "node scripts/verify/media/verify-reader.cjs",
     "check:release": "pnpm run check && pnpm run lint && pnpm run check:format && pnpm run prepare:site && pnpm run check:artifacts",
-    "check:artifacts": "node scripts/verify/site/verify-offline-shell.cjs _site --published --unit && node scripts/verify/performance/verify-year-switch.cjs --published && node scripts/verify/performance/verify-year-transition.cjs --published && node scripts/verify/workspace/verify-function-tab-motion.cjs --published && node scripts/verify/workspace/verify-almanac-motion.cjs --published",
+    "check:artifacts": "node scripts/verify/site/verify-offline-shell.cjs _site --published --unit && node scripts/verify/startup/verify-startup-logo.cjs --published && node scripts/verify/calendar/verify-attendance-data-reveal.cjs --published && node scripts/verify/performance/verify-year-switch.cjs --published && node scripts/verify/performance/verify-year-transition.cjs --published && node scripts/verify/workspace/verify-function-tab-motion.cjs --published && node scripts/verify/workspace/verify-almanac-motion.cjs --published",
     "generate:locales": "node scripts/i18n/generate-locales.cjs && prettier --write \"assets/js/locales/**/*.js\" && pnpm run prepare:assets",
     "test": "pnpm run check",
     "check:batch": "node scripts/verify/workspace/verify-batch-staging.cjs",
     "check:btn": "node scripts/verify/workspace/verify-btn.cjs",
     "check": "node scripts/site/check-site.cjs && pnpm run typecheck && pnpm run check:btn && pnpm run check:notifications && pnpm run check:startup && pnpm run check:countdown && pnpm run check:date-info && pnpm run check:imports && pnpm run check:overtime && pnpm run check:selection && pnpm run check:time-input && pnpm run check:editor && pnpm run check:batch && pnpm run check:month && pnpm run check:markers && pnpm run check:analysis && pnpm run check:year",
     "check:notifications": "node scripts/verify/workspace/verify-notifications.cjs",
-    "check:startup": "node scripts/verify/startup/verify-stage-initialization.cjs && node scripts/verify/startup/verify-background.cjs",
+    "check:startup": "node scripts/verify/startup/verify-stage-initialization.cjs && node scripts/verify/startup/verify-startup-logo.cjs && node scripts/verify/startup/verify-background.cjs",
     "check:countdown": "node scripts/verify/workspace/verify-countdown-focus.cjs",
     "check:date-info": "node scripts/verify/workspace/verify-function-tabs.cjs && node scripts/verify/workspace/verify-date-info-motion.cjs && node scripts/verify/workspace/verify-function-tab-motion.cjs && node scripts/verify/workspace/verify-almanac-motion.cjs",
     "check:analysis": "node scripts/verify/analysis/verify-analysis-focus.cjs && node scripts/verify/analysis/verify-analysis-axis-motion.cjs && node scripts/verify/analysis/verify-analysis-midnight.cjs && node scripts/verify/analysis/verify-analysis-interaction.cjs && node scripts/verify/analysis/verify-analysis-placeholder.cjs",
@@ -90,6 +90,9 @@
   "pnpm": {
     "overrides": {
       "@xmldom/xmldom": "0.9.12"
+    },
+    "patchedDependencies": {
+      "antd@6.7.2": "patches/antd@6.7.2.patch"
     }
   }
 }

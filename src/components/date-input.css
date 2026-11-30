@@ -140,8 +140,3 @@ body .date-input > input.date-input-native::selection {
     background: Highlight !important;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .date-input {
-    transition: none;
-  }
-}

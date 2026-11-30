@@ -10,14 +10,7 @@ export function useSidebarModalPanel(
   const attachPanel = useCallback(
     (element: HTMLDivElement | null) => {
       panel.current = element;
-      if (
-        !open ||
-        !element?.animate ||
-        element.ownerDocument.defaultView?.matchMedia?.(
-          "(prefers-reduced-motion: reduce)",
-        ).matches
-      )
-        return;
+      if (!open || !element?.animate) return;
 
       // The ref runs before paint, while the panel still has its final layout.
       let transformOrigin = "center";

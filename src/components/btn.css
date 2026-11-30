@@ -334,13 +334,3 @@
   :is(.hw-btn-content, .hw-btn-split-side) {
   transition: none;
 }
-@media (prefers-reduced-motion: reduce) {
-  .hw-btn[data-btn-press],
-  .hw-btn-split :is(.hw-btn-content, .hw-btn-split-side) {
-    transition: none;
-  }
-  .hw-btn-hold circle {
-    animation: none;
-    stroke-dashoffset: 0;
-  }
-}

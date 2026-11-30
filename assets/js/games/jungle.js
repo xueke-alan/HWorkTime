@@ -10,7 +10,6 @@ WorkTimeApp.games.register({
       rules = G.jungleRules,
       art = G.jungleArt;
     const compat = WorkTimeApp.ui.animationCompat;
-    const reduced = compat.preference();
     const archive = WorkTimeApp.services.gameArchive,
       storage = archive.session();
     let matchHistory = null,
@@ -511,7 +510,7 @@ WorkTimeApp.games.register({
     }
     function animateRotation(before, panelBefore, sectionsBefore) {
       const after = board.getBoundingClientRect();
-      if (reduced.matches || !before.width || !after.width || !playable()) {
+      if (!before.width || !after.width || !playable()) {
         scheduleAI();
         return;
       }
@@ -699,7 +698,7 @@ WorkTimeApp.games.register({
           celebration.play(board);
         scheduleAI();
       };
-      if (!reduced.matches && playable() && start.width && end.width) {
+      if (playable() && start.width && end.width) {
         moving = true;
         target.classList.add("is-moving");
         board.dataset.moving = "true";
@@ -1126,13 +1125,6 @@ WorkTimeApp.games.register({
       { signal },
     );
     signal.addEventListener("abort", cancel, { once: true });
-    const unlistenMotion = compat.listen(reduced, () => {
-      settleMotion();
-      settleRotation();
-      render();
-      scheduleAI();
-    });
-    signal.addEventListener("abort", unlistenMotion, { once: true });
     matchHistory = G.createCompletionHistory({
       root,
       host: catalog.categories,

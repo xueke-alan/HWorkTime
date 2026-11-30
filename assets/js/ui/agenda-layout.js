@@ -1146,11 +1146,7 @@ WorkTimeApp.ui.createAgendaLayout = function ({
       const plans = [];
       const plan = (element, frames, options) => ({ element, frames, options });
       const timing = WorkTimeApp.ui.motion.calendar;
-      if (
-        WorkTimeApp.ui.animationCompat.preference().matches ||
-        document.hidden
-      )
-        return [];
+      if (document.hidden) return [];
       for (const row of layer.children) {
         const old = before.find((entry) =>
           entry.dates.some((day) => row.dataset.dates.split(",").includes(day)),

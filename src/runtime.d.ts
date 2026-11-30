@@ -119,7 +119,6 @@ declare global {
       preferences: {
         page: {
           state: Preferences;
-          saveMotionMode(mode: string): Promise<SaveResult>;
           saveCalendarMascot(show: boolean): Promise<SaveResult>;
           saveLanguage(locale: string): Promise<SaveResult>;
           saveTheme(theme: string): Promise<SaveResult>;

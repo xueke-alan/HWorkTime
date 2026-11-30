@@ -155,8 +155,3 @@ body .time-input > input.time-input-native::selection {
     background: Highlight !important;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .time-input {
-    transition: none;
-  }
-}

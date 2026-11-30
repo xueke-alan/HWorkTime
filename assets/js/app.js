@@ -282,6 +282,7 @@ WorkTimeApp.services.bootstrap.run(
     } = WorkTimeApp.ui.createEditor({
       ...shared,
       core: {
+        alternateSource: D.records.alternateSource,
         attendanceHoursThrough: queries.attendanceHoursThrough,
         calculate: queries.calculate,
         calendarInfo: D.calendar.calendarInfo,
@@ -633,6 +634,7 @@ WorkTimeApp.services.bootstrap.run(
         WorkTimeApp.ui.createNavigationController,
         ["confirmBatch", "toggleSourcePriority"],
         {
+          alternateSource: D.records.alternateSource,
           canBatchEditDate: D.schedule.canBatchEditDate,
           calendarInfo: D.calendar.calendarInfo,
           complete: D.records.complete,

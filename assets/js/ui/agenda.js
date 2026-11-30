@@ -190,7 +190,6 @@ WorkTimeApp.ui.createAgenda = function ({
   const motion = WorkTimeApp.ui.motion;
   const calendarMotion = motion.calendar;
   const animationCompat = WorkTimeApp.ui.animationCompat;
-  const reduced = animationCompat.preference();
   const outgoing = new Map();
   const incoming = new Map();
   const chipSignatures = new WeakMap();
@@ -223,10 +222,7 @@ WorkTimeApp.ui.createAgenda = function ({
   const contentSelector =
     ":scope > :is(.daytime, .dayhours, .day-footer, .agenda-card-items):not(.agenda-content-outgoing)";
   const canAnimate = () =>
-    !disposed &&
-    !document.hidden &&
-    !reduced.matches &&
-    !WorkTimeApp.i18n.changing;
+    !disposed && !document.hidden && !WorkTimeApp.i18n.changing;
   function stopOutgoing(card) {
     for (const entry of outgoing.get(card) || []) {
       entry.animation.cancel();
@@ -504,9 +500,6 @@ WorkTimeApp.ui.createAgenda = function ({
       }
     });
   }
-  const unlistenMotion = animationCompat.listen(reduced, () => {
-    if (reduced.matches) finishTransitions();
-  });
   document.addEventListener(
     "visibilitychange",
     () => {
@@ -3706,7 +3699,6 @@ WorkTimeApp.ui.createAgenda = function ({
       observedHosts.clear();
       finishTransitions();
       updateOaActions(false);
-      unlistenMotion();
       scope.abort();
       noticeObserver.disconnect();
       modesObserver.disconnect();

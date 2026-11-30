@@ -3,7 +3,6 @@
 WorkTimeApp.ui.createGamesController = function ({ document, window }) {
   const events = WorkTimeApp.ui.createEventScope();
   const compat = WorkTimeApp.ui.animationCompat;
-  const reduced = compat.preference();
   const motion = compat.workspaceMotion;
   const workspace = document.querySelector(".workspace");
   const origin = workspace.querySelector(".work-body > section.panel");
@@ -346,7 +345,7 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
     // per-track completion can release fill effects without a flash or jump.
     surface.style.opacity = toolbar.style.opacity = opening ? "1" : "0";
     Object.assign(content.style, opening ? visibleContent : hiddenContent);
-    if (!reduced.matches && !document.hidden) {
+    if (!document.hidden) {
       workspace.classList.add("is-game-transitioning");
       const startTime = document.timeline?.currentTime;
       const track = (
@@ -686,9 +685,6 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
   });
   if (window.visualViewport)
     events.listen(window.visualViewport, "resize", onResize);
-  const unlisten = compat.listen(reduced, () => {
-    if (reduced.matches) stopMotion();
-  });
   const observer = new window.ResizeObserver(onResize);
   observer.observe(workspace);
   // Content dimensions also change when translated toolbar labels wrap.
@@ -708,7 +704,6 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
       stopMotion();
       releaseGame();
       events.dispose();
-      unlisten();
       observer.disconnect();
       contentObserver.disconnect();
       if (state !== "closed") restore(false);

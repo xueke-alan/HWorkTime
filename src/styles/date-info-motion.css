@@ -80,9 +80,3 @@
     opacity: 0.9;
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .date-info-skeleton {
-    animation: none;
-  }
-}

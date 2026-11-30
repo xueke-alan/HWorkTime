@@ -20,8 +20,7 @@ WorkTimeApp.ui.createWorkspaceExpansion = function ({
     panel.matches(".work-main, .editor"),
   );
   const compat = WorkTimeApp.ui.animationCompat,
-    motion = compat.workspaceMotion,
-    reduced = compat.preference();
+    motion = compat.workspaceMotion;
   let state = "closed",
     animations = [],
     revision = 0,
@@ -133,7 +132,7 @@ WorkTimeApp.ui.createWorkspaceExpansion = function ({
     origin.classList.toggle("game-origin-muted", opening);
     surface.style.opacity = toolbar.style.opacity = opening ? "1" : "0";
     Object.assign(content.style, opening ? visibleContent : hiddenContent);
-    if (!reduced.matches && !document.hidden) {
+    if (!document.hidden) {
       workspace.classList.add("is-game-transitioning");
       const startTime = document.timeline?.currentTime;
       const track = (
@@ -280,9 +279,6 @@ WorkTimeApp.ui.createWorkspaceExpansion = function ({
     if (state !== "closed") measure();
   });
   observer.observe(workspace);
-  const unlisten = compat.listen(reduced, () => {
-    if (reduced.matches) settle();
-  });
   shell.dataset.state = state;
   return {
     get isOpen() {
@@ -325,7 +321,6 @@ WorkTimeApp.ui.createWorkspaceExpansion = function ({
       stopMotion();
       if (state !== "closed") restore(false);
       observer.disconnect();
-      unlisten();
       shell.removeEventListener("keydown", keydown);
       document.removeEventListener("focusin", focusin);
       document.removeEventListener("visibilitychange", visibility);

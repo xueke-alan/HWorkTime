@@ -27,6 +27,8 @@ body .editor #dayForm {
   initial-value: 0;
 }
 body .editor #dayForm .day-data-sections {
+  --day-source-oa-color: #19876b;
+  --day-source-manual-color: #c87318;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   isolation: isolate;
@@ -96,18 +98,21 @@ body .editor .month-manual-clear-description {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-body .editor #dayForm .day-source-badge-track {
-  --day-source-target: 0;
-  --day-source-progress: var(--day-source-target);
-  --day-source-travel-duration: 480ms;
-  --day-source-travel-easing: cubic-bezier(0.22, 1, 0.36, 1);
+body .editor #dayForm :is(.day-source-badge-track, .day-source-switch-track) {
   position: relative;
   grid-area: 1 / 1;
   min-width: 0;
   min-height: 0;
   z-index: 1;
   pointer-events: none;
-  color: #19876b;
+}
+body .editor #dayForm .day-source-badge-track {
+  --day-source-target: 0;
+  --day-source-progress: var(--day-source-target);
+  --day-source-travel-duration: 480ms;
+  --day-source-last-trail-delay: 144ms;
+  --day-source-travel-easing: cubic-bezier(0.22, 1, 0.36, 1);
+  color: var(--day-source-oa-color);
   opacity: 0;
   transition: opacity 200ms ease;
 }
@@ -124,7 +129,7 @@ body .editor #dayForm .day-source-badge-track[data-source="manual"] {
 }
 body .editor #dayForm .day-source-badge-track[data-position="manual"] {
   --day-source-target: 1;
-  color: #c87318;
+  color: var(--day-source-manual-color);
 }
 /* The first row supplies the travel distance for every pose on the arc. */
 body .editor #dayForm .day-source-badge-pose {
@@ -158,27 +163,25 @@ body .editor #dayForm .day-source-badge-trail[data-trail="3"] {
   --day-source-trail-opacity: 0.06;
 }
 body .editor #dayForm .day-source-badge-trail[data-trail="4"] {
-  --day-source-trail-delay: 144ms;
+  --day-source-trail-delay: var(--day-source-last-trail-delay);
   --day-source-trail-opacity: 0.04;
 }
-@media (prefers-reduced-motion: no-preference) {
-  body
-    .editor
-    #dayForm
-    .day-source-badge-track[data-motion="travel"]
-    .day-source-badge-trail {
-    /* Fade with the distance from the badge in either direction. */
-    --day-source-trail-gap: max(
-      var(--day-source-progress) - var(--day-source-trail-progress),
-      var(--day-source-trail-progress) - var(--day-source-progress)
-    );
-    visibility: visible;
-    opacity: calc(
-      var(--day-source-trail-opacity) * min(1, 8 * var(--day-source-trail-gap))
-    );
-    transition: --day-source-trail-progress var(--day-source-travel-duration)
-      var(--day-source-travel-easing) var(--day-source-trail-delay);
-  }
+body
+  .editor
+  #dayForm
+  .day-source-badge-track[data-motion="travel"]
+  .day-source-badge-trail {
+  /* Fade with the distance from the badge in either direction. */
+  --day-source-trail-gap: max(
+    var(--day-source-progress) - var(--day-source-trail-progress),
+    var(--day-source-trail-progress) - var(--day-source-progress)
+  );
+  visibility: visible;
+  opacity: calc(
+    var(--day-source-trail-opacity) * min(1, 8 * var(--day-source-trail-gap))
+  );
+  transition: --day-source-trail-progress var(--day-source-travel-duration)
+    var(--day-source-travel-easing) var(--day-source-trail-delay);
 }
 body .editor #dayForm .day-source-badge-pose > svg {
   position: absolute;
@@ -212,13 +215,89 @@ body
     transform: rotate(calc(12deg - 5deg * var(--day-source-progress)));
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  body .editor #dayForm .day-source-badge-track,
-  body .editor #dayForm .day-source-badge-track[data-motion="travel"] {
-    transition: none;
+body .editor #dayForm .day-source-switch-pose {
+  --day-source-pose-progress: 0;
+  --day-source-switch-color: var(--day-source-oa-color);
+}
+body .editor #dayForm .day-source-switch-pose:has(> [data-target="manual"]) {
+  --day-source-pose-progress: 1;
+  --day-source-switch-color: var(--day-source-manual-color);
+}
+body .editor #dayForm .day-source-switch {
+  --day-source-switch-fade-out: 120ms;
+  --day-source-switch-hidden-transform: rotate(-18deg) scale(0.86);
+  position: absolute;
+  inset-inline-end: 13px;
+  top: 6px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: color-mix(
+    in srgb,
+    var(--day-source-switch-color) 58%,
+    var(--ui-surface)
+  );
+  cursor: pointer;
+  pointer-events: auto;
+  opacity: 1;
+  transform-origin: center;
+  transition:
+    opacity 180ms ease-out,
+    transform 180ms ease-out,
+    color var(--ui-motion) ease-out;
+}
+@starting-style {
+  body .editor #dayForm .day-source-switch:not([hidden]) {
+    opacity: 0;
+    transform: var(--day-source-switch-hidden-transform);
   }
-  body .editor #dayForm .day-source-badge {
-    animation: none;
+}
+body .editor #dayForm .day-source-switch[hidden] {
+  display: none;
+}
+body .editor #dayForm .day-source-switch[aria-disabled="true"] {
+  pointer-events: none;
+  opacity: 0;
+  transform: var(--day-source-switch-hidden-transform);
+  transition-duration:
+    var(--day-source-switch-fade-out), var(--day-source-switch-fade-out),
+    var(--ui-motion);
+}
+body .editor #dayForm .day-source-switch:is(:hover, :focus-visible) {
+  color: var(--day-source-switch-color);
+}
+body .editor #dayForm .day-source-switch:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+body .editor #dayForm .day-source-switch > svg {
+  width: 18px;
+  height: 18px;
+  transform: rotate(calc(15deg - 5deg * var(--day-source-pose-progress)));
+  animation: day-source-switch-sway 4.8s ease-in-out infinite paused;
+}
+body
+  .editor
+  #dayForm
+  .day-source-switch:not([aria-disabled="true"], :hover, :focus-visible)
+  > svg {
+  animation-play-state: running;
+}
+@keyframes day-source-switch-sway {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+  30% {
+    rotate: 5deg;
+  }
+  70% {
+    rotate: -5deg;
   }
 }
 body .editor :is(#dayForm, #batchForm) .day-editor-bottom {
@@ -355,6 +434,8 @@ body .editor #dayPreview .preview-period > span {
 }
 body .editor #dayPreview .preview-range {
   white-space: nowrap;
+  font-size: 14px;
+  font-weight: 700;
 }
 body .editor #dayPreview #previewYear {
   margin-inline-end: 5px;

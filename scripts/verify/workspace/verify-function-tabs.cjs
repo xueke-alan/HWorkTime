@@ -132,9 +132,12 @@ for (const active of [...ids, "history"]) {
 const css = postcss.parse(
   fs.readFileSync(path.join(root, "src/styles/sidebar-layout.css"), "utf8"),
 );
-function declaration(selector, property) {
+const notices = postcss.parse(
+  fs.readFileSync(path.join(root, "src/styles/notifications.css"), "utf8"),
+);
+function declaration(selector, property, stylesheet = css) {
   let value;
-  css.walkRules((rule) => {
+  stylesheet.walkRules((rule) => {
     if (rule.selector.replace(/\s+/g, " ").trim() === selector)
       rule.walkDecls(property, (decl) => (value = decl.value));
   });
@@ -142,9 +145,23 @@ function declaration(selector, property) {
 }
 const item =
   "body .editor .function-tabs.ant-tabs > .ant-tabs-nav .ant-tabs-tab";
+const dateTab = "body .editor .function-tabs.date-info-tabs";
+const notificationRail = "body .editor #editorInfo .notification-summary";
+assert.equal(
+  declaration("body .editor > .sidebar-functions", "--sidebar-tab-width"),
+  "40px",
+);
 assert.equal(declaration(item, "padding"), "0");
-assert.equal(declaration(item, "flex"), "0 0 40px");
+assert.equal(declaration(item, "flex"), "0 0 var(--sidebar-tab-width)");
 assert.equal(declaration(item, "height"), "100%");
+assert.equal(declaration(item, "width"), "var(--sidebar-tab-width)");
+assert.equal(declaration(dateTab, "width"), declaration(item, "width"));
+assert.equal(
+  declaration(notificationRail, "width", notices),
+  declaration(dateTab, "width"),
+);
+assert.equal(declaration(notificationRail, "inset-inline-end", notices), "0");
+assert.equal(declaration("body .editor .notification-tabs", "padding"), "0");
 assert.equal(
   declaration("body .editor .function-tabs .ant-tabs-nav-list", "width"),
   "auto",
@@ -156,13 +173,7 @@ assert.equal(
   ),
   "0",
 );
-assert.equal(
-  declaration(
-    "body .editor .function-tabs.date-info-tabs",
-    "margin-inline-start",
-  ),
-  "auto",
-);
+assert.equal(declaration(dateTab, "margin-inline-start"), "auto");
 assert.equal(
   declaration(
     'body .editor .function-tabs[data-has-active-tab="false"] .ant-tabs-ink-bar',

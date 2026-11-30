@@ -89,6 +89,7 @@ const $ = (id) => {
       value: "",
       checked: false,
       hidden: false,
+      dataset: {},
       attributes: new Map(),
       setAttribute(name, value) {
         this.attributes.set(name, String(value));
@@ -153,7 +154,6 @@ $("dayDefaultActions").children = [
 context.document = $("document");
 context.document.createElement = () => ({ content: { childNodes: [] } });
 $("dayPreviewBody").childNodes = [];
-$("editorDate").dataset = {};
 $("editorDate").querySelectorAll = () => [{}, {}, {}];
 context.Event = Event;
 W.i18n = {
@@ -177,6 +177,8 @@ W.ui.createEventScope = () => ({
 });
 W.ui.workspaceViews = {
   monthManualClear: {},
+  timeTemplateDialog: {},
+  TimeTemplates() {},
   transitionDayActions(_normal, _panel, _open, reveal) {
     reveal();
   },
@@ -236,12 +238,6 @@ const signature = vm.runInNewContext(
   "(" + extract(editorSource, "editorSignature") + ")",
   scope,
 );
-const template = vm.runInNewContext(
-  "(" +
-    extract("assets/js/controllers/templates.js", "applyTimeTemplate") +
-    ")",
-  scope,
-);
 for (const name of [
   "updateText",
   "setLeavePanel",
@@ -283,6 +279,12 @@ const controller = W.ui.createDayController({
     },
   },
 });
+vm.runInContext(
+  published
+    ? extract(editorFile, "createTemplateController", true) + ";"
+    : read("assets/js/controllers/templates.js"),
+  context,
+);
 const oa = {
   date: model.selected,
   start: "08:00",
@@ -307,6 +309,173 @@ function select(day, date = "2026-11-20") {
     false,
     "Freshly painted values are saved",
   );
+}
+async function verifySourceSwitch() {
+  const button = $("daySourceSwitch"),
+    badge = $("daySourceBadge"),
+    timerQueue = new Map(),
+    requests = [],
+    feedback = [],
+    renders = { calendar: 0, stats: 0 };
+  const originalRects = badge.getClientRects;
+  badge.getClientRects = () => [{}];
+  badge.ownerDocument = context.document;
+  context.getComputedStyle = () => ({
+    getPropertyValue: (name) =>
+      ({
+        "--day-source-travel-duration": published ? ".48s" : "480ms",
+        "--day-source-last-trail-delay": "144ms",
+        "--day-source-switch-fade-out": published ? ".12s" : "120ms",
+      })[name],
+  });
+  context.setTimeout = (callback, duration) => {
+    const id = Symbol();
+    timerQueue.set(id, { callback, duration });
+    return id;
+  };
+  context.clearTimeout = (id) => timerQueue.delete(id);
+  const finishMotion = (expectedDuration = 424) => {
+    assert.equal(timerQueue.size, 1);
+    const [id, { callback, duration }] = timerQueue.entries().next().value;
+    assert.equal(duration, expectedDuration);
+    timerQueue.delete(id);
+    callback();
+  };
+  W.ui.motion = { calendar: {}, stop() {} };
+  context.window = $("window");
+  context.document.querySelector = (selector) => $(selector);
+  $("settingsPane").hidden = true;
+  vm.runInContext(
+    published
+      ? extract(
+          "_site/assets/js/ui/agenda-runtime.min.js",
+          "createNavigationController",
+          true,
+        ) + ";"
+      : read("assets/js/controllers/navigation.js"),
+    context,
+  );
+  const navigation = W.ui.createNavigationController({
+    core: C,
+    element: $,
+    model,
+    actions: {
+      previewDay: editor.previewDay,
+      renderEditor: () => assert.fail("The sidebar preserves current inputs"),
+      renderCalendar: () => renders.calendar++,
+      renderStats: () => renders.stats++,
+      saveFeedback: (...args) => feedback.push(args),
+    },
+    application: {
+      toggleSourcePriority(date) {
+        const day = state.days[date];
+        state.days[date] = { ...day, sourcePriority: C.alternateSource(day) };
+        return new Promise((settle) => requests.push({ date, settle }));
+      },
+    },
+  });
+  navigation.bind();
+
+  const pendingOA = { ...oa, status: "pending", end: "" };
+  select({});
+  for (const day of [
+    { oa: pendingOA, draft: { start: oa.start, end: "", nextDay: false } },
+    { oa: { ...oa, start: "", end: "" }, actual: manual },
+    { oa: pendingOA },
+  ]) {
+    select(day);
+    if (timerQueue.size) finishMotion();
+    assert.equal(button.hidden, true);
+  }
+  select({ oa: pendingOA, actual: manual });
+  assert.equal(button.hidden, false);
+  assert.equal(button.getAttribute("data-target"), "manual");
+  assert.equal(button.getAttribute("aria-label"), "source.switchManual");
+  assert.equal(
+    C.effectiveRecord(state.days[model.selected], true).end,
+    manual.end,
+  );
+
+  $("dayEnd").value = "20:00";
+  button.focus();
+  const click = (detail) => fire(button, "click", { detail });
+  const firstClick = click(0);
+  assert.equal(requests.length, 1, "A keyboard-generated click switches");
+  assert.equal(state.days[model.selected].sourcePriority, "manual");
+  assert.equal(state.days[model.selected].oa, pendingOA);
+  assert.equal(state.days[model.selected].actual, manual);
+  assert.equal($("dayEnd").value, "20:00");
+  assert.equal(badge.getAttribute("data-source"), "manual");
+  assert.equal(
+    button.getAttribute("data-target"),
+    "manual",
+    "Fade out in place",
+  );
+  assert.equal(button.getAttribute("aria-disabled"), "true");
+  assert.equal(button.focused, true);
+  await click(1);
+  assert.equal(requests.length, 1, "Ignore activation during travel");
+  finishMotion();
+  assert.equal(button.getAttribute("data-target"), "oa");
+  assert.equal(button.getAttribute("data-hint-text"), "source.switchOA");
+  assert.equal(button.getAttribute("aria-disabled"), undefined);
+  assert.equal(button.tabIndex, 0);
+  requests[0].settle({ persisted: true });
+  await firstClick;
+
+  const secondClick = click(1);
+  assert.equal(state.days[requests[1].date].sourcePriority, "oa");
+  const staleTravel = timerQueue.values().next().value.callback;
+  select({ oa, actual: manual, sourcePriority: "manual" }, "2026-11-21");
+  assert.equal(button.getAttribute("aria-disabled"), "true");
+  staleTravel();
+  assert.equal(button.getAttribute("aria-disabled"), "true");
+  finishMotion();
+  assert.equal(button.getAttribute("data-target"), "oa");
+  assert.equal(button.getAttribute("data-date"), "2026-11-21");
+  const error = Error("Storage failure");
+  $("dayEnd").value = "21:00";
+  requests[1].settle({ persisted: false, error });
+  await secondClick;
+  assert.deepEqual(feedback, [[false, undefined, error]]);
+  assert.deepEqual(renders, { calendar: 4, stats: 4 });
+  assert.equal(
+    $("dayEnd").value,
+    "21:00",
+    "Save completion leaves later edits intact",
+  );
+
+  const both = { oa, actual: manual, sourcePriority: "manual" };
+  select({ actual: manual }, "2026-11-22");
+  assert.equal(button.hidden, false, "Keep the outgoing button until it fades");
+  assert.equal(button.getAttribute("data-target"), "oa", "Retain its position");
+  assert.equal(button.getAttribute("aria-disabled"), "true");
+  assert.equal(button.tabIndex, -1);
+  await click(1);
+  assert.equal(requests.length, 2);
+  const staleFade = timerQueue.values().next().value.callback;
+  select(both, "2026-11-21");
+  assert.equal(
+    timerQueue.size,
+    0,
+    "Returning to both sources reverses the fade",
+  );
+  staleFade();
+  assert.equal(button.hidden, false);
+  assert.equal(button.getAttribute("aria-disabled"), undefined);
+  select({ actual: manual }, "2026-11-22");
+  finishMotion(120);
+  assert.equal(button.hidden, true);
+  assert.equal(button.getAttribute("data-target"), "");
+
+  select(both, "2026-11-21");
+  assert.equal(button.hidden, false, "Reveal again after a completed exit");
+  assert.equal(button.getAttribute("data-target"), "oa");
+  assert.equal(button.getAttribute("aria-disabled"), undefined);
+  assert.equal(timerQueue.size, 0, "Same-source entry uses its CSS transition");
+
+  navigation.dispose();
+  badge.getClientRects = originalRects;
 }
 async function verifyBadgePulse() {
   const badge = $("daySourceBadge"),
@@ -334,15 +503,15 @@ async function verifyBadgePulse() {
       assert.equal(badge.getAttribute("data-pulsing"), "");
       const beatEasing = "cubic-bezier(0.16, 1, 0.3, 1)";
       assert.deepEqual(JSON.parse(JSON.stringify(frames)), [
-        { scale: "1", offset: 0, easing: "ease-out" },
-        { scale: "0.94", offset: 0.0625, easing: beatEasing },
-        { scale: "1.3", offset: 0.175, easing: "ease-in-out" },
-        { scale: "0.98", offset: 0.35, easing: beatEasing },
-        { scale: "1.18", offset: 0.45, easing: "ease-in-out" },
-        { scale: "0.985", offset: 0.65, easing: beatEasing },
-        { scale: "1.09", offset: 0.75, easing: "ease-out" },
-        { scale: "1", offset: 0.875 },
-        { scale: "1", offset: 1 },
+        { scale: "1", rotate: "0deg", offset: 0, easing: "ease-out" },
+        { scale: "0.97", rotate: "-3deg", offset: 0.0625, easing: beatEasing },
+        { scale: "1.14", rotate: "6deg", offset: 0.175, easing: "ease-in-out" },
+        { scale: "0.99", rotate: "2deg", offset: 0.35, easing: beatEasing },
+        { scale: "1.09", rotate: "-4deg", offset: 0.45, easing: "ease-in-out" },
+        { scale: "0.99", rotate: "-1deg", offset: 0.65, easing: beatEasing },
+        { scale: "1.025", rotate: "1deg", offset: 0.75, easing: "ease-out" },
+        { scale: "1", rotate: "0deg", offset: 0.875 },
+        { scale: "1", rotate: "0deg", offset: 1 },
       ]);
       assert.equal(options.duration, 640);
       const pulse = {
@@ -389,22 +558,19 @@ async function verifyBadgePulse() {
   select({ oa }, "2026-11-12");
   reduced = true;
   select({ oa }, "2026-11-13");
+  assert.equal(pulses.length, 4, "System preferences do not suppress pulses");
   reduced = false;
   visibility = "hidden";
   select({ oa }, "2026-11-16");
   visibility = "visible";
-  assert.equal(
-    pulses.length,
-    3,
-    "Reduced motion and hidden badges skip pulses",
-  );
+  assert.equal(pulses.length, 4, "Hidden badges skip pulses");
   select({ oa }, "2026-11-17");
-  assert.equal(pulses.length, 4);
-  pulses[3].finish();
+  assert.equal(pulses.length, 5);
+  pulses[4].finish();
   await Promise.resolve();
   assert.equal(badge.getAttribute("data-pulsing"), undefined);
   select({ oa }, "2026-11-18");
-  assert.equal(pulses.length, 5);
+  assert.equal(pulses.length, 6);
   editor.dispose();
   assert(pulses[4].cancelled, "Disposal cancels the running pulse");
   assert.equal(badge.getAttribute("data-pulsing"), undefined);
@@ -465,7 +631,11 @@ async function main() {
     assert.equal($("dayImportedStart").textContent, day.oa?.start || "H:M");
     assert.equal($("dayImportedEnd").textContent, day.oa?.end || "H:M");
     const hasImportedClocks = !!(day.oa?.start || day.oa?.end);
-    assert.equal($("sourceOpen").hidden, !hasImportedClocks);
+    assert.equal($("sourceOpen").inert, !hasImportedClocks);
+    assert.equal(
+      $("sourceOpen").getAttribute("aria-hidden"),
+      String(!hasImportedClocks),
+    );
     for (const [id, value] of [
       ["dayImportedStart", day.oa?.start],
       ["dayImportedEnd", day.oa?.end],
@@ -481,11 +651,14 @@ async function main() {
       assert.equal(write.options.retainCompleted, true);
       assert.equal($(id).classList.contains("is-placeholder"), !value);
     }
-    assert.equal($("dayImportedNext").hidden, !(day.oa?.end && day.oa.nextDay));
     assert.equal(
-      $("dayImportedNoData").classList.contains("is-hidden"),
-      hasImportedClocks,
-      "No-data label is visible only when both imported clocks are missing",
+      $("dayImportedNext").getAttribute("aria-hidden"),
+      String(!(day.oa?.end && day.oa.nextDay)),
+    );
+    assert.equal(
+      $("dayImportedNoData").getAttribute("aria-hidden"),
+      String(hasImportedClocks),
+      "Only one status is exposed for each imported clock state",
     );
     const record = day.draft || day.actual || {};
     assert.equal($("dayStart").value, record.start || "");
@@ -621,14 +794,66 @@ async function main() {
     "Explicit matching OA draft stays editable",
   );
   assert.equal(controller.hasDraft(), false);
-  template({ start: "", end: "01:00", nextDay: true }, "day");
+  state.timeTemplates = [
+    {
+      id: "end-only",
+      name: "End only",
+      start: "",
+      end: "01:00",
+      nextDay: true,
+    },
+    {
+      id: "start-only",
+      name: "Start only",
+      start: "09:00",
+      end: "",
+      nextDay: false,
+    },
+  ];
+  let batchPunches;
+  W.ui
+    .createTemplateController({
+      model,
+      element: $,
+      actions: {
+        saveDayEdit: controller.saveDayEdit,
+        toast() {},
+        updateBatchNextToggle() {},
+        refreshBatchPreview() {
+          batchPunches = [
+            $("batchStart").value,
+            $("batchEnd").value,
+            $("batchNext").checked,
+          ];
+        },
+      },
+    })
+    .bind();
+  for (const id of ["addTimeTemplate", "batchAddTimeTemplate"]) {
+    $(id).dataset = {};
+    $(id).querySelector = () => $(id + "Icon");
+  }
+  function clickTemplate(id, batch = false) {
+    const key = batch ? "batchTemplate" : "templateFill";
+    const selector = batch ? "[data-batch-template]" : "[data-template-fill]";
+    return fire(
+      $(batch ? "batchTimeTemplateList" : "timeTemplateList"),
+      "click",
+      {
+        target: {
+          closest: (query) =>
+            query === selector ? { dataset: { [key]: id } } : null,
+        },
+      },
+    );
+  }
+  await clickTemplate("end-only");
+  paint();
   assert.equal(
     $("dayStart").value,
-    "08:00",
-    "Partial templates retain manual start",
+    "",
+    "An end-only template clears the manual start after saving",
   );
-  assert(await controller.saveDayEdit());
-  paint();
   assert.equal($("dayEnd").value, "01:00");
   assert.equal($("dayNext").checked, true);
   assert.equal(
@@ -640,6 +865,17 @@ async function main() {
     C.effectiveRecord(state.days[model.selected], true).end,
     "01:00",
   );
+  await clickTemplate("start-only");
+  paint();
+  assert.equal($("dayStart").value, "09:00");
+  assert.equal($("dayEnd").value, "");
+  assert.equal($("dayNext").checked, false);
+
+  $("batchStart").value = "08:00";
+  await clickTemplate("end-only", true);
+  assert.deepEqual(batchPunches, ["", "01:00", true]);
+  await clickTemplate("start-only", true);
+  assert.deepEqual(batchPunches, ["09:00", "", false]);
 
   select({
     oa,
@@ -1025,13 +1261,18 @@ async function main() {
     range,
     /id="dayImportedStart"[^>]*>H:M<\/span><span class="day-imported-separator" aria-hidden="true">–<\/span>/,
   );
+  assert.match(
+    range,
+    /id="dayImportedEnd"[^>]*>H:M<\/span><\/span><sup id="dayImportedNext"[^>]*>\+1<\/sup><span class="day-imported-status"><button\b[^>]*id="sourceOpen"[^>]*>.*?<\/button><span id="dayImportedNoData"/,
+  );
   const [sourceButton] = range.match(
     /<button\b[^>]*id="sourceOpen"[^>]*>.*?<\/button>/,
   );
   assert.match(sourceButton, /\bant-btn-variant-text\b/);
   assert.match(sourceButton, /\bant-btn-sm\b/);
   assert.match(sourceButton, /\btype="button"/);
-  assert.match(sourceButton, /\bhidden=""/);
+  assert.match(sourceButton, /\binert=""/);
+  assert.match(sourceButton, /\baria-hidden="true"/);
   assert.match(sourceButton, /aria-label="查看记录来源"/);
   assert.match(sourceButton, /<svg[^>]*width="18"[^>]*height="18"/);
   assert.match(sourceButton, /<use href="#icon-circles-relation"><\/use>/);
@@ -1063,6 +1304,10 @@ async function main() {
     "Clear all stays in the time input row",
   );
   const badge = dayForm.slice(dayForm.indexOf('id="daySourceBadge"'));
+  assert.match(
+    badge,
+    /<div class="day-source-switch-track"><div class="day-source-badge-pose day-source-switch-pose"><button id="daySourceSwitch" class="day-source-switch" type="button" hidden=""><svg[^>]+aria-hidden="true"[^>]*><use href="#icon-refresh"/,
+  );
   const trails = [
     ...badge.matchAll(
       /class="day-source-badge-pose day-source-badge-trail" data-trail="(\d)" aria-hidden="true"><svg [^>]*focusable="false"><use href="#icon-rosette-discount-check"/g,
@@ -1112,10 +1357,7 @@ async function main() {
   css.walkAtRules("keyframes", (rule) => {
     if (rule.params === "sidebar-modal-enter") modalFade = rule;
   });
-  assert.equal(
-    modalFade.parent.params,
-    "(prefers-reduced-motion: no-preference)",
-  );
+  assert.equal(modalFade.parent.type, "root");
   assert.equal(
     rules.get(modal + "-root").animation,
     "sidebar-modal-enter 120ms ease-out",
@@ -1151,7 +1393,57 @@ async function main() {
   );
   const runningSway = `${track}:not([data-source=""]):not([data-pulsing]) .day-source-badge`;
   assert.equal(rules.get(runningSway)["animation-play-state"], "running");
-  assert.equal(rules.get(track)["pointer-events"], "none");
+  const sourceTrack =
+    "body .editor #dayForm :is(.day-source-badge-track, .day-source-switch-track)";
+  const sourceSwitch = "body .editor #dayForm .day-source-switch";
+  assert.equal(rules.get(sourceTrack)["pointer-events"], "none");
+  assert.equal(rules.get(sourceTrack)["grid-area"], "1 / 1");
+  assert.match(
+    rules.get(sourceSwitch).transition,
+    /opacity 180ms ease-out,\s*transform 180ms ease-out,\s*color var\(--ui-motion\) ease-out/,
+  );
+  assert.equal(rules.get(sourceSwitch).width, "28px");
+  assert.equal(rules.get(sourceSwitch + " > svg").width, "18px");
+  assert.match(
+    rules.get(sourceSwitch).color,
+    /var\(--day-source-switch-color\) 58%,\s*var\(--ui-surface\)/,
+  );
+  assert.equal(
+    rules.get(sourceSwitch + ":is(:hover, :focus-visible)").color,
+    "var(--day-source-switch-color)",
+  );
+  assert.equal(
+    rules.get(sourceSwitch)["--day-source-switch-fade-out"],
+    "120ms",
+  );
+  const sourceSwitchExit = rules.get(sourceSwitch + '[aria-disabled="true"]');
+  const sourceSwitchEntry = rules.get(sourceSwitch + ":not([hidden])");
+  assert.equal(rules.get(sourceSwitch)["transform-origin"], "center");
+  assert.equal(
+    rules.get(sourceSwitch)["--day-source-switch-hidden-transform"],
+    "rotate(-18deg) scale(0.86)",
+  );
+  assert.equal(sourceSwitchEntry.opacity, "0");
+  assert.equal(sourceSwitchEntry.transform, sourceSwitchExit.transform);
+  assert.equal(
+    sourceSwitchExit.transform,
+    "var(--day-source-switch-hidden-transform)",
+  );
+  assert.match(
+    sourceSwitchExit["transition-duration"],
+    /var\(--day-source-switch-fade-out\),\s*var\(--day-source-switch-fade-out\),\s*var\(--ui-motion\)/,
+  );
+  assert.equal(
+    rules.get(sourceSwitch + " > svg").animation,
+    "day-source-switch-sway 4.8s ease-in-out infinite paused",
+  );
+  assert.equal(
+    rules.get(
+      sourceSwitch +
+        ':not([aria-disabled="true"], :hover, :focus-visible) > svg',
+    )["animation-play-state"],
+    "running",
+  );
   assert.equal(
     rules.get(track)["--day-source-progress"],
     "var(--day-source-target)",
@@ -1196,18 +1488,16 @@ async function main() {
       ["36ms", "0.16"],
       ["72ms", "0.1"],
       ["108ms", "0.06"],
-      ["144ms", "0.04"],
+      ["var(--day-source-last-trail-delay)", "0.04"],
     ],
   );
+  assert.equal(rules.get(track)["--day-source-last-trail-delay"], "144ms");
   css.walkDecls("visibility", (decl) => {
     if (
       decl.value === "visible" &&
       decl.parent.selector.includes(".day-source-badge-trail")
     )
-      assert.equal(
-        decl.parent.parent.params,
-        "(prefers-reduced-motion: no-preference)",
-      );
+      assert.equal(decl.parent.parent.type, "root");
   });
   assert.equal(rules.get("body .editor .day-imported-stage").display, "grid");
   assert.equal(rules.get("body .editor #dayForm")["padding-top"], "0");
@@ -1245,15 +1535,47 @@ async function main() {
     ).background,
     "transparent",
   );
-  assert.equal(rules.get("body .editor .day-imported-clocks").display, "flex");
+  const importedClocks = rules.get("body .editor .day-imported-clocks");
+  assert.equal(importedClocks.display, "grid");
+  assert.equal(
+    importedClocks["grid-template-columns"],
+    "max-content 16px max-content",
+  );
+  const importedStatus = "body .editor .day-imported-status";
+  const statusItem = importedStatus + " > .day-imported-status-item";
+  const exitingStatus = rules.get(statusItem + '[aria-hidden="true"]');
+  assert.equal(rules.get(importedStatus).display, "grid");
+  assert.equal(rules.get(importedStatus)["align-self"], "stretch");
+  assert.equal(
+    rules.get(importedStatus)["--day-imported-status-fade"],
+    "120ms",
+  );
+  assert.equal(rules.get(statusItem)["grid-area"], "1 / 1");
+  assert.equal(rules.get(statusItem)["justify-self"], "start");
+  assert.match(
+    rules.get(statusItem).transition,
+    /opacity var\(--day-imported-status-fade\) ease,\s*visibility 0s linear/,
+  );
+  assert.equal(
+    rules.get(statusItem)["transition-delay"],
+    "var(--day-imported-status-fade)",
+    "Incoming status waits for the outgoing fade",
+  );
+  assert.equal(exitingStatus.opacity, "0");
+  assert.equal(exitingStatus.visibility, "hidden");
+  assert.equal(exitingStatus["pointer-events"], "none");
+  assert.equal(
+    exitingStatus["transition-delay"],
+    "0s, var(--day-imported-status-fade)",
+  );
   const sourceButtonStyle = rules.get(
-    "body .editor .day-imported-range .day-imported-source-button.ant-btn",
+    "body .editor .day-imported-source-button.ant-btn",
   );
   assert.equal(sourceButtonStyle["--icon-size-button"], "18px");
+  assert.equal(sourceButtonStyle["align-self"], "end");
   assert.equal(sourceButtonStyle.width, "18px");
   assert.equal(sourceButtonStyle.height, "18px");
-  assert.equal(sourceButtonStyle["margin-inline-start"], "8px");
-  assert.equal(sourceButtonStyle.translate, "0 4px");
+  assert.equal(sourceButtonStyle["margin-block-end"], "2px");
   assert.equal(sourceButtonStyle["--ant-btn-bg-color-hover"], "transparent");
   assert.equal(sourceButtonStyle["--ant-btn-bg-color-active"], "transparent");
   assert.equal(
@@ -1281,9 +1603,8 @@ async function main() {
     "baseline",
   );
   assert.equal(
-    rules.get("body .editor .day-imported-source-button.ant-btn[hidden]")
-      .display,
-    "none",
+    rules.get('body .editor #dayImportedNext[aria-hidden="true"]').visibility,
+    "hidden",
   );
   assert.equal(
     rules.get("body .editor #dayForm #dayDefaultActions")[
@@ -1317,17 +1638,9 @@ async function main() {
   assert.equal(separator["margin-inline"], "1px");
   const noData = rules.get("body .editor .day-imported-no-data");
   assert.equal(noData["font-size"], "18px");
-  assert.equal(noData["margin-inline-start"], "12px");
   assert.equal(noData.color, "var(--clock-placeholder)");
   assert.equal(noData["line-height"], "1.3");
   assert.equal(noData["font-weight"], "700");
-  assert.match(noData.transition, /opacity 240ms ease/);
-  assert.equal(
-    rules.get("body .editor .day-imported-no-data.is-hidden")[
-      "transition-delay"
-    ],
-    "0s, 240ms",
-  );
   const steadyClock = rules.get(
     "body .editor .day-imported-clock .summary-number-track",
   );
@@ -1359,6 +1672,7 @@ async function main() {
       "dayImportedEnd",
       "dayImportedNoData",
       "sourceOpen",
+      "daySourceSwitch",
       "retainCompleted",
       "manualOnly",
     ])
@@ -1391,7 +1705,7 @@ async function main() {
     );
     assert.match(
       built,
-      /\.day-imported-source-button\.ant-btn\s*\{[^}]*--icon-size-button:\s*18px[^}]*--ant-btn-bg-color-hover:\s*transparent[^}]*--ant-btn-bg-color-active:\s*transparent[^}]*margin-inline-start:\s*8px[^}]*translate:\s*0 4px/,
+      /\.day-imported-source-button\.ant-btn\s*\{[^}]*--icon-size-button:\s*18px[^}]*--ant-btn-bg-color-hover:\s*transparent[^}]*--ant-btn-bg-color-active:\s*transparent[^}]*align-self:\s*end[^}]*width:\s*18px[^}]*margin-block-end:\s*2px/,
     );
     assert.match(
       built,
@@ -1409,8 +1723,44 @@ async function main() {
       built,
       /\.day-imported-range\s*\{[^}]*align-items:\s*baseline/,
     );
+    assert(
+      /\.day-imported-clocks\s*\{[^}]*grid-template-columns:\s*max-content 16px max-content/.test(
+        built,
+      ) &&
+        /\.day-imported-status\s*>\s*\.day-imported-status-item\s*\{[^}]*grid-area:\s*1\s*\/\s*1[^}]*transition-delay:\s*var\(--day-imported-status-fade\)/.test(
+          built,
+        ),
+      "Published row reserves the same status slot and waits for exit before entry",
+    );
     assert.match(built, /data-trail/);
     assert.match(built, /@property\s+--day-source-trail-progress/);
+    assert.match(built, /daySourceSwitch/);
+    assert.match(built, /"#icon-refresh"/);
+    assert(
+      /\.day-source-switch\s*\{[^}]*transition:\s*opacity (?:180ms|0?\.18s)/.test(
+        built,
+      ),
+      "Published button fades in as the travel settles",
+    );
+    assert(
+      /@starting-style\s*\{[^{}]*\.day-source-switch:not\(\[hidden\]\)\s*\{[^}]*opacity:\s*0\s*;[^}]*transform:\s*var\(--day-source-switch-hidden-transform\)/.test(
+        built,
+      ) &&
+        /\.day-source-switch\[aria-disabled="?true"?\]\s*\{[^}]*transform:\s*var\(--day-source-switch-hidden-transform\)/.test(
+          built,
+        ),
+      "Published button animates from its exit pose when unhidden",
+    );
+    assert(
+      /\.day-source-switch\s*\{[^}]*--day-source-switch-fade-out:\s*(?:120ms|0?\.12s)[^}]*width:\s*28px/.test(
+        built,
+      ) &&
+        /\.day-source-switch\s*>\s*svg\s*\{[^}]*width:\s*18px[^}]*animation:[^}]*day-source-switch-sway/.test(
+          built,
+        ),
+      "Published button uses the smaller pose, fade-out duration and idle sway",
+    );
+    assert.match(read("_site/index.html"), /<symbol id="icon-refresh"/);
     assert(
       built.includes("batchStage") && built.includes("batchStagedCount"),
       "Published workspace includes staging and session status",
@@ -1445,6 +1795,7 @@ async function main() {
         );
     }
   }
+  await verifySourceSwitch();
   await verifyBadgePulse();
   controller.dispose();
   numeric.dispose();

@@ -887,10 +887,18 @@ function verifyWeatherOwnership() {
 }
 
 async function verifyFallbacks() {
-  for (const state of ["reduced", "hidden", "unavailable", "still", "zero"]) {
+  const systemPreference = fixture();
+  setPage(systemPreference, monthGrid("2026-11"));
+  systemPreference.preference.matches = true;
+  systemPreference.controller.animateCalendarNavigation(1, () =>
+    setPage(systemPreference, monthGrid("2026-12")),
+  );
+  assert.equal(systemPreference.batches.length, 1);
+  systemPreference.controller.finishCalendarNavigation();
+
+  for (const state of ["hidden", "unavailable", "still", "zero"]) {
     const f = fixture();
     setPage(f, monthGrid("2026-11"));
-    if (state === "reduced") f.preference.matches = true;
     if (state === "hidden") f.document.hidden = true;
     if (state === "unavailable") f.calendar.animate = undefined;
     if (state === "zero") f.calendar.rect.height = 0;

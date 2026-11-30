@@ -57,7 +57,7 @@
   let mounted = false;
   let viewEvents = null;
   function resumeImages(root) {
-    if (!root || WorkTimeApp.ui.animationCompat.preference().matches) return;
+    if (!root) return;
     const revision = Date.now() + "-" + ++resumeCount;
     for (const image of root.querySelectorAll(
       ".calendar-weather-icon img, .weather-day-icon img",
@@ -70,8 +70,7 @@
   function onVisibility() {
     cancelAnimationFrame(resumeFrame);
     resumeFrame = 0;
-    if (document.hidden || WorkTimeApp.ui.animationCompat.preference().matches)
-      return;
+    if (document.hidden) return;
     resumeFrame = requestAnimationFrame(() => {
       resumeFrame = 0;
       if (document.hidden) return;

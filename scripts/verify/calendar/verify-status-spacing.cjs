@@ -6,9 +6,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const postcss = require("postcss");
 const root = path.resolve(__dirname, "../../..");
-const css = postcss.parse(
-  fs.readFileSync(path.join(root, "assets/css/calendar.css"), "utf8"),
-);
+const stylesheet = process.argv.includes("--published")
+  ? "_site/assets/css/site.css"
+  : "assets/css/calendar.css";
+const css = postcss.parse(fs.readFileSync(path.join(root, stylesheet), "utf8"));
 const selectors = new Map([
   [".day", () => true],
   [".workspace .day", () => true],
@@ -87,7 +88,7 @@ function padding(profile) {
 function declaration(selector, property) {
   let result;
   css.walkRules((rule) => {
-    if (rule.selector === selector)
+    if (rule.selector.replace(/\s*>\s*/g, " > ") === selector)
       rule.walkDecls(property, (decl) => (result = decl.value));
   });
   return result;
@@ -122,12 +123,23 @@ for (const [width, height, calendarWidth] of [
     );
   }
 const pill = "body .calendar .day-footer .daystatus .pill";
-assert.equal(declaration(pill, "height"), "20px");
-assert.equal(declaration(pill, "min-height"), "20px");
+assert.equal(declaration(status, "--day-status-height"), "20px");
+assert.equal(declaration(status, "height"), "var(--day-status-height)");
+assert.equal(declaration(status, "align-self"), "end");
+assert.equal(declaration(pill, "height"), declaration(status, "height"));
+assert.equal(declaration(pill, "min-height"), declaration(status, "height"));
 assert.equal(declaration(pill, "box-sizing"), "border-box");
 assert.equal(declaration(pill, "font-size"), "11px");
 assert.equal(declaration(pill, "padding"), "0 4px");
+assert.equal(declaration(".day-status-tags", "flex-wrap"), "nowrap");
+assert.equal(declaration(".day-status-tags", "overflow"), "clip");
 assert.equal(declaration(".day-status-tags > div", "display"), "flex");
+css.walkRules(/:has\([^{}]*\.day-status-tags/, (rule) => {
+  assert.ok(
+    !rule.selector.includes(".day-footer"),
+    "Changing the tags must not change the footer layout",
+  );
+});
 assert.equal(
   declaration("body .calendar .worktime-corner", "align-self"),
   "center",
@@ -138,5 +150,5 @@ assert.equal(
   "Tag alignment uses CSS",
 );
 console.log(
-  "1K/2K, short and narrow screens: fixed 4px tag insets, 20px badges and centered icons verified.",
+  "1K/2K, short and narrow screens: fixed 4px tag insets, a single 20px tag row and centered icons verified.",
 );

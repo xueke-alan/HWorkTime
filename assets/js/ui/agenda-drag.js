@@ -133,11 +133,7 @@ WorkTimeApp.ui.createAgendaDrag = function ({
     const ghost = current.ghost;
     if (!ghost) return;
     current.hint?.remove();
-    if (
-      WorkTimeApp.ui.animationCompat.preference().matches ||
-      document.hidden ||
-      disposed
-    ) {
+    if (document.hidden || disposed) {
       ghost.remove();
       return;
     }
@@ -323,9 +319,7 @@ WorkTimeApp.ui.createAgendaDrag = function ({
     return true;
   }
   function previewMotionAllowed() {
-    return (
-      !WorkTimeApp.ui.animationCompat.preference().matches && !document.hidden
-    );
+    return !document.hidden;
   }
   function stopPreviewMotion(current) {
     if (current.clipFrame !== undefined)
@@ -1187,7 +1181,6 @@ WorkTimeApp.ui.createAgendaDrag = function ({
     if (
       session !== current ||
       (!resizeReorders(current) && !current.previewPeers?.size) ||
-      WorkTimeApp.ui.animationCompat.preference().matches ||
       document.hidden
     )
       return;
@@ -1237,8 +1230,7 @@ WorkTimeApp.ui.createAgendaDrag = function ({
           (Math.abs(before.left - after.left) > 0.5 ||
             Math.abs(before.top - after.top) > 0.5),
       );
-    if (WorkTimeApp.ui.animationCompat.preference().matches || document.hidden)
-      return;
+    if (document.hidden) return;
     current.layoutNodes = placements.map(({ node }) => node);
     // FLIP retained strips in one clock. The resized item rides above its
     // neighbours with an opaque surface; the drag ghost has already retired.

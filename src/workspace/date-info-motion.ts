@@ -3,7 +3,6 @@ import "../styles/date-info-motion.css";
 /** Loading and entry effects belong to the content pane, never its header. */
 export function createDateInfoMotion(panel: HTMLElement) {
   const document = panel.ownerDocument;
-  const window = document.defaultView!;
   let generation = 0;
   let shownKey: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -75,7 +74,6 @@ export function createDateInfoMotion(panel: HTMLElement) {
             !animateEntry ||
             document.hidden ||
             panel.hidden ||
-            window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ||
             typeof panel.animate !== "function"
           )
             return;

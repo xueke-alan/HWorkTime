@@ -187,23 +187,17 @@ for (let count = 2; count <= 6; count++) {
     `translateY(-${count * 100}%)`,
   );
 }
-let reduced = false,
-  paused = false;
+let paused = false;
+css.walkAtRules("media", (rule) => {
+  assert.doesNotMatch(rule.params, /prefers-reduced-motion/);
+});
 css.walkRules((rule) => {
-  if (
-    rule.selector === "body .calendar .date-markers > .date-marker-track" &&
-    rule.parent.params === "(prefers-reduced-motion: reduce)"
-  )
-    reduced =
-      declaration(rule, "animation") === "none" &&
-      declaration(rule, "transform") === "none";
   if (
     rule.selector ===
     ".calendar-navigation-columns > #calendar .date-marker-track"
   )
     paused = declaration(rule, "animation-play-state") === "paused";
 });
-assert.ok(reduced, "Reduced motion shows the first event without scrolling");
 assert.ok(paused, "Month navigation freezes the live marker track");
 const app = read("assets/js/app.js");
 const calendarCore = app.slice(

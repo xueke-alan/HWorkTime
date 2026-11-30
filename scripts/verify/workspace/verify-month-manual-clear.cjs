@@ -463,8 +463,9 @@ async function verify() {
     attachPanel(panel)();
     assert.equal(animations[1].frames[0].transformOrigin, "center");
     reducedMotion = true;
-    attachPanel(panel);
-    assert.equal(animations.length, 2);
+    const releaseWithSystemPreference = attachPanel(panel);
+    assert.equal(animations.length, 3);
+    releaseWithSystemPreference();
     assert.equal(boundsReads, 1);
     f.view.busy = true;
     const busy = render().modal;

@@ -391,11 +391,15 @@ async function verify() {
   await interrupted.finish();
   interrupted.checkRestored();
 
-  for (const options of [
-    { reduced: true },
-    { hidden: true },
-    { noAnimation: true },
-  ]) {
+  const systemPreference = setup({ reduced: true });
+  systemPreference.focus.toggle();
+  assert.ok(systemPreference.effects.length > 0);
+  await systemPreference.finish();
+  systemPreference.focus.close();
+  await systemPreference.finish();
+  systemPreference.checkRestored();
+
+  for (const options of [{ hidden: true }, { noAnimation: true }]) {
     const instant = setup(options);
     instant.focus.toggle();
     assert.equal(instant.focus.isOpen, true);

@@ -8,7 +8,6 @@ WorkTimeApp.games.register({
     const gameStorage = WorkTimeApp.services.gameArchive.session();
     const rules = WorkTimeApp.games.minesweeperRules;
     const compat = WorkTimeApp.ui.animationCompat;
-    const reduced = compat.preference();
     const key = "worktime.games.minesweeper.v1";
     const t = (name, params) =>
       WorkTimeApp.i18n.t("games.mine." + name, params);
@@ -261,7 +260,6 @@ WorkTimeApp.games.register({
     function animateBoardChange(from) {
       const to = board.getBoundingClientRect();
       if (
-        reduced.matches ||
         document.hidden ||
         suspended ||
         disposed ||
@@ -305,7 +303,7 @@ WorkTimeApp.games.register({
     }
     function animateOutcome(from) {
       stopBoardMotion();
-      if (reduced.matches || document.hidden || suspended || disposed) return;
+      if (document.hidden || suspended || disposed) return;
       const to = board.getBoundingClientRect();
       const options = {
         duration: 520,
@@ -761,9 +759,6 @@ WorkTimeApp.games.register({
     });
     listen(document, "worktime:languagechange", render);
     listen(window, "pagehide", save);
-    const unlistenMotion = compat.listen(reduced, () => {
-      if (reduced.matches) stopBoardMotion();
-    });
     signal.addEventListener(
       "abort",
       () => {
@@ -804,7 +799,6 @@ WorkTimeApp.games.register({
         disposed = true;
         celebration.dispose();
         stopBoardMotion();
-        unlistenMotion();
         clearPointer();
         syncClock();
         save();

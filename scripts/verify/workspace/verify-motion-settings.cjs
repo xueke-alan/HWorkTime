@@ -81,13 +81,13 @@ async function verify() {
         probe.remove();
         return {
           legacyPreference: Object.hasOwn(restored.preferences, "motionMode"),
-          reduced: WorkTimeApp.ui.animationCompat.preference().matches,
+          preferenceApi: "preference" in WorkTimeApp.ui.animationCompat,
           animations,
         };
       });
       assert.deepEqual(result, {
         legacyPreference: false,
-        reduced: false,
+        preferenceApi: false,
         animations: 1,
       });
       await clickSettingsControl(page, "#pageSettingsOpen");

@@ -16,7 +16,6 @@ export function createAlmanacMotion(panel: HTMLElement) {
     !disposed &&
     !document.hidden &&
     !panel.hidden &&
-    !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches &&
     panel.getClientRects().length > 0;
   const elements = (selector: string) =>
     Array.from(panel.querySelectorAll<HTMLElement>(selector)).filter(

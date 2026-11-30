@@ -21,15 +21,13 @@ body .workspace > .panel {
   border-radius: var(--workspace-panel-radius);
 }
 /* The homepage shell supplies the fade; only move the two complete panels. */
-@media (prefers-reduced-motion: no-preference) {
-  html.app-revealing .work-layout > .workspace > :is(.work-main, .editor) {
-    animation: startup-panel-left-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-  html.app-revealing .work-layout > .workspace > .editor {
-    animation-name: startup-panel-right-in;
-  }
+html.app-revealing .work-layout > .workspace > :is(.work-main, .editor) {
+  animation: startup-panel-left-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-@media (prefers-reduced-motion: no-preference) and (max-width: 850px) {
+html.app-revealing .work-layout > .workspace > .editor {
+  animation-name: startup-panel-right-in;
+}
+@media (max-width: 850px) {
   html.app-revealing .work-layout > .workspace > :is(.work-main, .editor) {
     animation-name: startup-panel-up-in;
   }

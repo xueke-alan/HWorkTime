@@ -86,7 +86,6 @@ WorkTimeApp.games.register({
       !error &&
       state.phase !== "won";
     const human = () => state.seats[state.turn] === "human";
-    const reduced = () => WorkTimeApp.ui.animationCompat.preference().matches;
     function svg(tag, attrs, parent) {
       const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
       for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
@@ -401,7 +400,7 @@ WorkTimeApp.games.register({
       const token = generation;
       const panel = root.querySelector(".aero-dialog");
       panel.inert = true;
-      if (!reduced()) {
+      {
         const style = getComputedStyle(panel);
         const before = { opacity: style.opacity, transform: style.transform };
         panel.getAnimations().forEach((animation) => animation.cancel());
@@ -441,7 +440,6 @@ WorkTimeApp.games.register({
       return point;
     }
     async function animateMove(effect, token) {
-      if (reduced()) return;
       const plane = root.querySelector(
         `[data-plane="${effect.player * 4 + effect.plane}"]`,
       );
@@ -564,7 +562,7 @@ WorkTimeApp.games.register({
       for (const b of root.querySelectorAll(".aero-plane,.aero-dice"))
         b.disabled = true;
       const choices = root.querySelector(".aero-plane-choices");
-      if (choices && !reduced()) {
+      if (choices) {
         const opacity = getComputedStyle(choices).opacity;
         choices.getAnimations().forEach((animation) => animation.cancel());
         void playAnimation(
@@ -575,12 +573,7 @@ WorkTimeApp.games.register({
         );
       }
       await animateMove(result.effect, token);
-      if (
-        !disposed &&
-        token === generation &&
-        state.turn !== player &&
-        !reduced()
-      )
+      if (!disposed && token === generation && state.turn !== player)
         await fadeDice(token);
       if (disposed || token !== generation) return;
       busy = false;
@@ -603,7 +596,7 @@ WorkTimeApp.games.register({
       state = R.roll(state, result);
       save();
       render();
-      if (!reduced()) {
+      {
         const dice = root.querySelector(".aero-dice");
         dice.classList.add("aero-dice-rolling");
         await Promise.all(
@@ -619,12 +612,7 @@ WorkTimeApp.games.register({
             ),
         );
       }
-      if (
-        !disposed &&
-        token === generation &&
-        state.turn !== rollingPlayer &&
-        !reduced()
-      )
+      if (!disposed && token === generation && state.turn !== rollingPlayer)
         await fadeDice(token);
       if (disposed || token !== generation) return;
       rollingPlayer = null;

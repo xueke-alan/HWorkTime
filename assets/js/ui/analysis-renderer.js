@@ -5,7 +5,6 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
   window,
   onFrame,
 }) {
-  const motionPreference = WorkTimeApp.ui.animationCompat.preference();
   const phases = {
     exitEnd: 220,
     backgroundStart: 140,
@@ -54,7 +53,6 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
     enteringStreaks = new WeakSet(),
     revealColumns = new Map();
   const canAnimate = () =>
-    !motionPreference.matches &&
     !window.document.hidden &&
     typeof window.Element.prototype.animate === "function";
   function stopMotion(finish = true, settleMetrics = true) {
@@ -1133,7 +1131,6 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
     runMotion,
     syncMarkup,
     canAnimate,
-    preference: motionPreference,
     set animated(value) {
       animateUpdate = value;
     },

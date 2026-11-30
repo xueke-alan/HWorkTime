@@ -14,7 +14,6 @@ export function transitionDayActions(
 ) {
   cancelDayActionsTransition(normal);
   const document = normal.ownerDocument;
-  const window = document.defaultView;
   const outgoing = normal.hidden ? panel : normal;
   const incoming = open ? panel : normal;
   if (open && !normal.hidden) {
@@ -53,7 +52,6 @@ export function transitionDayActions(
     instant ||
     document.hidden ||
     outgoing === incoming ||
-    window?.matchMedia?.("(prefers-reduced-motion: reduce)").matches ||
     oldContent.some((element) => typeof element.animate !== "function") ||
     !oldContent.length
   ) {

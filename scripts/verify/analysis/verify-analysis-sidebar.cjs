@@ -346,12 +346,12 @@ async function verify() {
     await page.waitForTimeout(600);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await toggleAnalysis(page);
-    assert.equal(
-      await page.evaluate(
-        () => WorkTimeApp.ui.animationCompat.preference().matches,
-      ),
-      false,
-      "The existing always-animated preference contract is retained",
+    assert.ok(
+      (await page
+        .locator("#analysisSidebar > .analysis-sidebar-section")
+        .first()
+        .evaluate((el) => el.getAnimations().length)) > 0,
+      "System motion preferences leave sidebar animations active",
     );
     await context.close();
     const touched = await seeded(state, true);

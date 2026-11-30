@@ -9,7 +9,6 @@ WorkTimeApp.games.register({
     const rules = WorkTimeApp.games.gardenRules,
       key = "worktime.games.garden.v1";
     const compat = WorkTimeApp.ui.animationCompat;
-    const reduced = compat.preference();
     let busy = false,
       motionRevision = 0,
       animations = [],
@@ -392,7 +391,7 @@ WorkTimeApp.games.register({
       return result;
     }
     async function moveMotion(before, next, action, id, origins) {
-      if (reduced.matches || document.hidden) return;
+      if (document.hidden) return;
       const token = ++motionRevision;
       busy = true;
       root.dataset.busy = "true";
@@ -514,7 +513,7 @@ WorkTimeApp.games.register({
       if (token === motionRevision) stopMotion();
     }
     function dealMotion() {
-      if (reduced.matches || document.hidden || paused) return;
+      if (document.hidden || paused) return;
       tileNodes
         .filter((tile) => !tile.hidden && !tile.disabled)
         .forEach((tile, index) => {
@@ -534,7 +533,7 @@ WorkTimeApp.games.register({
         });
     }
     async function restoreMotion(origins) {
-      if (reduced.matches || document.hidden) return;
+      if (document.hidden) return;
       const token = ++motionRevision;
       const rootBox = root.getBoundingClientRect();
       busy = true;
@@ -663,8 +662,7 @@ WorkTimeApp.games.register({
             : "ready";
       save();
       render();
-      if (!reduced.matches && rules.phase(state, tiles) !== "playing")
-        cover.hidden = true;
+      if (rules.phase(state, tiles) !== "playing") cover.hidden = true;
       await moveMotion(before, next, action, id, origins);
       if (disposed || signal.aborted || paused || state !== next) return;
       render();
@@ -921,10 +919,6 @@ WorkTimeApp.games.register({
     });
     listen(document, "worktime:languagechange", render);
     signal.addEventListener("abort", stopMotion, { once: true });
-    const unlistenMotion = compat.listen(reduced, () => {
-      stopMotion();
-      render();
-    });
     buildBoard();
     save();
     render();
@@ -950,7 +944,6 @@ WorkTimeApp.games.register({
       dispose() {
         if (disposed) return;
         stopMotion();
-        unlistenMotion();
         save();
         disposed = true;
         root.remove();

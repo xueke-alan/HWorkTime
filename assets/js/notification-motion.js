@@ -1,9 +1,7 @@
 /* Animate newly visible notices and opening the notification panel, not routine text updates. */
 (() => {
-  const reduced = WorkTimeApp.ui.animationCompat.preference(),
-    panel = document.getElementById("editorInfo"),
+  const panel = document.getElementById("editorInfo"),
     empty = document.getElementById("notificationEmpty");
-  let unlisten;
   let visible = new WeakMap(),
     observer = null,
     emptyShown = null,
@@ -38,7 +36,6 @@
     if (
       !observer ||
       document.hidden ||
-      reduced.matches ||
       panel.hidden ||
       panel.classList.contains("hidden") ||
       document.documentElement.classList.contains("app-loading") ||
@@ -81,7 +78,6 @@
     if (
       !observer ||
       document.hidden ||
-      reduced.matches ||
       WorkTimeApp.ui.motion?.isAnimating(element) ||
       document.documentElement.classList.contains("app-loading")
     )
@@ -115,12 +111,6 @@
     for (const animation of animations) animation.cancel();
     animations.clear();
   }
-  function motionPreference() {
-    if (reduced.matches) {
-      cancelAnimations();
-      settleEmpty();
-    }
-  }
   function visibilityChanged() {
     if (document.hidden) {
       cancelAnimations();
@@ -138,15 +128,12 @@
       attributes: true,
       attributeFilter: ["class"],
     });
-    unlisten = WorkTimeApp.ui.animationCompat.listen(reduced, motionPreference);
     document.addEventListener("visibilitychange", visibilityChanged);
     sync();
   }
   function dispose() {
     observer?.disconnect();
     observer = null;
-    unlisten?.();
-    unlisten = null;
     document.removeEventListener("visibilitychange", visibilityChanged);
     cancelAnimations();
     settleEmpty();

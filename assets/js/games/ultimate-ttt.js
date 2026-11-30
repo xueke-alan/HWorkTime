@@ -504,23 +504,22 @@ WorkTimeApp.games.register({
       render();
       if (!resultLayer.hidden && board.contains(document.activeElement))
         resultView.focus("uttt", "result-back");
-      if (!compat.preference().matches)
-        for (const { p, mark } of erased) {
-          const ghost = node(cells[p], "span", "uttt-ghost");
-          paintMark(ghost, mark === 1 ? "X" : "O");
-          ghost.dataset.side = mark;
-          ghost.setAttribute("aria-hidden", "true");
-          const animation = compat.animate(
-            ghost,
-            [{ opacity: 0.7 }, { opacity: 0, transform: "scale(.65)" }],
-            { duration: 240 },
-          );
-          animations.push(animation);
-          animation.finished.then(
-            () => ghost.remove(),
-            () => ghost.remove(),
-          );
-        }
+      for (const { p, mark } of erased) {
+        const ghost = node(cells[p], "span", "uttt-ghost");
+        paintMark(ghost, mark === 1 ? "X" : "O");
+        ghost.dataset.side = mark;
+        ghost.setAttribute("aria-hidden", "true");
+        const animation = compat.animate(
+          ghost,
+          [{ opacity: 0.7 }, { opacity: 0, transform: "scale(.65)" }],
+          { duration: 240 },
+        );
+        animations.push(animation);
+        animation.finished.then(
+          () => ghost.remove(),
+          () => ghost.remove(),
+        );
+      }
       advanceTurn();
     }
     function advanceTurn() {

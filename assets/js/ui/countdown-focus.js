@@ -2,7 +2,6 @@
 /** Keep the live countdown outside the two moving workspace panels. */
 WorkTimeApp.ui.createCountdownFocus = function ({ panel, button, onChange }) {
   const compat = WorkTimeApp.ui.animationCompat;
-  const preference = compat?.preference();
   let session = null,
     state = "closed",
     animations = [],
@@ -70,7 +69,7 @@ WorkTimeApp.ui.createCountdownFocus = function ({ panel, button, onChange }) {
     const buttonOpacity = getComputedStyle(button).opacity;
     document.body.classList.add("is-countdown-transitioning");
     stopMotion();
-    const animated = compat && !preference?.matches && !document.hidden;
+    const animated = compat && !document.hidden;
     const track = (
       element,
       frames,

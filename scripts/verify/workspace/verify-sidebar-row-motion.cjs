@@ -547,6 +547,10 @@ async function verifyPanels() {
     parent.append(n);
     return n;
   };
+  const background = node(new f.Node("html"), "body", "background");
+  background.append(f.workspace);
+  const workMain = node(f.workspace, "section", "workMain", "work-main panel");
+  workMain.append(f.root);
   const header = node(f.root, "header", "oaHeader", "oa-entry");
   const open = node(header, "button", "importOpen");
   const stage = node(f.root, "div", "leftStage", "left-page-viewport", 50, 450);
@@ -578,7 +582,8 @@ async function verifyPanels() {
   const editor = node(f.workspace, "aside", "editor", "editor");
   const settings = node(editor, "section", "settingsPane");
   settings.hidden = true;
-  node(f.workspace, "button", "pageSettingsOpen");
+  const settingsButton = node(workMain, "button", "pageSettingsOpen");
+  const outside = node(editor, "button", "editorAction");
   const tabs = node(settings, "div", "settingsTabs", "settings-tabs");
   const tab = node(tabs, "button", "settingsWorkTab");
   tab.setAttribute("data-settings-command", "work");
@@ -679,11 +684,11 @@ async function verifyPanels() {
   assert.equal(cards.getAttribute("data-left-place"), "center");
   assert.equal(f.document.activeElement, open);
 
-  const outside = f.document.getElementById("pageSettingsOpen");
-  const click = (target) => {
+  const click = (target, init = {}) => {
     const event = {
       type: "click",
       target,
+      ...init,
       defaultPrevented: false,
       propagationStopped: false,
       preventDefault() {
@@ -696,6 +701,22 @@ async function verifyPanels() {
     f.document.dispatchEvent(event);
     return event;
   };
+  let focused = true;
+  f.document.hasFocus = () => focused;
+  const setWindowFocus = (value, timeStamp) => {
+    focused = value;
+    f.window.dispatchEvent({ type: value ? "focus" : "blur", timeStamp });
+  };
+  const pointerDown = (target, timeStamp) =>
+    f.document.dispatchEvent({
+      type: "pointerdown",
+      target,
+      timeStamp,
+      pointerId: 1,
+      isPrimary: true,
+      button: 0,
+    });
+  const pointerClick = (target) => click(target, { detail: 1, pointerId: 1 });
   panels.open("importDialog", { motionDuration: 0 });
   assert.equal(f.frames.size, 0);
   click(input);
@@ -710,11 +731,24 @@ async function verifyPanels() {
   };
   assert(!click(deleteConfirm).defaultPrevented);
   assert(records.historyAction, "A click inside the modal keeps it open");
-  const dismissal = click(outside);
+  for (const target of [background, f.workspace]) {
+    assert(!pointerClick(target).defaultPrevented);
+    assert(records.historyAction, "Only a panel click can dismiss the modal");
+  }
+  setWindowFocus(false, 10);
+  pointerDown(outside, 11);
+  setWindowFocus(true, 12);
+  assert(!pointerClick(outside).defaultPrevented);
+  assert(records.historyAction, "The window activation keeps the modal open");
+  pointerDown(outside, 13);
+  const dismissal = pointerClick(outside);
   assert(dismissal.defaultPrevented && dismissal.propagationStopped);
   assert.equal(records.historyAction, null);
   await complete(f);
   assert(imports.open, "The first outside click only dismisses the modal");
+  pointerClick(background);
+  pointerClick(f.workspace);
+  assert.equal(imports.getAttribute("data-left-place"), "center");
   outside.focus();
   const exit = click(outside);
   assert(!exit.defaultPrevented && !exit.propagationStopped);
@@ -731,26 +765,65 @@ async function verifyPanels() {
   panels.open("sourceDialog", { motionDuration: 0 });
   click(raw);
   assert.equal(source.getAttribute("data-left-place"), "center");
-  assert(click(sourceIcon).propagationStopped);
+  setWindowFocus(false, 20);
+  setWindowFocus(true, 22);
+  pointerDown(sourceIcon, 21);
+  assert(!pointerClick(sourceIcon).propagationStopped);
+  assert.equal(source.getAttribute("data-left-place"), "center");
+  pointerDown(sourceIcon, 23);
+  const entriesBeforeRepeat = sourceEntries;
+  const repeat = pointerClick(sourceIcon);
+  assert(!repeat.defaultPrevented && !repeat.propagationStopped);
+  panels.open("sourceDialog");
+  await complete(f);
+  assert(source.open && imports.open);
+  assert.equal(source.getAttribute("data-left-place"), "center");
+  assert.equal(
+    sourceEntries,
+    entriesBeforeRepeat,
+    "Keep the current detail page",
+  );
+  assert.equal(input.value, "retained draft");
+  const keyboardRepeat = click(sourceOpen);
+  assert(
+    !keyboardRepeat.defaultPrevented && !keyboardRepeat.propagationStopped,
+  );
+  click(outside);
   await complete(f);
   f.closeEvents();
   assert(!source.open && !imports.open);
   assert.equal(cards.getAttribute("data-left-place"), "center");
 
   panels.open("sourceDialog");
-  outside.focus();
-  click(outside);
+  setWindowFocus(false, 30);
+  setWindowFocus(true, 31);
+  settingsButton.focus();
+  pointerDown(settingsButton, 32);
+  pointerClick(settingsButton);
   await complete(f);
   f.closeEvents();
   assert(!source.open);
   assert.equal(cards.getAttribute("data-left-place"), "center");
-  assert.equal(f.document.activeElement, outside);
+  assert.equal(f.document.activeElement, settingsButton);
+  panels.open("importDialog", { motionDuration: 0 });
+  setWindowFocus(false, 40);
+  pointerDown(background, 41);
+  setWindowFocus(true, 42);
+  pointerClick(background);
+  pointerDown(outside, 43);
+  pointerClick(outside);
+  await complete(f);
+  f.closeEvents();
+  assert(!imports.open, "A background activation uses up the skipped click");
   await verifyNavigationExits(f, panels);
   imports.removeEventListener("sidebar-hide", onHidden);
   panels.dispose();
   assert(!Object.hasOwn(imports, "close") && !Object.hasOwn(source, "close"));
   assert.equal(f.app.ui.sidebarTransition, undefined);
   assert.equal(f.app.ui.revealSidebarRows, undefined);
+  assert.equal(f.document.listeners.get("pointerdown").size, 0);
+  assert.equal(f.document.listeners.get("pointercancel").size, 0);
+  assert.equal(f.window.listeners.get("focus").size, 0);
 }
 async function verifyHeldAdapter() {
   const f = fixture(),
@@ -971,12 +1044,15 @@ function verifyScrollCSS() {
     )["padding-inline"],
     "0.428571rem",
   );
-  assert.deepEqual(
-    declarations(
-      'body .summary-sidebar #sourceBody > .import-parsed-list > article[aria-current="true"]',
-    ),
-    { background: "var(--ui-highlight, var(--accent-light))" },
+  const currentRecordSelector =
+    'body .summary-sidebar #sourceBody > .import-parsed-list > article[aria-current="true"]';
+  const currentRecord = declarations(currentRecordSelector);
+  assert.equal(
+    currentRecord.background,
+    "var(--ui-highlight, var(--accent-light))",
   );
+  assert.equal(currentRecord["box-shadow"], "var(--source-record-outline)");
+  assert.match(currentRecord["--source-record-outline"], /^inset 0 0 0 1px/);
   const detailInsetSelector =
     "body .summary-sidebar #sourceDialog.import-detail-view #sourceBody > :is(.import-detail-toolbar, .import-detail-raw-label, .import-detail-raw-field, p)";
   const details = declarations(detailInsetSelector);
@@ -1016,6 +1092,10 @@ function verifyScrollCSS() {
     );
   } else cascade = source + "\n" + workspace;
   const publishedCSS = postcss.parse(cascade);
+  assert.equal(
+    declarations(currentRecordSelector, publishedCSS)["box-shadow"],
+    "var(--source-record-outline)",
+  );
   const heading = declarations(
     "body .summary-sidebar .sidebar-history-heading",
     publishedCSS,

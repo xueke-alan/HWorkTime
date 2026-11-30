@@ -5,8 +5,6 @@
   const history = new Map(),
     active = new Map(),
     cleanup = new Set();
-  const reduced = WorkTimeApp.ui.animationCompat.preference();
-  let unlisten;
   let disposed = true;
   let cleanupTimer = null,
     cleanupIdle = null;
@@ -176,7 +174,6 @@
             Number(oldValue.replace(decimal, "."));
       const animate =
         motion &&
-        !reduced.matches &&
         !WorkTimeApp.i18n.changing &&
         !document.hidden &&
         (animateInitial || old?.number != null) &&
@@ -350,7 +347,7 @@
     }
   }
   function reveal(root) {
-    if (document.hidden || reduced.matches) return settle();
+    if (document.hidden) return settle();
     for (const track of active.keys())
       if (!(root instanceof Element) || root.contains(track)) start(track);
   }
@@ -361,26 +358,17 @@
   function visibilityChanged() {
     if (document.hidden) settle();
   }
-  function preferenceChanged() {
-    if (reduced.matches) settle();
-  }
   function dispose() {
     if (disposed) return;
     disposed = true;
     settle();
     history.clear();
     previous = new WeakMap();
-    unlisten?.();
-    unlisten = null;
     document.removeEventListener("visibilitychange", visibilityChanged);
   }
   function mount() {
     if (!disposed) return;
     disposed = false;
-    unlisten = WorkTimeApp.ui.animationCompat.listen(
-      reduced,
-      preferenceChanged,
-    );
     document.addEventListener("visibilitychange", visibilityChanged);
   }
   WorkTimeApp.ui.numbers = { set, reveal, settle, mount, dispose };

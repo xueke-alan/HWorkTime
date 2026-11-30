@@ -8,7 +8,6 @@ WorkTimeApp.games.register({
     const gameStorage = WorkTimeApp.services.gameArchive.session();
     const rules = WorkTimeApp.games.rules2048;
     const compat = WorkTimeApp.ui.animationCompat;
-    const reduced = compat.preference();
     const key = "worktime.games.2048.v1";
     const t = (name) => WorkTimeApp.i18n.t("games.puzzle." + name);
     let state,
@@ -340,7 +339,7 @@ WorkTimeApp.games.register({
       moving = false;
     }
     async function animateTurn(result, duration = 230) {
-      if (reduced.matches || paused || !board.clientWidth) {
+      if (paused || !board.clientWidth) {
         render();
         return;
       }
@@ -541,12 +540,6 @@ WorkTimeApp.games.register({
     board.addEventListener("pointercancel", clearPointer, { signal });
     board.addEventListener("lostpointercapture", clearPointer, { signal });
     document.addEventListener("worktime:languagechange", render, { signal });
-    const unlisten = compat.listen(reduced, () => {
-      if (reduced.matches) {
-        stopMotion();
-        render();
-      }
-    });
     signal.addEventListener(
       "abort",
       () => {
@@ -586,7 +579,6 @@ WorkTimeApp.games.register({
         stopAI();
         clearPointer();
         stopMotion();
-        unlisten();
         root.remove();
       },
     };

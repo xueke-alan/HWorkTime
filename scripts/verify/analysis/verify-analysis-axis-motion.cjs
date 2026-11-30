@@ -1143,7 +1143,7 @@ for (const start of [80, 440, 800]) {
   frame(now);
   assert.equal(band.getAttribute("width"), "0");
 }
-// Reduced-motion updates settle directly to the new scale.
+// Nonanimated redraws settle directly to the new scale.
 preference.matches = true;
 renderer.animated = false;
 renderer.syncMarkup(dateColors, dateMarkup(true));
@@ -1185,5 +1185,5 @@ assert.equal(legend.querySelector('[data-key="late"]').style.opacity, "");
 renderer.syncMarkup(legend, legendMarkup(1260));
 assert.equal(legend.querySelector('[data-key="late"]').dataset.active, "false");
 console.log(
-  "Shared 1100ms chart timeline, synchronized data marks, 300ms bounded reveal, fixed bands, axis handoff, month lengths, interrupted reversals and reduced motion verified without a browser.",
+  "Shared 1100ms chart timeline, synchronized data marks, 300ms bounded reveal, fixed bands, axis handoff, month lengths, interrupted reversals and direct redraws verified without a browser.",
 );

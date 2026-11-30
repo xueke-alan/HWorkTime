@@ -118,10 +118,7 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
       paintToolbarControl(control);
       return Promise.resolve();
     }
-    if (
-      document.hidden ||
-      WorkTimeApp.ui.animationCompat.preference().matches
-    ) {
+    if (document.hidden) {
       toolbarShown = control;
       paintToolbarControl(control);
       return Promise.resolve();
@@ -134,9 +131,7 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
       while (valid() && toolbarShown !== toolbarWanted) {
         const outgoing = toolbarShown,
           incoming = toolbarWanted;
-        const animated =
-          !document.hidden &&
-          !WorkTimeApp.ui.animationCompat.preference().matches;
+        const animated = !document.hidden;
         if (outgoing) {
           if (outgoing.contains(document.activeElement))
             WorkTimeApp.ui.workspaceViews.focusMenu();
@@ -336,9 +331,7 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
         model.yearViewMode = mode;
         yearDisplayValue = mode;
         document.dispatchEvent(new Event("worktime:yearviewselect"));
-        const animated =
-          !document.hidden &&
-          !WorkTimeApp.ui.animationCompat.preference().matches;
+        const animated = !document.hidden;
         if (!valid()) return;
         const grid = $("yearCalendar");
         const motion = WorkTimeApp.ui.motion.calendar;

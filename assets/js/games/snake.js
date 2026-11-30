@@ -42,7 +42,6 @@ WorkTimeApp.games.register({
     const key = "worktime.games.snake.v1";
     const t = (name, params) =>
       WorkTimeApp.i18n.t("games.snake." + name, params);
-    const reduced = WorkTimeApp.ui.animationCompat.preference();
     let state = rules.create(),
       best = { classic: 0, wrap: 0, rush: 0 },
       saveFailed = false;
@@ -397,7 +396,7 @@ WorkTimeApp.games.register({
       ctx.clearRect(0, 0, width, canvas.height);
       const unit = width / state.columns;
       ctx.save();
-      if (impact && !reduced.matches && impact.elapsed < 260) {
+      if (impact && impact.elapsed < 260) {
         const kick =
           Math.sin(impact.elapsed * 0.1) *
           (1 - impact.elapsed / 260) *
@@ -589,26 +588,20 @@ WorkTimeApp.games.register({
           y = (impact.y + 0.5) * unit;
         ctx.globalAlpha = (1 - progress) * 0.8;
         ctx.fillStyle = colors.food;
-        if (reduced.matches) {
-          ctx.beginPath();
-          ctx.arc(x, y, unit * 0.55, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          ctx.strokeStyle = colors.food;
-          ctx.lineWidth = unit * 0.09;
-          ctx.beginPath();
-          ctx.arc(x, y, unit * (0.35 + progress * 1.15), 0, Math.PI * 2);
-          ctx.stroke();
-          for (let i = 0; i < 8; i++) {
-            const angle = (i * Math.PI) / 4;
-            const distance = unit * (0.3 + progress * 1.3);
-            ctx.fillRect(
-              x + Math.cos(angle) * distance - unit * 0.06,
-              y + Math.sin(angle) * distance - unit * 0.06,
-              unit * 0.12,
-              unit * 0.12,
-            );
-          }
+        ctx.strokeStyle = colors.food;
+        ctx.lineWidth = unit * 0.09;
+        ctx.beginPath();
+        ctx.arc(x, y, unit * (0.35 + progress * 1.15), 0, Math.PI * 2);
+        ctx.stroke();
+        for (let i = 0; i < 8; i++) {
+          const angle = (i * Math.PI) / 4;
+          const distance = unit * (0.3 + progress * 1.3);
+          ctx.fillRect(
+            x + Math.cos(angle) * distance - unit * 0.06,
+            y + Math.sin(angle) * distance - unit * 0.06,
+            unit * 0.12,
+            unit * 0.12,
+          );
         }
       }
       ctx.globalAlpha = 1;
@@ -650,7 +643,7 @@ WorkTimeApp.games.register({
         previous = state.body;
         const old = state;
         state = rules.step(state, queue.shift() || state.direction);
-        if (state.score !== old.score && !reduced.matches)
+        if (state.score !== old.score)
           effects.push({
             ...state.body[0],
             life: state.eaten === old.eaten ? 700 : 350,
@@ -670,8 +663,8 @@ WorkTimeApp.games.register({
                 : Math.max(0, Math.min(extent - 1, value));
             impact = {
               elapsed: 0,
-              hold: reduced.matches ? 160 : 420,
-              fade: reduced.matches ? 240 : 680,
+              hold: 420,
+              fade: 680,
               dx,
               dy,
               x: contact(state.body[0].x + dx, state.columns),
@@ -685,7 +678,7 @@ WorkTimeApp.games.register({
       effects.forEach((effect) => (effect.life -= delta));
       effects = effects.filter((effect) => effect.life > 0);
       draw(
-        reduced.matches || state.status !== "playing"
+        state.status !== "playing"
           ? 1
           : Math.min(1, accumulator / rules.interval(state)),
       );

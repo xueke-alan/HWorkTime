@@ -6,7 +6,8 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
   weatherLayer,
   numbers,
 }) {
-  let calendarMarkup = "";
+  let calendarMarkup = "",
+    calendarAgenda = false;
   const calendarNodes = new Map(),
     markup = new WeakMap();
   const bodyContents = new WeakMap();
@@ -21,7 +22,6 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
   const plannedAnimations = new WeakMap();
   const dataReveals = new Map();
   const dataExits = new Set();
-  const sourceAnimations = new Map();
   const dataSelectors = [".daytime-content", ".dayhours", ".day-average"];
   const sourceSelectors = [
     ".record-source-dot.oa",
@@ -30,11 +30,10 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
   const revealSelectors = [...dataSelectors, ...sourceSelectors, ".daykind"];
   const hasData = (field) =>
     !!field && (!!field.textContent.trim() || field.children.length > 0);
-  function stopSourceAnimation(dot) {
-    const active = sourceAnimations.get(dot);
-    if (!active) return;
-    sourceAnimations.delete(dot);
-    active.cancel();
+  function clearSourceTransitions(container) {
+    for (const dot of container?.querySelectorAll("[data-source-transition]") ||
+      [])
+      dot.removeAttribute("data-source-transition");
   }
   function stopDataExit(active) {
     dataExits.delete(active);
@@ -405,24 +404,22 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
       pageTravel = ["horizontal", "month"].includes(
         container.dataset.calendarTravel,
       ),
+      agenda = Boolean(container.closest(".agenda-mode")),
+      animatePlanned =
+        animateContent && !pageTravel && !document.hidden && !agenda,
       revealData =
-        animateContent &&
-        !pageTravel &&
-        !document.hidden &&
-        !document.documentElement?.classList.contains("app-loading") &&
-        !WorkTimeApp.ui.animationCompat.preference().matches &&
-        !container.closest(".agenda-mode");
+        animatePlanned &&
+        !document.documentElement?.classList.contains("app-loading");
     if (!revealData) {
       for (const field of dataReveals.keys()) stopDataReveal(field);
       for (const active of dataExits) stopDataExit(active);
-      for (const dot of sourceAnimations.keys()) stopSourceAnimation(dot);
+      clearSourceTransitions(container);
     }
-    if (html === calendarMarkup) return;
+    if (html === calendarMarkup && agenda === calendarAgenda) return;
     const focused = document.activeElement,
       focusDate = focused?.closest(".day[data-date]")?.dataset.date,
       focusSource = focused?.matches(".source-toggle");
     const next = new Map();
-    const travel = container.dataset.calendarTravel;
     const template = document.createElement("template");
     template.innerHTML = html;
     for (const label of template.content.querySelectorAll(
@@ -463,22 +460,37 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
       })),
     );
     const artworkMotions = [],
-      sourceMotions = [],
       plannedMotions = [],
       dataMotions = [],
       exitingData = [];
     candidates.forEach((candidate, index) => {
       const key = nodeKey(candidate, index),
         previous = calendarNodes.get(key),
-        source = candidate.outerHTML,
-        candidateContent = candidate.innerHTML,
+        element = surfaces[index],
+        source = candidate.outerHTML;
+      const currentCard =
+        previous?.element === element && element.parentElement === container
+          ? element
+          : null;
+      // Comparing canonical markup first leaves running effects and number
+      // nodes untouched when another date is edited.
+      if (
+        currentCard &&
+        previous.source === source &&
+        calendarAgenda === agenda
+      ) {
+        if (!animatePlanned) stopPlannedAnimation(currentCard);
+        next.set(key, previous);
+        return;
+      }
+      const candidateContent = candidate.innerHTML,
         headerMarkup = candidate.querySelector(".daytop")?.outerHTML,
         bodies = [...candidate.children].filter((element) =>
           element.matches(".daytime, .dayhours, .day-footer"),
         ),
         bodyMarkup = bodies.map((element) => element.outerHTML);
       const numberFields =
-        candidate.matches(".day") && !container.closest(".agenda-mode")
+        candidate.matches(".day") && !agenda
           ? numberSelectors.flatMap((selector) =>
               [...candidate.querySelectorAll(selector)].map((field, index) => ({
                 selector,
@@ -486,27 +498,13 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
                 value: field.textContent,
                 minutes: field.dataset.minutes,
                 group: dataSelectors.find((group) => field.closest(group)),
-                previous: previous?.element.querySelectorAll(selector)[index],
+                previous: currentCard?.querySelectorAll(selector)[index],
               })),
             )
           : [];
-      const element = surfaces[index];
-      let sourceMotion, retainedTime;
-      const currentCard =
-          previous?.element.parentElement === container
-            ? previous.element
-            : null,
-        // Navigation owns all incoming month content, including new dates,
-        // so number and summary reveals cannot run ahead of their column.
-        pageTravel = travel === "horizontal" || travel === "month",
-        oldSummary = currentCard?.querySelector(".day-planned-summary"),
-        nextSummary = candidate.querySelector(".day-planned-summary"),
-        animatePlanned =
-          animateContent &&
-          !pageTravel &&
-          !WorkTimeApp.ui.animationCompat.preference().matches &&
-          !document.hidden &&
-          !container.closest(".agenda-mode");
+      let retainedTime;
+      const oldSummary = currentCard?.querySelector(".day-planned-summary"),
+        nextSummary = candidate.querySelector(".day-planned-summary");
       if (Boolean(oldSummary) !== Boolean(nextSummary)) {
         const active = currentCard && plannedAnimations.get(currentCard),
           opacity = !animatePlanned
@@ -631,14 +629,13 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
         candidate.querySelector(plan.selector).style.opacity = String(
           plan.from,
         );
-      if (previous && previous.element.parentElement === container) {
+      if (currentCard) {
         if (previous.source !== source) {
           if (
             animateContent &&
             !pageTravel &&
             element.matches(".day") &&
             artworkKey(element) !== artworkKey(candidate) &&
-            !WorkTimeApp.ui.animationCompat.preference().matches &&
             !document.hidden
           )
             artworkMotions.push({
@@ -655,7 +652,7 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
               element.setAttribute(attribute.name, value);
           }
           if (previous.content !== candidateContent) {
-            // Keep the painted positions so redraws and rapid clicks stay smooth.
+            // Only retained icons can transition between source priorities.
             const sourceToggle = element.querySelector(".source-toggle"),
               nextSourceToggle = candidate.querySelector(".source-toggle");
             if (
@@ -666,15 +663,14 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
               if (
                 revealData &&
                 sourceToggle.getAttribute("aria-pressed") !==
-                  nextSourceToggle.getAttribute("aria-pressed") &&
-                !WorkTimeApp.ui.animationCompat.preference().matches
-              )
-                sourceMotion = [
-                  ...sourceToggle.querySelectorAll(".record-source-dot"),
-                ].map((dot) => ({
-                  dot,
-                  transform: getComputedStyle(dot).transform,
-                }));
+                  nextSourceToggle.getAttribute("aria-pressed")
+              ) {
+                for (const dot of sourceToggle.querySelectorAll(
+                  ".record-source-dot",
+                ))
+                  if (!dot.hasAttribute("data-source-transition"))
+                    dot.setAttribute("data-source-transition", "");
+              }
               retainedTime = sourceToggle.closest(".daytime");
               updateSourceContent(
                 retainedTime,
@@ -761,8 +757,7 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
           if (element.querySelector(".calendar-weather-icon"))
             element.classList.add("has-weather");
         }
-      }
-      if (!currentCard) {
+      } else {
         for (const attribute of candidate.attributes)
           element.setAttribute(attribute.name, attribute.value);
         element.replaceChildren(...candidate.childNodes);
@@ -834,9 +829,6 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
           motion: numberMotion,
         });
       }
-      for (const { dot, transform } of sourceMotion || []) {
-        sourceMotions.push({ dot, transform });
-      }
       for (const plan of pendingData.values()) {
         const field = element.querySelector(plan.selector);
         if (field && field !== plan.previous)
@@ -861,12 +853,11 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
     calendarNodes.clear();
     for (const [key, value] of next) calendarNodes.set(key, value);
     calendarMarkup = html;
+    calendarAgenda = agenda;
     for (const field of dataReveals.keys())
       if (!container.contains(field)) stopDataReveal(field);
     for (const active of dataExits)
       if (!container.contains(active.card)) stopDataExit(active);
-    for (const dot of sourceAnimations.keys())
-      if (!container.contains(dot)) stopSourceAnimation(dot);
     for (const { card, snapshot } of exitingData) {
       card.append(snapshot);
       const handle = WorkTimeApp.ui.animationCompat.animate(
@@ -928,26 +919,6 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
       layers,
       next: artworkLayers(card),
     }));
-    // Capture the painted start above, then release the previous effect before
-    // reading the new class's resting transform. Otherwise rapid switches read
-    // the running effect as their destination and snap when it is cancelled.
-    for (const { dot } of sourceMotions) stopSourceAnimation(dot);
-    const plans = sourceMotions.map(({ dot, transform }) => ({
-      element: dot,
-      frames: [{ transform }, { transform: getComputedStyle(dot).transform }],
-      options: {
-        duration: WorkTimeApp.ui.motion.calendar.navigationDuration,
-        easing: WorkTimeApp.ui.motion.calendar.easing,
-      },
-    }));
-    const handles = WorkTimeApp.ui.motion.animateCalendar(plans);
-    sourceMotions.forEach(({ dot }, index) => {
-      const handle = handles[index];
-      sourceAnimations.set(dot, handle);
-      handle.finished.then(() => {
-        if (sourceAnimations.get(dot) === handle) sourceAnimations.delete(dot);
-      });
-    });
     for (const { card, layers, next } of artworkPlans) {
       const timing = {
         duration: WorkTimeApp.ui.motion.calendar.contentDuration,
@@ -985,7 +956,7 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
     dispose() {
       for (const field of dataReveals.keys()) stopDataReveal(field);
       for (const active of dataExits) stopDataExit(active);
-      for (const dot of sourceAnimations.keys()) stopSourceAnimation(dot);
+      clearSourceTransitions($("calendar"));
     },
     updateHTML,
     updateText,

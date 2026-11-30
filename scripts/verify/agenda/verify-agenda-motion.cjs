@@ -375,9 +375,6 @@ async function verify() {
               Element.prototype.animate = window.originalEntranceAnimate;
             });
             await page.emulateMedia({ reducedMotion: "reduce" });
-            await page.waitForFunction(
-              () => document.documentElement.dataset.reducedMotion === "true",
-            );
             await toggleAgenda(page);
             await settled();
             continue;
@@ -398,8 +395,6 @@ async function verify() {
                     chips: document.querySelectorAll("#calendar .agenda-chip")
                       .length,
                     title: document.getElementById("monthTitle").textContent,
-                    reduced:
-                      WorkTimeApp.ui.animationCompat.preference().matches,
                     active: document
                       .getElementById("agendaMode")
                       .getAttribute("aria-pressed"),

@@ -11,16 +11,14 @@
   font-display: swap;
   unicode-range: U+0000-024F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF;
 }
-/* Match the list's top inset while keeping the category rail close to the right edge. */
 body .editor .sidebar-functions .date-info-area > #editorInfo {
   --notice-gutter: 6px;
-  --notice-rail-inset: 2px;
-  --notice-rail-width: 32px;
   --notice-scroll-gap: 10px;
   --notification-font: "HWorkTime Notification Latin", var(--font-ui-medium);
   position: relative;
   display: block;
-  padding: 0 var(--notice-rail-inset) 0 var(--notice-gutter);
+  padding-block: 0;
+  padding-inline: var(--notice-gutter) 0;
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -31,9 +29,9 @@ body .editor #editorInfo :where(*) {
 body .editor #editorInfo .notification-summary {
   position: absolute;
   inset-block: 6px;
-  inset-inline-end: var(--notice-rail-inset);
+  inset-inline-end: 0;
   z-index: 2;
-  width: var(--notice-rail-width);
+  width: var(--sidebar-tab-width);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -78,7 +76,7 @@ body .editor #editorInfo .notification-total {
   flex: none;
   gap: 2px;
   box-sizing: border-box;
-  width: var(--notice-rail-width);
+  width: 100%;
   min-width: 0;
   height: 40px;
   min-height: 40px;
@@ -132,7 +130,7 @@ body .editor #editorInfo .notification-list {
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
-  width: calc(100% - var(--notice-rail-width) - var(--notice-gutter));
+  width: calc(100% - var(--sidebar-tab-width) - var(--notice-gutter));
   height: 100%;
   box-sizing: border-box;
   min-width: 0;
@@ -151,9 +149,7 @@ body .editor #editorInfo .notification-scroll-track {
   position: absolute;
   z-index: 1;
   inset-block: 6px;
-  inset-inline-end: calc(
-    var(--notice-rail-inset) + var(--notice-rail-width) + var(--notice-gutter)
-  );
+  inset-inline-end: calc(var(--sidebar-tab-width) + var(--notice-gutter));
   width: var(--notice-scroll-gap);
   cursor: pointer;
   touch-action: none;
@@ -210,11 +206,7 @@ body .editor #editorInfo .info-notification {
   border: 0;
   border-radius: 0;
   box-shadow: none;
-  background: color-mix(
-    in srgb,
-    var(--ui-accent, var(--accent)) 8%,
-    var(--theme-surface-paper, var(--paper))
-  );
+  background: var(--ui-badge-info-surface);
   color: var(--ui-text, var(--ink));
   font-size: 13px;
   line-height: 1.5;

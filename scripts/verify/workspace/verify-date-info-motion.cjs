@@ -226,9 +226,15 @@ async function verify() {
   race.motion.dispose();
   assert(!retry.current());
 
-  for (const state of ["reduced", "hidden", "unsupported", "throwing"]) {
+  const systemPreference = fixture();
+  systemPreference.reduced();
+  request = systemPreference.motion.begin("festivals:2026-10-01:zh-CN");
+  systemPreference.show(request);
+  assert.equal(systemPreference.effects.length, 1);
+  systemPreference.motion.dispose();
+
+  for (const state of ["hidden", "unsupported", "throwing"]) {
     const f = fixture();
-    if (state === "reduced") f.reduced();
     if (state === "hidden") f.document.hidden = true;
     if (state === "unsupported") f.panel.animate = undefined;
     if (state === "throwing")

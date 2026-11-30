@@ -85,10 +85,6 @@
   opacity: 0;
   animation: calendar-today-attention 800ms ease-out;
 }
-.calendar .day > .calendar-today-attention.is-static {
-  animation: none;
-  opacity: 1;
-}
 .calendar-navigation-copy .calendar-today-attention {
   display: none;
 }
@@ -636,13 +632,18 @@ body .calendar .day-next-day.manual-time {
   margin: 0;
   transform-origin: left bottom;
 }
+/* Keep the layer hint on switched icons across the resting pose. */
+.calendar .day .source-toggle > .record-source-dot[data-source-transition] {
+  will-change: transform;
+  transition: transform 320ms var(--motion-ease);
+}
 .calendar .day .source-toggle.oa > .manual,
 .calendar .day .source-toggle.manual > .oa {
   transform: translateX(calc(var(--source-icon-size) + 3px)) scale(0.75);
 }
 .calendar .day .source-toggle.oa > .oa,
 .calendar .day .source-toggle.manual > .manual {
-  transform: translateX(0);
+  transform: translateX(0) scale(1);
 }
 body .calendar .day-time-end + :is(.record-source-dot, .source-toggle) {
   margin-left: 3px;
@@ -662,18 +663,16 @@ body .calendar .day-time-end + :is(.record-source-dot, .source-toggle) {
 .day-status-tags {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 3px 4px;
+  flex-wrap: nowrap;
+  gap: 4px;
   min-width: 0;
+  overflow: clip;
 }
 .day-status-tags > div {
   display: flex;
   align-items: center;
   min-width: 0;
   max-width: 100%;
-}
-.day-status-tags:empty {
-  display: none;
 }
 .daystatus:has(.muted) {
   color: var(--theme-text-muted, #94a297);
@@ -689,10 +688,12 @@ body .calendar .day-footer {
   margin-top: -0.285714rem;
 }
 body .calendar .day-footer .daystatus {
+  --day-status-height: 20px;
   grid-column: 1;
   grid-row: 2;
   align-self: end;
   min-width: 0;
+  height: var(--day-status-height);
   margin-top: 0;
   /* Let tags use the card gutter while keeping the data rows aligned. */
   margin-inline: calc(4px - var(--day-inline-padding, 9px));
@@ -705,8 +706,8 @@ body .calendar .day-footer .daystatus > * {
 body .calendar .day-footer .daystatus .pill {
   box-sizing: border-box;
   flex: none;
-  height: 20px;
-  min-height: 20px;
+  height: var(--day-status-height);
+  min-height: var(--day-status-height);
   max-width: 100%;
   padding: 0 4px;
   font-size: 11px;
@@ -737,32 +738,10 @@ body .calendar .day-footer .day-average {
   overflow: visible;
 }
 body .calendar .day-footer:not(:has(.day-average:not(:empty))) {
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: minmax(max-content, 1fr);
 }
 body .calendar .day-footer:not(:has(.day-average:not(:empty))) .daystatus {
   grid-row: 1;
-}
-body
-  .calendar
-  .day-footer:not(:has(.day-status-tags:not(:empty), .worktime-corner)) {
-  grid-template-rows: auto;
-}
-body
-  .calendar
-  .day-footer
-  .daystatus:not(:has(.day-status-tags:not(:empty), .worktime-corner)) {
-  display: none;
-}
-body
-  .calendar
-  .day-footer:not(
-    :has(
-      .day-status-tags:not(:empty),
-      .worktime-corner,
-      .day-average:not(:empty)
-    )
-  ) {
-  display: none;
 }
 .calendar-foot {
   border-color: var(--theme-border-soft, #ecf1ed);
@@ -2773,17 +2752,6 @@ body .calendar .day-date .daynum-text .summary-number-column {
     filter: opacity(0);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .calendar
-    .day
-    :is(
-      .overtime-application-trigger,
-      .calendar-weather-icon,
-      .calendar-weather-outgoing
-    ) {
-    transition: none;
-  }
-}
 .calendar.is-batch-editing
   .day
   > :is(.calendar-weather-icon, .calendar-weather-outgoing) {
@@ -3073,12 +3041,6 @@ body .calendar .date-marker-track[data-count="6"] {
   }
   100% {
     transform: translateY(-600%);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  body .calendar .date-markers > .date-marker-track {
-    animation: none;
-    transform: none;
   }
 }
 .calendar-navigation-columns > #calendar .date-marker-track {

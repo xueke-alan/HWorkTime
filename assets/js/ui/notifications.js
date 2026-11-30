@@ -52,13 +52,10 @@ WorkTimeApp.ui.createNotifications = function (options) {
         !list.clientHeight
       )
         return;
-      const reduced = window.matchMedia?.(
-        "(prefers-reduced-motion: reduce)",
-      ).matches;
-      following = !reduced;
+      following = true;
       list.scrollTo({
         top: list.scrollHeight,
-        behavior: reduced ? "instant" : "smooth",
+        behavior: "smooth",
       });
       scrollbar?.refresh();
       pendingScroll = false;

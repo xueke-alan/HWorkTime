@@ -8,7 +8,6 @@ WorkTimeApp.ui.createCalendarWeather = function ({
 }) {
   let disposed = false;
   const compat = WorkTimeApp.ui.animationCompat;
-  const reducedMotion = compat.preference();
   const animations = new Map();
   const decodes = new Map();
   const revisions = new WeakMap();
@@ -34,7 +33,7 @@ WorkTimeApp.ui.createCalendarWeather = function ({
     if (!picture) return;
     const opacity = getComputedStyle(picture).opacity;
     cancel(picture);
-    if (reducedMotion.matches || document.hidden) return picture.remove();
+    if (document.hidden) return picture.remove();
     picture.style.opacity = "";
     picture.classList.replace(
       "calendar-weather-icon",
@@ -57,7 +56,6 @@ WorkTimeApp.ui.createCalendarWeather = function ({
       calendar.parentElement?.classList.contains(
         "calendar-navigation-columns",
       ) ||
-      reducedMotion.matches ||
       document.hidden ||
       typeof picture.animate !== "function"
     )
@@ -78,7 +76,7 @@ WorkTimeApp.ui.createCalendarWeather = function ({
         return;
       decodes.delete(picture);
       picture.style.opacity = "";
-      if (reducedMotion.matches || document.hidden) return;
+      if (document.hidden) return;
       const opacity = getComputedStyle(picture).opacity;
       animate(picture, [{ opacity: 0 }, { opacity }], {
         duration: 300,
@@ -186,9 +184,6 @@ WorkTimeApp.ui.createCalendarWeather = function ({
         picture.remove();
     }
   }
-  const unlisten = compat.listen(reducedMotion, () => {
-    if (reducedMotion.matches) settle();
-  });
   function visibilityChanged() {
     if (disposed) return;
     if (document.hidden) return settle();
@@ -205,7 +200,6 @@ WorkTimeApp.ui.createCalendarWeather = function ({
     disposed = true;
     unsubscribe();
     unsubscribePreferences();
-    unlisten();
     document.removeEventListener("visibilitychange", visibilityChanged);
     weather.setDemand("calendar", false);
     settle();

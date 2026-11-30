@@ -10,7 +10,6 @@ WorkTimeApp.games.register({
     const levels = WorkTimeApp.data.klotski;
     const archive = WorkTimeApp.services.gameArchive;
     const compat = WorkTimeApp.ui.animationCompat;
-    const reduced = compat.preference();
     let winPending = false,
       escaped = false,
       winRevision = 0,
@@ -271,7 +270,7 @@ WorkTimeApp.games.register({
       const target = element.getBoundingClientRect();
       const x = from.left - target.left,
         y = from.top - target.top;
-      if (reduced.matches || (Math.abs(x) < 0.5 && Math.abs(y) < 0.5)) {
+      if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5) {
         element.classList.remove("is-settling");
         return null;
       }
@@ -405,24 +404,22 @@ WorkTimeApp.games.register({
         !visible
       )
         return;
-      if (!reduced.matches) {
-        // Let the final grid translation settle before Cao Cao exits below it.
-        escapeAnimation = compat.animate(
-          pieceButtons[0],
-          [
-            { transform: "translateY(0)", opacity: 1, offset: 0 },
-            { transform: "translateY(30%)", opacity: 1, offset: 0.35 },
-            { transform: "translateY(110%)", opacity: 0, offset: 1 },
-          ],
-          {
-            delay: settlement ? 0 : 120,
-            duration: 780,
-            easing: "cubic-bezier(0.4, 0, 0.2, 1)",
-            fill: "both",
-          },
-        );
-        await escapeAnimation.finished;
-      }
+      // Let the final grid translation settle before Cao Cao exits below it.
+      escapeAnimation = compat.animate(
+        pieceButtons[0],
+        [
+          { transform: "translateY(0)", opacity: 1, offset: 0 },
+          { transform: "translateY(30%)", opacity: 1, offset: 0.35 },
+          { transform: "translateY(110%)", opacity: 0, offset: 1 },
+        ],
+        {
+          delay: settlement ? 0 : 120,
+          duration: 780,
+          easing: "cubic-bezier(0.4, 0, 0.2, 1)",
+          fill: "both",
+        },
+      );
+      await escapeAnimation.finished;
       if (
         revision !== winRevision ||
         disposed ||
@@ -435,12 +432,10 @@ WorkTimeApp.games.register({
       winPending = false;
       escaped = true;
       renderResult();
-      if (!reduced.matches)
-        coverAnimation = compat.animate(
-          cover,
-          [{ opacity: 0 }, { opacity: 1 }],
-          { duration: 220, easing: "ease-out" },
-        );
+      coverAnimation = compat.animate(cover, [{ opacity: 0 }, { opacity: 1 }], {
+        duration: 220,
+        easing: "ease-out",
+      });
       resultView.focus("klotski", "next");
     }
     function showChooser() {
@@ -827,13 +822,6 @@ WorkTimeApp.games.register({
       save();
     });
     listen(document, "worktime:languagechange", render);
-    const releaseMotionPreference = compat.listen(reduced, () => {
-      cancelDrag();
-      if (winPending || coverAnimation) {
-        stopWin();
-        renderResult();
-      }
-    });
     const timer = setInterval(() => {
       tick();
       if (!choosing) renderStats();
@@ -844,7 +832,6 @@ WorkTimeApp.games.register({
       tick();
       cancelDrag();
       stopWin();
-      releaseMotionPreference();
       disposed = true;
       clearInterval(timer);
       save();

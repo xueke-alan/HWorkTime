@@ -345,9 +345,9 @@ body .editor .day-imported-stage {
   align-items: center;
 }
 body .editor .day-imported-clocks {
-  display: flex;
+  display: grid;
+  grid-template-columns: max-content 16px max-content;
   align-items: center;
-  gap: 4px;
   min-height: 28px;
   margin: 0;
   font-size: 18px;
@@ -359,21 +359,43 @@ body .editor .day-imported-range {
   align-items: baseline;
   gap: 4px;
 }
-body .editor .day-imported-range .day-imported-source-button.ant-btn {
+body .editor .day-imported-status {
+  --day-imported-status-fade: 120ms;
+  display: grid;
+  align-self: stretch;
+  align-items: center;
+}
+body .editor .day-imported-status > .day-imported-status-item {
+  grid-area: 1 / 1;
+  justify-self: start;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity var(--day-imported-status-fade) ease,
+    visibility 0s linear;
+  transition-delay: var(--day-imported-status-fade);
+}
+body
+  .editor
+  .day-imported-status
+  > .day-imported-status-item[aria-hidden="true"] {
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition-delay: 0s, var(--day-imported-status-fade);
+}
+body .editor .day-imported-source-button.ant-btn {
   --icon-size-button: 18px;
   --ant-btn-bg-color-hover: transparent;
   --ant-btn-bg-color-active: transparent;
   --ant-btn-text-color-hover: var(--ui-accent, var(--accent));
   --ant-btn-text-color-active: var(--ant-btn-text-color);
+  align-self: end;
   width: 18px;
   min-width: 18px;
   height: 18px;
-  margin-inline-start: 8px;
+  margin-block-end: 2px;
   padding: 0;
-  translate: 0 4px;
-}
-body .editor .day-imported-source-button.ant-btn[hidden] {
-  display: none;
 }
 body .editor .day-imported-source-button.ant-btn:hover {
   --ant-btn-text-color-active: var(--ant-btn-text-color-hover);
@@ -382,7 +404,7 @@ body .editor .day-imported-source-button.ant-btn:not(:hover, :focus-visible) {
   --ant-btn-text-color: var(--muted);
 }
 body .editor .day-imported-clocks sup {
-  align-self: center;
+  justify-self: center;
   color: var(--muted);
   font-size: 12px;
 }
@@ -404,47 +426,26 @@ body .editor .day-imported-clock .summary-number-clock-separator {
   margin-inline: 1px;
 }
 body .editor .day-imported-no-data {
-  position: relative;
-  top: -1px;
-  flex: none;
-  margin-inline-start: 12px;
   color: var(--clock-placeholder);
   font-size: 18px;
   font-weight: 700;
   line-height: 1.3;
   white-space: nowrap;
-  opacity: 1;
-  visibility: visible;
-  transition:
-    opacity 240ms ease,
-    visibility 0s linear;
 }
-body .editor .day-imported-no-data.is-hidden {
-  opacity: 0;
+body .editor #dayImportedNext[aria-hidden="true"] {
   visibility: hidden;
-  transition-delay: 0s, 240ms;
-}
-@media (prefers-reduced-motion: reduce) {
-  body .editor #dayImportedNoData {
-    transition: none;
-  }
-}
-body .editor #dayImportedNext[hidden] {
-  display: none;
 }
 /* Keep just the two import clocks composited at rest. Their final transform
    matches the rolling keyframe, avoiding a rasterization handoff at the end. */
-@media (prefers-reduced-motion: no-preference) {
-  body .editor .day-imported-clock .summary-number-track {
-    transform: translate3d(0, 0, 0);
-    will-change: transform;
-  }
-  body .editor .day-imported-clock .number-roll-up {
-    animation-name: day-import-clock-up;
-  }
-  body .editor .day-imported-clock .number-roll-down {
-    animation-name: day-import-clock-down;
-  }
+body .editor .day-imported-clock .summary-number-track {
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+}
+body .editor .day-imported-clock .number-roll-up {
+  animation-name: day-import-clock-up;
+}
+body .editor .day-imported-clock .number-roll-down {
+  animation-name: day-import-clock-down;
 }
 @keyframes day-import-clock-up {
   from {

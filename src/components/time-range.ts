@@ -3,6 +3,7 @@ import {
   setTimeValue,
   setTimeRangeSelection,
   type TimeInputHandle,
+  type TimeInputProps,
 } from "./TimeInput";
 import { deleteTimeDraft, editTimeDraft } from "./time-input-model";
 
@@ -327,4 +328,25 @@ export function useTimeRange(
     const group = start?.closest<HTMLElement>(".day-time-range");
     if (group && start && end) return bindTimeRange(group, start, end);
   }, [first, second]);
+
+  const advanceToEnd: NonNullable<TimeInputProps["onChange"]> = (
+    text,
+    meta,
+  ) => {
+    const input = first.current?.getInput();
+    const end = second.current;
+    const next = end?.getInput();
+    if (
+      meta.status === "valid" &&
+      input &&
+      input.ownerDocument.activeElement === input &&
+      input.selectionStart === text.length &&
+      input.selectionEnd === text.length &&
+      next &&
+      !next.disabled &&
+      !next.readOnly
+    )
+      end?.selectHour();
+  };
+  return advanceToEnd;
 }

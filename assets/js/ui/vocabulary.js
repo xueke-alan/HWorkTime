@@ -68,7 +68,6 @@ WorkTimeApp.ui.vocabulary = (() => {
     !editor.classList.contains("is-page-settings-open");
   let suspended = !visible();
   const animationCompat = WorkTimeApp.ui.animationCompat;
-  const motionPreference = animationCompat.preference();
   let modeAnimations = [],
     modeSnapshots = [],
     movingSurface = null,
@@ -151,9 +150,6 @@ WorkTimeApp.ui.vocabulary = (() => {
     modeSnapshots.push(frame);
     return copy;
   }
-  const unlistenMotion = animationCompat.listen(motionPreference, () => {
-    if (motionPreference.matches) stopModeAnimation();
-  });
   function stopHiddenAnimation() {
     if (document.hidden) stopModeAnimation();
   }
@@ -973,8 +969,7 @@ WorkTimeApp.ui.vocabulary = (() => {
     if (disposed) return;
     const changed = miniMode !== value;
     if (changed) WorkTimeApp.ui.motion?.stop(pageSurface);
-    const animate =
-      changed && !host.hidden && !document.hidden && !motionPreference.matches;
+    const animate = changed && !host.hidden && !document.hidden;
     let progress = miniMode ? 1 : 0;
     if (movingSurface) {
       const transform = getComputedStyle(movingSurface).transform;
@@ -1197,7 +1192,6 @@ WorkTimeApp.ui.vocabulary = (() => {
       WorkTimeApp.ui.motion?.stop(pageSurface);
       WorkTimeApp.ui.motion?.stopWithin(pageSurface);
       stopModeAnimation();
-      unlistenMotion();
       document.removeEventListener("visibilitychange", stopHiddenAnimation);
       window.removeEventListener("resize", stopModeAnimation);
       clearTimeout(draftTimer);

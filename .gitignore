@@ -5,6 +5,7 @@
 !/assets/
 !/data/
 !/licenses/
+!/patches/
 !/scripts/
 !/tools/
 !/.gitignore

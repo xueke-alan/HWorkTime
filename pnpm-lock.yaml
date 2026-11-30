@@ -7,13 +7,18 @@ settings:
 overrides:
   '@xmldom/xmldom': 0.9.12
 
+patchedDependencies:
+  antd@6.7.2:
+    hash: oy7kvcfkwrqnnt5kyo7n5qhuve
+    path: patches/antd@6.7.2.patch
+
 importers:
 
   .:
     dependencies:
       antd:
         specifier: '6'
-        version: 6.7.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 6.7.2(patch_hash=oy7kvcfkwrqnnt5kyo7n5qhuve)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react:
         specifier: '19'
         version: 19.3.1
@@ -2682,7 +2687,7 @@ snapshots:
       json-schema-traverse: 0.4.1
       uri-js: 4.4.1
 
-  antd@6.7.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  antd@6.7.2(patch_hash=oy7kvcfkwrqnnt5kyo7n5qhuve)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       '@ant-design/colors': 8.0.1
       '@ant-design/cssinjs': 2.1.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

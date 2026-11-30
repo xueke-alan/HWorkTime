@@ -471,14 +471,13 @@ async function verifyPageMotion() {
   motion.playCalendarPage(page, 1, { fadeOnly: true });
   assert.equal(handles[2].frames[0].transform, undefined);
   preference.matches = true;
-  motion.playCalendarPage(page, 1);
-  assert.equal(handles.length, 3, "Reduced motion never starts an animation");
-  preference.matches = false;
   document.hidden = true;
   motion.playCalendarPage(page, 1);
   assert.equal(handles.length, 3);
   document.hidden = false;
   motion.playCalendarPage(page, 1, { entering: false });
+  assert.equal(handles.length, 4, "System preferences do not skip page motion");
+  preference.matches = false;
   assert.equal(handles[3].options.duration, 180);
   assert.equal(handles[3].options.easing, "ease-in");
   assert.equal(handles[3].frames[0].opacity, 1);
@@ -1323,7 +1322,7 @@ async function verifyYearToolbar() {
   assert.equal(toolbarDivider.style.opacity, undefined);
   assert.equal(toolbarDivider.style.transform, undefined);
   assert.equal(modeHost.hidden, false);
-  reduced = true;
+  document.hidden = true;
   model.yearMode = false;
   const instantMonth = entry.renderToolbar();
   model.yearMode = true;
@@ -1331,7 +1330,7 @@ async function verifyYearToolbar() {
   assert.equal(toolbarSlot.dataset.activeFunction, "year");
   assert.equal(monthControl.hidden, true);
   assert.equal(modeHost.inert, false);
-  reduced = false;
+  document.hidden = false;
   element("yearCalendar").dataset.transitioning = "true";
   props.onChange("calendar");
   assert.equal(
@@ -1497,17 +1496,17 @@ async function verifyYearToolbar() {
   assert.equal(renders, 1, "All switches retain the prepared selector root");
   assert.ok(handles.every((handle) => !handle.cancelled));
   assert.equal(grid.classList.contains("is-mode-transition"), true);
-  app.ui.animationCompat.preference = () => ({ matches: true });
+  document.hidden = true;
   await start("calendar");
   assert.equal(model.yearViewMode, "calendar");
   assert.equal(modeHost.dataset.transitioning, undefined);
   assert.equal(
     grid.classList.contains("is-mode-transition"),
     false,
-    "Reduced motion must disarm retained transitions before changing mode",
+    "Hidden pages disarm retained transitions before changing mode",
   );
   await start("heatmap");
-  app.ui.animationCompat.preference = () => ({ matches: false });
+  document.hidden = false;
   grid.getAnimations = undefined;
   element("yearWatermark").getAnimations = undefined;
   element("yearPage").getAnimations = undefined;
@@ -2105,7 +2104,7 @@ async function verifyNavigation() {
     "Interrupting never redraws an already prepared page",
   );
   assert.equal(element("panelContent").inert, false);
-  preference.matches = true;
+  document.hidden = true;
   handles.length = 0;
   await navigation.transitionPage({
     yearTitle: true,
@@ -2117,7 +2116,7 @@ async function verifyNavigation() {
   assert.equal(model.yearMode, true);
   summaries.length = 0;
 
-  preference.matches = false;
+  document.hidden = false;
   const grid = element("yearCalendar");
   const month = (year) =>
     new Element("section", { "data-year-month": year + "-01" });
@@ -2273,14 +2272,24 @@ async function verifyNavigation() {
     assert.equal(model.yearViewMode, mode);
     assert.equal(
       model.month,
-      "2026-06",
-      "Year navigation retains the selected month",
+      "2026-11",
+      "Current-year command selects the current month across years",
     );
+    assert.equal(model.returnMonth, model.month);
     assert.equal(
       handles.length,
       2,
       "Matching pending current-year requests need no additional animation",
     );
+    model.month = model.returnMonth = "2026-06";
+    const beforeMonthReset = summaries.length;
+    currentYear();
+    paint();
+    await new Promise(setImmediate);
+    assert.equal(model.month, "2026-11");
+    assert.equal(model.returnMonth, model.month);
+    assert.equal(summaries.length, beforeMonthReset + 1);
+    assert.equal(handles.length, 2, "Resetting the month skips year animation");
     currentYear();
     paint();
     await new Promise(setImmediate);
@@ -2305,7 +2314,7 @@ async function verifyNavigation() {
   assert.equal(model.month, "2029-06");
   assert.equal(model.returnMonth, model.month);
   assert.equal(model.yearMode, true);
-  preference.matches = true;
+  document.hidden = true;
   element("settingsPane").hidden = true;
   grid.querySelector = () => null;
   await grid.dblclick({ target: date });
@@ -2319,7 +2328,7 @@ async function verifyNavigation() {
   await element("monthTitle").onclick();
   assert.equal(model.yearMode, true);
   const beforeEditor = editorRenders;
-  preference.matches = false;
+  document.hidden = false;
   nextYear();
   assert.equal(frames.size, 1);
   autoFinish = true;
@@ -2343,8 +2352,8 @@ async function verifyNavigation() {
     "Attendance year entry must skip the full workspace render",
   );
 
-  for (const reduced of [false, true]) {
-    preference.matches = reduced;
+  for (const hidden of [false, true]) {
+    document.hidden = hidden;
     model.month = "2028-02";
     model.selected = "2028-02-12";
     model.returnMonth = "2026-11";

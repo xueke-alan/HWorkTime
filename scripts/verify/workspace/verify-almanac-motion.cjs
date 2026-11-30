@@ -317,13 +317,20 @@ async function verify() {
   assert.equal(f.effects.length, count, "Same-date refreshes stay still");
   f.motion.dispose();
 
-  for (const reason of ["outer", "inner", "hidden", "reduced", "unsupported"]) {
+  const systemPreference = setup();
+  systemPreference.window.matchMedia = () => ({ matches: true });
+  systemPreference.render();
+  systemPreference.context.date = "2027-01-02";
+  systemPreference.render();
+  assert.ok(systemPreference.effects.length > 0);
+  systemPreference.motion.dispose();
+
+  for (const reason of ["outer", "inner", "hidden", "unsupported"]) {
     const f = setup();
     f.render();
     if (reason === "outer") f.outer.running = true;
     if (reason === "inner") f.inner.running = true;
     if (reason === "hidden") f.document.hidden = true;
-    if (reason === "reduced") f.window.matchMedia = () => ({ matches: true });
     if (reason === "unsupported") f.Node.prototype.animate = undefined;
     f.context.date = "2027-01-02";
     f.render();

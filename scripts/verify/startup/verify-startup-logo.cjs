@@ -9,6 +9,35 @@ const acorn = require("acorn");
 const postcss = require("postcss");
 const root = path.resolve(__dirname, "../../..");
 const published = process.argv.includes("--published");
+if (published) {
+  const site = path.join(root, "_site");
+  const sourceRecordCue = new Set([
+    path.join("assets", "js", "controllers", "imports.js"),
+    path.join("assets", "js", "ui", "secondary-runtime.min.js"),
+  ]);
+  for (const entry of fs.readdirSync(site, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    if (!entry.isFile() || !/\.(?:css|html|js|svg)$/.test(entry.name)) continue;
+    const file = path.join(entry.parentPath, entry.name);
+    const asset = path.relative(site, file);
+    const contents = fs.readFileSync(file, "utf8");
+    // The source-record cue owns its one system preference query.
+    const appMotion = sourceRecordCue.has(asset)
+      ? contents.replace(
+          /\.matchMedia\("\(prefers-reduced-motion: reduce\)"\)/,
+          "",
+        )
+      : contents;
+    assert.ok(
+      !/prefers-reduced-motion|data-reduced-motion|worktime:motionchange/.test(
+        appMotion,
+      ),
+      `System motion preference rule in ${asset}`,
+    );
+  }
+}
 const html = fs.readFileSync(
   path.join(root, published ? "_site/index.html" : "index.html"),
   "utf8",
@@ -35,7 +64,8 @@ assert.ok(
 const css = html.match(/<style>([\s\S]*?)<\/style>/)[1];
 postcss.parse(css);
 assert.ok(css.includes("width:min(480px,calc(100vw - 48px))"));
-assert.ok(css.includes("prefers-reduced-motion:reduce"));
+assert.doesNotMatch(css, /prefers-reduced-motion/);
+assert.match(css, /\.startup-tick-light\{animation:startup-time[^}]*infinite/);
 const homeFade = postcss
   .parse(css)
   .nodes.find(
@@ -213,7 +243,7 @@ async function fixture({
   };
 }
 (async () => {
-  const normal = await fixture();
+  const normal = await fixture({ reduced: true });
   assert.ok(
     normal.classes.has("app-loading"),
     "Homepage stays hidden while the splash fades",
@@ -273,11 +303,7 @@ async function fixture({
     1,
     "Request background fade after content entry",
   );
-  for (const options of [
-    { reduced: true },
-    { loading: false },
-    { splashExists: false },
-  ]) {
+  for (const options of [{ loading: false }, { splashExists: false }]) {
     const skipped = await fixture(options);
     assert.ok(!skipped.classes.has("app-loading"));
     assert.ok(!skipped.classes.has("app-revealing"));

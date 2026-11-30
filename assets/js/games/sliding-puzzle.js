@@ -7,7 +7,6 @@ WorkTimeApp.games.register({
   create({ container, signal }) {
     const rules = WorkTimeApp.games.slidingPuzzleRules;
     const celebration = WorkTimeApp.games.createCelebration(signal);
-    const reduced = WorkTimeApp.ui.animationCompat.preference();
     let winPending = false,
       winRevision = 0,
       coverMotion = null,
@@ -180,11 +179,10 @@ WorkTimeApp.games.register({
         if (revision !== winRevision || disposed || paused) return;
         winPending = false;
         render();
-        if (!reduced.matches)
-          coverMotion = cover.animate([{ opacity: 0 }, { opacity: 1 }], {
-            duration: 380,
-            easing: "ease-out",
-          });
+        coverMotion = cover.animate([{ opacity: 0 }, { opacity: 1 }], {
+          duration: 380,
+          easing: "ease-out",
+        });
         resultView.focus("sliding", "accept");
       } catch {
         // Cancellation is owned by the session lifecycle or another action.
@@ -232,7 +230,7 @@ WorkTimeApp.games.register({
       winPending = won;
       save();
       render();
-      if (!reduced.matches) {
+      {
         const tile = tiles.querySelector('[data-tile="' + value + '"]');
         const rect = tile.getBoundingClientRect();
         const gap = parseFloat(getComputedStyle(tiles).gap);
@@ -457,19 +455,9 @@ WorkTimeApp.games.register({
       clearInterval(timer);
       stopMotion();
       celebration.dispose();
-      unlistenReduced();
       save();
     }
     signal.addEventListener("abort", dispose, { once: true });
-    const unlistenReduced = WorkTimeApp.ui.animationCompat.listen(
-      reduced,
-      () => {
-        if (reduced.matches) {
-          stopMotion();
-          render();
-        }
-      },
-    );
     save();
     render();
     return {

@@ -50,7 +50,6 @@ WorkTimeApp.ui.createAnalysis = function ({
     runMotion,
     syncMarkup,
     canAnimate,
-    preference: motionPreference,
   } = renderer;
   function metric(label, value, context, dates = [], display = null) {
     if (value === "—") value = "-";
@@ -846,15 +845,6 @@ WorkTimeApp.ui.createAnalysis = function ({
       if (currentData === data && wasVisible) runMotion();
     });
   }
-  const unlistenMotion = WorkTimeApp.ui.animationCompat.listen(
-    motionPreference,
-    () => {
-      if (motionPreference.matches) {
-        stopMotion();
-        stopFeedback();
-      }
-    },
-  );
   events.listen(window.document, "visibilitychange", () => {
     if (window.document.hidden) {
       cancelHover();
@@ -885,7 +875,6 @@ WorkTimeApp.ui.createAnalysis = function ({
       stopMotion();
       stopFeedback();
       visibility.disconnect();
-      unlistenMotion();
       resize.disconnect();
       events.dispose();
       currentData = null;

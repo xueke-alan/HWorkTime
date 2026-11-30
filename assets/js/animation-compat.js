@@ -1,12 +1,6 @@
 "use strict";
 /** Optional animation APIs must never prevent a view from reaching its final state. */
 (() => {
-  // Existing animation controllers share this fixed, always-animated contract.
-  const effective = new EventTarget();
-  Object.defineProperty(effective, "matches", { value: false });
-  function preference() {
-    return effective;
-  }
   function listen(query, callback) {
     if (typeof query.addEventListener === "function") {
       query.addEventListener("change", callback);
@@ -119,7 +113,6 @@
     },
   };
   WorkTimeApp.ui.animationCompat = {
-    preference,
     listen,
     animate,
     // The caller writes the final pose before releasing the native fill.

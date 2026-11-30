@@ -590,8 +590,8 @@ async function verify() {
   const reduced = harness({ press: true });
   reduced.window.matchMedia = () => ({ matches: true });
   reduced.render();
-  assert.equal(reduced.tree().props.wave.disabled, true);
-  assert.equal(reduced.button().props["data-btn-press"], undefined);
+  assert.equal(reduced.tree().props.wave.disabled, undefined);
+  assert.equal(reduced.button().props["data-btn-press"], true);
   reduced.cleanup();
 
   const s = harness(
@@ -681,7 +681,7 @@ async function verify() {
   css.walkAtRules("media", (rule) => {
     if (rule.params.includes("prefers-reduced-motion")) reducedRule = true;
   });
-  assert.ok(reducedRule);
+  assert.equal(reducedRule, false);
   css.walkDecls("transition", (decl) =>
     assert.doesNotMatch(
       decl.value,

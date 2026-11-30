@@ -202,14 +202,13 @@ body
   ) {
   --settings-indicator-offset: 200%;
 }
-@media (prefers-reduced-motion: no-preference) {
-  body .editor .settings-option-switcher::after {
-    transition: transform 400ms ease;
-  }
+body .editor .settings-option-switcher::after {
+  transition: transform 400ms ease;
 }
 body .editor > .sidebar-functions {
   /* Keep the original content height; the synchronized Tabs height is extra. */
   --sidebar-info-height: max(calc(18.514286rem + 1px), 29.166667%);
+  --sidebar-tab-width: 40px;
   display: flex;
   flex-direction: column;
   flex-wrap: nowrap;
@@ -299,8 +298,8 @@ body .editor .function-tabs .ant-tabs-nav-list {
   height: 100%;
 }
 body .editor .function-tabs.ant-tabs > .ant-tabs-nav .ant-tabs-tab {
-  flex: 0 0 40px;
-  width: 40px;
+  flex: 0 0 var(--sidebar-tab-width);
+  width: var(--sidebar-tab-width);
   height: 100%;
   box-sizing: border-box;
   justify-content: center;
@@ -362,8 +361,8 @@ body .editor .function-tabs[data-has-active-tab="false"] .ant-tabs-ink-bar {
   display: none;
 }
 body .editor .function-tabs.date-info-tabs {
-  flex: 0 0 40px;
-  width: 40px;
+  flex: 0 0 var(--sidebar-tab-width);
+  width: var(--sidebar-tab-width);
   margin-inline-start: auto;
 }
 body

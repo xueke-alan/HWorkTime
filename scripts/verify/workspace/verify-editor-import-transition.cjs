@@ -248,7 +248,15 @@ async function main() {
   assert.equal(disposed.paints.length, 1, "Disposal cancels pending painting");
   assert.equal(disposed.form.inert, false);
 
-  for (const flag of ["hidden", "loading", "reduced", "visible"]) {
+  const systemPreference = fixture();
+  systemPreference.editor.renderEditor();
+  systemPreference.flags.reduced = true;
+  systemPreference.setEnd("21:00");
+  systemPreference.editor.renderEditor({ animateUpdate: true });
+  assert.equal(systemPreference.animations.length, 1);
+  systemPreference.editor.dispose();
+
+  for (const flag of ["hidden", "loading", "visible"]) {
     const off = fixture();
     off.editor.renderEditor();
     off.flags[flag] = flag !== "visible";

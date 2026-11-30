@@ -817,7 +817,10 @@ body
   #sourceBody
   > .import-parsed-list
   > article[aria-current="true"] {
+  --source-record-outline: inset 0 0 0 1px
+    color-mix(in srgb, var(--ui-accent) 65%, transparent);
   background: var(--ui-highlight, var(--accent-light));
+  box-shadow: var(--source-record-outline);
 }
 body
   .summary-sidebar

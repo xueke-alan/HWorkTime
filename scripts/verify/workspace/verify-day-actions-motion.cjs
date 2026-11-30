@@ -209,10 +209,18 @@ async function main() {
   assert.equal(rapid.panel.hidden, true);
   assert(rapid.effects.every((e) => e.cancelled));
 
-  for (const mode of ["instant", "hidden", "reduced", "unavailable", "throw"]) {
+  const systemPreference = fixture();
+  systemPreference.reduce();
+  systemPreference.request(true);
+  assert.ok(systemPreference.effects.length > 0);
+  await systemPreference.finish();
+  await systemPreference.finish();
+  assert.equal(systemPreference.panel.hidden, false);
+  assert.equal(systemPreference.timers.size, 0);
+
+  for (const mode of ["instant", "hidden", "unavailable", "throw"]) {
     const test = fixture();
     if (mode === "hidden") test.document.hidden = true;
-    if (mode === "reduced") test.reduce();
     if (mode === "unavailable") test.normalGlyphs[1].animate = undefined;
     if (mode === "throw")
       test.normalGlyphs[2].animate = () => {

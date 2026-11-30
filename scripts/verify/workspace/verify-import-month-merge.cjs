@@ -1715,35 +1715,83 @@ async function verifyController() {
     },
   });
   const scrolls = [];
-  const list = {
+  const list = Object.assign(new EventTarget(), {
     scrollTop: 0,
     clientTop: 2,
     clientHeight: 100,
     getBoundingClientRect: () => ({ top: 100 }),
     scrollTo(options) {
       scrolls.push(plain(options));
+      if (options.behavior === "instant") this.scrollTop = options.top;
+    },
+  });
+  const row = {
+    parentElement: list,
+    getBoundingClientRect: () => ({ top: 315 - list.scrollTop, height: 30 }),
+  };
+  let reducedMotion = false;
+  let narrowScreen = false;
+  const sidebarScrolls = [];
+  sources.element("sourceDialog").closest = (selector) => {
+    assert.equal(selector, ".summary-sidebar");
+    return { scrollIntoView: (options) => sidebarScrolls.push(plain(options)) };
+  };
+  context.window = {
+    matchMedia(query) {
+      if (query === "(max-width: 1150px)") return { matches: narrowScreen };
+      assert.equal(query, "(prefers-reduced-motion: reduce)");
+      return {
+        get matches() {
+          return reducedMotion;
+        },
+      };
+    },
+  };
+  const pulses = [];
+  W.ui.animationCompat = {
+    animate(target, frames, timing) {
+      assert.equal(target, row);
+      assert.equal(timing.duration, 1400);
+      assert.equal(frames.length, 5);
+      assert.equal(frames[0].boxShadow, frames[4].boxShadow);
+      assert.equal(frames[1].boxShadow, frames[3].boxShadow);
+      assert.notEqual(frames[0].boxShadow, frames[1].boxShadow);
+      const pulse = { cancelled: false };
+      pulses.push(pulse);
+      return {
+        finished: new Promise(() => {}),
+        cancel() {
+          pulse.cancelled = true;
+        },
+      };
     },
   };
   body.querySelector = (selector) => {
     assert.equal(selector, 'article[aria-current="true"]');
     assert(sources.element("sourceDialog").open);
-    return {
-      parentElement: list,
-      getBoundingClientRect: () => ({ top: 315 - list.scrollTop, height: 30 }),
-    };
+    return row;
   };
   await sources.controller.showSources("2026-01-04");
   assert.match(body.innerHTML, /aria-current="true"><strong[^>]*>2026\/01\/04/);
   assert.deepEqual(scrolls, [], "Wait for the list to enter before scrolling");
+  assert.equal(pulses.length, 0);
   sources.listeners.get("sourceDialog:sidebar-entered")();
   assert.deepEqual(scrolls, [{ top: 178, behavior: "smooth" }]);
   assert.equal(list.scrollTop, 0, "Do not jump to the record");
   assert.equal(body.scrollTop, 0, "Leave the outer detail panel at the top");
+  list.scrollTop = 130;
+  list.dispatchEvent(new Event("scroll"));
+  assert.equal(pulses.length, 0, "Wait until the whole row is in view");
   list.scrollTop = 155;
+  list.dispatchEvent(new Event("scroll"));
+  list.dispatchEvent(new Event("scroll"));
+  assert.equal(pulses.length, 1, "The visible row breathes once per request");
   await sources.controller.showSources("2026-01-04");
   assert.equal(detailPaints, 1, "Reuse the open detail and its scrollport");
   assert.equal(scrolls.length, 1, "Do not recenter a fully visible record");
   assert.equal(list.scrollTop, 155);
+  assert.equal(pulses.length, 2, "Repeat clicks replay the cue in place");
+  assert(pulses[0].cancelled);
   list.scrollTop = 40;
   await sources.controller.showSources("2026-01-04");
   assert.equal(
@@ -1753,6 +1801,7 @@ async function verifyController() {
   );
   assert.equal(scrolls.length, 2, "Reveal a record that was scrolled away");
   assert.deepEqual(scrolls.at(-1), { top: 178, behavior: "smooth" });
+  assert(pulses[1].cancelled);
   await sources.controller.showSources("2026-01-05");
   const [highlight] = body.innerHTML.match(
     /<article[^>]*aria-current="true".*?<\/article>/g,
@@ -1766,7 +1815,39 @@ async function verifyController() {
   assert.equal(detailPaints, 2, "Render updated detail for a new record");
   assert.equal(scrolls.length, 3);
   assert.deepEqual(scrolls.at(-1), { top: 178, behavior: "smooth" });
+  list.scrollTop = 178;
+  list.dispatchEvent(new Event("scroll"));
+  assert.equal(pulses.length, 3, "Only the latest scroll request pulses");
+  W.i18n.locale = "en";
+  sources.listeners.get("undefined:worktime:languagechange")();
+  await settle();
+  assert.equal(detailPaints, 3, "Repaint for the new locale");
+  assert.equal(pulses.length, 3, "Updating the locale does not pulse");
+  assert(pulses[2].cancelled);
+
+  reducedMotion = true;
+  list.scrollTop = 0;
+  await sources.controller.showSources("2026-01-05");
+  assert.deepEqual(scrolls.at(-1), { top: 178, behavior: "instant" });
+  assert.equal(pulses.length, 3, "Reduced motion keeps the static cue");
+  assert.equal(detailPaints, 3);
+  reducedMotion = false;
+  narrowScreen = true;
+  await sources.controller.showSources("2026-01-05");
+  assert.deepEqual(sidebarScrolls, [{ block: "nearest" }]);
+  assert.equal(pulses.length, 4);
+  sources.element("sourceDialog").close();
+  assert(pulses[3].cancelled, "Closing removes the running cue");
+  list.scrollTop = 0;
+  await sources.controller.showSources("2026-01-05");
+  sources.listeners.get("sourceDialog:sidebar-entered")();
+  sources.element("sourceDialog").close();
+  list.scrollTop = 178;
+  list.dispatchEvent(new Event("scroll"));
+  assert.equal(pulses.length, 4, "Closing also clears a pending cue");
   sources.controller.dispose();
+  delete W.ui.animationCompat;
+  delete context.window;
   const failing = owner(fixture(), async () => ({
     persisted: false,
     error: Error("quota"),

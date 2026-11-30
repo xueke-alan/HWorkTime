@@ -13,7 +13,7 @@ import "../styles/day-editor.css";
 export default function DayEditor() {
   const startTime = useRef<TimeInputHandle>(null);
   const endTime = useRef<TimeInputHandle>(null);
-  useTimeRange(startTime, endTime);
+  const advanceToEnd = useTimeRange(startTime, endTime);
   return (
     <div id="dayEditor" className="day-editor">
       <SidebarHeader className="editor-day-header editor-mode-header">
@@ -57,34 +57,37 @@ export default function DayEditor() {
                   >
                     H:M
                   </span>
-                  <sup
-                    id="dayImportedNext"
-                    hidden
-                    aria-label="次日下班（跨午夜）"
-                    data-i18n-aria-label="copy.905f84b1cb"
-                  >
-                    +1
-                  </sup>
+                </span>
+                <sup
+                  id="dayImportedNext"
+                  aria-hidden="true"
+                  aria-label="次日下班（跨午夜）"
+                  data-i18n-aria-label="copy.905f84b1cb"
+                >
+                  +1
+                </sup>
+                <span className="day-imported-status">
                   <Button
                     id="sourceOpen"
                     type="text"
                     size="small"
                     htmlType="button"
-                    hidden
+                    inert
+                    aria-hidden="true"
                     aria-label="查看记录来源"
                     data-hint-text="查看记录来源"
                     data-i18n-aria-label="copy.ebb94ef899"
                     data-i18n-hint-text="copy.ebb94ef899"
-                    className="day-imported-source-button"
+                    className="day-imported-status-item day-imported-source-button"
                     icon={<CirclesRelationIcon size={18} />}
                   />
-                </span>
-                <span
-                  id="dayImportedNoData"
-                  className="day-imported-no-data"
-                  data-i18n-text='{"0":"editor.noData"}'
-                >
-                  无数据
+                  <span
+                    id="dayImportedNoData"
+                    className="day-imported-status-item day-imported-no-data"
+                    data-i18n-text='{"0":"editor.noData"}'
+                  >
+                    无数据
+                  </span>
                 </span>
               </p>
             </div>
@@ -118,21 +121,7 @@ export default function DayEditor() {
                   <TimeInput
                     id="dayStart"
                     ref={startTime}
-                    onChange={(text, meta) => {
-                      const input = startTime.current?.getInput();
-                      const next = endTime.current?.getInput();
-                      if (
-                        meta.status === "valid" &&
-                        input &&
-                        input.ownerDocument.activeElement === input &&
-                        input.selectionStart === text.length &&
-                        input.selectionEnd === text.length &&
-                        next &&
-                        !next.disabled &&
-                        !next.readOnly
-                      )
-                        endTime.current?.selectHour();
-                    }}
+                    onChange={advanceToEnd}
                     aria-label="上班打卡时间"
                     data-i18n-aria-label="copy.111190d5c0"
                     data-hint-text="例如 08:00"
@@ -183,6 +172,20 @@ export default function DayEditor() {
               >
                 <use href="#icon-rosette-discount-check" />
               </svg>
+            </div>
+          </div>
+          <div className="day-source-switch-track">
+            <div className="day-source-badge-pose day-source-switch-pose">
+              <button
+                id="daySourceSwitch"
+                className="day-source-switch"
+                type="button"
+                hidden
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <use href="#icon-refresh" />
+                </svg>
+              </button>
             </div>
           </div>
         </div>

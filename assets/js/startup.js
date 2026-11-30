@@ -109,9 +109,7 @@
       const root = document.documentElement;
       const splash = document.getElementById("startupSplash");
       const animate =
-        root.classList.contains("app-loading") &&
-        !!splash?.animate &&
-        !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        root.classList.contains("app-loading") && !!splash?.animate;
       if (animate) {
         // Keep the actual homepage hidden until the splash is gone and the
         // requested pause has elapsed; its display:contents host cannot fade.

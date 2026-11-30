@@ -104,8 +104,3 @@ body .number-input > input.number-input-native[data-number-input][type="text"] {
   top: var(--number-text-offset);
   font-weight: 400;
 }
-@media (prefers-reduced-motion: reduce) {
-  .number-input {
-    transition: none;
-  }
-}

@@ -366,7 +366,7 @@ WorkTimeApp.ui.popover = (() => {
       if (changed) {
         wordMotion?.cancel();
         wordMotion = null;
-        if (!animate && !WorkTimeApp.ui.animationCompat.preference().matches)
+        if (!animate)
           wordMotion = WorkTimeApp.ui.animationCompat.animate(
             word,
             [
@@ -387,7 +387,7 @@ WorkTimeApp.ui.popover = (() => {
       const row = hint.children[0],
         content = row.firstElementChild,
         overflow = content.scrollWidth - row.clientWidth;
-      if (overflow > 1 && !WorkTimeApp.ui.animationCompat.preference().matches)
+      if (overflow > 1)
         scrollMotion = WorkTimeApp.ui.animationCompat.animate(
           content,
           [
@@ -429,7 +429,7 @@ WorkTimeApp.ui.popover = (() => {
             ),
       ) + "px";
     WorkTimeApp.ui.popover.point(hint, target);
-    if (animate && !WorkTimeApp.ui.animationCompat.preference().matches)
+    if (animate)
       motion = WorkTimeApp.ui.animationCompat.animate(
         hint,
         [

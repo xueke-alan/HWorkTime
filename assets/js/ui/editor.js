@@ -19,6 +19,7 @@ WorkTimeApp.ui.createEditor = function (options) {
     paintedSignature = null,
     paintedHasData = false,
     sourceBadgePulse = null,
+    sourceSwitchMotion = null,
     pendingUpdate = null,
     disposed = false;
 
@@ -96,8 +97,7 @@ WorkTimeApp.ui.createEditor = function (options) {
         !document.documentElement.classList.contains("app-loading") &&
         form.getClientRects().length > 0 &&
         getComputedStyle(form).visibility === "visible" &&
-        compat &&
-        !compat.preference().matches;
+        compat;
     // An ordinary refresh after importing must not cancel the in-flight reveal.
     if (pendingUpdate?.signature === signature) return;
     const opacity = animate ? getComputedStyle(form).opacity : "1";
@@ -270,7 +270,6 @@ WorkTimeApp.ui.createEditor = function (options) {
       !compat ||
       document.hidden ||
       document.documentElement.classList.contains("app-loading") ||
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ||
       !icon.getClientRects().length ||
       window.getComputedStyle(icon).visibility !== "visible"
     )
@@ -280,15 +279,15 @@ WorkTimeApp.ui.createEditor = function (options) {
     const animation = compat.animate(
       icon,
       [
-        { scale: "1", offset: 0, easing: "ease-out" },
-        { scale: "0.94", offset: 0.0625, easing: beatEasing },
-        { scale: "1.3", offset: 0.175, easing: "ease-in-out" },
-        { scale: "0.98", offset: 0.35, easing: beatEasing },
-        { scale: "1.18", offset: 0.45, easing: "ease-in-out" },
-        { scale: "0.985", offset: 0.65, easing: beatEasing },
-        { scale: "1.09", offset: 0.75, easing: "ease-out" },
-        { scale: "1", offset: 0.875 },
-        { scale: "1", offset: 1 },
+        { scale: "1", rotate: "0deg", offset: 0, easing: "ease-out" },
+        { scale: "0.97", rotate: "-3deg", offset: 0.0625, easing: beatEasing },
+        { scale: "1.14", rotate: "6deg", offset: 0.175, easing: "ease-in-out" },
+        { scale: "0.99", rotate: "2deg", offset: 0.35, easing: beatEasing },
+        { scale: "1.09", rotate: "-4deg", offset: 0.45, easing: "ease-in-out" },
+        { scale: "0.99", rotate: "-1deg", offset: 0.65, easing: beatEasing },
+        { scale: "1.025", rotate: "1deg", offset: 0.75, easing: "ease-out" },
+        { scale: "1", rotate: "0deg", offset: 0.875 },
+        { scale: "1", rotate: "0deg", offset: 1 },
       ],
       { duration: 640 },
     );
@@ -297,6 +296,75 @@ WorkTimeApp.ui.createEditor = function (options) {
     void animation.finished.then(() => {
       if (sourceBadgePulse === pulse) stopSourceBadgePulse();
     });
+  }
+  function stopSourceSwitchMotion() {
+    if (sourceSwitchMotion) clearTimeout(sourceSwitchMotion.timer);
+    sourceSwitchMotion = null;
+  }
+  function sourceSwitchMilliseconds(style, property) {
+    const value = style.getPropertyValue(property).trim();
+    return parseFloat(value) * (value.endsWith("ms") ? 1 : 1000);
+  }
+  function settleSourceSwitch(button, target, date) {
+    const label = target
+      ? WorkTimeApp.i18n.t(
+          target === "oa" ? "source.switchOA" : "source.switchManual",
+        )
+      : "";
+    button.hidden = !target;
+    button.tabIndex = target ? 0 : -1;
+    button.setAttribute("data-target", target);
+    button.setAttribute("data-date", target ? date : "");
+    button.setAttribute("aria-label", label);
+    button.setAttribute("data-hint-text", label);
+    button.removeAttribute("aria-disabled");
+    button.removeAttribute("aria-hidden");
+  }
+  function updateSourceSwitch(day, badge, sourceChanged, traveling) {
+    const button = $("daySourceSwitch");
+    const target = C.alternateSource(day);
+    const date = getView().selected;
+    if (
+      !sourceChanged &&
+      sourceSwitchMotion &&
+      (sourceSwitchMotion.traveling || !target)
+    ) {
+      sourceSwitchMotion.target = target;
+      sourceSwitchMotion.date = date;
+      return;
+    }
+    stopSourceSwitchMotion();
+    const fadingOut = !target && !button.hidden;
+    if (
+      !(traveling || fadingOut) ||
+      document.hidden ||
+      !badge.getClientRects().length
+    ) {
+      settleSourceSwitch(button, target, date);
+      return;
+    }
+    if (button.hidden) button.setAttribute("aria-hidden", "true");
+    button.setAttribute("aria-disabled", "true");
+    button.tabIndex = -1;
+    button.hidden = false;
+    const style = getComputedStyle(traveling ? badge : button);
+    const duration = traveling
+      ? sourceSwitchMilliseconds(style, "--day-source-travel-duration") +
+        sourceSwitchMilliseconds(style, "--day-source-last-trail-delay")
+      : sourceSwitchMilliseconds(style, "--day-source-switch-fade-out");
+    const fallback = traveling ? 624 : 120;
+    const revealLead = traveling ? 200 : 0;
+    const delay = Math.max(
+      0,
+      (Number.isFinite(duration) ? duration : fallback) - revealLead,
+    );
+    const motion = { target, date, traveling, timer: 0 };
+    sourceSwitchMotion = motion;
+    motion.timer = setTimeout(() => {
+      if (sourceSwitchMotion !== motion) return;
+      sourceSwitchMotion = null;
+      settleSourceSwitch(button, motion.target, motion.date);
+    }, delay);
   }
   function updateSourceBadge(day) {
     const record = C.effectiveRecord(day, true),
@@ -309,9 +377,11 @@ WorkTimeApp.ui.createEditor = function (options) {
           : "",
       badge = $("daySourceBadge");
     const previous = badge.getAttribute("data-source") || "";
-    if (source !== previous) {
+    const sourceChanged = source !== previous;
+    const traveling = sourceChanged && !!previous && !!source;
+    if (sourceChanged) {
       stopSourceBadgePulse();
-      badge.setAttribute("data-motion", previous && source ? "travel" : "fade");
+      badge.setAttribute("data-motion", traveling ? "travel" : "fade");
       // Keep the last position and color while fading out. Newly appearing
       // badges settle at their destination before opacity starts changing.
       if (source) badge.setAttribute("data-position", source);
@@ -322,6 +392,7 @@ WorkTimeApp.ui.createEditor = function (options) {
       "aria-label",
       source ? WorkTimeApp.i18n.t("source." + source + "Title") : "",
     );
+    updateSourceSwitch(day, badge, sourceChanged, traveling);
   }
   function paintEditor() {
     const state = getState();
@@ -349,10 +420,14 @@ WorkTimeApp.ui.createEditor = function (options) {
         retainCompleted: true,
       });
     }
-    $("dayImportedNext").hidden = !(day.oa?.end && day.oa.nextDay);
+    $("dayImportedNext").setAttribute(
+      "aria-hidden",
+      String(!(day.oa?.end && day.oa.nextDay)),
+    );
     const hasImportedClocks = !!(day.oa?.start || day.oa?.end);
-    $("sourceOpen").hidden = !hasImportedClocks;
-    $("dayImportedNoData").classList.toggle("is-hidden", hasImportedClocks);
+    const sourceButton = $("sourceOpen");
+    sourceButton.inert = !hasImportedClocks;
+    sourceButton.setAttribute("aria-hidden", String(!hasImportedClocks));
     $("dayImportedNoData").setAttribute(
       "aria-hidden",
       String(hasImportedClocks),
@@ -543,6 +618,7 @@ WorkTimeApp.ui.createEditor = function (options) {
         });
       }
     } catch (e) {
+      updateSourceBadge(state.days[selected] || {});
       previewMarkup = null;
       updateText("dayPreviewBody", WorkTimeApp.i18n.message(e.message));
     }
@@ -639,6 +715,7 @@ WorkTimeApp.ui.createEditor = function (options) {
       disposed = true;
       stopEditorUpdate();
       stopSourceBadgePulse();
+      stopSourceSwitchMotion();
       WorkTimeApp.ui.workspaceViews.cancelDayActionsTransition(
         $("dayDefaultActions"),
       );

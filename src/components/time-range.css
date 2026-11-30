@@ -186,11 +186,3 @@ body
     var(--ui-surface)
   );
 }
-@media (prefers-reduced-motion: reduce) {
-  body .editor .day-time-range,
-  body .editor .day-time-range .nextday-control > .nextday-toggle,
-  body .editor .day-time-range .nextday-control > .nextday-toggle::before,
-  body .editor .day-end-nextday::after {
-    transition: none;
-  }
-}

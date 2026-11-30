@@ -243,7 +243,7 @@ WorkTimeApp.games.matchRecordTitle = function (id, record, date) {
   return t("matchRecord", { date, detail, result });
 };
 
-// Presentation pacing is independent of search strength and motion preferences.
+// Presentation pacing is independent of search strength.
 WorkTimeApp.games.createThinkTurn = function ({
   simple = false,
   advanced = false,
@@ -376,7 +376,7 @@ WorkTimeApp.games.createLevelPage = function (root, id, signal) {
     if (!changed) return;
     animation?.cancel();
     entries.scrollTop = 0;
-    if (page.hidden || compat.preference().matches || document.hidden) return;
+    if (page.hidden || document.hidden) return;
     animation = compat.animate(
       entries,
       [
@@ -522,7 +522,6 @@ WorkTimeApp.games.createHelp = (...args) =>
 /** A decorative, cancellable win effect shared by game sessions. */
 WorkTimeApp.games.createCelebration = function (signal) {
   const compat = WorkTimeApp.ui.animationCompat;
-  const reduced = compat.preference();
   let celebration = null,
     confettiMotions = [];
   function stop() {
@@ -533,7 +532,7 @@ WorkTimeApp.games.createCelebration = function (signal) {
   }
   function play(target = null) {
     stop();
-    if (reduced.matches || document.hidden || signal.aborted) return;
+    if (document.hidden || signal.aborted) return;
     const bounds = target?.getBoundingClientRect();
     if (bounds && (!bounds.width || !bounds.height)) return;
     const layer = document.createElement("div");
@@ -610,12 +609,8 @@ WorkTimeApp.games.createCelebration = function (signal) {
       },
     );
   }
-  const unlisten = compat.listen(reduced, () => {
-    if (reduced.matches) stop();
-  });
   function dispose() {
     stop();
-    unlisten();
     signal.removeEventListener("abort", dispose);
   }
   window.addEventListener("resize", stop, { signal });
@@ -630,7 +625,6 @@ WorkTimeApp.games.createPauseCover = (cover, signal) => {
   cover.prepend(content);
   WorkTimeApp.ui.mountPauseContent(content, signal);
   const compat = WorkTimeApp.ui.animationCompat;
-  const reduced = compat.preference();
   let previous = false,
     animation = null,
     outgoing = null;
@@ -640,14 +634,10 @@ WorkTimeApp.games.createPauseCover = (cover, signal) => {
     outgoing?.remove();
     outgoing = null;
   }
-  const unlisten = compat.listen(reduced, () => {
-    if (reduced.matches) clearMotion();
-  });
   signal.addEventListener(
     "abort",
     () => {
       clearMotion();
-      unlisten();
     },
     { once: true },
   );
@@ -655,7 +645,7 @@ WorkTimeApp.games.createPauseCover = (cover, signal) => {
     if (signal.aborted) return;
     if (paused !== previous) {
       clearMotion();
-      if (!reduced.matches && !signal.aborted && !document.hidden) {
+      if (!signal.aborted && !document.hidden) {
         if (paused) {
           animation = compat.animate(cover, [{ opacity: 0 }, { opacity: 1 }], {
             duration: 220,

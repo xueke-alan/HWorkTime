@@ -1,7 +1,6 @@
 /* Shared motion keeps ordinary renders still; editor titles follow visible text changes. */
 (() => {
   "use strict";
-  const reduced = WorkTimeApp.ui.animationCompat.preference();
   const running = new Map();
   const yearCellOrders = new WeakMap();
   const title = Object.freeze({
@@ -143,7 +142,6 @@
     "motion-calendar-year",
   ]);
   let disposed = true,
-    unlisten,
     titleObserver,
     editorHeading = null,
     editorHeadingText = "";
@@ -244,7 +242,7 @@
         ...(fadeOnly ? {} : { transform: current.transform }),
       });
     stop(element);
-    if (disposed || reduced.matches || document.hidden) return;
+    if (disposed || document.hidden) return;
     const rest = fadeOnly ? { opacity: 1 } : { opacity: 1, transform: "none" };
     const shifted = fadeOnly
       ? { opacity: 0 }
@@ -279,7 +277,7 @@
     const icon = use.ownerSVGElement;
     stop(icon);
     use.setAttribute("href", href);
-    if (!animate || disposed || reduced.matches || document.hidden) return;
+    if (!animate || disposed || document.hidden) return;
     const angle = active ? 65 : -65;
     const animation = WorkTimeApp.ui.animationCompat.animate(
       icon,
@@ -309,7 +307,7 @@
         : { transform: current.transform }),
     };
     stop(element);
-    if (reduced.matches || WorkTimeApp.i18n.changing) return;
+    if (WorkTimeApp.i18n.changing) return;
     if (contentMotions.has(name)) {
       // A single surface owns the reveal; nested panes should not fade twice.
       for (
@@ -395,9 +393,6 @@
     play(document.querySelector(".target-panel"), "motion-enter", 180);
     play(document.querySelector("footer"), "motion-enter", 220);
   }
-  function onPreference() {
-    if (reduced.matches) [...running.keys()].forEach(stop);
-  }
   function onVisibility() {
     if (document.hidden) [...running.keys()].forEach(stop);
   }
@@ -405,8 +400,6 @@
     if (disposed) return;
     disposed = true;
     [...running.keys()].forEach(stop);
-    unlisten?.();
-    unlisten = null;
     titleObserver?.disconnect();
     titleObserver = null;
     editorHeading = null;
@@ -416,7 +409,6 @@
   function mount() {
     if (!disposed) return;
     disposed = false;
-    unlisten = WorkTimeApp.ui.animationCompat.listen(reduced, onPreference);
     document.addEventListener("visibilitychange", onVisibility);
     const editor = document.querySelector(".workspace > .editor");
     if (editor) {

@@ -11,7 +11,10 @@ const source = fs.readFileSync(
   "utf8",
 );
 let compiled = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS },
+  compilerOptions: {
+    module: ts.ModuleKind.CommonJS,
+    target: ts.ScriptTarget.ES2022,
+  },
 }).outputText;
 if (process.argv.includes("--published")) {
   let published;
@@ -82,6 +85,8 @@ function fixture({ initial = "notifications", reduced = false } = {}) {
   const window = Object.assign(new EventTarget(), {
     getComputedStyle: (element) => ({
       display: element.hidden ? "none" : "flex",
+      opacity: element.sampleOpacity ?? "1",
+      transform: element.sampleTransform ?? "none",
     }),
     matchMedia: () => ({ matches: reduced }),
   });
@@ -313,8 +318,15 @@ async function verify() {
 
   const reverse = fixture({ initial: "weather" });
   reverse.request("tools");
+  reverse.shared.sampleOpacity = "0.38";
+  reverse.shared.sampleTransform = "matrix(1, 0, 0, 1, -10, 0)";
   reverse.request("countdown");
   assert(reverse.effects[0].cancelled);
+  assert.equal(reverse.effects[1].frames[0].opacity, "0.38");
+  assert.equal(
+    reverse.effects[1].frames[0].transform,
+    reverse.shared.sampleTransform,
+  );
   assert.equal(reverse.effects[1].frames[1].transform, "translateX(16px)");
   await reverse.finishEffects();
   await reverse.finishEffects();
@@ -335,14 +347,15 @@ async function verify() {
     f.clean();
   }
 
-  for (const reason of [
-    "reduced",
-    "hidden",
-    "instant",
-    "unsupported",
-    "throwing",
-  ]) {
-    const f = fixture({ reduced: reason === "reduced" });
+  const systemPreference = fixture({ reduced: true });
+  systemPreference.request("weather");
+  assert.ok(systemPreference.effects.length > 0);
+  await systemPreference.finishEffects();
+  await systemPreference.finishEffects();
+  systemPreference.clean();
+
+  for (const reason of ["hidden", "instant", "unsupported", "throwing"]) {
+    const f = fixture();
     if (reason === "hidden") f.document.hidden = true;
     for (const element of f.area.children) {
       if (reason === "unsupported") element.animate = undefined;

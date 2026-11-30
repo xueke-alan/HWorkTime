@@ -6,13 +6,16 @@ WorkTimeApp.ui.createSidebarPanels = function ({
   leaveBatch,
 }) {
   const sidebar = document.querySelector(".summary-sidebar"),
+    workMain = sidebar.closest(".work-main"),
     ids = ["importDialog", "sourceDialog"],
     panes = new Map(ids.map((id) => [id, document.getElementById(id)])),
     overview = document.getElementById("cards"),
     host = sidebar.querySelector("[data-left-stage]"),
     stack = [];
   let desiredStack = [],
-    headerStack = [];
+    headerStack = [],
+    windowFocusTime = -Infinity,
+    activatingPointer = null;
   const scrollbars = WorkTimeApp.ui.createSidebarScrollbars?.({
     root: sidebar,
     document,
@@ -57,6 +60,26 @@ WorkTimeApp.ui.createSidebarPanels = function ({
   }
   function onVisibility() {
     if (document.hidden) finishNavigationMotion();
+  }
+  function onWindowFocus(event) {
+    windowFocusTime = event.timeStamp;
+  }
+  function onWindowBlur() {
+    windowFocusTime = -Infinity;
+    activatingPointer = null;
+    finishNavigationMotion();
+  }
+  function pointerDown(event) {
+    if (!event.isPrimary || event.button !== 0) return;
+    // A queued press can reach the page after focus even if it started earlier.
+    activatingPointer =
+      !document.hasFocus() || event.timeStamp < windowFocusTime
+        ? event.pointerId
+        : null;
+    windowFocusTime = -Infinity;
+  }
+  function pointerCancel(event) {
+    if (event.pointerId === activatingPointer) activatingPointer = null;
   }
   const editor = document.querySelector(".workspace > .editor"),
     settings = document.getElementById("settingsPane"),
@@ -316,28 +339,31 @@ WorkTimeApp.ui.createSidebarPanels = function ({
     navigate([], { instant: !animate, restoreFocus });
   }
   function clickOutside(event) {
+    if (event.detail > 0) {
+      const activating =
+        activatingPointer !== null &&
+        (event.pointerId == null || event.pointerId === activatingPointer);
+      if (activating) activatingPointer = null;
+      if (activating || !document.hasFocus()) return;
+    }
     const active = desiredStack.at(-1);
-    if (!active) return;
+    const { target } = event;
+    if (!active || !(workMain?.contains(target) || editor.contains(target)))
+      return;
     const records = WorkTimeApp.ui.importRecords;
     if (
       active.id === "importDialog" &&
       records?.historyMode &&
       records.historyAction
     ) {
-      if (event.target.closest?.("#deleteImportDialog, #importHistoryAction"))
-        return;
+      if (target.closest?.("#deleteImportDialog, #importHistoryAction")) return;
       // Consume the dismissal click before it reaches the page behind the modal.
       event.preventDefault();
       event.stopImmediatePropagation();
       records.cancelHistoryAction?.();
       return;
     }
-    if (sidebar.contains(event.target)) return;
-    // The editor's source button would otherwise reopen the detail on this click.
-    if (event.target.closest?.("#sourceOpen")) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    }
+    if (sidebar.contains(target) || target.closest?.("#sourceOpen")) return;
     closeImport({ restoreFocus: false });
   }
   function closed(event) {
@@ -394,10 +420,13 @@ WorkTimeApp.ui.createSidebarPanels = function ({
     settings.hidden = true;
     editor.classList.remove("is-page-settings-open", "is-settings-open");
     updateSettingsButton();
+    document.removeEventListener("pointerdown", pointerDown, true);
+    document.removeEventListener("pointercancel", pointerCancel, true);
     document.removeEventListener("click", clickOutside, true);
     document.removeEventListener("keydown", keydown);
     document.removeEventListener("visibilitychange", onVisibility);
-    window.removeEventListener("blur", finishNavigationMotion);
+    window.removeEventListener("focus", onWindowFocus);
+    window.removeEventListener("blur", onWindowBlur);
     document
       .getElementById("importOpen")
       .removeEventListener("click", returnFromHeader, true);
@@ -433,10 +462,13 @@ WorkTimeApp.ui.createSidebarPanels = function ({
   document
     .getElementById("importOpen")
     .addEventListener("click", returnFromHeader, true);
+  document.addEventListener("pointerdown", pointerDown, true);
+  document.addEventListener("pointercancel", pointerCancel, true);
   document.addEventListener("click", clickOutside, true);
   document.addEventListener("keydown", keydown);
   document.addEventListener("visibilitychange", onVisibility);
-  window.addEventListener("blur", finishNavigationMotion);
+  window.addEventListener("focus", onWindowFocus);
+  window.addEventListener("blur", onWindowBlur);
   function refreshLanguage() {
     render();
     updateSettingsButton();

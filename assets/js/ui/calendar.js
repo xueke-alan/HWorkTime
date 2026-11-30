@@ -84,12 +84,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
     if (noteIndexes.size > 1000) noteIndexes.clear();
   }
   function syncNoteTicker(active) {
-    if (
-      active &&
-      getView().yearViewMode === "calendar" &&
-      !document.hidden &&
-      !WorkTimeApp.ui.animationCompat.preference().matches
-    ) {
+    if (active && getView().yearViewMode === "calendar" && !document.hidden) {
       if (!noteTicker) noteTicker = window.setInterval(tickNotes, 2600);
     } else {
       if (noteTicker) window.clearInterval(noteTicker);
@@ -106,9 +101,6 @@ WorkTimeApp.ui.createCalendar = function (options) {
   };
   document.addEventListener("visibilitychange", refreshNoteTicker);
   document.addEventListener("worktime:yearviewchange", refreshNoteTicker);
-  WorkTimeApp.ui.animationCompat
-    .preference()
-    .addEventListener("change", refreshNoteTicker);
   window.addEventListener("pagehide", stopNoteTicker);
   function yearLegendParts() {
     const legend = $("yearLegend");
@@ -1130,7 +1122,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
       const toolbar = batchBar.querySelector(".batch-toolbar");
       const parent = batchBar.parentElement;
       parent.querySelector(".batch-toolbar-outgoing")?.remove();
-      if (!batchMode && !WorkTimeApp.ui.animationCompat.preference().matches) {
+      if (!batchMode) {
         const { left, top, width, height } = toolbar.getBoundingClientRect();
         if (width && height) {
           const outgoing = toolbar.cloneNode(true);
@@ -1572,9 +1564,6 @@ WorkTimeApp.ui.createCalendar = function (options) {
         "worktime:yearviewchange",
         refreshNoteTicker,
       );
-      WorkTimeApp.ui.animationCompat
-        .preference()
-        .removeEventListener("change", refreshNoteTicker);
       yearSnapshots.clear();
       detailDrawing = null;
     },

@@ -9,7 +9,6 @@ WorkTimeApp.games.register({
     const rules = WorkTimeApp.games.linkRules,
       key = "worktime.games.link.v1";
     const compat = WorkTimeApp.ui.animationCompat;
-    const reduced = compat.preference();
     let animations = [],
       motionRevision = 0,
       motionStarted = 0,
@@ -352,7 +351,7 @@ WorkTimeApp.games.register({
       [hint, shuffle].forEach((button) => {
         button.disabled = true;
       });
-      if (reduced.matches || document.hidden) {
+      if (document.hidden) {
         finishMotion(token, b);
         return;
       }
@@ -743,12 +742,6 @@ WorkTimeApp.games.register({
     render();
     const observer = new ResizeObserver(fit);
     observer.observe(arena);
-    const releasePreference = compat.listen(reduced, () => {
-      if (reduced.matches && busy) {
-        clearMotion();
-        render();
-      }
-    });
     signal.addEventListener("abort", clearMotion, { once: true });
     const interval = setInterval(tick, 200);
     return {
@@ -770,7 +763,6 @@ WorkTimeApp.games.register({
         disposed = true;
         clearInterval(interval);
         observer.disconnect();
-        releasePreference();
         clearMotion();
         root.remove();
         container.classList.remove("game-content-link");

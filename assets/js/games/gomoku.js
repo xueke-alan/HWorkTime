@@ -7,7 +7,6 @@ WorkTimeApp.games.register({
   icon: "game-gomoku",
   create({ container, signal }) {
     const compat = WorkTimeApp.ui.animationCompat;
-    const reduced = compat.preference();
     let resultEffect = null;
     const resultImages = Object.fromEntries(
       ["win", "loss", "draw", "solve"].map((outcome) => {
@@ -447,8 +446,7 @@ WorkTimeApp.games.register({
         }
         resultLayer.dataset.result = outcome;
         resultLayer.hidden = false;
-        const animated =
-          !reduced.matches && typeof resultArt.animate === "function";
+        const animated = typeof resultArt.animate === "function";
         brush.paint(resultImages[outcome].src, animated);
         if (animated) {
           const track = (element, frames, duration, delay = 0) =>
@@ -817,12 +815,7 @@ WorkTimeApp.games.register({
         cell.dataset.stone = displayed[p];
         delete cell.dataset.forbidden;
         cell.removeAttribute("aria-description");
-        if (
-          previousBoard &&
-          previousBoard[p] === 0 &&
-          displayed[p] !== 0 &&
-          !reduced.matches
-        ) {
+        if (previousBoard && previousBoard[p] === 0 && displayed[p] !== 0) {
           const stone = cell.querySelector(".gomoku-stone");
           if (typeof stone?.animate === "function")
             stone.animate(
@@ -891,8 +884,6 @@ WorkTimeApp.games.register({
       { signal },
     );
     document.addEventListener("worktime:languagechange", render, { signal });
-    const unlistenResult = compat.listen(reduced, clearResult);
-    signal.addEventListener("abort", unlistenResult, { once: true });
     signal.addEventListener("abort", settle, { once: true });
     matchHistory = WorkTimeApp.games.createCompletionHistory({
       root,

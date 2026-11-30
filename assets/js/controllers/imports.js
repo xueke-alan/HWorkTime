@@ -588,27 +588,94 @@ WorkTimeApp.ui.secondary.imports = function (options) {
   let detailDate = null;
   let detailRevision = 0;
   let renderedDetail = null;
+  let pendingSourceReveal = null;
+  let cancelSourceScroll = null;
+  let sourcePulse = null;
+  function stopSourceRecordReveal() {
+    cancelSourceScroll?.();
+    sourcePulse?.cancel();
+    sourcePulse = null;
+  }
   function revealSourceRecord() {
+    const pane = $("sourceDialog");
+    if (!pendingSourceReveal || !pane.open || pane.inert) return;
+    const { pulse, valid } = pendingSourceReveal;
+    pendingSourceReveal = null;
+    stopSourceRecordReveal();
+    if (!valid()) return;
     const row = $("sourceBody").querySelector('article[aria-current="true"]');
     if (!row) return;
+    if (pulse && window.matchMedia("(max-width: 1150px)").matches)
+      pane.closest(".summary-sidebar")?.scrollIntoView({ block: "nearest" });
     const list = row.parentElement;
-    const rowBox = row.getBoundingClientRect();
-    const listTop = list.getBoundingClientRect().top + list.clientTop;
-    const listHeight = list.clientHeight;
-    if (
-      !listHeight ||
-      (rowBox.top >= listTop &&
-        rowBox.top + rowBox.height <= listTop + listHeight)
-    )
+    if (!list.clientHeight) return;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const compat = WorkTimeApp.ui.animationCompat;
+    const canPulse = () =>
+      pulse &&
+      compat?.animate &&
+      !reducedMotion.matches &&
+      !document.hidden &&
+      valid();
+    function offsetToRecord() {
+      const { top, height } = row.getBoundingClientRect();
+      const listTop = list.getBoundingClientRect().top + list.clientTop;
+      const listHeight = list.clientHeight;
+      const visible =
+        Math.min(top + height, listTop + listHeight) - Math.max(top, listTop);
+      if (height > 0 && visible >= Math.min(height, listHeight) - 1)
+        return null;
+      return top - listTop + (height - listHeight) / 2;
+    }
+    function playPulse() {
+      if (!canPulse() || !pane.open || pane.inert) return;
+      const rest = "var(--source-record-outline), inset 0 0 0 transparent";
+      const glow =
+        "inset 0 0 0 2px var(--ui-accent), inset 0 0 8px color-mix(in srgb, var(--ui-accent) 35%, transparent)";
+      const animation = compat.animate(
+        row,
+        [rest, glow, rest, glow, rest].map((boxShadow) => ({
+          boxShadow,
+          easing: "ease-in-out",
+        })),
+        { duration: 1400 },
+      );
+      sourcePulse = animation;
+      void animation.finished.then(() => {
+        if (sourcePulse === animation) sourcePulse = null;
+      });
+    }
+    const offset = offsetToRecord();
+    if (offset === null) {
+      playPulse();
       return;
-    const rowCenter = rowBox.top + rowBox.height / 2;
-    const listCenter = listTop + listHeight / 2;
-    const top = list.scrollTop + rowCenter - listCenter;
-    list.scrollTo({ top, behavior: "smooth" });
+    }
+    if (canPulse()) {
+      const onScroll = (event) => {
+        const visible = offsetToRecord() === null;
+        if (!visible && event.type !== "scrollend") return;
+        finishScroll();
+        if (visible) playPulse();
+      };
+      const finishScroll = () => {
+        clearTimeout(timer);
+        list.removeEventListener("scroll", onScroll);
+        list.removeEventListener("scrollend", onScroll);
+        cancelSourceScroll = null;
+      };
+      const timer = setTimeout(finishScroll, 2000);
+      cancelSourceScroll = finishScroll;
+      list.addEventListener("scroll", onScroll, { passive: true });
+      list.addEventListener("scrollend", onScroll, { once: true });
+    }
+    list.scrollTo({
+      top: list.scrollTop + offset,
+      behavior: reducedMotion.matches ? "instant" : "smooth",
+    });
   }
   async function showImportDetail(
     id,
-    { date = null, valid = () => true } = {},
+    { date = null, pulse = false, valid = () => true } = {},
   ) {
     const revision = ++detailRevision;
     try {
@@ -638,15 +705,17 @@ WorkTimeApp.ui.secondary.imports = function (options) {
         : -1;
       if (target === -1 && date)
         target = log.records.findIndex((record) => record.date === date);
+      pendingSourceReveal = target < 0 ? null : { pulse, valid };
       if (
         pane.open &&
         renderedDetail?.log === log &&
         renderedDetail.target === target &&
         renderedDetail.locale === locale
       ) {
-        if (!pane.inert) revealSourceRecord();
+        revealSourceRecord();
         return;
       }
+      stopSourceRecordReveal();
       pane.classList.add("import-detail-view");
       pane.classList.remove("import-detail-raw");
       pane.querySelector("h2").innerHTML =
@@ -696,7 +765,7 @@ WorkTimeApp.ui.secondary.imports = function (options) {
         });
       body.scrollTop = 0;
       renderedDetail = { log, target, locale };
-      if (pane.open && !pane.inert) revealSourceRecord();
+      revealSourceRecord();
     };
     if (WorkTimeApp.ui.sidebarTransition)
       WorkTimeApp.ui.sidebarTransition.defer("source-detail", paint);
@@ -726,7 +795,7 @@ WorkTimeApp.ui.secondary.imports = function (options) {
       actions.toast(WorkTimeApp.i18n.t("copy.184ad4d4ad"));
       return;
     }
-    const ready = await showImportDetail(log.id, { date, valid });
+    const ready = await showImportDetail(log.id, { date, pulse: true, valid });
     if (ready && !disposed && valid()) actions.open("sourceDialog");
   }
   function editOALink() {
@@ -790,6 +859,8 @@ WorkTimeApp.ui.secondary.imports = function (options) {
     });
     events.listen($("sourceDialog"), "close", () => {
       if ($("sourceDialog").open) return;
+      pendingSourceReveal = null;
+      stopSourceRecordReveal();
       if ($("importDialog").open && !view.historyVisible) {
         view.historyVisible = true;
         if (view.historyMode) void beginImportHistory();
@@ -797,6 +868,10 @@ WorkTimeApp.ui.secondary.imports = function (options) {
     });
     events.listen($("importDialog"), "sidebar-open", openImportHistory);
     events.listen($("sourceDialog"), "sidebar-entered", revealSourceRecord);
+    events.listen($("sourceDialog"), "sidebar-hide", stopSourceRecordReveal);
+    events.listen(document, "visibilitychange", () => {
+      if (document.hidden) stopSourceRecordReveal();
+    });
     events.listen($("importDialog"), "sidebar-hide", () => {
       view.historyVisible = false;
       discardImportHistory();
@@ -914,6 +989,8 @@ WorkTimeApp.ui.secondary.imports = function (options) {
   function dispose() {
     detailRevision++;
     renderedDetail = null;
+    pendingSourceReveal = null;
+    stopSourceRecordReveal();
     stopResultsTransition();
     view.merge = undefined;
     view.mergeBusy = false;

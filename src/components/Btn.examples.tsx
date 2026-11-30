@@ -26,7 +26,7 @@
  * confirm wraps commands/files; cancel never executes the action.
  *
  * wave: inherit (default), ant (outer), inset (inner), none. press is independent.
- * Global wave.disabled and reduced motion take precedence; text/link have no wave.
+ * Global wave.disabled takes precedence; text/link have no wave.
  * Group's gap is spacing between buttons; use child gap for icon/text spacing.
  * Split's left/right refer to logical start/end, mirrored under RTL.
  * Hidden side buttons become inert immediately; focus returns to the main action.

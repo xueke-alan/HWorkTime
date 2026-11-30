@@ -30,7 +30,7 @@ export function createFunctionTabMotion(
   const window = document.defaultView!;
   let phase: "leave" | "enter" | null = null;
   let wanted: Request | null = null;
-  let effects: Effect[] = [];
+  const effects = new Map<HTMLElement, Effect>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let generation = 0;
   let disposed = false;
@@ -52,8 +52,8 @@ export function createFunctionTabMotion(
     generation++;
     clearTimeout(timer);
     timer = undefined;
-    for (const effect of effects) effect.cancel();
-    effects = [];
+    for (const effect of effects.values()) effect.cancel();
+    effects.clear();
   }
   function unlock() {
     phase = null;
@@ -61,7 +61,12 @@ export function createFunctionTabMotion(
     idleWaiters.forEach((resolve) => resolve());
     idleWaiters.clear();
   }
-  function play(entering: boolean, sign: number, complete: () => void) {
+  function play(
+    entering: boolean,
+    sign: number,
+    complete: () => void,
+    from?: Map<HTMLElement, Keyframe>,
+  ) {
     const batch = ++generation;
     const done = () => {
       if (generation !== batch || disposed) return;
@@ -69,24 +74,29 @@ export function createFunctionTabMotion(
       complete();
     };
     try {
-      for (const element of surfaces()) {
+      for (const element of from?.keys() ?? surfaces()) {
         const rest = { opacity: 1, transform: "translateX(0px)" };
         const shifted = {
           opacity: 0,
           transform: `translateX(${(entering ? 1 : -1) * sign * 16}px)`,
         };
-        effects.push(
-          animate!(element, entering ? [shifted, rest] : [rest, shifted], {
-            duration: entering ? 180 : 120,
-            easing: "cubic-bezier(0.2, 0.65, 0.3, 1)",
-            fill: "both",
-          }),
+        effects.set(
+          element,
+          animate!(
+            element,
+            entering ? [shifted, rest] : [from?.get(element) ?? rest, shifted],
+            {
+              duration: entering ? 180 : 120,
+              easing: "cubic-bezier(0.2, 0.65, 0.3, 1)",
+              fill: "both",
+            },
+          ),
         );
       }
       timer = setTimeout(done, (entering ? 180 : 120) + 100);
-      void Promise.allSettled(effects.map((effect) => effect.finished)).then(
-        done,
-      );
+      void Promise.allSettled(
+        Array.from(effects.values(), (effect) => effect.finished),
+      ).then(done);
     } catch {
       finish();
     }
@@ -136,13 +146,22 @@ export function createFunctionTabMotion(
       finish();
       return;
     }
-    if (phase === "leave" && sign === leavingDirection) return;
+    let from: Map<HTMLElement, Keyframe> | undefined;
+    if (phase === "leave") {
+      if (sign === leavingDirection) return;
+      // Capture the outgoing pose before releasing the native fill.
+      from = new Map();
+      for (const element of effects.keys()) {
+        const { opacity, transform } = window.getComputedStyle(element);
+        from.set(element, { opacity, transform });
+      }
+    }
     release();
     phase = "leave";
     leavingDirection = sign;
     area.inert = true;
-    beforeLeave();
-    play(false, sign, arrive);
+    if (!from) beforeLeave();
+    play(false, sign, arrive, from);
   }
   const onVisibility = () => {
     if (document.hidden) finish();
@@ -159,16 +178,12 @@ export function createFunctionTabMotion(
     },
     request(request: Request) {
       if (disposed) return;
-      const instant =
-        request.instant ||
-        document.hidden ||
-        !animate ||
-        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      const instant = request.instant || document.hidden || !animate;
       if (!phase) previousInert = area.inert;
       wanted = request;
       if (instant) finish();
       // Hand queued clicks off at the resting pose so entry cannot snap.
-      else if (phase !== "enter" || !effects.length) continueRequest();
+      else if (phase !== "enter" || !effects.size) continueRequest();
     },
     finish,
     whenIdle(): Promise<void> {

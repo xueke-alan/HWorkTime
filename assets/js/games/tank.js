@@ -7,7 +7,6 @@ WorkTimeApp.games.register({
   create({ container, signal }) {
     const gameStorage = WorkTimeApp.services.gameArchive.session();
     const rules = WorkTimeApp.games.tankRules;
-    const reduced = WorkTimeApp.ui.animationCompat.preference();
     // Shared bitmap lettering keeps the status rail and score popups consistent.
     const pixelGlyphs = {
       0: [14, 17, 19, 21, 25, 17, 14],
@@ -725,14 +724,13 @@ WorkTimeApp.games.register({
       const age = e.total - e.life;
       const progress = age / e.total;
       const seed = e.seed || 0;
-      const calm = reduced.matches;
       ctx.save();
       if (!e.big) {
         // Tiny, directional-looking sparks distinguish a hit from a kill.
         ctx.globalAlpha = 1 - progress;
-        for (let i = 0; i < (calm ? 3 : 5); i++) {
+        for (let i = 0; i < 5; i++) {
           const angle = i * 2.4 + seed * 6;
-          const r = calm ? 2 : 2 + progress * 6;
+          const r = 2 + progress * 6;
           rect(
             e.x + Math.cos(angle) * r,
             e.y + Math.sin(angle) * r,
@@ -751,10 +749,10 @@ WorkTimeApp.games.register({
         ctx.globalAlpha = Math.min(0.48, smoke * 2) * (1 - smoke);
         for (let i = 0; i < 5; i++) {
           const angle = i * 2.4 + seed * 6;
-          const distance = calm ? 3 : 3 + smoke * 9;
+          const distance = 3 + smoke * 9;
           const radius = 3 + Math.floor(smoke * 4);
           const x = e.x + Math.cos(angle) * distance;
-          const y = e.y + Math.sin(angle) * distance - (calm ? 0 : smoke * 7);
+          const y = e.y + Math.sin(angle) * distance - smoke * 7;
           rect(
             x - radius,
             y - radius + 2,
@@ -773,25 +771,13 @@ WorkTimeApp.games.register({
       }
       // A single local flash gives the impact weight without flashing the screen.
       if (age < 0.07) {
-        ctx.globalAlpha = calm ? 0.55 : 1 - age / 0.1;
-        const r = calm ? 5 : 6 + Math.floor(age * 70);
-        rect(
-          e.x - r,
-          e.y - r + 2,
-          r * 2,
-          r * 2 - 4,
-          calm ? "#f6b75b" : "#fff2c4",
-        );
-        rect(
-          e.x - r + 2,
-          e.y - r,
-          r * 2 - 4,
-          r * 2,
-          calm ? "#f6b75b" : "#fff2c4",
-        );
+        ctx.globalAlpha = 1 - age / 0.1;
+        const r = 6 + Math.floor(age * 70);
+        rect(e.x - r, e.y - r + 2, r * 2, r * 2 - 4, "#fff2c4");
+        rect(e.x - r + 2, e.y - r, r * 2 - 4, r * 2, "#fff2c4");
       }
       // A broken octagonal shock ring expands around the fireball.
-      if (!calm && age > 0.035 && age < 0.32) {
+      if (age > 0.035 && age < 0.32) {
         const wave = (age - 0.035) / 0.285;
         const radius = 7 + wave * 17;
         ctx.globalAlpha = (1 - wave) * 0.7;
@@ -809,14 +795,14 @@ WorkTimeApp.games.register({
       // Three nested, irregular fire layers expand then collapse into embers.
       if (age < 0.4) {
         const bloom = age / 0.4;
-        const radius = calm ? 7 : 4 + Math.sin(Math.PI * bloom) * 10;
+        const radius = 4 + Math.sin(Math.PI * bloom) * 10;
         ctx.globalAlpha = Math.min(1, (1 - bloom) * 2.5);
         for (let layer = 0; layer < 3; layer++) {
           const r = Math.max(3, Math.round(radius * (1 - layer * 0.28)));
           const color = ["#c64c2e", "#f39a3c", "#ffe5a0"][layer];
           rect(e.x - r, e.y - r + 2, r * 2, r * 2 - 4, color);
           rect(e.x - r + 2, e.y - r, r * 2 - 4, r * 2, color);
-          if (layer === 0 && !calm)
+          if (layer === 0)
             for (let i = 0; i < 6; i++) {
               const angle = (i * Math.PI) / 3 + seed * 6;
               rect(
@@ -829,29 +815,27 @@ WorkTimeApp.games.register({
             }
         }
       }
-      if (!calm) {
-        ctx.globalAlpha = Math.min(1, (1 - progress) * 2);
-        for (let i = 0; i < 10; i++) {
-          const angle = i * 2.4 + seed * 6;
-          const speed = 15 + (i % 4) * 5;
-          const distance = (1 - Math.exp(-age * 5)) * speed;
-          const x = e.x + Math.cos(angle) * distance;
-          const y = e.y + Math.sin(angle) * distance + age * age * 13;
-          const side = i % 3 === 0 ? 2 : 1;
-          rect(
-            x,
-            y,
-            side,
-            side,
-            age < 0.3 ? (i % 2 ? "#ffcf71" : "#f08a3d") : "#a1987c",
-          );
-        }
+      ctx.globalAlpha = Math.min(1, (1 - progress) * 2);
+      for (let i = 0; i < 10; i++) {
+        const angle = i * 2.4 + seed * 6;
+        const speed = 15 + (i % 4) * 5;
+        const distance = (1 - Math.exp(-age * 5)) * speed;
+        const x = e.x + Math.cos(angle) * distance;
+        const y = e.y + Math.sin(angle) * distance + age * age * 13;
+        const side = i % 3 === 0 ? 2 : 1;
+        rect(
+          x,
+          y,
+          side,
+          side,
+          age < 0.3 ? (i % 2 ? "#ffcf71" : "#f08a3d") : "#a1987c",
+        );
       }
       if (e.points && age > 0.12) {
         ctx.globalAlpha = Math.min(1, e.life / 0.18);
         const text = "+" + e.points;
         const width = text.length * 6 - 1;
-        const y = Math.max(1, Math.round(e.y - 21 - (calm ? 0 : progress * 9)));
+        const y = Math.max(1, Math.round(e.y - 21 - progress * 9));
         const x = Math.max(
           1,
           Math.min(207 - width, Math.round(e.x - width / 2)),
@@ -870,7 +854,6 @@ WorkTimeApp.games.register({
     function drawArrival(tank, progress) {
       const x = tank.x + 7,
         y = tank.y + 7;
-      const calm = reduced.matches;
       const color =
         tank.player === 0
           ? "#f3d47c"
@@ -881,11 +864,9 @@ WorkTimeApp.games.register({
       ctx.save();
       ctx.globalAlpha = fade * 0.8;
       // Four corner brackets focus on the spawn pad, then release the tank.
-      const radius = calm
-        ? 9
-        : Math.round(
-            progress < 0.6 ? 17 - progress * 13 : 9 + (progress - 0.6) * 10,
-          );
+      const radius = Math.round(
+        progress < 0.6 ? 17 - progress * 13 : 9 + (progress - 0.6) * 10,
+      );
       for (const dx of [-1, 1])
         for (const dy of [-1, 1]) {
           const left = x + dx * radius - (dx > 0 ? 4 : 0);
@@ -893,41 +874,36 @@ WorkTimeApp.games.register({
           rect(left, top, 5, 1, color);
           rect(x + dx * radius, top - (dy > 0 ? 4 : 0), 1, 5, color);
         }
-      if (calm) {
-        ctx.globalAlpha = fade * 0.18;
-        rect(x - 7, y - 7, 14, 14, color);
-      } else {
-        // Inward sparks and one compact charge bloom precede materialization.
-        if (progress < 0.62) {
-          const distance = 3 + (1 - progress / 0.62) * 15;
-          ctx.globalAlpha = Math.sin((Math.PI * progress) / 0.75) * 0.85;
-          for (let i = 0; i < 8; i++) {
-            const angle = (i * Math.PI) / 4 + (tank.id % 3) * 0.2;
-            rect(
-              x + Math.cos(angle) * distance,
-              y + Math.sin(angle) * distance,
-              i % 2 ? 1 : 2,
-              i % 2 ? 1 : 2,
-              color,
-            );
-          }
+      // Inward sparks and one compact charge bloom precede materialization.
+      if (progress < 0.62) {
+        const distance = 3 + (1 - progress / 0.62) * 15;
+        ctx.globalAlpha = Math.sin((Math.PI * progress) / 0.75) * 0.85;
+        for (let i = 0; i < 8; i++) {
+          const angle = (i * Math.PI) / 4 + (tank.id % 3) * 0.2;
+          rect(
+            x + Math.cos(angle) * distance,
+            y + Math.sin(angle) * distance,
+            i % 2 ? 1 : 2,
+            i % 2 ? 1 : 2,
+            color,
+          );
         }
-        if (progress > 0.18 && progress < 0.55) {
-          const charge = Math.sin(((progress - 0.18) / 0.37) * Math.PI);
-          const r = 2 + Math.round(charge * 3);
-          ctx.globalAlpha = charge * 0.75;
-          rect(x - r, y - 2, r * 2, 4, color);
-          rect(x - 2, y - r, 4, r * 2, color);
-          rect(x - 1, y - 1, 2, 2, "#fff1c5");
-        }
-        if (progress > 0.42) {
-          const scan = Math.min(1, (progress - 0.42) / 0.58);
-          const line = Math.round(tank.y + 14 * (1 - scan));
-          ctx.globalAlpha = fade * 0.65;
-          rect(tank.x - 1, line, 16, 1, color);
-          ctx.globalAlpha = fade * 0.16;
-          rect(tank.x - 1, line - 1, 16, 3, color);
-        }
+      }
+      if (progress > 0.18 && progress < 0.55) {
+        const charge = Math.sin(((progress - 0.18) / 0.37) * Math.PI);
+        const r = 2 + Math.round(charge * 3);
+        ctx.globalAlpha = charge * 0.75;
+        rect(x - r, y - 2, r * 2, 4, color);
+        rect(x - 2, y - r, 4, r * 2, color);
+        rect(x - 1, y - 1, 2, 2, "#fff1c5");
+      }
+      if (progress > 0.42) {
+        const scan = Math.min(1, (progress - 0.42) / 0.58);
+        const line = Math.round(tank.y + 14 * (1 - scan));
+        ctx.globalAlpha = fade * 0.65;
+        rect(tank.x - 1, line, 16, 1, color);
+        ctx.globalAlpha = fade * 0.16;
+        rect(tank.x - 1, line - 1, 16, 3, color);
       }
       ctx.restore();
     }
@@ -937,13 +913,11 @@ WorkTimeApp.games.register({
       const progress =
         tank.spawn > 0 ? 1 - tank.spawn / 0.9 : 1 - tank.arrival / 0.55;
       if (arriving) drawArrival(tank, progress);
-      if (tank.spawn > 0 && progress < 0.42 && !reduced.matches) return;
+      if (tank.spawn > 0 && progress < 0.42) return;
       ctx.save();
       if (tank.spawn > 0) {
-        ctx.globalAlpha = reduced.matches
-          ? 0.45 + progress * 0.55
-          : 0.5 + progress * 0.5;
-        if (!reduced.matches) {
+        ctx.globalAlpha = 0.5 + progress * 0.5;
+        {
           const reveal = Math.min(1, (progress - 0.42) / 0.58);
           ctx.beginPath();
           ctx.rect(x - 2, y + 14 * (1 - reveal), 18, 16 * reveal);
@@ -996,10 +970,7 @@ WorkTimeApp.games.register({
       ctx.restore();
       ctx.restore();
       if (tank.shield > 0) {
-        ctx.strokeStyle =
-          !reduced.matches && Math.floor(state.time * 10) % 2
-            ? "#fff"
-            : "#87dafa";
+        ctx.strokeStyle = Math.floor(state.time * 10) % 2 ? "#fff" : "#87dafa";
         ctx.lineWidth = 1;
         ctx.strokeRect(Math.round(x - 1), Math.round(y - 1), 16, 16);
       }
