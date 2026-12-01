@@ -294,10 +294,7 @@ WorkTimeApp.ui.createWorkspaceExpansion = function ({
     const token = ++revision;
     stopMotion();
     const current = () => token === revision && !disposed;
-    const motion =
-      animate &&
-      !document.hidden &&
-      !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const motion = animate && !document.hidden;
     const timings = opening ? timing.open : timing.close;
     const fadeTracks = geometry ? geometry.exchange : [app];
     const sideTime =
@@ -516,7 +513,6 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
 }) {
   const compat = WorkTimeApp.ui.animationCompat;
   const timing = compat.workspaceMotion;
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const compact = window.matchMedia("(max-width: 1150px)");
   const body = panel.querySelector(":scope > .work-body");
   const header = toolbar.parentElement;
@@ -600,7 +596,7 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
   }
 
   function canAnimate() {
-    return !document.hidden && !reducedMotion.matches;
+    return !document.hidden;
   }
 
   function pinGamePaint() {
@@ -1086,9 +1082,6 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
     if (displayed && state !== "closing" && compact.matches)
       panel.scrollIntoView({ block: "start", behavior: "instant" });
   }
-  const unlisten = compat.listen(reducedMotion, () => {
-    if (reducedMotion.matches) finishMotion();
-  });
   const unlistenCompact = compat.listen(compact, alignCompactPanel);
   panel.addEventListener("keydown", restrictTab);
   document.addEventListener("focusin", focusin);
@@ -1226,7 +1219,6 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
     dispose() {
       disposed = true;
       restore(false);
-      unlisten();
       unlistenCompact();
       panel.removeEventListener("keydown", restrictTab);
       document.removeEventListener("focusin", focusin);

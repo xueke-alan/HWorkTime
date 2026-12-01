@@ -386,11 +386,6 @@ svg:has(> use[href^="#icon-"]) {
   border: 2px solid currentColor;
   border-radius: 5px;
 }
-@media (prefers-reduced-motion: reduce) {
-  .theme-selection {
-    transition: none;
-  }
-}
 .theme-name {
   position: absolute;
   width: 1px;

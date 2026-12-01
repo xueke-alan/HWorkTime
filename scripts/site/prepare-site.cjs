@@ -2,6 +2,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { bundleSite } = require("./bundle-site.cjs");
+const { checkMotionPolicy } = require("./check-motion-policy.cjs");
 const { versionSite } = require("./version-site.cjs");
 const root = path.resolve(__dirname, "../..");
 const site = path.join(root, "_site");
@@ -63,4 +64,5 @@ fs.writeFileSync(
   }),
 );
 fs.writeFileSync(path.join(site, ".nojekyll"), "");
+checkMotionPolicy(site);
 console.log("Prepared _site for GitHub Pages.");

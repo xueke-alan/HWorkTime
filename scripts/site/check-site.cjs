@@ -4,10 +4,19 @@ const path = require("node:path");
 const acorn = require("acorn");
 const assert = require("node:assert/strict");
 const postcss = require("postcss");
+const { checkMotionPolicy } = require("./check-motion-policy.cjs");
 const { versionHtml } = require("./version-site.cjs");
+const root = path.resolve(__dirname, "../..");
+checkMotionPolicy(root, [
+  "index.html",
+  "offline-shell.js",
+  "service-worker.js",
+  "assets",
+  "src",
+  "tools",
+]);
 require("./prepare-assets.cjs").prepareAssets({ check: true });
 require("../verify/site/verify-icons.cjs");
-const root = path.resolve(__dirname, "../..");
 acorn.parse(fs.readFileSync(path.join(root, "service-worker.js"), "utf8"), {
   ecmaVersion: "latest",
 });

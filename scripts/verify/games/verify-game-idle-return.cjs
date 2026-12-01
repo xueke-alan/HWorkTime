@@ -453,7 +453,7 @@ async function verify({
     await new Promise(setImmediate);
     return tracks;
   }
-  const wide = !narrow && !reducedMotion;
+  const wide = !narrow;
   const layoutEase = "cubic-bezier(0.36, 0, 0.4, 1)";
   const moveEase = "cubic-bezier(0.28, 0.12, 0.36, 1)";
   const fadeEase = "cubic-bezier(0.3, 0.1, 0.35, 1)";
@@ -471,7 +471,7 @@ async function verify({
     const fadeDuration = opening ? (wide ? 660 : 780) : wide ? 440 : 360;
     assert.deepEqual(
       tracks.map(({ layer }) => layer),
-      reducedMotion ? [] : [toolbar, gameShell],
+      [toolbar, gameShell],
     );
     for (const [index, { options, frames }] of tracks.entries()) {
       assert.deepEqual(Object.keys(frames[0]), ["opacity"]);
@@ -521,7 +521,7 @@ async function verify({
   }
   function assertCalendarMotion(tracks, opening) {
     if (!wide) {
-      if (!opening && !reducedMotion) {
+      if (!opening) {
         const footerStats = tracks.find(({ layer }) => layer === stats);
         assert.equal(footerStats.options.delay, 0);
         assert.equal(footerStats.options.duration, 360);
@@ -530,7 +530,7 @@ async function verify({
       }
       assert.deepEqual(
         tracks.map(({ layer }) => layer),
-        reducedMotion ? [] : calendarLayers,
+        calendarLayers,
       );
       assert.ok(tracks.every(({ options }) => options.duration === 360));
       return;
@@ -806,10 +806,8 @@ async function verify({
   assert.equal(gameShell.style.position, undefined);
   assert.equal(toolbar.style.position, undefined);
   assert.equal(workspace.classList.contains("is-game-panel"), false);
-  if (!reducedMotion) {
-    for (const layer of [columnDivider, brand, summary, editor])
-      assert.equal(window.getComputedStyle(layer).opacity, "0");
-  }
+  for (const layer of [columnDivider, brand, summary, editor])
+    assert.equal(window.getComputedStyle(layer).opacity, "0");
   assert.deepEqual(scroll.at(-1), [4, 55]);
   assert.deepEqual(
     [calendarScroll.scrollLeft, calendarScroll.scrollTop],
@@ -822,7 +820,7 @@ async function verify({
       animationEnd(gameExit),
       (wide ? resizeAt : animationEnd(gameExit)) + animationEnd(homeReturn),
     ),
-    reducedMotion ? 0 : wide ? 1340 : 1170,
+    wide ? 1340 : 1170,
   );
   assert.equal(gameShell.hidden, true);
   assert.equal(calendarBody.inert, false);
@@ -968,6 +966,7 @@ async function verify({
 }
 
 verify()
+  .then(() => verify({ reducedMotion: true }))
   .then(() => verify({ hover: false, narrow: true }))
   .then(() => verify({ hover: false, reducedMotion: true, narrow: true }))
   .then(() => {

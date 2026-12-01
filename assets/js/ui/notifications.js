@@ -223,7 +223,6 @@ WorkTimeApp.ui.createNotifications = function (options) {
     if (
       compat?.animateHeld &&
       !document.hidden &&
-      !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches &&
       list.getClientRects().length
     ) {
       const viewport = list.getBoundingClientRect();

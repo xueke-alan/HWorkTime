@@ -16,7 +16,10 @@ export default function DayEditor() {
   return (
     <div id="dayEditor" className="day-editor">
       <SidebarHeader className="editor-day-header editor-mode-header">
-        <div id="editorDate" className="editor-date"></div>
+        <div
+          id="editorDate"
+          className="editor-date attendance-heading-date"
+        ></div>
       </SidebarHeader>
       <form id="dayForm" className="day-editor-form">
         <div className="day-data-sections">

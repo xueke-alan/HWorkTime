@@ -20,7 +20,6 @@ WorkTimeApp.games.register({
       ".tm-rack-row:last-child",
     ];
     const flights = new Map();
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
     let state = null;
     let committedCells = new Map();
@@ -1148,7 +1147,6 @@ WorkTimeApp.games.register({
         !setup &&
         !paused &&
         !shellPaused &&
-        !reducedMotion.matches &&
         typeof flightLayer.animate === "function"
           ? captureTiles()
           : null;
@@ -1538,7 +1536,7 @@ WorkTimeApp.games.register({
           );
           flightLayer.append(ghost);
           // Give the first scale change a rendered starting size.
-          if (!reducedMotion.matches) ghost.getBoundingClientRect();
+          ghost.getBoundingClientRect();
           drag.ghost = ghost;
           drag.source.classList.add("tm-drag-source");
         }
@@ -1752,16 +1750,6 @@ WorkTimeApp.games.register({
       () => {
         render();
         help.refresh();
-      },
-      { signal },
-    );
-
-    reducedMotion.addEventListener(
-      "change",
-      () => {
-        if (!reducedMotion.matches) return;
-        if (playingSeat !== null) render();
-        else clearFlights();
       },
       { signal },
     );

@@ -1,4 +1,4 @@
-/* Shared motion keeps ordinary renders still; editor titles follow visible text changes. */
+/* Shared motion keeps ordinary renders still; editor titles follow visible headings. */
 (() => {
   "use strict";
   const running = new Map();
@@ -9,6 +9,14 @@
     enterFrom: Object.freeze({ opacity: 0.4, translate: "6px 0" }),
     enterTo: Object.freeze({ opacity: 1, translate: "0px 0px" }),
     leaveTo: Object.freeze({ opacity: 0, translate: "-6px 0" }),
+  });
+  const sidebarTitle = Object.freeze({
+    duration: 180,
+    easing: title.easing,
+    enterFrom: Object.freeze({ opacity: 0, translate: "-6px 0px" }),
+    enterTo: title.enterTo,
+    leaveDuration: 120,
+    leaveTo: Object.freeze({ opacity: 0, translate: "6px 0px" }),
   });
   // Date surfaces share one rhythm across navigation, layout and content changes.
   const calendar = Object.freeze({
@@ -137,7 +145,6 @@
   }
   const contentMotions = new Set([
     "motion-content",
-    "motion-title",
     "motion-card-content",
     "motion-sidebar-forward",
     "motion-sidebar-back",
@@ -146,41 +153,123 @@
   ]);
   let disposed = true,
     titleObserver,
+    hasShownEditorHeading = false,
+    editorHeadingGroup = null,
     editorHeading = null,
-    editorHeadingText = "";
+    editorHeadingText = "",
+    outgoingEditorTitle = null,
+    editorTitleHeld = false;
   const editorHeaders =
-    ".editor-mode-header, .year-analysis-header, .analysis-sidebar-header";
+    "[data-sidebar-heading], .editor-mode-header, .year-analysis-header, .analysis-sidebar-header";
   function editorContent(element) {
     if (!element || element.matches(editorHeaders)) return [];
     if (!element.querySelector(editorHeaders)) return [element];
     return [...element.children].flatMap(editorContent);
   }
+  function clearOutgoingEditorTitle() {
+    if (!outgoingEditorTitle) return;
+    const { copy, animation } = outgoingEditorTitle;
+    outgoingEditorTitle = null;
+    copy.remove();
+    animation.cancel();
+  }
+  function leaveEditorTitle(header, group) {
+    clearOutgoingEditorTitle();
+    const painted = running.get(group)?.animation && getComputedStyle(group);
+    // A portal can hide or unmount before the title change is observed.
+    const copy = group.cloneNode(true);
+    for (const element of [
+      copy,
+      ...copy.querySelectorAll("[id], [autofocus]"),
+    ]) {
+      element.removeAttribute("id");
+      element.removeAttribute("autofocus");
+    }
+    copy.hidden = false;
+    copy.inert = true;
+    copy.setAttribute("aria-hidden", "true");
+    copy.removeAttribute("data-sidebar-heading");
+    copy.setAttribute("data-sidebar-heading-outgoing", "");
+    header.append(copy);
+    const animation = WorkTimeApp.ui.animationCompat.animate(
+      copy,
+      [
+        {
+          opacity: painted?.opacity || sidebarTitle.enterTo.opacity,
+          translate: painted?.translate || sidebarTitle.enterTo.translate,
+        },
+        sidebarTitle.leaveTo,
+      ],
+      {
+        duration: sidebarTitle.leaveDuration,
+        easing: sidebarTitle.easing,
+        fill: "both",
+      },
+    );
+    outgoingEditorTitle = { copy, animation };
+    void animation.finished.then(() => {
+      if (outgoingEditorTitle?.copy === copy) clearOutgoingEditorTitle();
+    });
+  }
   function refreshEditorTitle() {
-    const editor = document.querySelector(".workspace > .editor");
-    if (!editor || disposed) return;
-    const heading = [
-      ...editor.querySelectorAll(
-        ".editor-mode-header h2, .editor-mode-header .editor-date, .year-analysis-header h2, .analysis-sidebar-header",
-      ),
-    ].find(
+    const header = document.querySelector("#sidebarHeader");
+    if (!header || disposed) return null;
+    const visible = [...header.children].filter(
       (element) =>
-        !element.closest(".vocabulary-drawer-snapshot") &&
+        element.hasAttribute("data-sidebar-heading") &&
+        !element.hidden &&
         element.getClientRects().length &&
         getComputedStyle(element).visibility === "visible",
     );
-    if (!heading) return;
-    const text = heading.textContent;
-    if (
-      heading === editorHeading &&
-      (text === editorHeadingText || heading.hasAttribute("data-number-title"))
-    ) {
-      editorHeadingText = text;
-      return;
+    // Portals can update separately while switching pages. Let any overlap settle.
+    if (visible.length > 1) return null;
+    const group = visible[0] ?? null;
+    const previousGroup = editorHeadingGroup;
+    const previous = editorHeading;
+    const previousText = editorHeadingText;
+    const switchedPage = group !== previousGroup;
+    const animate =
+      hasShownEditorHeading &&
+      !editorTitleHeld &&
+      !document.hidden &&
+      !document.documentElement.classList.contains("app-loading") &&
+      !WorkTimeApp.i18n.changing;
+    if (switchedPage) {
+      if (previousGroup && animate && header.getClientRects().length)
+        leaveEditorTitle(header, previousGroup);
+      stop(previousGroup);
+      stop(previous);
+      editorHeadingGroup = group;
     }
+    if (!group) {
+      editorHeading = null;
+      editorHeadingText = "";
+      return null;
+    }
+
+    const heading = group.matches(".analysis-sidebar-header")
+      ? group
+      : (group.querySelector(".editor-date, h2") ?? group);
+    const text = heading.textContent;
+    hasShownEditorHeading = true;
+    editorHeading = heading;
+    editorHeadingText = text;
+    if (
+      !animate ||
+      (!switchedPage &&
+        (previous !== heading ||
+          text === previousText ||
+          heading.hasAttribute("data-number-title") ||
+          running.get(group)?.name === "motion-sidebar-title"))
+    )
+      return group;
+
     // Optional panels can begin their reveal before exposing the new heading.
     // Keep that reveal on the body so it cannot multiply the title's motion.
+    const target = switchedPage ? group : heading;
+    const editor = header.parentElement;
     for (
-      let parent = heading.parentElement;
+      let parent = target.parentElement;
       parent && parent !== editor;
       parent = parent.parentElement
     ) {
@@ -190,15 +279,25 @@
       stop(parent);
       for (const content of editorContent(parent)) play(content, name);
     }
-    const previous = editorHeading;
-    if (previous) stop(previous);
-    editorHeading = heading;
-    editorHeadingText = text;
-    if (
-      previous === heading &&
-      !document.documentElement.classList.contains("app-loading")
-    )
-      play(heading, "motion-title");
+    play(target, switchedPage ? "motion-sidebar-title" : "motion-title");
+    return group;
+  }
+  function holdEditorTitle() {
+    editorTitleHeld = true;
+    clearOutgoingEditorTitle();
+    stop(editorHeadingGroup);
+    stop(editorHeading);
+    return {
+      sync() {
+        document
+          .querySelector("#sidebarHeader")
+          ?.dispatchEvent(new Event("worktime:sync-sidebar-headings"));
+        return refreshEditorTitle();
+      },
+      release() {
+        editorTitleHeld = false;
+      },
+    };
   }
   function playEditorSurface(element, name, delay = 0) {
     stop(element);
@@ -301,6 +400,12 @@
   }
   function play(element, name = "motion-content", delay = 0) {
     if (!element || disposed || document.hidden) return;
+    const titleMotion =
+      name === "motion-title"
+        ? title
+        : name === "motion-sidebar-title"
+          ? sidebarTitle
+          : null;
     const restarting = running.has(element);
     // Continue from the painted state when a user changes tabs mid-transition.
     const current = running.get(element)?.animation
@@ -308,13 +413,13 @@
       : null;
     const start = current && {
       opacity: current.opacity,
-      ...(name === "motion-title"
+      ...(titleMotion
         ? { translate: current.translate }
         : { transform: current.transform }),
     };
     stop(element);
     if (WorkTimeApp.i18n.changing) return;
-    if (contentMotions.has(name)) {
+    if (titleMotion || contentMotions.has(name)) {
       // A single surface owns the reveal; nested panes should not fade twice.
       for (
         let parent = element.parentElement;
@@ -343,13 +448,12 @@
                 ? `translateX(${distance})`
                 : "translateY(4px)";
       // Keep title movement independent of the fixed CSS baseline.
-      const frames =
-        name === "motion-title"
-          ? [start || title.enterFrom, title.enterTo]
-          : [
-              start || { opacity: 0.4, transform },
-              { opacity: 1, transform: "none" },
-            ];
+      const frames = titleMotion
+        ? [start || titleMotion.enterFrom, titleMotion.enterTo]
+        : [
+            start || { opacity: 0.4, transform },
+            { opacity: 1, transform: "none" },
+          ];
       const animation = WorkTimeApp.ui.animationCompat.animate(
         element,
         frames,
@@ -358,15 +462,11 @@
             ? calendar.navigationDuration
             : name === "motion-card-content"
               ? calendar.contentDuration
-              : name === "motion-title"
-                ? title.duration
-                : 240,
+              : (titleMotion?.duration ?? 240),
           easing:
             name.startsWith("motion-calendar") || name === "motion-card-content"
               ? calendar.easing
-              : name === "motion-title"
-                ? title.easing
-                : "cubic-bezier(0.2, 0.65, 0.3, 1)",
+              : (titleMotion?.easing ?? "cubic-bezier(0.2, 0.65, 0.3, 1)"),
           delay,
           fill: "backwards",
         },
@@ -400,14 +500,20 @@
     play(document.querySelector("footer"), "motion-enter", 220);
   }
   function onVisibility() {
-    if (document.hidden) [...running.keys()].forEach(stop);
+    if (!document.hidden) return;
+    clearOutgoingEditorTitle();
+    [...running.keys()].forEach(stop);
   }
   function dispose() {
     if (disposed) return;
     disposed = true;
+    clearOutgoingEditorTitle();
     [...running.keys()].forEach(stop);
     titleObserver?.disconnect();
     titleObserver = null;
+    hasShownEditorHeading = false;
+    editorTitleHeld = false;
+    editorHeadingGroup = null;
     editorHeading = null;
     editorHeadingText = "";
     document.removeEventListener("visibilitychange", onVisibility);
@@ -416,27 +522,11 @@
     if (!disposed) return;
     disposed = false;
     document.addEventListener("visibilitychange", onVisibility);
-    const editor = document.querySelector(".workspace > .editor");
-    if (editor) {
+    const header = document.querySelector("#sidebarHeader");
+    if (header) {
       refreshEditorTitle();
-      titleObserver = new MutationObserver((records) => {
-        if (
-          records.some((record) => {
-            const target =
-              record.target.nodeType === 1
-                ? record.target
-                : record.target.parentElement;
-            return (
-              target?.closest(editorHeaders) ||
-              target?.matches(
-                ".editor, .editor-content, #dayEditor, #batchBar, #yearAnalysisSidebar, #analysisSidebar, #agendaEditor, #settingsPane, #vocabularyPanel, #vocabularyContent",
-              )
-            );
-          })
-        )
-          refreshEditorTitle();
-      });
-      titleObserver.observe(editor, {
+      titleObserver = new MutationObserver(refreshEditorTitle);
+      titleObserver.observe(header, {
         subtree: true,
         childList: true,
         characterData: true,
@@ -449,6 +539,7 @@
     title,
     editorContent,
     refreshEditorTitle,
+    holdEditorTitle,
     playEditorSurface,
     playCalendarPage,
     playYearCells,

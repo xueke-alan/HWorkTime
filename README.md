@@ -151,7 +151,9 @@
 
 游戏预取在输入、输入法组合、拖拽和模型任务期间暂停。选中其他游戏、开始对局或离开菜单后，旧选项停止发起新的请求。
 
-游戏、音乐、阅读和打字共用 600 ms 全屏切换。宽屏上，右栏向右滑出、缩小并渐隐，原内容保持宽度，一边向中央移动一边渐隐。左栏背景铺到全宽且应用就绪后，应用淡入。窄屏使用淡入淡出，系统启用减少动态效果时直接切换。
+游戏、音乐、阅读和打字在工作台内切换。宽屏切换包含右栏退出、工作台展开和应用淡入。窄屏使用淡入淡出。
+
+所有现有和新增的站内动画都按各自的触发条件播放。系统的「减少动态效果」不得改变动画的开关、时长或效果。这一规则也适用于第三方组件及资源。`pnpm run check` 检查源码，`pnpm run prepare:site` 和 `pnpm run check:artifacts` 检查完整的发布产物。
 
 修改源模块后运行 `npm run prepare:assets` 同步运行包与 `offline-shell.js`；发布构建会根据打包后的真实 URL 重建离线清单。可使用 `node scripts/verify/games/verify-game-prefetch.cjs`、`node scripts/verify/site/verify-offline-shell.cjs` 和 `node scripts/verify/startup/verify-deferred-styles.cjs` 验证调度、HTTP 断网启动及延迟样式；后两项追加 `_site` 验证发布产物。首屏 CSS 上限收紧为 325 KB。
 

@@ -470,11 +470,7 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
       active !== container.classList.contains("is-schedule-preview");
     if (!active && !switching) return;
     const motion =
-      animateContent &&
-      !document.hidden &&
-      !container.dataset.calendarTravel &&
-      !document.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)")
-        ?.matches;
+      animateContent && !document.hidden && !container.dataset.calendarTravel;
     if (switching) {
       for (const field of dataReveals.keys()) stopDataReveal(field);
       for (const motion of dataExits) stopDataExit(motion);

@@ -109,7 +109,7 @@ WorkTimeApp.ui.createAgenda = function ({
   modes.innerHTML =
     '<button data-ui="button" type="button" id="agendaMode" class="ui-button icon-only" data-action-hint aria-pressed="false" aria-controls="calendar agendaEditor"><svg class="ui-icon" aria-hidden="true"><use href="#icon-event-note"/></svg></button>';
   WorkTimeApp.ui.native.upgradeButtons(modes, "#agendaMode", {}, scope.signal);
-  WorkTimeApp.ui.native.setGroup(modes);
+  WorkTimeApp.ui.native.setGroup(modes, { inline: true });
   modes.prepend($("analysisToggle"));
   const agendaMode = $("agendaMode");
   agendaMode.hidden = !isDevelopmentEnabled();

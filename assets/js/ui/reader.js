@@ -401,7 +401,7 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
   viewport.ariaLabel = t("title");
   const selectionBar = node("div", "reader-selection", readingMain);
   selectionBar.hidden = true;
-  WorkTimeApp.ui.native.setGroup(selectionBar);
+  WorkTimeApp.ui.native.setGroup(selectionBar, { inline: true });
   const selectedText = node("span", "reader-selection-text", selectionBar);
   const highlightColor = field(selectionBar, "color", "color");
   highlightColor.value = "#ffe08a";

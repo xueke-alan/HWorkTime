@@ -513,13 +513,12 @@ async function main() {
       3,
     );
     const moving = preview.effects.length;
-    assert.equal(moving, reduced ? 0 : 42);
-    if (!reduced)
-      assert.ok(
-        preview.effects.some(({ field }) =>
-          field.matches(".day-schedule-preview"),
-        ),
-      );
+    assert.equal(moving, 42);
+    assert.ok(
+      preview.effects.some(({ field }) =>
+        field.matches(".day-schedule-preview"),
+      ),
+    );
     const body = preview.calendar.querySelector(".day-schedule-preview");
     const updatedTimes = ["08:30–17:30", "12:15–13:45", "17:30–18:00"];
     const initialWrites = preview.numberWrites.length;
@@ -533,7 +532,7 @@ async function main() {
     assert.equal(updatedWrites.length, batchDates.length * 3);
     assert.ok(
       updatedWrites.every(
-        ({ options }) => options.motion === !reduced && options.preserveText,
+        ({ options }) => options.motion && options.preserveText,
       ),
     );
     preview.renderer.updateSchedulePreview(() => updatedTimes);

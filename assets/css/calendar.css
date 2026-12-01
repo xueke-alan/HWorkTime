@@ -2991,24 +2991,24 @@ body .calendar .batchselected .batch-date-checkbox .batch-checkbox-outline {
 body .calendar .batchselected .batch-date-checkbox .batch-checkbox-filled {
   opacity: 1;
 }
-@media (prefers-reduced-motion: no-preference) {
-  body .calendar .batch-date-checkbox {
-    transition: width var(--motion-fast) ease, height var(--motion-fast) ease,
-      color var(--motion-fast) ease;
+body .calendar .batch-date-checkbox {
+  transition:
+    width var(--motion-fast) ease,
+    height var(--motion-fast) ease,
+    color var(--motion-fast) ease;
+}
+body .calendar .batch-date-checkbox > svg {
+  animation: batch-checkbox-enter var(--motion-fast) ease-out;
+}
+body .calendar .batch-date-checkbox use {
+  transition: opacity var(--motion-fast) ease;
+}
+@keyframes batch-checkbox-enter {
+  from {
+    scale: 0.82;
   }
-  body .calendar .batch-date-checkbox > svg {
-    animation: batch-checkbox-enter var(--motion-fast) ease-out;
-  }
-  body .calendar .batch-date-checkbox use {
-    transition: opacity var(--motion-fast) ease;
-  }
-  @keyframes batch-checkbox-enter {
-    from {
-      scale: 0.82;
-    }
-    to {
-      scale: 1;
-    }
+  to {
+    scale: 1;
   }
 }
 body .calendar .date-markers.batch-cutoff-radio {

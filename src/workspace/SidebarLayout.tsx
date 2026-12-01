@@ -39,41 +39,57 @@ export function SidebarHeader({
   className,
 }: PropsWithChildren<{ className: string }>) {
   const source = useRef<HTMLSpanElement>(null);
+  const heading = useRef<HTMLDivElement>(null);
   const [host, setHost] = useState<HTMLElement | null>(null);
-  const [visible, setVisible] = useState(false);
   useLayoutEffect(() => {
+    setHost(
+      source
+        .current!.closest(".editor")!
+        .querySelector<HTMLElement>("#sidebarHeader"),
+    );
+  }, []);
+  useLayoutEffect(() => {
+    if (!host) return;
     const marker = source.current!;
-    const editor = marker.closest<HTMLElement>(".editor")!;
-    setHost(editor.querySelector<HTMLElement>("#sidebarHeader"));
-    const ancestors: HTMLElement[] = [];
-    for (let node = marker.parentElement; node; node = node.parentElement) {
-      ancestors.push(node);
-    }
-    const update = () =>
-      setVisible(
-        ancestors.every(
-          (node) => !node.hidden && getComputedStyle(node).display !== "none",
-        ),
-      );
+    const group = heading.current!;
+    const update = () => {
+      let hidden = false;
+      for (let node = marker.parentElement; node; node = node.parentElement) {
+        if (node.hidden || getComputedStyle(node).display === "none") {
+          hidden = true;
+          break;
+        }
+      }
+      if (group.hidden !== hidden) group.hidden = hidden;
+    };
     const observer = new MutationObserver(update);
-    for (const node of ancestors)
+    for (let node = marker.parentElement; node; node = node.parentElement) {
       observer.observe(node, {
         attributes: true,
         attributeFilter: ["hidden", "class", "style"],
       });
+    }
     update();
+    // Body transitions need the heading ready before starting their entry effects.
+    host.addEventListener("worktime:sync-sidebar-headings", update);
     window.addEventListener("resize", update);
     return () => {
       observer.disconnect();
+      host.removeEventListener("worktime:sync-sidebar-headings", update);
       window.removeEventListener("resize", update);
     };
-  }, []);
+  }, [host]);
   return (
     <>
       <span ref={source} hidden data-sidebar-header-source="" />
       {host &&
         createPortal(
-          <div className={className} data-sidebar-heading="" hidden={!visible}>
+          <div
+            ref={heading}
+            className={className}
+            data-sidebar-heading=""
+            hidden
+          >
             {children}
           </div>,
           host,

@@ -190,9 +190,9 @@ export function updateSlider(input: HTMLInputElement) {
   return percent;
 }
 
-export function setGroup(element: Element) {
+export function setGroup(element: Element, { inline = false } = {}) {
   element.setAttribute("role", "group");
-  element.setAttribute("data-ui", "group");
+  if (inline) element.setAttribute("data-ui", "group");
 }
 export function createBadge(
   options: {

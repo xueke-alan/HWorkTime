@@ -145,7 +145,7 @@ WorkTimeApp.games.register({
     WorkTimeApp.ui.native.setGroup(cells);
     const cover = node("div", "lights-cover", board);
     cover.hidden = true;
-    WorkTimeApp.ui.native.setGroup(cover);
+    WorkTimeApp.ui.native.setGroup(cover, { inline: true });
     const resultView = WorkTimeApp.ui.mountGameResult(cover, signal);
     function cancelRestart() {
       confirming = false;

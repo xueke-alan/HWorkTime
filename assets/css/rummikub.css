@@ -1273,14 +1273,3 @@ body .game-rummikub .game-restart-cover:not([hidden]) {
     grid-column: 3;
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .game-rummikub
-    :is(button.tm-tile, .tm-hand-order > button, .tm-sort-icon, .tm-cell) {
-    transition: none;
-  }
-
-  .game-rummikub .tm-flying-tile.tm-drag-ghost {
-    transition: none;
-  }
-}

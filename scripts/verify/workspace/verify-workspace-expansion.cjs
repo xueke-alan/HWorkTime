@@ -569,10 +569,13 @@ async function verify() {
   reduced.expansion.open(reducedReady.promise);
   await tick();
   assert.equal(reduced.shell.dataset.state, "opening");
+  assert.equal(reduced.tracks.length, layoutCount);
   reducedReady.resolve();
-  await tick();
+  await finish(reduced.tracks.slice());
+  assert.equal(reduced.shell.dataset.state, "opening");
+  assert.equal(reduced.tracks.length, openingCount);
+  await finish(reduced.tracks.slice(layoutCount));
   assert.equal(reduced.shell.dataset.state, "open");
-  assert.equal(reduced.tracks.length, 0);
   reduced.expansion.dispose();
   assert.equal(reduced.shell.hidden, true);
 

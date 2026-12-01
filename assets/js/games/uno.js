@@ -2909,7 +2909,7 @@ WorkTimeApp.games.register({
             backs.classList.toggle("uno-revealed", ended);
             if (ended) {
               backs.removeAttribute("aria-hidden");
-              WorkTimeApp.ui.native.setGroup(backs);
+              WorkTimeApp.ui.native.setGroup(backs, { inline: true });
               backs.setAttribute(
                 "aria-label",
                 name(i) + " · " + t("cards", { n: hand.length }),

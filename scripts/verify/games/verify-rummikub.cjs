@@ -1063,7 +1063,6 @@ test("finished rounds and matches keep the board open and reveal each seat's til
     paused: false,
     shellPaused: false,
     playingSeat: null,
-    reducedMotion: { matches: false },
     flightLayer: { animate() {} },
     scrollRegions: [],
     selected: null,

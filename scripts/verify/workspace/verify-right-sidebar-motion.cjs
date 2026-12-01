@@ -216,8 +216,12 @@ async function verify() {
   });
   assert.equal(await stale, false);
   preference.matches = true;
-  await motion.run(day.id, () => show(day));
-  assert.equal(f.effects.length, count);
+  const withSystemPreference = motion.run(day.id, () => show(day));
+  assert.ok(f.effects.length > count, "The old page animates out");
+  await finishEffects();
+  assert.equal(await withSystemPreference, true);
+  assert.ok(live().length, "The new page animates in");
+  await finishEffects();
   preference.matches = false;
   const pending = motion.run(batch.id, () => show(batch));
   f.document.hidden = true;

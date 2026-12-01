@@ -615,9 +615,6 @@ WorkTimeApp.ui.createCalendar = function (options) {
   function stopHiddenImportMotion() {
     if (document.hidden) stopImportContentMotion();
   }
-  const importMotionAllowed = () =>
-    !document.hidden &&
-    !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   function startImportContentMotion(cards, outgoing, importedView) {
     const fields = cards.flatMap(({ card, groups }) =>
       [...card.querySelectorAll(groups)].filter(
@@ -678,7 +675,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
       motion.frame = null;
       motion.restoreStart();
       motion.restoreStart = null;
-      if (importMotionAllowed()) playFields();
+      if (!document.hidden) playFields();
       else stopImportContentMotion();
     });
   }
@@ -718,7 +715,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
     const state = getState();
     if (
       !dates.length ||
-      !importMotionAllowed() ||
+      document.hidden ||
       batchMode ||
       yearMode ||
       analysisMode ||
@@ -788,7 +785,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
       !batchMode &&
       !schedulePreview &&
       !revealImportedDates?.length &&
-      importMotionAllowed();
+      !document.hidden;
     const previousImportMotion = keepImportReveal
       ? null
       : stopImportContentMotion();
@@ -1363,7 +1360,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
       revealImportedDates?.length &&
       !batchMode &&
       !schedulePreview &&
-      importMotionAllowed() &&
+      !document.hidden &&
       !container.dataset.calendarTravel &&
       !$("panelContent").classList.contains("is-attendance-transition")
         ? new Map(
@@ -1388,7 +1385,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
     if (
       revealImportDeletion &&
       previousImportMotion?.outgoing &&
-      importMotionAllowed()
+      !document.hidden
     ) {
       const cards = previousImportMotion.cards.filter(({ card }) =>
         container.contains(card),

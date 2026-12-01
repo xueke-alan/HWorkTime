@@ -6,7 +6,7 @@ WorkTimeApp.ui.createAgendaSchedule = function ({ root, prefix = "agenda" }) {
   const t = (key) => WorkTimeApp.i18n.t("agenda." + key);
   const field = (name) => fields.get(prefix + name);
   root.classList.add("agenda-schedule-control");
-  WorkTimeApp.ui.native.setGroup(root);
+  WorkTimeApp.ui.native.setGroup(root, { inline: true });
   root.setAttribute("aria-labelledby", prefix + "ScheduleLabel");
   WorkTimeApp.ui.workspaceViews.AgendaScheduleFields(root, { prefix });
   const fields = new Map(

@@ -970,10 +970,9 @@ async function verifyImportDeletionFade() {
   });
   window.innerWidth = 600;
   window.innerHeight = 400;
-  let reduce = true;
-  window.matchMedia = () => ({ matches: reduce });
-  assert.equal(fadeCalendar.fadeImportDeletion(dates), undefined);
-  reduce = false;
+  window.matchMedia = (query) => ({
+    matches: query === "(prefers-reduced-motion: reduce)",
+  });
   document.hidden = true;
   assert.equal(fadeCalendar.fadeImportDeletion(dates), undefined);
   document.hidden = false;
@@ -1225,7 +1224,7 @@ async function verifyImportDeletionFade() {
   addedCalendar.dispose();
   assert(added.every(({ cancelled }) => cancelled));
   console.log(
-    "Import fades verified for 29 deleted and 20 added days, card contents, dependent tags, direct update, navigation, visibility, disposal and reduced motion.",
+    "Import fades remain active under the system reduced-motion preference, with direct updates, navigation, visibility and disposal verified.",
   );
 }
 verifyImportDeletionFade().catch((error) => {

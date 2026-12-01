@@ -878,9 +878,12 @@ async function verifyAnimatedClear() {
   reducedScroll = true;
   effectsStart = f.effects.length;
   clickClear();
+  assert.equal(f.effects.length, effectsStart + 1);
+  assert.equal(f.effects.at(-1).element, reduced);
+  f.effects.at(-1).finish();
+  await waitForClear();
   reducedScroll = false;
   assert.equal(reduced.isConnected, false);
-  assert.equal(f.effects.length, effectsStart);
   assert.equal(count("All"), "1");
 
   const disposingRow = add("controller disposed during clear", 5);
@@ -892,7 +895,7 @@ async function verifyAnimatedClear() {
   assert.equal(disposing.cancelled, true);
   assert.equal(f.frames.size, 0);
   console.log(
-    "Notification clear animation, interruption and reduced motion verified without a browser.",
+    "Notification clear animation and interruption verified under both motion preferences without a browser.",
   );
 }
 
