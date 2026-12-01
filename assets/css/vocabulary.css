@@ -2,7 +2,7 @@
 #vocabularyPanel[hidden], #vocabularyPanel > [hidden] { display: none !important; }
 body .editor #vocabularyPanel.is-mini { overflow: hidden; }
 .vocabulary-mini { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
-body .editor .vocabulary-mini-expand { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+body .editor .vocabulary-mini-expand { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
 .vocabulary-mini > .vocabulary-study-header { pointer-events: none; }
 .vocabulary-mini > .vocabulary-study-header button { pointer-events: auto; }
 .vocabulary-content { --vocabulary-gutter: 15px; --ui-radius: 8px; --ui-button-radius: 5px; min-width: 0; min-height: 0; display: flex; flex-direction: column; flex: 1; }
@@ -198,11 +198,10 @@ body .editor .ant-btn.vocabulary-pronunciation-play:focus-visible { background: 
 .vocabulary-study-header:has(+ [data-action="reveal"]) { cursor: pointer; }
 .vocabulary-word-header { position: relative; min-height: 160px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 28px 0; box-sizing: border-box; border-bottom: 1px solid color-mix(in srgb,var(--accent) 15%,transparent); }
 .vocabulary-content:is([data-page="study"],[data-page="word"]) .vocabulary-word-header h3 { margin: 0; }
-.vocabulary-word-title { display: flex; align-items: center; justify-content: center; gap: 8px; max-width: 100%; min-width: 0; }
+.vocabulary-word-title { display: flex; align-items: center; justify-content: center; max-width: 100%; min-width: 0; }
 .vocabulary-word-title h3 { min-width: 0; overflow-wrap: anywhere; }
-body .editor :is(.vocabulary-word-copy,.vocabulary-word-split) { max-width: 100%; height: auto; min-height: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
-body .editor .vocabulary-word-copy.is-icon { display: inline-grid; flex: 0 0 28px; place-items: center; width: 28px; height: 28px; color: var(--muted); }
-.vocabulary-word-copy.is-icon > .ui-icon { width: 16px; height: 16px; }
+body .editor :is(.vocabulary-word-copy,.vocabulary-word-split) { max-width: 100%; height: auto; min-height: 0; padding: 0; border: 0; color: inherit; font: inherit; letter-spacing: inherit; white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
+#vocabularyPanel .ant-btn:is(.vocabulary-word-copy,.vocabulary-word-split,.vocabulary-mini-expand) { background: transparent; }
 .vocabulary-split-label { --vocabulary-dot-gap: .32em; position: relative; display: block; min-width: 0; max-width: 100%; }
 .vocabulary-split-parts { display: block; font-size: var(--vocabulary-closed-size, inherit); }
 .vocabulary-split-parts[data-split="true"] { font-size: var(--vocabulary-split-size, inherit); }
@@ -283,14 +282,20 @@ body .editor .vocabulary-accent-switch > span { display: block; height: 20px; te
 body .editor .vocabulary-accent-switch[aria-checked="false"] > :first-child, body .editor .vocabulary-accent-switch[aria-checked="true"] > :last-child { color: var(--accent); }
 body .editor .vocabulary-accent-switch:disabled { opacity: .5; cursor: default; }
 
-/* The title stays still; only the clipped drawer body moves. */
+/* The drawer moves inside its own clip over the outgoing sidebar content. */
 body .editor #vocabularyPanel { overflow: hidden; }
 .vocabulary-content { overflow: hidden; }
 .vocabulary-drawer-viewport { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: clip; }
 .vocabulary-drawer-body { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: var(--theme-surface-paper, #f6faf7); }
+.vocabulary-content:is([data-page="study"],[data-page="word"]) .vocabulary-drawer-body { background: transparent; }
+/* Cover the outgoing sidebar content while the drawer slides over it. */
+.is-vocabulary-drawer-moving .vocabulary-content:is([data-page="study"],[data-page="word"]) .vocabulary-drawer-body { background: var(--paper); }
 .vocabulary-page-surface { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 body .editor.is-vocabulary-drawer-moving { position: relative; overflow: clip; }
 .vocabulary-drawer-snapshot { position: absolute; z-index: 15; margin: 0; overflow: clip; pointer-events: none; contain: paint; }
+body .editor.is-vocabulary-open.is-vocabulary-expanding > .sidebar-content { position: absolute; z-index: 0; inset-inline: 0; }
+body .editor.is-vocabulary-open.is-vocabulary-expanding > .sidebar-functions { position: relative; z-index: 1; }
+body .editor.is-vocabulary-open.is-vocabulary-expanding > .sidebar-header > [data-sidebar-heading]:not(.vocabulary-header) { display: none; }
 
 
 /* The compact drawer uses the review typography and playback control, centered. */

@@ -173,7 +173,7 @@
     copy.remove();
     animation.cancel();
   }
-  function leaveEditorTitle(header, group) {
+  function leaveEditorTitle(header, group, durationScale) {
     clearOutgoingEditorTitle();
     const painted = running.get(group)?.animation && getComputedStyle(group);
     // A portal can hide or unmount before the title change is observed.
@@ -201,7 +201,7 @@
         sidebarTitle.leaveTo,
       ],
       {
-        duration: sidebarTitle.leaveDuration,
+        duration: sidebarTitle.leaveDuration * durationScale,
         easing: sidebarTitle.easing,
         fill: "both",
       },
@@ -228,6 +228,12 @@
     const previous = editorHeading;
     const previousText = editorHeadingText;
     const switchedPage = group !== previousGroup;
+    const durationScale =
+      switchedPage &&
+      (group?.matches(".vocabulary-header") ||
+        previousGroup?.matches(".vocabulary-header"))
+        ? 1.5
+        : 1;
     const animate =
       hasShownEditorHeading &&
       !editorTitleHeld &&
@@ -236,7 +242,7 @@
       !WorkTimeApp.i18n.changing;
     if (switchedPage) {
       if (previousGroup && animate && header.getClientRects().length)
-        leaveEditorTitle(header, previousGroup);
+        leaveEditorTitle(header, previousGroup, durationScale);
       stop(previousGroup);
       stop(previous);
       editorHeadingGroup = group;
@@ -279,8 +285,16 @@
       stop(parent);
       for (const content of editorContent(parent)) play(content, name);
     }
-    play(target, switchedPage ? "motion-sidebar-title" : "motion-title");
+    play(target, switchedPage ? "motion-sidebar-title" : "motion-title", 0, {
+      durationScale,
+    });
     return group;
+  }
+  function syncEditorTitle() {
+    document
+      .querySelector("#sidebarHeader")
+      ?.dispatchEvent(new Event("worktime:sync-sidebar-headings"));
+    return refreshEditorTitle();
   }
   function holdEditorTitle() {
     editorTitleHeld = true;
@@ -288,12 +302,7 @@
     stop(editorHeadingGroup);
     stop(editorHeading);
     return {
-      sync() {
-        document
-          .querySelector("#sidebarHeader")
-          ?.dispatchEvent(new Event("worktime:sync-sidebar-headings"));
-        return refreshEditorTitle();
-      },
+      sync: syncEditorTitle,
       release() {
         editorTitleHeld = false;
       },
@@ -333,6 +342,7 @@
       distance = 24,
       duration,
       easing,
+      hold = false,
     } = {},
   ) {
     if (!element) return;
@@ -358,21 +368,27 @@
     const frames = entering
       ? [start || shifted, rest]
       : [start || rest, shifted];
-    const animation = WorkTimeApp.ui.animationCompat.animate(element, frames, {
-      duration:
-        duration ??
-        (entering
-          ? calendar.analysisEnterDuration
-          : calendar.analysisLeaveDuration),
-      easing: easing ?? (entering ? calendar.easing : "ease-in"),
-      fill: "both",
-      delay,
-    });
+    const { animate, animateHeld } = WorkTimeApp.ui.animationCompat;
+    const animation = (hold ? (animateHeld ?? animate) : animate)(
+      element,
+      frames,
+      {
+        duration:
+          duration ??
+          (entering
+            ? calendar.analysisEnterDuration
+            : calendar.analysisLeaveDuration),
+        easing: easing ?? (entering ? calendar.easing : "ease-in"),
+        fill: "both",
+        delay,
+      },
+    );
     const entry = { animation };
     running.set(element, entry);
-    animation.finished.then(() => {
-      if (running.get(element) === entry) stop(element);
-    });
+    if (!hold)
+      animation.finished.then(() => {
+        if (running.get(element) === entry) stop(element);
+      });
     return animation;
   }
   function setToggleIcon(button, active, inactiveHref, animate = false) {
@@ -398,7 +414,12 @@
       if (running.get(icon) === entry) stop(icon);
     });
   }
-  function play(element, name = "motion-content", delay = 0) {
+  function play(
+    element,
+    name = "motion-content",
+    delay = 0,
+    { durationScale = 1 } = {},
+  ) {
     if (!element || disposed || document.hidden) return;
     const titleMotion =
       name === "motion-title"
@@ -462,7 +483,9 @@
             ? calendar.navigationDuration
             : name === "motion-card-content"
               ? calendar.contentDuration
-              : (titleMotion?.duration ?? 240),
+              : titleMotion
+                ? titleMotion.duration * durationScale
+                : 240,
           easing:
             name.startsWith("motion-calendar") || name === "motion-card-content"
               ? calendar.easing
@@ -539,6 +562,7 @@
     title,
     editorContent,
     refreshEditorTitle,
+    syncEditorTitle,
     holdEditorTitle,
     playEditorSurface,
     playCalendarPage,

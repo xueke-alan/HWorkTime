@@ -97,15 +97,9 @@ export function WordDetails({
     ["dictionaryPhrasalVerbs", local?.phrasalVerbs],
     ["dictionaryFamily", local?.family],
     ["dictionaryDerived", local?.derived],
-    ["dictionaryOrigin", local?.origin],
+    ["dictionaryOrigin", local?.origin?.filter((value) => value.trim())],
     ["morphologyMemory", local?.morphology],
   ] as const;
-  const pending = fields
-    .filter(([, values]) => !values?.length)
-    .map(([label]) => t(label));
-  if (!senses.length) pending.unshift(t("dictionarySenses"));
-  if (!senses.some((sense) => sense.examples.length))
-    pending.unshift(t("examples"));
   const items: NonNullable<TabsProps["items"]> = [];
   if (senses.length) {
     items.push({
@@ -144,24 +138,7 @@ export function WordDetails({
         ),
     });
   }
-  const pendingContent = (
-    <p className="vocabulary-muted">{pending.join(" · ")}</p>
-  );
-  if (!items.length) {
-    return (
-      <section className="vocabulary-detail-section">
-        <h4>{t("dictionaryPending")}</h4>
-        {pendingContent}
-      </section>
-    );
-  }
-  if (pending.length) {
-    items.push({
-      key: "dictionaryPending",
-      label: t("dictionaryPending"),
-      children: pendingContent,
-    });
-  }
+  if (!items.length) return null;
   const activeKey =
     items.find(({ key }) => key === selected)?.key ?? items[0].key;
   return (

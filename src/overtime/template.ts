@@ -1,5 +1,5 @@
 import JSZip from "jszip";
-import type { templateValues } from "./model";
+import { templateFields, type templateValues } from "./model";
 
 const S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -7,15 +7,7 @@ const P = "http://schemas.openxmlformats.org/package/2006/relationships";
 const C = "http://schemas.openxmlformats.org/package/2006/content-types";
 const X = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
-export const placeholders = [
-  "name",
-  "department",
-  "officeLocation",
-  "overtimePeriod",
-  "overtimeContent",
-  "averageHours",
-  "requirementScreenshot",
-] as const;
+const placeholders = [...templateFields, "department"] as const;
 export type TemplateValues = ReturnType<typeof templateValues>;
 export interface Screenshot {
   bytes: Uint8Array;

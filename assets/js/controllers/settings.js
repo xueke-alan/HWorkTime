@@ -248,10 +248,7 @@ WorkTimeApp.ui.secondary.settings = function ({
   }
   function requestSettingsLeave(continuation) {
     if (savingSchedule) return;
-    if (!hasScheduleDraft()) {
-      continuation();
-      return;
-    }
+    if (!hasScheduleDraft()) return continuation();
     pendingLeave = continuation;
     actions.open("scheduleDraftDialog");
   }

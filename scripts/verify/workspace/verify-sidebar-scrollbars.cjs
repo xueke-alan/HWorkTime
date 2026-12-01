@@ -364,14 +364,22 @@ async function verifySharedMotion() {
   const oldTrack = f.effects.find(
     (effect) => effect.element === f.historyTrack,
   );
+  assert(first && oldTrack);
+  assert.deepEqual(oldTrack.keyframes, first.keyframes);
+  assert.deepEqual(oldTrack.options, first.options);
+  oldTrack.finish();
+  await settle();
+  assert(!oldTrack.cancelled, "The old scrollbar keeps its fill until handoff");
+  assert(!f.effects.some((effect) => effect.element === f.recordTrack));
+  assert.equal(oldTrack.keyframes.at(-1).opacity, 0);
+  f.effects.forEach((effect) => effect.finish());
+  await settle();
   const incoming = f.effects.find((effect) => effect.element === f.detailRow);
   const newTrack = f.effects.find((effect) => effect.element === f.recordTrack);
   assert(
-    first && oldTrack && incoming && newTrack,
+    incoming && newTrack,
     JSON.stringify(f.effects.map((effect) => [...effect.element.attrs])),
   );
-  assert.deepEqual(oldTrack.keyframes, first.keyframes);
-  assert.deepEqual(oldTrack.options, first.options);
   assert.deepEqual(newTrack.keyframes, incoming.keyframes);
   assert.deepEqual(newTrack.options, incoming.options);
   assert.equal(
@@ -383,13 +391,6 @@ async function verifySharedMotion() {
     !f.effects.some((effect) => effect.element === f.rawTrack),
     "Raw thumbs inherit field motion without doubling translation",
   );
-  oldTrack.finish();
-  await settle();
-  assert(
-    !oldTrack.cancelled,
-    "Completed row/scrollbar fills stay owned by the current transition",
-  );
-  assert.equal(oldTrack.keyframes.at(-1).opacity, 0);
   motion.finish();
   await settle();
   assert.equal(
@@ -397,7 +398,10 @@ async function verifySharedMotion() {
     "0",
     "A completed exit stays invisible until its page is parked",
   );
-  assert.equal(oldTrack.cancelPose.translate, "-24px 0px");
+  assert.equal(
+    oldTrack.cancelPose.translate,
+    oldTrack.keyframes.at(-1).translate,
+  );
   assert.equal(f.history.getAttribute("data-left-place"), "left");
   assert.equal(f.recordTrack.style.opacity, undefined);
   assert.equal(f.recordTrack.style.translate, undefined);

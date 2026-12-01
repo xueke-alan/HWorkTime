@@ -288,6 +288,7 @@ const calendarOptions = {
     ...app.domain.records,
     ...app.domain.schedule,
     ...app.domain.statistics,
+    defaultAverageCutoff: app.domain.batch.defaultAverageCutoff,
     payday: () => ({
       date: "",
       scheduled: "",
@@ -664,27 +665,82 @@ for (const id of ["batchSave", "batchSubmitContinue", "batchToggle"])
   assert.equal(element(id).disabled, true, "Saving locks batch action " + id);
 view.batchSaving = false;
 view.month = "2026-11";
-view.today = "2026-11-08";
+view.today = "2026-11-05";
+const eligibleDates = () =>
+  [
+    ...lastMonthMarkup.matchAll(
+      /<div class="[^"]*\bbatch-eligible\b[^"]*" data-date="([^"]+)"/g,
+    ),
+  ].map(([, date]) => date);
+view.batchInput = { mode: "direct" };
+calendar.renderCalendar();
+const directDates = eligibleDates();
 view.batchInput = { mode: "overtime" };
-view.batchCutoff = "2026-11-07";
-view.batchDays = new Set(["2026-11-06"]);
+const cutoffDateMarkup = (date) =>
+  lastMonthMarkup.match(
+    new RegExp(`data-date="${date}"([^>]*)>(<div class="daytop">.*?)</div>`),
+  );
+const cutoffIcon = (date) =>
+  cutoffDateMarkup(date)?.[1].match(/data-batch-cutoff-icon="([\w-]+)"/)?.[1];
+view.batchCutoff = null;
+calendar.renderCalendar();
+assert.deepEqual(eligibleDates(), directDates);
+assert.equal(cutoffIcon(view.today), "flag-3-filled");
+assert.equal(cutoffIcon("2026-11-06"), "label-important");
+const cutoffHeader = cutoffDateMarkup("2026-11-06")[2];
+assert.deepEqual(
+  [...cutoffHeader.matchAll(/<use href="#icon-([\w-]+)"/g)].map(
+    ([, icon]) => icon,
+  ),
+  ["label-important", "label-important-filled", "flag-3-filled"],
+);
+view.batchCutoff = "2026-11-06";
+view.batchDays = new Set(["2026-11-05"]);
 calendar.renderCalendar();
 const averageCutoff = lastMonthMarkup.match(
-  /<div class="[^"]*batch-cutoff-selected[^"]*" data-date="2026-11-07"[^>]*>/,
+  /<div class="[^"]*batch-cutoff-selected[^"]*" data-date="2026-11-06"[^>]*>/,
 )?.[0];
 const averagePending = lastMonthMarkup.match(
-  /<div class="[^"]*batch-fill-pending[^"]*" data-date="2026-11-06"[^>]*>/,
+  /<div class="[^"]*batch-fill-pending[^"]*" data-date="2026-11-05"[^>]*>/,
 )?.[0];
-assert.ok(averageCutoff, "A rest date is available as a cutoff");
+assert.ok(averageCutoff, "A future eligible workday is available as a cutoff");
 assert.match(averageCutoff, /aria-pressed="true"[^>]*batch.cutoffMarker/);
 assert.ok(averagePending);
 assert.match(averagePending, /aria-pressed="false"[^>]*batch.pendingMarker/);
-assert.match(lastMonthMarkup, /data-date="2026-11-09" aria-disabled="true"/);
-assert.match(lastMonthMarkup, /class="date-markers batch-cutoff-radio"/);
+assert.match(lastMonthMarkup, /data-date="2026-11-07" aria-disabled="true"/);
+assert.equal(cutoffIcon("2026-11-04"), "label-important-filled");
+assert.equal(cutoffIcon("2026-11-05"), "label-important-filled");
+assert.equal(cutoffIcon("2026-11-06"), "flag-3-filled");
+assert.equal(cutoffIcon("2026-11-07"), undefined);
+assert.equal(cutoffIcon("2026-11-09"), "label-important");
+assert.equal(cutoffDateMarkup("2026-11-06")[2], cutoffHeader);
 assert.equal(
   element("batchSelectionCount").textContent,
   "batch.averagePendingCount",
 );
+view.batchCutoff = "2026-11-04";
+view.batchDays.clear();
+calendar.renderCalendar();
+assert.equal(cutoffIcon("2026-11-03"), "label-important-filled");
+assert.equal(cutoffIcon("2026-11-04"), "flag-3-filled");
+assert.equal(cutoffIcon("2026-11-06"), "label-important");
+view.batchCutoff = null;
+calendar.renderCalendar();
+assert.equal(cutoffIcon("2026-11-03"), "label-important-filled");
+assert.equal(cutoffIcon("2026-11-04"), "label-important-filled");
+view.batchCutoff = "2026-11-07";
+calendar.renderCalendar();
+assert.equal(cutoffIcon("2026-11-06"), "label-important");
+assert.equal(cutoffIcon("2026-11-07"), undefined);
+view.batchCutoff = null;
+view.today = "2026-11-07";
+calendar.renderCalendar();
+assert.equal(cutoffIcon(view.today), "flag-3-filled");
+assert.match(cutoffDateMarkup(view.today)[1], /aria-pressed="true"/);
+assert.doesNotMatch(cutoffDateMarkup(view.today)[1], /aria-disabled="true"/);
+view.today = "2026-12-01";
+calendar.renderCalendar();
+assert.equal(cutoffIcon("2026-11-30"), "flag-3-filled");
 console.log(
   JSON.stringify({
     firstPreparedEntryMs: +first.toFixed(2),

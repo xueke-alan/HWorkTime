@@ -500,22 +500,27 @@ WorkTimeApp.ui.createWorkspaceExpansion = function ({
 };
 
 /** Animate the panel's paint while its live views keep their layout. */
-WorkTimeApp.ui.createInlineGamePanel = function ({
+WorkTimeApp.ui.createWorkspacePageTransition = function ({
   document,
   window,
   workspace,
   panel,
   toolbar,
   viewport,
+  shell,
+  titleId,
+  closeSettings,
   returnFocus,
   onChange,
-  onFadeOut,
+  onFadeOut = () => {},
 }) {
   const compat = WorkTimeApp.ui.animationCompat;
   const timing = compat.workspaceMotion;
   const compact = window.matchMedia("(max-width: 1150px)");
   const body = panel.querySelector(":scope > .work-body");
-  const header = toolbar.parentElement;
+  const header = shell
+    ? body.querySelector(":scope > .workspace-header")
+    : toolbar.parentElement;
   const columnDivider = body.querySelector(".workspace-column-divider");
   const dividerHeading = columnDivider.querySelector(
     ".workspace-column-divider-heading",
@@ -526,10 +531,12 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
   );
   const brand = body.querySelector(":scope > .sidebar-brand");
   const footer = panel.querySelector(":scope > .calendar-footer");
-  const content = viewport.closest(".workspace-content");
+  const content = (shell ?? viewport).closest(".workspace-content");
   const calendarContent = content.querySelector("#panelContent");
   const sidebar = workspace.querySelector(":scope > .editor");
-  const game = [toolbar, viewport];
+  const pageLayers = [toolbar, viewport];
+  const paintLayers = shell ? [shell] : pageLayers;
+  const stateHost = shell ?? viewport;
   const attributes = ["tabindex", "role", "aria-modal", "aria-labelledby"];
   let state = "closed";
   let revision = 0;
@@ -539,11 +546,12 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
   let calendar = [];
   let effects = [];
   let frame;
-  let pinnedGame;
+  let pinnedPage;
+  let queuedOpen;
 
   function setState(value) {
     state = value;
-    viewport.dataset.state = value;
+    stateHost.dataset.state = value;
     onChange(value);
     workspace.dispatchEvent(new Event("worktime:workspaceexpansionchange"));
   }
@@ -561,13 +569,14 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
         root.style.scrollbarGutter = "stable";
     }
     workspace.classList.toggle("is-game-panel", show);
-    for (const layer of game) layer.hidden = !show && !pinnedGame;
+    for (const layer of paintLayers) layer.hidden = !show && !pinnedPage;
     if (show) {
       panel.setAttribute("role", "dialog");
       panel.setAttribute("aria-modal", "true");
-      panel.setAttribute("aria-labelledby", "gameTitle");
+      panel.setAttribute("aria-labelledby", titleId);
       root.style.overflow = "hidden";
       alignCompactPanel();
+      shell?.focus({ preventScroll: true });
     } else {
       header.style.minHeight = original.headerMinHeight;
       root.style.overflow = original.overflow;
@@ -599,8 +608,8 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
     return !document.hidden;
   }
 
-  function pinGamePaint() {
-    pinnedGame = game.map((layer) => {
+  function pinPagePaint() {
+    pinnedPage = paintLayers.map((layer) => {
       const box = layer.getBoundingClientRect();
       const style = window.getComputedStyle(layer);
       const fixed = {
@@ -620,17 +629,17 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
       );
       return { layer, fixed, saved };
     });
-    for (const { layer, fixed } of pinnedGame)
+    for (const { layer, fixed } of pinnedPage)
       Object.assign(layer.style, fixed);
   }
 
-  function releaseGamePaint() {
-    if (!pinnedGame) return;
-    for (const { layer, saved } of pinnedGame) {
+  function releasePagePaint() {
+    if (!pinnedPage) return;
+    for (const { layer, saved } of pinnedPage) {
       layer.hidden = true;
       Object.assign(layer.style, saved);
     }
-    pinnedGame = undefined;
+    pinnedPage = undefined;
   }
 
   function play(tracks) {
@@ -707,7 +716,7 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
     };
   }
 
-  function fadeGame(entering, sampled) {
+  function fadePage(entering, sampled) {
     const wide = motionWidth();
     const wideDuration = entering ? timing.game.fade : timing.game.close.fade;
     const duration =
@@ -721,7 +730,7 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
       ]);
     }
     return play(
-      game.map((layer) => fadeTrack(layer, entering, duration, sampled)),
+      pageLayers.map((layer) => fadeTrack(layer, entering, duration, sampled)),
     );
   }
 
@@ -974,7 +983,7 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
         const delay = heading ? headingAt : contentAt;
         tracks.push(
           fadeTrack(
-            pinnedGame && layer === content ? calendarContent : layer,
+            pinnedPage && layer === content ? calendarContent : layer,
             entering,
             revealTogether ? reveal.duration : exchange,
             sampled,
@@ -1021,7 +1030,7 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
   function restore(focus) {
     if (state === "closed") return;
     revision++;
-    releaseGamePaint();
+    releasePagePaint();
     setLayout(false);
     clearEffects();
     clearFrame();
@@ -1032,6 +1041,21 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
     calendar = [];
     setState("closed");
     if (focus) returnFocus()?.focus({ preventScroll: true });
+    const queued = queuedOpen;
+    if (focus && queued) {
+      window.queueMicrotask(() => {
+        if (queuedOpen !== queued) return;
+        queuedOpen = undefined;
+        void transition
+          .open(queued.prepare)
+          .then(queued.resolve, queued.reject);
+      });
+    } else cancelQueuedOpen();
+  }
+
+  function cancelQueuedOpen() {
+    queuedOpen?.resolve();
+    queuedOpen = undefined;
   }
 
   function focusin(event) {
@@ -1077,20 +1101,42 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
   }
   function resize() {
     if (frame) finishMotion();
+    if (shell && displayed) alignCompactPanel();
   }
   function alignCompactPanel() {
     if (displayed && state !== "closing" && compact.matches)
       panel.scrollIntoView({ block: "start", behavior: "instant" });
   }
   const unlistenCompact = compat.listen(compact, alignCompactPanel);
-  panel.addEventListener("keydown", restrictTab);
+  function keydown(event) {
+    restrictTab(event);
+    if (
+      shell &&
+      state !== "closed" &&
+      event.key === "Escape" &&
+      !event.defaultPrevented
+    ) {
+      event.preventDefault();
+      void transition.close();
+    }
+  }
+  panel.addEventListener("keydown", keydown);
   document.addEventListener("focusin", focusin);
   document.addEventListener("visibilitychange", visibility);
   window.addEventListener("resize", resize);
-  viewport.dataset.state = state;
+  stateHost.dataset.state = state;
 
-  return {
+  const transition = {
+    get isOpen() {
+      return state !== "closed";
+    },
     async open(prepare) {
+      if (shell && state === "closing") {
+        cancelQueuedOpen();
+        return new Promise((resolve, reject) => {
+          queuedOpen = { prepare, resolve, reject };
+        });
+      }
       if (
         disposed ||
         state !== "closed" ||
@@ -1100,7 +1146,8 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
       const token = ++revision;
       const current = () => token === revision;
       const headerChildren = [...header.children].filter(
-        (element) => element !== toolbar && element !== headerRule,
+        (element) =>
+          element !== toolbar && element !== headerRule && !element.hidden,
       );
       calendar = [
         ...headerChildren,
@@ -1141,23 +1188,44 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
       panel.tabIndex = -1;
       panel.focus({ preventScroll: true });
       for (const [layer] of original.inert) layer.inert = true;
-      setState("opening");
-      const mount = await prepare();
-      if (!current()) return;
-      await playCalendar(false);
-      if (!current()) return;
-      setLayout(true);
-      clearEffects();
-      clearFrame();
-      mount();
-      if (!current()) return;
-      await fadeGame(true);
-      if (!current()) return;
-      clearEffects();
-      workspace.classList.remove("is-game-transitioning");
-      setState("open");
+      try {
+        setState("opening");
+        const mount = await prepare?.();
+        if (!current()) return;
+        let leaving;
+        const startExit = () => {
+          if (current()) return (leaving ??= playCalendar(false));
+        };
+        const settingsClosed = await closeSettings?.({
+          ready: startExit,
+          valid: current,
+          focus: false,
+        });
+        if (!current()) return;
+        if (settingsClosed === false) {
+          restore(Boolean(shell));
+          return;
+        }
+        // With no visible settings page, the sidebar has no separate exit.
+        await startExit();
+        if (!current()) return;
+        setLayout(true);
+        clearEffects();
+        clearFrame();
+        mount?.();
+        if (!current()) return;
+        await fadePage(true);
+        if (!current()) return;
+        clearEffects();
+        workspace.classList.remove("is-game-transitioning");
+        setState("open");
+      } catch (error) {
+        if (current()) restore(Boolean(shell));
+        throw error;
+      }
     },
     async close() {
+      cancelQueuedOpen();
       if (state === "closed" || state === "closing") return;
       const token = ++revision;
       const sampled = new Map(
@@ -1175,7 +1243,7 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
       workspace.classList.add("is-game-transitioning");
       setState("closing");
       if (displayed) {
-        const fading = fadeGame(false, sampled);
+        const fading = fadePage(false, sampled);
         let home;
         if (motionWidth() && canAnimate()) {
           let resizeTimer;
@@ -1191,15 +1259,15 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
           window.clearTimeout(resizeTimer);
           if (token !== revision) return;
           if (startResize && motionWidth() && canAnimate()) {
-            // Keep the fading game in its last full-width position.
-            pinGamePaint();
+            // Keep the fading page in its last full-width position.
+            pinPagePaint();
             setLayout(false);
             home = playCalendar(true, undefined, true);
           }
         }
         await fading;
         if (token !== revision) return;
-        releaseGamePaint();
+        releasePagePaint();
         onFadeOut();
         if (token !== revision) return;
         if (!home) {
@@ -1214,16 +1282,19 @@ WorkTimeApp.ui.createInlineGamePanel = function ({
       if (token === revision) restore(true);
     },
     reset() {
+      cancelQueuedOpen();
       restore(false);
     },
     dispose() {
       disposed = true;
+      cancelQueuedOpen();
       restore(false);
       unlistenCompact();
-      panel.removeEventListener("keydown", restrictTab);
+      panel.removeEventListener("keydown", keydown);
       document.removeEventListener("focusin", focusin);
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("resize", resize);
     },
   };
+  return transition;
 };

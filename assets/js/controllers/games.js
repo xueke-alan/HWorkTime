@@ -1,6 +1,11 @@
 "use strict";
 /** Owns the game controls and one game instance; never touches work records. */
-WorkTimeApp.ui.createGamesController = function ({ document, window }) {
+WorkTimeApp.ui.createGamesController = function ({
+  document,
+  window,
+  requestSettingsLeave = (proceed) => proceed(),
+  closeSettings,
+}) {
   const events = WorkTimeApp.ui.createEventScope();
   const compat = WorkTimeApp.ui.animationCompat;
   const workspace = document.querySelector(".workspace");
@@ -195,13 +200,15 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
     : WorkTimeApp.games.list()[0]?.id;
   let sidebarMenu, shellMenu;
   const t = (key) => WorkTimeApp.i18n.t(key);
-  const expansion = WorkTimeApp.ui.createInlineGamePanel({
+  const expansion = WorkTimeApp.ui.createWorkspacePageTransition({
     document,
     window,
     workspace,
     panel,
     toolbar,
     viewport,
+    titleId: "gameTitle",
+    closeSettings,
     returnFocus() {
       WorkTimeApp.ui.dateInfo.selectTab("games");
       return document.getElementById("date-tab-games");
@@ -369,7 +376,7 @@ WorkTimeApp.ui.createGamesController = function ({ document, window }) {
     if (disposed || !["closed", "open"].includes(state)) return;
     if (!WorkTimeApp.games.get(id)) return;
     if (state === "closed") {
-      await expansion.open(() => prepareGame(id));
+      await requestSettingsLeave(() => expansion.open(() => prepareGame(id)));
     } else {
       const mount = await prepareGame(id);
       mount();

@@ -43,7 +43,6 @@ export default function SettingsSwitcher() {
     <div className="settings-option-bar">
       <ToolbarSegmented<Setting>
         className="settings-option-switcher"
-        instantSelection
         aria-labelledby="pageSettingsTitle"
         aria-controls="pageSettingsPane settingsDialog personalSettingsPane"
         value={active}

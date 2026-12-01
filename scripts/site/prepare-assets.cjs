@@ -331,6 +331,7 @@ function prepareAssets({ check = false } = {}) {
         "ui/calendar",
         "ui/analysis-graphics",
         "ui/sidebar-scrollbars",
+        "ui/sidebar-row-motion",
         "ui/sidebar-transition",
         "ui/right-sidebar-motion",
         "ui/sidebar-panels",

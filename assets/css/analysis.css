@@ -249,6 +249,12 @@ body .editor.is-analysis-mode #dayEditor {
   padding: 0 8px;
   align-content: start;
 }
+:is(.analysis-metric-group-Arrival, .analysis-metric-group-Departure) .analysis-metric {
+  grid-template-rows: minmax(18px, auto) 42px 32px;
+}
+:is(.analysis-metric-group-Arrival, .analysis-metric-group-Departure) .analysis-metric-footer {
+  align-self: start;
+}
 .analysis-metric:not(:nth-child(3n + 1)) {
   border-inline-start: 1px solid var(--line);
 }

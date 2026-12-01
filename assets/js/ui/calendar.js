@@ -241,11 +241,12 @@ WorkTimeApp.ui.createCalendar = function (options) {
   const dateDivider =
     '<span class="calendar-date-divider month-title-divider" aria-hidden="true">/</span>';
 
-  function dateMarkers(date, payday, paydayHint, batchEligible, selectCutoff) {
-    if (batchEligible && selectCutoff)
+  function dateMarkers(date, payday, paydayHint, batchEligible, averageBatch) {
+    // Keep the icon layers mounted while the card changes the active layer.
+    if (batchEligible && averageBatch)
       return {
         label: "",
-        html: '<span class="date-markers batch-cutoff-radio" aria-hidden="true"></span>',
+        html: '<span class="date-markers batch-date-cutoff" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#icon-label-important"/><use href="#icon-label-important-filled"/><use href="#icon-flag-3-filled"/></svg></span>',
       };
     if (batchEligible)
       return {
@@ -822,6 +823,15 @@ WorkTimeApp.ui.createCalendar = function (options) {
     // The preview already contains staged changes. Current punch edits do not
     // change date eligibility, so rendering need not replay the session again.
     const batchState = state;
+    const defaultCutoff = averageBatch
+      ? C.defaultAverageCutoff(month, today)
+      : null;
+    const cutoff =
+      averageBatch &&
+      batchCutoff?.slice(0, 7) === month &&
+      C.canBatchEditDate(batchState, batchCutoff)
+        ? batchCutoff
+        : defaultCutoff;
     for (const date of batchDays)
       if (date.slice(0, 7) !== month || !C.canBatchEditDate(batchState, date))
         batchDays.delete(date);
@@ -846,7 +856,13 @@ WorkTimeApp.ui.createCalendar = function (options) {
         "year-calendar-detail",
         yearMode && getView().yearViewMode === "calendar",
       );
-    $("calendar").classList.toggle("is-batch-editing", batchMode && !yearMode);
+    const calendar = $("calendar");
+    const batchEditing = calendar.dataset.batchEditingTarget;
+    calendar.classList.toggle(
+      "is-batch-editing",
+      !yearMode &&
+        (batchEditing === undefined ? batchMode : batchEditing === "true"),
+    );
     document
       .querySelector("#monthPage>.weekdays")
       .classList.toggle("hidden", !!analysisMode);
@@ -1013,9 +1029,16 @@ WorkTimeApp.ui.createCalendar = function (options) {
       const k = month + "-" + C.pad(i),
         day = state.days[k] || {},
         batchEligible =
-          batchMode &&
-          (averageBatch ? k <= today : C.canBatchEditDate(batchState, k)),
-        cutoffSelected = averageBatch && k === batchCutoff,
+          k === defaultCutoff || C.canBatchEditDate(batchState, k),
+        cutoffSelected = k === cutoff,
+        cutoffIcon =
+          !averageBatch || !batchEligible
+            ? null
+            : cutoffSelected
+              ? "flag-3-filled"
+              : cutoff && k < cutoff
+                ? "label-important-filled"
+                : "label-important",
         fillPending = averageBatch && batchDays.has(k),
         batchSelected = averageBatch
           ? cutoffSelected
@@ -1058,7 +1081,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
           k,
           payday,
           paydayHint,
-          batchEligible,
+          batchMode && batchEligible,
           averageBatch,
         ),
         kindLabel =
@@ -1073,7 +1096,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
       } else if (day.oa && day.oa.status === "pending") counts.pending++;
       const classes = [
         "day",
-        batchMode && batchEligible ? "batch-eligible" : "",
+        batchEligible ? "batch-eligible" : "",
         !info.work ? "restday" : "",
         info.weekend ? "weekend" : "",
         restOvertime || (!info.work && planned) ? "rest-overtime" : "",
@@ -1098,6 +1121,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
         '" data-date="' +
         k +
         '"' +
+        (cutoffIcon ? ' data-batch-cutoff-icon="' + cutoffIcon + '"' : "") +
         (batchMode && !batchEligible ? ' aria-disabled="true"' : "") +
         (info.holiday ? ' data-holiday="' + esc(info.holiday) + '"' : "") +
         (info.festival ? ' data-festival="' + esc(info.festival) + '"' : "") +
@@ -1315,11 +1339,6 @@ WorkTimeApp.ui.createCalendar = function (options) {
         (showOvertimeApplication
           ? '<button type="button" class="overtime-application-trigger" data-overtime-application="' +
             k +
-            '" data-average-minutes="' +
-            ((
-              plannedAverage ||
-              plannedOvertimeAverage(state, k, plannedAverages)
-            ).minutes ?? "") +
             '" aria-label="' +
             esc(WorkTimeApp.i18n.t("overtime.title")) +
             '" data-hint-text="' +

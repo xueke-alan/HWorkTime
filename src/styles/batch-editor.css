@@ -49,18 +49,11 @@ body .editor #batchForm #batchOvertimeFields {
 body .editor #batchForm #batchOvertimeFields .ant-input-number {
   height: var(--input-height);
 }
+body .editor #batchForm #batchOvertimeFields .time-input {
+  --time-height: var(--input-height);
+}
 body .editor #batchForm #batchCalcOvertime {
   font-weight: 600;
-}
-body .editor #batchForm .batch-cutoff-display {
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-  user-select: none;
-}
-body .editor #batchForm .batch-cutoff-display:empty::before {
-  content: "YYYY-MM-DD";
-  color: var(--date-placeholder);
 }
 body .editor #batchForm .batch-schedule-line {
   margin-top: 8px;
@@ -76,14 +69,11 @@ body .editor #batchForm .batch-footer .day-action-row .batch-editor-actions {
   padding: 0;
   border: 0;
 }
-body .editor #batchForm #batchSubmitContinue {
-  width: 40%;
+body .editor #batchForm :is(#batchSubmitContinue, #batchSave) {
+  width: 50%;
 }
 body .editor #batchForm[data-input-mode="overtime"] #batchSubmitContinue {
   visibility: hidden;
-}
-body .editor #batchForm #batchSave {
-  width: 50%;
 }
 body .editor #batchForm .batch-editor-actions .ant-btn-icon > svg {
   transform: none;

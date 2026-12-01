@@ -27,19 +27,24 @@ function page(f, parent, id, position = "right", top = 0, height = 600) {
   parent.append(element);
   return element;
 }
+async function finishEffects(f) {
+  f.effects
+    .filter((effect) => !effect.done)
+    .forEach((effect) => effect.finish());
+  await settle();
+}
 async function complete(f) {
   for (let round = 0; round < 12; round++) {
     f.frame();
-    f.effects
-      .filter((effect) => !effect.done)
-      .forEach((effect) => effect.finish());
-    await settle();
-    if (!f.frames.size) return;
+    await finishEffects(f);
+    if (!f.frames.size && f.effects.every((effect) => effect.done)) return;
   }
   assert.fail("The latest-target queue must terminate");
 }
 async function verifyCoordinator() {
   const f = fixture();
+  const { timing, delay } = f.app.ui.sidebarRowMotion;
+  const { distance } = timing;
   f.root.setAttribute("data-left-stage", "");
   const busy = [],
     log = [];
@@ -74,6 +79,15 @@ async function verifyCoordinator() {
   assert.equal(b.getAttribute("data-left-place"), "right");
   assert.equal(f.stats().cloned, 0);
   f.frame();
+  assert.deepEqual(
+    f.effects.map(({ element }) => element),
+    old,
+  );
+  f.effects[0].finish();
+  await settle();
+  assert.equal(f.effects.length, old.length, "Entry waits for the last exit");
+  assert.equal(b.getAttribute("data-left-place"), "right");
+  await finishEffects(f);
   assert.equal(f.effects.length, 5, "Only visible real rows animate");
   assert(f.stats().styleReads < 20);
   assert.equal(b.getAttribute("data-left-place"), "center");
@@ -81,30 +95,11 @@ async function verifyCoordinator() {
     f.effects.every((effect) => [...old, ...incoming].includes(effect.element)),
     "Animation ownership never transfers to clones",
   );
-  const outgoingEffects = f.effects.slice(0, 2),
-    enteringEffects = f.effects.slice(2);
-  const exitEnd = Math.max(
-    ...outgoingEffects.map(
-      (effect) => effect.options.delay + effect.options.duration,
-    ),
-  );
-  assert(
-    enteringEffects[0].options.delay < exitEnd,
-    "Disjoint regions may still overlap the exit tail",
-  );
+  const enteringEffects = f.effects.slice(2);
+  assert.equal(a.getAttribute("data-left-place"), "left");
   enteringEffects.forEach((effect, index) => {
-    outgoingEffects.forEach((leaving, oldIndex) => {
-      if (
-        incoming[index].rect.top < old[oldIndex].rect.bottom &&
-        old[oldIndex].rect.top < incoming[index].rect.bottom
-      )
-        assert(
-          effect.options.delay >=
-            leaving.options.delay + leaving.options.duration + 16,
-          "Rows sharing vertical space never paint over each other",
-        );
-    });
-    assert.equal(effect.keyframes[0].translate, "24px 0px");
+    assert.equal(effect.options.delay, delay(index, enteringEffects.length));
+    assert.equal(effect.keyframes[0].translate, `${distance}px 0px`);
     assert.equal(effect.keyframes[1].translate, "0px 0px");
   });
   assert(
@@ -137,7 +132,7 @@ async function verifyCoordinator() {
   });
   assert.equal((await skipped).completed, false);
   assert(
-    !f.effects.some((effect) => effect.cancelled),
+    !enteringEffects.some((effect) => effect.cancelled),
     "A new destination does not interrupt the active pair",
   );
   f.effects.forEach((effect) => effect.finish());
@@ -167,8 +162,9 @@ async function verifyCoordinator() {
     "The same live input survives entry and departure",
   );
   f.frame();
-  assert.equal(f.effects[5].keyframes[1].translate, "24px 0px");
-  assert.equal(f.effects.at(-1).keyframes[0].translate, "-24px 0px");
+  assert.equal(f.effects[5].keyframes[1].translate, `${distance}px 0px`);
+  await finishEffects(f);
+  assert.equal(f.effects.at(-1).keyframes[0].translate, `${-distance}px 0px`);
   await complete(f);
   await latest;
   assert.equal(a.getAttribute("data-left-place"), "center");
@@ -211,6 +207,7 @@ async function verifyRecovery() {
   };
   motion.transition({ to: b });
   f.frame();
+  await finishEffects(f);
   assert(f.effects.at(-1).cancelled);
   assert(!b.inert && a.inert);
   f.app.ui.animationCompat.animateHeld = native;
@@ -268,12 +265,26 @@ async function verifyMotionWorkBudget() {
   f.row(c, 60, 40);
   const motion = f.app.ui.createSidebarTransition(f);
   const before = f.stats().geometryReads;
-  motion.transition({ to: b });
+  const preparation = Promise.withResolvers();
+  motion.transition({ to: b, prepare: () => preparation.promise });
   let idle = false;
   const wait = motion.whenIdle().then(() => {
     idle = true;
   });
   f.frame();
+  const writes = f.stats().styleWrites;
+  await finishEffects(f);
+  assert.equal(
+    f.stats().styleWrites,
+    writes,
+    "Hold the exit while the target prepares",
+  );
+  assert(!f.effects[0].cancelled);
+  assert.equal(f.effects.length, 1);
+  assert.equal(b.getAttribute("data-left-place"), "right");
+  assert.equal(old.style.getPropertyValue("will-change"), "translate, opacity");
+  preparation.resolve();
+  await settle();
   const measured = f.stats().geometryReads - before;
   assert(
     measured < 100,
@@ -285,19 +296,6 @@ async function verifyMotionWorkBudget() {
     "Only the outgoing row and six visible records animate",
   );
   assert.equal(f.effects[1].element, records[5000]);
-  const writes = f.stats().styleWrites;
-  f.effects[0].finish();
-  await settle();
-  assert.equal(
-    f.stats().styleWrites,
-    writes,
-    "An early row finish makes no JS style writes while adjacent rows are moving",
-  );
-  assert(
-    !f.effects[0].cancelled,
-    "The completed native fill remains attached until shared cleanup",
-  );
-  assert.equal(old.style.getPropertyValue("will-change"), "translate, opacity");
   assert(!idle);
   motion.transition({ to: c });
   f.effects.forEach((effect) => effect.finish());
@@ -344,8 +342,36 @@ async function verifyMotionWorkBudget() {
     }),
   );
 }
+async function verifyFailedHandoff() {
+  const f = fixture();
+  f.root.setAttribute("data-left-stage", "");
+  const motion = f.app.ui.createSidebarTransition(f);
+  const from = page(f, f.root, "from", "center");
+  const to = page(f, f.root, "to");
+  const old = f.row(from, 100, 60);
+  f.row(to, 200, 40);
+  const preparation = Promise.withResolvers();
+  const transition = motion.transition({
+    to,
+    prepare: () => preparation.promise,
+  });
+  f.frame();
+  await finishEffects(f);
+  assert.equal(f.effects.length, 1);
+  preparation.reject(Error("Target preparation failed"));
+  assert.equal((await transition).completed, false);
+  assert(f.effects[0].cancelled);
+  assert(!from.inert);
+  assert.equal(from.getAttribute("data-left-place"), "center");
+  assert.equal(old.style.getPropertyValue("will-change"), "");
+  assert.equal(f.frames.size + f.timers.size, 0);
+  motion.dispose();
+}
+
 async function verifyLateRowEntry() {
   const f = fixture();
+  const { distance, enter, stagger, maxStagger } =
+    f.app.ui.sidebarRowMotion.timing;
   let displayHolds = 0;
   f.app.ui.holdImportRecords = () => {
     displayHolds++;
@@ -388,9 +414,9 @@ async function verifyLateRowEntry() {
     "0",
     "Prepare the concealed first pose synchronously, before new cards can flash",
   );
-  assert.equal(effects[0].keyframes[0].translate, "24px 0px");
-  assert.equal(effects[0].options.duration, 360);
-  assert.equal(effects[1].options.delay, 32);
+  assert.equal(effects[0].keyframes[0].translate, `${distance}px 0px`);
+  assert.equal(effects[0].options.duration, enter);
+  assert.equal(effects[1].options.delay, Math.min(stagger, maxStagger));
   assert.equal(
     second.style.transition,
     "none",
@@ -420,7 +446,7 @@ async function verifyLateRowEntry() {
     if (element === newest && !partialEntry.cancelled)
       return { ...style, opacity: "0.35", translate: "11px 0px" };
     if (element === waiting && !delayedEntry.cancelled)
-      return { ...style, opacity: "0", translate: "24px 0px" };
+      return { ...style, opacity: "0", translate: `${distance}px 0px` };
     return style;
   };
   motion.transition({ to: overview, direction: -1 });
@@ -463,7 +489,7 @@ async function verifyLateRowEntry() {
   const reverseReveal = motion.revealRows([reverse]);
   assert.equal(
     f.effects.at(-1).keyframes[0].translate,
-    "-24px 0px",
+    `${-distance}px 0px`,
     "Late rows follow their page's last entry direction",
   );
   f.document.hidden = true;
@@ -484,7 +510,8 @@ async function verifyLateHistoryHandoff() {
 
   motion.transition({ to: history });
   f.frame();
-  const entryEffects = f.effects.slice();
+  await finishEffects(f);
+  const entryEffects = f.effects.filter((effect) => !effect.done);
   const late = f.row(history, 130, 60);
   late.style.setProperty("visibility", "visible");
   assert.equal(motion.revealRows([first, late]), null);
@@ -539,6 +566,7 @@ async function verifyNestedStages() {
       ignored = !result.completed;
     });
   });
+  await finishEffects(f);
   const before = f.effects.length;
   f.effects.forEach((effect) => effect.finish());
   await settle();
@@ -610,6 +638,7 @@ async function verifyParkedSiblingRepair() {
 }
 async function verifyPanels() {
   const f = fixture();
+  const { distance } = f.app.ui.sidebarRowMotion.timing;
   const node = (parent, tag, id, className = "", top = 0, height = 40) => {
     const n = new f.Node(tag, { id, class: className }, top, height);
     parent.append(n);
@@ -887,8 +916,9 @@ async function verifyPanels() {
 
   panels.open("importDialog");
   f.frame();
+  await finishEffects(f);
   const initialEntry = f.effects.findLast((effect) => effect.element === input);
-  assert.equal(initialEntry.keyframes[0].translate, "24px 0px");
+  assert.equal(initialEntry.keyframes[0].translate, `${distance}px 0px`);
   await complete(f);
 
   open.dispatchEvent({ type: "click" });
@@ -1392,7 +1422,7 @@ async function verifyNavigationExits(f, panels) {
       name + " schedules the unified sidebar animation",
     );
     f.frame();
-    assert(f.effects.length > before, name + " includes row exit and entry");
+    assert(f.effects.length > before, name + " includes row exits");
     assert(
       f.effects
         .slice(before)
@@ -1411,6 +1441,7 @@ async function verifyNavigationExits(f, panels) {
   verifyDisplayFreeze();
   await verifyHeldAdapter();
   await verifyCoordinator();
+  await verifyFailedHandoff();
   await verifyRecovery();
   await verifyMotionWorkBudget();
   await verifyLateRowEntry();
@@ -1419,7 +1450,7 @@ async function verifyNavigationExits(f, panels) {
   await verifyParkedSiblingRepair();
   await verifyPanels();
   console.log(
-    "Real sidebar slots verified without a browser: identical DOM before/after entry, prelayout, spatial row exclusion, latest-target queue, retained fill, exact zero pose, display freeze, drafts/focus, navigation and cleanup.",
+    "Real sidebar slots verified without a browser: sequential exit and entry, readiness, latest-target queue, retained fill, exact zero pose, display freeze, drafts/focus, navigation and cleanup.",
   );
 })().catch((error) => {
   console.error(error);

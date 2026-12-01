@@ -1,16 +1,6 @@
 body .editor.is-overtime-application-open .editor-content {
   display: none;
 }
-body .editor .sidebar-header > .overtime-application-header {
-  position: relative;
-  padding-inline: 44px;
-}
-.overtime-application-header .overtime-back {
-  position: absolute;
-  left: 8px;
-  width: 32px;
-  padding: 0;
-}
 .overtime-application {
   flex: 1 1 0;
   min-height: 0;
@@ -23,31 +13,48 @@ body .editor .sidebar-header > .overtime-application-header {
   flex-direction: column;
   gap: 14px;
 }
+.overtime-form-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 8px;
+}
+.overtime-summary-row {
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) repeat(
+      2,
+      minmax(0, 1.2fr)
+    );
+}
+.overtime-time-row {
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.75fr) minmax(0, 1fr);
+}
 .overtime-form .field {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 .overtime-form :is(input, textarea) {
   box-sizing: border-box;
   min-width: 0;
   width: 100%;
 }
-.overtime-period {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  border: 0;
-  padding: 0;
-  min-width: 0;
+.overtime-form-row input.hw-field {
+  padding-inline: 6px;
 }
-.overtime-period legend {
-  margin-bottom: 6px;
-  padding: 0;
+body .editor .overtime-time-row :is(.date-input, .time-input) {
+  font-size: 14px;
 }
-.overtime-period label {
-  font-size: 12px;
+body .editor .overtime-time-row .date-input {
+  --date-height: var(--input-height);
+  --date-inset: 2px;
+}
+body .editor .overtime-period .time-input {
+  --time-inline-padding: 0px;
+}
+.overtime-next-day {
+  margin-inline-start: 4px;
+  font-size: var(--text-small);
   color: var(--muted);
 }
 .overtime-screenshot {

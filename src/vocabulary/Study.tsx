@@ -64,24 +64,6 @@ export function WordHeader({
     word: p.word,
   });
   const voice = t(p.accent === "uk" ? "shortUK" : "shortUS");
-  const copyButton = (
-    <Button
-      type="text"
-      className={"vocabulary-word-copy" + (p.singleWord ? " is-icon" : "")}
-      data-hint-text={copyLabel}
-      aria-label={copyLabel}
-      disabled={p.disabled}
-      onClick={copy}
-    >
-      {p.singleWord ? (
-        <svg className="ui-icon" aria-hidden="true">
-          <use href="#icon-copy" />
-        </svg>
-      ) : (
-        <span lang="en">{p.word}</span>
-      )}
-    </Button>
-  );
   return (
     <div className="vocabulary-word-header">
       {(p.mode === "recall" || p.revealed) && (
@@ -109,10 +91,18 @@ export function WordHeader({
               ) : p.singleWord ? (
                 <span lang="en">{p.word}</span>
               ) : (
-                copyButton
+                <Button
+                  type="text"
+                  className="vocabulary-word-copy"
+                  data-hint-text={copyLabel}
+                  aria-label={copyLabel}
+                  disabled={p.disabled}
+                  onClick={copy}
+                >
+                  <span lang="en">{p.word}</span>
+                </Button>
               )}
             </h3>
-            {p.singleWord && copyButton}
           </div>
           <span
             role="status"
@@ -239,7 +229,7 @@ export function Study(p: StudyProps) {
           )}
           <section className="vocabulary-card">
             <WordHeader p={h} />
-            {(h.mode === "spelling" || h.revealed) && (
+            {p.meaning?.trim() && (h.mode === "spelling" || h.revealed) && (
               <p className="vocabulary-meaning">{p.meaning}</p>
             )}
             {answer && (

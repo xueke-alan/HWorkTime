@@ -368,13 +368,13 @@ function fixture() {
   const run = (file) => {
     let source = fs.readFileSync(path.join(rootPath, file), "utf8");
     if (process.argv.includes("--published")) {
-      const property = file.endsWith("sidebar-transition.js")
-        ? "createSidebarTransition"
-        : file.endsWith("sidebar-scrollbars.js")
-          ? "createSidebarScrollbars"
-          : file.endsWith("right-sidebar-motion.js")
-            ? "createRightSidebarMotion"
-            : "createSidebarPanels";
+      const property = {
+        "sidebar-row-motion.js": "sidebarRowMotion",
+        "sidebar-transition.js": "createSidebarTransition",
+        "sidebar-scrollbars.js": "createSidebarScrollbars",
+        "right-sidebar-motion.js": "createRightSidebarMotion",
+        "sidebar-panels.js": "createSidebarPanels",
+      }[path.basename(file)];
       source = fs.readFileSync(
         path.join(rootPath, "_site/assets/js/ui/application-runtime.min.js"),
         "utf8",
@@ -399,6 +399,7 @@ function fixture() {
     }
     return vm.runInContext(source, context, { filename: file });
   };
+  run("assets/js/ui/sidebar-row-motion.js");
   run("assets/js/ui/sidebar-transition.js");
   return {
     Node,

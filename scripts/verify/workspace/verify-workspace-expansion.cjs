@@ -643,7 +643,10 @@ async function verify() {
     path.join(root, site + "assets/js/ui/view-runtime.min.js"),
     "utf8",
   );
-  assert.doesNotMatch(view, /createWorkspaceExpansion|createInlineGamePanel/);
+  assert.doesNotMatch(
+    view,
+    /createWorkspaceExpansion|createWorkspacePageTransition/,
+  );
   const manifest = { self: {} };
   vm.runInNewContext(
     fs.readFileSync(path.join(root, site + "offline-shell.js"), "utf8"),
@@ -665,16 +668,31 @@ async function verify() {
     );
     assert.match(
       runtime,
-      app === "games-panel"
-        ? /\.createInlineGamePanel\(/
+      app === "games-panel" || app === "music"
+        ? /\.createWorkspacePageTransition\(/
         : /\.createWorkspaceExpansion\(/,
       app,
     );
     assert.doesNotMatch(
       runtime,
-      /(?:createWorkspaceExpansion|createInlineGamePanel)=function/,
+      /(?:createWorkspaceExpansion|createWorkspacePageTransition)=function/,
       app,
     );
+    if (app === "music") {
+      assert.match(
+        runtime,
+        /\.querySelector\("\.panel-content-viewport"\)\.append\(/,
+      );
+      assert.doesNotMatch(runtime, /\.createSiteFooter\(/);
+      const style = fs.readFileSync(
+        path.join(root, site + "assets/css/music.css"),
+        "utf8",
+      );
+      assert.doesNotMatch(
+        style,
+        /calendar-footer[^{}]*\{[^}]*visibility:\s*hidden/,
+      );
+    }
   }
   console.log(
     "Workspace expansion: overlapping compositor tracks, fixed content geometry, late readiness, reversal, responsive cleanup and shared runtime passed.",

@@ -10,7 +10,6 @@ import Card from "antd/es/card";
 import { SidebarHeader } from "./SidebarLayout";
 import ToolbarSegmented from "./ToolbarSegmented";
 import { batchInputMode, useBatchInputMode } from "./batch-input-mode";
-import "../components/date-input.css";
 import "../styles/batch-editor.css";
 
 const actionIcon = (href: string) => (
@@ -70,7 +69,6 @@ export default function BatchEditor() {
               aria-controls="batchInputSection"
               value={mode}
               getValue={() => batchInputMode.value}
-              instantSelection
               options={[
                 { value: "direct", label: t("batch.direct") },
                 { value: "overtime", label: t("batch.averageOvertime") },
@@ -158,15 +156,16 @@ export default function BatchEditor() {
           <div id="batchOvertimeFields" hidden>
             <div className="field">
               <label
-                htmlFor="batchCutoffDate"
-                data-i18n-text='{"0":"batch.cutoffMarker"}'
+                htmlFor="batchFillStart"
+                data-i18n-text='{"0":"batch.fillStart"}'
               >
-                截止日
+                补全上班时间
               </label>
-              <output
-                id="batchCutoffDate"
-                className="date-input batch-cutoff-display"
-                dir="ltr"
+              <TimeInput
+                id="batchFillStart"
+                placeholder="00:00"
+                required
+                aria-describedby="batchPreviewStatus"
               />
             </div>
             <div className="field">

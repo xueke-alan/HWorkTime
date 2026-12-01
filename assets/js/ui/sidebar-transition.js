@@ -7,16 +7,8 @@ WorkTimeApp.ui.createSidebarTransition = function ({
   scrollbars,
   onBusy = () => {},
 }) {
-  const timing = Object.freeze({
-    distance: 24,
-    leave: 280,
-    enter: 360,
-    stagger: 32,
-    maxStagger: 128,
-    overlap: 48,
-    clearance: 16,
-    easing: "cubic-bezier(0.25, 0.65, 0.3, 1)",
-  });
+  const motion = WorkTimeApp.ui.sidebarRowMotion;
+  const { timing, span, delay, hiddenPose, verticalClip } = motion;
   const current = new WeakMap();
   const deferred = new Map();
   const enteredRows = new WeakSet();
@@ -33,10 +25,6 @@ WorkTimeApp.ui.createSidebarTransition = function ({
       ? root
       : root.querySelector("[data-left-stage]")) ||
     root;
-  const span = (count) =>
-    Math.min(timing.maxStagger, Math.max(0, count - 1) * timing.stagger);
-  const delay = (index, count) =>
-    count > 1 ? (index * span(count)) / (count - 1) : 0;
   function place(page, position) {
     page.setAttribute("data-left-place", position);
     page.setAttribute("aria-hidden", String(position !== "center"));
@@ -137,22 +125,13 @@ WorkTimeApp.ui.createSidebarTransition = function ({
             parent.getAttribute("data-left-place") !== "center"
           )
             return [];
-          if (!cache.has(parent)) {
-            const style = getComputedStyle(parent);
-            const box = parent.getBoundingClientRect();
-            cache.set(
-              parent,
-              /auto|scroll|hidden|clip/.test(style.overflowY)
-                ? [
-                    box.top + parent.clientTop,
-                    box.top + parent.clientTop + parent.clientHeight,
-                  ]
-                : [-Infinity, Infinity],
-            );
-          }
-          const clip = cache.get(parent);
-          top = Math.max(top, clip[0]);
-          bottom = Math.min(bottom, clip[1]);
+          const [clipTop, clipBottom] = verticalClip(
+            parent,
+            cache,
+            getComputedStyle,
+          );
+          top = Math.max(top, clipTop);
+          bottom = Math.min(bottom, clipBottom);
         }
         const rect = element.getBoundingClientRect();
         top = Math.max(top, rect.top);
@@ -162,7 +141,6 @@ WorkTimeApp.ui.createSidebarTransition = function ({
           {
             ...snapshot(element),
             top,
-            bottom,
           },
         ];
       })
@@ -191,17 +169,17 @@ WorkTimeApp.ui.createSidebarTransition = function ({
   }
   const parts = (row) => [row, ...(row.followers || [])];
   function applyPose(element, { opacity, translate }) {
-    element.style.setProperty("opacity", opacity);
+    element.style.setProperty("opacity", String(opacity));
     element.style.setProperty("translate", translate);
   }
   function pose(row, entering, direction) {
     for (const part of parts(row)) {
-      applyPose(part.element, {
-        opacity: entering ? part.opacity : "0",
-        translate: entering
-          ? "0px 0px"
-          : `${-direction * timing.distance}px 0px`,
-      });
+      applyPose(
+        part.element,
+        entering
+          ? { opacity: part.opacity, translate: "0px 0px" }
+          : hiddenPose(-direction),
+      );
     }
   }
   function restorePart(part) {
@@ -260,7 +238,7 @@ WorkTimeApp.ui.createSidebarTransition = function ({
     if (disposed || stoppingReveals || document.hidden || !compat?.animateHeld)
       return null;
     if (active && !active.settling) {
-      if (active.locked) stageLateRows(active, elements);
+      if (active.entering) stageLateRows(active, elements);
       return null;
     }
     const wanted = new Set(
@@ -355,25 +333,14 @@ WorkTimeApp.ui.createSidebarTransition = function ({
         for (const part of parts(row)) {
           part.element.style.setProperty("transition", "none");
           part.element.style.setProperty("will-change", "translate, opacity");
-          part.element.style.setProperty("opacity", "0");
-          part.element.style.setProperty(
-            "translate",
-            `${direction * timing.distance}px 0px`,
-          );
-          const effect = compat.animateHeld(
-            part.element,
-            [
-              { opacity: 0, translate: `${direction * timing.distance}px 0px` },
-              { opacity: part.opacity, translate: "0px 0px" },
-            ],
-            {
-              duration: timing.enter,
+          applyPose(part.element, hiddenPose(direction));
+          effects.push(
+            motion.play(part, {
+              entering: true,
+              direction,
               delay: delay(index, arriving.length),
-              easing: timing.easing,
-              fill: "both",
-            },
+            }),
           );
-          effects.push(effect);
         }
       });
       void Promise.allSettled(effects.map((effect) => effect.finished)).then(
@@ -388,19 +355,25 @@ WorkTimeApp.ui.createSidebarTransition = function ({
     }
     return handle;
   }
+  function clearEffects(task, finish = false) {
+    window.clearTimeout(task.timer);
+    if (finish)
+      for (const row of task.rows) pose(row, task.entering, task.direction);
+    task.effects.forEach((effect) => effect.cancel());
+    task.rows.forEach(restore);
+    task.effects = [];
+    task.rows = [];
+    for (const { part } of task.exitPoses.values()) restorePart(part);
+    task.exitPoses.clear();
+  }
   function settle(task, failed = false) {
     if (active !== task || task.settling) return;
     task.settling = true;
     window.cancelAnimationFrame(task.frame);
-    window.clearTimeout(task.timer);
     // Hide the departing page BEFORE releasing any of its zero-opacity tracks.
     parkOthers(task.scope, [task.to], task.direction);
     place(task.to, "center");
-    for (const row of task.leaving) pose(row, false, task.direction);
-    for (const row of task.arriving) pose(row, true, task.direction);
-    task.effects.forEach((effect) => effect.cancel());
-    [...task.leaving, ...task.arriving].forEach(restore);
-    for (const { part } of task.exitPoses.values()) restorePart(part);
+    clearEffects(task, true);
     current.set(task.scope, task.to);
     arrivalDirections.set(task.to, task.direction);
     task.scope.removeAttribute("data-left-running");
@@ -438,101 +411,90 @@ WorkTimeApp.ui.createSidebarTransition = function ({
       }
     }
   }
-  function animate(task) {
+  function playRows(task, page, entering, onFinished) {
+    const moving = (task.rows = rows(page));
+    const effects = task.effects;
+    const incomingPose = entering ? hiddenPose(task.direction) : null;
+    for (const row of moving) {
+      if (entering) enteredRows.add(row.element);
+      for (const part of parts(row)) {
+        part.element.style.setProperty("transition", "none");
+        part.element.style.setProperty("will-change", "translate, opacity");
+        if (incomingPose) applyPose(part.element, incomingPose);
+      }
+    }
+    if (entering) {
+      // Conceal the incoming rows before moving their page to its final origin.
+      place(page, "center");
+      page.inert = true;
+      page.setAttribute("aria-hidden", "true");
+    }
+    moving.forEach((row, index) => {
+      const rowDelay = delay(index, moving.length);
+      for (const part of parts(row))
+        effects.push(
+          motion.play(part, {
+            entering,
+            direction: task.direction,
+            delay: rowDelay,
+            departure: task.exitPoses.get(part.element)?.keyframe,
+          }),
+        );
+    });
+    if (!effects.length) return onFinished();
+    task.timer = window.setTimeout(
+      () => skipMotion(task),
+      (entering ? timing.enter : timing.leave) + span(moving.length) + 150,
+    );
+    void Promise.allSettled(effects.map((effect) => effect.finished)).then(
+      () => {
+        if (active !== task || task.effects !== effects) return;
+        window.clearTimeout(task.timer);
+        onFinished();
+      },
+    );
+  }
+  function handoff(task) {
+    if (active !== task || task.settling || !task.ready) return;
+    if (task.instant) return settle(task, task.failed);
+    if (!task.exitDone || task.entering) return;
+    try {
+      // Keep the held exit invisible until its page is parked.
+      parkOthers(task.scope, [task.to], task.direction);
+      clearEffects(task, true);
+      task.entering = true;
+      playRows(task, task.to, true, () => settle(task));
+    } catch {
+      skipMotion(task, true);
+    }
+  }
+  function skipMotion(task, failed = false) {
+    if (active !== task || task.settling) return;
+    task.instant = true;
+    task.failed ||= failed;
+    if (task.ready) return settle(task, task.failed);
+    window.cancelAnimationFrame(task.frame);
+    clearEffects(task);
+  }
+  function startExit(task) {
     if (active !== task) return;
-    const compat = WorkTimeApp.ui.animationCompat;
-    if (task.instant || document.hidden || !compat?.animateHeld)
-      return settle(task);
+    if (
+      task.instant ||
+      document.hidden ||
+      !WorkTimeApp.ui.animationCompat?.animateHeld
+    )
+      return skipMotion(task);
     try {
       WorkTimeApp.ui.numbers?.settle(root);
-      // All geometry is measured in matching page layouts before any row moves.
       task.releaseScrollbars = scrollbars?.hold();
-      task.leaving = task.from === task.to ? [] : rows(task.from);
-      task.arriving = task.from === task.to ? [] : rows(task.to);
-      task.arriving.forEach((row) => enteredRows.add(row.element));
       task.releaseDisplay = WorkTimeApp.ui.holdImportRecords?.();
-      [...task.leaving, ...task.arriving].forEach((row) => {
-        for (const part of parts(row)) {
-          part.element.style.setProperty("transition", "none");
-          part.element.style.setProperty("will-change", "translate, opacity");
-        }
-      });
-      const leaveEnd = task.leaving.length
-        ? timing.leave + span(task.leaving.length)
-        : 0;
-      const entryBase = Math.max(0, leaveEnd - timing.overlap);
-      let previous = -Infinity;
-      task.entryDelays = task.arriving.map((row, index) => {
-        let start = entryBase + delay(index, task.arriving.length);
-        task.leaving.forEach((old, oldIndex) => {
-          if (row.top < old.bottom && old.top < row.bottom)
-            start = Math.max(
-              start,
-              delay(oldIndex, task.leaving.length) +
-                timing.leave +
-                timing.clearance,
-            );
-        });
-        start = Math.max(
-          start,
-          previous +
-            (task.arriving.length > 1
-              ? span(task.arriving.length) / (task.arriving.length - 1)
-              : 0),
-        );
-        previous = start;
-        return start;
-      });
-      task.arriving.forEach((row) => {
-        for (const part of parts(row)) {
-          part.element.style.setProperty("opacity", "0");
-          part.element.style.setProperty(
-            "translate",
-            `${task.direction * timing.distance}px 0px`,
-          );
-        }
-      });
-      // Its parent is already at the final origin. Only real rows move.
-      place(task.to, "center");
-      task.to.inert = true;
-      task.to.setAttribute("aria-hidden", "true");
       task.locked = true;
-      const play = (row, entering, index) => {
-        for (const part of parts(row)) {
-          const rest = { opacity: part.opacity, translate: "0px 0px" };
-          const shifted = {
-            opacity: 0,
-            translate: `${(entering ? 1 : -1) * task.direction * timing.distance}px 0px`,
-          };
-          const departure = task.exitPoses.get(part.element)?.keyframe ?? rest;
-          const effect = compat.animateHeld(
-            part.element,
-            entering ? [shifted, rest] : [departure, shifted],
-            {
-              duration: entering ? timing.enter : timing.leave,
-              delay: entering
-                ? task.entryDelays[index]
-                : delay(index, task.leaving.length),
-              easing: timing.easing,
-              fill: "both",
-            },
-          );
-          task.effects.push(effect);
-          // Retain each native fill until the whole transition is settled.
-          // Per-row cancellation changes layers while neighboring rows move.
-        }
-      };
-      task.leaving.forEach((row, index) => play(row, false, index));
-      task.arriving.forEach((row, index) => play(row, true, index));
-      void Promise.allSettled(
-        task.effects.map((effect) => effect.finished),
-      ).then(() => settle(task));
-      task.timer = window.setTimeout(
-        () => settle(task),
-        Math.max(leaveEnd, (task.entryDelays.at(-1) || 0) + timing.enter) + 150,
-      );
+      playRows(task, task.from, false, () => {
+        task.exitDone = true;
+        handoff(task);
+      });
     } catch {
-      settle(task, true);
+      skipMotion(task, true);
     }
   }
   function start(request) {
@@ -551,8 +513,7 @@ WorkTimeApp.ui.createSidebarTransition = function ({
       from,
       exitPoses,
       direction: request.getDirection?.() ?? request.direction ?? 1,
-      leaving: [],
-      arriving: [],
+      rows: [],
       pendingRows: new Map(),
       effects: [],
       frame: 0,
@@ -568,21 +529,25 @@ WorkTimeApp.ui.createSidebarTransition = function ({
     if (task.from) task.from.inert = true;
     if (task.from !== task.to)
       place(task.to, task.direction > 0 ? "right" : "left");
+    task.instant ||= document.hidden || task.from === task.to;
+    if (!task.instant)
+      task.frame = window.requestAnimationFrame(() => startExit(task));
     const ready = () => {
       if (active !== task) return;
       task.ready = true;
-      if (task.instant || document.hidden || task.from === task.to)
-        settle(task);
-      else task.frame = window.requestAnimationFrame(() => animate(task));
+      handoff(task);
     };
     const fail = () => {
       if (active !== task) return;
+      window.cancelAnimationFrame(task.frame);
       parkOthers(scope, [task.from]);
       if (task.from) place(task.from, "center");
-      for (const { part } of task.exitPoses.values()) restorePart(part);
+      clearEffects(task);
+      task.releaseScrollbars?.();
       active = null;
       scope.removeAttribute("data-left-running");
       onBusy(false);
+      task.releaseDisplay?.();
       task.onFailed?.();
       flushDeferred();
       request.resolve({ completed: false });
@@ -634,9 +599,8 @@ WorkTimeApp.ui.createSidebarTransition = function ({
       notifyIdle();
       return;
     }
-    active.instant = true;
     if (queued) queued.instant = true;
-    if (active.ready) settle(active);
+    skipMotion(active);
   }
   const onVisibility = () => {
     if (document.hidden) finish();

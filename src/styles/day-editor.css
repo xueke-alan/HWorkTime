@@ -263,8 +263,6 @@ body .editor :is(#dayForm, #batchForm) .day-editor-footer {
   flex: none;
   gap: 12px;
   margin-top: auto;
-  padding: 12px 0 0;
-  border-top: 1px solid var(--line);
 }
 body .editor :is(#dayForm, #batchForm) .day-editor-footer .day-action-row {
   --day-action-gap: 8px;
@@ -278,6 +276,12 @@ body .editor :is(#dayForm, #batchForm) .day-editor-footer .day-action-row {
   margin: 0;
   padding: 0;
   border-top: 0;
+}
+/* The daily divider follows the same row transition as the actions. */
+body .editor #dayForm .day-editor-footer .day-action-row,
+body .editor #batchForm .day-editor-footer {
+  padding: 12px 0 0;
+  border-top: 1px solid var(--line);
 }
 /* Both groups stay mounted; only one participates in layout or focus. */
 body .editor :is(#dayForm, #batchForm) .day-action-group {

@@ -54,6 +54,7 @@ async function verify() {
     class: "editor-date",
   });
   const overtime = addHeading("overtime-application-header", "h2", "Overtime");
+  const vocabulary = addHeading("vocabulary-header", "h2", "Vocabulary");
   day.group.hidden = false;
   f.document.documentElement = new f.Node("html", { class: "app-loading" });
   f.window.matchMedia = () => ({ matches: true });
@@ -191,6 +192,37 @@ async function verify() {
   assert.deepEqual(outgoing(), [], "A hidden document removes the title copy");
   assert.ok(f.effects.every(({ cancelled }) => cancelled));
   f.document.hidden = false;
+  const syncVocabulary = () => {
+    day.group.hidden = true;
+    vocabulary.group.hidden = false;
+  };
+  header.addEventListener("worktime:sync-sidebar-headings", syncVocabulary);
+  assert.equal(f.app.ui.motion.syncEditorTitle(), vocabulary.group);
+  header.removeEventListener("worktime:sync-sidebar-headings", syncVocabulary);
+  const [vocabularyExit, vocabularyEntry] = f.effects.slice(-2);
+  assert.deepEqual(vocabularyExit.keyframes, firstExit.keyframes);
+  assert.deepEqual(
+    { ...vocabularyExit.options },
+    {
+      ...firstExit.options,
+      duration: 180,
+    },
+  );
+  assert.equal(vocabularyEntry.element, vocabulary.group);
+  assert.deepEqual(vocabularyEntry.keyframes, firstEntry.keyframes);
+  assert.deepEqual(
+    { ...vocabularyEntry.options },
+    {
+      ...firstEntry.options,
+      duration: 270,
+    },
+  );
+  switchHeading(vocabulary, day);
+  const [returnExit, returnEntry] = f.effects.slice(-2);
+  assert.deepEqual(returnExit.options, vocabularyExit.options);
+  assert.equal(returnEntry.element, day.group);
+  assert.deepEqual(returnEntry.keyframes, firstEntry.keyframes);
+  assert.deepEqual(returnEntry.options, vocabularyEntry.options);
   switchHeading(day, agenda);
   f.app.ui.motion.dispose();
   assert.equal(refresh, null);
@@ -216,6 +248,7 @@ async function verifyCoordinatedTransition() {
     add(day, "div", { class: "day-data-section" }),
   );
   const settings = add(content, "section", { id: "settingsPane" });
+  const settingsTabs = add(settings, "div", { class: "settings-option-bar" });
   const general = add(settings, "div", { id: "pageSettingsPane" });
   const generalBody = add(general, "div", { class: "page-settings-body" });
   const generalRow = add(generalBody, "div");
@@ -283,12 +316,17 @@ async function verifyCoordinatedTransition() {
   assert.equal(firstRow.element, dayRows[0]);
   assert.equal(titleExit.element, dayHeading);
   assert.deepEqual(titleExit.options, firstRow.options);
-  assert.equal(titleExit.options.duration, 280);
+  assert.equal(
+    titleExit.options.duration,
+    f.app.ui.sidebarRowMotion.timing.leave,
+  );
   assert.equal(titleExit.keyframes[1].translate, "6px 0px");
   assert.equal(dayHeading.inert, true);
+  const { stagger, maxStagger } = f.app.ui.sidebarRowMotion.timing;
+  const staggerSpan = Math.min(2 * stagger, maxStagger);
   assert.deepEqual(
     live().map(({ options }) => options.delay),
-    [0, 32, 64, 0],
+    [0, staggerSpan / 2, staggerSpan, 0],
   );
   firstRow.finish();
   titleExit.finish();
@@ -315,17 +353,23 @@ async function verifyCoordinatedTransition() {
   assert.equal(dayHeading.inert, false);
   assert.equal(dayHeading.hidden, true);
   assert.equal(settingsHeading.hidden, false);
-  const [rowEntry, titleEntry] = live();
+  const [rowEntry, titleEntry, tabsEntry] = live();
   assert.equal(rowEntry.element, generalRow);
   assert.equal(titleEntry.element, settingsHeading);
+  assert.equal(tabsEntry.element, settingsTabs);
   assert.deepEqual(titleEntry.options, rowEntry.options);
-  assert.equal(titleEntry.options.duration, 360);
+  assert.deepEqual(tabsEntry.options, titleEntry.options);
+  assert.equal(
+    titleEntry.options.duration,
+    f.app.ui.sidebarRowMotion.timing.enter,
+  );
   assert.equal(titleEntry.keyframes[0].translate, "-6px 0px");
   refresh();
-  assert.equal(live().length, 2, "The title observer does not replay entry");
+  assert.equal(live().length, 3, "The title observer does not replay entry");
   await finishEffects();
 
   const sharedTitle = motion.run(schedule.id, () => show(schedule));
+  assert.equal(settingsTabs.inert, false);
   assert.deepEqual(
     live().map(({ element }) => element),
     [generalRow],
@@ -339,14 +383,32 @@ async function verifyCoordinatedTransition() {
   await finishEffects();
 
   let valid = true;
-  const aborted = motion.run(day.id, () => assert.fail("stale switch"), {
-    valid: () => valid,
-  });
+  const aborted = motion.run(
+    "settings-closed",
+    () => assert.fail("stale switch"),
+    {
+      valid: () => valid,
+    },
+  );
+  const [rowExit, settingsTitleExit, tabsExit] = live();
+  assert.equal(rowExit.element, scheduleRow);
+  assert.equal(settingsTitleExit.element, settingsHeading);
+  assert.equal(tabsExit.element, settingsTabs);
+  assert.deepEqual(tabsExit.options, rowExit.options);
+  assert.deepEqual(tabsExit.options, settingsTitleExit.options);
+  assert.equal(
+    tabsExit.options.duration,
+    f.app.ui.sidebarRowMotion.timing.leave,
+  );
+  assert.equal(tabsExit.keyframes[1].translate, "6px 0px");
+  assert.equal(tabsExit.keyframes[1].opacity, 0);
   assert.equal(settingsHeading.inert, true);
+  assert.equal(settingsTabs.inert, true);
   valid = false;
   await finishEffects();
   assert.equal(await aborted, false);
   assert.equal(settingsHeading.inert, false);
+  assert.equal(settingsTabs.inert, false);
   assert.equal(activePage, schedule);
   assert.deepEqual(live(), []);
 

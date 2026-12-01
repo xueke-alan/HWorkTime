@@ -128,7 +128,8 @@
 body .work-layout > .workspace.is-game-panel {
   grid-template-columns: minmax(0, 1fr);
 }
-body .workspace.is-game-panel > :is(.editor, .calendar-mascot-perch),
+body .work-layout > .workspace.is-game-panel > .editor,
+body .workspace.is-game-panel > .calendar-mascot-perch,
 body .workspace.is-game-panel .work-body > :not(.workspace-header, .workspace-content),
 body .workspace.is-game-panel .workspace-header > :not(#gameToolbar, .workspace-header-divider) {
   display: none;

@@ -343,7 +343,10 @@ function verifyWordDetails() {
         exports: module.exports,
         WorkTimeApp: { i18n: { t: (key) => key } },
         require(name) {
-          if (name === "react-dom") return { createPortal: () => null };
+          if (name === "react-dom")
+            return {
+              createPortal: (children, host) => (host ? children : null),
+            };
           if (name.startsWith("."))
             return loadView(path.join(path.dirname(file), name + ".tsx"));
           return require(name.replace("antd/es/", "antd/lib/"));
@@ -408,21 +411,38 @@ function verifyWordDetails() {
   assert.match(full, /vocabulary-example-play/);
   assert.doesNotMatch(full, /walked|vocabulary-memory-history/);
 
-  const partialDetails = { ...details, local: { forms: ["walked"] } };
+  const partialDetails = {
+    ...details,
+    local: { forms: ["walked"], origin: ["", " "] },
+  };
   const partial = render({
     details: partialDetails,
     history: { logs: [], due: [] },
   });
-  assert.deepEqual(tabKeys(partial), ["forms", "dictionaryPending"]);
+  assert.deepEqual(tabKeys(partial), ["forms"]);
   assert.match(partial, /role="tabpanel"[^>]*><p>walked<\/p><\/div>/);
   assert.match(
     partial,
     /<\/div><\/div><\/div><section[^>]*><h4>vocabulary\.memoryHistory<\/h4>/,
   );
 
-  const missing = render({ details: { ...details, local: undefined } });
-  assert.match(missing, /<h4>vocabulary\.dictionaryPending<\/h4>/);
-  assert.doesNotMatch(missing, /role="tablist"/);
+  const origin = render({
+    details: { ...details, local: { origin: ["Old English"] } },
+  });
+  assert.deepEqual(tabKeys(origin), ["dictionaryOrigin"]);
+  assert.match(origin, /<p>Old English<\/p>/);
+
+  const missing = render({
+    details: { ...details, local: undefined },
+    headerHost: {},
+    meaning: "",
+  });
+  assert.doesNotMatch(
+    missing,
+    /role="tablist"|vocabulary-detail-section|vocabulary-meaning|dictionaryPending/,
+  );
+  const meaning = render({ headerHost: {}, meaning: "走路" });
+  assert.match(meaning, /<p class="vocabulary-meaning">走路<\/p>/);
   const unrevealed = render({ header: { mode: "recall", revealed: false } });
   assert.match(unrevealed, /vocabulary-recall-prompt/);
   assert.doesNotMatch(unrevealed, /role="tablist"|dictionaryPending/);

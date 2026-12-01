@@ -88,7 +88,18 @@ const site = path.resolve(
       assert(bounds.y + bounds.height <= shell.y + shell.height + 1);
     }
 
-    await verifyShell("#gameShell", ".game-content");
+    async function verifyInlineShell(id) {
+      const shell = page.locator(`${id}[data-state="open"]`);
+      await shell.waitFor();
+      assert.equal(await shell.locator("footer").count(), 0);
+      assert.equal(await calendarFooter.count(), 1);
+      assert(await calendarFooter.isVisible());
+      const content = await shell.boundingBox();
+      const footer = await calendarFooter.boundingBox();
+      assert(content.y + content.height <= footer.y + 1);
+    }
+
+    await verifyInlineShell("#gameShell");
     await page.locator("#gameExitButton").click();
     await page.locator("#gameShell").waitFor({ state: "hidden" });
     await page.evaluate(() => WorkTimeApp.ui.typing.open());
@@ -96,7 +107,7 @@ const site = path.resolve(
     await page.locator("#typingExitButton").click();
     await page.locator("#typingDialog").waitFor({ state: "hidden" });
     await page.evaluate(() => WorkTimeApp.ui.music.open());
-    await verifyShell("#musicDialog", ".music-main");
+    await verifyInlineShell("#musicDialog");
     fs.mkdirSync(path.join(root, ".cache/footer"), { recursive: true });
     await page.screenshot({ path: path.join(root, ".cache/footer/music.png") });
     await page.evaluate(() => WorkTimeApp.ui.music.close());

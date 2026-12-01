@@ -1,24 +1,34 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Button from "antd/es/button";
 import Input from "antd/es/input";
+import DateInput from "../components/DateInput";
+import TimeInput from "../components/TimeInput";
+import TimeRange from "../components/TimeRange";
 import { SidebarHeader } from "../workspace/SidebarLayout";
 import { useLanguage } from "../ApplicationTheme";
 import {
   cacheFields,
   cacheKey,
+  cachedKeys,
+  dateFields,
   downloadName,
+  endsNextDay,
+  expectedHours,
   initialFields,
+  templateFields,
   templateValues,
   validateFields,
   type ApplicationContext,
   type ApplicationFields,
 } from "./model";
-import { overtimeApplication, useApplication } from "./state";
+import { useApplication } from "./state";
 import { templateStorage, type StoredTemplate } from "./storage";
 import { pastedImage, readScreenshot } from "./image";
 import type { Screenshot } from "./template";
 
 const t = (key: string) => WorkTimeApp.i18n.t("overtime." + key);
+type EditableField = Exclude<keyof ApplicationFields, "overtimeDays">;
+const shortLabel = (key: string) => t(key + "Short");
 function readCache() {
   try {
     return {
@@ -36,6 +46,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
   const [fields, setFields] = useState(() =>
     initialFields(context, cache.value),
   );
+  const estimatedHours = expectedHours(context, fields);
   const [template, setTemplate] = useState<StoredTemplate | null>(null);
   const [screenshot, setScreenshot] = useState<Screenshot | null>(null);
   const [preview, setPreview] = useState("");
@@ -66,7 +77,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
           setWarning(true);
       });
     form.current
-      ?.querySelector<HTMLInputElement>("input")
+      ?.querySelector<HTMLInputElement>("input:not([readonly])")
       ?.focus({ preventScroll: true });
     return () => {
       alive.current = false;
@@ -83,11 +94,14 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
     setPreview(url);
     return () => URL.revokeObjectURL(url);
   }, [screenshot]);
-  function change(key: keyof ApplicationFields, value: string) {
-    const next = { ...fields, [key]: value };
+  function change(key: EditableField, value: string) {
+    const next =
+      key === "overtimeDate"
+        ? { ...fields, ...dateFields(context, value) }
+        : { ...fields, [key]: value };
     setFields(next);
     setError("");
-    if (key === "overtimeContent") return;
+    if (!cachedKeys.some((cachedKey) => cachedKey === key)) return;
     try {
       localStorage.setItem(cacheKey, JSON.stringify(cacheFields(next)));
     } catch {
@@ -165,7 +179,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
       const { fillTemplate } = await import("./template");
       const bytes = await fillTemplate(
         template.bytes,
-        templateValues(fields),
+        templateValues(fields, estimatedHours),
         screenshot!,
       );
       if (!alive.current) return;
@@ -189,18 +203,42 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
       if (alive.current) setBusy(false);
     }
   }
-  const input = (key: keyof ApplicationFields, type = "text") => (
-    <Input
-      id={"overtime-" + key}
-      className="hw-field"
-      type={type}
-      value={fields[key]}
-      required
-      autoComplete="off"
-      step={type === "number" ? "any" : undefined}
-      onChange={(event) => change(key, event.target.value)}
-    />
+  const field = (key: EditableField, type = "text") => (
+    <div className="field">
+      <label htmlFor={"overtime-" + key} title={t(key)}>
+        {key === "projectGroup" ? t(key) : shortLabel(key)} *
+      </label>
+      <Input
+        id={"overtime-" + key}
+        aria-label={t(key)}
+        className="hw-field"
+        type={type}
+        value={fields[key]}
+        required
+        autoComplete="off"
+        step={type === "number" ? "any" : undefined}
+        onChange={(event) => change(key, event.target.value)}
+      />
+    </div>
   );
+  const computedField = (
+    key: "expectedHours" | "overtimeDays",
+    value: string,
+  ) => (
+    <div className="field">
+      <label htmlFor={"overtime-" + key} title={t(key)}>
+        {shortLabel(key)}
+      </label>
+      <Input
+        id={"overtime-" + key}
+        aria-label={t(key)}
+        className="hw-field"
+        value={value}
+        readOnly
+      />
+    </div>
+  );
+  const nextDay = endsNextDay(fields);
   return (
     <section
       id="overtimeApplication"
@@ -208,24 +246,6 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
       aria-labelledby="overtimeApplicationTitle"
     >
       <SidebarHeader className="overtime-application-header">
-        <Button
-          type="text"
-          className="overtime-back"
-          aria-label={t("back")}
-          onClick={() =>
-            overtimeApplication.close(() => {
-              document
-                .querySelector<HTMLButtonElement>(
-                  `#calendar .day[data-date="${context.date}"] .day-select`,
-                )
-                ?.focus({ preventScroll: true });
-            })
-          }
-        >
-          <svg className="ui-icon" aria-hidden="true">
-            <use href="#icon-arrow-back" />
-          </svg>
-        </Button>
         <h2 id="overtimeApplicationTitle">{t("title")}</h2>
       </SidebarHeader>
       <form
@@ -234,25 +254,79 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
         onSubmit={download}
         autoComplete="off"
       >
-        {(["name", "department", "officeLocation"] as const).map((key) => (
-          <div className="field" key={key}>
-            <label htmlFor={"overtime-" + key}>{t(key)} *</label>
-            {input(key)}
+        <div className="overtime-form-row overtime-summary-row">
+          {computedField("overtimeDays", fields.overtimeDays)}
+          {field("averageHours", "number")}
+          {field("projectName")}
+          {field("projectGroup")}
+        </div>
+        <div className="overtime-form-row">
+          {field("name")}
+          {field("employeeId")}
+          {field("officeLocation")}
+        </div>
+        <div className="overtime-form-row overtime-time-row">
+          <div className="field">
+            <label htmlFor="overtime-overtimeDate" title={t("overtimeDate")}>
+              {shortLabel("overtimeDate")} *
+            </label>
+            <DateInput
+              id="overtime-overtimeDate"
+              aria-label={t("overtimeDate")}
+              min="1900-01-01"
+              size="middle"
+              value={fields.overtimeDate}
+              required
+              onChange={(value) => change("overtimeDate", value)}
+            />
           </div>
-        ))}
-        <fieldset className="overtime-period">
-          <legend>{t("overtimePeriod")} *</legend>
-          <label htmlFor="overtime-start">{t("start")}</label>
-          {input("start", "datetime-local")}
-          <label htmlFor="overtime-end">{t("end")}</label>
-          {input("end", "datetime-local")}
-        </fieldset>
+          <div className="field overtime-period">
+            <span
+              id="overtime-period-label"
+              className="label"
+              title={t("overtimePeriod")}
+            >
+              {shortLabel("overtimePeriod")} *
+              {nextDay && (
+                <span className="overtime-next-day" aria-hidden="true">
+                  +1
+                </span>
+              )}
+            </span>
+            <TimeRange
+              labelledBy="overtime-period-label"
+              start={
+                <TimeInput
+                  id="overtime-start"
+                  aria-label={t("start")}
+                  value={fields.start}
+                  required
+                  onChange={(value) => change("start", value)}
+                />
+              }
+              end={
+                <TimeInput
+                  id="overtime-end"
+                  aria-label={t(nextDay ? "endNextDay" : "end")}
+                  value={fields.end}
+                  required
+                  onChange={(value) => change("end", value)}
+                />
+              }
+            />
+          </div>
+          {computedField("expectedHours", estimatedHours)}
+        </div>
         <div className="field">
-          <label htmlFor="overtime-overtimeContent">
-            {t("overtimeContent")} *
+          <label
+            htmlFor="overtime-overtimeContent"
+            title={t("overtimeContent")}
+          >
+            {shortLabel("overtimeContent")} *
           </label>
           <Input.TextArea
             id="overtime-overtimeContent"
+            aria-label={t("overtimeContent")}
             className="hw-field"
             required
             autoComplete="off"
@@ -262,14 +336,11 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
           />
         </div>
         <div className="field">
-          <label htmlFor="overtime-averageHours">{t("averageHours")} *</label>
-          {input("averageHours", "number")}
-        </div>
-        <div className="field">
           <label id="overtime-screenshot-label">
             {t("requirementScreenshot")} *
           </label>
           <div
+            id="overtime-screenshot"
             className="overtime-screenshot"
             role="group"
             tabIndex={0}
@@ -340,15 +411,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
           <summary>{t("templateHelp")}</summary>
           <p>{t("templateHint")}</p>
           <ul>
-            {[
-              "name",
-              "department",
-              "officeLocation",
-              "overtimePeriod",
-              "overtimeContent",
-              "averageHours",
-              "requirementScreenshot",
-            ].map((key) => (
+            {templateFields.map((key) => (
               <li key={key}>
                 <code>{"{{" + key + "}}"}</code> — {t(key)}
               </li>

@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const acorn = require("acorn");
+const { fixture } = require("../../lib/sidebar-motion-test-helpers.cjs");
 const root = path.resolve(__dirname, "../../..");
 function verifyAttendancePaintHandoff() {
   const css = require("postcss").parse(
@@ -805,6 +806,28 @@ async function verifyNativeMotion() {
   frame(280);
   await optional.finished;
   assert.equal(last.completed, true);
+
+  const retainedPage = surface();
+  const held = app.ui.motion.playCalendarPage(retainedPage, 1, {
+    entering: false,
+    duration: 312,
+    hold: true,
+  });
+  const heldNative = natives.at(-1);
+  frame(16);
+  frame(312);
+  await held.finished;
+  assert.equal(
+    heldNative.cancelled,
+    false,
+    "Keep the completed exit fill applied",
+  );
+  app.ui.motion.stop(retainedPage);
+  assert.equal(
+    heldNative.cancelled,
+    true,
+    "Release the exit fill at the handoff",
+  );
   app.ui.motion.dispose();
   console.log(
     "Native motion adapter: stale document timestamp, first-frame startup, full exit/entry progress and unsupported clock alignment verified without a browser.",
@@ -1646,6 +1669,7 @@ async function verifyNavigation() {
             distance = 24,
             duration,
             easing,
+            hold,
           } = options;
           const resting = fadeOnly
             ? { opacity: 1 }
@@ -1667,10 +1691,11 @@ async function verifyNavigation() {
             startTime,
           );
           activePageAnimations.set(node, handle);
-          handle.finished.then(() => {
-            if (activePageAnimations.get(node) === handle)
-              activePageAnimations.delete(node);
-          });
+          if (!hold)
+            handle.finished.then(() => {
+              if (activePageAnimations.get(node) === handle)
+                activePageAnimations.delete(node);
+            });
           return handle;
         },
       },
@@ -2413,6 +2438,148 @@ async function verifyNavigation() {
   assert.equal(model.yearMode, false);
   assert.equal(model.month, "2026-11");
   assert.equal(element("settingsPane").hidden, false);
+
+  // Exercise the real sidebar queue with the calendar controller, including a
+  // reverse request arriving before the first sidebar entry has completed.
+  document.hidden = false;
+  autoFinish = false;
+  handles.length = 0;
+  const sidebarFixture = fixture();
+  const add = (parent, attributes) => {
+    const node = new sidebarFixture.Node("div", attributes);
+    parent.append(node);
+    return node;
+  };
+  const editor = add(sidebarFixture.workspace, { class: "editor" });
+  const content = add(editor, { id: "sidebarContent" });
+  const dayEditor = add(content, { id: "dayEditor" });
+  add(dayEditor, { class: "day-data-section" });
+  add(dayEditor, { class: "day-data-section" });
+  const yearReport = add(content, { id: "yearAnalysisSidebar" });
+  add(yearReport, { class: "year-report-card" });
+  yearReport.hidden = true;
+  sidebarFixture.document.defaultView = sidebarFixture.window;
+  sidebarFixture.document.documentElement = new sidebarFixture.Node("html");
+  sidebarFixture.window.getComputedStyle = vm.runInContext(
+    "getComputedStyle",
+    sidebarFixture.context,
+  );
+  sidebarFixture.window.MutationObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  sidebarFixture.run("assets/js/ui/right-sidebar-motion.js");
+  const sidebar = (app.ui.rightSidebarMotion =
+    sidebarFixture.app.ui.createRightSidebarMotion(content));
+  const liveSidebar = () =>
+    sidebarFixture.effects.filter(({ cancelled }) => !cancelled);
+  const finishSidebar = () =>
+    liveSidebar().forEach((effect) => effect.finish());
+  const switchBoth = (target) =>
+    navigation.transitionPage({
+      yearTitle: target,
+      update() {
+        model.yearMode = target;
+        dayEditor.hidden = target;
+        yearReport.hidden = !target;
+      },
+    });
+  const nextPaint = () => new Promise(setImmediate);
+  const toYear = switchBoth(true);
+  const firstExit = handles[0];
+  assert.equal(firstExit.node, element("monthPage"));
+  assert.equal(
+    liveSidebar().length,
+    2,
+    "Both columns start leaving immediately",
+  );
+  assert.equal(
+    firstExit.options.duration,
+    Math.max(
+      ...liveSidebar().map(({ options }) => options.duration + options.delay),
+    ),
+    "Calendar fades through the last sidebar row",
+  );
+  assert.equal(model.yearMode, false);
+  assert.equal(element("monthPage").inert, true);
+  handles.forEach((handle) => handle.finish());
+  await nextPaint();
+  assert.equal(
+    model.yearMode,
+    false,
+    "Calendar cannot commit before the sidebar exits",
+  );
+  assert.equal(
+    firstExit.cancelled,
+    undefined,
+    "The outgoing drawing stays faded until commit",
+  );
+  finishSidebar();
+  await nextPaint();
+  assert.equal(model.yearMode, true);
+  assert.equal(firstExit.cancelled, true);
+  assert.ok(
+    handles.some(
+      (handle) => handle.node === element("yearPage") && !handle.completed,
+    ),
+  );
+  assert.equal(
+    liveSidebar().length,
+    1,
+    "Both entrances begin at the shared commit",
+  );
+  assert.equal(element("calendarFoot").textContent, "year");
+
+  const waiting = handles.length;
+  const toMonth = switchBoth(false);
+  await finishAttendanceTracks();
+  assert.equal(model.yearMode, true);
+  assert.equal(
+    handles.length,
+    waiting,
+    "Reverse waits for the sidebar queue to start",
+  );
+  finishSidebar();
+  await nextPaint();
+  assert.equal(handles[waiting].node, element("yearPage"));
+  assert.equal(liveSidebar().length, 1);
+  finishSidebar();
+  await nextPaint();
+  assert.equal(
+    model.yearMode,
+    true,
+    "Sidebar cannot commit before the calendar exits",
+  );
+  await finishAttendanceTracks(waiting);
+  await Promise.all([toYear, toMonth]);
+  assert.equal(model.yearMode, false);
+  assert.ok(
+    handles.some(
+      (handle) =>
+        handle.node === element("monthPage") && handle.frames[0].opacity === 0,
+    ),
+  );
+  assert.equal(element("monthPage").inert, false);
+  assert.equal(footerHeld, false);
+
+  finishSidebar();
+  await nextPaint();
+  const forced = switchBoth(true);
+  const cancelledExit = handles.at(-1);
+  sidebar.finish();
+  await forced;
+  assert.equal(model.yearMode, true);
+  assert.equal(cancelledExit.cancelled, true);
+  assert.equal(element("yearPage").inert, false);
+  assert.equal(
+    element(".calendar-footer").dataset.attendanceTransition,
+    undefined,
+  );
+  assert.deepEqual(liveSidebar(), []);
+  sidebar.dispose();
+  console.log(
+    "Month/year transitions share the sidebar's exit start and entry handoff.",
+  );
 }
 
 (async () => {

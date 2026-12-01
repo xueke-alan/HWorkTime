@@ -2970,40 +2970,40 @@ body .calendar .date-markers {
 body .calendar .date-markers.date-marker-spacer {
   pointer-events: none;
 }
-body .calendar .date-markers.batch-date-checkbox {
+body .calendar .date-markers:is(.batch-date-checkbox, .batch-date-cutoff) {
   width: clamp(20px, calc(var(--date-circle-size) + 2px), 24px);
   height: clamp(20px, calc(var(--date-circle-size) + 2px), 24px);
   border-radius: 0;
   color: var(--theme-edge, var(--accent));
   pointer-events: none;
-}
-body .calendar .batchselected .batch-date-checkbox {
-  color: var(--theme-accent-deep, var(--accent));
-}
-body .calendar .batch-date-checkbox > svg {
-  width: 100%;
-  height: 100%;
-}
-body .calendar .batch-date-checkbox .batch-checkbox-filled,
-body .calendar .batchselected .batch-date-checkbox .batch-checkbox-outline {
-  opacity: 0;
-}
-body .calendar .batchselected .batch-date-checkbox .batch-checkbox-filled {
-  opacity: 1;
-}
-body .calendar .batch-date-checkbox {
   transition:
     width var(--motion-fast) ease,
     height var(--motion-fast) ease,
     color var(--motion-fast) ease;
 }
-body .calendar .batch-date-checkbox > svg {
-  animation: batch-checkbox-enter var(--motion-fast) ease-out;
+body .calendar .batchselected :is(.batch-date-checkbox, .batch-date-cutoff) {
+  color: var(--theme-accent-deep, var(--accent));
 }
-body .calendar .batch-date-checkbox use {
+body .calendar :is(.batch-date-checkbox, .batch-date-cutoff) > svg {
+  width: 100%;
+  height: 100%;
+  animation: batch-marker-enter var(--motion-fast) ease-out;
+}
+body .calendar .batch-date-cutoff use,
+body .calendar .batch-date-checkbox .batch-checkbox-filled,
+body .calendar .batchselected .batch-date-checkbox .batch-checkbox-outline {
+  opacity: 0;
+}
+body .calendar [data-batch-cutoff-icon="label-important"] .batch-date-cutoff use[href="#icon-label-important"],
+body .calendar [data-batch-cutoff-icon="label-important-filled"] .batch-date-cutoff use[href="#icon-label-important-filled"],
+body .calendar [data-batch-cutoff-icon="flag-3-filled"] .batch-date-cutoff use[href="#icon-flag-3-filled"],
+body .calendar .batchselected .batch-date-checkbox .batch-checkbox-filled {
+  opacity: 1;
+}
+body .calendar :is(.batch-date-checkbox, .batch-date-cutoff) use {
   transition: opacity var(--motion-fast) ease;
 }
-@keyframes batch-checkbox-enter {
+@keyframes batch-marker-enter {
   from {
     scale: 0.82;
   }
@@ -3011,29 +3011,23 @@ body .calendar .batch-date-checkbox use {
     scale: 1;
   }
 }
-body .calendar .date-markers.batch-cutoff-radio {
-  box-sizing: border-box;
-  width: clamp(12px, calc(var(--date-circle-size) - 6px), 16px);
-  height: clamp(12px, calc(var(--date-circle-size) - 6px), 16px);
-  display: inline-grid;
-  place-items: center;
-  border: 1px solid var(--theme-edge, var(--accent));
-  background: var(--ui-surface, var(--paper));
-  pointer-events: none;
-}
-body .calendar .batch-cutoff-selected .batch-cutoff-radio::after {
-  content: "";
-  width: 55%;
-  height: 55%;
-  border-radius: 50%;
-  background: var(--theme-accent-deep, var(--accent));
-}
 body .calendar.is-batch-editing > .day.batch-fill-pending {
   border-style: dashed;
   border-color: var(--day-selection-border);
 }
-body .calendar.is-batch-editing > .day.batch-fill-pending:not(.batchselected) {
-  background-color: color-mix(in srgb, var(--theme-edge, #439e7f) 12%, var(--day-surface, var(--paper, white)));
+body .calendar.is-batch-editing > .day[data-batch-cutoff-icon="label-important-filled"] {
+  background-color: color-mix(
+    in srgb,
+    var(--theme-edge, #439e7f) 8%,
+    var(--paper, white)
+  );
+}
+body .calendar.is-batch-editing > .day.batch-cutoff-selected {
+  background-color: color-mix(
+    in srgb,
+    var(--theme-edge, #439e7f) 20%,
+    var(--paper, white)
+  );
 }
 body .calendar.is-batch-editing .day.batch-fill-pending > :is(.daytime, .dayhours),
 body .calendar.is-batch-editing .day.batch-fill-pending .day-footer > :is(.day-average, .daystatus) {
@@ -3234,7 +3228,7 @@ body .calendar .date-marker-track[data-count="6"] {
   display: flex;
   align-items: flex-end;
 }
-body .calendar.is-batch-editing > .day[aria-disabled="true"] {
+body .calendar.is-batch-editing > .day[data-date]:not(.batch-eligible) {
   --day-opacity: 0.3;
   opacity: var(--day-opacity);
 }

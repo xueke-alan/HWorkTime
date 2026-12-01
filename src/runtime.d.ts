@@ -48,8 +48,14 @@ declare global {
       rightSidebarMotion?: {
         run(
           page: string,
-          commit: () => void,
-          options?: { valid?: () => boolean },
+          commit: (handoff: { instant: boolean }) => void,
+          options?: {
+            instant?: boolean;
+            ready?:
+              | PromiseLike<unknown>
+              | ((leaveDuration: number) => PromiseLike<unknown> | void);
+            valid?: () => boolean;
+          },
         ): Promise<boolean>;
       };
       selectSettingsTab?: (id: string) => void | Promise<boolean>;

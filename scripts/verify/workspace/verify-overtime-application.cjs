@@ -107,7 +107,7 @@ async function fixture() {
     `<c r="${ref}" s="1" t="inlineStr"><is><t>${text}</t></is></c>`;
   zip.file(
     "xl/worksheets/sheet1.xml",
-    `<worksheet xmlns="${S}" xmlns:r="${R}"><sheetFormatPr defaultRowHeight="18"/><cols><col min="1" max="3" width="24" customWidth="1"/></cols><sheetData><row r="1"><c r="A1" s="1" t="s"><v>0</v></c>${inline("B1", "Department: {{department}}")}${inline("C1", "{{officeLocation}}")}</row><row r="2">${inline("A2", "{{overtimePeriod}}")}${inline("B2", "{{averageHours}}")}${inline("C2", "{{overtimeContent}}")}</row><row r="4" ht="60" customHeight="1">${inline("A4", "{{requirementScreenshot}}")}</row><row r="8"><c r="A8"><f>SUM(1,2)</f><v>3</v></c><c r="B8" t="s"><v>1</v></c></row></sheetData><mergeCells count="1"><mergeCell ref="A4:C6"/></mergeCells><pageMargins left="0.5" right="0.5" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><drawing r:id="rId1"/></worksheet>`,
+    `<worksheet xmlns="${S}" xmlns:r="${R}"><sheetFormatPr defaultRowHeight="18"/><cols><col min="1" max="3" width="24" customWidth="1"/></cols><sheetData><row r="1"><c r="A1" s="1" t="s"><v>0</v></c>${inline("B1", "Department: {{department}}")}${inline("C1", "{{officeLocation}}")}</row><row r="2">${inline("A2", "{{overtimePeriod}}")}${inline("B2", "{{averageHours}}")}${inline("C2", "{{overtimeContent}}")}</row><row r="3">${["projectGroup", "employeeId", "overtimeDate", "expectedHours", "projectName", "overtimeDays"].map((key, index) => inline("ABCDEF"[index] + "3", `{{${key}}}`)).join("")}</row><row r="4" ht="60" customHeight="1">${inline("A4", "{{requirementScreenshot}}")}</row><row r="8"><c r="A8"><f>SUM(1,2)</f><v>3</v></c><c r="B8" t="s"><v>1</v></c></row></sheetData><mergeCells count="1"><mergeCell ref="A4:C6"/></mergeCells><pageMargins left="0.5" right="0.5" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><drawing r:id="rId1"/></worksheet>`,
   );
   zip.file(
     "xl/worksheets/_rels/sheet1.xml.rels",
@@ -132,53 +132,80 @@ async function fixture() {
   );
   return zip;
 }
+function applicationContext(overrides = {}, date = "2026-11-29") {
+  const defaults = {
+    workStart: "08:00",
+    workEnd: "17:30",
+    overtimeDays: 3,
+    averageMinutes: 123,
+    ...overrides,
+  };
+  return {
+    date,
+    defaultsForDate: () => defaults,
+    duration: (_, start, end, nextDay) => {
+      const minutes = (clock) =>
+        Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
+      return minutes(end) - minutes(start) + (nextDay ? 1440 : 0);
+    },
+  };
+}
+
 async function excelTests(published) {
   const load = loader();
   const model = load("src/overtime/model.ts");
   const excel = published || load("src/overtime/template.ts");
-  const context = {
-    date: "2026-11-29",
-    workStart: "08:00",
-    workEnd: "17:30",
-    averageMinutes: 123,
-  };
+  const context = applicationContext();
   const fresh = model.initialFields(context, null);
   assert.equal(fresh.averageHours, "2.05");
-  assert.equal(fresh.start, "2026-11-29T08:00");
+  assert.equal(fresh.overtimeDate, context.date);
+  assert.equal(fresh.start, "08:00");
+  assert.equal(model.expectedHours(context, fresh), "9.50");
   assert.equal(
-    model.initialFields({ ...context, averageMinutes: null }, null)
+    model.initialFields(applicationContext({ averageMinutes: null }), null)
       .averageHours,
     "",
   );
-  assert.equal(
-    model.initialFields(
-      { ...context, workStart: "22:00", workEnd: "06:00" },
-      null,
-    ).end,
-    "2026-11-30T06:00",
+  const overnight = model.initialFields(
+    applicationContext({ workStart: "22:00", workEnd: "06:00" }),
+    null,
   );
+  assert(model.endsNextDay(overnight));
+  assert.equal(model.expectedHours(context, overnight), "8.00");
   const fields = {
     ...fresh,
     name: "张三 & <主管>",
-    department: "研发",
+    projectGroup: "研发",
+    employeeId: "00712",
     officeLocation: "上海",
     overtimeContent: "=SUM(1,2)\n需求截图不可缓存",
+    projectName: "PDU-01",
   };
   const cached = model.cacheFields(fields);
-  assert.equal(Object.keys(cached).length, 6);
+  assert.deepEqual(JSON.parse(JSON.stringify(cached)), {
+    projectGroup: "研发",
+    name: fields.name,
+    employeeId: "00712",
+    officeLocation: "上海",
+  });
   assert(!JSON.stringify(cached).includes("需求截图不可缓存"));
-  assert.equal(
-    model.initialFields(
-      { ...context, date: "2026-12-06" },
-      { ...cached, overtimeContent: "leaked", screenshot: "leaked" },
-    ).start,
-    fields.start,
+  const migrated = model.initialFields(
+    applicationContext({ averageMinutes: 180 }, "2026-12-06"),
+    {
+      department: "旧项目组",
+      start: "2026-11-29T02:00",
+      averageHours: "12",
+      overtimeContent: "leaked",
+      projectName: "leaked",
+      screenshot: "leaked",
+    },
   );
-  assert.equal(
-    model.initialFields(context, { ...cached, overtimeContent: "leaked" })
-      .overtimeContent,
-    "",
-  );
+  assert.equal(migrated.projectGroup, "旧项目组");
+  assert.equal(migrated.overtimeDate, "2026-12-06");
+  assert.equal(migrated.start, "08:00");
+  assert.equal(migrated.averageHours, "3.00");
+  assert.equal(migrated.overtimeContent, "");
+  assert.equal(migrated.projectName, "");
   assert.equal(model.validateFields(fields, true), null);
   assert.equal(model.validateFields(fields, false), "required");
   assert.equal(
@@ -190,7 +217,7 @@ async function excelTests(published) {
     "invalidPeriod",
   );
   assert.equal(
-    model.validateFields({ ...fields, start: "2026-02-30T08:00" }, true),
+    model.validateFields({ ...fields, overtimeDate: "2026-02-30" }, true),
     "invalidPeriod",
   );
   assert.equal(
@@ -201,7 +228,10 @@ async function excelTests(published) {
   const original = await fixture();
   const bytes = await original.generateAsync({ type: "arraybuffer" });
   await excel.inspectTemplate(bytes);
-  const values = model.templateValues(fields);
+  const values = model.templateValues(
+    fields,
+    model.expectedHours(context, fields),
+  );
   const image = { bytes: png, width: 400, height: 200 };
   const output = await excel.fillTemplate(bytes, values, image);
   const result = await JSZip.loadAsync(output, { checkCRC32: true });
@@ -219,6 +249,10 @@ async function excelTests(published) {
     "rich run formatting survives replacement",
   );
   assert.equal(cell("B1").textContent, "Department: 研发");
+  assert.deepEqual(
+    Array.from("ABCDEF", (column) => cell(column + "3").textContent),
+    ["研发", "00712", "2026-11-29", "9.50", "PDU-01", "3"],
+  );
   assert.equal(cell("C2").textContent, fields.overtimeContent);
   assert.equal(cell("C2").getAttribute("t"), "inlineStr");
   assert.equal(elements(cell("C2"), S, "f").length, 0);
@@ -458,6 +492,54 @@ function calendarApplicationVisibilityTests() {
   );
 }
 
+function applicationDomain() {
+  const app = {
+    domain: {},
+    data: {
+      calendars: { schedules: {} },
+      struggleDays: [],
+      majorFestivals: { fixed: {}, years: {} },
+    },
+  };
+  const context = vm.createContext({ WorkTimeApp: app });
+  for (const file of [
+    "time",
+    "state",
+    "calendar",
+    "records",
+    "schedule",
+    "statistics",
+  ])
+    vm.runInContext(read(`assets/js/domain/${file}.js`), context);
+  return Object.assign({}, ...Object.values(app.domain));
+}
+
+function applicationDefaultsTests() {
+  const core = applicationDomain();
+  const state = core.defaultState();
+  for (let n = 1; n <= 27; n++) {
+    const date = `2026-11-${String(n).padStart(2, "0")}`;
+    if (core.calendarInfo(date).work)
+      state.days[date] = { actual: { effectiveMinutes: n === 27 ? 720 : 540 } };
+  }
+  Object.assign(state.days, {
+    "2026-10-31": { plannedOvertime: true },
+    "2026-11-07": { actual: { effectiveMinutes: 120 }, plannedOvertime: true },
+    "2026-11-08": { plannedOvertime: true },
+    "2026-11-14": { kind: "work", plannedOvertime: true },
+    "2026-11-15": { actual: { effectiveMinutes: 0 } },
+    "2026-11-29": { plannedOvertime: true },
+    "2026-11-30": { kind: "rest", plannedOvertime: true },
+  });
+  const defaults = (date) => core.overtimeApplicationDefaults(state, date);
+  assert.equal(defaults("2026-11-29").overtimeDays, 3);
+  assert.equal(defaults("2026-11-29").averageMinutes, 60);
+  assert.equal(defaults("2026-11-30").overtimeDays, 4);
+  assert.equal(defaults("2026-12-01").overtimeDays, 1);
+  assert.equal(defaults("2026-12-01").averageMinutes, 60);
+  assert.equal(defaults("2026-12-06").averageMinutes, null);
+}
+
 function navigationTests() {
   const source = read("assets/js/controllers/navigation.js");
   const ast = acorn.parse(source, { ecmaVersion: "latest" });
@@ -478,22 +560,21 @@ function navigationTests() {
   visit(ast);
   assert(handler);
   const calls = [];
+  const core = applicationDomain();
   const model = {
     today: "2026-11-28",
     selected: "2026-11-28",
-    state: { days: { "2026-11-29": { plannedOvertime: true } } },
+    state: core.defaultState(),
     batchMode: false,
   };
+  model.state.days["2026-11-29"] = { plannedOvertime: true };
   const click = vm.runInNewContext(
     "(" + source.slice(handler.start, handler.end) + ")",
     {
       resettingBatch: false,
       changeSidebar: (_, commit) => commit(),
       model,
-      C: {
-        calendarInfo: () => ({ work: false }),
-        scheduleForDate: () => ({ workStart: "08:00", workEnd: "17:30" }),
-      },
+      C: core,
       actions: {
         requestSettingsExit(continuation) {
           continuation();
@@ -508,14 +589,14 @@ function navigationTests() {
       WorkTimeApp: {
         ui: {
           overtimeApplication: {
-            open: (context) => calls.push(JSON.parse(JSON.stringify(context))),
+            open: (context) => calls.push(context),
           },
         },
       },
     },
   );
   const button = {
-    dataset: { overtimeApplication: "2026-11-29", averageMinutes: "120" },
+    dataset: { overtimeApplication: "2026-11-29" },
   };
   const event = {
     target: {
@@ -528,16 +609,20 @@ function navigationTests() {
   };
   return click(event).then(async () => {
     assert.equal(model.selected, "2026-11-29");
-    assert.deepEqual(calls, [
-      "calendar",
-      "editor",
+    assert.deepEqual(calls.slice(0, 2), ["calendar", "editor"]);
+    const context = calls[2];
+    assert.equal(context.date, "2026-11-29");
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(context.defaultsForDate(context.date))),
       {
-        date: "2026-11-29",
         workStart: "08:00",
         workEnd: "17:30",
-        averageMinutes: 120,
+        overtimeDays: 1,
+        averageMinutes: null,
       },
-    ]);
+    );
+    assert.equal(context.duration(context.date, "08:00", "17:30", false), 480);
+    assert.equal(context.duration(context.date, "23:00", "13:00", true), 780);
     calls.length = 0;
     model.batchMode = true;
     await click(event);
@@ -566,13 +651,25 @@ async function formTests() {
     storedTemplate = null;
   let deferredExport = false,
     finishExport;
-  let context = {
-    date: "2026-11-29",
-    workStart: "08:00",
-    workEnd: "17:30",
-    averageMinutes: 120,
+  const formContext = {
+    ...applicationContext({ averageMinutes: 120 }),
+    defaultsForDate: (date) =>
+      date === "2026-11-29"
+        ? {
+            workStart: "08:00",
+            workEnd: "17:30",
+            overtimeDays: 3,
+            averageMinutes: 120,
+          }
+        : {
+            workStart: "09:00",
+            workEnd: "18:00",
+            overtimeDays: 1,
+            averageMinutes: 180,
+          },
     session: 1,
   };
+  let context = formContext;
   const react = {
     useState(initial) {
       const index = cursor++;
@@ -616,16 +713,12 @@ async function formTests() {
       react,
       "antd/es/button": "button",
       "antd/es/input": Input,
+      "../components/DateInput": "date-input",
+      "../components/TimeInput": "time-input",
+      "../components/TimeRange": "time-range",
       "../ApplicationTheme": { useLanguage() {} },
       "../workspace/SidebarLayout": { SidebarHeader: "header" },
-      "./state": {
-        useApplication: () => ({ context }),
-        overtimeApplication: {
-          close() {
-            context = null;
-          },
-        },
-      },
+      "./state": { useApplication: () => ({ context }) },
       "./storage": {
         async templateStorage(value) {
           if (failStorage) throw Error("storage");
@@ -705,23 +798,32 @@ async function formTests() {
     tree = null;
     alive = false;
   }
-  function nodes() {
+  function nodes(rootElement = tree) {
     const found = [];
     function visit(element) {
       if (!element || typeof element !== "object") return;
       if (Array.isArray(element)) return element.forEach(visit);
       if (!element.props) return;
       found.push(element);
+      if (element.type === "time-range") {
+        visit(element.props.start);
+        visit(element.props.end);
+      }
       visit(element.props.children);
     }
-    visit(tree);
+    visit(rootElement);
     return found;
   }
   const node = (id) => nodes().find((element) => element.props.id === id);
   const byClass = (name) =>
     nodes().find((element) => element.props.className === name);
   const change = (id, value) => {
-    node("overtime-" + id).props.onChange({ target: { value } });
+    const target = node("overtime-" + id);
+    target.props.onChange(
+      ["date-input", "time-input"].includes(target.type)
+        ? value
+        : { target: { value } },
+    );
     render();
   };
   const submit = () =>
@@ -741,32 +843,58 @@ async function formTests() {
   };
   render();
   await settle();
+  const header = nodes().find((element) => element.type === "header");
+  assert.equal(header.props.children.type, "h2");
+  assert.equal(header.props.children.props.id, "overtimeApplicationTitle");
+  const formRows = nodes()
+    .find((element) => element.type === "form")
+    .props.children.slice(0, 5);
   assert.deepEqual(
-    nodes()
-      .filter(
-        (element) =>
-          element.props.id?.startsWith("overtime-") && "value" in element.props,
-      )
-      .map((element) => element.props.id),
+    Array.from(formRows, (row) =>
+      nodes(row)
+        .filter(
+          (element) =>
+            element.props.id &&
+            ("value" in element.props || element.props.role === "group"),
+        )
+        .map((element) => element.props.id),
+    ),
     [
-      "overtime-name",
-      "overtime-department",
-      "overtime-officeLocation",
-      "overtime-start",
-      "overtime-end",
-      "overtime-overtimeContent",
-      "overtime-averageHours",
+      [
+        "overtime-overtimeDays",
+        "overtime-averageHours",
+        "overtime-projectName",
+        "overtime-projectGroup",
+      ],
+      ["overtime-name", "overtime-employeeId", "overtime-officeLocation"],
+      [
+        "overtime-overtimeDate",
+        "overtime-start",
+        "overtime-end",
+        "overtime-expectedHours",
+      ],
+      ["overtime-overtimeContent"],
+      ["overtime-screenshot"],
     ],
   );
   assert(
     nodes()
       .filter((element) => "value" in element.props)
-      .every((element) => element.props.required),
+      .every((element) => element.props.required || element.props.readOnly),
   );
-  assert.equal(node("overtime-start").props.value, "2026-11-29T08:00");
+  assert.equal(node("overtime-start").props.value, "08:00");
+  assert.equal(node("overtime-overtimeDays").props.value, "3");
+  assert.equal(node("overtime-expectedHours").props.value, "9.50");
+  change("overtimeDate", "2026-12-06");
+  assert.equal(node("overtime-start").props.value, "09:00");
+  assert.equal(node("overtime-overtimeDays").props.value, "1");
+  assert.equal(node("overtime-averageHours").props.value, "3.00");
+  change("overtimeDate", "2026-11-29");
   change("name", "张三");
-  change("department", "研发");
+  change("projectGroup", "研发");
+  change("employeeId", "00712");
   change("officeLocation", "上海");
+  change("projectName", "PDU-01");
   change("overtimeContent", "private requirement");
   assert(![...local.values()].join("").includes("private requirement"));
   await submit();
@@ -811,14 +939,16 @@ async function formTests() {
     templateFile.name,
     "invalid template keeps prior bytes",
   );
-  change("end", "2026-11-28T17:30");
+  change("end", "08:00");
   await submit();
   render();
   assert.equal(
     nodes().find((element) => element.props.role === "alert").props.children,
     "overtime.invalidPeriod",
   );
-  change("end", "2026-11-30T01:00");
+  change("end", "01:00");
+  assert.equal(node("overtime-end").props["aria-label"], "overtime.endNextDay");
+  assert.equal(node("overtime-expectedHours").props.value, "17.00");
   failExport = true;
   await submit();
   render();
@@ -838,6 +968,7 @@ async function formTests() {
     exports[0].values.overtimePeriod,
     "2026-11-29 08:00 – 2026-11-30 01:00",
   );
+  assert.equal(exports[0].values.expectedHours, "17.00");
   assert.equal(exports[0].image, screenshot);
   const remove = byClass("overtime-image-actions").props.children[1];
   remove.props.onClick();
@@ -846,26 +977,19 @@ async function formTests() {
   assert(revoked.includes("blob:result"), "removing an image releases its URL");
   fileChange("image/png,image/jpeg,image/webp", {});
   await settle();
-  const returning = nodes().find(
-    (element) => element.props.className === "overtime-back",
-  );
-  returning.props.onClick();
   unmount();
   context = {
+    ...formContext,
     date: "2026-12-06",
-    workStart: "09:00",
-    workEnd: "18:00",
-    averageMinutes: 180,
     session: 2,
   };
   alive = true;
   render();
   await settle();
-  assert.equal(
-    node("overtime-start").props.value,
-    "2026-11-29T08:00",
-    "cache wins over the newly selected date",
-  );
+  assert.equal(node("overtime-overtimeDate").props.value, "2026-12-06");
+  assert.equal(node("overtime-start").props.value, "09:00");
+  assert.equal(node("overtime-employeeId").props.value, "00712");
+  assert.equal(node("overtime-projectName").props.value, "");
   assert.equal(node("overtime-overtimeContent").props.value, "");
   assert(!nodes().some((element) => element.type === "img"));
   assert.equal(
@@ -873,14 +997,14 @@ async function formTests() {
     templateFile.name,
   );
   failStorage = true;
-  change("department", "财务");
+  change("projectGroup", "财务");
   assert(
     nodes().some(
       (element) => element.props.children === "overtime.storageWarning",
     ),
   );
   assert.equal(
-    node("overtime-department").props.value,
+    node("overtime-projectGroup").props.value,
     "财务",
     "storage errors do not block typing",
   );
@@ -896,6 +1020,7 @@ async function formTests() {
   render();
   await settle();
   change("overtimeContent", "new private request");
+  change("projectName", "PDU-02");
   fileChange("image/png,image/jpeg,image/webp", {});
   await settle();
   deferredExport = true;
@@ -1085,7 +1210,23 @@ async function publishedTests() {
     )
     .join("\n");
   assert(code.includes("overtimeApplicationTitle"));
+  assert(!code.includes("overtime-back"));
   assert(code.includes("worktime.overtimeApplication.v1"));
+  assert(code.includes("overtime-summary-row"));
+  assert(code.includes("overtime-time-row"));
+  const css = fs.readFileSync(
+    path.join(site, "workspace", manifest["style.css"].file),
+    "utf8",
+  );
+  assert(css.includes(".overtime-summary-row{grid-template-columns:"));
+  assert(css.includes(".overtime-time-row{grid-template-columns:"));
+  assert(!css.includes(".overtime-back"));
+  const catalog = fs.readFileSync(
+    path.join(site, "assets/js/locales/runtime/zh-CN.js"),
+    "utf8",
+  );
+  for (const label of ["第几天", "平均工时", "收益 PDU", "项目组", "预计时长"])
+    assert(catalog.includes(JSON.stringify(label)), "Published label " + label);
   const shell = { self: {} };
   vm.runInNewContext(
     fs.readFileSync(path.join(site, "offline-shell.js"), "utf8"),
@@ -1307,6 +1448,7 @@ function calendarWaveThemeTests() {
   calendarButtonFeedbackTests();
   calendarWaveThemeTests();
   await excelTests();
+  applicationDefaultsTests();
   await navigationTests();
   await formTests();
   await storageTests();

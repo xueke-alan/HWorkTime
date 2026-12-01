@@ -50,6 +50,7 @@ WorkTimeApp.ui.vocabulary = (() => {
   const t = (key, values) => WorkTimeApp.i18n.t("vocabulary." + key, values);
   const host = document.getElementById("vocabularyPanel");
   const editor = host.closest(".editor");
+  const sidebarContent = editor.querySelector("#sidebarContent");
   const content = node("div", undefined, "vocabulary-content");
   content.id = "vocabularyContent";
   const drawerViewport = node("div", undefined, "vocabulary-drawer-viewport");
@@ -64,6 +65,7 @@ WorkTimeApp.ui.vocabulary = (() => {
     if (!busy && !failed) id === "learning" ? enterReview() : changePage(id);
   });
   const fullHost = host.parentElement;
+  const area = editor.querySelector(".date-info-area");
   const mini = node("div", undefined, "vocabulary-mini vocabulary-content");
   mini.dataset.page = "study";
   mini.hidden = true;
@@ -79,6 +81,8 @@ WorkTimeApp.ui.vocabulary = (() => {
   const animationCompat = WorkTimeApp.ui.animationCompat;
   let modeAnimations = [],
     modeSnapshots = [],
+    openingFade = false,
+    sidebarWasInert,
     movingSurface = null,
     movingStreak = null,
     movingDistance = 0;
@@ -93,11 +97,22 @@ WorkTimeApp.ui.vocabulary = (() => {
     element.style[property] = value;
   }
   function stopModeAnimation() {
-    modeAnimations.splice(0).forEach((animation) => animation.cancel());
+    const animations = modeAnimations;
+    modeAnimations = [];
+    animations.forEach((animation) => animation.cancel());
     modeSnapshots.splice(0).forEach((snapshot) => snapshot.remove());
     modeStyles.splice(0).forEach(({ element, property, value }) => {
       element.style[property] = value;
     });
+    if (sidebarWasInert !== undefined) {
+      sidebarContent.inert = sidebarWasInert;
+      sidebarWasInert = undefined;
+      editor.classList.remove("is-vocabulary-expanding");
+    }
+    if (openingFade) {
+      openingFade = false;
+      mini.inert = false;
+    }
     movingSurface = null;
     movingStreak = null;
     movingDistance = 0;
@@ -159,11 +174,19 @@ WorkTimeApp.ui.vocabulary = (() => {
     modeSnapshots.push(frame);
     return copy;
   }
+  function finishOpening(animate) {
+    stopModeAnimation();
+    if (miniMode && !host.hidden && !area.inert) setMini(false, { animate });
+  }
+  function settleModeAnimation() {
+    if (openingFade) finishOpening(false);
+    else stopModeAnimation();
+  }
   function stopHiddenAnimation() {
-    if (document.hidden) stopModeAnimation();
+    if (document.hidden) settleModeAnimation();
   }
   document.addEventListener("visibilitychange", stopHiddenAnimation);
-  window.addEventListener("resize", stopModeAnimation);
+  window.addEventListener("resize", settleModeAnimation);
   function node(tag, text, className) {
     const el = WorkTimeApp.ui.native.createElement(tag);
     if (text !== undefined) el.textContent = text;
@@ -874,7 +897,7 @@ WorkTimeApp.ui.vocabulary = (() => {
       header,
       headerHost,
       actionsHost,
-      meaning: meaning || (header.revealed ? t("dictionaryPending") : ""),
+      meaning: meaning ?? "",
       draft,
       initialAnswer:
         inputDraft?.id === entry.id ? inputDraft.answer : draft.answer,
@@ -1096,7 +1119,8 @@ WorkTimeApp.ui.vocabulary = (() => {
   function synchronizeVisibility() {
     if (
       host.hidden ||
-      (!miniMode &&
+      (openingFade && area.inert) ||
+      ((!miniMode || openingFade) &&
         (editor.classList.contains("is-settings-open") ||
           editor.classList.contains("is-page-settings-open")))
     )
@@ -1114,6 +1138,7 @@ WorkTimeApp.ui.vocabulary = (() => {
   }
   const observer = new MutationObserver(synchronizeVisibility);
   observer.observe(host, { attributes: true, attributeFilter: ["hidden"] });
+  observer.observe(area, { attributes: true, attributeFilter: ["inert"] });
   observer.observe(editor, { attributes: true, attributeFilter: ["class"] });
   function renderMini() {
     const entry = current || lookup.get(data.draft?.id);
@@ -1124,11 +1149,12 @@ WorkTimeApp.ui.vocabulary = (() => {
       expand: () => setMini(false),
     });
   }
-  function setMini(value) {
+  function setMini(value, { animate: motion = true, toolsSource = null } = {}) {
     if (disposed) return;
     const changed = miniMode !== value;
     if (changed) WorkTimeApp.ui.motion?.stop(pageSurface);
-    const animate = changed && !host.hidden && !document.hidden;
+    const animate = motion && changed && !host.hidden && !document.hidden;
+    if (animate && !value) WorkTimeApp.ui.rightSidebarMotion?.finish();
     let progress = miniMode ? 1 : 0;
     if (movingSurface) {
       const transform = getComputedStyle(movingSurface).transform;
@@ -1141,6 +1167,7 @@ WorkTimeApp.ui.vocabulary = (() => {
     }
     const beforeBody = drawerViewport.getBoundingClientRect();
     const source = miniMode ? mini : drawerBody;
+    const miniTop = animate && !value ? mini.getBoundingClientRect().top : 0;
     const sourceAnchor = source.querySelector(".vocabulary-word-header");
     const sourceStreak =
       animate && (movingStreak || source.querySelector(".vocabulary-hero"));
@@ -1152,6 +1179,27 @@ WorkTimeApp.ui.vocabulary = (() => {
         sourceTop -= new DOMMatrixReadOnly(transform).m42;
     }
     if (changed) stopModeAnimation();
+    const sidebarBounds =
+      animate && !value && sidebarContent.getBoundingClientRect();
+    let sidebarOpacity;
+    if (sidebarBounds?.height) {
+      sidebarOpacity = getComputedStyle(sidebarContent).opacity;
+      const top =
+        sidebarBounds.top -
+        editor.getBoundingClientRect().top -
+        editor.clientTop +
+        editor.scrollTop;
+      modeStyle(sidebarContent, "top", top + "px");
+      modeStyle(sidebarContent, "height", sidebarBounds.height + "px");
+      sidebarWasInert = sidebarContent.inert;
+      sidebarContent.inert = true;
+      editor.classList.add("is-vocabulary-expanding");
+    }
+    const outgoingTools = toolsSource && drawerSnapshot(toolsSource);
+    if (outgoingTools) {
+      outgoingTools.style.boxSizing = "border-box";
+      outgoingTools.style.padding = getComputedStyle(toolsSource).padding;
+    }
     const outgoingBody =
       animate && value
         ? drawerSnapshot(drawerBody, drawerViewport.getBoundingClientRect())
@@ -1170,10 +1218,12 @@ WorkTimeApp.ui.vocabulary = (() => {
       miniView = null;
     }
     host.classList.toggle("is-mini", value);
-    (value ? editor.querySelector(".date-info-area") : fullHost).append(host);
+    (value ? area : fullHost).append(host);
     if (value) renderMini();
-    WorkTimeApp.ui.dateInfo.showVocabularyPanel();
+    // Commit the compact view before starting the fade within the Apps tab.
+    WorkTimeApp.ui.dateInfo.showVocabularyPanel({ instant: !!outgoingTools });
     synchronizeVisibility();
+    if (outgoingTools) return fadeFromTools(outgoingTools.parentElement);
     if (!value && advancePending) nextCard();
     if (!value && changed) {
       panel.scrollTop = savedScroll;
@@ -1193,7 +1243,9 @@ WorkTimeApp.ui.vocabulary = (() => {
         0,
         value
           ? (targetTop ?? beforeBody.bottom) - (sourceTop ?? beforeBody.top)
-          : (sourceTop ?? beforeBody.bottom) - (targetTop ?? beforeBody.top),
+          : sourceTop !== undefined && targetTop !== undefined
+            ? sourceTop - targetTop
+            : miniTop - drawerViewport.getBoundingClientRect().top,
       );
       movingDistance = distance;
       if (outgoingBody && targetAnchor) {
@@ -1210,7 +1262,7 @@ WorkTimeApp.ui.vocabulary = (() => {
       }
       const duration = Math.max(
         100,
-        (value ? 280 : 340) * Math.abs((value ? 1 : 0) - progress),
+        (value ? 280 : 460) * Math.abs((value ? 1 : 0) - progress),
       );
       modeStyle(surface, "transform", `translateY(${value ? distance : 0}px)`);
       const tracks = [
@@ -1223,6 +1275,18 @@ WorkTimeApp.ui.vocabulary = (() => {
           { duration, easing: "cubic-bezier(.22,.8,.25,1)" },
         ),
       ];
+      if (sidebarBounds?.height)
+        tracks.push(
+          animationCompat.animateHeld(
+            sidebarContent,
+            [{ opacity: sidebarOpacity }, { opacity: 0 }],
+            {
+              duration: Math.min(duration, 320),
+              easing: "ease-out",
+              fill: "both",
+            },
+          ),
+        );
       if (streakBounds && targetStreakBounds) {
         movingStreak = drawerSnapshot(sourceStreak, streakBounds);
         movingStreak.style.boxSizing = "border-box";
@@ -1308,26 +1372,37 @@ WorkTimeApp.ui.vocabulary = (() => {
         if (modeAnimations === tracks) stopModeAnimation();
       });
     }
-    WorkTimeApp.ui.motion.refreshEditorTitle();
+    WorkTimeApp.ui.motion.syncEditorTitle();
+  }
+  async function fadeFromTools(outgoing) {
+    openingFade = true;
+    mini.inert = true;
+    editor.classList.add("is-vocabulary-drawer-moving");
+    const options = { duration: 180, easing: "ease-in-out", fill: "both" };
+    const tracks = [
+      animationCompat.animateHeld(
+        outgoing,
+        [{ opacity: 1 }, { opacity: 0 }],
+        options,
+      ),
+      animationCompat.animateHeld(
+        mini,
+        [{ opacity: 0 }, { opacity: 1 }],
+        options,
+      ),
+    ];
+    modeAnimations = tracks;
+    await Promise.all(tracks.map((track) => track.finished));
+    if (modeAnimations === tracks) finishOpening(true);
   }
   function collapseOnClick(event) {
     if (
-      !miniMode &&
-      visible() &&
       event.target instanceof Element &&
-      event.target.closest("#pageSettingsOpen")
+      event.target.closest("#pageSettingsOpen, .workspace > .work-main")
     ) {
-      setMini(true);
-      return;
+      if (openingFade) stopModeAnimation();
+      else if (visible()) setMini(true);
     }
-    if (
-      miniMode ||
-      !visible() ||
-      !(event.target instanceof Element) ||
-      !event.target.closest(".workspace > .work-main")
-    )
-      return;
-    setMini(true);
   }
   document.addEventListener("click", collapseOnClick, true);
   return {
@@ -1335,7 +1410,15 @@ WorkTimeApp.ui.vocabulary = (() => {
       return miniMode;
     },
     open() {
-      if (disposed) return;
+      if (disposed || openingFade || area.inert) return;
+      if (
+        host.hidden &&
+        WorkTimeApp.ui.dateInfo.isActive("tools") &&
+        !document.hidden &&
+        fullHost.getClientRects().length &&
+        animationCompat?.animateHeld
+      )
+        return setMini(true, { toolsSource: fullHost });
       setMini(false);
     },
     refresh() {
@@ -1351,7 +1434,7 @@ WorkTimeApp.ui.vocabulary = (() => {
       WorkTimeApp.ui.motion?.stopWithin(pageSurface);
       stopModeAnimation();
       document.removeEventListener("visibilitychange", stopHiddenAnimation);
-      window.removeEventListener("resize", stopModeAnimation);
+      window.removeEventListener("resize", settleModeAnimation);
       clearTimeout(draftTimer);
       clearTimeout(advanceTimer);
       document.removeEventListener("keydown", keyboard);

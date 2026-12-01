@@ -17,6 +17,9 @@ async function verify({
   let observeSize;
   let session;
   let load;
+  let settingsOpen = true;
+  let allowSettingsLeave = false;
+  let finishSettingsExit;
   const animations = [];
   const scroll = [];
   const lifecycle = [];
@@ -149,7 +152,9 @@ async function verify({
         ? brand
         : selector.includes(".summary-sidebar")
           ? summary
-          : null;
+          : selector.includes(".workspace-header")
+            ? header
+            : null;
   panel.querySelectorAll = (selector) =>
     selector.includes("calendar-footer")
       ? [stats]
@@ -334,6 +339,7 @@ async function verify({
     create({ container, signal }) {
       assert.equal(container, gameContent);
       assert.equal(workspace.classList.contains("is-game-panel"), true);
+      assert.equal(settingsOpen, false);
       const frame = node();
       frame.style.transform = "translateX(38px)";
       container.clientWidth = 980;
@@ -408,7 +414,23 @@ async function verify({
     context,
   );
   vm.runInContext(fs.readFileSync(path.join(root, entry), "utf8"), context);
-  const controller = ui.createGamesController({ document, window });
+  const controller = ui.createGamesController({
+    document,
+    window,
+    requestSettingsLeave(proceed) {
+      if (!settingsOpen || allowSettingsLeave) return proceed();
+    },
+    async closeSettings({ ready, valid, focus }) {
+      if (!settingsOpen) return;
+      assert.equal(focus, false);
+      const pageExit = Promise.withResolvers();
+      finishSettingsExit = pageExit.resolve;
+      await Promise.all([pageExit.promise, ready()]);
+      if (!valid()) return false;
+      settingsOpen = false;
+      return true;
+    },
+  });
   const cover = sidebar.children.find(
     ({ className }) => className === "game-idle-cover",
   );
@@ -467,17 +489,21 @@ async function verify({
     contentHost,
     stats,
   ];
-  function assertGameFade(tracks, opening = false) {
+  function assertPageFade(
+    tracks,
+    opening = false,
+    layers = [toolbar, gameShell],
+  ) {
     const fadeDuration = opening ? (wide ? 660 : 780) : wide ? 440 : 360;
     assert.deepEqual(
       tracks.map(({ layer }) => layer),
-      [toolbar, gameShell],
+      layers,
     );
     for (const [index, { options, frames }] of tracks.entries()) {
       assert.deepEqual(Object.keys(frames[0]), ["opacity"]);
       const lead = wide && opening ? 24 : 0;
       assert.equal(options.duration, fadeDuration - lead);
-      assert.equal(options.delay, index === 1 ? lead : 0);
+      assert.equal(options.delay, index === 0 ? 0 : lead);
       assert.equal(options.easing, fadeEase);
     }
   }
@@ -682,12 +708,18 @@ async function verify({
   emit(document, "pointermove", stationary);
   sidebar.hovered = true;
   await Promise.resolve();
+  await launch("game-2048");
+  assert.equal(gameShell.dataset.state, "closed", "Honor the settings guard");
+  assert.equal(settingsOpen, true);
+  assert.equal(animations.length, 0);
+  allowSettingsLeave = true;
   const pending = Promise.withResolvers();
   load = () => pending.promise;
   const opening = launch("game-2048");
   assert.equal(visible(), false);
   assert.equal(gameShell.dataset.state, "opening");
   assert.equal(gameShell.hidden, true);
+  assert.equal(finishSettingsExit, undefined);
   assert.equal(
     animations.length,
     0,
@@ -696,6 +728,9 @@ async function verify({
   assert.equal(workspace.classList.contains("is-game-panel"), false);
   pending.resolve(game);
   await new Promise(setImmediate);
+  assert.equal(typeof finishSettingsExit, "function");
+  assert.equal(settingsOpen, true);
+  assert.ok(animations.some(({ layer }) => layer === editor));
   if (wide) {
     assert.equal(
       gameShell.hidden,
@@ -706,6 +741,10 @@ async function verify({
   }
   const out = await finishTracks();
   assertCalendarMotion(out, true);
+  assert.equal(workspace.classList.contains("is-game-panel"), false);
+  assert.equal(gameShell.hidden, true, "Wait for the settings exit to finish");
+  finishSettingsExit();
+  await new Promise(setImmediate);
   assert.equal(dividerHeading.style.height, undefined);
   assert.equal(workspace.classList.contains("is-game-panel"), true);
   assert.equal(gameShell.hidden, false);
@@ -725,7 +764,7 @@ async function verify({
   );
   assert.equal(toolbar.hidden, false);
   assert.equal(panel.getAttribute("aria-labelledby"), "gameTitle");
-  assertGameFade(await finishTracks(), true);
+  assertPageFade(await finishTracks(), true);
   await opening;
   assert.equal(document.activeElement, exitButton);
   assert.equal(footer.parentElement, panel);
@@ -797,7 +836,7 @@ async function verify({
   const gameExit = await finishTracks(
     ({ layer }) => layer === toolbar || layer === gameShell,
   );
-  assertGameFade(gameExit);
+  assertPageFade(gameExit);
   assert.deepEqual(lifecycle, ["freeze", "pause", "abort", "dispose"]);
   assert.equal(signal.aborted, true);
   assert.equal(container.children.length, 0);
@@ -963,6 +1002,135 @@ async function verify({
   assert.equal(gameShell.hidden, true);
   assert.equal(workspace.classList.contains("is-game-expanded"), false);
   assert.equal(timers.size, 0);
+
+  const musicShell = node(),
+    musicToolbar = node(),
+    musicMain = node();
+  const musicLayers = [musicToolbar, musicMain];
+  musicShell.append(...musicLayers);
+  musicShell.closest = () => contentHost;
+  musicShell.hidden = true;
+  contentHost.append(musicShell);
+  const musicStates = [];
+  let settingsExitAllowed = false;
+  let fadeOuts = 0;
+  const music = ui.createWorkspacePageTransition({
+    document,
+    window,
+    workspace,
+    panel,
+    shell: musicShell,
+    toolbar: musicToolbar,
+    viewport: musicMain,
+    titleId: "musicTitle",
+    closeSettings: () => (settingsExitAllowed ? undefined : false),
+    returnFocus: () => trigger,
+    onFadeOut() {
+      fadeOuts++;
+    },
+    onChange: (state) => musicStates.push(state),
+  });
+  await music.open();
+  assert.deepEqual(musicStates, ["opening", "closed"]);
+  assert.equal(musicShell.hidden, true);
+  assert.equal(animations.length, 0);
+  assert.equal(footer.inert, false);
+  assert.equal(editor.inert, false);
+
+  settingsExitAllowed = true;
+  function assertSharedFooter(tracks = []) {
+    assert.equal(footer.parentElement, panel);
+    assert.equal(footer.hidden, false);
+    assert.equal(footer.inert, false);
+    assert.equal(window.getComputedStyle(footer).opacity, "1");
+    assert.ok(
+      tracks
+        .filter(({ layer }) => layer === footer)
+        .every(({ frames }) =>
+          Object.keys(frames[0]).every((key) =>
+            ["width", "offset", "easing"].includes(key),
+          ),
+        ),
+      "The shared footer can resize with the workspace without fading",
+    );
+  }
+  const musicOpening = music.open();
+  assert.equal(musicShell.hidden, true);
+  assertSharedFooter();
+  const musicCalendarExit = await finishTracks();
+  assertCalendarMotion(musicCalendarExit, true);
+  assertSharedFooter(musicCalendarExit);
+  assert.equal(musicShell.hidden, false);
+  assert.equal(gameShell.hidden, true);
+  assert.equal(panel.getAttribute("aria-labelledby"), "musicTitle");
+  assert.equal(musicShell.parentElement, contentHost);
+  assert.equal(document.activeElement, musicShell);
+  if (narrow) assert.equal(scroll.at(-1), "panel");
+  assertPageFade(await finishTracks(), true, musicLayers);
+  await musicOpening;
+  assertSharedFooter();
+
+  const musicClosing = music.close();
+  const reopen = music.open();
+  assert.equal(musicShell.dataset.state, "closing");
+  if (wide) {
+    const resizeTimer = [...timers].find(({ delay }) => delay === resizeAt);
+    assert.ok(resizeTimer);
+    timers.delete(resizeTimer);
+    resizeTimer.callback();
+    await new Promise(setImmediate);
+    assert.equal(musicShell.hidden, false);
+    assert.equal(musicShell.style.position, "fixed");
+    assert.equal(workspace.classList.contains("is-game-panel"), false);
+    assertSharedFooter(animations);
+  }
+  assert.equal(fadeOuts, 0);
+  const musicExit = await finishTracks(({ layer }) =>
+    musicLayers.includes(layer),
+  );
+  assertPageFade(musicExit, false, musicLayers);
+  assert.equal(fadeOuts, 1, "Prepare the mini player before home finishes");
+  const musicReturn = await finishTracks();
+  assertCalendarMotion(musicReturn, false);
+  assertSharedFooter(musicReturn);
+  await musicClosing;
+  assert.deepEqual(musicStates.slice(-4), [
+    "open",
+    "closing",
+    "closed",
+    "opening",
+  ]);
+  assertCalendarMotion(await finishTracks(), true);
+  assertPageFade(await finishTracks(), true, musicLayers);
+  await reopen;
+  assert.equal(musicShell.dataset.state, "open");
+  assert.equal(musicShell.style.position, undefined);
+  assert.equal(
+    musicShell.children[1],
+    musicMain,
+    "Keep the live music views mounted",
+  );
+
+  music.reset();
+  const interruptedMusic = music.open();
+  await new Promise(setImmediate);
+  if (wide) footer.painted.width = "1055px";
+  animations.length = 0;
+  const interruptedReturn = music.close();
+  const reversingFooter = await finishTracks(({ layer }) => layer === footer);
+  if (wide) {
+    assert.equal(reversingFooter[0].frames[0].width, "1055px");
+  }
+  assertSharedFooter(reversingFooter);
+  await finishTracks();
+  await Promise.all([interruptedMusic, interruptedReturn]);
+  assert.equal(footer.style.width, undefined);
+
+  music.dispose();
+  assert.equal(musicShell.hidden, true);
+  assertSharedFooter();
+  assert.equal(document.documentElement.style.overflow, "auto");
+  assert.equal(timers.size, 0);
 }
 
 verify()
@@ -971,7 +1139,7 @@ verify()
   .then(() => verify({ hover: false, reducedMotion: true, narrow: true }))
   .then(() => {
     console.log(
-      "Inline game panel: staged geometry, shared slots, interruption, lazy load, fixed-size exit and idle cover passed.",
+      "Game and music workspace transitions: staged geometry, shared timing, interruption, lazy load, fixed-size exit and game idle cover passed.",
     );
   })
   .catch((error) => {

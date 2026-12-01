@@ -392,7 +392,7 @@ body .editor .function-tabs.date-info-tabs {
 body
   .editor.is-vocabulary-open:not(.is-page-settings-open):not(
     .is-overtime-application-open
-  )
+  ):not(.is-vocabulary-expanding)
   > .sidebar-content {
   display: none;
 }

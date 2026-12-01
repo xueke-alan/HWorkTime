@@ -261,18 +261,22 @@ function setup(configure = () => {}) {
     $("batchNext").checked = nextDay;
     controller.refreshBatchPreview();
   }
-  function cleared(mode = "direct") {
+  function cleared() {
     assert.equal(model.batchMode, true);
     assert.equal(model.batchDays.size, 0);
     assert.equal(model.batchAnchor, null);
     assert.equal(model.batchCutoff, null);
-    assert.equal($("batchCutoffDate").textContent, "");
-    for (const id of ["batchStart", "batchEnd", "batchCalcOvertime"])
+    for (const id of [
+      "batchStart",
+      "batchEnd",
+      "batchFillStart",
+      "batchCalcOvertime",
+    ])
       assert.equal($(id).value, "");
     assert.equal($("batchNext").checked, false);
-    assert.equal(model.batchInput.mode, mode);
-    assert.equal(W.ui.workspaceViews.batchInputMode.value, mode);
-    assert.equal($("batchForm").dataset.inputMode, mode);
+    assert.equal(model.batchInput.mode, "direct");
+    assert.equal(W.ui.workspaceViews.batchInputMode.value, "direct");
+    assert.equal($("batchForm").dataset.inputMode, "direct");
   }
   return {
     $,
@@ -298,6 +302,40 @@ function setup(configure = () => {}) {
   };
 }
 
+async function verifyDefaultCutoffs() {
+  for (const [month, today, cutoff] of [
+    ["2026-11", "2026-11-07", "2026-11-07"],
+    ["2020-02", first, "2020-02-29"],
+    ["2027-01", first, "2027-01-31"],
+  ]) {
+    const f = setup((state) => {
+      state.days[cutoff] = { kind: "rest" };
+    });
+    f.model.month = month;
+    f.model.today = today;
+    f.click("batchToggle");
+    f.chooseMode("overtime");
+    assert.equal(f.model.batchCutoff, cutoff);
+    assert.ok(f.model.batchDays.size > 0);
+    assert.ok(
+      !f.model.batchDays.has(cutoff),
+      "A rest day bounds the fill only",
+    );
+    const workday = [...f.model.batchDays].at(-1);
+    await f.selectDay(cutoff);
+    assert.equal(f.model.batchCutoff, cutoff);
+    await f.selectDay(workday);
+    assert.equal(f.model.batchCutoff, workday);
+    await f.selectDay(cutoff);
+    assert.equal(f.model.batchCutoff, cutoff);
+    await f.selectDay(workday);
+    f.chooseMode("direct");
+    assert.equal(f.model.batchCutoff, null);
+    f.chooseMode("overtime");
+    assert.equal(f.model.batchCutoff, cutoff);
+  }
+}
+
 async function verifyAverageMode() {
   const known = "2026-11-02";
   const startOnly = "2026-11-03";
@@ -305,6 +343,9 @@ async function verifyAverageMode() {
   const changedSchedule = "2026-11-05";
   const cutoff = "2026-11-06";
   const weekend = "2026-11-07";
+  const fullLeave = "2026-11-19";
+  const planned = "2026-11-20";
+  const future = "2026-11-27";
   const f = setup((state) => {
     state.days[known] = { actual: { ...baseRecord } };
     state.days[startOnly] = {
@@ -332,7 +373,7 @@ async function verifyAverageMode() {
     ];
   });
   const pending = () => [...f.model.batchDays];
-  const average = (state, date = weekend) =>
+  const average = (state, date = cutoff) =>
     f.D.statistics.cumulativeAverageOvertime(
       state,
       known.slice(0, 7) + "-01",
@@ -342,27 +383,55 @@ async function verifyAverageMode() {
     f.$("batchCalcOvertime").value = value;
     f.controller.refreshBatchPreview();
   }
+  function enterStart(value) {
+    const input = f.$("batchFillStart");
+    input.value = value;
+    input.dispatchEvent({ type: "input" });
+  }
   f.click("batchToggle");
   f.chooseMode("overtime");
-  assert.equal(f.$("batchCutoffDate").textContent, "");
-  assert.equal(
-    f.$("batchPreviewStatus").children[0].textContent,
-    "batch.chooseCutoff",
-  );
+  assert.equal(f.model.batchCutoff, f.model.today);
+  assert.equal(f.$("batchFillStart").value, "");
+  assert.equal(f.model.batchDraft.issue, "batch.needStart");
   await f.selectDay(cutoff);
-  assert.equal(f.$("batchCutoffDate").textContent, cutoff);
+  assert.equal(f.model.batchCutoff, cutoff);
   assert.equal(f.$("batchPreviewTime").textContent, "");
   assert.deepEqual(pending(), [startOnly, endOnly, changedSchedule, cutoff]);
   await f.selectDay(startOnly, true);
   assert.deepEqual(pending(), [startOnly]);
-  await f.selectDay(weekend, true);
-  assert.equal(f.model.batchCutoff, weekend);
+  for (const date of [weekend, fullLeave, planned, "2026-10-30"]) {
+    await f.selectDay(date, true);
+    assert.equal(f.model.batchCutoff, startOnly);
+    assert.deepEqual(pending(), [startOnly]);
+  }
+  assert.ok(future > f.model.today);
+  await f.selectDay(future);
+  assert.equal(f.model.batchCutoff, future);
+  assert.ok(pending().includes(future));
+  for (const date of [weekend, fullLeave, planned])
+    assert.ok(!pending().includes(date));
+  f.model.batchCutoff = weekend;
+  await f.submit();
+  assert.equal(f.model.batchCutoff, f.model.today);
+  assert.ok(pending().includes(first));
+  assert.equal(f.$("batchError").textContent, "batch.needStart");
+  assert.equal(f.writes.length, 0);
+  await f.selectDay(cutoff);
   assert.deepEqual(pending(), [startOnly, endOnly, changedSchedule, cutoff]);
-  await f.selectDay("2026-11-27");
-  await f.selectDay("2026-10-30");
-  assert.equal(f.model.batchCutoff, weekend);
-  assert.equal(f.$("batchCutoffDate").textContent, weekend);
-  assert.deepEqual(pending(), [startOnly, endOnly, changedSchedule, cutoff]);
+  enter("1.50");
+  for (const value of ["", "08:", "24:00"]) {
+    enterStart(value);
+    assert.equal(f.model.batchDraft.canSubmit, false);
+    assert.equal(f.model.batchDraft.issue, "batch.needStart");
+  }
+  await f.submit();
+  assert.equal(f.$("batchError").textContent, "batch.needStart");
+  assert.equal(f.writes.length, 0);
+  enterStart("16:01");
+  assert.equal(f.model.batchDraft.issue, "batch.averageUnreachable");
+  assert.equal(f.model.batchPreview.state, f.owner.state);
+  enterStart("08:15");
+  assert.equal(f.model.batchDraft.canSubmit, true);
   enter("24");
   assert.equal(f.model.batchDraft.canSubmit, false);
   assert.equal(
@@ -373,8 +442,11 @@ async function verifyAverageMode() {
   const preview = f.model.batchPreview.state;
   assert.equal(average(preview), 90);
   assert.equal(preview.days[startOnly].estimate.start, "10:00");
+  assert.equal(preview.days[endOnly].actual.start, "08:15");
   assert.equal(preview.days[endOnly].actual.end, "16:00");
-  assert.equal(preview.days[changedSchedule].estimate.start, "09:30");
+  assert.deepEqual(plain(preview.days[endOnly].oa), f.initial.days[endOnly].oa);
+  assert.equal(preview.days[changedSchedule].estimate.start, "08:15");
+  assert.equal(preview.days[cutoff].estimate.start, "08:15");
   assert.deepEqual(plain(preview.days[known]), f.initial.days[known]);
   assert.equal(f.writes.length, 0);
   await f.click("batchSubmitContinue");
@@ -382,8 +454,9 @@ async function verifyAverageMode() {
   assert.equal(f.model.batchMode, true);
   f.saveWith(async () => ({ persisted: false, error: Error("full") }));
   await f.submit();
-  assert.equal(f.model.batchCutoff, weekend);
+  assert.equal(f.model.batchCutoff, cutoff);
   assert.deepEqual(pending(), [startOnly, endOnly, changedSchedule, cutoff]);
+  assert.equal(f.$("batchFillStart").value, "08:15");
   assert.equal(f.$("batchCalcOvertime").value, "1.50");
   assert.equal(f.$("batchError").textContent, "batch.saveFailed");
   assert.deepEqual(plain(f.owner.state), f.initial);
@@ -404,9 +477,10 @@ async function verifyAverageMode() {
   );
 
   f.click("batchToggle");
+  f.cleared();
   f.chooseMode("overtime");
-  f.cleared("overtime");
-  await f.selectDay(weekend);
+  assert.equal(f.model.batchCutoff, f.model.today);
+  await f.selectDay(cutoff);
   assert.deepEqual(
     pending(),
     [],
@@ -417,12 +491,13 @@ async function verifyAverageMode() {
     "batch.averageNoMissing",
   );
   assert.equal(f.model.batchDraft.canSubmit, false);
-  await f.selectDay(weekend);
-  assert.equal(f.model.batchCutoff, null);
-  assert.equal(f.$("batchCutoffDate").textContent, "");
+  await f.selectDay(cutoff);
+  assert.equal(f.model.batchCutoff, cutoff);
+  assert.deepEqual(pending(), []);
   const nextCutoff = "2026-11-09";
   await f.selectDay(nextCutoff);
   assert.deepEqual(pending(), [nextCutoff]);
+  enterStart("08:15");
   enter("1.50");
   assert.equal(f.model.batchDraft.canSubmit, true);
   await f.submit();
@@ -434,6 +509,7 @@ async function verifyAverageMode() {
   negative.click("batchToggle");
   negative.chooseMode("overtime");
   await negative.selectDay(known);
+  negative.$("batchFillStart").value = "08:00";
   negative.$("batchCalcOvertime").value = "0.01";
   negative.controller.refreshBatchPreview();
   assert.equal(average(negative.model.batchPreview.state, known), 1);
@@ -444,9 +520,92 @@ async function verifyAverageMode() {
   negative.click("batchToggle");
   assert.equal(negative.writes.length, 0);
   assert.equal(negative.owner.state.days[known], undefined);
+
+  const overnight = setup((state) => {
+    state.days[known] = { draft: { start: "", end: "02:00", nextDay: true } };
+  });
+  overnight.click("batchToggle");
+  overnight.chooseMode("overtime");
+  await overnight.selectDay(known);
+  overnight.$("batchFillStart").value = "22:00";
+  const hours = overnight.$("batchCalcOvertime");
+  hours.value = "-3.00";
+  hours.dispatchEvent({ type: "input" });
+  assert.equal(overnight.model.batchDraft.issue, "batch.averageUnreachable");
+  hours.value = "-4.00";
+  hours.dispatchEvent({ type: "input" });
+  assert.equal(overnight.model.batchDraft.canSubmit, true);
+  assert.deepEqual(
+    plain(overnight.model.batchPreview.state.days[known].estimate),
+    {
+      start: "22:00",
+      end: "02:00",
+      nextDay: true,
+      effectiveMinutes: null,
+    },
+  );
+}
+
+async function verifyCalendarFadeTiming() {
+  const f = setup();
+  const calendar = f.$("calendar");
+  const requests = [];
+  let committing = false;
+  f.W.ui.rightSidebarMotion = {
+    get target() {
+      return requests.at(-1)?.page;
+    },
+    run(page, commit) {
+      if (committing) {
+        commit();
+        return Promise.resolve(true);
+      }
+      return new Promise((resolve) => {
+        requests.push({ page, commit, resolve });
+      });
+    },
+  };
+  const handoff = () => {
+    const request = requests.shift();
+    committing = true;
+    try {
+      request.commit();
+      request.resolve(true);
+    } finally {
+      committing = false;
+    }
+  };
+  const editing = () => calendar.classList.contains("is-batch-editing");
+  const entering = f.click("batchToggle");
+  assert.equal(editing(), true, "The month dims before entering the editor");
+  assert.equal(f.model.batchMode, false);
+  const leaving = f.click("batchToggle");
+  assert.equal(editing(), false, "A second click reverses the month fade");
+  handoff();
+  await entering;
+  assert.equal(f.model.batchMode, true);
+  assert.equal(calendar.dataset.batchEditingTarget, "false");
+  assert.equal(editing(), false, "An older handoff preserves the newer fade");
+  handoff();
+  await leaving;
+  assert.equal(f.model.batchMode, false);
+  assert.equal(calendar.dataset.batchEditingTarget, undefined);
+
+  const enterAgain = f.click("batchToggle");
+  handoff();
+  await enterAgain;
+  const exit = f.click("batchToggle");
+  assert.equal(editing(), false, "The month brightens before the editor exits");
+  assert.equal(f.model.batchMode, true);
+  handoff();
+  await exit;
+  assert.equal(f.model.batchMode, false);
+  assert.equal(calendar.dataset.batchEditingTarget, undefined);
+  f.controller.dispose();
 }
 
 async function verify() {
+  await verifyCalendarFadeTiming();
   {
     const toggles = setup();
     toggles.click("batchToggle");
@@ -616,6 +775,7 @@ async function verify() {
     f.initial.days["2026-10-19"],
   );
 
+  await verifyDefaultCutoffs();
   await verifyAverageMode();
 
   f = setup();

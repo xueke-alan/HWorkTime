@@ -598,7 +598,12 @@ async function main() {
     `42-day grid: ${changedWrites.length} number writes for a single edit, ${initialNumberWrites} for initial render.`,
   );
 
-  const batchCards = (enabled, preview = false) =>
+  const cutoffIcons = [
+    "label-important",
+    "label-important-filled",
+    "flag-3-filled",
+  ];
+  const batchCards = (enabled, preview = false, cutoffIcon = "") =>
     batchDates.map((date, index) => {
       const node = card(date, true);
       tags(node, [preview ? "preview" : "recorded"]);
@@ -609,9 +614,22 @@ async function main() {
         if (index < 21) node.classList.add("batch-eligible");
         else node.setAttribute("aria-disabled", "true");
         if (index === 0) {
-          node
-            .querySelector(".daytop")
-            .append(new Element("span", "date-markers batch-date-checkbox"));
+          const marker = new Element(
+            "span",
+            "date-markers " +
+              (cutoffIcon ? "batch-date-cutoff" : "batch-date-checkbox"),
+          );
+          if (cutoffIcon) {
+            const svg = new Element("svg");
+            for (const icon of cutoffIcons) {
+              const layer = new Element("use");
+              layer.setAttribute("href", "#icon-" + icon);
+              svg.append(layer);
+            }
+            marker.append(svg);
+            node.setAttribute("data-batch-cutoff-icon", cutoffIcon);
+          }
+          node.querySelector(".daytop").append(marker);
           if (preview) node.classList.add("batchselected");
         }
       }
@@ -678,6 +696,29 @@ async function main() {
       );
     }
   }
+  let cutoffLayers;
+  for (const icon of [...cutoffIcons, cutoffIcons[0]]) {
+    batch.render(
+      `cutoff icon ${icon}`,
+      batchCards(true, icon === "flag-3-filled", icon),
+      {
+        animateContent: false,
+      },
+    );
+    const marker = batch.calendar.querySelector(".batch-date-cutoff");
+    const layers = marker.querySelectorAll("use");
+    cutoffLayers ??= layers;
+    assert.equal(
+      marker.closest(".day").getAttribute("data-batch-cutoff-icon"),
+      icon,
+    );
+    assert.deepEqual(
+      layers,
+      cutoffLayers,
+      "Crossfades keep every icon layer mounted",
+    );
+    assert(!batch.detachments.includes(marker));
+  }
   const css = fs.readFileSync(
     path.join(root, "assets/css/calendar.css"),
     "utf8",
@@ -714,6 +755,51 @@ async function main() {
         fs.readFileSync(path.join(root, "_site/assets/css/site.css"), "utf8"),
       ).nodes
     : rules;
+  assert(
+    sourceStyles.some(
+      (rule) =>
+        rule.selector?.includes(".batch-date-cutoff) use") &&
+        rule.nodes.some(
+          (node) =>
+            node.prop === "transition" &&
+            node.value.includes("opacity var(--motion-fast)"),
+        ),
+    ),
+    "Cutoff layers share the batch checkbox opacity transition",
+  );
+  for (const icon of cutoffIcons)
+    assert(
+      sourceStyles.some(
+        (rule) =>
+          rule.selector
+            ?.replaceAll('"', "")
+            .includes(
+              `[data-batch-cutoff-icon=${icon}] .batch-date-cutoff use[href=#icon-${icon}]`,
+            ) &&
+          rule.nodes.some(
+            (node) => node.prop === "opacity" && node.value === "1",
+          ),
+      ),
+      `${icon} fades in only for its matching cutoff state`,
+    );
+  for (const [selector, amount] of [
+    [".day[data-batch-cutoff-icon=label-important-filled]", "8%"],
+    [".day.batch-cutoff-selected", "20%"],
+  ])
+    assert(
+      sourceStyles.some(
+        (rule) =>
+          rule.selector?.includes(".calendar.is-batch-editing") &&
+          rule.selector.replaceAll('"', "").endsWith(selector) &&
+          rule.nodes.some(
+            ({ prop, value }) =>
+              prop === "background-color" &&
+              value.includes("var(--theme-edge") &&
+              value.includes(`) ${amount},`),
+          ),
+      ),
+      `${selector} uses a ${amount} theme tint`,
+    );
   const sourceTransition = sourceStyles.find((rule) =>
     rule.selector?.includes(".record-source-dot[data-source-transition]"),
   );

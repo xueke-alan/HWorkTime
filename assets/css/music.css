@@ -1,17 +1,18 @@
 /* A local listening room: library, collection, context, and a persistent player. */
 .music-dialog {
-  --music-surface: var(--theme-surface-paper, #f8fbf9);
   --music-soft: color-mix(in srgb, var(--accent) 5%, var(--paper));
   --music-edge: var(--line);
   --music-muted: var(--theme-text-muted, var(--muted));
-  max-width: none; max-height: none; margin: 0; padding: 1px; border: 0; border-radius: var(--ui-radius);
-  background: transparent; color: var(--ui-text, var(--ink)); box-shadow: none; overflow: hidden;
+  position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0;
+  color: var(--ui-text, var(--ink)); overflow: hidden;
 }
 .music-dialog *, .music-dialog *::before, .music-dialog *::after { box-sizing: border-box; }
 .music-dialog button, .music-dialog input, .music-dialog select { font: inherit; }
 .music-dialog button { cursor: pointer; }
 .music-dialog button:disabled { cursor: default; opacity: .45; }
-.music-dialog [hidden] { display: none !important; }
+.music-dialog[hidden], .music-dialog [hidden] { display: none !important; }
+.workspace.is-game-panel .work-body:has(#musicDialog:not([hidden])) > .workspace-header { display: none; }
+#musicDialog:is([data-state="opening"], [data-state="closing"]) { pointer-events: none; }
 .music-glyph { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px; }
 .music-dialog svg { width: 20px; height: 20px; display: block; flex: none; }
 .music-dialog .music-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--control-height); padding: 8px 14px; border: var(--ui-stroke) solid var(--ui-border, var(--music-edge)); border-radius: var(--ui-button-radius); background: transparent; color: var(--ui-text, var(--ink)); box-shadow: none; font-size: var(--ui-font-size, var(--text-small)); line-height: 1.3; }

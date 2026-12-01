@@ -38,19 +38,8 @@ export function SplitWord({
     const closedWidth = closed.current;
     const splitWidth = expanded.current;
     const gapWidth = gap.current;
-    const title = row?.closest(".vocabulary-word-title");
-    const header = title?.closest(".vocabulary-word-header");
-    const copy = title?.querySelector(".vocabulary-word-copy.is-icon");
-    if (
-      !row ||
-      !display ||
-      !closedWidth ||
-      !splitWidth ||
-      !gapWidth ||
-      !title ||
-      !header ||
-      !copy
-    )
+    const header = row?.closest(".vocabulary-word-header");
+    if (!row || !display || !closedWidth || !splitWidth || !gapWidth || !header)
       return;
 
     const updateFit = () => {
@@ -58,10 +47,7 @@ export function SplitWord({
       const minimumSize = parseFloat(
         getComputedStyle(document.documentElement).fontSize,
       );
-      const available =
-        header.getBoundingClientRect().width -
-        copy.getBoundingClientRect().width -
-        parseFloat(getComputedStyle(title).columnGap);
+      const available = header.getBoundingClientRect().width;
       const naturalClosed = closedWidth.getBoundingClientRect().width;
       const naturalSplit = splitWidth.getBoundingClientRect().width;
       if (available <= 0 || !naturalClosed || !naturalSplit) return;
@@ -90,7 +76,7 @@ export function SplitWord({
     };
     updateFit();
     const observer = new ResizeObserver(updateFit);
-    for (const element of [header, copy, closedWidth, splitWidth, gapWidth])
+    for (const element of [header, closedWidth, splitWidth, gapWidth])
       observer.observe(element);
     return () => observer.disconnect();
   }, []);

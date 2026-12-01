@@ -551,6 +551,30 @@ const WorkTimeDomainStatistics = (() => {
     }
     return { actualDays, plannedDays, totalDays: actualDays + plannedDays };
   }
+  /** @param {WorkStateData} state @param {string} date */
+  function overtimeApplicationDefaults(state, date) {
+    const { workStart, workEnd } = scheduleForDate(state, date);
+    const previous = localDate(date);
+    previous.setDate(previous.getDate() - 1);
+    const overtimeDays =
+      countRestOvertimeDays(state, date.slice(0, 7) + "-01", dateKey(previous))
+        .totalDays + 1;
+
+    const thursday = localDate(date);
+    thursday.setDate(thursday.getDate() - ((thursday.getDay() + 3) % 7));
+    const reference = dateKey(thursday);
+    const averageMinutes = cumulativeAverageOvertime(
+      state,
+      reference.slice(0, 7) + "-01",
+      reference,
+    )[reference]?.averageMinutes;
+    return {
+      workStart,
+      workEnd,
+      overtimeDays,
+      averageMinutes: averageMinutes ?? null,
+    };
+  }
   /** @param {WorkStateData} state */
   function selectOvertimeRequirement(state, start, end) {
     const counts = countRestOvertimeDays(state, start, end),
@@ -619,6 +643,7 @@ const WorkTimeDomainStatistics = (() => {
     pendingWorkdays,
     summary,
     countRestOvertimeDays,
+    overtimeApplicationDefaults,
     selectOvertimeRequirement,
     targetPace,
   };

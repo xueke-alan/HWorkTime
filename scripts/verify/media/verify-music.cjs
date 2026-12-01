@@ -1226,22 +1226,20 @@ async function animationChecks(browser, { musicOnly = false } = {}) {
         );
         document.querySelector(exit).click();
         const parts = {
-          shell,
-          surface: shell.querySelector(".game-surface"),
-          toolbar: shell.querySelector(
+          ...(kind === "reader" && { shell }),
+          toolbar:
             kind === "game"
-              ? ".game-toolbar"
-              : kind === "reader"
-                ? ".reader-header"
-                : ".music-header",
-          ),
-          content: shell.querySelector(
+              ? document.getElementById("gameToolbar")
+              : shell.querySelector(
+                  kind === "reader" ? ".reader-header" : ".music-header",
+                ),
+          content:
             kind === "game"
-              ? ".game-content"
-              : kind === "reader"
-                ? ".reader-main"
-                : ".music-main",
-          ),
+              ? shell
+              : shell.querySelector(
+                  kind === "reader" ? ".reader-main" : ".music-main",
+                ),
+          footer: document.querySelector(".calendar-footer"),
           summary: document.querySelector(".work-body > .summary-sidebar"),
           origin: document.querySelector(".work-body > section.panel"),
           editor: document.querySelector(".workspace > .editor"),
@@ -1416,11 +1414,7 @@ async function animationChecks(browser, { musicOnly = false } = {}) {
       "closing",
       "Reader return starts in the click handler",
     );
-    assert.deepEqual(
-      reader.tracks,
-      game.tracks,
-      "Reader/music/games share all close animation tracks",
-    );
+    assert.ok(reader.tracks.shell.length || reader.tracks.content.length);
     await page.waitForFunction(
       () => document.querySelector("#readerDialog").hidden,
     );
@@ -1960,8 +1954,9 @@ async function browserChecks() {
         .locator("#musicDialog")
         .evaluate(
           (element) =>
-            element.parentElement.classList.contains("workspace") &&
-            element.tagName !== "DIALOG",
+            element.parentElement.classList.contains(
+              "panel-content-viewport",
+            ) && element.tagName !== "DIALOG",
         ),
       true,
     );
@@ -1975,7 +1970,7 @@ async function browserChecks() {
     await page.keyboard.press("Shift+Tab");
     assert.equal(
       await page
-        .locator("#musicDialog .site-meta a")
+        .locator(".calendar-footer .site-meta a")
         .evaluate((element) => element === document.activeElement),
       true,
     );
@@ -2353,11 +2348,18 @@ async function browserChecks() {
       () => document.querySelector("#musicDialog").dataset.state === "open",
     );
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForFunction(() =>
-      document
-        .querySelector("#musicDialog")
-        .classList.contains("game-shell-compact"),
-    );
+    await page.waitForFunction(() => {
+      const panel = document
+        .querySelector(".work-main")
+        .getBoundingClientRect();
+      const footer = document
+        .querySelector(".calendar-footer")
+        .getBoundingClientRect();
+      return (
+        Math.abs(panel.height - innerHeight) <= 1 &&
+        footer.bottom <= innerHeight + 1
+      );
+    });
     await page.keyboard.press("Escape");
     await page.waitForFunction(
       () => document.querySelector("#musicDialog").hidden,

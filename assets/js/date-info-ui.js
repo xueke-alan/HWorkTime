@@ -137,7 +137,7 @@
   let functionTabOrder = [];
   const functionTab = (id) =>
     toolIds.includes(id) ? "tools" : dateViews.includes(id) ? "history" : id;
-  function navigate(id, afterRender) {
+  function navigate(id, afterRender, { instant = false } = {}) {
     if (disposed) return;
     const commit = () => {
       if (disposed) return;
@@ -169,7 +169,7 @@
     functionTabMotion.request({
       key: functionTab(id),
       order: functionTabOrder,
-      instant: WorkTimeApp.i18n.changing,
+      instant: instant || WorkTimeApp.i18n.changing,
       commit,
     });
     tabController?.select(functionTabMotion.target);
@@ -1008,9 +1008,9 @@
       // Legacy callers use the Apps chooser; typing has only an expanded workspace.
       showToolsPanel();
     },
-    showVocabularyPanel() {
+    showVocabularyPanel({ instant = false } = {}) {
       if (disposed) return;
-      navigate("vocabulary");
+      navigate("vocabulary", undefined, { instant });
     },
     hideReaderPanel() {
       if (disposed || active !== "reader") return;

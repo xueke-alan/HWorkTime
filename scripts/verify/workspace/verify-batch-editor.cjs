@@ -584,7 +584,7 @@ async function verifyLayout() {
             .getBoundingClientRect();
           const continueButton = rect("batchSubmitContinue");
           const exitButton = rect("batchSave");
-          if (Math.abs(continueButton.width - actions.width * 0.4) > 1)
+          if (Math.abs(continueButton.width - actions.width * 0.5) > 1)
             problems.push("submit and continue width");
           if (Math.abs(exitButton.width - actions.width * 0.5) > 1)
             problems.push("submit and exit width");

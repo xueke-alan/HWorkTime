@@ -1514,7 +1514,7 @@ body .editor #settingsForm .requirements-unit {
 
 /* Page settings share the editor area while the lower tabs remain available. */
 body .workspace > .editor.is-vocabulary-open { display: flex; flex-direction: column; overflow: hidden; }
-body .editor.is-vocabulary-open:not(.is-settings-open):not(.is-page-settings-open)  :is(.editor-content, #agendaEditor) { display: none !important; }
+body .editor.is-vocabulary-open:not(.is-settings-open):not(.is-page-settings-open):not(.is-vocabulary-expanding)  :is(.editor-content, #agendaEditor) { display: none !important; }
 body .editor.is-vocabulary-open:not(.is-settings-open):not(.is-page-settings-open)  .date-info-area { display: flex; position: static; inset: auto; z-index: auto; flex: 1 1 0; height: auto; min-height: 0; max-height: none; overflow: hidden; border: 0; border-radius: 0; box-shadow: none; pointer-events: auto; }
 body .editor.is-vocabulary-open .agenda-drawer-grip { display: none !important; }
 body .editor.is-vocabulary-open:is(.is-settings-open, .is-page-settings-open) > .date-info-area { display: none !important; }

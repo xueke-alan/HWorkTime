@@ -1093,7 +1093,10 @@ async function main() {
                 overtimeIcon: "#icon-today",
               }),
             };
-          if (name.endsWith("TimeInput")) return { default: input };
+          if (name.endsWith("/TimeInput"))
+            return loadEditorComponent("src/components/TimeInput.tsx");
+          if (name === "./time-input-model")
+            return loadEditorComponent("src/components/time-input-model.ts");
           if (name === "../tabler-icons")
             return loadEditorComponent("src/tabler-icons.tsx");
           if (name === "antd/es/button") return require("antd/lib/button");
@@ -1275,7 +1278,7 @@ async function main() {
     "batchEnd",
     "batchNextToggle",
     "batchResetTime",
-    "batchCutoffDate",
+    "batchFillStart",
     "batchCalcOvertime",
     "batchTimeTemplateList",
     "batchSubmitContinue",
@@ -1317,14 +1320,17 @@ async function main() {
     /<input\b[^>]*id="batchCalcOvertime"[^>]*>/,
   );
   assert.doesNotMatch(overtimeInput, /\bdisabled\b/);
-  const [cutoffDisplay] = batchForm.match(
-    /<output\b[^>]*id="batchCutoffDate"[^>]*><\/output>/,
+  const [fillStartInput] = batchForm.match(
+    /<input\b[^>]*id="batchFillStart"[^>]*>/,
   );
-  assert.match(cutoffDisplay, /class="date-input batch-cutoff-display"/);
-  assert.doesNotMatch(cutoffDisplay, /tabindex/i);
+  assert.match(fillStartInput, /\bdata-time-input=""/);
+  assert.match(fillStartInput, /\brequired=""/);
+  assert.match(fillStartInput, /\bplaceholder="00:00"/);
+  assert.doesNotMatch(fillStartInput, /\b(?:disabled|readonly)\b/i);
+  assert.doesNotMatch(batchForm, /batchCutoffDate|batch-cutoff-display/);
   assert.match(
     batchForm,
-    /<label[^>]*for="batchCutoffDate"[^>]*>截止日<\/label>/,
+    /<label[^>]*for="batchFillStart"[^>]*>补全上班时间<\/label>/,
   );
   assert(
     batchForm.includes('class="day-time-range"'),
@@ -1354,6 +1360,12 @@ async function main() {
         Object.fromEntries(rule.nodes.map(({ prop, value }) => [prop, value])),
       ]),
   );
+  assert.equal(
+    batchRules.get("body .editor #batchForm #batchOvertimeFields")[
+      "grid-template-columns"
+    ],
+    "repeat(2, minmax(0, 1fr))",
+  );
   const batchActionLayout = batchRules.get(
     "body .editor #batchForm .batch-footer .day-action-row .batch-editor-actions",
   );
@@ -1370,18 +1382,16 @@ async function main() {
     "end",
   );
   assert.equal(
-    batchRules.get("body .editor #batchForm #batchSubmitContinue").width,
-    "40%",
+    batchRules.get(
+      "body .editor #batchForm :is(#batchSubmitContinue, #batchSave)",
+    ).width,
+    "50%",
   );
   assert.deepEqual(
     batchRules.get(
       'body .editor #batchForm[data-input-mode="overtime"] #batchSubmitContinue',
     ),
     { visibility: "hidden" },
-  );
-  assert.equal(
-    batchRules.get("body .editor #batchForm #batchSave").width,
-    "50%",
   );
   assert.match(batchForm, /<button\b[^>]*id="batchSave"[^>]*ant-btn-primary/);
   const batchActions = batchForm.slice(
@@ -1397,8 +1407,12 @@ async function main() {
   for (const [id, label] of [
     ["batchStart", "上班打卡时间"],
     ["batchEnd", "下班打卡时间"],
-  ])
-    assert(batchForm.includes('id="' + id + '" aria-label="' + label + '"'));
+  ]) {
+    const [clock] = batchForm.match(
+      new RegExp(`<input\\b[^>]*id="${id}"[^>]*>`),
+    );
+    assert(clock.includes(`aria-label="${label}"`));
+  }
   const order = [
     "dayImportedData",
     "dayImportedStart",
@@ -1901,6 +1915,11 @@ async function main() {
         output,
         /\.sidebar-modal-mask-leave-active\s*\{[^}]*animation:\s*sidebar-modal-fade-out/,
       );
+      assert.match(
+        output,
+        /#batchOvertimeFields\s+\.time-input\s*\{[^}]*--time-height:\s*var\(--input-height\)/,
+      );
+      assert.doesNotMatch(output, /batch-cutoff-display/);
     }
     const fileWorkspaceEntry = read(
       "_site/assets/js/ui/workspace-file.min.js",
@@ -1916,6 +1935,8 @@ async function main() {
       assert.match(output, /maskTransitionName:\s*"sidebar-modal-mask"/);
       for (const id of ["timeTemplateDialog", "clearMonthManualDialog"])
         assert(output.includes(id), "Published workspace contains " + id);
+      assert.match(output, /id:\s*"batchFillStart",\s*placeholder:\s*"00:00"/);
+      assert.doesNotMatch(output, /batchCutoffDate/);
     }
     assert(
       built.includes("dayImportedTitle") && built.includes("dayManualTitle"),
@@ -2023,7 +2044,12 @@ async function main() {
           typeof locales.WorkTimeApp.data.locales[language]["editor." + key],
           "string",
         );
-      for (const key of ["submitContinue", "submitExit", "saveFailed"])
+      for (const key of [
+        "fillStart",
+        "submitContinue",
+        "submitExit",
+        "saveFailed",
+      ])
         assert.equal(
           typeof locales.WorkTimeApp.data.locales[language]["batch." + key],
           "string",

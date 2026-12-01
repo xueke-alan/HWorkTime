@@ -131,7 +131,13 @@ WorkTimeApp.ui.createSidebarPanels = function ({
       return changeSidebar(tab.getAttribute("aria-controls"), commit);
     commit();
   }
-  function closeSettingsPanel({ animate = true, after } = {}) {
+  function closeSettingsPanel({
+    animate = true,
+    focus = animate,
+    after,
+    ready,
+    valid,
+  } = {}) {
     if (settings.hidden) {
       if (!isOpeningSettings()) return after?.();
     }
@@ -140,7 +146,7 @@ WorkTimeApp.ui.createSidebarPanels = function ({
         new Event("settings-close-request", { cancelable: true }),
       )
     )
-      return;
+      return false;
     const commit = () => {
       if (disposed || settings.hidden) return;
       hidePopovers();
@@ -148,12 +154,14 @@ WorkTimeApp.ui.createSidebarPanels = function ({
       editor.classList.remove("is-page-settings-open", "is-settings-open");
       settings.dispatchEvent(new Event("settings-closed"));
       updateSettingsButton(true);
-      if (animate) settingsButton.focus({ preventScroll: true });
+      if (focus) settingsButton.focus({ preventScroll: true });
       after?.();
     };
     if (!animate) return commit();
     return changeSidebar("settings-closed", commit, {
       instant: editor.classList.contains("is-vocabulary-open"),
+      ready,
+      valid,
     });
   }
   function openSettings(tab = activeTab) {

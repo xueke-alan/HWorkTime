@@ -244,6 +244,7 @@ WorkTimeApp.services.bootstrap.run(
       getOriginalState: getState,
       core: {
         canBatchEditDate: D.schedule.canBatchEditDate,
+        defaultAverageCutoff: D.batch.defaultAverageCutoff,
         actualRecord: D.records.actualRecord,
         calculate: queries.calculate,
         calendarInfo: D.calendar.calendarInfo,
@@ -669,9 +670,11 @@ WorkTimeApp.services.bootstrap.run(
           calendarInfo: D.calendar.calendarInfo,
           complete: D.records.complete,
           dateKey: D.time.dateKey,
+          duration: D.records.duration,
           effectiveRecord: D.records.effectiveRecord,
           endForDuration: D.records.endForDuration,
           localDate: D.time.localDate,
+          overtimeApplicationDefaults: D.statistics.overtimeApplicationDefaults,
           scheduleForDate: D.schedule.scheduleForDate,
           scheduleSignature: D.schedule.scheduleSignature,
           timeMin: D.time.timeMin,
@@ -699,6 +702,12 @@ WorkTimeApp.services.bootstrap.run(
       Object.assign(actions, commands);
     }
     for (const controller of controllers) controller.bind();
+    const workspaceSettingsNavigation = {
+      requestSettingsLeave: actions.requestSettingsLeave,
+      closeSettings: actions.closeSettings,
+    };
+    WorkTimeApp.ui.workspaceSettingsNavigation = workspaceSettingsNavigation;
+    lifecycle.defer(() => delete WorkTimeApp.ui.workspaceSettingsNavigation);
     agenda = WorkTimeApp.ui.createAgendaEntry({
       ...controllerOptions,
       document,
@@ -738,7 +747,11 @@ WorkTimeApp.services.bootstrap.run(
             typeof WorkTimeApp.ui.createGamesController === "function",
         });
         if (!gamesPanel.hidden && !lifecycle.closed)
-          games = WorkTimeApp.ui.createGamesController({ document, window });
+          games = WorkTimeApp.ui.createGamesController({
+            document,
+            window,
+            ...workspaceSettingsNavigation,
+          });
       } catch (error) {
         if (lifecycle.closed) return;
         const retry = document.createElement("button");

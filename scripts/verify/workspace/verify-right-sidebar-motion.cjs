@@ -9,6 +9,7 @@ const { fixture } = require("../../lib/sidebar-motion-test-helpers.cjs");
 
 async function verify() {
   const f = fixture();
+  const { timing } = f.app.ui.sidebarRowMotion;
   const add = (parent, id, className, top = 100, height = 24) => {
     const node = new f.Node("div", { id, class: className }, top, height);
     parent.append(node);
@@ -16,7 +17,11 @@ async function verify() {
   };
   f.document.defaultView = f.window;
   f.document.documentElement = new f.Node("html");
-  f.window.getComputedStyle = vm.runInContext("getComputedStyle", f.context);
+  const getComputedStyle = vm.runInContext("getComputedStyle", f.context);
+  f.window.getComputedStyle = (node) => ({
+    ...getComputedStyle(node),
+    visibility: node.style.visibility ?? "visible",
+  });
   let observe;
   f.window.MutationObserver = class {
     constructor(callback) {
@@ -51,13 +56,17 @@ async function verify() {
   const direct = add(batchBody, "batchDirectFields", "", 180);
   const templates = add(batchBody, "batchDirectTemplates", "", 230);
   const overtimeFields = add(batchBody, "batchOvertimeFields", "", 180);
-  add(overtimeFields, "batchCutoffDate", "", 180);
+  add(overtimeFields, "batchFillStart", "", 180);
   add(overtimeFields, "batchCalcOvertime", "", 180);
-  const submit = add(batchBody, "", "batch-footer", 400);
+  const submit = add(batchBody, "", "batch-footer", 400, 56);
+  const submitContinue = add(submit, "batchSubmitContinue", "", 400);
+  add(submit, "batchSave", "", 432);
   function batchMode(mode) {
     batchForm.dataset.inputMode = mode;
     direct.hidden = templates.hidden = mode === "overtime";
     overtimeFields.hidden = mode !== "overtime";
+    submitContinue.style.visibility =
+      mode === "overtime" ? "hidden" : "visible";
   }
   batchMode("direct");
   const year = add(scrollport, "yearAnalysisSidebar", "", 75, 420);
@@ -112,8 +121,14 @@ async function verify() {
     for (const effect of live()) effect.finish();
     for (let i = 0; i < 12; i++) await Promise.resolve();
   }
-  async function switchPage(from, to, leavingRows, enteringRows) {
-    const handoff = motion.run(to.id, () => show(to));
+  async function switchPage(
+    from,
+    to,
+    leavingRows,
+    enteringRows,
+    target = to.id,
+  ) {
+    const handoff = motion.run(target, () => show(to));
     assert.equal(from.hidden, false);
     assert.equal(to.hidden, true);
     assert.equal(from.inert, true);
@@ -122,17 +137,22 @@ async function verify() {
       leavingRows,
     );
     for (const effect of live()) {
-      assert.equal(effect.keyframes[1].translate, "24px 0px");
+      assert.equal(
+        effect.keyframes[1].translate,
+        effect.element === switcher ? "6px 0px" : `${timing.distance}px 0px`,
+      );
       assert.equal(effect.keyframes[1].opacity, 0);
-      assert.equal(effect.options.duration, 280);
+      assert.equal(effect.options.duration, timing.leave);
+      assert.equal(effect.options.easing, timing.easing);
     }
+    const rowCount = leavingRows.filter((row) => row !== switcher).length;
     assert.deepEqual(
       live().map(({ options }) => options.delay),
-      leavingRows.map((_, i) =>
-        leavingRows.length === 1
+      leavingRows.map((row, i) =>
+        row === switcher || rowCount <= 1
           ? 0
-          : (i * Math.min(128, (leavingRows.length - 1) * 32)) /
-            (leavingRows.length - 1),
+          : (i * Math.min(timing.maxStagger, (rowCount - 1) * timing.stagger)) /
+            (rowCount - 1),
       ),
     );
     await finishEffects();
@@ -144,34 +164,44 @@ async function verify() {
       enteringRows,
     );
     for (const effect of live()) {
-      assert.equal(effect.keyframes[0].translate, "-24px 0px");
+      assert.equal(
+        effect.keyframes[0].translate,
+        effect.element === switcher ? "-6px 0px" : `${-timing.distance}px 0px`,
+      );
       assert.equal(effect.keyframes[0].opacity, 0);
-      assert.equal(effect.options.duration, 360);
+      assert.equal(effect.options.duration, timing.enter);
+      assert.equal(effect.options.easing, timing.easing);
     }
+    const tabsEffect = live().find(({ element }) => element === switcher);
+    if (tabsEffect) assert.deepEqual(tabsEffect.options, live()[0].options);
     await finishEffects();
     assert.equal(live().length, 0);
   }
   await switchPage(day, batch, dayRows, [batchRow, direct, templates, submit]);
   for (const [mode, leaving, entering] of [
-    ["overtime", [direct, templates], [overtimeFields]],
-    ["direct", [overtimeFields], [direct, templates]],
+    ["overtime", [direct, templates, submitContinue], [overtimeFields]],
+    ["direct", [overtimeFields], [direct, templates, submitContinue]],
   ]) {
     const handoff = motion.run("batch:" + mode, () => batchMode(mode));
     assert.notEqual(batchForm.dataset.inputMode, mode);
     assert.equal(batchBody.inert, true);
     assert.equal(batchSwitcher.inert, false);
     assert.deepEqual(
-      live().map(({ element }) => element),
-      leaving,
+      live().map(({ element }) => element.id),
+      leaving.map(({ id }) => id),
     );
+    for (const effect of live())
+      assert.equal(effect.keyframes[1].translate, `${timing.distance}px 0px`);
     await finishEffects();
     assert.equal(await handoff, true);
     assert.equal(batchForm.dataset.inputMode, mode);
     assert.equal(batchBody.inert, false);
     assert.deepEqual(
-      live().map(({ element }) => element),
-      entering,
+      live().map(({ element }) => element.id),
+      entering.map(({ id }) => id),
     );
+    for (const effect of live())
+      assert.equal(effect.keyframes[0].translate, `${-timing.distance}px 0px`);
     await finishEffects();
   }
   await switchPage(
@@ -181,19 +211,24 @@ async function verify() {
     [yearRow],
   );
   await switchPage(year, analysis, [yearRow], [analysisRow]);
-  await switchPage(analysis, general, [analysisRow], [generalRow]);
+  await switchPage(analysis, general, [analysisRow], [generalRow, switcher]);
   await switchPage(general, schedule, [generalRow], [scheduleRow]);
   await switchPage(schedule, personal, [scheduleRow], [personalRow]);
-  await switchPage(personal, overtime, [personalRow], [overtimeRow]);
-  await switchPage(overtime, list, [overtimeRow], [listRow]);
+  await switchPage(personal, overtime, [personalRow, switcher], [overtimeRow]);
+  await switchPage(overtime, schedule, [overtimeRow], [scheduleRow, switcher]);
+  await switchPage(
+    schedule,
+    list,
+    [scheduleRow, switcher],
+    [listRow],
+    "settings-closed",
+  );
   await switchPage(list, form, [listRow], [formRow]);
   await switchPage(form, day, [formRow], dayRows);
   assert(
     f.effects.every(
       ({ element }) =>
-        !heading.contains(element) &&
-        !functions.contains(element) &&
-        !switcher.contains(element),
+        !heading.contains(element) && !functions.contains(element),
     ),
   );
   assert.equal(f.stats().cloned, 0);

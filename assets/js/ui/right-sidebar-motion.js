@@ -4,7 +4,10 @@
 WorkTimeApp.ui.createRightSidebarMotion = function (content) {
   const document = content.ownerDocument;
   const window = document.defaultView;
+  const getStyle = window.getComputedStyle.bind(window);
   const editor = content.parentElement;
+  const motion = WorkTimeApp.ui.sidebarRowMotion;
+  const { timing, span, delay, verticalClip } = motion;
   const batchModeRows =
     "#batchDirectFields, #batchOvertimeFields, #batchDirectTemplates";
   const pageRows = {
@@ -38,7 +41,7 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
 
   const shown = (element) =>
     element?.getClientRects().length &&
-    window.getComputedStyle(element).visibility === "visible";
+    getStyle(element).visibility === "visible";
   function current() {
     for (const id of Object.keys(pageRows)) {
       const page = content.querySelector("#" + id);
@@ -58,14 +61,16 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
   function rows(page, nestedBatch) {
     const root =
       page.id === "agendaForm" ? page.closest("#agendaEditor") : page;
-    const selector = nestedBatch ? batchModeRows : pageRows[page.id];
+    const selector = nestedBatch
+      ? batchModeRows + ", #batchSubmitContinue"
+      : pageRows[page.id];
     const elements = root.querySelectorAll(selector);
     const viewport = content.getBoundingClientRect();
     const clips = new Map();
     const visible = [];
     for (const element of elements) {
       if (!shown(element)) continue;
-      const style = window.getComputedStyle(element);
+      const style = getStyle(element);
       if (style.opacity === "0") continue;
       const box = element.getBoundingClientRect();
       let top = Math.max(0, viewport.top, box.top);
@@ -75,24 +80,9 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
         parent && parent !== content;
         parent = parent.parentElement
       ) {
-        if (!clips.has(parent)) {
-          let clip = null;
-          if (
-            /auto|scroll|hidden|clip/.test(
-              window.getComputedStyle(parent).overflowY,
-            )
-          ) {
-            const bounds = parent.getBoundingClientRect();
-            const start = bounds.top + parent.clientTop;
-            clip = [start, start + parent.clientHeight];
-          }
-          clips.set(parent, clip);
-        }
-        const clip = clips.get(parent);
-        if (clip) {
-          top = Math.max(top, clip[0]);
-          bottom = Math.min(bottom, clip[1]);
-        }
+        const [clipTop, clipBottom] = verticalClip(parent, clips, getStyle);
+        top = Math.max(top, clipTop);
+        bottom = Math.min(bottom, clipBottom);
       }
       if (
         bottom > top &&
@@ -117,39 +107,48 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
 
   function play(task, page, entering, heading) {
     const visible = rows(page, task.nestedBatch && page.id === "batchBar");
-    const span = Math.min(128, (visible.length - 1) * 32);
     const headingOpacity =
       heading && visible.length && !WorkTimeApp.i18n?.changing
-        ? window.getComputedStyle(heading).opacity
+        ? getStyle(heading).opacity
         : null;
-    const timing = {
-      duration: entering ? 360 : 280,
-      easing: "cubic-bezier(0.25, 0.65, 0.3, 1)",
-      fill: "both",
-    };
-    const animate = (element, opacity, distance, delay) => {
-      const rest = { opacity, translate: "0px 0px" };
-      const shifted = {
-        opacity: 0,
-        translate: `${entering ? -distance : distance}px 0px`,
-      };
-      return WorkTimeApp.ui.animationCompat.animateHeld(
-        element,
-        entering ? [shifted, rest] : [rest, shifted],
-        { ...timing, delay },
-      );
-    };
-    task.effects = visible.map(({ element, opacity }, index) =>
-      animate(
-        element,
-        opacity,
-        24,
-        visible.length > 1 ? (index * span) / (visible.length - 1) : 0,
-      ),
+    const otherPage = entering ? task.fromKey : task.request.page;
+    const settingsTabs =
+      headingKey(page.id) === "settingsPane" &&
+      headingKey(otherPage) !== "settingsPane"
+        ? page.closest("#settingsPane")?.querySelector(".settings-option-bar")
+        : null;
+    const tabsOpacity = shown(settingsTabs)
+      ? getStyle(settingsTabs).opacity
+      : null;
+    const options = { entering, direction: -1 };
+    const headerOptions = { ...options, distance: 6 };
+    task.effects = visible.map((row, index) =>
+      motion.play(row, { ...options, delay: delay(index, visible.length) }),
     );
     if (headingOpacity !== null)
-      task.effects.push(animate(heading, headingOpacity, 6, 0));
-    return Promise.allSettled(task.effects.map(({ finished }) => finished));
+      task.effects.push(
+        motion.play(
+          { element: heading, opacity: headingOpacity },
+          headerOptions,
+        ),
+      );
+    if (tabsOpacity !== null) {
+      if (!entering) lock(task, settingsTabs);
+      task.effects.push(
+        motion.play(
+          { element: settingsTabs, opacity: tabsOpacity },
+          headerOptions,
+        ),
+      );
+    }
+    return {
+      duration: task.effects.length
+        ? (entering ? timing.enter : timing.leave) + span(visible.length)
+        : 0,
+      finished: Promise.allSettled(
+        task.effects.map(({ finished }) => finished),
+      ),
+    };
   }
 
   function clear(task) {
@@ -185,7 +184,7 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
     if (next) start(next);
   }
 
-  function handoff(task, instant) {
+  function handoff(task, instant, interrupted = false) {
     if (active !== task || task.committed) return;
     task.committed = true;
     const { request, fromKey, nestedBatch } = task;
@@ -198,7 +197,7 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
       task.title = WorkTimeApp.ui.motion?.holdEditorTitle?.();
     try {
       committing = true;
-      request.commit();
+      request.commit({ instant: interrupted || request.instant });
       request.resolve(true);
     } catch (error) {
       request.reject(error);
@@ -212,7 +211,9 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
     if (!to || pageKey(to, nestedBatch) === fromKey) return complete(task);
     const enteringHeading =
       task.switchesHeading && heading !== task.fromHeading ? heading : null;
-    void play(task, to, true, enteringHeading).then(() => complete(task));
+    void play(task, to, true, enteringHeading).finished.then(() =>
+      complete(task),
+    );
   }
 
   function start(request) {
@@ -231,7 +232,6 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
       switchesHeading: headingKey(fromKey) !== headingKey(request.page),
     });
     const leave = from && fromKey !== request.page;
-    if (!leave && !request.ready) return handoff(task, true);
     if (leave) {
       if (task.switchesHeading) {
         task.title = WorkTimeApp.ui.motion?.holdEditorTitle?.();
@@ -243,10 +243,20 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
         (nestedBatch && from.querySelector("#batchInputSection")) || from,
       );
     }
-    void Promise.allSettled([
-      leave ? play(task, from, false, task.fromHeading) : undefined,
-      request.ready,
-    ]).then(() => handoff(task, !leave));
+    const leaving = leave ? play(task, from, false, task.fromHeading) : null;
+    let ready = request.ready;
+    try {
+      // Start a linked exit only when this request owns the sidebar queue.
+      if (typeof ready === "function")
+        ready = request.instant ? undefined : ready(leaving?.duration ?? 0);
+    } catch (error) {
+      request.reject(error);
+      return complete(task);
+    }
+    if (!leave && !ready) return handoff(task, true);
+    void Promise.allSettled([leaving?.finished, ready]).then(() =>
+      handoff(task, !leave),
+    );
   }
 
   function finish() {
@@ -254,7 +264,7 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
     while (active) {
       const task = active;
       if (queued) queued.instant = true;
-      handoff(task, true);
+      handoff(task, true, true);
       complete(task);
     }
   }
@@ -281,7 +291,7 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
       if (disposed) return Promise.resolve(false);
       if (committing) {
         if (valid && !valid()) return Promise.resolve(false);
-        commit();
+        commit({ instant: true });
         return Promise.resolve(true);
       }
       return new Promise((resolve, reject) => {

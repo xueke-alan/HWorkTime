@@ -41,6 +41,13 @@ const WorkTimeDomainBatch = (() => {
     return day;
   }
 
+  /** @param {string} month @param {string} today */
+  function defaultAverageCutoff(month, today) {
+    return today.slice(0, 7) === month
+      ? today
+      : WorkTimeApp.domain.time.monthBounds(month)[1];
+  }
+
   /** @param {WorkStateData} state @param {string} month @param {string} cutoff */
   function averageBatchDays(state, month, cutoff) {
     const { time, schedule, records } = WorkTimeApp.domain;
@@ -57,29 +64,34 @@ const WorkTimeDomainBatch = (() => {
     return dates;
   }
 
-  /** @param {string} date @param {WorkDay} day @param {WorkSettings} schedule */
-  function availableOvertime(date, day, schedule) {
+  /** @param {string} date @param {WorkDay} day @param {WorkSettings} schedule
+   * @param {number} fillStart
+   */
+  function availableOvertime(date, day, schedule, fillStart) {
     const { time, records } = WorkTimeApp.domain;
     const existing = records.effectiveRecord(day, true) || day.draft;
     const start = time.timeMin(existing?.start);
     const end = time.timeMin(existing?.end);
     // Both clocks already exist. An invalid pair needs a manual correction.
     if (start !== null && end !== null) return null;
-    const fixedStart = start ?? time.timeMin(schedule.workStart);
-    if (fixedStart === null) return null;
+    const fixedStart = start ?? fillStart;
     const clock = (minutes) =>
       time.pad(Math.floor(minutes / 60)) + ":" + time.pad(minutes % 60);
-    const latestStart = existing?.nextDay ? 1439 : end;
-    // Increasing the span can add at most one overtime minute per step.
-    const limit =
-      end === null ? 1439 : latestStart - (existing?.nextDay ? end + 1 : 0);
-    if (limit < 0) return null;
+    const fixedEnd = end === null ? null : end + (existing.nextDay ? 1440 : 0);
+    const maxSpan = 1439;
+    if (
+      fixedEnd !== null &&
+      (fixedEnd < fixedStart || fixedEnd > fixedStart + maxSpan)
+    )
+      return null;
+    // A recorded end gives this date a fixed contribution to the average.
+    const limit = fixedEnd === null ? maxSpan : 0;
     const recordAt = (step) => {
-      const absoluteEnd = fixedStart + step;
+      const absoluteEnd = fixedEnd ?? fixedStart + step;
       return {
-        start: clock(end === null ? fixedStart : latestStart - step),
-        end: clock(end === null ? absoluteEnd % 1440 : end),
-        nextDay: end === null ? absoluteEnd >= 1440 : !!existing.nextDay,
+        start: clock(fixedStart),
+        end: clock(absoluteEnd % 1440),
+        nextDay: absoluteEnd >= 1440,
         effectiveMinutes: null,
       };
     };
@@ -113,11 +125,13 @@ const WorkTimeDomainBatch = (() => {
   }
 
   /** @param {WorkStateData} state @param {string} month @param {string} cutoff
-   * @param {string[]} dates @param {number} hours
+   * @param {string[]} dates @param {number} hours @param {string} fillStart
    * @returns {WorkBatchOperation[]|null}
    */
-  function planAverageBatch(state, month, cutoff, dates, hours) {
-    const { schedule, statistics } = WorkTimeApp.domain;
+  function planAverageBatch(state, month, cutoff, dates, hours, fillStart) {
+    const { schedule, statistics, time } = WorkTimeApp.domain;
+    const fillStartMinutes = time.timeMin(fillStart);
+    if (fillStartMinutes === null) return null;
     const known = statistics.cumulativeAverageOvertime(
       state,
       month + "-01",
@@ -129,6 +143,7 @@ const WorkTimeDomainBatch = (() => {
         date,
         state.days[date] || {},
         schedule.scheduleForDate(state, date),
+        fillStartMinutes,
       ),
     );
     if (entries.some((entry) => !entry)) return null;
@@ -238,6 +253,7 @@ const WorkTimeDomainBatch = (() => {
     resetBatchDay,
     applyBatchChanges,
     applyBatchOperations,
+    defaultAverageCutoff,
     averageBatchDays,
     planAverageBatch,
   };

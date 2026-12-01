@@ -93,15 +93,8 @@ WorkTimeApp.ui.music = (() => {
   const disconnectFooter = WorkTimeApp.ui.footerPlayback.connect(controller);
   const dialog = document.createElement("section");
   dialog.id = "musicDialog";
-  dialog.className = "game-shell music-dialog";
+  dialog.className = "music-dialog";
   dialog.hidden = true;
-  dialog.setAttribute("role", "dialog");
-  dialog.setAttribute("aria-modal", "true");
-  dialog.setAttribute("aria-labelledby", "musicTitle");
-  const surface = document.createElement("div");
-  surface.className = "game-surface";
-  surface.setAttribute("aria-hidden", "true");
-  dialog.append(surface);
   const bindings = [],
     labels = [];
   let registerBindings = true;
@@ -212,7 +205,7 @@ WorkTimeApp.ui.music = (() => {
     async (action) => {
       switch (action) {
         case "exit":
-          expansion.close();
+          close();
           break;
         case "minimize":
           minimize();
@@ -553,7 +546,9 @@ WorkTimeApp.ui.music = (() => {
   miniNext.id = "musicMiniNext";
   const miniStatus = node("p", "music-mini-status", mini);
   miniStatus.setAttribute("role", "status");
-  document.querySelector(".workspace").append(dialog);
+  const workspace = document.querySelector(".workspace");
+  const panel = workspace.querySelector(":scope > .work-main");
+  panel.querySelector(".panel-content-viewport").append(dialog);
   const importer = WorkTimeApp.ui.createRuntimeImport({
     host: dialog,
     statusHost: library,
@@ -574,7 +569,8 @@ WorkTimeApp.ui.music = (() => {
     scrollFrame = null,
     renderTimer = null;
   let presentation = "full",
-    pendingMini = false;
+    pendingMini = false,
+    openRevision = 0;
   let presentationIssue = false,
     presentationWrites = Promise.resolve();
   const presentationReady = WorkTimeApp.services.musicStorage
@@ -598,26 +594,32 @@ WorkTimeApp.ui.music = (() => {
   }
   const main = node("div", "music-main");
   for (const child of [...dialog.children])
-    if (child !== surface && child !== header) main.append(child);
+    if (child !== header) main.append(child);
   dialog.append(main);
-  const expansion = WorkTimeApp.ui.createWorkspaceExpansion({
+  const expansion = WorkTimeApp.ui.createWorkspacePageTransition({
+    document,
+    window,
+    workspace,
+    panel,
     shell: dialog,
-    header,
-    content: main,
+    toolbar: header,
+    viewport: main,
+    titleId: "musicTitle",
+    closeSettings: (options) =>
+      WorkTimeApp.ui.workspaceSettingsNavigation?.closeSettings(options),
     returnFocus: () => document.getElementById("musicOpen"),
-    onChange() {
-      if (dialog.dataset.state !== "open") {
+    onFadeOut: showPendingMini,
+    onChange(state) {
+      if (disposed) return;
+      if (state !== "open") {
         stopMusicMotion();
         stopLyricScroll();
       }
-      if (dialog.dataset.state === "closing" && pendingMini)
-        WorkTimeApp.ui.dateInfo.showMusicPanel();
-      if (!expansion.isOpen && scrollFrame) {
-        cancelAnimationFrame(scrollFrame);
-        scrollFrame = null;
-      }
-      if (!expansion.isOpen && pendingMini) {
-        pendingMini = false;
+      if (state === "open") {
+        rememberPresentation("full");
+        WorkTimeApp.ui.dateInfo.rememberMedia("music");
+      } else if (state === "closed") {
+        showPendingMini();
       }
       render();
     },
@@ -1191,7 +1193,7 @@ WorkTimeApp.ui.music = (() => {
   }
   const unlanguage = WorkTimeApp.i18n.subscribe(language);
   dialog.addEventListener("keydown", (event) => {
-    event.stopPropagation();
+    if (event.key !== "Tab") event.stopPropagation();
     if (event.key === "Escape") {
       event.preventDefault();
       if (management.open || settings.open) {
@@ -1202,7 +1204,7 @@ WorkTimeApp.ui.music = (() => {
         toggle.focus();
         return;
       }
-      expansion.close();
+      close();
       return;
     }
     if (
@@ -1248,30 +1250,47 @@ WorkTimeApp.ui.music = (() => {
   }
   document.addEventListener("worktime:failed", dispose);
   window.addEventListener("pagehide", dispose, { once: true });
+  function showPendingMini() {
+    if (!pendingMini) return;
+    pendingMini = false;
+    WorkTimeApp.ui.dateInfo.showMusicPanel();
+  }
+  function close() {
+    openRevision++;
+    void expansion.close();
+  }
   function minimize() {
     if (disposed) return;
     rememberPresentation("mini");
     pendingMini = true;
-    if (expansion.isOpen) expansion.close();
-    else {
-      pendingMini = false;
-      WorkTimeApp.ui.dateInfo.showMusicPanel();
+    const wasOpen = expansion.isOpen;
+    close();
+    if (!wasOpen) {
+      showPendingMini();
       render();
     }
   }
   async function expand() {
+    const revision = ++openRevision;
+    const current = () => !disposed && revision === openRevision;
     pendingMini = false;
     try {
       await presentationReady;
       await WorkTimeApp.services.assets.style("assets/css/music.css");
-      if (disposed) return;
-      expansion.open();
-      if (expansion.isOpen) {
-        rememberPresentation("full");
-        WorkTimeApp.ui.dateInfo.rememberMedia("music");
-      }
-      render();
+      if (!current()) return;
+      if (expansion.isOpen && dialog.dataset.state !== "closing") return;
+      const enter = () => {
+        if (!current()) return;
+        return expansion.open().catch(showLoadFailure);
+      };
+      const navigation = WorkTimeApp.ui.workspaceSettingsNavigation;
+      if (navigation) navigation.requestSettingsLeave(enter);
+      else await enter();
     } catch {
+      showLoadFailure();
+    }
+    function showLoadFailure() {
+      if (!current()) return;
       const entry = document.getElementById("musicOpen");
       if (entry) {
         entry.dataset.hintText = t("loadFailed");
@@ -1307,7 +1326,7 @@ WorkTimeApp.ui.music = (() => {
     minimize,
     expand,
     refresh: () => render(),
-    close: () => expansion.close(),
+    close,
     dispose,
   };
 })();
