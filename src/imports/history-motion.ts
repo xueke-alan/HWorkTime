@@ -32,7 +32,7 @@ export function afterHistorySkeleton(
   };
 }
 
-/** Reveal cards top-to-bottom, then their matching skeleton/content lines. */
+/** Crossfade visible cards and their skeletons on one document-timeline frame. */
 export function revealHistoryGroup(
   elements: HTMLElement[],
   skeletons: HTMLElement[] = [],
@@ -71,16 +71,14 @@ export function revealHistoryGroup(
     last = lower((box) => box.top >= bottom);
   }
   const visible = new Set(cards.slice(first, last));
-  const pairs = elements
-    .filter(
-      (element) => element.id === "importHistoryDates" || visible.has(element),
-    )
-    .map((element) => ({ element, card: cards.indexOf(element) }));
+  const shown = elements.filter(
+    (element) => element.id === "importHistoryDates" || visible.has(element),
+  );
   const visibleSkeletons = skeletons.filter(
     (_, index) => index >= first && index < last,
   );
   if (
-    [...pairs.map((pair) => pair.element), ...visibleSkeletons].some(
+    [...shown, ...visibleSkeletons].some(
       (element) =>
         !element.getClientRects().length ||
         getComputedStyle(element).visibility === "hidden",
@@ -99,38 +97,32 @@ export function revealHistoryGroup(
     element: HTMLElement;
     from: number;
     to: number;
-    delay: number;
   }[] = [];
   const parents = new Set<HTMLElement>();
-  const start = (index: number) =>
-    80 + Math.min(270, Math.max(0, index - first) * 90);
-  for (const { element, card } of pairs) {
+  for (const element of shown) {
     const rows = lines(element);
     if (rows[0] !== element) parents.add(element);
-    rows.forEach((row, index) =>
+    rows.forEach((row) =>
       tracks.push({
         element: row,
         from: 0,
         to: 1,
-        delay: start(card < 0 ? first : card) + Math.min(120, index * 60),
       }),
     );
   }
-  skeletons.forEach((element, card) => {
-    if (card < first || card >= last) return;
-    lines(element).forEach((row, index) =>
+  visibleSkeletons.forEach((element) => {
+    lines(element).forEach((row) =>
       tracks.push({
         element: row,
         from: 1,
         to: 0,
-        delay: start(card) + Math.min(120, index * 60),
       }),
     );
   });
   const effects: Animation[] = [];
   const styles = [
     ...new Set([
-      ...pairs.map((pair) => pair.element),
+      ...shown,
       ...visibleSkeletons,
       ...tracks.map((track) => track.element),
     ]),
@@ -140,7 +132,6 @@ export function revealHistoryGroup(
   }));
   let active = true;
   let timer: ReturnType<typeof setTimeout>;
-  let startTimer: ReturnType<typeof setTimeout> | undefined;
   const restore = () => {
     for (const { element, opacity } of styles) {
       if (opacity) element.style.opacity = opacity;
@@ -151,7 +142,6 @@ export function revealHistoryGroup(
     if (!active) return;
     active = false;
     clearTimeout(timer);
-    clearTimeout(startTimer);
     // Settle the resting pose before removing native fill effects.
     restore();
     visibleSkeletons.forEach((element) => {
@@ -161,18 +151,20 @@ export function revealHistoryGroup(
     onFinish?.();
   };
   try {
-    // All delayed targets own a concealed first frame before their face becomes
-    // visible. Only opacity moves; card frames and text geometry stay intact.
+    // Both faces keep their layout throughout the crossfade.
     for (const track of tracks)
       track.element.style.opacity = String(track.from);
-    tracks.forEach(({ element, from, to, delay }) => {
+    const startTime = document.timeline?.currentTime;
+    tracks.forEach(({ element, from, to }) => {
       const effect = element.animate([{ opacity: from }, { opacity: to }], {
         duration: 300,
-        delay,
+        delay: 0,
         easing: "ease-out",
         fill: "both",
       });
       effects.push(effect);
+      if (typeof startTime === "number" && startTime >= 0)
+        effect.startTime = startTime;
     });
     restore();
     parents.forEach((element) => {
@@ -186,18 +178,8 @@ export function revealHistoryGroup(
     void Promise.allSettled(effects.map((effect) => effect.finished)).then(
       cancel,
     );
-    const end = tracks.reduce(
-      (latest, track) => Math.max(latest, track.delay + 300),
-      0,
-    );
-    if (onStart) {
-      const firstDelay = tracks.reduce(
-        (earliest, track) => Math.min(earliest, track.delay),
-        end,
-      );
-      startTimer = setTimeout(onStart, firstDelay);
-    }
-    timer = setTimeout(cancel, end + 100);
+    timer = setTimeout(cancel, 400);
+    onStart?.();
   } catch {
     cancel();
   }

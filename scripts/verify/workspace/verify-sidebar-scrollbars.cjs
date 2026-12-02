@@ -323,6 +323,8 @@ function verifyMeasurementFreeze() {
 }
 async function verifySharedMotion() {
   const f = setup();
+  f.row(f.history, 60, 30);
+  f.row(f.detail, 60, 30);
   let heightReads = 0;
   Object.defineProperty(f.historyPort, "scrollHeight", {
     get() {
@@ -367,6 +369,9 @@ async function verifySharedMotion() {
   assert(first && oldTrack);
   assert.deepEqual(oldTrack.keyframes, first.keyframes);
   assert.deepEqual(oldTrack.options, first.options);
+  assert.equal(oldTrack.options.delay, 30);
+  assert.equal(oldTrack.startTime, first.startTime);
+  assert.equal(first.keyframes.at(-1).translate, "40px 0px");
   oldTrack.finish();
   await settle();
   assert(!oldTrack.cancelled, "The old scrollbar keeps its fill until handoff");
@@ -382,10 +387,13 @@ async function verifySharedMotion() {
   );
   assert.deepEqual(newTrack.keyframes, incoming.keyframes);
   assert.deepEqual(newTrack.options, incoming.options);
+  assert.equal(newTrack.options.delay, 30);
+  assert.equal(newTrack.startTime, incoming.startTime);
+  assert.equal(incoming.keyframes[0].translate, "-40px 0px");
   assert.equal(
     f.recordTrack.style.opacity,
     "0",
-    "The entering scrollbar is concealed before its delayed first frame",
+    "The entering scrollbar is concealed before its first frame",
   );
   assert(
     !f.effects.some((effect) => effect.element === f.rawTrack),
@@ -402,7 +410,7 @@ async function verifySharedMotion() {
     oldTrack.cancelPose.translate,
     oldTrack.keyframes.at(-1).translate,
   );
-  assert.equal(f.history.getAttribute("data-left-place"), "left");
+  assert.equal(f.history.getAttribute("data-left-place"), "right");
   assert.equal(f.recordTrack.style.opacity, undefined);
   assert.equal(f.recordTrack.style.translate, undefined);
   assert.equal(f.recordTrack.style.transition, undefined);

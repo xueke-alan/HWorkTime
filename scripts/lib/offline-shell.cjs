@@ -25,6 +25,7 @@ function offlineShell(root, { published = false, version, fileModules } = {}) {
       : source;
   }
   function versioned(file) {
+    if (file.startsWith("assets/emoji-kitchen/")) return file;
     return published && /\.(?:css|js)$/.test(file)
       ? file + "?v=" + sha256(read(file)).slice(0, 16)
       : file;
@@ -154,6 +155,28 @@ function offlineShell(root, { published = false, version, fileModules } = {}) {
       };
     },
   );
+  const kitchen = require("./emoji-kitchen.cjs").edition(root);
+  const files = [kitchen.base + "index.js", kitchen.base + "volumes.json"];
+  for (const file of files) {
+    const body = sourceBytes(file);
+    resources[file] = { size: body.length, hash: sha256(body) };
+  }
+  const volumeBytes = JSON.parse(read(files[1])).reduce(
+    (size, volume) => size + volume.size,
+    0,
+  );
+  apps.push({
+    id: "emoji-kitchen",
+    nameKey: "offline.emojiKitchen",
+    cache: "worktime-app-emoji-kitchen-" + kitchen.revision,
+    size:
+      volumeBytes +
+      files.reduce((size, file) => size + resources[file].size, 0),
+    files,
+    base: kitchen.base,
+    perVolume: kitchen.perVolume,
+    count: kitchen.count,
+  });
   const digest = sha256(
     [
       ...assets.map(

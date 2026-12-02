@@ -497,8 +497,8 @@ async function verifyPageMotion() {
   assert.equal(handles[6].options.delay, 120);
   assert.equal(
     handles[6].startTime,
-    undefined,
-    "Calendar effects always use the native first-frame start time",
+    500,
+    "An explicitly shared view transition clock reaches the native effect",
   );
   // Evaluate the real easing parameters across the entire transition. There
   // must always be visible content, including when the old page reaches zero.
@@ -1700,11 +1700,7 @@ async function verifyNavigation() {
   const document = {
     hidden: false,
     dispatchEvent() {},
-    get timeline() {
-      throw Error(
-        "Attendance must not backdate native animations to a document frame timestamp",
-      );
-    },
+    timeline: { currentTime: 100 },
     querySelector: element,
     querySelectorAll: () => [],
   };
@@ -2105,8 +2101,20 @@ async function verifyNavigation() {
     "Other page transitions retain their exit animation",
   );
   assert.ok(handles.every((handle) => handle.options.duration === 180));
+  assert.ok(handles.every((handle) => handle.startTime === 100));
   await ordinary;
   assert.equal(renders, beforeOrdinary + 1);
+  app.ui.rightSidebarMotion = { run: () => Promise.resolve(false) };
+  const unchanged = renders;
+  await navigation.transitionPage({
+    direction: 1,
+    update() {
+      assert.fail("Failed sidebar readiness cannot commit the page");
+    },
+  });
+  assert.equal(renders, unchanged);
+  assert.equal(element("panelContent").inert, false);
+  delete app.ui.rightSidebarMotion;
   autoFinish = false;
   handles.length = 0;
   // Resize/navigation interruption settles once, without leaving inert content.
@@ -2448,11 +2456,14 @@ async function verifyNavigation() {
   };
   const editor = add(sidebarFixture.workspace, { class: "editor" });
   const content = add(editor, { id: "sidebarContent" });
-  const dayEditor = add(content, { id: "dayEditor" });
-  add(dayEditor, { class: "day-data-section" });
-  add(dayEditor, { class: "day-data-section" });
-  const yearReport = add(content, { id: "yearAnalysisSidebar" });
-  add(yearReport, { class: "year-report-card" });
+  const dayEditor = add(content, { id: "dayEditor", "data-sidebar-page": "" });
+  add(dayEditor, { "data-sidebar-motion-group": "" });
+  add(dayEditor, { "data-sidebar-motion-group": "" });
+  const yearReport = add(content, {
+    id: "yearAnalysisSidebar",
+    "data-sidebar-page": "",
+  });
+  add(yearReport, { "data-sidebar-motion-group": "" });
   yearReport.hidden = true;
   sidebarFixture.document.defaultView = sidebarFixture.window;
   sidebarFixture.document.documentElement = new sidebarFixture.Node("html");
@@ -2484,6 +2495,9 @@ async function verifyNavigation() {
   const toYear = switchBoth(true);
   const firstExit = handles[0];
   assert.equal(firstExit.node, element("monthPage"));
+  assert.ok(
+    liveSidebar().every((effect) => effect.startTime === firstExit.startTime),
+  );
   assert.equal(
     liveSidebar().length,
     2,
@@ -2527,16 +2541,13 @@ async function verifyNavigation() {
   assert.equal(element("calendarFoot").textContent, "year");
 
   const waiting = handles.length;
+  const yearEntry = liveSidebar()[0];
   const toMonth = switchBoth(false);
-  await finishAttendanceTracks();
-  assert.equal(model.yearMode, true);
-  assert.equal(
-    handles.length,
-    waiting,
-    "Reverse waits for the sidebar queue to start",
-  );
-  finishSidebar();
+  for (const handle of handles.slice(0, waiting))
+    if (!handle.completed && !handle.cancelled) handle.finish();
   await nextPaint();
+  assert.equal(model.yearMode, true);
+  assert.equal(yearEntry.cancelled, true);
   assert.equal(handles[waiting].node, element("yearPage"));
   assert.equal(liveSidebar().length, 1);
   finishSidebar();
@@ -2563,6 +2574,7 @@ async function verifyNavigation() {
   const forced = switchBoth(true);
   const cancelledExit = handles.at(-1);
   sidebar.finish();
+  await finishAttendanceTracks();
   await forced;
   assert.equal(model.yearMode, true);
   assert.equal(cancelledExit.cancelled, true);

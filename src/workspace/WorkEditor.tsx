@@ -192,6 +192,7 @@ export default function WorkEditor() {
         <div className="editor-content">
           <section
             id="yearAnalysisSidebar"
+            data-sidebar-page=""
             className="year-analysis-sidebar"
             hidden
             aria-labelledby="yearAnalysisTitle"

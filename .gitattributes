@@ -2,6 +2,12 @@
 * text=auto eol=lf
 *.gz -text
 *.wasm -text
+*.data binary
+*.zip binary
+*.onnx binary
+*.onnx.[0-9][0-9] binary
+*.tar binary
+*.whl binary
 *.nnue -text
 *.png -text
 *.jpg -text

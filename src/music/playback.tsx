@@ -16,6 +16,72 @@ export interface PlaybackSnapshot {
   needsAccess: boolean;
 }
 
+function observeScrollingName(
+  container: HTMLElement,
+  track: HTMLElement,
+  original: HTMLElement,
+  visible: boolean,
+) {
+  const document = container.ownerDocument;
+  const window = document.defaultView!;
+  let animation: Animation | undefined;
+  let frame: number | undefined;
+  let last = "";
+  let active = true;
+  function measure() {
+    frame = undefined;
+    if (!active) return;
+    const width = original.getBoundingClientRect().width;
+    const scrolling =
+      visible &&
+      !document.hidden &&
+      container.isConnected &&
+      container.clientWidth > 0 &&
+      width > container.clientWidth + 1;
+    const signature = [width, container.clientWidth, scrolling].join("/");
+    if (signature === last) return;
+    last = signature;
+    animation?.cancel();
+    animation = undefined;
+    container.classList.toggle("is-scrolling", scrolling);
+    if (!scrolling) return;
+    const distance = width + 24;
+    const duration = 1 + distance / 24;
+    try {
+      animation = track.animate(
+        [
+          { transform: "translateX(0)", offset: 0 },
+          { transform: "translateX(0)", offset: 1 / duration },
+          { transform: "translateX(-" + distance + "px)", offset: 1 },
+        ],
+        { duration: duration * 1000, iterations: Infinity, easing: "linear" },
+      );
+    } catch {
+      container.classList.remove("is-scrolling");
+    }
+  }
+  function schedule() {
+    if (!active) return;
+    if (document.hidden) {
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      measure();
+    } else frame ??= window.requestAnimationFrame(measure);
+  }
+  const observer = new ResizeObserver(schedule);
+  observer.observe(container);
+  observer.observe(original);
+  document.addEventListener("visibilitychange", schedule);
+  schedule();
+  return () => {
+    active = false;
+    observer.disconnect();
+    document.removeEventListener("visibilitychange", schedule);
+    if (frame !== undefined) window.cancelAnimationFrame(frame);
+    animation?.cancel();
+    container.classList.remove("is-scrolling");
+  };
+}
+
 function ScrollingName({
   title,
   visible,
@@ -26,52 +92,16 @@ function ScrollingName({
   const name = useRef<HTMLSpanElement>(null);
   const track = useRef<HTMLSpanElement>(null);
   const original = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const container = name.current!;
-    let animation: Animation | undefined;
-    let frame: number | undefined;
-    let last = "";
-    function measure() {
-      frame = undefined;
-      const width = original.current!.getBoundingClientRect().width;
-      const scrolling =
-        visible &&
-        container.clientWidth > 0 &&
-        width > container.clientWidth + 1;
-      const signature = [width, container.clientWidth, scrolling].join("/");
-      if (signature === last) return;
-      last = signature;
-      animation?.cancel();
-      container.classList.toggle("is-scrolling", scrolling);
-      if (!scrolling) return;
-      const distance = width + 24;
-      const duration = 1 + distance / 24;
-      try {
-        animation = track.current!.animate(
-          [
-            { transform: "translateX(0)", offset: 0 },
-            { transform: "translateX(0)", offset: 1 / duration },
-            { transform: "translateX(-" + distance + "px)", offset: 1 },
-          ],
-          { duration: duration * 1000, iterations: Infinity, easing: "linear" },
-        );
-      } catch {
-        container.classList.remove("is-scrolling");
-      }
-    }
-    function schedule() {
-      frame ??= requestAnimationFrame(measure);
-    }
-    const observer = new ResizeObserver(schedule);
-    observer.observe(container);
-    observer.observe(original.current!);
-    schedule();
-    return () => {
-      observer.disconnect();
-      if (frame !== undefined) cancelAnimationFrame(frame);
-      animation?.cancel();
-    };
-  }, [title, visible]);
+  useLayoutEffect(
+    () =>
+      observeScrollingName(
+        name.current!,
+        track.current!,
+        original.current!,
+        visible,
+      ),
+    [title, visible],
+  );
   return (
     <span ref={name} className="site-music-name" data-hint-text={title}>
       <span ref={track} className="site-music-name-track">

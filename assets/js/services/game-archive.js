@@ -14,22 +14,48 @@ WorkTimeApp.services.gameArchive = (() => {
     Object.fromEntries(
       [
         "2048",
+        "twenty-four",
+        "gem-match",
         "sliding-puzzle",
         "klotski",
         "lights-out",
+        "ball-sort",
+        "screw-sort",
         "minesweeper",
         "snake",
+        "tetris",
         "sudoku",
+        "nonogram",
         "jump",
+        "bubble-shooter",
+        "zuma",
+        "breakout",
+        "watermelon",
+        "billiards",
+        "mahjong",
         "sokoban",
         "link",
+        "memory",
+        "spider-solitaire",
         "garden",
         "tank",
         "xiangqi",
+        "chess",
         "gomoku",
+        "go",
+        "draughts",
+        "junqi",
+        "reversi",
+        "connect-four",
+        "chinese-checkers",
+        "battleship",
         "jungle",
         "ultimate-ttt",
+        "dots-and-boxes",
+        "quoridor",
         "uno",
+        "paodekuai",
+        "doudizhu",
         "rummikub",
         "aeroplane",
       ].map((id) => [
@@ -66,9 +92,18 @@ WorkTimeApp.services.gameArchive = (() => {
     "game-lights-out",
   ];
   const matchGames = [
+    "game-go",
+    "game-chess",
+    "game-draughts",
+    "game-junqi",
+    "game-reversi",
+    "game-connect-four",
+    "game-chinese-checkers",
     "game-xiangqi",
     "game-gomoku",
     "game-ultimate-ttt",
+    "game-dots-and-boxes",
+    "game-quoridor",
     "game-jungle",
   ];
   const newMatchSession = (recorded = false) => ({
@@ -85,8 +120,19 @@ WorkTimeApp.services.gameArchive = (() => {
   function restoreRecordedMatch(id, config, path) {
     const G = WorkTimeApp.games,
       match = { ...config, path };
+    if (id === "game-chess") return G.chessRules.restoreMatch(match);
     if (id === "game-xiangqi") return G.xiangqiRules.restoreMatch(match);
     if (id === "game-gomoku") return G.gomokuRules.restoreMatch(match);
+    if (id === "game-go") return G.goRules.restoreMatch(match);
+    if (id === "game-draughts") return G.draughtsRules.restoreMatch(match);
+    if (id === "game-junqi") return G.junqiRules.restoreMatch(match);
+    if (id === "game-reversi") return G.reversiRules.restoreMatch(match);
+    if (id === "game-connect-four")
+      return G.connectFourRules.restoreMatch(match);
+    if (id === "game-chinese-checkers")
+      return G.chineseCheckersRules.restoreMatch(match);
+    if (id === "game-dots-and-boxes") return G.dotsRules.restoreMatch(match);
+    if (id === "game-quoridor") return G.quoridorRules.restoreMatch(match);
     const rules = id === "game-jungle" ? G.jungleRules : G.ultimateTttRules;
     if (!rules.restore({ version: 1, state: match })) return null;
     return rules.replay(path, config.chain);
@@ -116,27 +162,43 @@ WorkTimeApp.services.gameArchive = (() => {
         const state = restoreRecordedMatch(id, record.config, record.path);
         const winner = matchWinner(id, state, record.config);
         requireValue(
-          winner !== 0 &&
+          (winner !== 0 ||
+            ([
+              "game-junqi",
+              "game-draughts",
+              "game-reversi",
+              "game-chess",
+              "game-dots-and-boxes",
+              "game-connect-four",
+            ].includes(id) &&
+              state?.status === "draw")) &&
             (record.winner === undefined || record.winner === winner),
           id,
         );
         const names =
-          id === "game-xiangqi"
-            ? [
-                "difficulty",
-                "humanRed",
-                "handicaps",
-                "undosRemaining",
-                "initialBoard",
-              ]
-            : id === "game-gomoku"
-              ? ["difficulty", "human", "forbidden"]
-              : [
-                  "mode",
+          id === "game-chess"
+            ? ["difficulty", "human", "undosRemaining"]
+            : id === "game-xiangqi"
+              ? [
                   "difficulty",
-                  "human",
-                  ...(id === "game-ultimate-ttt" ? ["chain"] : []),
-                ];
+                  "humanRed",
+                  "handicaps",
+                  "undosRemaining",
+                  "initialBoard",
+                ]
+              : id === "game-gomoku"
+                ? ["difficulty", "human", "forbidden"]
+                : [
+                    "mode",
+                    "difficulty",
+                    "human",
+                    ...(id === "game-junqi" ? ["seed"] : []),
+                    ...(id === "game-ultimate-ttt" ? ["chain"] : []),
+                    ...(id === "game-chinese-checkers" ? ["players"] : []),
+                    ...(["game-go", "game-dots-and-boxes"].includes(id)
+                      ? ["size"]
+                      : []),
+                  ];
         return {
           ...fields(record, ["id", "finishedAt", "path"]),
           config: fields(record.config, names),
@@ -151,7 +213,20 @@ WorkTimeApp.services.gameArchive = (() => {
       save.matchSession.recorded = true;
     if (save.matchSession.recorded) return;
     const state = restoreRecordedMatch(id, config, path);
-    if (!matchWinner(id, state, config)) return;
+    if (
+      !matchWinner(id, state, config) &&
+      !(
+        [
+          "game-junqi",
+          "game-draughts",
+          "game-reversi",
+          "game-chess",
+          "game-dots-and-boxes",
+          "game-connect-four",
+        ].includes(id) && state?.status === "draw"
+      )
+    )
+      return;
     const [record] = normalizeMatches(id, [
       { id: save.matchSession.id, finishedAt: Date.now(), config, path },
     ]);
@@ -285,7 +360,12 @@ WorkTimeApp.services.gameArchive = (() => {
   }
   function normalizeBase(id, input) {
     requireValue(Object.hasOwn(keys, id), id);
-    if (id === "game-jump") {
+    if (id === "game-zuma") {
+      const progress = WorkTimeApp.games.zumaRules.restoreProgress(input);
+      requireValue(progress, id);
+      return progress;
+    }
+    if (["game-jump", "game-breakout", "game-watermelon"].includes(id)) {
       requireValue(integer(input), id);
       return input;
     }
@@ -294,6 +374,68 @@ WorkTimeApp.services.gameArchive = (() => {
       fail("version", id);
     const G = WorkTimeApp.games;
     let result;
+    if (id === "game-twenty-four") {
+      result = G.twentyFourRules.restore(input);
+      requireValue(result, id);
+      return result;
+    }
+    if (id === "game-gem-match") {
+      result = G.gemMatchRules.restore(input);
+      requireValue(result, id);
+      return result;
+    }
+    if (id === "game-battleship") {
+      const state = G.battleshipRules.restore(input.state);
+      requireValue(state, id);
+      return { version: 1, state: G.battleshipRules.encode(state) };
+    }
+    if (id === "game-paodekuai" || id === "game-doudizhu") {
+      requireValue(G.pokerRules.restore(id.slice(5), input), id);
+      return fields(input, [
+        "version",
+        "seed",
+        "actions",
+        "history",
+        "status",
+        "matchMode",
+        "openingRating",
+        "rating",
+      ]);
+    }
+    if (id === "game-spider-solitaire") {
+      result = G.spiderRules.restore(input);
+      requireValue(result, id);
+      return G.spiderRules.encode(result);
+    }
+    if (id === "game-memory") {
+      result = G.memoryRules.restore(input);
+      requireValue(result, id);
+      return result;
+    }
+    if (id === "game-mahjong") {
+      result = G.mahjongRules.restoreArchive(input);
+      requireValue(result, id);
+      return result;
+    }
+    if (id === "game-billiards") {
+      result = G.billiardsRules.restore(input.state);
+      if (input.challenges !== undefined) {
+        const challenges = G.billiardsChallenges.restore(input.challenges);
+        requireValue(challenges && (result || input.state === null), id);
+        return { version: 1, state: result, challenges };
+      }
+      requireValue(result, id);
+      return { version: 1, state: result };
+    }
+    if (id === "game-bubble-shooter") {
+      requireValue(integer(input.best), id);
+      if (input.campaign !== undefined) {
+        const campaign = G.bubbleShooterRules.restoreCampaign(input.campaign);
+        requireValue(campaign, id);
+        return { version: 1, best: input.best, campaign };
+      }
+      return { version: 1, best: input.best };
+    }
     if (id === "game-klotski") {
       result = G.klotskiRules.restore(input);
       requireValue(result, id);
@@ -408,15 +550,146 @@ WorkTimeApp.services.gameArchive = (() => {
       requireValue(result, id);
       return result;
     }
+    if (id === "game-screw-sort") {
+      result = G.screwSortRules.restore(input);
+      requireValue(result, id);
+      return result;
+    }
+    if (id === "game-ball-sort") {
+      result = G.ballSortRules.restore(input);
+      requireValue(result, id);
+      return result;
+    }
+    if (id === "game-nonogram") {
+      result = G.nonogramRules.restore(input);
+      requireValue(result, id);
+      return result;
+    }
+    if (id === "game-tetris") {
+      result = G.tetrisRules.restore(input);
+      requireValue(result, id);
+      return result;
+    }
     if (id === "game-sliding-puzzle") {
       result = G.slidingPuzzleRules.restore(input);
       requireValue(result, id);
       return result;
     }
+    if (id === "game-chess") {
+      const state = G.chessRules.restoreMatch(input.state);
+      requireValue(state, id);
+      return {
+        version: 1,
+        state: fields(input.state, [
+          "difficulty",
+          "human",
+          "undosRemaining",
+          "path",
+        ]),
+        status: state.status,
+      };
+    }
+    if (id === "game-draughts") {
+      const bank = WorkTimeApp.data.draughts,
+        rules = G.draughtsRules;
+      const level = bank.find((l) => l.id === input.puzzle);
+      requireValue(input.puzzle == null || level, id);
+      const match = input.state;
+      requireValue(match == null || rules.restoreMatch(match), id);
+      requireValue(match || level, id);
+      requireValue(plain(input.solved ?? {}), id);
+      const solved = {};
+      for (const [key, record] of Object.entries(input.solved ?? {})) {
+        const entry = bank.find((l) => l.id === key);
+        requireValue(
+          entry &&
+            plain(record) &&
+            rules.solved(entry, record.path) &&
+            integer(record.finishedAt, 8640000000000000),
+          id,
+        );
+        solved[key] = fields(record, ["path", "finishedAt"]);
+      }
+      const path = input.puzzlePath ?? [];
+      requireValue(
+        Array.isArray(path) &&
+          (!path.length || (level && rules.solved(level, path))),
+        id,
+      );
+      return {
+        version: 1,
+        state: match
+          ? fields(match, ["mode", "human", "difficulty", "path"])
+          : null,
+        puzzle: level?.id ?? null,
+        puzzlePath: clone(path),
+        solved,
+      };
+    }
+    if (id === "game-go") {
+      const state = G.goRules.restoreMatch(input.state);
+      requireValue(state, id);
+      return {
+        version: 1,
+        state: fields(input.state, [
+          "size",
+          "mode",
+          "difficulty",
+          "human",
+          "path",
+        ]),
+        status: state.status,
+      };
+    }
+    if (
+      id === "game-junqi" ||
+      id === "game-reversi" ||
+      id === "game-chinese-checkers" ||
+      id === "game-connect-four"
+    ) {
+      const state = restoreRecordedMatch(id, input.state, input.state?.path);
+      requireValue(state, id);
+      return {
+        version: 1,
+        state: fields(input.state, [
+          "mode",
+          "difficulty",
+          "human",
+          "path",
+          ...(id === "game-junqi" ? ["seed"] : []),
+          ...(id === "game-chinese-checkers" ? ["players"] : []),
+        ]),
+        status: state.status,
+      };
+    }
     if (id === "game-ultimate-ttt") {
       result = G.ultimateTttRules.restore(input);
       requireValue(result, id);
       return result;
+    }
+    if (id === "game-dots-and-boxes") {
+      const state = G.dotsRules.restoreMatch(input.state);
+      requireValue(state, id);
+      return {
+        version: 1,
+        state: fields(input.state, [
+          "size",
+          "mode",
+          "human",
+          "difficulty",
+          "path",
+        ]),
+        status: state.status,
+      };
+    }
+    if (id === "game-quoridor") {
+      const state = G.quoridorRules.restoreMatch(input.state);
+      requireValue(state, id);
+      return {
+        version: 1,
+        state: fields(input.state, ["mode", "human", "difficulty", "path"]),
+        status: state.status,
+      };
     }
     if (id === "game-jungle") {
       result = G.jungleRules.restore(input);
@@ -758,10 +1031,39 @@ WorkTimeApp.services.gameArchive = (() => {
       const values = (record) => (plain(record) ? Object.values(record) : []);
       const summary = (kind, value, saved = false) =>
         positive(value) ? { kind, value } : { kind: saved ? "saved" : "empty" };
-      if (id === "game-jump") return summary("best", save);
+      if (id === "game-zuma" && integer(save)) return summary("best", save);
+      if (["game-jump", "game-breakout", "game-watermelon"].includes(id))
+        return summary("best", save);
       if (!plain(save) || (save.version !== undefined && save.version !== 1))
         return { kind: "empty" };
       switch (id) {
+        case "game-zuma":
+          return positive(save.completed)
+            ? summary("completed", save.completed)
+            : summary("best", save.best);
+        case "game-nonogram":
+          return summary(
+            "completed",
+            values(save.completed).filter((time) => integer(time)).length,
+            values(save.drafts).some((draft) =>
+              draft?.cells?.some?.((cell) => cell === 1 || cell === 2),
+            ),
+          );
+        case "game-ball-sort":
+        case "game-screw-sort":
+          return summary(
+            "completed",
+            values(save.completed).filter(Array.isArray).length,
+            values(save.drafts).some(
+              (draft) => draft?.path?.length || draft?.revealed?.length,
+            ),
+          );
+        case "game-bubble-shooter": {
+          const total = save.campaign?.completed;
+          return integer(total, 20) && total
+            ? summary("completed", total)
+            : summary("best", save.best);
+        }
         case "game-klotski": {
           // The generated lazy catalog supplies these IDs before the bank loads.
           const retiredKlotskiIds = new Set(
@@ -781,6 +1083,56 @@ WorkTimeApp.services.gameArchive = (() => {
         }
         case "game-aeroplane":
           return summary("best", 0, Array.isArray(save.state?.pieces));
+        case "game-billiards":
+          return summary(
+            "completed",
+            Object.keys(save.challenges?.best || {}).length,
+            !!save.challenges?.attempt || Array.isArray(save.state?.balls),
+          );
+        case "game-doudizhu":
+        case "game-paodekuai":
+          return summary(
+            "completed",
+            Array.isArray(save.history)
+              ? save.history.filter(
+                  (row) => Array.isArray(row) && row[1] !== null,
+                ).length
+              : 0,
+            Array.isArray(save.actions) &&
+              (!save.status || save.status === "playing"),
+          );
+        case "game-mahjong":
+          return summary("best", 0, !!save.tables?.[save.mode]);
+        case "game-twenty-four": {
+          const s = save.state;
+          if (!Array.isArray(s?.outcomes)) return { kind: "empty" };
+          const settled = s.remaining === 0 || s.outcomes.length === 13;
+          return summary(
+            "best",
+            save.best,
+            !settled ||
+              s.openingLives === 2 ||
+              s.outcomes.filter(Boolean).length >= 11,
+          );
+        }
+        case "game-spider-solitaire":
+          return summary(
+            "best",
+            0,
+            Array.isArray(save.deck) && save.deck.length === 104,
+          );
+        case "game-memory":
+          return summary(
+            "completed",
+            values(save.best).filter(plain).length,
+            save.state?.phase === "playing",
+          );
+        case "game-gem-match":
+          return summary(
+            "best",
+            save.best,
+            positive(save.state?.moves) && save.state?.over === false,
+          );
         case "game-rummikub":
           return summary("best", 0, Array.isArray(save.state?.hands));
         case "game-uno":
@@ -794,6 +1146,36 @@ WorkTimeApp.services.gameArchive = (() => {
             "completed",
             values(save.best).filter(plain).length,
             values(save.sessions).some((s) => s?.started),
+          );
+        case "game-chess":
+        case "game-draughts":
+          return summary(
+            "completed",
+            values(save.solved).length + (save.matchHistory?.length || 0),
+            !!(save.state || save.puzzle),
+          );
+        case "game-go":
+          return summary(
+            "completed",
+            save.matchHistory?.length || 0,
+            save.status !== "won",
+          );
+        case "game-junqi":
+        case "game-reversi":
+        case "game-connect-four":
+        case "game-chinese-checkers":
+        case "game-dots-and-boxes":
+        case "game-quoridor":
+          return summary(
+            "completed",
+            save.matchHistory?.length || 0,
+            save.status === "playing",
+          );
+        case "game-battleship":
+          return summary(
+            "completed",
+            save.state?.phase === "finished" ? 1 : 0,
+            ["battle", "placement"].includes(save.state?.phase),
           );
         case "game-ultimate-ttt":
         case "game-jungle":
@@ -828,6 +1210,8 @@ WorkTimeApp.services.gameArchive = (() => {
               ? positive(save.state?.ticks)
               : positive(save.state?.score) || positive(save.state?.level),
           );
+        case "game-tetris":
+          return summary("best", save.best, save.state?.status === "playing");
         case "game-lights-out": {
           const active = (record) =>
             Object.entries(plain(record) ? record : {})
@@ -923,21 +1307,20 @@ WorkTimeApp.services.gameArchive = (() => {
       );
     }
     function restoreRaw(raw) {
-      // Journals created before Xiangqi have no entry for its storage key.
+      // Older journals contain only the games available when they were written.
+      const originalGames = [
+        "game-2048",
+        "game-minesweeper",
+        "game-snake",
+        "game-sudoku",
+        "game-jump",
+        "game-sokoban",
+        "game-link",
+        "game-garden",
+        "game-tank",
+      ];
       const ids = Object.keys(keys).filter(
-        (id) =>
-          ![
-            "game-xiangqi",
-            "game-gomoku",
-            "game-jungle",
-            "game-ultimate-ttt",
-            "game-uno",
-            "game-rummikub",
-            "game-aeroplane",
-            "game-sliding-puzzle",
-            "game-lights-out",
-            "game-klotski",
-          ].includes(id) || Object.hasOwn(raw ?? {}, id),
+        (id) => originalGames.includes(id) || Object.hasOwn(raw ?? {}, id),
       );
       requireValue(
         plain(raw) &&

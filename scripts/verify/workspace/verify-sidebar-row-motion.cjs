@@ -12,11 +12,28 @@ const settle = async () => {
   for (let i = 0; i < 12; i++) await Promise.resolve();
 };
 function page(f, parent, id, position = "right", top = 0, height = 600) {
+  const orders = {
+    a: 10,
+    b: 20,
+    c: 30,
+    overview: 10,
+    cards: 10,
+    import: 20,
+    imports: 20,
+    importDialog: 20,
+    sourceDialog: 30,
+    agenda: 40,
+    history: 10,
+    results: 20,
+    records: 20,
+    next: 30,
+  };
   const element = new f.Node(
     "section",
     {
       id,
       "data-left-page": id,
+      "data-sidebar-order": String(orders[id] ?? ""),
       "data-left-place": position,
       "aria-hidden": String(position !== "center"),
     },
@@ -41,9 +58,62 @@ async function complete(f) {
   }
   assert.fail("The latest-target queue must terminate");
 }
+async function verifyOverviewTiming() {
+  for (const count of [1, 4]) {
+    const f = fixture();
+    f.root.setAttribute("data-left-stage", "");
+    const overview = page(f, f.root, "overview", "center");
+    const imports = page(f, f.root, "import");
+    const cards = Array.from({ length: count }, (_, index) =>
+      f.row(overview, 40 + index * 45),
+    );
+    f.row(imports, 40);
+    const motion = f.app.ui.createSidebarTransition({
+      root: f.root,
+      document: f.document,
+      window: f.window,
+    });
+    const outgoing = motion.transition({ to: imports });
+    f.frame();
+    const leaving = f.effects.filter((effect) =>
+      cards.includes(effect.element),
+    );
+    assert.equal(leaving.length, count);
+    assert(
+      leaving.every(
+        (effect, index) =>
+          effect.element === cards[index] &&
+          effect.options.delay === index * 30 &&
+          effect.options.duration === 240 &&
+          effect.startTime === leaving[0].startTime,
+      ),
+    );
+    await complete(f);
+    assert((await outgoing).completed);
+    const start = f.effects.length;
+    const incoming = motion.transition({ to: overview });
+    await complete(f);
+    assert((await incoming).completed);
+    const entering = f.effects
+      .slice(start)
+      .filter((effect) => cards.includes(effect.element));
+    assert.equal(entering.length, count);
+    assert(
+      entering.every(
+        (effect, index) =>
+          effect.element === cards[index] &&
+          effect.options.delay === index * 30 &&
+          effect.startTime === entering[0].startTime &&
+          effect.options.duration === 360 &&
+          effect.keyframes[0].translate === "40px 0px",
+      ),
+    );
+    motion.dispose();
+  }
+}
 async function verifyCoordinator() {
   const f = fixture();
-  const { timing, delay } = f.app.ui.sidebarRowMotion;
+  const { timing } = f.app.ui.sidebarRowMotion;
   const { distance } = timing;
   f.root.setAttribute("data-left-stage", "");
   const busy = [],
@@ -57,7 +127,12 @@ async function verifyCoordinator() {
     c = page(f, f.root, "c");
   const old = [f.row(a, 0, 100), f.row(a, 300, 100)];
   for (let i = 0; i < 1000; i++) f.row(a, 1000 + i * 40);
-  const incoming = [f.row(b, 0, 80), f.row(b, 140, 60), f.row(b, 310, 40)];
+  const incoming = [
+    f.row(b, 0, 80),
+    f.row(b, 140, 60),
+    f.row(b, 310, 40),
+    f.row(b, 380, 40),
+  ];
   f.row(c, 120, 80);
   const draft = new f.Node("textarea", { id: "draft" });
   draft.value = "retained draft";
@@ -76,39 +151,44 @@ async function verifyCoordinator() {
   });
   assert.deepEqual(log, ["prepare-b"]);
   assert(a.inert && b.inert);
-  assert.equal(b.getAttribute("data-left-place"), "right");
+  assert.equal(b.getAttribute("data-left-place"), "left");
   assert.equal(f.stats().cloned, 0);
   f.frame();
   assert.deepEqual(
     f.effects.map(({ element }) => element),
     old,
   );
-  f.effects[0].finish();
+  const exits = f.effects.slice();
+  assert.deepEqual(
+    exits.map((effect) => effect.options.delay),
+    [0, 30],
+  );
+  for (const effect of exits) {
+    assert.equal(effect.options.duration, timing.leave);
+    assert.equal(effect.startTime, f.document.timeline.currentTime);
+    assert.equal(effect.keyframes[1].translate, `${distance}px 0px`);
+  }
+  exits[0].finish();
   await settle();
-  assert.equal(f.effects.length, old.length, "Entry waits for the last exit");
-  assert.equal(b.getAttribute("data-left-place"), "right");
+  assert.equal(f.effects.length, old.length, "Entry waits for the final exit");
+  f.document.timeline.currentTime += timing.leave + 30;
   await finishEffects(f);
-  assert.equal(f.effects.length, 5, "Only visible real rows animate");
+  assert.equal(f.effects.length, 6, "Only visible real rows animate");
+  assert.deepEqual(log, ["prepare-b", "commit-b"]);
   assert(f.stats().styleReads < 20);
   assert.equal(b.getAttribute("data-left-place"), "center");
-  assert(
-    f.effects.every((effect) => [...old, ...incoming].includes(effect.element)),
-    "Animation ownership never transfers to clones",
-  );
   const enteringEffects = f.effects.slice(2);
-  assert.equal(a.getAttribute("data-left-place"), "left");
-  enteringEffects.forEach((effect, index) => {
-    assert.equal(effect.options.delay, delay(index, enteringEffects.length));
-    assert.equal(effect.keyframes[0].translate, `${distance}px 0px`);
-    assert.equal(effect.keyframes[1].translate, "0px 0px");
-  });
-  assert(
-    f.effects.every((effect) =>
-      Object.keys(effect.keyframes[0]).every((key) =>
-        ["opacity", "translate"].includes(key),
-      ),
-    ),
+  assert.equal(a.getAttribute("data-left-place"), "right");
+  assert.deepEqual(
+    enteringEffects.map((effect) => effect.options.delay),
+    [0, 30, 60, 90],
   );
+  for (const effect of enteringEffects) {
+    assert.equal(effect.options.duration, timing.enter);
+    assert.equal(effect.startTime, f.document.timeline.currentTime);
+    assert.equal(effect.keyframes[0].translate, `${-distance}px 0px`);
+    assert.equal(effect.keyframes[1].translate, "0px 0px");
+  }
   let deferredValue = 0;
   motion.defer("data", () => {
     deferredValue = 1;
@@ -120,55 +200,36 @@ async function verifyCoordinator() {
   const skipped = motion.transition({
     to: c,
     prepare() {
-      log.push("prepare-c");
+      assert.fail("A superseded target must not prepare");
     },
   });
   const latest = motion.transition({
     to: a,
-    direction: -1,
     prepare() {
       log.push("prepare-a");
     },
   });
   assert.equal((await skipped).completed, false);
-  assert(
-    !enteringEffects.some((effect) => effect.cancelled),
-    "A new destination does not interrupt the active pair",
-  );
-  f.effects.forEach((effect) => effect.finish());
-  await settle();
-  assert.equal((await first).completed, true);
+  assert.equal((await first).completed, false);
+  assert(enteringEffects.every((effect) => effect.cancelled));
   assert.equal(deferredValue, 2);
-  assert(!log.includes("prepare-c"));
   assert(log.indexOf("commit-b") < log.indexOf("prepare-a"));
   assert.deepEqual(
     incoming.map((row) => ({ ...row.getBoundingClientRect() })),
     bounds,
   );
-  enteringEffects.forEach((effect) => {
-    assert.equal(effect.cancelPose.opacity, "1");
-    assert.equal(
-      effect.cancelPose.translate,
-      "0px 0px",
-      "Write the exact resting pose before releasing fill",
-    );
-  });
   assert.equal(draft.value, "retained draft");
   assert.equal(draft.scrollTop, 20);
   assert.equal(b.scrollTop, 35);
-  assert.equal(
-    f.document.getElementById("draft"),
-    draft,
-    "The same live input survives entry and departure",
-  );
+  assert.equal(f.document.getElementById("draft"), draft);
   f.frame();
-  assert.equal(f.effects[5].keyframes[1].translate, `${distance}px 0px`);
+  assert.equal(f.effects[6].keyframes[1].translate, `${-distance}px 0px`);
   await finishEffects(f);
-  assert.equal(f.effects.at(-1).keyframes[0].translate, `${-distance}px 0px`);
+  assert.equal(f.effects.at(-1).keyframes[0].translate, `${distance}px 0px`);
   await complete(f);
-  await latest;
+  assert.equal((await latest).completed, true);
   assert.equal(a.getAttribute("data-left-place"), "center");
-  assert.equal(b.getAttribute("data-left-place"), "right");
+  assert.equal(b.getAttribute("data-left-place"), "left");
   assert(!a.inert && b.inert);
   assert.equal(f.stats().cloned, 0);
   assert.equal(f.root.querySelector(".left-motion-layer"), null);
@@ -281,7 +342,7 @@ async function verifyMotionWorkBudget() {
   );
   assert(!f.effects[0].cancelled);
   assert.equal(f.effects.length, 1);
-  assert.equal(b.getAttribute("data-left-place"), "right");
+  assert.equal(b.getAttribute("data-left-place"), "left");
   assert.equal(old.style.getPropertyValue("will-change"), "translate, opacity");
   preparation.resolve();
   await settle();
@@ -370,8 +431,7 @@ async function verifyFailedHandoff() {
 
 async function verifyLateRowEntry() {
   const f = fixture();
-  const { distance, enter, stagger, maxStagger } =
-    f.app.ui.sidebarRowMotion.timing;
+  const { distance, enter } = f.app.ui.sidebarRowMotion.timing;
   let displayHolds = 0;
   f.app.ui.holdImportRecords = () => {
     displayHolds++;
@@ -382,6 +442,7 @@ async function verifyLateRowEntry() {
   f.root.setAttribute("data-left-stage", "");
   const overview = page(f, f.root, "overview", "center");
   const history = page(f, f.root, "history");
+  history.setAttribute("data-sidebar-order", "20");
   f.row(overview, 20, 80);
   const existing = f.row(history, 40, 60);
   const motion = f.app.ui.createSidebarTransition(f);
@@ -414,15 +475,23 @@ async function verifyLateRowEntry() {
     "0",
     "Prepare the concealed first pose synchronously, before new cards can flash",
   );
-  assert.equal(effects[0].keyframes[0].translate, `${distance}px 0px`);
+  assert.equal(effects[0].keyframes[0].translate, `${-distance}px 0px`);
   assert.equal(effects[0].options.duration, enter);
-  assert.equal(effects[1].options.delay, Math.min(stagger, maxStagger));
+  assert.equal(effects[0].options.delay, 0);
+  assert.equal(effects[1].options.delay, 30);
+  assert.equal(effects[1].startTime, effects[0].startTime);
   assert.equal(
     second.style.transition,
     "none",
     "Native entry must not also start the card's CSS opacity transition",
   );
   assert.equal(motion.revealRows([late, second]), null);
+  f.advance(enter + 150);
+  assert.equal(
+    effects[1].cancelled,
+    false,
+    "Late rows have time for their full stagger",
+  );
   effects.forEach((effect) => effect.finish());
   await reveal.finished;
   assert.equal(displayHolds, 0);
@@ -446,10 +515,10 @@ async function verifyLateRowEntry() {
     if (element === newest && !partialEntry.cancelled)
       return { ...style, opacity: "0.35", translate: "11px 0px" };
     if (element === waiting && !delayedEntry.cancelled)
-      return { ...style, opacity: "0", translate: `${distance}px 0px` };
+      return { ...style, opacity: "0", translate: `${-distance}px 0px` };
     return style;
   };
-  motion.transition({ to: overview, direction: -1 });
+  motion.transition({ to: overview });
   await interrupted.finished;
   assert.equal(
     newest.style.opacity,
@@ -457,7 +526,11 @@ async function verifyLateRowEntry() {
     "A partially visible skeleton keeps its opacity until the departure frame",
   );
   assert.equal(newest.style.translate, "11px 0px");
-  assert.equal(waiting.style.opacity, "0", "Delayed skeletons stay concealed");
+  assert.equal(
+    waiting.style.opacity,
+    "0",
+    "Concealed skeletons stay concealed",
+  );
   const beforeExit = f.effects.length;
   f.frame();
   const exiting = f.effects.slice(beforeExit);
@@ -483,7 +556,7 @@ async function verifyLateRowEntry() {
     null,
     "A parked history page cannot consume its next reveal",
   );
-  motion.transition({ to: history, direction: -1 });
+  motion.transition({ to: history });
   await complete(f);
   const reverse = f.row(history, 530, 60);
   const reverseReveal = motion.revealRows([reverse]);
@@ -504,6 +577,7 @@ async function verifyLateHistoryHandoff() {
   f.root.setAttribute("data-left-stage", "");
   const overview = page(f, f.root, "overview", "center");
   const history = page(f, f.root, "history");
+  history.setAttribute("data-sidebar-order", "20");
   f.row(overview, 20, 80);
   const first = f.row(history, 40, 60);
   const motion = f.app.ui.createSidebarTransition(f);
@@ -521,12 +595,11 @@ async function verifyLateHistoryHandoff() {
     "Hide rows mounted after entry measurement",
   );
   assert.equal(first.style.visibility, undefined);
-  motion.transition({ to: overview, direction: -1 });
+  motion.transition({ to: overview });
 
   entryEffects.forEach((effect) => effect.finish());
   await settle();
-  const lateEntry = f.effects.find((effect) => effect.element === late);
-  assert(lateEntry.cancelled, "Queued return takes over the late entry");
+  assert(!f.effects.some((effect) => effect.element === late));
   assert.equal(late.style.visibility, "visible");
   assert.equal(
     late.style.opacity,
@@ -535,10 +608,9 @@ async function verifyLateHistoryHandoff() {
   );
   f.frame();
   const lateExit = f.effects.findLast((effect) => effect.element === late);
-  assert.notEqual(lateExit, lateEntry);
-  assert.equal(lateExit.keyframes[0].opacity, "0");
+  assert.equal(Number(lateExit.keyframes[0].opacity), 0);
   await complete(f);
-  assert.equal(history.getAttribute("data-left-place"), "right");
+  assert.equal(history.getAttribute("data-left-place"), "left");
   assert.equal(late.style.opacity, undefined);
   assert.equal(late.style.visibility, "visible");
   motion.dispose();
@@ -576,15 +648,33 @@ async function verifyNestedStages() {
   );
   f.frame();
   assert(
-    f.effects.slice(before).some((effect) => effect.element === resultsRow),
+    f.effects.slice(before).some((effect) => effect.element === historyRow),
   );
   assert(
-    !f.effects.slice(before).some((effect) => effect.element === historyRow),
-    "Parent navigation only animates its current nested page",
+    !f.effects.slice(before).some((effect) => effect.element === resultsRow),
+    "Parent navigation uses the last committed child page",
   );
   await complete(f);
   assert.equal(overview.getAttribute("data-left-place"), "center");
   assert.equal(imports.getAttribute("data-left-place"), "left");
+  const entering = motion.transition({ to: imports });
+  f.frame();
+  await finishEffects(f);
+  const parentEntry = f.effects.at(-1);
+  assert.equal(parentEntry.element, historyRow);
+  const droppedChild = motion.transition({
+    scope: nested,
+    to: results,
+    prepare() {
+      assert.fail("Superseded child prepared");
+    },
+  });
+  const latestChild = motion.transition({ scope: nested, to: history });
+  assert.equal((await droppedChild).completed, false);
+  assert.equal(parentEntry.cancelled, false);
+  await complete(f);
+  assert.equal((await entering).completed, true);
+  assert.equal((await latestChild).completed, true);
   motion.dispose();
 }
 async function verifyParkedSiblingRepair() {
@@ -903,10 +993,11 @@ async function verifyPanels() {
   imports.addEventListener("sidebar-hide", onHidden);
   open.focus();
   panels.open("importDialog");
+  f.frame();
   assert.equal(
     f.app.ui.workspaceViews.oaActions.back,
     "copy.13e491d46e",
-    "The header begins returning in the same preparation task, before page animation",
+    "The header starts in the same frame as the overview exit",
   );
   assert(
     imports.open,
@@ -928,6 +1019,7 @@ async function verifyPanels() {
     sourceEntries++;
   });
   panels.open("sourceDialog");
+  f.frame();
   assert.equal(sourceEntries, 0, "The detail waits for its rows to enter");
   assert.equal(
     hiddenPages.length,
@@ -949,10 +1041,11 @@ async function verifyPanels() {
   );
   assert.deepEqual(
     hiddenPages,
-    ["left"],
+    ["right"],
     "The history owner releases cached data only after its page is parked",
   );
   source.close();
+  f.frame();
   assert.equal(
     f.app.ui.workspaceViews.oaActions.back,
     "copy.13e491d46e",
@@ -972,13 +1065,14 @@ async function verifyPanels() {
   open.dispatchEvent({ type: "click" });
   assert(
     !f.effects.at(-1).cancelled,
-    "A header return queues behind the current entry",
+    "The return takes over on the next microtask",
   );
   await complete(f);
   f.closeEvents();
   assert.equal(imports.getAttribute("data-left-place"), "center");
   assert.equal(sourceEntries, 1, "Skip entry effects when a return is queued");
   f.document.dispatchEvent({ type: "keydown", key: "Escape" });
+  f.frame();
   assert.equal(
     f.app.ui.workspaceViews.oaActions.back,
     "",
@@ -1134,17 +1228,22 @@ async function verifyPanels() {
   f.frame();
   await finishEffects(f);
   const initialEntry = f.effects.findLast((effect) => effect.element === input);
-  assert.equal(initialEntry.keyframes[0].translate, `${distance}px 0px`);
+  assert.equal(initialEntry.keyframes[0].translate, `${-distance}px 0px`);
   await complete(f);
 
   open.dispatchEvent({ type: "click" });
   f.frame();
   const returnTrack = f.effects.findLast((effect) => effect.element === input);
+  const getStyle = f.context.getComputedStyle;
+  f.context.getComputedStyle = (element) =>
+    element === input && !returnTrack.cancelled
+      ? { ...getStyle(element), opacity: "0.4", translate: "-18px 0px" }
+      : getStyle(element);
   const parsed = [];
   for (let index = 0; index < 250; index++) {
     panels.open("importDialog", {
       beforeOpen() {
-        assert(!imports.open, "Prepare the text before the dialog is shown");
+        assert(imports.open, "A reversed exit keeps the live dialog open");
         parsed.push(index);
       },
     });
@@ -1156,8 +1255,12 @@ async function verifyPanels() {
     },
   });
   assert.deepEqual(parsed, [], "Queued requests do no parse work");
-  assert.equal(f.frames.size, 0, "Reopening waits for the active return");
-  assert.equal(returnTrack.cancelled, false, "The active return keeps running");
+  assert.equal(
+    f.frames.size,
+    0,
+    "Only the latest request starts on the microtask",
+  );
+  assert.equal(returnTrack.cancelled, false);
   const beforeReopen = f.effects.length;
   await complete(f);
   f.closeEvents();
@@ -1165,11 +1268,18 @@ async function verifyPanels() {
   const queuedEntry = f.effects
     .slice(beforeReopen)
     .find((effect) => effect.element === input);
-  assert.deepEqual(
-    queuedEntry.keyframes,
-    initialEntry.keyframes,
-    "A queued reopen uses the same entry direction as an ordinary open",
+  assert(
+    f.effects.slice(beforeReopen).every((effect) => effect.options.delay === 0),
   );
+  assert.deepEqual(
+    structuredClone(queuedEntry.keyframes),
+    [
+      { opacity: "0.4", translate: "-18px 0px" },
+      { opacity: "1", translate: "0px 0px" },
+    ],
+    "A reopened dialog returns from the current painted pose",
+  );
+  f.context.getComputedStyle = getStyle;
   panels.open("importDialog", {
     beforeOpen() {
       assert(
@@ -1528,6 +1638,30 @@ function verifyScrollCSS() {
     path.join(rootPath, "src/workspace/SummarySidebar.tsx"),
     "utf8",
   );
+  assert.doesNotMatch(
+    summary,
+    /data-left-page="overview"[^>]*data-sidebar-motion="together"/,
+  );
+  const cards = fs.readFileSync(
+    path.join(rootPath, "src/workspace/SummaryCards.tsx"),
+    "utf8",
+  );
+  assert.match(cards, /<Card\s[^>]*data-left-motion-row=""/);
+  const declaredPages = [
+    ...summary.matchAll(
+      /data-left-page="([^"]+)"\s+data-sidebar-order="(\d+)"/g,
+    ),
+  ];
+  assert.deepEqual(
+    declaredPages.map((match) => [match[1], Number(match[2])]),
+    [
+      ["overview", 10],
+      ["import", 20],
+      ["history", 10],
+      ["results", 20],
+      ["source", 30],
+    ],
+  );
   assert(
     summary.includes(
       'sidebar.style.setProperty("--summary-scrollbar-width", value)',
@@ -1543,6 +1677,7 @@ async function verifyAgendaSidebar(
     path.join(rootPath, "assets/js/ui/agenda.js"),
     "utf8",
   );
+  assert.match(text, /summaryPage\.setAttribute\("data-sidebar-order", "40"\)/);
   const controller = acorn
     .parse(text, { ecmaVersion: "latest" })
     .body.find(
@@ -1599,7 +1734,7 @@ async function verifyAgendaSidebar(
   };
   const select = bind(options);
   const matchMedia = f.window.matchMedia;
-  const distance = f.app.ui.sidebarRowMotion.timing.distance;
+  const { distance, headingDistance } = f.app.ui.sidebarRowMotion.timing;
   const place = (node) => node.getAttribute("data-left-place");
   const menu = new f.Node("button");
   f.workspace.append(menu);
@@ -1616,23 +1751,31 @@ async function verifyAgendaSidebar(
   const [headerExit, ...cardExits] = f.effects.slice(start);
   assert.equal(headerExit.element, header);
   assert.equal(headerExit.keyframes.at(-1).opacity, 0);
-  assert.equal(headerExit.keyframes.at(-1).translate, `${-distance}px 0px`);
+  assert.equal(
+    headerExit.keyframes.at(-1).translate,
+    `${headingDistance}px 0px`,
+  );
   assert.equal(headerExit.options.delay, 0);
   assert(
     cardExits.length &&
       cardExits.every(({ element }) => cards.contains(element)),
   );
-  assert(cardExits[0].options.delay > headerExit.options.delay);
+  assert(
+    cardExits.every(
+      ({ options, startTime }, index) =>
+        options.delay === index * 30 && startTime === headerExit.startTime,
+    ),
+  );
   await finishEffects(f);
   assert(header.hidden && header.inert && summaryPage.inert);
-  assert.equal(place(cards), "left");
+  assert.equal(place(cards), "right");
   const incoming = f.effects.slice(start + 1 + cardExits.length);
   assert.deepEqual(
     incoming.map(({ element }) => element),
     agendaRows,
     "The complete agenda card enters as one motion target",
   );
-  assert.equal(incoming[0].keyframes[0].translate, `${distance}px 0px`);
+  assert.equal(incoming[0].keyframes[0].translate, `${-distance}px 0px`);
   await complete(f);
   assert.equal(place(summaryPage), "center");
   assert.equal(summaryPage.inert, false);
@@ -1648,13 +1791,13 @@ async function verifyAgendaSidebar(
   );
   assert.equal(
     f.effects[start].keyframes.at(-1).translate,
-    `${distance}px 0px`,
+    `${-distance}px 0px`,
   );
   await finishEffects(f);
   assert(!header.hidden && header.inert && cards.inert);
   const headerEntry = f.effects[start + agendaRows.length];
   assert.equal(headerEntry.element, header);
-  assert.equal(headerEntry.keyframes[0].translate, `${-distance}px 0px`);
+  assert.equal(headerEntry.keyframes[0].translate, `${headingDistance}px 0px`);
   await complete(f);
   assert(!header.inert);
   assert.equal(header.getAttribute("aria-hidden"), "false");
@@ -1885,6 +2028,7 @@ async function verifyNavigationExits(f, panels) {
   verifyDisplayFreeze();
   await verifyHeldAdapter();
   await verifyCoordinator();
+  await verifyOverviewTiming();
   await verifyFailedHandoff();
   await verifyRecovery();
   await verifyMotionWorkBudget();

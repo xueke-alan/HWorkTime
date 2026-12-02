@@ -377,12 +377,21 @@ function fixture() {
         "sidebar-panels.js": "createSidebarPanels",
         "reader.js": "reader",
         "sidebar-apps.js": "createSidebarApps",
+        "agenda-layout.js": "createAgendaLayout",
       }[path.basename(file)];
+      if (!property)
+        return vm.runInContext(
+          fs.readFileSync(path.join(rootPath, "_site", file), "utf8"),
+          context,
+          { filename: file },
+        );
       const bundle = ["reader", "createSidebarApps"].includes(property)
-        ? "view"
-        : "application";
+        ? "view-runtime"
+        : property === "createAgendaLayout"
+          ? "agenda-feature"
+          : "application-runtime";
       source = fs.readFileSync(
-        path.join(rootPath, `_site/assets/js/ui/${bundle}-runtime.min.js`),
+        path.join(rootPath, `_site/assets/js/ui/${bundle}.min.js`),
         "utf8",
       );
       const tree = acorn.parse(source, { ecmaVersion: "latest" });

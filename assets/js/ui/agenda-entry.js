@@ -422,7 +422,6 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
     });
   }
   let controller, loading, requested;
-  let selection = Promise.resolve();
   const viewSelectionDelay = 150;
   const loadAgendaScript = () =>
     WorkTimeApp.services.assets.script("assets/js/ui/agenda-feature.min.js", {
@@ -448,8 +447,7 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
       requested === request &&
       !scope.signal.aborted &&
       (view !== "agenda" || isDevelopmentEnabled());
-    // Count the debounce window from the click, including time spent in the queue.
-    selection = selection
+    return Promise.resolve()
       .then(async () => {
         if (!isCurrent()) return;
         if (view === "agenda" && !controller) await prepareAgenda();
@@ -472,7 +470,6 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
       .catch((error) => {
         if (isCurrent()) window.alert(error.message);
       });
-    return selection;
   }
   const load = () => {
     if (!loading)

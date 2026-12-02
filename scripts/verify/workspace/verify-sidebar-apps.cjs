@@ -101,8 +101,11 @@ async function verifySidebarApps() {
       assert.equal(preview(), null);
       assert.equal(live().length, 2);
     }
-    assert.equal(live()[0].options.duration, 460);
-    assert.equal(live()[1].options.duration, 320);
+    assert.equal(
+      live()[0].options.duration,
+      f.app.ui.sidebarRowMotion.timing.enter,
+    );
+    assert.equal(live()[1].options.duration, live()[0].options.duration);
     assert.ok(
       live().every(
         (effect) => effect.startTime === f.document.timeline.currentTime,
@@ -144,7 +147,10 @@ async function verifySidebarApps() {
     ready = Promise.withResolvers();
     click(false);
     const left = apps.collapse({ focus: false });
-    assert.equal(live()[0].options.duration, 280);
+    assert.equal(
+      live()[0].options.duration,
+      f.app.ui.sidebarRowMotion.timing.leave,
+    );
     for (const effect of live()) effect.finish();
     await new Promise(setImmediate);
     assert.equal(tool.mode, "sidebar");

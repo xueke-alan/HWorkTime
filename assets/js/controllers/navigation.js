@@ -254,9 +254,10 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     const { incoming, outgoing, targetYearMode, footerOutgoing } = transition;
     const direction = targetYearMode ? 1 : -1;
     const valid = () => attendanceTransition === transition;
+    const startTime = document.timeline?.currentTime;
     const committed = await sidebar.run(
       targetYearMode ? "yearAnalysisSidebar" : "dayEditor",
-      ({ instant }) => {
+      ({ instant, startTime: enterTime }) => {
         if (!valid()) return;
         commitAttendanceTransition(transition);
         // Release the held exit only after the new page has become active.
@@ -267,13 +268,19 @@ WorkTimeApp.ui.createNavigationController = function (options) {
           return;
         }
         transition.animations = [
-          motion.playCalendarPage(incoming, direction, { entering: true }),
-          ...playAttendanceFooter(transition, direction, true),
+          motion.playCalendarPage(incoming, direction, {
+            entering: true,
+            startTime: enterTime,
+          }),
+          ...playAttendanceFooter(transition, direction, true, {
+            startTime: enterTime,
+          }),
         ];
       },
       {
         instant: !animate,
         valid,
+        startTime,
         ready(sidebarDuration) {
           if (!valid() || document.hidden) return;
           const duration = Math.max(
@@ -287,10 +294,12 @@ WorkTimeApp.ui.createNavigationController = function (options) {
               from: poses.get(outgoing),
               duration,
               hold: true,
+              startTime,
             }),
             ...playAttendanceFooter(transition, direction, false, {
               duration,
               hold: true,
+              startTime,
             }),
           ];
           return Promise.all(
@@ -416,7 +425,8 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         transition.toolbar,
       ]);
     } finally {
-      if (attendanceTransition === transition) stopAttendanceTransition();
+      if (attendanceTransition === transition)
+        stopAttendanceTransition(transition.committed);
     }
   }
 
@@ -471,7 +481,14 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       });
     discardAttendanceRequests();
     stopAttendanceTransition();
-    if (pageTransition) return;
+    const painted = new Map();
+    if (pageTransition) {
+      for (const element of pageTransition.elements.keys()) {
+        const { opacity, transform } = window.getComputedStyle(element);
+        painted.set(element, { opacity, transform });
+      }
+      stopPageTransition(false);
+    }
     cancelYearNavigation();
     if (!sidebarTransition && !model.yearMode) actions.closeImport();
     stopMonthTransition();
@@ -487,7 +504,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       sidebarTransition: sidebarTransition || model.yearMode,
     };
     pageTransition = transition;
-    const play = (entering) => {
+    const play = (entering, startTime = document.timeline?.currentTime) => {
       if (entering)
         for (const animation of transition.animations) animation.cancel();
       const distance = -24 * transition.direction,
@@ -511,13 +528,19 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         const animate = entering
           ? animationCompat.animate
           : (animationCompat.animateHeld ?? animationCompat.animate);
-        return animate(element, entering ? frames : frames.toReversed(), {
-          duration: entering
-            ? calendarMotion.analysisEnterDuration
-            : calendarMotion.analysisLeaveDuration,
-          easing: entering ? calendarMotion.easing : "ease-in",
-          fill: "both",
-        });
+        if (!entering && painted.has(element)) frames[1] = painted.get(element);
+        return animate(
+          element,
+          entering ? frames : frames.toReversed(),
+          {
+            duration: entering
+              ? calendarMotion.analysisEnterDuration
+              : calendarMotion.analysisLeaveDuration,
+            easing: entering ? calendarMotion.easing : "ease-in",
+            fill: "both",
+          },
+          startTime,
+        );
       });
       return Promise.all(
         transition.animations.map((animation) => animation.finished),
@@ -528,13 +551,22 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         commitPageTransition(transition);
         return;
       }
-      const leaving = play(false);
+      const startTime = document.timeline?.currentTime;
+      const leaving = play(false, startTime);
+      let entering;
       const handoff = WorkTimeApp.ui.rightSidebarMotion?.run(
         rightPage,
         () => {
           if (pageTransition === transition) commitPageTransition(transition);
         },
-        { ready: leaving },
+        {
+          ready: leaving,
+          startTime,
+          valid: () => pageTransition === transition,
+          onEnter(_duration, enterTime) {
+            if (pageTransition === transition) entering = play(true, enterTime);
+          },
+        },
       );
       if (handoff) {
         if (!(await handoff)) return;
@@ -543,9 +575,10 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         if (pageTransition === transition) commitPageTransition(transition);
       }
       if (pageTransition !== transition) return;
-      await play(true);
+      await (entering ?? play(true));
     } finally {
-      if (pageTransition === transition) stopPageTransition();
+      if (pageTransition === transition)
+        stopPageTransition(transition.committed);
     }
   }
   let analysisStyleRequest = 0,
@@ -570,31 +603,43 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       }
     }
     if (request !== analysisStyleRequest || !bound) return;
-    pendingAnalysis = null;
-    return transitionPage({
-      direction: target ? 1 : -1,
-      rightPage: rightPage ?? (target ? "analysisSidebar" : "dayEditor"),
-      update() {
-        if (model.yearMode) {
-          model.month = model.returnMonth;
-          model.yearMode = false;
-        }
-        model.analysisMode = target;
-        if (!target) {
-          if (focusAttendance)
-            model.selected = model.calendarSelected =
-              WorkTimeApp.domain.calendar.attendanceFocusDate(
-                model.month,
-                clock.today(),
-                model.state.days,
-              );
-          else model.calendarSelected = null;
-        }
-        beforeRender?.();
-        actions.closeSettings?.({ animate: false });
-      },
-      afterRender,
-    });
+    if (
+      target === Boolean(model.analysisMode) &&
+      !pageTransition &&
+      !beforeRender &&
+      !afterRender
+    ) {
+      pendingAnalysis = null;
+      return;
+    }
+    try {
+      return await transitionPage({
+        direction: target ? 1 : -1,
+        rightPage: rightPage ?? (target ? "analysisSidebar" : "dayEditor"),
+        update() {
+          if (model.yearMode) {
+            model.month = model.returnMonth;
+            model.yearMode = false;
+          }
+          model.analysisMode = target;
+          if (!target) {
+            if (focusAttendance)
+              model.selected = model.calendarSelected =
+                WorkTimeApp.domain.calendar.attendanceFocusDate(
+                  model.month,
+                  clock.today(),
+                  model.state.days,
+                );
+            else model.calendarSelected = null;
+          }
+          beforeRender?.();
+          actions.closeSettings?.({ animate: false });
+        },
+        afterRender,
+      });
+    } finally {
+      if (request === analysisStyleRequest) pendingAnalysis = null;
+    }
   }
   function toggleAnalysis() {
     const target = !(pendingAnalysis ?? model.analysisMode);
@@ -2174,11 +2219,11 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     animateCalendarNavigation: animateMonth,
     retainCalendarSelection,
     highlightToday,
-    finishCalendarNavigation() {
+    finishCalendarNavigation({ settle = true } = {}) {
       cancelYearNavigation();
       analysisStyleRequest++;
       pendingAnalysis = null;
-      stopPageTransition();
+      stopPageTransition(settle);
       stopMonthTransition();
       stopTodayAttention();
     },

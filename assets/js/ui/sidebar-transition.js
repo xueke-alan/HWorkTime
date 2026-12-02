@@ -8,7 +8,8 @@ WorkTimeApp.ui.createSidebarTransition = function ({
   onBusy = () => {},
 }) {
   const motion = WorkTimeApp.ui.sidebarRowMotion;
-  const { timing, span, delay, hiddenPose, verticalClip } = motion;
+  const { timing, clock, direction, hiddenPose, paintedPose, verticalClip } =
+    motion;
   const current = new WeakMap();
   const deferred = new Map();
   const enteredRows = new WeakSet();
@@ -31,8 +32,9 @@ WorkTimeApp.ui.createSidebarTransition = function ({
     page.inert = position !== "center";
   }
   function pageAt(scope) {
+    const selected = current.get(scope);
     return (
-      current.get(scope) ||
+      (selected && scope.contains(selected) && selected) ||
       [...scope.querySelectorAll("[data-left-page]")].find(
         (page) =>
           page.getAttribute("data-left-place") === "center" &&
@@ -54,7 +56,8 @@ WorkTimeApp.ui.createSidebarTransition = function ({
     const tracks = scrollbars?.collect(page) || [];
     const bounds = page.getBoundingClientRect();
     const cache = new Map();
-    const candidates = [...page.querySelectorAll("[data-left-motion-row]")];
+    const group = "[data-left-motion-row], [data-sidebar-motion-group]";
+    const candidates = [...page.querySelectorAll(group)];
     // These import lists have a single vertical flow. Locate the viewport by
     // binary search instead of forcing a box read for every archived record.
     const lists = new Map();
@@ -70,6 +73,7 @@ WorkTimeApp.ui.createSidebarTransition = function ({
     for (const [port, elements] of lists) {
       const owner = port.closest("[data-left-page]");
       if (
+        owner &&
         owner !== page &&
         owner.getAttribute("data-left-place") !== "center"
       ) {
@@ -108,7 +112,6 @@ WorkTimeApp.ui.createSidebarTransition = function ({
       .filter((element) => !excluded.has(element))
       .flatMap((element) => {
         if (
-          element.parentElement.closest("[data-left-motion-row]") ||
           element.getAttribute("aria-hidden") === "true" ||
           !element.getClientRects().length
         )
@@ -145,13 +148,23 @@ WorkTimeApp.ui.createSidebarTransition = function ({
         ];
       })
       .sort((a, b) => a.top - b.top);
+    const owners = new Set(visible.map(({ element }) => element));
+    const groups = visible.filter(({ element }) => {
+      for (
+        let parent = element.parentElement;
+        parent && parent !== page;
+        parent = parent.parentElement
+      )
+        if (owners.has(parent)) return false;
+      return true;
+    });
     for (const { element, port } of tracks) {
-      const leader = visible.find(
+      const leader = groups.find(
         (row) => port.contains(row.element) || row.element.contains(port),
       );
       if (leader) (leader.followers ||= []).push(snapshot(element));
     }
-    return visible;
+    return groups;
   }
   function snapshot(element) {
     const style = getComputedStyle(element);
@@ -178,7 +191,7 @@ WorkTimeApp.ui.createSidebarTransition = function ({
         part.element,
         entering
           ? { opacity: part.opacity, translate: "0px 0px" }
-          : hiddenPose(-direction),
+          : hiddenPose(-direction, row.distance),
       );
     }
   }
@@ -295,10 +308,9 @@ WorkTimeApp.ui.createSidebarTransition = function ({
         const style = from?.contains(element)
           ? getComputedStyle(element)
           : null;
-        const keyframe = {
-          opacity: style?.opacity || part.opacity,
-          translate: style?.translate || "0px 0px",
-        };
+        const keyframe = style
+          ? paintedPose(style)
+          : { opacity: part.opacity, translate: "0px 0px" };
         if (style)
           exitPoses.set(element, {
             part: exitPoses.get(element)?.part ?? part,
@@ -318,8 +330,9 @@ WorkTimeApp.ui.createSidebarTransition = function ({
     const handle = { finished, cancel };
     reveals.add(handle);
     try {
+      const startTime = clock(document);
       arriving.forEach((row, index) => {
-        let direction = 1;
+        let direction = motion.direction();
         for (
           let parent = row.element.parentElement;
           parent && parent !== root;
@@ -338,7 +351,8 @@ WorkTimeApp.ui.createSidebarTransition = function ({
             motion.play(part, {
               entering: true,
               direction,
-              delay: delay(index, arriving.length),
+              delay: motion.staggerDelay(index, arriving.length),
+              startTime,
             }),
           );
         }
@@ -348,7 +362,7 @@ WorkTimeApp.ui.createSidebarTransition = function ({
       );
       timer = window.setTimeout(
         cancel,
-        timing.enter + span(arriving.length) + 150,
+        timing.enter + motion.staggerSpan(arriving.length) + 150,
       );
     } catch {
       cancel();
@@ -366,65 +380,150 @@ WorkTimeApp.ui.createSidebarTransition = function ({
     for (const { part } of task.exitPoses.values()) restorePart(part);
     task.exitPoses.clear();
   }
-  function settle(task, failed = false) {
-    if (active !== task || task.settling) return;
-    task.settling = true;
-    window.cancelAnimationFrame(task.frame);
-    // Hide the departing page BEFORE releasing any of its zero-opacity tracks.
+  function clearPending(task) {
+    const elements = [...task.pendingRows.keys()];
+    for (const [element, [visibility, priority]] of task.pendingRows) {
+      if (visibility)
+        element.style.setProperty("visibility", visibility, priority);
+      else element.style.removeProperty("visibility");
+    }
+    task.pendingRows.clear();
+    return elements;
+  }
+  function commit(task) {
+    if (task.committed) return;
+    for (const child of task.children.values())
+      child.resolve({ completed: false });
+    task.children.clear();
     parkOthers(task.scope, [task.to], task.direction);
-    place(task.to, "center");
-    clearEffects(task, true);
+    if (!task.recovering) clearEffects(task, true);
+    task.beforeEnter?.();
     current.set(task.scope, task.to);
-    arrivalDirections.set(task.to, task.direction);
+    task.committed = true;
+    if (task.from !== task.to) arrivalDirections.set(task.to, task.direction);
+    // Keep the incoming layout measurable without letting either page receive input.
+    task.to.inert = true;
+    task.to.setAttribute("aria-hidden", "true");
+    task.commit?.();
+  }
+  function release(task) {
+    window.cancelAnimationFrame(task.frame);
     task.scope.removeAttribute("data-left-running");
     task.locked = false;
-    // New React rows published below must measure their updated scrollport,
-    // rather than joining the departing animation's frozen scrollbar geometry.
-    task.releaseScrollbars?.();
+    const releaseScrollbars = task.releaseScrollbars;
+    task.releaseScrollbars = null;
+    releaseScrollbars?.();
+    task.releaseDisplay?.();
+    task.releaseDisplay = null;
+    onBusy(false);
+  }
+  function settle(task) {
+    if (active !== task || task.settling) return;
+    task.settling = true;
     try {
-      try {
-        if (!task.entering) task.beforeEnter?.();
-        // Transfer late rows to their first animation frame in the same turn.
-        for (const [element, [visibility, priority]] of task.pendingRows) {
-          if (visibility)
-            element.style.setProperty("visibility", visibility, priority);
-          else element.style.removeProperty("visibility");
-        }
-        if (!failed && !task.instant && task.pendingRows.size)
-          revealRows([...task.pendingRows.keys()]);
-        task.commit?.();
-      } finally {
-        onBusy(false);
-        task.releaseDisplay?.();
-        flushDeferred();
-      }
+      commit(task);
+      place(task.to, "center");
+      clearEffects(task, true);
+      const pending = clearPending(task);
+      release(task);
+      if (!task.instant && pending.length) revealRows(pending);
       task.onEntered?.();
+      task.resolve({ completed: true });
+    } catch {
+      abort(task, true);
     } finally {
-      task.releaseScrollbars?.();
-      active = null;
-      task.resolve({ completed: !failed });
-      const next = queued;
-      queued = null;
-      if (next && !disposed) start(next);
-      else {
-        next?.resolve({ completed: false });
-        notifyIdle();
-      }
+      if (active === task) active = null;
+      startQueued();
+      flushDeferred();
+      notifyIdle();
     }
+  }
+  function abort(task, failed = false, retainPose = false) {
+    const page = task.committed ? task.to : task.from;
+    if (task.committed) {
+      // Commit may have happened even while the incoming groups were moving.
+      place(page, "center");
+    } else {
+      parkOthers(task.scope, [page], task.direction);
+      if (page) place(page, "center");
+    }
+    const poses = new Map();
+    if (retainPose) {
+      for (const entry of task.exitPoses.values())
+        poses.set(entry.part.element, entry);
+      for (const part of task.rows.flatMap(parts))
+        if (page?.contains(part.element) || part.element === task.leadingRow) {
+          const original = task.exitPoses.get(part.element)?.part ?? part;
+          poses.set(part.element, {
+            part: original,
+            keyframe: paintedPose(getComputedStyle(part.element)),
+          });
+        }
+      if (task.committed)
+        for (const element of task.pendingRows.keys())
+          poses.set(element, {
+            part: snapshot(element),
+            keyframe: hiddenPose(task.direction),
+          });
+    }
+    clearEffects(task);
+    clearPending(task);
+    for (const child of task.children.values())
+      child.resolve({ completed: false });
+    task.children.clear();
+    release(task);
+    try {
+      if (failed) task.onFailed?.();
+      else task.onCancelled?.({ committed: task.committed });
+    } finally {
+      active = null;
+      task.resolve({ completed: false });
+    }
+    return poses;
+  }
+  function startQueued() {
+    if (disposed || active?.settling || !queued) return;
+    const next = queued;
+    queued = null;
+    const poses = active ? abort(active, false, !next.instant) : undefined;
+    if (next.scope !== scopeOf() && !scopeVisible(next.scope)) {
+      next.resolve({ completed: false });
+    } else {
+      start(next, poses);
+    }
+    flushDeferred();
+    notifyIdle();
+  }
+  function scopeVisible(scope) {
+    const owner = scope.closest("[data-left-page]");
+    return !owner || owner.getAttribute("data-left-place") === "center";
   }
   function playRows(task, page, entering, onFinished) {
     const moving = (task.rows = rows(page));
-    // A shared header can join a page's stagger without changing its layout.
+    const staggerCount = task.recovering ? 0 : moving.length;
+    // The OA entry has its own layout but can share a navigation phase.
     if (task.leadingRow?.getClientRects().length)
-      moving.unshift(snapshot(task.leadingRow));
+      moving.unshift({
+        ...snapshot(task.leadingRow),
+        distance: timing.headingDistance,
+      });
+    if (task.recovering)
+      task.rows = moving.filter(({ element }) => task.exitPoses.has(element));
     const effects = task.effects;
-    const incomingPose = entering ? hiddenPose(task.direction) : null;
-    for (const row of moving) {
+    for (const row of task.rows) {
       if (entering) enteredRows.add(row.element);
       for (const part of parts(row)) {
+        const previous = task.exitPoses.get(part.element)?.part;
+        if (previous) part.opacity = previous.opacity;
         part.element.style.setProperty("transition", "none");
         part.element.style.setProperty("will-change", "translate, opacity");
-        if (incomingPose) applyPose(part.element, incomingPose);
+        const initial = task.exitPoses.get(part.element)?.keyframe;
+        if (entering)
+          applyPose(
+            part.element,
+            initial ?? hiddenPose(task.direction, row.distance),
+          );
+        else if (initial) applyPose(part.element, initial);
       }
     }
     if (entering) {
@@ -433,22 +532,32 @@ WorkTimeApp.ui.createSidebarTransition = function ({
       page.inert = true;
       page.setAttribute("aria-hidden", "true");
     }
-    moving.forEach((row, index) => {
-      const rowDelay = delay(index, moving.length);
+    const startTime =
+      (!entering ? task.startTime : undefined) ?? clock(document);
+    let index = 0;
+    for (const row of task.rows) {
+      const delay =
+        row.element === task.leadingRow
+          ? 0
+          : motion.staggerDelay(index++, staggerCount);
       for (const part of parts(row))
         effects.push(
           motion.play(part, {
             entering,
             direction: task.direction,
-            delay: rowDelay,
+            delay,
+            distance: row.distance,
+            startTime,
             departure: task.exitPoses.get(part.element)?.keyframe,
           }),
         );
-    });
+    }
     if (!effects.length) return onFinished();
     task.timer = window.setTimeout(
       () => skipMotion(task),
-      (entering ? timing.enter : timing.leave) + span(moving.length) + 150,
+      (entering ? timing.enter : timing.leave) +
+        motion.staggerSpan(staggerCount) +
+        150,
     );
     void Promise.allSettled(effects.map((effect) => effect.finished)).then(
       () => {
@@ -460,26 +569,29 @@ WorkTimeApp.ui.createSidebarTransition = function ({
   }
   function handoff(task) {
     if (active !== task || task.settling || !task.ready) return;
-    if (task.instant) return settle(task, task.failed);
+    if (
+      queued &&
+      (queued.scope === task.scope || !task.scope.contains(queued.scope))
+    )
+      return startQueued();
+    if (task.instant) return settle(task);
     if (!task.exitDone || task.entering) return;
     try {
-      // Keep the held exit invisible until its page is parked.
-      parkOthers(task.scope, [task.to], task.direction);
-      clearEffects(task, true);
+      commit(task);
       task.entering = true;
-      task.beforeEnter?.();
       playRows(task, task.to, true, () => settle(task));
     } catch {
-      skipMotion(task, true);
+      skipMotion(task);
     }
   }
-  function skipMotion(task, failed = false) {
+  function skipMotion(task) {
     if (active !== task || task.settling) return;
     task.instant = true;
-    task.failed ||= failed;
-    if (task.ready) return settle(task, task.failed);
+    if (task.ready) return settle(task);
     window.cancelAnimationFrame(task.frame);
     clearEffects(task);
+    if (task.from) place(task.from, "center");
+    release(task);
   }
   function startExit(task) {
     if (active !== task) return;
@@ -490,6 +602,7 @@ WorkTimeApp.ui.createSidebarTransition = function ({
     )
       return skipMotion(task);
     try {
+      task.onExit?.();
       WorkTimeApp.ui.numbers?.settle(root);
       task.releaseScrollbars = scrollbars?.hold();
       task.releaseDisplay = WorkTimeApp.ui.holdImportRecords?.();
@@ -499,10 +612,10 @@ WorkTimeApp.ui.createSidebarTransition = function ({
         handoff(task);
       });
     } catch {
-      skipMotion(task, true);
+      skipMotion(task);
     }
   }
-  function start(request) {
+  function start(request, poses = new Map()) {
     scrollbars?.stopDrag();
     const scope = scopeOf(request.scope);
     const from = pageAt(scope);
@@ -517,14 +630,23 @@ WorkTimeApp.ui.createSidebarTransition = function ({
       scope,
       from,
       exitPoses,
-      direction: request.getDirection?.() ?? request.direction ?? 1,
+      direction: direction(from, request.to),
+      recovering: from === request.to && poses.size > 0,
       rows: [],
+      children: new Map(),
       pendingRows: new Map(),
       effects: [],
       frame: 0,
       timer: 0,
       locked: false,
     };
+    for (const [element, entry] of poses) {
+      if (from?.contains(element) || element === task.leadingRow) {
+        exitPoses.set(element, entry);
+        element.style.setProperty("transition", "none");
+        applyPose(element, entry.keyframe);
+      }
+    }
     active = task;
     // Reconcile the entire sibling set, including pages left by an interrupted
     // native close/reset, instead of trusting just the last two participants.
@@ -534,9 +656,13 @@ WorkTimeApp.ui.createSidebarTransition = function ({
     if (task.from) task.from.inert = true;
     if (task.from !== task.to)
       place(task.to, task.direction > 0 ? "right" : "left");
-    task.instant ||= document.hidden || task.from === task.to;
-    if (!task.instant)
-      task.frame = window.requestAnimationFrame(() => startExit(task));
+    task.instant ||=
+      document.hidden || !from || (from === task.to && !task.recovering);
+    task.exitDone = task.recovering;
+    if (!task.instant && !task.recovering) {
+      if (task.startTime != null) startExit(task);
+      else task.frame = window.requestAnimationFrame(() => startExit(task));
+    }
     const ready = () => {
       if (active !== task) return;
       task.ready = true;
@@ -544,22 +670,10 @@ WorkTimeApp.ui.createSidebarTransition = function ({
     };
     const fail = () => {
       if (active !== task) return;
-      window.cancelAnimationFrame(task.frame);
-      parkOthers(scope, [task.from]);
-      if (task.from) place(task.from, "center");
-      clearEffects(task);
-      task.releaseScrollbars?.();
-      active = null;
-      scope.removeAttribute("data-left-running");
-      onBusy(false);
-      task.releaseDisplay?.();
-      task.onFailed?.();
+      abort(task, true);
+      startQueued();
       flushDeferred();
-      request.resolve({ completed: false });
-      const next = queued;
-      queued = null;
-      if (next && !disposed) start(next);
-      else notifyIdle();
+      notifyIdle();
     };
     try {
       const preparation = task.prepare?.();
@@ -569,33 +683,76 @@ WorkTimeApp.ui.createSidebarTransition = function ({
       fail();
     }
   }
-  function transition(request) {
-    return new Promise((resolve) => {
-      if (disposed) {
+  function stageChild(parent, child) {
+    const { scope, to, resolve } = child;
+    parent.children.get(scope)?.resolve({ completed: false });
+    parent.children.set(scope, child);
+    const finish = (ready) => {
+      if (parent.children.get(scope) !== child) return;
+      parent.children.delete(scope);
+      if (!ready || active !== parent || parent.committed || disposed)
+        return resolve({ completed: false });
+      try {
+        parkOthers(scope, [to]);
+        place(to, "center");
+        current.set(scope, to);
+        child.commit?.();
+        resolve({ completed: true });
+      } catch {
         resolve({ completed: false });
-        return;
       }
-      const next = {
-        ...request,
-        scope: scopeOf(request.scope),
-        resolve,
-      };
-      if (active) {
-        // A deferred inner refresh cannot supersede a queued exit of its parent.
-        if (
-          queued?.scope &&
-          next.scope &&
-          queued.scope !== next.scope &&
-          queued.scope.contains(next.scope)
-        ) {
-          resolve({ completed: false });
-          return;
-        }
+    };
+    try {
+      const prepared = child.prepare?.();
+      if (prepared?.then)
+        Promise.resolve(prepared).then(
+          () => finish(true),
+          () => finish(false),
+        );
+      else finish(true);
+    } catch {
+      finish(false);
+    }
+  }
+  function transition(request) {
+    if (disposed) return Promise.resolve({ completed: false });
+    const scope = scopeOf(request.scope);
+    if (!request.refresh) {
+      if (queued?.to === request.to && !request.instant) return queued.result;
+      if (!queued && active?.to === request.to && !request.instant)
+        return active.result;
+    }
+    const { promise, resolve } = Promise.withResolvers();
+    const next = {
+      ...request,
+      scope,
+      resolve,
+      result: promise,
+    };
+    const encloses = (task) =>
+      task && task.scope !== scope && task.scope.contains(scope);
+    const parent = encloses(queued) ? queued : encloses(active) ? active : null;
+    if (parent) {
+      if (parent === active && parent.to.contains(scope) && !parent.committed) {
+        // The incoming parent measures the final child, so it owns its motion.
+        stageChild(parent, next);
+      } else if (
+        parent === active &&
+        parent.committed &&
+        parent.to.contains(scope)
+      ) {
         queued?.resolve({ completed: false });
         queued = next;
-        if (next.instant || document.hidden) finish();
-      } else start(next);
-    });
+      } else resolve({ completed: false });
+    } else if (active || queued) {
+      queued?.resolve({ completed: false });
+      queued = next;
+      if (next.instant || document.hidden) finish();
+      else void Promise.resolve().then(startQueued);
+    } else if (scope !== scopeOf() && !scopeVisible(scope)) {
+      resolve({ completed: false });
+    } else start(next);
+    return promise;
   }
   function finish() {
     scrollbars?.stopDrag();
@@ -604,8 +761,11 @@ WorkTimeApp.ui.createSidebarTransition = function ({
       notifyIdle();
       return;
     }
-    if (queued) queued.instant = true;
-    skipMotion(active);
+    if (queued) {
+      queued.instant = true;
+      startQueued();
+    }
+    if (active) skipMotion(active);
   }
   const onVisibility = () => {
     if (document.hidden) finish();
@@ -618,6 +778,7 @@ WorkTimeApp.ui.createSidebarTransition = function ({
   root.addEventListener("touchmove", preventScroll, { passive: false });
   window.addEventListener("resize", finish);
   window.addEventListener("blur", finish);
+  window.addEventListener("pagehide", finish);
   return {
     transition,
     finish,
@@ -644,8 +805,8 @@ WorkTimeApp.ui.createSidebarTransition = function ({
       disposed = true;
       queued?.resolve({ completed: false });
       queued = null;
-      if (active && !active.ready) active.ready = true;
-      finish();
+      if (active) abort(active);
+      finishReveals();
       notifyIdle();
       deferred.clear();
       document.removeEventListener("visibilitychange", onVisibility);
@@ -653,6 +814,7 @@ WorkTimeApp.ui.createSidebarTransition = function ({
       root.removeEventListener("touchmove", preventScroll);
       window.removeEventListener("resize", finish);
       window.removeEventListener("blur", finish);
+      window.removeEventListener("pagehide", finish);
     },
   };
 };

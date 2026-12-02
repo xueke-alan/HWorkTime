@@ -7,6 +7,7 @@ const P = "http://schemas.openxmlformats.org/package/2006/relationships";
 const C = "http://schemas.openxmlformats.org/package/2006/content-types";
 const X = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const EMU_PER_PIXEL = 9525;
 const placeholders = [...templateFields, "department"] as const;
 export type TemplateValues = ReturnType<typeof templateValues>;
 export interface Screenshot {
@@ -290,9 +291,9 @@ function anchorOffset(offset: number, dimensions: number[]) {
   let index = 0;
   while (
     index < dimensions.length - 1 &&
-    offset >= Math.round(dimensions[index] * 9525)
+    offset >= Math.round(dimensions[index] * EMU_PER_PIXEL)
   ) {
-    offset -= Math.round(dimensions[index] * 9525);
+    offset -= Math.round(dimensions[index] * EMU_PER_PIXEL);
     index++;
   }
   return { index, offset };
@@ -367,17 +368,16 @@ async function embed(
   );
   const pictureId = Math.max(0, ...ids) + 1;
   const box = imageBox(sheet, cell.getAttribute("r") || "");
-  // Fit the full row height and keep the screenshot intact at its original ratio.
-  const height = Math.max(1, Math.round(box.height * 9525));
-  const width = Math.max(
-    1,
-    Math.round((image.width / image.height) * box.height * 9525),
-  );
+  // Leave room for the top and bottom borders, with smaller gaps in short rows.
+  const boxHeight = Math.round(box.height * EMU_PER_PIXEL);
+  const rowInset = Math.min(2 * EMU_PER_PIXEL, Math.floor(boxHeight / 10));
+  const height = Math.max(1, boxHeight - 2 * rowInset);
+  const width = Math.max(1, Math.round((image.width / image.height) * height));
   const col = anchorOffset(
-    Math.max(0, Math.round((box.width * 9525 - width) / 2)),
+    Math.max(0, Math.round((box.width * EMU_PER_PIXEL - width) / 2)),
     box.columnWidths,
   );
-  const row = anchorOffset(0, box.rowHeights);
+  const row = anchorOffset(rowInset, box.rowHeights);
   const anchor = parse(
     `<xdr:oneCellAnchor xmlns:xdr="${X}" xmlns:a="${A}" xmlns:r="${R}"><xdr:from><xdr:col>${box.column + col.index}</xdr:col><xdr:colOff>${col.offset}</xdr:colOff><xdr:row>${box.row + row.index}</xdr:row><xdr:rowOff>${row.offset}</xdr:rowOff></xdr:from><xdr:ext cx="${width}" cy="${height}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${pictureId}" name="Overtime screenshot ${pictureId}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="${imageId}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${width}" cy="${height}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`,
   );

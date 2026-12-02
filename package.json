@@ -1,11 +1,25 @@
 {
   "name": "hworktime",
-  "version": "4.13.1",
+  "version": "4.30.3",
   "private": true,
   "description": "HWorkTime on GitHub Pages",
   "scripts": {
+    "check:connect-four": "node scripts/verify/games/verify-connect-four.cjs",
+    "check:twenty-four": "node scripts/verify/games/verify-twenty-four.cjs",
+    "check:gem-match": "node scripts/verify/games/verify-gem-match.cjs",
+    "check:go": "node scripts/verify/games/verify-go.mjs",
+    "check:dots-and-boxes": "node scripts/verify/games/verify-dots-and-boxes.cjs",
+    "check:quoridor": "node scripts/verify/games/verify-quoridor.cjs",
+    "check:draughts": "node scripts/verify/games/verify-draughts.cjs",
+    "check:junqi": "node scripts/verify/games/verify-junqi.cjs",
+    "check:reversi": "node scripts/verify/games/verify-reversi.cjs",
+    "check:chinese-checkers": "node scripts/verify/games/verify-chinese-checkers.cjs",
+    "check:battleship": "node scripts/verify/games/verify-battleship.cjs",
+    "check:chess": "node scripts/verify/games/verify-chess.cjs",
+    "check:poker": "node scripts/verify/games/verify-poker.cjs",
+    "check:mahjong": "node scripts/verify/games/verify-mahjong.mjs",
     "prepare": "node scripts/hooks/install-hooks.cjs",
-    "prepare:site": "vite build && node scripts/site/prepare-site.cjs",
+    "prepare:site": "pnpm run prepare:assets && vite build && node scripts/site/prepare-site.cjs",
     "preview:site": "vite preview --outDir _site --base /HWorkTime/ --host 127.0.0.1 --port 4173 --strictPort",
     "prepare:reader": "node scripts/reader/prepare-reader.cjs",
     "prepare:vocabulary": "python -X utf8 scripts/vocabulary/build_local_dictionary.py",
@@ -13,7 +27,7 @@
     "check:reader": "node scripts/verify/media/verify-reader.cjs",
     "check:reader:unit": "node scripts/verify/media/verify-reader-ui.cjs",
     "check:release": "pnpm run check && pnpm run lint && pnpm run check:format && pnpm run prepare:site && pnpm run check:artifacts",
-    "check:artifacts": "node scripts/site/check-motion-policy.cjs _site && node scripts/verify/site/verify-offline-shell.cjs _site --published --unit && node scripts/verify/site/verify-feature-assets.cjs && node scripts/verify/workspace/verify-workspace-expansion.cjs --published && node scripts/verify/games/verify-game-idle-return.cjs --published && node scripts/verify/startup/verify-startup-logo.cjs --published && node scripts/verify/calendar/verify-attendance-data-reveal.cjs --published && node scripts/verify/performance/verify-year-switch.cjs --published && node scripts/verify/performance/verify-year-transition.cjs --published && node scripts/verify/workspace/verify-function-tab-motion.cjs --published && node scripts/verify/workspace/verify-almanac-motion.cjs --published && node scripts/verify/workspace/verify-sidebar-heading-motion.cjs --published",
+    "check:artifacts": "node scripts/site/check-motion-policy.cjs _site && node scripts/verify/site/verify-offline-shell.cjs _site --published --unit && node scripts/verify/site/verify-feature-assets.cjs && node scripts/verify/workspace/verify-workspace-expansion.cjs --published && node scripts/verify/games/verify-game-idle-return.cjs --published && node scripts/verify/startup/verify-startup-logo.cjs --published && node scripts/verify/calendar/verify-attendance-data-reveal.cjs --published && node scripts/verify/performance/verify-year-switch.cjs --published && node scripts/verify/performance/verify-year-transition.cjs --published && node scripts/verify/workspace/verify-function-tab-motion.cjs --published && node scripts/verify/workspace/verify-almanac-motion.cjs --published && node scripts/verify/workspace/verify-sidebar-heading-motion.cjs --published && node scripts/verify/workspace/verify-sidebar-row-motion.cjs --published && node scripts/verify/workspace/verify-sidebar-scrollbars.cjs --published && node scripts/verify/workspace/verify-right-sidebar-motion.cjs --published && node scripts/verify/media/verify-reader-ui.cjs --published",
     "generate:locales": "node scripts/i18n/generate-locales.cjs && prettier --write \"assets/js/locales/**/*.js\" && pnpm run prepare:assets",
     "test": "pnpm run check",
     "check:batch": "node scripts/verify/workspace/verify-batch-submit.cjs",
@@ -47,6 +61,14 @@
     "aeroplane:evaluate": "node scripts/aeroplane/cli.cjs evaluate",
     "aeroplane:export": "node scripts/aeroplane/cli.cjs export",
     "aeroplane:test": "node scripts/verify/games/verify-aeroplane.cjs",
+    "check:tetris": "node scripts/verify/games/verify-tetris.cjs",
+    "check:watermelon": "node scripts/verify/games/verify-watermelon.cjs",
+    "check:memory": "node scripts/verify/games/verify-memory.cjs",
+    "check:spider-solitaire": "node scripts/verify/games/verify-spider-solitaire.cjs",
+    "check:billiards": "node scripts/verify/games/verify-billiards.cjs",
+    "check:ball-sort": "node scripts/verify/games/verify-ball-sort.cjs",
+    "check:nonogram": "node scripts/verify/games/verify-nonogram.cjs",
+    "check:screw-sort": "node scripts/verify/games/verify-screw-sort.cjs",
     "uno:train": "node scripts/uno/cli.cjs train",
     "uno:resume": "node scripts/uno/cli.cjs resume",
     "uno:evaluate": "node scripts/uno/cli.cjs evaluate",
@@ -70,6 +92,7 @@
     "globals": "17.13.0",
     "highs": "1.16.0",
     "jszip": "3.10.2",
+    "ocr-onnxruntime-web": "npm:onnxruntime-web@1.24.3",
     "opencc-js": "1.0.5",
     "pdfjs-dist": "6.5.438",
     "playwright": "1.62.1",
@@ -81,6 +104,7 @@
     "vite": "7"
   },
   "dependencies": {
+    "@paddleocr/paddleocr-js": "0.4.2",
     "antd": "6",
     "react": "19",
     "react-dom": "19"
@@ -91,7 +115,8 @@
       "@xmldom/xmldom": "0.9.12"
     },
     "patchedDependencies": {
-      "antd@6.7.2": "patches/antd@6.7.2.patch"
+      "antd@6.7.2": "patches/antd@6.7.2.patch",
+      "@paddleocr/paddleocr-js@0.4.2": "patches/@paddleocr__paddleocr-js@0.4.2.patch"
     }
   }
 }

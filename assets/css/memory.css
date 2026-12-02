@@ -1,0 +1,427 @@
+.game-content-memory {
+  container-type: inline-size;
+}
+.game-memory {
+  --memory-paper: #f8faf4;
+  --memory-back: #e1ecdc;
+  --memory-edge: #abc1a4;
+  --memory-ink: #476a50;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(13rem, 17rem);
+  gap: clamp(0.85rem, 3cqw, 2rem);
+  height: 100%;
+  min-height: 20rem;
+  max-width: 76rem;
+  margin-inline: auto;
+}
+.game-memory[data-theme="fruit"] {
+  --memory-paper: #fffbf5;
+  --memory-back: #fae4ce;
+  --memory-edge: #dcbb9c;
+  --memory-ink: #865432;
+}
+.game-memory[data-theme="geometry"] {
+  --memory-paper: #f6f9fc;
+  --memory-back: #dde9f3;
+  --memory-edge: #afc5d8;
+  --memory-ink: #425f7e;
+}
+.game-memory [hidden] {
+  display: none !important;
+}
+.memory-table {
+  position: relative;
+  display: grid;
+  place-items: center;
+  container-type: size;
+  min-width: 0;
+  border: 1px solid var(--memory-edge);
+  border-radius: var(--ui-radius);
+  background: var(--memory-paper);
+  overflow: hidden;
+}
+.memory-board {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: clamp(3px, 1.3cqi, 10px);
+  width: min(
+    93cqi,
+    calc(89cqb * var(--columns) / var(--rows)),
+    calc(var(--columns) * 6.2rem)
+  );
+}
+.memory-card {
+  display: block;
+  position: relative;
+  aspect-ratio: 1;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+  border-radius: 15%;
+  background: transparent;
+  perspective: 480px;
+  color: var(--memory-ink);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.memory-card[aria-disabled="true"] {
+  cursor: default;
+}
+.memory-card[data-empty="true"] {
+  visibility: hidden;
+}
+.memory-card[data-set="1"] {
+  --memory-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none' stroke='black' stroke-width='3.5' stroke-linejoin='round'%3E%3Crect x='15' y='15' width='34' height='34'/%3E%3C/svg%3E");
+  --memory-back: #dfecda;
+  --memory-edge: #abc3a0;
+  --memory-ink: #496749;
+}
+.memory-card[data-set="2"] {
+  --memory-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none' stroke='black' stroke-width='3.5' stroke-linejoin='round'%3E%3Cpolygon points='22,12 42,32 22,52 2,32'/%3E%3Cpolygon points='42,12 62,32 42,52 22,32'/%3E%3C/svg%3E");
+  --memory-back: #dcecf6;
+  --memory-edge: #a3c0d4;
+  --memory-ink: #466980;
+}
+.memory-card[data-set="3"] {
+  --memory-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none' stroke='black' stroke-width='3.5' stroke-linejoin='round'%3E%3Ccircle cx='32' cy='17' r='10'/%3E%3Ccircle cx='17' cy='44' r='10'/%3E%3Ccircle cx='47' cy='44' r='10'/%3E%3C/svg%3E");
+  --memory-back: #fae4ce;
+  --memory-edge: #dbb998;
+  --memory-ink: #865937;
+}
+.memory-card:is([data-motion="clear"], [data-motion="deal"]) {
+  animation-duration: var(--memory-motion-duration);
+  animation-delay: var(--memory-motion-delay);
+  animation-fill-mode: both;
+  animation-timing-function: ease-in-out;
+}
+.memory-card[data-motion="clear"] {
+  animation-name: memory-clear;
+}
+.memory-card[data-motion="deal"] {
+  animation-name: memory-deal;
+}
+.memory-card[data-motion="deal"] .memory-card-inner {
+  transition: none;
+}
+.memory-board[data-frozen="true"] .memory-card {
+  animation-play-state: paused;
+}
+@keyframes memory-clear {
+  0%,
+  55% {
+    opacity: 1;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    scale: 0.84;
+  }
+}
+@keyframes memory-deal {
+  from {
+    opacity: 0;
+    scale: 0.84;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+.memory-card:focus-visible {
+  outline: 3px solid var(--memory-ink);
+  outline-offset: 2px;
+}
+.memory-card-inner,
+.memory-back,
+.memory-face {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.memory-card-inner {
+  transform-style: preserve-3d;
+  transition: transform 220ms cubic-bezier(0.22, 0.7, 0.2, 1);
+}
+.memory-card[data-up="true"] .memory-card-inner {
+  transform: rotateY(180deg);
+}
+.memory-back,
+.memory-face {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  backface-visibility: hidden;
+  border: 1px solid var(--memory-edge);
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--memory-edge) 55%, transparent);
+}
+.memory-back {
+  background-color: var(--memory-back);
+  background-image: repeating-linear-gradient(
+    45deg,
+    transparent 0 5px,
+    #ffffff35 5px 6px
+  );
+}
+.memory-back::before,
+.memory-back::after {
+  content: "";
+  position: absolute;
+}
+.memory-back::before {
+  inset: 7%;
+  border: 1px solid var(--memory-edge);
+  border-radius: 12%;
+}
+.memory-back::after {
+  width: 17%;
+  aspect-ratio: 1;
+  transform: rotate(45deg);
+  border: 2px double var(--memory-ink);
+  background: var(--memory-back);
+}
+.memory-card:is([data-set="1"], [data-set="2"], [data-set="3"]) .memory-back {
+  background-image: none;
+}
+.memory-card:is([data-set="1"], [data-set="2"], [data-set="3"])
+  .memory-back::before {
+  content: none;
+}
+.memory-card:is([data-set="1"], [data-set="2"], [data-set="3"])
+  .memory-back::after {
+  width: 54%;
+  transform: none;
+  border: 0;
+  background: var(--memory-ink);
+  mask: var(--memory-mark) center / contain no-repeat;
+}
+.game-memory[data-theme="rainbow"] {
+  --memory-paper: #faf9f6;
+  --rainbow-red: #af233a;
+  --rainbow-orange: #a84509;
+  --rainbow-yellow: #816400;
+  --rainbow-green: #216a40;
+  --rainbow-blue: #006caa;
+  --rainbow-indigo: #38388f;
+  --rainbow-violet: #862a9a;
+}
+.game-memory[data-theme="rainbow"] .memory-card {
+  --memory-edge: color-mix(in srgb, var(--memory-ink) 46%, white);
+}
+.game-memory[data-theme="rainbow"] .memory-card[data-set="1"] {
+  --memory-back: #f6cdd2;
+  --memory-ink: var(--rainbow-red);
+}
+.memory-face[data-ink="0"] {
+  color: var(--rainbow-red);
+}
+.game-memory[data-theme="rainbow"] .memory-card[data-set="2"] {
+  --memory-back: #ffd8b4;
+  --memory-ink: var(--rainbow-orange);
+}
+.memory-face[data-ink="1"] {
+  color: var(--rainbow-orange);
+}
+.game-memory[data-theme="rainbow"] .memory-card[data-set="3"] {
+  --memory-back: #f8e9a5;
+  --memory-ink: var(--rainbow-yellow);
+}
+.memory-face[data-ink="2"] {
+  color: var(--rainbow-yellow);
+}
+.game-memory[data-theme="rainbow"] .memory-card[data-set="4"] {
+  --memory-back: #cce9ce;
+  --memory-ink: var(--rainbow-green);
+}
+.memory-face[data-ink="3"] {
+  color: var(--rainbow-green);
+}
+.game-memory[data-theme="rainbow"] .memory-card[data-set="5"] {
+  --memory-back: #c7e7f8;
+  --memory-ink: var(--rainbow-blue);
+}
+.memory-face[data-ink="4"] {
+  color: var(--rainbow-blue);
+}
+.game-memory[data-theme="rainbow"] .memory-card[data-set="6"] {
+  --memory-back: #d5d9f3;
+  --memory-ink: var(--rainbow-indigo);
+}
+.memory-face[data-ink="5"] {
+  color: var(--rainbow-indigo);
+}
+.game-memory[data-theme="rainbow"] .memory-card[data-set="7"] {
+  --memory-back: #ebd3f1;
+  --memory-ink: var(--rainbow-violet);
+}
+.memory-face[data-ink="6"] {
+  color: var(--rainbow-violet);
+}
+.game-memory[data-theme="rainbow"] .memory-back {
+  background-image: none;
+}
+.game-memory[data-theme="rainbow"] .memory-back::before {
+  content: none;
+}
+.game-memory[data-theme="rainbow"] .memory-back::after {
+  width: 68%;
+  aspect-ratio: 100 / 64;
+  border: 0;
+  transform: none;
+  mask: none;
+  background: url("../images/games/memory-rainbow.svg") center / contain
+    no-repeat;
+}
+.game-memory[data-theme="rainbow"] .memory-face {
+  border-color: #bcb9b1;
+  font-weight: 750;
+}
+.memory-card[aria-disabled="false"]:hover .memory-back {
+  border-color: var(--memory-ink);
+}
+.memory-face {
+  transform: rotateY(180deg);
+  background: #fffefb;
+  font:
+    600
+      clamp(
+        1rem,
+        min(calc(50cqi / var(--columns)), calc(48cqb / var(--rows))),
+        3rem
+      )/1
+      system-ui,
+    sans-serif;
+}
+.memory-illustration {
+  width: 79%;
+  height: auto;
+  aspect-ratio: 1;
+}
+.memory-fusion::before {
+  content: "";
+  width: 79%;
+  aspect-ratio: 1;
+  background-image:
+    url("../images/games/memory-expressions.svg"),
+    url("../images/games/memory-bodies.svg");
+  background-position:
+    var(--mix-expression) center,
+    var(--mix-body) center;
+  background-size: 600% 100%;
+  background-repeat: no-repeat;
+}
+.memory-card[data-matched="true"] .memory-face {
+  background: color-mix(in srgb, var(--memory-back) 40%, white);
+}
+.memory-card[data-matched="true"] .memory-face::after {
+  content: "✓";
+  position: absolute;
+  top: 5%;
+  right: 7%;
+  font:
+    750 clamp(0.6rem, 2cqi, 0.95rem)/1 system-ui,
+    sans-serif;
+}
+.memory-concealed {
+  visibility: hidden;
+}
+.memory-cover {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.memory-panel {
+  align-self: center;
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.memory-settings {
+  display: grid;
+  gap: 0.7rem;
+}
+.memory-settings fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.memory-settings legend,
+.memory-hint {
+  color: var(--theme-text-muted, var(--muted));
+  font-size: var(--text-small);
+}
+.memory-settings legend {
+  margin-bottom: 0.35rem;
+  padding: 0;
+}
+.memory-settings .game-button {
+  margin: 0 0.25rem 0.2rem 0;
+  padding-inline: 0.65rem;
+}
+.memory-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+}
+.memory-stats .game-stat {
+  width: auto;
+  min-width: 0;
+}
+.memory-stock {
+  grid-column: 1 / -1;
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--theme-text-muted, var(--muted));
+}
+.memory-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.memory-hint,
+.memory-warning,
+.memory-result h3,
+.memory-result p {
+  margin: 0;
+}
+.memory-result {
+  display: grid;
+  gap: 0.5rem;
+  color: var(--ink);
+}
+.memory-warning {
+  font-size: var(--text-small);
+  color: var(--ink);
+}
+@container (max-width: 38rem) {
+  .game-memory {
+    height: auto;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.7rem;
+  }
+  .memory-panel {
+    display: contents;
+  }
+  .memory-settings {
+    grid-row: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.85rem;
+  }
+  .memory-stats {
+    grid-row: 2;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .memory-stats .game-stat {
+    min-height: 0;
+    padding: 0.35rem 0.15rem;
+  }
+  .memory-stats .game-stat > strong {
+    font-size: 1.05rem;
+  }
+  .memory-table {
+    grid-row: 3;
+    height: clamp(12rem, 85cqi, 24rem);
+  }
+}

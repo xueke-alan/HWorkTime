@@ -6,6 +6,8 @@ WorkTimeApp.games.rummikubGrid = (() => {
     colors,
     tiles,
     order,
+    groupKind,
+    tableOptions,
   } = WorkTimeApp.games.rummikubRules;
   const maxRows = tiles.length;
   const minColumn = -12;
@@ -236,6 +238,7 @@ WorkTimeApp.games.rummikubGrid = (() => {
 
   const minZoom = 0.75;
   const maxZoom = 1;
+  const boardTileGap = 6;
   const minBoardRows = 10;
   const playablePadding = 1;
   const horizontalPanPadding = 2;
@@ -253,9 +256,15 @@ WorkTimeApp.games.rummikubGrid = (() => {
     return [fittedStart, fittedStart + size - 1];
   }
 
-  function geometry(width, height, slots, zoom = 1) {
-    const baseWidth = Math.max(28, width / columns);
-    const baseHeight = Math.ceil(baseWidth * 1.18);
+  function geometry(width, height, slots, zoom = 1, rackTile) {
+    const baseWidth = Math.min(
+      Math.max(28, width / columns),
+      (rackTile?.width ?? Infinity) + boardTileGap,
+    );
+    const baseHeight = Math.min(
+      Math.ceil(baseWidth * 1.18),
+      (rackTile?.height ?? Infinity) + boardTileGap,
+    );
     const cellWidth = baseWidth * zoom;
     const cellHeight = baseHeight * zoom;
     let firstColumn = Infinity;
@@ -311,6 +320,8 @@ WorkTimeApp.games.rummikubGrid = (() => {
     return {
       cellWidth,
       cellHeight,
+      tileWidth: cellWidth - boardTileGap,
+      tileHeight: cellHeight - boardTileGap,
       offsetX,
       offsetY,
       columnStart,
@@ -375,15 +386,64 @@ WorkTimeApp.games.rummikubGrid = (() => {
     return true;
   }
 
-  function placeSelection(cells, selected, start, geometry, locked) {
+  function* meldOrders(naturals, jokers) {
+    if (!jokers.length) {
+      yield naturals;
+      return;
+    }
+    const [joker, ...rest] = jokers;
+    for (const group of meldOrders(naturals, rest)) {
+      for (let i = group.length; i >= 0; i--)
+        yield [...group.slice(0, i), joker, ...group.slice(i)];
+    }
+  }
+
+  function selectionOrder(
+    cells,
+    selected,
+    start,
+    view = { board: [], faces: {} },
+  ) {
+    const ids = [...selected];
+    if (ids.length < 3 || ids.length > columns) return ids;
+    const sorted = [...ids].sort(order);
+    const naturals = sorted.filter((id) => !tiles[id].joker);
+    const jokers = sorted.filter((id) => tiles[id].joker);
+    const row = rowOf(start);
+    function neighbors(slot, step) {
+      const result = [];
+      while (rowOf(slot) === row && cells.has(slot)) {
+        const id = cells.get(slot);
+        if (selected.has(id)) break;
+        result.push(id);
+        slot += step;
+      }
+      return result;
+    }
+    const left = neighbors(start - 1, -1).reverse();
+    const right = neighbors(start + ids.length, 1);
+    let firstMeld;
+    for (const group of meldOrders(naturals, jokers)) {
+      if (!groupKind(group)) continue;
+      const joined =
+        left.length || right.length ? [...left, ...group, ...right] : group;
+      if (tableOptions(view, joined).length) return group;
+      if (!firstMeld && joined !== group && tableOptions(view, group).length)
+        firstMeld = group;
+    }
+    return firstMeld ?? ids;
+  }
+
+  function placeSelection(cells, selected, start, geometry, locked, view) {
     if (!canPlaceSelection(cells, selected, start, geometry, locked))
       return false;
     if (selected.size === 1)
       return place(cells, selected.values().next().value, start, locked);
 
+    const group = selectionOrder(cells, selected, start, view);
     for (const [slot, id] of cells) if (selected.has(id)) cells.delete(slot);
     let slot = start;
-    for (const id of selected) cells.set(slot++, id);
+    for (const id of group) cells.set(slot++, id);
     return true;
   }
 
@@ -602,6 +662,7 @@ WorkTimeApp.games.rummikubGrid = (() => {
     canPlace,
     place,
     canPlaceSelection,
+    selectionOrder,
     placeSelection,
     geometry,
     isPlayable,

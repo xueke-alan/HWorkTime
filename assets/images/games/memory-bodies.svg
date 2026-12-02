@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 64">
+  <!-- Six 64-unit cells. Each face is centred around (32, 35). -->
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <path d="M32 4v5m0 46v5M4 32h5m46 0h5M12 12l4 4m32 32 4 4m0-40-4 4M16 48l-4 4" fill="none" stroke="#e99a35" stroke-width="4"/>
+      <circle cx="32" cy="32" r="20" fill="#ffd566" stroke="#de9739" stroke-width="2"/>
+      <path d="M18 25q3-7 11-8" fill="none" stroke="#ffedaa" stroke-width="3"/>
+    </g>
+    <g transform="translate(64)">
+      <path d="M32 58C23 58 7 40 7 26c0-12 13-18 25-12 13-6 25 0 25 12 0 14-16 32-25 32Z" fill="#f68587" stroke="#c65665" stroke-width="2"/>
+      <path d="m32 17-11-5 8-1-4-5 8 4 7-6-2 7 10 1-11 5-3 6Z" fill="#5d9a65" stroke="#458257" stroke-width="1.5"/>
+      <path d="m13 25 1 2m1 10 1 2m32-16-1 2m2 10-1 2m-20 13 1 2m9-4-1 2" stroke="#ffe6a4" stroke-width="2.4"/>
+    </g>
+    <g transform="translate(128)">
+      <path d="M10 30 9 9q0-4 4-2l14 10q5-2 12 0L53 7q3-1 3 3l-2 20c9 16-3 27-22 27S2 46 10 30Z" fill="#efb275" stroke="#b77b51" stroke-width="2"/>
+      <path d="m14 12 8 7-8 4Zm36 0-8 7 8 4Z" fill="#e18e84"/>
+      <path d="m28 18 1 5m6-5-1 5M5 37l9 2m-9 6 9-2m36-4 9-2m-9 6 9 2" fill="none" stroke="#a66d49" stroke-width="2"/>
+    </g>
+    <g transform="translate(192)">
+      <path d="M8 29C4 12 20 5 27 17q6-2 10 0C47 5 60 14 56 29c11 17-5 27-24 27S-2 46 8 29Z" fill="#9bce86" stroke="#619966" stroke-width="2"/>
+      <path d="M13 19q2-5 7-4m24 0q5-1 7 4" stroke="#cae7af" stroke-width="3" fill="none"/>
+      <ellipse cx="15" cy="39" rx="4" ry="2.5" fill="#efb3a2"/>
+      <ellipse cx="49" cy="39" rx="4" ry="2.5" fill="#efb3a2"/>
+    </g>
+    <g transform="translate(256)">
+      <path d="M18 23h28l3 24c2 10-8 12-17 12s-19-2-17-12Z" fill="#f5deb5" stroke="#bd9876" stroke-width="2"/>
+      <path d="M4 26C7 13 18 4 32 4s25 9 28 22c1 5-12 5-28 3-17 2-29 2-28-3Z" fill="#db7970" stroke="#ae5958" stroke-width="2"/>
+      <g fill="#fff0cd"><ellipse cx="17" cy="19" rx="4" ry="3"/><ellipse cx="32" cy="11" rx="5" ry="3"/><ellipse cx="47" cy="20" rx="4" ry="3"/></g>
+    </g>
+    <g transform="translate(320)">
+      <path d="M16 53C0 53-1 34 10 29c-1-9 8-15 16-12 5-14 27-10 26 5 15 2 14 27 1 30-8 3-13 0-18 1-7 4-13 2-19 0Z" fill="#d6eafa" stroke="#83a9c4" stroke-width="2"/>
+      <path d="M13 30q0-7 7-8m10-4q4-5 10-4" fill="none" stroke="#f5fbff" stroke-width="3"/>
+    </g>
+  </g>
+</svg>

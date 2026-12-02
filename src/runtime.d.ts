@@ -1,4 +1,14 @@
 export {};
+interface EmojiKitchenPicture {
+  id: string;
+  url: string;
+}
+interface EmojiKitchenDescription extends EmojiKitchenPicture {
+  category: string;
+  family: string;
+  shape: string;
+  emoji: [string, string];
+}
 interface Preferences {
   pageTheme?: string;
   weatherDays?: number;
@@ -111,7 +121,24 @@ declare global {
       preferences: { themes: { id: string; name: string; color: string }[] };
     };
     services: {
+      emojiKitchen: {
+        get(id: string): EmojiKitchenPicture;
+        describe(id: string): Promise<EmojiKitchenDescription>;
+        starterOnly(): Promise<boolean>;
+        sample(
+          count: number,
+          options?: {
+            category?: string;
+            exclude?: Iterable<string>;
+            distinctFamily?: boolean;
+            distinctShape?: boolean;
+            starter?: boolean;
+            random?: () => number;
+          },
+        ): Promise<{ items: EmojiKitchenDescription[]; complete: boolean }>;
+      };
       assets: {
+        url(path: string): string;
         script(
           path: string,
           options?: {

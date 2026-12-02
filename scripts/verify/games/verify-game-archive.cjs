@@ -40,12 +40,15 @@ function environment() {
       filename: file,
     });
   load("assets/js/games/registry.js");
+  load("assets/js/games/zuma-courses.js");
+  load("assets/js/games/zuma-rules.js");
   for (const name of ["sudoku", "sokoban", "xiangqi"])
     load("assets/data/" + name + ".js");
   for (const name of [
     "2048",
     "minesweeper",
     "snake",
+    "tetris",
     "sudoku",
     "sokoban",
     "link",
@@ -314,6 +317,11 @@ async function unit() {
       state: G.snakeRules.create("classic", () => 0.4),
       best: { classic: 100, wrap: 30, rush: 10 },
     },
+    "game-tetris": {
+      version: 1,
+      state: G.tetrisRules.create(() => 0.4),
+      best: 1200,
+    },
     "game-sudoku": {
       version: 1,
       current: puzzle.id,
@@ -322,6 +330,8 @@ async function unit() {
       completed: { [puzzle.id]: { elapsed: 1000, hints: 2, replay: log } },
     },
     "game-jump": 120,
+    "game-breakout": 90,
+    "game-zuma": 210,
     "game-sokoban": {
       version: 1,
       current: firstLevel.id,
@@ -351,8 +361,11 @@ async function unit() {
     ["game-2048", "best", 100],
     ["game-minesweeper", "wins", 4],
     ["game-snake", "best", 100],
+    ["game-tetris", "best", 1200],
     ["game-sudoku", "completed", 1],
     ["game-jump", "best", 120],
+    ["game-breakout", "best", 90],
+    ["game-zuma", "best", 210],
     ["game-sokoban", "empty"],
     ["game-link", "best", 100],
     ["game-garden", "completed", G.gardenRules.levelCount],
@@ -374,7 +387,27 @@ async function unit() {
     copy(historicalArchive),
   );
   const packed = owner.snapshot();
-  assert.equal(Object.keys(packed.games).length, 10);
+  assert.deepEqual(copy(packed.games["game-zuma"]), {
+    version: 1,
+    best: 210,
+    completed: 0,
+  });
+  const campaign = { version: 1, best: 210, completed: 15 };
+  storage.setItem(S.keys["game-zuma"], JSON.stringify(campaign));
+  assert.deepEqual(copy(owner.progressSummary("game-zuma")), {
+    kind: "completed",
+    value: 15,
+  });
+  assert.deepEqual(
+    copy(S.validate(owner.snapshot()).games["game-zuma"]),
+    campaign,
+  );
+  assert.throws(
+    () => S.normalize("game-zuma", { ...campaign, completed: 121 }),
+    { code: "invalid" },
+  );
+  storage.setItem(S.keys["game-zuma"], JSON.stringify(saves["game-zuma"]));
+  assert.deepEqual(Object.keys(packed.games).sort(), Object.keys(saves).sort());
   assert.equal(packed.games["game-2048"].elapsed, 12345);
   assert.deepEqual(copy(S.validate(packed)), copy(packed));
   const { ["game-xiangqi"]: savedXiangqi, ...legacy } = packed.games;
@@ -383,7 +416,9 @@ async function unit() {
   const legacyStorage = memory();
   legacyStorage.setItem(S.keys["game-xiangqi"], JSON.stringify(xiangqi));
   const legacyBefore = Object.fromEntries(
-    Object.keys(legacy).map((id) => [id, null]),
+    Object.keys(legacy)
+      .filter((id) => !["game-breakout", "game-zuma"].includes(id))
+      .map((id) => [id, null]),
   );
   legacyStorage.setItem(
     S.JOURNAL,

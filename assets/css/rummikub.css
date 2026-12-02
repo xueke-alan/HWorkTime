@@ -553,6 +553,11 @@
   border-color: var(--tm-felt-rule);
 }
 
+.game-rummikub .tm-desk[data-player-turn] {
+  outline: 3px solid var(--tm-accent);
+  outline-offset: -1px;
+}
+
 .game-rummikub :is(.tm-board-grid, .tm-board-flight) {
   --tm-rank-size: max(
     0.68rem,

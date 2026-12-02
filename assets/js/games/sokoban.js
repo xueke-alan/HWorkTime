@@ -359,14 +359,11 @@ WorkTimeApp.games.register({
         document.hidden
       )
         return;
+      if (moving && direction === "undo") stopMotion();
       if (moving) {
         // Throttle to one step per animation, retaining only the latest tap.
-        // Explicit taps take priority over held repeats; undo cannot be overwritten.
-        if (
-          (!repeat || !pendingMove) &&
-          (direction === "undo" || pendingMove?.direction !== "undo")
-        )
-          pendingMove = { direction, repeat };
+        // Explicit taps take priority over held repeats.
+        if (!repeat || !pendingMove) pendingMove = { direction, repeat };
         return;
       }
       const changed =
@@ -700,7 +697,7 @@ WorkTimeApp.games.register({
       if (!board.contains(event.relatedTarget)) releaseKey();
     });
     listen(document, "visibilitychange", () => {
-      if (document.hidden) releaseKey();
+      if (document.hidden) stopMotion();
     });
     let touch = null;
     listen(board, "pointerdown", (event) => {

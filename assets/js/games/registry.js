@@ -66,9 +66,18 @@ WorkTimeApp.games = (() => {
     list() {
       const { t, locale } = WorkTimeApp.i18n;
       const collator = new Intl.Collator(locale, { numeric: true });
+      const menuNeighbor = {
+        "game-nonogram": "game-sudoku",
+        "game-chess": "game-xiangqi",
+        "game-memory": "game-link",
+        "game-draughts": "game-gomoku",
+        "game-reversi": "game-gomoku",
+      };
+      const menuName = (entry) =>
+        t(entries.get(menuNeighbor[entry.id])?.nameKey ?? entry.nameKey);
       return [...entries.values()].sort(
         (a, b) =>
-          collator.compare(t(a.nameKey), t(b.nameKey)) ||
+          collator.compare(menuName(a), menuName(b)) ||
           a.id.localeCompare(b.id),
       );
     },

@@ -669,7 +669,16 @@ async function verify() {
   assert.equal(templateClock.placeholderDisplay.textContent, "09:00");
   writeClock("08:00", fadeFromPlaceholder);
   writeClock("08:00");
+  assert.equal(
+    fades[3].cancelled,
+    false,
+    "Same-value write preserves the local fade",
+  );
+  templateClock.component.cancelTimeInputFades({
+    querySelectorAll: () => [clock],
+  });
   assert.equal(fades[3].cancelled, true);
+  assert.equal(clock.value, "08:00");
   clock.ownerDocument.defaultView = { matchMedia: () => ({ matches: true }) };
   writeClock("07:30", fadeFromPlaceholder);
   assert.equal(clock.value, "07:30");
@@ -1137,7 +1146,7 @@ async function verify() {
   );
   const scheduleHtml = renderToStaticMarkup(
     React.createElement(settings.default),
-  );
+  ).replaceAll(' data-sidebar-motion-group=""', "");
   assert.doesNotMatch(
     scheduleHtml,
     /currentSchedule|scheduleRangeDate|editScheduleTitle|修改排班时间/,

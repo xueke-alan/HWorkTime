@@ -152,6 +152,12 @@ function verifyArtifacts() {
     ),
   );
   for (const app of local.self.WORKTIME_SHELL.apps) {
+    if (app.id === "emoji-kitchen") {
+      assert.equal(app.files.length, 2);
+      assert(app.files.every((file) => file.startsWith(app.base)));
+      assert(!assets.some((file) => file.startsWith(app.base)));
+      continue;
+    }
     const chunks = app.files.filter((file) =>
       file.startsWith("assets/js/ui/file-chunks/"),
     );

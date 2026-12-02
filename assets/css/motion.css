@@ -255,7 +255,7 @@ body .leave-popover:not(.hidden) {
 }
 @keyframes number-roll-up {
   from {
-    transform: translate3d(0, 100%, 0);
+    transform: translate3d(0, var(--number-start, 100%), 0);
   }
   to {
     transform: none;
@@ -263,7 +263,7 @@ body .leave-popover:not(.hidden) {
 }
 @keyframes number-roll-down {
   from {
-    transform: translate3d(0, -100%, 0);
+    transform: translate3d(0, var(--number-start, -100%), 0);
   }
   to {
     transform: none;

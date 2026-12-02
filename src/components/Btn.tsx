@@ -243,7 +243,12 @@ function BtnRoot(original: BtnProps) {
       feedback: setHolding,
       complete: () => {
         const latest = current.current;
-        if (latest.disabled || latest.busy) return;
+        if (
+          latest.disabled ||
+          latest.busy ||
+          element.current?.closest?.("[inert], [hidden]")
+        )
+          return;
         void runner.current?.run(
           () => latest.props.longPress?.onAction(),
           latest.props.autoLoading ?? false,
@@ -452,7 +457,7 @@ function BtnRoot(original: BtnProps) {
       }}
       onLostPointerCapture={(event) => {
         onLostPointerCapture?.(event);
-        hold.current?.release();
+        hold.current?.cancel();
       }}
       onBlur={(event) => {
         onBlur?.(event);

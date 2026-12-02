@@ -29,6 +29,12 @@ import { templateStorage, type StoredTemplate } from "./storage";
 import { pastedImage, readScreenshot } from "./image";
 import type { Screenshot, TemplateError } from "./template";
 
+declare const __WORKTIME_FILE_BUNDLE__: boolean;
+const loadOcr =
+  typeof __WORKTIME_FILE_BUNDLE__ !== "undefined" && __WORKTIME_FILE_BUNDLE__
+    ? undefined
+    : () => import("./ocr");
+
 const t = (key: string, values?: Record<string, string>) =>
   WorkTimeApp.i18n.t("overtime." + key, values);
 type TemplateFeedback = Pick<TemplateError, "code"> &
@@ -65,7 +71,7 @@ function errorMessage(error: string | TemplateFeedback) {
 
 type EditableField = Exclude<
   keyof ApplicationFields,
-  "overtimeDays" | "overtimeDate"
+  "overtimeDays" | "overtimeDate" | "averageHours"
 >;
 const shortLabel = (key: string) => t(key + "Short");
 function actionIcon(href: string) {
@@ -106,8 +112,13 @@ const detailTabs = [
 ] as const;
 
 type ApplicationDraft = {
-  fields: ApplicationFields;
+  fields: Omit<ApplicationFields, "averageHours">;
   screenshot: Screenshot | null;
+};
+type ScreenshotText = {
+  image: Screenshot;
+  status: "ready" | "empty" | "filtered" | "failed" | "inserted";
+  text: string;
 };
 const drafts = new Map<string, ApplicationDraft>();
 
@@ -125,16 +136,18 @@ function readCache() {
 function ApplicationForm({ context }: { context: ApplicationContext }) {
   useLanguage();
   const [cache] = useState(readCache);
-  const [initial] = useState(
-    () =>
-      drafts.get(context.date) ?? {
-        fields: initialFields(context, cache.value),
-        screenshot: null,
-      },
-  );
-  const [draft, setDraft] = useState(initial);
-  const currentDraft = useRef(initial);
-  const { fields, screenshot } = draft;
+  const [initial] = useState(() => {
+    const { averageHours, ...fields } = initialFields(context, cache.value);
+    return {
+      averageHours,
+      draft: drafts.get(context.date) ?? { fields, screenshot: null },
+    };
+  });
+  const [averageHours, setAverageHours] = useState(initial.averageHours);
+  const [draft, setDraft] = useState(initial.draft);
+  const currentDraft = useRef(initial.draft);
+  const { screenshot } = draft;
+  const fields = { ...draft.fields, averageHours };
   const [detailTab, setDetailTab] = useState<string>(detailTabs[0].key);
   const detailTabIndex = detailTabs.findIndex(({ key }) => key === detailTab);
   const estimatedMinutes = expectedMinutes(context, fields);
@@ -147,6 +160,21 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [imageLoading, setImageLoading] = useState(false);
+  const [screenshotText, setScreenshotText] = useState<ScreenshotText | null>(
+    null,
+  );
+  const [ocrAttempt, setOcrAttempt] = useState(0);
+  const ocrAvailable = !!loadOcr && globalThis.location?.protocol !== "file:";
+  const ocrResult =
+    screenshotText?.image === screenshot ? screenshotText : null;
+  const ocrPending = ocrAvailable && !!screenshot && !ocrResult;
+  const ocrLabel = t(
+    ocrPending
+      ? "ocrWorking"
+      : ocrResult?.status === "failed"
+        ? "ocrRetry"
+        : "ocrFill",
+  );
   const templateInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const imageArea = useRef<HTMLDivElement>(null);
@@ -183,6 +211,28 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
     setPreview(url);
     return () => URL.revokeObjectURL(url);
   }, [screenshot]);
+  useEffect(() => {
+    if (!screenshot || !ocrAvailable || !loadOcr) return;
+    const request = new AbortController();
+    const { signal } = request;
+    void loadOcr()
+      .then(({ recognizeScreenshot }) =>
+        recognizeScreenshot(screenshot, signal),
+      )
+      .then(({ text, filtered }) => {
+        if (signal.aborted) return;
+        setScreenshotText({
+          image: screenshot,
+          status: text ? "ready" : filtered ? "filtered" : "empty",
+          text,
+        });
+      })
+      .catch(() => {
+        if (signal.aborted) return;
+        setScreenshotText({ image: screenshot, status: "failed", text: "" });
+      });
+    return () => request.abort();
+  }, [screenshot, ocrAttempt, ocrAvailable]);
   function updateDraft(changes: Partial<ApplicationDraft>) {
     const next = { ...currentDraft.current, ...changes };
     currentDraft.current = next;
@@ -198,6 +248,28 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
       localStorage.setItem(cacheKey, JSON.stringify(cacheFields(next)));
     } catch {
       setWarning(true);
+    }
+  }
+  function fillScreenshotText() {
+    if (
+      imageLoading ||
+      !ocrResult ||
+      currentDraft.current.screenshot !== ocrResult.image
+    )
+      return;
+    if (ocrResult.status === "failed") {
+      setScreenshotText(null);
+      setOcrAttempt((attempt) => attempt + 1);
+    } else if (ocrResult.status === "ready") {
+      const reason = currentDraft.current.fields.overtimeContent;
+      const separator = reason.endsWith("\n") ? "" : "\n";
+      change(
+        "overtimeContent",
+        reason.trim()
+          ? `${reason}${separator}${ocrResult.text}`
+          : ocrResult.text,
+      );
+      setScreenshotText({ ...ocrResult, status: "inserted" });
     }
   }
   async function loadTemplate(file: File) {
@@ -319,6 +391,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
   return (
     <section
       id="overtimeApplication"
+      data-sidebar-page=""
       className="overtime-application"
       aria-labelledby="overtimeApplicationTitle"
     >
@@ -332,7 +405,10 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
         noValidate
       >
         <div className="overtime-form-content">
-          <div className="overtime-form-row overtime-summary-row">
+          <div
+            className="overtime-form-row overtime-summary-row"
+            data-sidebar-motion-group=""
+          >
             <div className="field overtime-average-hours">
               <label
                 className="overtime-caption"
@@ -344,13 +420,16 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
               </label>
               <NumberInput
                 id="overtime-averageHours"
-                defaultValue={initial.fields.averageHours}
+                defaultValue={initial.averageHours}
                 precision={2}
                 unit="h"
                 align="center"
                 aria-required="true"
                 {...fieldValidation(averageComplete)}
-                onChange={(value) => change("averageHours", value)}
+                onChange={(value) => {
+                  setAverageHours(value);
+                  setError("");
+                }}
               />
             </div>
             <div className="field overtime-period">
@@ -404,30 +483,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
               />
             </div>
           </div>
-          <div className="field">
-            <label
-              className="overtime-caption"
-              htmlFor="overtime-overtimeContent"
-              title={t("overtimeContent")}
-            >
-              {completionMark(reasonComplete)}
-              {shortLabel("overtimeContent")}
-            </label>
-            <Input.TextArea
-              id="overtime-overtimeContent"
-              aria-label={t("overtimeContent")}
-              className="hw-field overtime-reason"
-              required
-              {...fieldValidation(reasonComplete)}
-              autoComplete="off"
-              rows={2}
-              value={fields.overtimeContent}
-              onChange={(event) =>
-                change("overtimeContent", event.target.value)
-              }
-            />
-          </div>
-          <div className="field">
+          <div className="field" data-sidebar-motion-group="">
             <label id="overtime-screenshot-label" className="overtime-caption">
               {completionMark(!!screenshot)}
               {t("requirementScreenshot")}
@@ -532,6 +588,68 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
               )}
             </div>
           </div>
+          <div className="field" data-sidebar-motion-group="">
+            <label
+              className="overtime-caption"
+              htmlFor="overtime-overtimeContent"
+              title={t("overtimeContent")}
+            >
+              {completionMark(reasonComplete)}
+              {shortLabel("overtimeContent")}
+            </label>
+            <div className="overtime-reason-row">
+              <Input.TextArea
+                id="overtime-overtimeContent"
+                aria-label={t("overtimeContent")}
+                className="hw-field overtime-reason"
+                required
+                {...fieldValidation(reasonComplete)}
+                autoComplete="off"
+                rows={2}
+                value={fields.overtimeContent}
+                onChange={(event) =>
+                  change("overtimeContent", event.target.value)
+                }
+              />
+              <Button
+                className="overtime-ocr-fill"
+                classNames={{
+                  icon: "overtime-ocr-icon",
+                  content: "overtime-ocr-label",
+                }}
+                htmlType="button"
+                aria-controls="overtime-overtimeContent"
+                aria-label={ocrLabel}
+                title={ocrLabel}
+                icon={actionIcon("#icon-text-scan-ai")}
+                disabled={
+                  imageLoading ||
+                  (ocrResult?.status !== "ready" &&
+                    ocrResult?.status !== "failed")
+                }
+                loading={ocrPending}
+                onClick={fillScreenshotText}
+              >
+                OCR
+              </Button>
+            </div>
+            {ocrResult?.status !== "ready" &&
+              ocrResult?.status !== "inserted" && (
+                <p
+                  className="overtime-ocr-status"
+                  role="status"
+                  hidden={
+                    imageLoading ||
+                    (!ocrResult && (ocrAvailable || !screenshot))
+                  }
+                >
+                  {!ocrAvailable && screenshot && t("ocrNeedsSite")}
+                  {ocrResult?.status === "failed" && t("ocrFailed")}
+                  {ocrResult?.status === "empty" && t("ocrEmpty")}
+                  {ocrResult?.status === "filtered" && t("ocrFiltered")}
+                </p>
+              )}
+          </div>
           <Tabs
             id="overtime-details"
             className="overtime-detail-tabs"
@@ -602,13 +720,8 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
           }}
         />
         <div className="overtime-form-footer">
-          {template && (
-            <p className="overtime-template-name" role="status">
-              {template.name}
-            </p>
-          )}
           {warning && (
-            <p className="notice" role="status">
+            <p className="notice" data-sidebar-motion-group="" role="status">
               {t("storageWarning")}
             </p>
           )}
@@ -622,7 +735,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
               {footerError}
             </p>
           )}
-          <div className="overtime-form-actions">
+          <div className="overtime-form-actions" data-sidebar-motion-group="">
             <Button
               htmlType="button"
               icon={actionIcon(

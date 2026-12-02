@@ -15,7 +15,21 @@ WorkTimeApp.ui.popover = (() => {
   // Keep arrows outside scrollable menus and attach them to animated hints.
   const pointers = new Map();
   let pointerFrame = 0;
-  function point(element, anchor) {
+  function clearPointer(element) {
+    const entry = pointers.get(element);
+    if (!entry) return;
+    pointers.delete(element);
+    if (!entry.attached) entry.arrow.remove();
+    else {
+      delete element.dataset.popArrowSide;
+      element.style.removeProperty("--pop-arrow-offset");
+    }
+    if (!pointers.size && pointerFrame) {
+      cancelAnimationFrame(pointerFrame);
+      pointerFrame = 0;
+    }
+  }
+  function point(element, anchor, onLost) {
     if (!element || !anchor) return;
     element.setAttribute("data-pop-surface", "");
     let entry = pointers.get(element);
@@ -37,10 +51,11 @@ WorkTimeApp.ui.popover = (() => {
       pointers.set(element, entry);
     }
     entry.anchor = anchor;
+    if (onLost) entry.onLost = onLost;
     updatePointers();
+    return pointers.get(element)?.arrow;
   }
   function updatePointers() {
-    pointerFrame = 0;
     for (const [element, entry] of pointers) {
       const { arrow, anchor, attached } = entry;
       const bounds = element.getBoundingClientRect();
@@ -53,8 +68,8 @@ WorkTimeApp.ui.popover = (() => {
         (anchor instanceof Element &&
           (!anchor.isConnected || !anchor.getClientRects().length))
       ) {
-        if (!attached) arrow.remove();
-        pointers.delete(element);
+        clearPointer(element);
+        entry.onLost?.();
         continue;
       }
       const origin =
@@ -108,7 +123,10 @@ WorkTimeApp.ui.popover = (() => {
   }
   function schedulePointers() {
     if (pointers.size && !pointerFrame)
-      pointerFrame = requestAnimationFrame(updatePointers);
+      pointerFrame = requestAnimationFrame(() => {
+        pointerFrame = 0;
+        updatePointers();
+      });
   }
   new MutationObserver((records) => {
     if (!pointers.size) return;
@@ -147,7 +165,9 @@ WorkTimeApp.ui.popover = (() => {
       marker = null,
       parent = null,
       previousFocus = null,
-      mountScope = null;
+      mountScope = null,
+      enterFrame = 0;
+    const effects = new Set();
     const forms = new Map();
     const attribute = element.getAttribute("popover");
     if (!native) {
@@ -160,6 +180,11 @@ WorkTimeApp.ui.popover = (() => {
       element.dispatchEvent(new Event("toggle"));
     }
     function hide({ restoreFocus = false } = {}) {
+      if (enterFrame) cancelAnimationFrame(enterFrame);
+      enterFrame = 0;
+      for (const effect of effects) effect.cancel();
+      effects.clear();
+      clearPointer(element);
       if (!isOpen()) return;
       if (native) element.hidePopover();
       else {
@@ -180,17 +205,44 @@ WorkTimeApp.ui.popover = (() => {
         forms.clear();
         notify();
       }
-      if (restoreFocus && previousFocus?.isConnected)
+      if (
+        restoreFocus &&
+        previousFocus?.isConnected &&
+        previousFocus.getClientRects().length
+      )
         previousFocus.focus({ preventScroll: true });
+    }
+    function enter() {
+      enterFrame = requestAnimationFrame(() => {
+        enterFrame = 0;
+        const anchor = trigger();
+        if (!isOpen() || !anchor) return;
+        const arrow = point(element, anchor, hide);
+        const animate = WorkTimeApp.ui.animationCompat?.animate;
+        if (!arrow || !animate || document.hidden) return;
+        const startTime = document.timeline?.currentTime;
+        for (const surface of new Set([element, arrow])) {
+          const effect = animate(
+            surface,
+            [{ opacity: 0 }, { opacity: 1 }],
+            {
+              duration: 160,
+              easing: "ease-out",
+            },
+            startTime,
+          );
+          effects.add(effect);
+          void effect.finished.then(() => effects.delete(effect));
+        }
+      });
     }
     function show() {
       if (isOpen()) return;
+      WorkTimeApp.ui.popover.dismissHint?.();
       previousFocus = trigger() || document.activeElement;
       if (native) {
         element.showPopover();
-        requestAnimationFrame(() => {
-          if (isOpen()) point(element, trigger());
-        });
+        enter();
         return;
       }
       parent = [...stack]
@@ -231,9 +283,7 @@ WorkTimeApp.ui.popover = (() => {
       stack.push(api);
       host.style.zIndex = String(10000 + stack.length);
       notify();
-      requestAnimationFrame(() => {
-        if (isOpen()) point(element, trigger());
-      });
+      enter();
     }
     const api = {
       trigger,
@@ -289,6 +339,7 @@ WorkTimeApp.ui.popover = (() => {
   return {
     create,
     point,
+    clearPointer,
     anyOpen: () => [...instances].some((item) => item.isOpen()),
   };
 })();
@@ -309,7 +360,11 @@ WorkTimeApp.ui.popover = (() => {
     timer = null,
     motion = null,
     wordMotion = null,
-    scrollMotion = null;
+    scrollMotion = null,
+    revision = 0;
+  const anchorObserver = new MutationObserver(() => {
+    if (!target?.isConnected || !target.getClientRects().length) close();
+  });
   const detailObserver = new MutationObserver(() => {
     if (!target || !target.isConnected) return close();
     if (target.hidden) {
@@ -326,6 +381,8 @@ WorkTimeApp.ui.popover = (() => {
     if (!hint.hidden) show(false);
   });
   function close() {
+    revision++;
+    anchorObserver.disconnect();
     detailObserver.disconnect();
     clearTimeout(timer);
     timer = null;
@@ -337,6 +394,7 @@ WorkTimeApp.ui.popover = (() => {
     scrollMotion = null;
     if (native && !hint.hidden) hint.hidePopover();
     hint.hidden = true;
+    WorkTimeApp.ui.popover.clearPointer(hint);
     if (target) {
       if (description === null) target.removeAttribute("aria-describedby");
       else target.setAttribute("aria-describedby", description);
@@ -345,7 +403,12 @@ WorkTimeApp.ui.popover = (() => {
   }
   function show(animate = true) {
     timer = null;
-    if (!target?.isConnected || document.hidden) return close();
+    if (
+      !target?.isConnected ||
+      !target.getClientRects().length ||
+      document.hidden
+    )
+      return close();
     const audioHint = target.matches(".site-audio-activity");
     let wordChanged = false;
     if (audioHint) {
@@ -440,7 +503,14 @@ WorkTimeApp.ui.popover = (() => {
       );
   }
   function open(element, immediate = false) {
-    if (element === target) return;
+    if (element === target) {
+      if (immediate && timer !== null) {
+        clearTimeout(timer);
+        revision++;
+        show();
+      }
+      return;
+    }
     close();
     if (
       !element ||
@@ -487,8 +557,21 @@ WorkTimeApp.ui.popover = (() => {
       "aria-describedby",
       [description, hint.id].filter(Boolean).join(" "),
     );
-    timer = setTimeout(show, immediate ? 0 : 240);
+    anchorObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["hidden", "class"],
+    });
+    const request = revision;
+    timer = setTimeout(
+      () => {
+        if (request === revision) show();
+      },
+      immediate ? 0 : 240,
+    );
   }
+  WorkTimeApp.ui.popover.dismissHint = close;
   const hintTrigger =
     "[data-hint-text],[data-action-hint],[data-date-marker-hint]";
   document.addEventListener("pointerover", (event) => {

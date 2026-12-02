@@ -54,8 +54,10 @@ __pycache__/
 !/scripts/klotski/
 !/scripts/lib/
 !/scripts/lights-out/
+!/scripts/mahjong/
 !/scripts/misty-jungle/
 !/scripts/performance/
+!/scripts/poker/
 !/scripts/pikafish-browser/
 !/scripts/rapfi/
 !/scripts/reader/
@@ -105,3 +107,4 @@ Thumbs.db
 !/vite.config.mjs
 !/tsconfig.json
 !/pnpm-lock.yaml
+/assets/emoji-kitchen/*/pack/

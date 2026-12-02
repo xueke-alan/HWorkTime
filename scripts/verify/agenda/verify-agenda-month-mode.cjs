@@ -103,12 +103,15 @@ function setup({
   f.window.alert = (message) => log(message);
   const editor = add(f.workspace, { class: "editor" });
   const sidebar = add(editor);
-  const day = add(sidebar, { id: "dayEditor" });
+  const day = add(sidebar, { id: "dayEditor", "data-sidebar-page": "" });
   const dayRows = Array.from({ length: rows }, (_, i) =>
-    add(day, { class: "day-data-section" }, 90 + 35 * i, 24),
+    add(day, { "data-sidebar-motion-group": "" }, 90 + 35 * i, 24),
   );
-  const list = add(sidebar, { id: "agendaDayDetails" });
-  const listRow = add(list, { class: "agenda-list-actions" }, 90, 24);
+  const list = add(sidebar, {
+    id: "agendaDayDetails",
+    "data-sidebar-page": "",
+  });
+  const listRow = add(list, { "data-sidebar-motion-group": "" }, 90, 24);
   list.hidden = true;
   Object.defineProperty(day, "hidden", {
     get: () => editor.classList.contains("agenda-sidebar"),
@@ -392,14 +395,14 @@ async function verify() {
     warm.tracks
       .filter(({ node }) => warm.dayRows.includes(node))
       .map(({ at, options }) => [at, options.duration, options.delay]),
-    warm.dayRows.map((_, i) => [0, 240, i * 30]),
+    warm.dayRows.map((_, index) => [0, 240, index * 30]),
   );
   const morphEnd = monthTrack.options.duration;
+  const sidebarHandoff = 240 + (warm.dayRows.length - 1) * 30;
   await warm.advance(morphEnd - 1);
   assert(!warm.tracks.some(({ node }) => warm.agenda.includes(node)));
   await warm.advance(morphEnd);
   assert.equal(warm.calendar.dataset.agendaContentPending, undefined);
-  assert.equal(warm.day.hidden, false);
   assert.deepEqual(
     warm.tracks
       .filter(({ node }) => warm.agenda.includes(node))
@@ -409,14 +412,18 @@ async function verify() {
       ]),
     warm.agenda.map(() => [morphEnd, 0, 1]),
   );
-  await warm.advance(389);
+  await warm.advance(sidebarHandoff - 1);
   assert.equal(warm.day.hidden, false);
   assert.equal(warm.list.hidden, true);
-  await warm.advance(390);
+  await warm.advance(sidebarHandoff);
   assert.equal(warm.day.hidden, true);
   assert.equal(warm.list.hidden, false);
   assert.equal(warm.calendar.inert, true);
-  await warm.advance(morphEnd + warm.app.ui.motion.calendar.contentDuration);
+  const switchBackAt = Math.max(
+    morphEnd + warm.app.ui.motion.calendar.contentDuration,
+    sidebarHandoff + 360,
+  );
+  await warm.advance(switchBackAt);
   assert.equal(warm.calendar.inert, false);
 
   const queued = setup();
@@ -432,8 +439,7 @@ async function verify() {
       ({ node, at }) => node === queued.agenda[0] && at === morphEnd,
     ),
   );
-  assert.equal(queued.day.hidden, false);
-  assert.equal(queued.list.hidden, true);
+  assert.equal(await earlierSidebar, false);
   await queued.advance(1800);
   await Promise.all([earlierSidebar, queuedSwitch]);
   assert.equal(queued.list.hidden, false);
@@ -456,7 +462,6 @@ async function verify() {
       ({ node, at }) => node === weekly.agenda[0] && at === 520,
     ),
   );
-  assert.equal(weekly.day.hidden, false);
   await weekly.advance(1700);
   await Promise.all([earlierWeekSidebar, weekEntry]);
   assert.equal(weekly.list.hidden, false);
@@ -516,7 +521,10 @@ async function verify() {
   assert.equal(stopped.calendar.getAttribute("aria-busy"), null);
   assert.equal(stopped.calendar.dataset.agendaContentPending, undefined);
   assert.equal(stopped.calendar.inert, false);
-  assert.equal(warm.tracks.find(({ node }) => node === warm.listRow).at, 390);
+  assert.equal(
+    warm.tracks.find(({ node }) => node === warm.listRow).at,
+    sidebarHandoff,
+  );
   assert.equal(warm.stats().cloned, 0);
   warm.toggle(false);
   warm.toggle(true);
@@ -527,14 +535,14 @@ async function verify() {
     warm.events.filter(({ event }) => event.endsWith("committed")),
     [
       { event: "agenda committed", at: 0 },
-      { event: "attendance committed", at: 750 },
+      { event: "attendance committed", at: switchBackAt },
     ],
   );
   assert.deepEqual(
     warm.tracks
       .filter(({ node }) => node === warm.calendar || node === warm.card)
       .map(({ at }) => at),
-    [0, 750],
+    [0, switchBackAt],
   );
   assert(!warm.tracks.some(({ node }) => node === warm.hours));
   assert.equal(warm.visible(), false);

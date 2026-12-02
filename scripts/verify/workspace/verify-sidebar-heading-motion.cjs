@@ -264,6 +264,8 @@ async function verifyCoordinatedTransition() {
   const functions = add(editor, "footer", { id: "sidebarFunctions" });
   const vocabulary = add(functions, "section", { id: "vocabularyPanel" });
   const day = add(content, "section", { id: "dayEditor" });
+  const batch = add(content, "section", { id: "batchBar" });
+  const batchRow = add(batch, "div");
   const dayRows = Array.from({ length: 3 }, () =>
     add(day, "div", { class: "day-data-section" }),
   );
@@ -279,7 +281,17 @@ async function verifyCoordinatedTransition() {
   const scheduleRow = add(scheduleBody, "h3", {
     id: "scheduleWorkHoursTitle",
   });
+  for (const page of [day, batch, general, schedule])
+    page.setAttribute("data-sidebar-page", "");
+  for (const region of [content, settings])
+    region.setAttribute("data-sidebar-region", "");
+  general.setAttribute("data-sidebar-order", 10);
+  schedule.setAttribute("data-sidebar-order", 20);
+  settingsTabs.setAttribute("data-sidebar-region-chrome", "");
+  for (const row of [...dayRows, batchRow, generalRow, scheduleRow])
+    row.setAttribute("data-sidebar-motion-group", "");
   const dayHeading = add(header, "div", { "data-sidebar-heading": "" });
+  const batchHeading = add(header, "div", { "data-sidebar-heading": "" });
   const settingsHeading = add(header, "div", { "data-sidebar-heading": "" });
   const vocabularyHeading = add(header, "div", {
     class: "vocabulary-header",
@@ -299,12 +311,14 @@ async function verifyCoordinatedTransition() {
     };
     reader.hidden = page !== reader;
     day.hidden = page !== day;
+    batch.hidden = page !== batch;
     settings.hidden = !settings.contains(page);
     general.hidden = page !== general;
     schedule.hidden = page !== schedule;
   };
   const syncPortals = () => {
     dayHeading.hidden = activePage !== day;
+    batchHeading.hidden = activePage !== batch;
     settingsHeading.hidden = settings.hidden;
     vocabularyHeading.hidden = activePage !== vocabulary;
     readerHeading.hidden = activePage !== reader;
@@ -364,11 +378,10 @@ async function verifyCoordinatedTransition() {
   );
   assert.equal(titleExit.keyframes[1].translate, "6px 0px");
   assert.equal(dayHeading.inert, true);
-  const { stagger, maxStagger } = f.app.ui.sidebarRowMotion.timing;
-  const staggerSpan = Math.min(2 * stagger, maxStagger);
+  assert(live().every((effect) => effect.startTime === firstRow.startTime));
   assert.deepEqual(
     live().map(({ options }) => options.delay),
-    [0, staggerSpan / 2, staggerSpan, 0],
+    [0, 30, 60, 0],
   );
   firstRow.finish();
   titleExit.finish();
@@ -461,7 +474,7 @@ async function verifyCoordinatedTransition() {
   const instant = motion.run(schedule.id, () => show(schedule), {
     instant: true,
   });
-  assert.equal(await pending, true);
+  assert.equal(await pending, false);
   assert.equal(await superseded, false);
   assert.equal(await instant, true);
   assert.equal(dayHeading.hidden, true);
@@ -494,7 +507,10 @@ async function verifyCoordinatedTransition() {
   assert.deepEqual(vocabularyExit.options, titleExit.options);
   const exitFrames = structuredClone(vocabularyExit.keyframes);
   exitFrames[0].opacity = String(exitFrames[0].opacity);
-  assert.deepEqual(exitFrames, structuredClone(titleExit.keyframes));
+  assert.deepEqual(exitFrames, [
+    { opacity: "1", translate: "0px 0px" },
+    { opacity: 0, translate: "6px 0px" },
+  ]);
   assert.equal(settings.hidden, false);
   assert.equal(await fromVocabulary, true);
   assert.equal(vocabulary.inert, false);
@@ -624,6 +640,33 @@ async function verifyCoordinatedTransition() {
       [toolHeading],
     );
     assert.deepEqual(live()[0].options, titleEntry.options);
+    await finishEffects();
+  }
+  await motion.run(day.id, () => show(day), { instant: true });
+  for (const [destination, outgoing, incoming] of [
+    [batch, dayHeading, batchHeading],
+    [day, batchHeading, dayHeading],
+  ]) {
+    const task = motion.run(destination.id, () => {
+      f.document.timeline.currentTime += 1000;
+      show(destination);
+    });
+    const exit = live().find(({ element }) => element === outgoing);
+    assert.equal(exit.startTime, undefined);
+    await finishEffects();
+    assert.equal(await task, true);
+    assert.equal(exit.cancelled, true);
+    assert.equal(outgoing.hidden, true);
+    assert.equal(incoming.hidden, false);
+    const entry = live().find(({ element }) => element === incoming);
+    assert.equal(entry.startTime, live()[0].startTime);
+    assert.equal(entry.startTime, undefined);
+    assert.equal(entry.keyframes[0].opacity, 0);
+    refresh();
+    assert.equal(
+      live().filter(({ element }) => element === incoming).length,
+      1,
+    );
     await finishEffects();
   }
   motion.dispose();

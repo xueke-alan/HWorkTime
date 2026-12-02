@@ -170,9 +170,11 @@
   let dateInfoMotion = null;
   let almanacMotion = null;
   let renderedAlmanacKey = null;
+  let dateContentKey = null;
   let functionTabMotion = null;
   let dateViewMotion = null;
   let functionTabOrder = [];
+  let navigationRevision = 0;
   const functionTab = (id) =>
     id === "reader" || toolIds.includes(id)
       ? "tools"
@@ -197,6 +199,7 @@
   }
   function navigate(id, afterRender, { instant = false } = {}) {
     if (disposed) return;
+    navigationRevision++;
     sidebarApps.leaveFor(id);
     const skipTabMotion =
       instant || drawerIsCollapsed() || WorkTimeApp.i18n.changing;
@@ -231,6 +234,7 @@
     functionTabMotion.request({
       key: motionKey(id),
       order: functionTabOrder,
+      position: functionTab,
       instant: skipTabMotion,
       commit,
     });
@@ -464,7 +468,7 @@
       element.classList.toggle("hidden", !visible);
     }
   }
-  function render() {
+  function render({ dateReady = false } = {}) {
     // Restored weather/countdown tabs can notify before the editor supplies its
     // first selected date. Wait for setDate rather than formatting an empty date.
     if (disposed || !date) return;
@@ -475,18 +479,6 @@
     sidebarApps.render();
     if (active === "almanac" && !WorkTimeApp.i18n.config.almanac)
       active = selectedDateView = defaultDateView;
-    const almanacKey =
-      active === "almanac" ? `${date}:${WorkTimeApp.i18n.language}` : null;
-    const previousAlmanac =
-      almanacKey &&
-      renderedAlmanacKey &&
-      almanacKey !== renderedAlmanacKey &&
-      !functionTabMotion?.running &&
-      !dateViewMotion?.running
-        ? almanacMotion?.capture()
-        : null;
-    if (!previousAlmanac) almanacMotion?.cancel();
-    renderedAlmanacKey = null;
     if (active !== "countdown") exitCountdownFocus(false);
     synchronizeTimer();
     renderedView = active;
@@ -506,15 +498,6 @@
     musicPanel.hidden = active !== "music";
     typingPanel.hidden = active !== "typing";
     const grouped = dateViews.includes(active);
-    const contentMotion = dateInfoMotion?.begin(
-      grouped ? `${active}:${date}:${WorkTimeApp.i18n.language}` : null,
-      {
-        animateEntry:
-          !functionTabMotion?.running &&
-          !dateViewMotion?.running &&
-          !previousAlmanac,
-      },
-    );
     dateHeader.hidden = !grouped;
     area.classList.toggle("has-date-context", grouped);
     const headingText =
@@ -536,6 +519,24 @@
     WorkTimeApp.ui.vocabulary.refresh();
     if (drawerLayoutChanged && editor.classList.contains("agenda-sidebar"))
       editor.dispatchEvent(new Event("worktime:auxiliarylayout"));
+    const language = WorkTimeApp.i18n.language;
+    const key = grouped ? `${active}:${date}:${language}` : null;
+    if (key && key === dateContentKey && !dateReady) return;
+    dateContentKey = key;
+    const tabAnimating = functionTabMotion?.running || dateViewMotion?.running;
+    const almanacKey = active === "almanac" ? `${date}:${language}` : null;
+    const previousAlmanac =
+      almanacKey &&
+      renderedAlmanacKey?.endsWith(`:${language}`) &&
+      almanacKey !== renderedAlmanacKey &&
+      !tabAnimating
+        ? almanacMotion?.capture()
+        : null;
+    if (!previousAlmanac) almanacMotion?.cancel();
+    renderedAlmanacKey = null;
+    const contentMotion = dateInfoMotion?.begin(key, {
+      animateEntry: dateReady && !tabAnimating,
+    });
     if (
       active === "notifications" ||
       active === "tools" ||
@@ -565,43 +566,50 @@
         !WorkTimeApp.data.dateInfo.internationalByDate);
     if (
       needsLunar ||
-      (active === "history" &&
+      (!dateReady &&
+        active === "history" &&
         !WorkTimeApp.services.dateInfo.historyData()[date.slice(5)])
     ) {
-      const requestedDate = date;
-      const requestedLanguage = WorkTimeApp.i18n.language;
       const requestedView = active;
+      const current = () =>
+        !disposed &&
+        contentMotion.current() &&
+        `${active}:${date}:${WorkTimeApp.i18n.language}` === key;
+      async function waitForNavigation() {
+        if (
+          functionTabMotion?.running &&
+          functionTabMotion.target !== motionKey(requestedView)
+        )
+          await functionTabMotion.whenIdle();
+        if (dateViewMotion?.running && dateViewMotion.target !== requestedView)
+          await dateViewMotion.whenIdle();
+      }
       contentMotion.loading(active, WorkTimeApp.i18n.t("copy.087b32dc6e"));
       (needsLunar
         ? WorkTimeApp.services.dateInfo.loadLunar()
         : WorkTimeApp.services.dateInfo.loadHistory(date)
       ).then(
-        () => {
-          if (
-            !disposed &&
-            contentMotion.current() &&
-            active === requestedView &&
-            date === requestedDate &&
-            WorkTimeApp.i18n.language === requestedLanguage
-          )
-            render();
+        async () => {
+          await waitForNavigation();
+          if (current()) render({ dateReady: true });
         },
-        (error) => {
-          if (
-            disposed ||
-            !contentMotion.current() ||
-            active !== requestedView ||
-            date !== requestedDate ||
-            WorkTimeApp.i18n.language !== requestedLanguage
-          )
-            return;
+        async (error) => {
+          await waitForNavigation();
+          if (!current()) return;
           const retry = node(
             "button",
             WorkTimeApp.i18n.t("copy.e2d53a6d3a"),
             "ui-button",
           );
           retry.type = "button";
-          retry.addEventListener("click", render, { once: true });
+          retry.addEventListener(
+            "click",
+            () => {
+              dateContentKey = null;
+              render();
+            },
+            { once: true },
+          );
           panel.replaceChildren(
             node(
               "p",
@@ -839,7 +847,11 @@
   function showFunctionTab(id) {
     if (!requestAuxiliary(id)) return;
     if (id === "music") {
-      void WorkTimeApp.ui.music.open({ mini: true });
+      const revision = ++navigationRevision;
+      void WorkTimeApp.ui.music.open({
+        mini: true,
+        valid: () => !disposed && revision === navigationRevision,
+      });
       return;
     }
     const showDrawer = drawerIsCollapsed()
@@ -910,9 +922,7 @@
           icons.calendar,
       });
     }
-    functionTabOrder = tabs.flatMap(({ id }) =>
-      id === "tools" ? [...sidebarApps.ids, id] : [id],
-    );
+    functionTabOrder = tabs.map(({ id }) => id);
     active =
       providers.some((p) => p.id === current) ||
       current === "reader" ||
@@ -975,6 +985,7 @@
     almanacMotion?.dispose();
     almanacMotion = null;
     renderedAlmanacKey = null;
+    dateContentKey = null;
     dateInfoMotion?.dispose();
     dateInfoMotion = null;
     WorkTimeApp.ui.numbers.settle(dateHeading);

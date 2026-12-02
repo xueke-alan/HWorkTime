@@ -185,7 +185,7 @@ WorkTimeApp.ui.createSidebarPanels = function ({
       )
     )
       return;
-    const commit = () => {
+    const commit = ({ startTime } = {}) => {
       if (disposed) return;
       if (settings.hidden) {
         WorkTimeApp.ui.overtimeApplication?.close();
@@ -194,7 +194,8 @@ WorkTimeApp.ui.createSidebarPanels = function ({
         document
           .getElementById("personalSettingsPane")
           .dispatchEvent(new Event("personal-settings-open"));
-        const source = WorkTimeApp.ui.sidebarApps?.collapseForSettings();
+        const source =
+          WorkTimeApp.ui.sidebarApps?.collapseForSettings(startTime);
         settings.hidden = false;
         editor.classList.add("is-page-settings-open", "is-settings-open");
         if (source) WorkTimeApp.ui.motion.syncEditorTitle();
@@ -278,28 +279,35 @@ WorkTimeApp.ui.createSidebarPanels = function ({
       restoreFocus = true,
       beforeOpen,
       destination = overview,
-      direction,
+      startTime,
       leadingRow,
       beforeEnter,
       afterEnter,
       beforeArrival,
       onFailed,
+      onCancelled,
     } = {},
   ) {
     desiredStack = next;
     const id = next.at(-1)?.id;
     const pane = panes.get(id);
+    const focusOrigin = document.activeElement;
     let wasOpen = true;
+    const rollback = () => {
+      if (pane?.open && !wasOpen) nativeCloses.get(id).call(pane);
+      render(stack);
+    };
     return transition.transition({
       scope: host,
       to: pane || destination,
-      getDirection: () => direction ?? (next.length > stack.length ? 1 : -1),
+      startTime,
       instant,
       leadingRow,
       beforeEnter,
-      prepare() {
-        // Keep a departing header's label and side button until it is hidden.
+      onExit() {
         if (!leadingRow) render(next);
+      },
+      prepare() {
         if (!pane) return beforeArrival?.();
         wasOpen = pane.open;
         beforeOpen?.();
@@ -314,6 +322,7 @@ WorkTimeApp.ui.createSidebarPanels = function ({
           (entry) => !next.some((item) => item.id === entry.id),
         );
         stack.splice(0, stack.length, ...next);
+        for (const entry of next) closeValues.delete(entry.id);
         // The departing real rows have finished and their page is now parked.
         // Owners may release view data without changing the exit animation.
         if (previous && previous !== id)
@@ -331,7 +340,16 @@ WorkTimeApp.ui.createSidebarPanels = function ({
       onEntered() {
         if (disposed) return;
         afterEnter?.();
-        if (!restoreFocus || desiredStack.at(-1)?.id !== id) return;
+        const focused = document.activeElement;
+        if (
+          !restoreFocus ||
+          desiredStack !== next ||
+          (focused &&
+            focused !== focusOrigin &&
+            focused !== document.body &&
+            !sidebar.contains(focused))
+        )
+          return;
         const target =
           focus?.isConnected && focus.getClientRects().length
             ? focus
@@ -347,10 +365,13 @@ WorkTimeApp.ui.createSidebarPanels = function ({
         pane?.dispatchEvent(new Event("sidebar-entered"));
       },
       onFailed() {
-        desiredStack = [...stack];
-        if (pane?.open && !wasOpen) nativeCloses.get(id).call(pane);
+        if (desiredStack === next) desiredStack = [...stack];
+        rollback();
         onFailed?.();
-        render(stack);
+      },
+      onCancelled({ committed }) {
+        if (!committed) rollback();
+        onCancelled?.();
       },
     });
   }
@@ -376,7 +397,6 @@ WorkTimeApp.ui.createSidebarPanels = function ({
         : [...desiredStack, { id, trigger: document.activeElement }];
     const instant = motionDuration === 0;
     if (instant) {
-      finishNavigationMotion();
       sidebar.classList.add("sidebar-navigation-instant");
       void sidebar.offsetWidth;
     }
@@ -398,19 +418,24 @@ WorkTimeApp.ui.createSidebarPanels = function ({
     if (disposed || !desiredStack.length) return;
     navigate([], { instant: !animate, restoreFocus });
   }
-  function showAgendaSidebar(page, { instant = false, handoff } = {}) {
+  function showAgendaSidebar(
+    page,
+    { instant = false, handoff, startTime } = {},
+  ) {
     if (disposed) return;
     const agenda = Boolean(page);
     agendaRequested = agenda;
+    const previousFocus = document.activeElement;
     if (
       host.contains(document.activeElement) ||
       (agenda && oaEntry.contains(document.activeElement))
     )
       WorkTimeApp.ui.workspaceViews.focusMenu();
+    const focusAfterHandoff = document.activeElement;
     if (agenda) oaEntry.inert = true;
     return navigate([], {
       destination: page || overview,
-      direction: agenda ? 1 : -1,
+      startTime,
       leadingRow: oaEntry,
       instant,
       restoreFocus: false,
@@ -424,14 +449,24 @@ WorkTimeApp.ui.createSidebarPanels = function ({
         if (agendaRequested !== agenda) return;
         agendaRequested = oaEntry.hidden;
         oaEntry.inert = agendaRequested;
+        if (
+          !agendaRequested &&
+          previousFocus?.isConnected &&
+          !sidebar.contains(document.activeElement) &&
+          document.activeElement === focusAfterHandoff
+        )
+          previousFocus.focus({ preventScroll: true });
       },
       beforeEnter() {
         // Keep the outgoing rows at their measured height until they leave.
         oaEntry.hidden = agenda;
+        oaEntry.setAttribute("aria-hidden", String(agenda));
       },
       afterEnter() {
         oaEntry.inert = agenda || agendaRequested;
-        oaEntry.setAttribute("aria-hidden", String(agenda));
+      },
+      onCancelled() {
+        oaEntry.inert = oaEntry.hidden || agendaRequested;
       },
     });
   }

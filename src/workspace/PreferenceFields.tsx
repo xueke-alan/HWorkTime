@@ -63,7 +63,11 @@ export function ThemeSetting() {
   const themes = WorkTimeApp.domain.preferences.themes;
   const selectedIndex = themes.findIndex((theme) => theme.id === setting.value);
   return (
-    <fieldset className="theme-settings" data-ui="fieldset">
+    <fieldset
+      className="theme-settings"
+      data-sidebar-motion-group=""
+      data-ui="fieldset"
+    >
       <legend>{t("copy.808b0205aa")}</legend>
       <Radio.Group
         disabled={setting.busy}
@@ -192,7 +196,11 @@ export default function PreferenceFields() {
   return (
     <>
       <ThemeSetting />
-      <div id="weather-settings" className="settings-field-row">
+      <div
+        id="weather-settings"
+        data-sidebar-motion-group=""
+        className="settings-field-row"
+      >
         <WeatherSetting />
       </div>
     </>

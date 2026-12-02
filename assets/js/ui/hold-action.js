@@ -12,7 +12,8 @@ WorkTimeApp.ui.createHoldAction = function ({
   let holding = false,
     completing = false,
     held = false,
-    disposed = false;
+    disposed = false,
+    revision = 0;
   let holdTimer, ringTimer, finishTimer, resetAnimation;
   function end() {
     clearTimeout(holdTimer);
@@ -52,20 +53,24 @@ WorkTimeApp.ui.createHoldAction = function ({
     resetAnimation = null;
     button.classList.remove("is-resetting");
     holding = true;
+    const press = ++revision;
     ringTimer = setTimeout(() => {
-      if (holding) button.classList.add("is-holding");
+      if (holding && press === revision) button.classList.add("is-holding");
     }, 200);
     holdTimer = setTimeout(() => {
+      if (!holding || press !== revision) return;
       held = true;
       completing = true;
       end();
       button.classList.add("is-completing");
       finishTimer = setTimeout(() => {
+        if (press !== revision || disposed) return;
         button.classList.remove("is-holding", "is-completing");
         completing = false;
-        if (!disposed) onLong();
+        if (button.isConnected && !button.disabled && enabled()) onLong();
       }, 450);
     }, 2000);
+    return true;
   }
   function release() {
     if (cancelShortAfterFeedback && button.classList.contains("is-holding"))
@@ -73,6 +78,7 @@ WorkTimeApp.ui.createHoldAction = function ({
     end();
   }
   function cancel() {
+    revision++;
     held = holding || completing || held;
     if (completing) {
       clearTimeout(finishTimer);
@@ -83,8 +89,7 @@ WorkTimeApp.ui.createHoldAction = function ({
   }
   events.listen(button, "pointerdown", (event) => {
     if (event.button !== 0) return;
-    button.setPointerCapture(event.pointerId);
-    start();
+    if (start()) button.setPointerCapture?.(event.pointerId);
   });
   events.listen(button, "pointermove", (event) => {
     if (!holding) return;
@@ -99,7 +104,9 @@ WorkTimeApp.ui.createHoldAction = function ({
   });
   events.listen(button, "pointerup", release);
   events.listen(button, "pointercancel", cancel);
-  events.listen(button, "lostpointercapture", end);
+  events.listen(button, "lostpointercapture", () => {
+    if (holding) cancel();
+  });
   events.listen(button, "blur", cancel);
   events.listen(window, "blur", cancel);
   events.listen(document, "visibilitychange", () => {
@@ -111,16 +118,18 @@ WorkTimeApp.ui.createHoldAction = function ({
   });
   events.handler(button, "onclick", (event) => {
     event.preventDefault();
-    if (completing || held) {
+    if (completing || (held && event.detail !== 0)) {
       held = false;
       return;
     }
+    held = false;
     end();
-    if (!disposed) onShort();
+    if (!disposed && !button.disabled && enabled()) onShort();
   });
   function dispose() {
     if (disposed) return;
     disposed = true;
+    revision++;
     events.dispose();
     clearTimeout(holdTimer);
     clearTimeout(ringTimer);

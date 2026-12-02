@@ -259,7 +259,12 @@ async function verify() {
   );
   assert.deepEqual(
     reveals.map((effect) => effect.options.delay),
-    [0, 160, 320],
+    [0, 0, 0],
+  );
+  assert(
+    [control, ...reveals].every(
+      (effect) => effect.startTime === control.startTime,
+    ),
   );
   assert.ok(reveals.every((effect) => effect.options.duration >= 600));
   assert.equal(
@@ -274,12 +279,9 @@ async function verify() {
   );
   assert.equal(content.keyframes[0].opacity, "0");
   assert.equal(content.keyframes[0].translate, "0px 12px");
-  assert.equal(
-    left.startTime,
-    undefined,
-    "Start at the first paint, not a stale timeline timestamp",
-  );
-  assert.equal(content.startTime, undefined);
+  assert.equal(left.startTime, 100);
+  assert.equal(right.startTime, left.startTime);
+  assert.equal(content.startTime, 100);
   f.checkBackground();
   await f.finish();
   assert.equal(
@@ -350,6 +352,22 @@ async function verify() {
   await flush();
   revealInterrupted.checkRestored();
 
+  const reopened = setup();
+  reopened.focus.toggle();
+  await reopened.finish();
+  reopened.focus.close();
+  reopened.focus.toggle();
+  await reopened.finish();
+  assert.equal(reopened.focus.isOpen, true);
+  assert.equal(reopened.panel.parentElement, reopened.document.body);
+  assert.deepEqual(
+    reopened.changes,
+    [true],
+    "Reopening keeps the live node in its focused host",
+  );
+  reopened.focus.close({ animate: false });
+  reopened.checkRestored();
+
   const returningInterrupted = setup();
   returningInterrupted.focus.toggle();
   await returningInterrupted.finish();
@@ -378,7 +396,7 @@ async function verify() {
     );
     assert.deepEqual(
       other.effects.slice(3).map((effect) => effect.options.delay),
-      [0, 160, 320],
+      [0, 0, 0],
     );
     await other.finish();
     other.focus.close();
@@ -479,8 +497,8 @@ async function verify() {
   assert.equal(slow.panel.parentElement === slow.document.body, true);
   assert.deepEqual(
     backdated,
-    [],
-    "Let native effects begin together at the next paint",
+    [100, 100, 900, 900, 900, 900],
+    "Tracks share their phase clock, and layout handoff takes a fresh clock",
   );
   assert.equal(
     slow.document.body.classList.contains("is-countdown-transitioning"),

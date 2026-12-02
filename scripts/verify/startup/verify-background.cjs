@@ -347,7 +347,17 @@ assert.equal(
   "Repeated mount must not create another context",
 );
 assert.equal(normal.frames.size, 1);
+const obsoleteFrame = [...normal.frames.values()][0];
 normal.theme("37,99,166");
+const currentFrame = [...normal.frames.keys()][0];
+const beforeRestart = normal.draws.length;
+obsoleteFrame(5000);
+assert.equal(normal.frames.size, 1);
+assert(
+  normal.frames.has(currentFrame),
+  "An obsolete callback cannot replace the current RAF",
+);
+assert.equal(normal.draws.length, beforeRestart);
 assert.deepEqual(normal.values.u_color, [37 / 255, 99 / 255, 166 / 255]);
 normal.theme("");
 assert.deepEqual(normal.values.u_color, [21 / 255, 126 / 255, 104 / 255]);

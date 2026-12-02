@@ -1,0 +1,20 @@
+diff --git a/dist/index.mjs b/dist/index.mjs
+index ba5137a08a70ad3507d80f7cedc14aca0c8e858c..5b01adf73a7d6926c723f71f70f33657671aa60c 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -3,7 +3,6 @@ var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { en
+ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
+ import yaml from "js-yaml";
+ import ClipperLib from "clipper-lib";
+-import cvModule from "@techstark/opencv-js";
+ function readString(bytes, start, length) {
+   let output = "";
+   for (let index = start; index < start + length; index += 1) {
+@@ -1335,6 +1334,7 @@ function cropByPoly(cv, srcMat, poly) {
+ }
+ let cachedCvPromise = null;
+ async function getOpenCv() {
++  const { default: cvModule } = await import("@techstark/opencv-js");
+   let cv;
+   if (cvModule instanceof Promise) {
+     cv = await cvModule;

@@ -157,6 +157,22 @@
 
 修改源模块后运行 `npm run prepare:assets` 同步运行包与 `offline-shell.js`；发布构建会根据打包后的真实 URL 重建离线清单。可使用 `node scripts/verify/games/verify-game-prefetch.cjs`、`node scripts/verify/site/verify-offline-shell.cjs` 和 `node scripts/verify/startup/verify-deferred-styles.cjs` 验证调度、HTTP 断网启动及延迟样式；后两项追加 `_site` 验证发布产物。首屏 CSS 上限收紧为 325 KB。
 
+## 在其他功能中使用 Emoji Kitchen
+
+公共入口为 `WorkTimeApp.services.emojiKitchen`。素材库收录 10,000 张 128 × 128 的透明 WebP。已知编号时，`get(id)` 同步返回图片地址。首次抽图或查询详情时才读取索引，多个功能共用这一份索引。调用方决定图片何时显示。
+
+```js
+const kitchen = WorkTimeApp.services.emojiKitchen;
+image.src = kitchen.get("EK-00042").url;
+const { items, complete } = await kitchen.sample(6, { exclude: ["EK-00042"] });
+```
+
+`sample` 默认在同批内避开重复主体家族和轮廓，可用 `category` 限定类别（如「动物」），候选不足时返回实际结果并将 `complete` 设为 `false`。`describe(id)` 和抽样结果都包含 `id`、`url`、`emoji`（两个原始表情）、`category`、`family` 和 `shape`。保存作品时记录编号，恢复时用编号取图。
+
+在「设置 → 常规 → 离线应用」中可下载或移除共享素材库。只下载记忆翻牌时，离线新局从随游戏提供的 24 张图中抽取。完整素材库按 63 个分卷下载、校验，并在重试时复用已完成的分卷。
+
+画稿来自 Google Emoji Kitchen。精选包内的「精选清单.csv」记录原图地址、组合键、编号及文件摘要。日常构建从仓库中的 WebP 生成下载分卷。可用 `python scripts/site/import-emoji-kitchen.py 精选包.zip --verify-site _site` 对照原清单校验发布产物。
+
 ## 单词学习的本地词典
 
 在 `OutResource` 放好六本 MDX/MDD 文件，运行 `pnpm run prepare:vocabulary`。随后在摸摸背单词设置中绑定生成的目录 `OutResource/HWorkTime-LocalDictionary`。词典正文、录音和缺项统计保存在本地包内。

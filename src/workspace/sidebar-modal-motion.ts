@@ -7,4 +7,10 @@ export const sidebarModalMotion = {
 
 // Ant Design uses page coordinates and treats (0, 0) as the panel center.
 // Supplying a fallback avoids using Ant Design's last global click position.
-export const sidebarModalCenter: SidebarModalOrigin = { x: 0, y: 0 };
+const sidebarModalCenter: SidebarModalOrigin = { x: 0, y: 0 };
+
+export function resolveSidebarModalOrigin(origin?: SidebarModalOrigin) {
+  return origin && Number.isFinite(origin.x) && Number.isFinite(origin.y)
+    ? origin
+    : sidebarModalCenter;
+}

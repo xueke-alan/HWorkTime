@@ -1,0 +1,491 @@
+.game-screw-sort {
+  width: min(100%, 76rem);
+  margin: auto;
+  container-type: inline-size;
+}
+.game-screw-sort [hidden] {
+  display: none !important;
+}
+.screw-play {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(9rem, 25%, 15.5rem);
+  align-items: start;
+  gap: clamp(0.5rem, 2cqw, 1.5rem);
+}
+.screw-side {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 0.8rem;
+  box-sizing: border-box;
+  padding: clamp(0.65rem, 1.6cqw, 1.15rem);
+  border: 1px solid var(--line);
+  border-radius: 1.15rem;
+  background: var(--panel, white);
+  overflow-wrap: anywhere;
+}
+.screw-side .game-help-screen {
+  justify-content: flex-start;
+  text-align: start;
+  padding: 0.65rem;
+  gap: 0.5rem;
+}
+.screw-panel-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--line);
+}
+.screw-panel-tools .game-button {
+  min-width: 0;
+  min-height: 2rem;
+  height: auto;
+  padding: 0.25rem;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  white-space: normal;
+}
+.screw-panel-tools .game-icon-button {
+  width: 2rem;
+  margin-inline-start: auto;
+}
+.screw-panel-tools > button::before {
+  content: "";
+  width: 0.4em;
+  height: 0.4em;
+  border: solid currentColor;
+  border-width: 0 0 1.5px 1.5px;
+  transform: rotate(45deg);
+}
+.screw-header h3 {
+  margin: 0.18rem 0 0;
+  font-size: clamp(1.1rem, 2.4cqw, 1.45rem);
+  line-height: 1.25;
+}
+.screw-header small,
+.screw-timer,
+.screw-hint {
+  color: var(--muted);
+}
+.screw-side .screw-timer {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.4rem;
+  height: auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0.55rem 0.7rem;
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+}
+.screw-timer dt {
+  font-size: var(--text-small);
+}
+.screw-timer dd {
+  margin: 0;
+  font: 650 1.45rem/1.15 var(--font-numeric);
+  color: var(--ink);
+}
+.screw-court {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(0.9rem, 3%, 2rem);
+  padding: clamp(0.35rem, 1.5cqw, 1rem);
+  border: 1px solid #b9c6d4;
+  border-radius: 1.15rem;
+  background: #eaf1f7;
+}
+.screw-stage {
+  overflow: hidden;
+  padding: 0.35rem 0.15rem 0.65rem;
+  border-radius: 0.85rem;
+  background: radial-gradient(ellipse at 45% 33%, #fffdf8, #f0f5fb 82%);
+  box-shadow: inset 0 0 0 1px #dde5ee;
+}
+.screw-board {
+  position: relative;
+  isolation: isolate;
+  width: min(100%, clamp(32rem, 78svh, 42rem));
+  margin: 0.4rem auto;
+}
+.screw-plank {
+  position: absolute;
+  pointer-events: none;
+}
+.screw-face {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1.6px #67769366);
+}
+.screw-face .screw-cut {
+  fill: var(--piece-fill);
+  fill-opacity: 0.84;
+  stroke: #fffcfa;
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+  pointer-events: fill;
+}
+.screw-plank[data-tint="y"] {
+  --piece-fill: #ffe69b;
+}
+.screw-plank[data-tint="p"] {
+  --piece-fill: #ffa8bc;
+}
+.screw-plank[data-tint="b"] {
+  --piece-fill: #8bceff;
+}
+.screw-plank[data-tint="m"] {
+  --piece-fill: #86e5d7;
+}
+.screw-plank[data-tint="l"] {
+  --piece-fill: #d6b6f5;
+}
+.screw-plank[data-tint="g"] {
+  --piece-fill: #afdfa4;
+}
+.game-screw-sort [data-color="A"] {
+  --metal: #b791ff;
+  --rim: #644785;
+}
+.game-screw-sort [data-color="B"] {
+  --metal: #ffbe50;
+  --rim: #865332;
+}
+.game-screw-sort [data-color="C"] {
+  --metal: #40d7ce;
+  --rim: #396e71;
+}
+.game-screw-sort [data-color="D"] {
+  --metal: #6aaeff;
+  --rim: #415d89;
+}
+.game-screw-sort [data-color="E"] {
+  --metal: #ff728b;
+  --rim: #823e54;
+}
+.game-screw-sort [data-color="F"] {
+  --metal: #78d987;
+  --rim: #486944;
+}
+.game-screw-sort [data-color="G"] {
+  --metal: #afbac6;
+  --rim: #506073;
+}
+.game-screw-sort [data-color="H"] {
+  --metal: #efabd6;
+  --rim: #885876;
+}
+.game-screw-sort [data-color="I"] {
+  --metal: #f1e068;
+  --rim: #7c702d;
+}
+.game-screw-sort [data-color="J"] {
+  --metal: #c58562;
+  --rim: #674436;
+}
+.screw-head,
+.screw-flight-head {
+  appearance: none;
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--rim);
+  border-radius: 50%;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  color: var(--rim);
+  background:
+    radial-gradient(circle at 35% 20%, #ffffffb0, transparent 48%), var(--metal);
+  box-shadow:
+    inset 0 -2px 1px var(--rim),
+    inset 0 1px 1px #fff,
+    0 1px 2px #513b316b;
+}
+.screw-head {
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.screw-head:disabled {
+  pointer-events: none;
+  cursor: default;
+  opacity: 1;
+}
+.screw-head::before,
+.screw-head::after,
+.screw-flight-head::before,
+.screw-flight-head::after {
+  content: "";
+  position: absolute;
+  left: 24%;
+  top: 40%;
+  width: 52%;
+  height: 16%;
+  border-radius: 1px;
+  background: var(--rim);
+  transform: rotate(-13deg);
+}
+.screw-head::after,
+.screw-flight-head::after {
+  transform: rotate(77deg);
+}
+.screw-head span,
+.screw-flight-head span {
+  position: absolute;
+  bottom: 0;
+  right: 6%;
+  font: bold clamp(6px, 1.4cqw, 9px)/1 sans-serif;
+}
+.screw-head:enabled:hover {
+  filter: brightness(1.13);
+}
+.screw-head:focus-visible {
+  outline: 3px solid #243247;
+  outline-offset: 2px;
+}
+.screw-scar {
+  pointer-events: none;
+  padding: 0;
+  border: 0;
+  position: absolute;
+  border-radius: 50%;
+  background: #55658738;
+  box-shadow: inset 0 0 0 1.6px #ffffffe0;
+  box-sizing: border-box;
+}
+.screw-scar > * {
+  display: none;
+}
+.screw-flight {
+  position: absolute;
+  pointer-events: none;
+  z-index: 4;
+}
+.screw-flight-head {
+  inset: 0;
+}
+.screw-thread {
+  position: absolute;
+  left: 34%;
+  bottom: 43%;
+  width: 32%;
+  height: 67%;
+  border-radius: 20% 20% 48% 48%;
+  transform-origin: center bottom;
+  background:
+    repeating-linear-gradient(158deg, transparent 0 2px, #4d5874a8 2.5px 4px),
+    linear-gradient(90deg, #8895ac, #f1f5fd 45%, #8490a8);
+}
+.screw-rack {
+  display: grid;
+  justify-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  padding: 0.55rem 0.2rem 0.2rem;
+}
+.screw-case-line {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: clamp(0.25rem, 1cqw, 0.6rem);
+  width: min(100%, 20rem);
+  min-height: 2.75rem;
+  padding-top: 0.45rem;
+}
+.screw-box {
+  --case-edge: color-mix(in srgb, var(--rim) 44%, white);
+  position: relative;
+  box-sizing: border-box;
+  flex: 0 1 6rem;
+  min-width: 0;
+  max-width: 32%;
+  padding: 0.7rem clamp(0.16rem, 0.8cqw, 0.5rem) 0.38rem;
+  border: 1px solid var(--case-edge);
+  border-radius: 0.55rem;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--metal) 19%, white) 0 21%,
+    color-mix(in srgb, var(--metal) 32%, white) 22% 100%
+  );
+  box-shadow:
+    inset 0 -2px 0 #4548720e,
+    0 1px 2px #46577115;
+}
+.screw-case-line[data-capacity="3"] {
+  width: min(100%, 26rem);
+}
+.screw-box::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 33%;
+  width: 34%;
+  height: 0.33rem;
+  box-sizing: border-box;
+  border: 2px solid var(--case-edge);
+  border-bottom: 0;
+  border-radius: 0.28rem 0.28rem 0 0;
+}
+.screw-box::after {
+  content: attr(data-mark);
+  position: absolute;
+  inset: 0 0 auto;
+  text-align: center;
+  color: var(--rim);
+  font: 700 0.52rem/1 sans-serif;
+}
+.screw-sockets,
+.screw-tray {
+  display: grid;
+  align-items: center;
+  gap: clamp(2px, 0.4cqw, 5px);
+}
+.screw-sockets {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.screw-tray {
+  box-sizing: border-box;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  width: min(100%, 9rem);
+  padding: 0.3rem 0.45rem;
+  border: 1px solid #d4ccde;
+  border-radius: 2rem;
+  background: #eee9f2;
+}
+.screw-hole {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  width: 100%;
+  border-radius: 50%;
+  background: #4d44671f;
+  box-shadow:
+    inset 0 1px 2px #40345536,
+    0 1px 0 #fffc;
+}
+.screw-hole > .screw-head {
+  inset: 0;
+  pointer-events: none;
+}
+.screw-hole > .screw-head span {
+  font-size: clamp(5px, 0.8cqw, 7px);
+}
+.screw-case-lock {
+  position: absolute;
+  left: 50%;
+  top: 55%;
+  width: 1.45rem;
+  height: 1.45rem;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--metal) 16%, white);
+  box-shadow: 0 0 0 1px var(--case-edge);
+  color: var(--rim);
+  z-index: 1;
+}
+.screw-case-lock::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 0.42rem);
+  top: calc(50% - 0.06rem);
+  width: 0.84rem;
+  height: 0.62rem;
+  border-radius: 0.15rem;
+  background:
+    radial-gradient(circle at 50% 46%, white 0 1px, transparent 1.3px),
+    currentColor;
+}
+.screw-shackle {
+  position: absolute;
+  left: calc(50% - 0.3rem);
+  bottom: 50%;
+  width: 0.6rem;
+  height: 0.51rem;
+  box-sizing: border-box;
+  border: 2px solid currentColor;
+  border-bottom: 0;
+  border-radius: 0.35rem 0.35rem 0 0;
+  transform-origin: bottom right;
+}
+.screw-hint {
+  margin: 0;
+  font-size: var(--text-small);
+  line-height: 1.55;
+}
+.screw-hint.is-blocked {
+  font-weight: 650;
+  color: var(--ink);
+}
+.screw-cover {
+  min-width: 0;
+}
+.screw-result {
+  display: grid;
+  gap: 0.65rem;
+  color: var(--ink);
+}
+.screw-result h3 {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--theme-accent-dark, #116d59);
+}
+.screw-sort-result-actions {
+  display: grid;
+  gap: 0.4rem;
+}
+.screw-side [data-screw-sort-action="continue"] {
+  --game-button-fill: var(--accent, #18785f);
+  background: var(--game-button-fill);
+  border-color: var(--game-button-fill);
+  color: var(--ui-on-accent, white);
+}
+.screw-side [data-screw-sort-action="continue"]:hover {
+  background: var(--theme-accent-dark, #116d59);
+  color: var(--ui-on-accent, white);
+}
+.screw-levels {
+  grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr));
+}
+.screw-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(4.8rem, 100%), 1fr));
+  gap: 0.4rem;
+}
+.screw-controls .game-button,
+.screw-sort-result-actions .game-button {
+  min-width: 0;
+  min-height: var(--control-height);
+  height: auto;
+  padding: 0.4rem;
+  white-space: normal;
+}
+@container (max-width: 32rem) {
+  .screw-play {
+    grid-template-columns: minmax(0, 1fr) minmax(6.5rem, 26%);
+  }
+  .screw-side {
+    gap: 0.5rem;
+    padding: 0.45rem;
+  }
+  .screw-header h3 {
+    font-size: 1.05rem;
+  }
+  .screw-side .screw-timer {
+    padding: 0.4rem;
+  }
+}

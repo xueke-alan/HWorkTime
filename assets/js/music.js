@@ -26,12 +26,12 @@ WorkTimeApp.ui.music = (() => {
               throw error;
             });
         await pending;
-        if (!current()) return;
+        if (!current() || options?.valid?.() === false) return;
         if (WorkTimeApp.ui.music === loader)
           throw Error("Player did not initialize");
         await WorkTimeApp.ui.music.open(options);
       } catch {
-        if (entry && current()) {
+        if (entry && current() && options?.valid?.() !== false) {
           entry.dataset.hint = "detail";
           entry.dataset.hintText = WorkTimeApp.ui.musicText("loadFailed");
           entry.setAttribute("aria-label", entry.dataset.hintText);

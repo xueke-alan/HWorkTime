@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 from urllib.parse import unquote
 
-from mdict_extract import Markup, ancestors
+from mdict_extract import Element, Markup, ancestors, clean
 
 
 REVIEWS = Path(__file__).with_name("reviewed-pronunciations.tsv")
@@ -51,12 +51,19 @@ def reviewed_reading(review, dictionaries, audio):
         if key != entry:
             continue
         for node in Markup(raw).root.walk():
-            if unquote(node.attrs.get("href", "")) == "sound://" + reference and matches_accent(
-                source, node, reference, accent
-            ):
-                if clip := audio.add(source, reference):
-                    reading = {"source": {"dictionary": source, "entry": entry}, "audio": clip}
-                    if review["ipa"]:
-                        reading["ipa"] = review["ipa"]
-                    return reading
+            if unquote(node.attrs.get("href", "")) != "sound://" + reference:
+                continue
+            if source == "oxford" and review["id"].startswith("phrase:"):
+                item = next((parent for parent in ancestors(node) if parent.tag == "li"), None)
+                if not (item and "examples" in item.parent.classes and "pron-" + accent in node.classes
+                        and any(isinstance(child, Element) and "x" in child.classes
+                                and clean(child.text()) == review["word"] for child in item.children)):
+                    continue
+            elif not matches_accent(source, node, reference, accent):
+                continue
+            if clip := audio.add(source, reference):
+                reading = {"source": {"dictionary": source, "entry": entry}, "audio": clip}
+                if review["ipa"]:
+                    reading["ipa"] = review["ipa"]
+                return reading
     raise ValueError(f"Reviewed original recording unavailable: {review['id']} {accent} {entry} {reference}")

@@ -13,6 +13,7 @@
     revealed = false,
     shaders = [],
     frame = null,
+    frameRevision = 0,
     lastTick = null,
     lastDraw = null,
     time = 0,
@@ -75,6 +76,7 @@
   `;
 
   function stop() {
+    frameRevision++;
     if (frame !== null) cancelAnimationFrame(frame);
     frame = lastTick = lastDraw = null;
   }
@@ -139,10 +141,11 @@
   function updateTheme() {
     synchronize();
   }
-  function draw(timestamp = performance.now()) {
+  function draw(timestamp = performance.now(), revision = frameRevision) {
+    if (revision !== frameRevision) return;
     frame = null;
     if (disposed || !revealed || contextLost || document.hidden) return;
-    frame = requestAnimationFrame(draw);
+    frame = requestAnimationFrame((next) => draw(next, revision));
     if (lastTick !== null && timestamp - lastTick < interval) return;
     if (lastDraw !== null)
       time += Math.max(0, Math.min(100, timestamp - lastDraw)) / 1000;

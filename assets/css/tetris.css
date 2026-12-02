@@ -1,0 +1,202 @@
+.game-tetris {
+  height: 100%;
+  min-height: 0;
+  container-type: size;
+}
+.tetris-layout {
+  --panel-gap: clamp(3px, 1cqw, .75rem);
+  --button-gap: clamp(2px, .6cqw, .35rem);
+  --button-size: min(var(--control-height), 9cqw);
+  --sidebar-width: calc(3 * var(--button-size) + 2 * var(--button-gap));
+  /* Reserve four cells for the preview and ten for the board. */
+  --cell: min(5cqh, calc((100cqw - var(--sidebar-width) - 2 * var(--panel-gap) - 12px) / 14));
+  display: grid;
+  grid-template: "preview board sidebar" auto / calc(4 * var(--cell) + 12px) calc(10 * var(--cell)) var(--sidebar-width);
+  justify-content: center;
+  align-items: start;
+  gap: var(--panel-gap);
+}
+.tetris-sidebar, .tetris-hud {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--button-gap);
+  min-height: 0;
+}
+.tetris-sidebar { grid-area: sidebar; }
+.tetris-sidebar .tetris-ai {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--button-size);
+  padding-inline: .25em;
+}
+.tetris-hud .game-stat {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: .25rem;
+}
+.tetris-controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--button-gap);
+  min-height: 0;
+}
+.tetris-controls .game-icon-button {
+  width: 100%;
+  height: var(--button-size);
+  min-width: 0;
+}
+.tetris-card {
+  grid-area: preview;
+  box-sizing: border-box;
+  display: grid;
+  justify-items: center;
+  gap: .35rem;
+  padding: .35rem 5px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
+  background: var(--theme-surface-subtle, #f3f8f5);
+  color: var(--theme-text-muted, var(--muted));
+  font-size: var(--text-small);
+  text-align: center;
+}
+.tetris-slot {
+  display: grid;
+  place-items: center;
+  width: calc(4 * var(--cell));
+  height: calc(2 * var(--cell));
+}
+.tetris-shape {
+  --preview-cell: calc(var(--cell) * .7);
+  display: grid;
+  grid-auto-columns: var(--preview-cell);
+  grid-auto-rows: var(--preview-cell);
+}
+.tetris-board {
+  grid-area: board;
+  position: relative;
+  width: calc(10 * var(--cell));
+  height: calc(20 * var(--cell));
+  background: #fffdf8;
+  border-radius: .35rem;
+  box-shadow: 0 0 0 1px #adbcc4;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+.tetris-board:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tetris-grid, .tetris-effects {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(10,minmax(0,1fr));
+  grid-template-rows: repeat(20,minmax(0,1fr));
+}
+.tetris-effects { pointer-events: none; overflow: hidden; }
+.tetris-trail {
+  margin-inline: 8%;
+  border-radius: 2px;
+  background: linear-gradient(to bottom, transparent, var(--fill));
+  transform-origin: bottom;
+  animation: tetris-trail 100ms ease-out both;
+}
+.tetris-grid > .tetris-impact {
+  transform-origin: bottom;
+  animation: tetris-impact 90ms ease-out both;
+}
+.tetris-sweep, .tetris-fall {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+}
+.tetris-sweep {
+  position: relative;
+  z-index: 2;
+  overflow: hidden;
+  animation: tetris-sweep 300ms ease-out both;
+}
+.tetris-sweep > .tetris-tile {
+  animation: tetris-ripple 135ms cubic-bezier(.2, .65, .3, 1) var(--ripple-delay) both;
+}
+.tetris-sweep::after {
+  content: "";
+  position: absolute;
+  inset: 44% -5% 44% auto;
+  width: 20%;
+  border-radius: 100%;
+  background: linear-gradient(90deg, var(--edge), #fffdf6 52%, var(--fill));
+  box-shadow: 0 0 4px var(--fill);
+  animation: tetris-wave 144ms linear 20ms both;
+}
+.tetris-sweep:is([data-lines="2"], [data-lines="3"], [data-lines="4"])::after {
+  box-shadow: 0 -2px 0 var(--fill), 0 2px 0 var(--fill), 0 0 5px var(--edge);
+}
+.tetris-fall {
+  animation: tetris-fall 145ms cubic-bezier(.32, 0, .28, 1) 155ms both;
+}
+.tetris-grid > .is-falling { visibility: hidden; }
+@keyframes tetris-trail {
+  from { opacity: .52; transform: scaleY(1); }
+  to { opacity: 0; transform: scaleY(.65); }
+}
+@keyframes tetris-impact {
+  0% { transform: scaleY(1); }
+  45% { transform: scaleY(.82); }
+  100% { transform: scaleY(1); }
+}
+@keyframes tetris-sweep {
+  0%, 80% { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes tetris-ripple {
+  from { transform: scaleY(1); }
+  32% { background-color: color-mix(in srgb, var(--fill) 60%, white); }
+  to { transform: scaleY(.09); opacity: 0; }
+}
+@keyframes tetris-wave {
+  from { transform: translateX(0); opacity: 0; }
+  12%, 88% { opacity: .95; }
+  to { transform: translateX(-450%); opacity: 0; }
+}
+@keyframes tetris-fall {
+  from { transform: translateY(var(--fall-from)); }
+  to { transform: translateY(0); }
+}
+.tetris-grid > span { box-shadow: inset -1px -1px #dce4e8; }
+.game-tetris [data-piece="I"] { --fill: #aadfe4; --edge: #558d98; }
+.game-tetris [data-piece="J"] { --fill: #afc9eb; --edge: #607fa5; }
+.game-tetris [data-piece="L"] { --fill: #f6c998; --edge: #ab7950; }
+.game-tetris [data-piece="O"] { --fill: #f1df98; --edge: #a98e4b; }
+.game-tetris [data-piece="S"] { --fill: #bbdcb8; --edge: #72966d; }
+.game-tetris [data-piece="T"] { --fill: #d7c2e7; --edge: #9279a6; }
+.game-tetris [data-piece="Z"] { --fill: #f0babd; --edge: #a97078; }
+.tetris-grid > [data-piece]:not([data-piece=""]), .tetris-tile {
+  box-sizing: border-box;
+  border: 1px solid var(--edge);
+  border-radius: 2px;
+  background: var(--fill);
+  box-shadow: inset 1px 1px rgb(255 255 255 / 56%);
+}
+.tetris-grid > [data-piece].is-ghost {
+  border: 1px dashed var(--edge);
+  background: transparent;
+  box-shadow: none;
+}
+.tetris-cover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .65rem;
+  padding: .55rem;
+  text-align: center;
+  color: #344751;
+  background: rgb(255 253 248 / 92%);
+}
+.tetris-cover[hidden], .tetris-warning:empty { display: none; }
+.tetris-cover h3, .tetris-cover p { margin: 0; }
+.tetris-cover p, .tetris-warning { font-size: var(--text-small); }
+.tetris-warning { color: var(--ink); margin: 0; }

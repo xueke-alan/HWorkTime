@@ -78,19 +78,20 @@ export function createAlmanacMotion(panel: HTMLElement) {
       box: element.getBoundingClientRect(),
     }));
     const batch = generation;
+    const startTime = document.timeline?.currentTime;
     const run = (
       element: HTMLElement,
       frames: Keyframe[],
       duration: number,
     ) => {
       if (typeof element.animate !== "function") return;
-      animations.push(
-        element.animate(frames, {
-          duration,
-          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-          fill: "both",
-        }),
-      );
+      const effect = element.animate(frames, {
+        duration,
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        fill: "both",
+      });
+      animations.push(effect);
+      if (typeof startTime === "number") effect.startTime = startTime;
     };
     try {
       current.forEach((element, index) => {

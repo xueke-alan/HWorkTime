@@ -28,6 +28,7 @@ export interface ApplicationFields {
 
 export const cachedKeys = [
   "projectGroup",
+  "projectName",
   "name",
   "employeeId",
   "officeLocation",
@@ -49,7 +50,9 @@ export const templateFields = [
   "requirementScreenshot",
 ] as const;
 
-export function cacheFields(fields: ApplicationFields) {
+export function cacheFields(
+  fields: Pick<ApplicationFields, (typeof cachedKeys)[number]>,
+) {
   return Object.fromEntries(cachedKeys.map((key) => [key, fields[key]]));
 }
 
@@ -173,7 +176,8 @@ export function templateValues(
     overtimeContent: fields.overtimeContent.trim(),
     projectName: fields.projectName.trim(),
     overtimeDays: fields.overtimeDays,
-    averageHours: hoursWithUnit(fields.averageHours),
+    averageHours:
+      fields.averageHours === "" ? "" : String(Number(fields.averageHours)),
   };
 }
 

@@ -40,7 +40,7 @@ export default function SettingsSwitcher() {
     return () => observer.disconnect();
   }, []);
   return (
-    <div className="settings-option-bar">
+    <div className="settings-option-bar" data-sidebar-region-chrome="">
       <ToolbarSegmented<Setting>
         className="settings-option-switcher"
         aria-labelledby="pageSettingsTitle"

@@ -390,7 +390,10 @@ async function verify({
       i18n: { t: (key) => key, locale: "zh-CN" },
       services: { gameArchive: { initialize: () => Promise.resolve() } },
       games: {
-        get: (id) => (id === "game-2048" ? game : null),
+        get: (id) =>
+          ["game-2048", "game-doudizhu", "game-paodekuai"].includes(id)
+            ? game
+            : null,
         list: () => [{ id: "game-2048" }],
         load: (...args) => load(...args),
       },
@@ -1019,6 +1022,23 @@ async function verify({
     );
   }
 
+  load = async () => game;
+  for (const id of ["game-doudizhu", "game-paodekuai"]) {
+    const opening = launch(id);
+    await finishTracks();
+    await finishTracks();
+    await opening;
+    assert.equal(gameShell.dataset.state, "open");
+    assert.equal(session.container, gameContent);
+    assert.equal(workspace.classList.contains("is-game-panel"), true);
+    assert.equal(document.activeElement, exitButton);
+    exit();
+    await finishTracks();
+    await finishTracks();
+    assert.equal(session.signal.aborted, true);
+    assert.equal(gameShell.dataset.state, "closed");
+    assert.equal(document.activeElement, trigger);
+  }
   load = async () => {
     throw Error("offline");
   };

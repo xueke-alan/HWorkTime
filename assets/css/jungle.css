@@ -43,29 +43,6 @@
 .jungle-thinking[data-side="blue"] {
   color: var(--jungle-blue);
 }
-.jungle-thinking-icon {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  fill: currentColor;
-}
-.jungle-thinking[data-active] .jungle-thinking-icon {
-  animation: jungle-thinking-breathe 2.4s ease-in-out infinite;
-  transform-origin: center;
-}
-.jungle-thinking[data-active] .jungle-thinking-gear {
-  animation: jungle-thinking-spin 3s linear infinite;
-  transform-box: fill-box;
-  transform-origin: center;
-}
-@keyframes jungle-thinking-breathe {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.035); }
-}
-@keyframes jungle-thinking-spin {
-  to { transform: rotate(360deg); }
-}
 .jungle-setup .jungle-actions { margin-top: .25rem; }
 .game-jungle .jungle-setup [data-jungle-action="start"] { min-height: 3rem; padding-inline: 1.5rem; }
 .game-jungle .jungle-choice-row [data-jungle-action="human-1"] { --game-button-edge: #b4504060; --game-button-fill: #b4504010; --game-button-hover: #ad3734; --game-button-hover-ink: #fff; color: var(--jungle-red); }

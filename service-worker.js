@@ -32,6 +32,7 @@ function matchesAssetType(response, type) {
 }
 async function appReady(app) {
   if (!(await caches.match(marker, { cacheName: app.cache }))) return false;
+  if (app.id === "emoji-kitchen") return true;
   const cache = await caches.open(app.cache);
   const urls = new Set((await cache.keys()).map(({ url }) => url));
   return app.files.every((file) => urls.has(absoluteUrl(file)));
@@ -62,8 +63,7 @@ function appCacheNames(app, names) {
       /^[a-f0-9]{16}$/.test(name.slice(prefix.length)),
   );
 }
-async function verifyResponse(file, response) {
-  const spec = SHELL.resources[file];
+async function verifyResponse(file, response, spec = SHELL.resources[file]) {
   if (
     !response?.ok ||
     !matchesAssetType(response, executableAssetType(file.split("?")[0]))
@@ -99,13 +99,77 @@ async function appDownload(app) {
       }
       await cache.put(url, response);
     }
+    if (app.id === "emoji-kitchen") await downloadKitchenVolumes(app, cache);
     await cache.put(marker, new Response(app.id));
   } catch (error) {
-    await caches.delete(app.cache);
+    // Verified kitchen volumes have immutable URLs and can resume individually.
+    if (app.id !== "emoji-kitchen") await caches.delete(app.cache);
     throw error;
   }
   for (const name of appCacheNames(app, await caches.keys()))
     if (name !== app.cache) await caches.delete(name).catch(() => {});
+}
+async function downloadKitchenVolumes(app, cache) {
+  const manifest = await cache.match(absoluteUrl(app.base + "volumes.json"));
+  const specs = await manifest.json();
+  if (specs.length !== Math.ceil(app.count / app.perVolume))
+    throw Error("Invalid artwork volumes");
+  let next = 0,
+    failed;
+  async function worker() {
+    while (!failed && next < specs.length) {
+      const i = next++;
+      const file = app.base + "pack/" + i + ".bin";
+      const url = absoluteUrl(file);
+      try {
+        if (await verifyResponse(file, await cache.match(url), specs[i]))
+          continue;
+        const response = await fetch(new Request(url, { cache: "reload" }));
+        if (!(await verifyResponse(file, response, specs[i])))
+          throw Error("Invalid artwork volume " + i);
+        await cache.put(url, response);
+      } catch (error) {
+        failed = error;
+      }
+    }
+  }
+  await Promise.all([worker(), worker()]);
+  if (failed) throw failed;
+}
+async function kitchenPicture(request, app, number) {
+  // Serve a small Blob slice. Never unpack a whole library or enumerate its cached keys.
+  try {
+    if (await caches.match(marker, { cacheName: app.cache })) {
+      const index = number - 1;
+      const response = await caches.match(
+        absoluteUrl(
+          app.base + "pack/" + Math.floor(index / app.perVolume) + ".bin",
+        ),
+        { cacheName: app.cache },
+      );
+      if (response) {
+        const blob = await response.blob();
+        const position = (index % app.perVolume) * 4;
+        const bounds = new DataView(
+          await blob.slice(position, position + 8).arrayBuffer(),
+        );
+        const start = bounds.getUint32(0, true),
+          end = bounds.getUint32(4, true);
+        if (start < end && end <= blob.size)
+          return new Response(blob.slice(start, end), {
+            headers: { "Content-Type": "image/webp" },
+          });
+      }
+      await (await caches.open(app.cache)).delete(marker);
+    }
+    // A game-only installation includes a small, independently usable selection.
+    const stored =
+      APP_URLS.has(request.url) && (await applicationResponse(request.url));
+    if (stored) return stored;
+  } catch {
+    /* HTTP cache/network remains available when storage is unavailable. */
+  }
+  return fetch(request);
 }
 function changeApp(app, action) {
   const pending = INSTALLING.get(app.id);
@@ -138,12 +202,15 @@ self.addEventListener("message", (event) => {
         if (action === "offline:list") {
           const apps = await Promise.all(
             [...APPS.values()].map(
-              async ({ id, nameKey, development, size }) => ({
+              async ({ id, nameKey, development, size, cache }) => ({
                 id,
                 nameKey,
                 development,
                 size,
                 ready: await appReady(APPS.get(id)),
+                ...(id === "emoji-kitchen" && (await caches.has(cache))
+                  ? { partial: true }
+                  : {}),
               }),
             ),
           );
@@ -200,8 +267,24 @@ self.addEventListener("fetch", (event) => {
   )
     return;
   // Engines own their large binary/offline packages, avoiding duplicate model storage.
+  const library = APPS.get("emoji-kitchen");
+  if (library && url.href.startsWith(absoluteUrl(library.base))) {
+    const path = url.href.slice(absoluteUrl(library.base).length);
+    const image = /^(\d+)\/EK-(\d{5})\.webp$/.exec(path);
+    if (image) {
+      const n = Number(image[2]);
+      if (
+        n > 0 &&
+        n <= library.count &&
+        Number(image[1]) === Math.floor((n - 1) / library.perVolume)
+      ) {
+        event.respondWith(kitchenPicture(event.request, library, n));
+        return;
+      }
+    }
+  }
   const engineAsset =
-    /\/assets\/vendor\/(pikafish|utttai|rapfi|misty-jungle)\//.test(
+    /\/assets\/vendor\/(pikafish|utttai|rapfi|misty-jungle|mahjong)\//.test(
       url.pathname,
     ) && !/\/(manifest|worker|worker-source)\.js$/.test(url.pathname);
   if (engineAsset) {

@@ -328,7 +328,10 @@ async function verify() {
       run();
     }
   }
-  const filename = path.join(root, "assets/js/ui/music.js");
+  const filename = path.resolve(
+    process.argv[2] || root,
+    "assets/js/ui/music.js",
+  );
   vm.runInNewContext(
     fs.readFileSync(filename, "utf8"),
     {
@@ -447,6 +450,21 @@ async function verify() {
   assert.equal(find(".music-mini-progress").hidden, false);
   assert.equal(find(".music-mini-transport").hidden, false);
   assert.equal(footerView.paused, true);
+  Object.assign(state, { paused: false, position: 12 });
+  mini.hidden = true;
+  redraw();
+  assert(launcher.classList.contains("is-playing"));
+  assert.equal(state.position, 12);
+  assert.equal(state.current, beta);
+  assert.equal(
+    state.paused,
+    false,
+    "A different compact tab leaves playback running",
+  );
+  mini.hidden = false;
+  Object.assign(state, { paused: true, position: 0 });
+  redraw();
+  assert(!launcher.classList.contains("is-playing"));
 
   const longTitle =
     "本地音乐中的一首特别长的歌曲名称 · A long local song title".repeat(3);

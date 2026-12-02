@@ -6,7 +6,10 @@ import TimeInput, { type TimeInputHandle } from "../components/TimeInput";
 import TimeRange from "../components/TimeRange";
 import { useTimeRange } from "../components/time-range";
 import { useOutsideDismiss } from "../components/useOutsideDismiss";
-import { sidebarModalCenter, sidebarModalMotion } from "./sidebar-modal-motion";
+import {
+  resolveSidebarModalOrigin,
+  sidebarModalMotion,
+} from "./sidebar-modal-motion";
 import {
   timeTemplateDialog,
   useTimeTemplateDialog,
@@ -147,7 +150,7 @@ export default function TimeTemplateDialog() {
       rootClassName="sidebar-modal-root"
       className="sidebar-modal"
       {...sidebarModalMotion}
-      mousePosition={request?.origin ?? sidebarModalCenter}
+      mousePosition={resolveSidebarModalOrigin(request?.origin)}
       modalRender={(content) => (
         <div
           id="timeTemplateDialog"

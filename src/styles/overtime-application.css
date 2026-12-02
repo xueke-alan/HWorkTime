@@ -161,6 +161,32 @@ body
 body .editor .overtime-period .time-input {
   --time-inline-padding: 0px;
 }
+.overtime-reason-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+body .editor .overtime-ocr-fill.ant-btn {
+  display: grid;
+  place-content: center;
+  place-items: center;
+  align-self: stretch;
+  height: auto;
+  padding: 0 8px;
+  gap: 2px;
+}
+.overtime-ocr-icon {
+  display: flex;
+}
+.overtime-ocr-label {
+  font-size: 10px;
+  line-height: 12px;
+}
+.overtime-ocr-status {
+  color: var(--muted);
+  font-size: 12px;
+}
 .overtime-form textarea.overtime-reason {
   resize: none;
 }
@@ -273,10 +299,6 @@ body .editor .overtime-image-picker.ant-btn .ui-icon {
 .overtime-form p {
   margin: 0;
   overflow-wrap: anywhere;
-}
-.overtime-template-name {
-  font-size: 12px;
-  color: var(--muted);
 }
 .overtime-form-actions {
   --icon-size-button: 16px;

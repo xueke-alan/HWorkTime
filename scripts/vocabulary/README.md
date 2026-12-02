@@ -15,6 +15,8 @@ node scripts/verify/vocabulary/verify-local-dictionary.cjs
 
 词典优先提供双语义项和例句。`reviewed-vocabulary.tsv` 按卡片 ID 保存已审校的补录内容，以及短语和整句的语法标签。`reviewed-vocabulary-examples.tsv` 记录已有义项的补录例句，通过词性和双语定义的校验值匹配该义项。生成程序保留词典例句，补录例句带有编辑来源。英美音继续使用按口音匹配的词典录音。
 
+`reviewed-recorded-examples.tsv` 将已核对的词卡义项关联到牛津其他词条中的双语例句。构建时按词性、双语定义和例句原文的校验值定位，读取原句绑定的英美录音。日常整句卡也可通过 `reviewed-pronunciations.tsv` 引用与卡面全文一致的牛津例句录音。
+
 每个新版本的 `report.json` 包含这四项资料的全库及分词书覆盖数。`missing-dictionary-audio.csv` 列出缺少英音、美音或两者的卡片及原因，`missing-reviewed-content.csv` 列出待补的双语义项、例句和语法标签。
 
 `reviewed-pronunciations.tsv` 保存逐条核对的词卡、口音、词典条目与原声文件。生成时核验词典正文中的录音链接，只用于补该卡片的缺音。词典有独立口音原声但缺少对应音标时，词卡仍可播放该录音，报告只计入录音覆盖。
@@ -25,7 +27,7 @@ node scripts/verify/vocabulary/verify-local-dictionary.cjs
 
 补充资料取自 `OutResource/HWorkTime-VocabularyArchive/2026-11-30/.cache/vocabulary-original` 的 Kaikki 快照、Moby 字表、Wolfram 音节资料、Britfone 3.0.1 和 CMUdict。Kaikki 可从 `OutResource/.morphology/kaikki-2026-10-01.jsonl.gz` 读取。资料未安装的工作区仍可用本地词典核对发音边界。[Wiktionary 数据](https://kaikki.org/dictionary/English/) [Moby Hyphenator](https://www.gutenberg.org/ebooks/3204) [CMUdict](https://github.com/cmusphinx/cmudict)
 
-`reviewed-syllables.tsv` 记录 527 张待核对词卡的 793 条英美音决定。词卡 ID、原拼写、口音和当前音标均匹配时，才应用复核过的拼写断点。无断点的单音节词保留整词，空拆分栏保留暂缓原因。Moby 条目使用完整词表的同拼写断点和对应口音的音节数。复合词、按字母读的缩写及少数词典条目逐词对照。新增数据只标注拼写断点，不补录音标或重音。[完整 Moby 词表镜像](https://github.com/elitejake/Moby-Project/tree/main/Moby%20Hyphenator%20II)
+`reviewed-syllables.tsv` 记录 527 张词卡的 793 条英美音复核结论。词卡 ID、原拼写、口音和当前音标均匹配时才应用复核。整词作为唯一分段表示单音节。空拆分栏表示已确认该词卡的对应口音无法可靠拆分，词条和报告均记录 `unsplittable` 及原因，标题保留整词。Moby 条目使用完整词表的同拼写断点和对应口音的音节数。复合词、按字母读的缩写及少数词典条目逐词对照。新增数据只标注拼写断点，音标和重音沿用原资料。[完整 Moby 词表镜像](https://github.com/elitejake/Moby-Project/tree/main/Moby%20Hyphenator%20II)
 
 ## 词根词缀
 

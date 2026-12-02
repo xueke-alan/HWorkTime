@@ -22,7 +22,7 @@ WorkTimeApp.ui.vocabulary = (() => {
     viewedBook = null,
     viewedEntry = null,
     bookScroll = 0,
-    revealAnimation = false,
+    revealAnimation = null,
     previousReview = null,
     correction = null,
     advanceTimer,
@@ -37,6 +37,31 @@ WorkTimeApp.ui.vocabulary = (() => {
   let localDictionaryLoaded = false;
   const unavailableAudio = new Set();
   const unavailableMeaning = new Set();
+  const answerEffects = new Set();
+  function stopAnswerEffects() {
+    for (const effect of answerEffects) effect.cancel();
+    answerEffects.clear();
+  }
+  function playAnswer(surface, effects) {
+    if (document.hidden) return;
+    const startTime = document.timeline?.currentTime;
+    const selector =
+      ".vocabulary-meaning, .vocabulary-right, .vocabulary-wrong, .vocabulary-detail-section, .vocabulary-detail-tabs";
+    for (const element of surface.querySelectorAll(selector)) {
+      if (surface.contains(element.parentElement.closest(selector))) continue;
+      const effect = WorkTimeApp.ui.animationCompat.animate(
+        element,
+        [
+          { opacity: 0, transform: "translateY(8px)" },
+          { opacity: 1, transform: "translateY(0px)" },
+        ],
+        { duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+        startTime,
+      );
+      effects.add(effect);
+      void effect.finished.then(() => effects.delete(effect));
+    }
+  }
   void localDictionary.load().then(() => {
     localDictionaryLoaded = true;
     if (!disposed) render();
@@ -393,7 +418,8 @@ WorkTimeApp.ui.vocabulary = (() => {
         data.settings.mode === "recall" ? null : E.correct(current, answer),
     };
     void persist(next, () => {
-      revealAnimation = true;
+      if (visible() && view === "study" && current?.id === next.draft.id)
+        revealAnimation = next.draft.id;
       if (data.settings.autoRead !== false) void play();
     });
   }
@@ -711,6 +737,7 @@ WorkTimeApp.ui.vocabulary = (() => {
     const recall = !header.revealed && header.mode === "recall";
     if (!hosts) {
       const headerHost = node("div", undefined, "vocabulary-study-header");
+      headerHost.dataset.word = entry.id;
       const actionsHost =
         detail || recall
           ? undefined
@@ -802,10 +829,10 @@ WorkTimeApp.ui.vocabulary = (() => {
       reveal,
       grade,
     });
-    if (!detail && header.revealed && revealAnimation) {
-      headerHost.classList.add("vocabulary-revealing");
-      panel.classList.add("vocabulary-revealing");
-      revealAnimation = false;
+    if (!detail && header.revealed && revealAnimation === entry.id) {
+      revealAnimation = null;
+      stopAnswerEffects();
+      playAnswer(pageSurface, answerEffects);
     }
     return hosts;
   }
@@ -891,6 +918,9 @@ WorkTimeApp.ui.vocabulary = (() => {
       render();
       return;
     }
+    updateStudy(detail);
+  }
+  function updateStudy(detail) {
     renderCount++;
     study(detail, studyHosts);
     updateSaveStatus();
@@ -915,14 +945,30 @@ WorkTimeApp.ui.vocabulary = (() => {
       start();
       return;
     }
+    const detail = view === "word";
+    const entry = detail ? viewedEntry : view === "study" ? current : null;
+    if (
+      restoreScroll === undefined &&
+      entry &&
+      pageView &&
+      studyHosts?.entry === entry &&
+      studyHosts.detail === detail &&
+      studyHosts.recall ===
+        (!detail &&
+          !draftFor(entry)?.revealed &&
+          data.settings.mode === "recall")
+    ) {
+      updateStudy(detail);
+      return;
+    }
     const scroll = restoreScroll ?? scrollSurface().scrollTop;
-    const previousPage = navigation.querySelector('[aria-current="page"]')
-      ?.dataset.page;
+    const previousPage = pageView && pageSurface.dataset.page;
     const previousStudyId =
       pageView && content.dataset.page === "study"
         ? studyHosts?.entry.id
         : null;
     WorkTimeApp.ui.motion?.stopWithin(pageSurface);
+    stopAnswerEffects();
     pageView?.dispose();
     pageView = null;
     studyHosts = null;
@@ -934,6 +980,7 @@ WorkTimeApp.ui.vocabulary = (() => {
       : ["books", "book", "word"].includes(view)
         ? "books"
         : view;
+    pageSurface.dataset.page = activePage;
     panel = node("div", undefined, "vocabulary-page");
     panel.id = "vocabularyPage";
     pageSurface.append(panel);
@@ -978,14 +1025,24 @@ WorkTimeApp.ui.vocabulary = (() => {
       panel.scrollTop = scroll;
     if (previousPage && previousPage !== activePage)
       WorkTimeApp.ui.motion?.play(pageSurface);
-    if (view === "study" && previousStudyId && previousStudyId !== current?.id)
+    if (
+      view === "study" &&
+      previousStudyId &&
+      previousStudyId !== current?.id
+    ) {
+      const startTime = document.timeline?.currentTime;
       studyHosts?.headerHost
         .querySelectorAll(
           data.settings.splitWords
             ? ".vocabulary-pronunciation"
             : ".vocabulary-word-title, .vocabulary-pronunciation",
         )
-        .forEach((element) => WorkTimeApp.ui.motion?.play(element));
+        .forEach((element) =>
+          WorkTimeApp.ui.motion?.play(element, "motion-content", 0, {
+            startTime,
+          }),
+        );
+    }
   }
   function flushInput() {
     clearTimeout(draftTimer);
@@ -1018,6 +1075,9 @@ WorkTimeApp.ui.vocabulary = (() => {
     const next = !visible();
     if (next && !suspended) {
       WorkTimeApp.ui.motion?.stop(pageSurface);
+      WorkTimeApp.ui.motion?.stopWithin(pageSurface);
+      stopAnswerEffects();
+      revealAnimation = null;
       pageView?.dispose();
       pageView = null;
       localDictionary.stop();
@@ -1083,6 +1143,7 @@ WorkTimeApp.ui.vocabulary = (() => {
       disposed = true;
       WorkTimeApp.ui.motion?.stop(pageSurface);
       WorkTimeApp.ui.motion?.stopWithin(pageSurface);
+      stopAnswerEffects();
       unregister();
       clearTimeout(draftTimer);
       clearTimeout(advanceTimer);

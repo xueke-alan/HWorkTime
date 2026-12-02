@@ -1,0 +1,13 @@
+Stockfish.js 19.0.1 (Stockfish 19 Lite, single threaded)
+The JS and WASM are unmodified files from the following release.
+https://github.com/nmrugg/stockfish.js/releases/tag/v19.0.1
+Corresponding engine and build sources, instructions, and NNUE network references:
+https://github.com/nmrugg/stockfish.js/tree/v19.0.1
+License: stockfish-COPYING.txt (GPL version 3).
+file-engine.js re-encodes these same files for local file:// play.
+
+chess.js 1.4.0, Jeff Hlywa and contributors
+https://github.com/jhlywa/chess.js/tree/v1.4.0
+Source package: https://registry.npmjs.org/chess.js/-/chess.js-1.4.0.tgz
+assets/vendor/chess/chess.js bundles the package's dist/esm/chess.js into a classic script.
+License: chess-js-LICENSE.txt.

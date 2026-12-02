@@ -1,0 +1,165 @@
+.game-dots {
+  --dots-blue: #216c86;
+  --dots-red: #b44d45;
+  --dots-size: 540px;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  overflow: auto;
+  color: var(--ink);
+}
+.game-dots [hidden] { display: none !important; }
+.game-dots h3, .game-dots p { margin: 0; }
+.dots-setup, .dots-controls { display: grid; align-content: start; gap: 1rem; }
+.dots-setup { max-width: 30rem; margin-inline: auto; padding: 1rem; }
+.dots-setup fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.dots-setup legend { margin-bottom: .5rem; font-weight: 650; }
+.dots-options, .dots-starts {
+  max-width: 19rem;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .5rem;
+}
+.dots-options .game-button { min-height: 44px; }
+.dots-starts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dots-starts .game-button { flex-direction: column; height: auto; min-height: 4.5rem; }
+.dots-starts .game-button:last-child { grid-column: 1 / -1; }
+.dots-mark { font: 700 1.5rem/1 system-ui; color: var(--dots-blue); }
+.dots-mark[data-side="-1"], .dots-score[data-side="-1"] .dots-mark { color: var(--dots-red); }
+.dots-play {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, var(--dots-size)) 235px;
+  align-content: center;
+  align-items: start;
+  justify-content: center;
+  gap: 24px;
+  min-height: 100%;
+  padding: 12px;
+}
+.dots-stage {
+  box-sizing: border-box;
+  container-type: inline-size;
+  flex: none;
+  width: var(--dots-size);
+  max-width: 100%;
+  aspect-ratio: 1;
+  display: grid;
+  border-radius: var(--ui-radius);
+  border: 2px solid color-mix(in srgb, var(--ink) 18%, var(--paper));
+  background: color-mix(in srgb, var(--paper) 92%, #d1b577);
+}
+.dots-board {
+  position: relative;
+  margin: 9% 7% 7% 9%;
+  --dots-side: var(--dots-blue);
+}
+.dots-board[data-turn="-1"] { --dots-side: var(--dots-red); }
+.dots-edge, .dots-point, .dots-box, .dots-row, .dots-column { position: absolute; }
+.dots-box {
+  width: var(--dots-cell);
+  height: var(--dots-cell);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.dots-box[data-side="1"], .dots-box[data-side="-1"], .dots-box[data-preview] {
+  color: var(--dots-blue);
+  background: color-mix(in srgb, currentColor 19%, transparent);
+}
+.dots-box:is([data-side="-1"], [data-preview="-1"]) { color: var(--dots-red); }
+.dots-box[data-preview] { opacity: .55; }
+.dots-box:is([data-side="1"], [data-side="-1"], [data-preview])::before {
+  content: "";
+  box-sizing: border-box;
+  width: 60%;
+  aspect-ratio: 1;
+  border: clamp(2px, .75cqi, 5px) solid currentColor;
+  border-radius: 50%;
+}
+.dots-box:is([data-side="1"], [data-preview="1"])::before {
+  width: 42.43%;
+  border-radius: 0;
+  transform: rotate(45deg);
+}
+.dots-edge {
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: var(--dots-cell);
+  height: min(34px, calc(var(--dots-cell) * .46));
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  box-shadow: none;
+  background: transparent;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+.dots-edge[data-vertical="true"] { height: var(--dots-cell); width: min(34px, calc(var(--dots-cell) * .46)); }
+/* The button is a generous hit target; only its centerline paints the move. */
+.dots-board .dots-edge:is(:hover, :active) { background: transparent; }
+.dots-edge::before {
+  content: "";
+  box-sizing: border-box;
+  width: 100%;
+  height: 0;
+  border-top: 2px dashed color-mix(in srgb, var(--ink) 28%, transparent);
+  pointer-events: none;
+}
+.dots-edge[data-vertical="true"]::before { width: 0; height: 100%; border: 0; border-left: 2px dashed color-mix(in srgb, var(--ink) 28%, transparent); }
+.dots-edge[aria-disabled="true"] { cursor: default; }
+.dots-edge[data-side="1"] { --dots-line: var(--dots-blue); }
+.dots-edge[data-side="-1"] { --dots-line: var(--dots-red); }
+.dots-edge[aria-disabled="false"] {
+  --dots-line: color-mix(in srgb, var(--dots-side) 58%, transparent);
+  --dots-weight: clamp(2px, .7cqi, 5px);
+}
+.dots-edge[data-side]:not([data-side="0"])::before,
+.dots-edge[aria-disabled="false"]:is(:hover,:focus-visible)::before {
+  height: var(--dots-weight, clamp(3px, 1cqi, 7px));
+  width: 100%;
+  background: var(--dots-line,var(--dots-side));
+  border: 0;
+  border-radius: 1rem;
+}
+.dots-edge[data-vertical="true"][data-side]:not([data-side="0"])::before,
+.dots-edge[data-vertical="true"][aria-disabled="false"]:is(:hover,:focus-visible)::before {
+  width: var(--dots-weight, clamp(3px, 1cqi, 7px)); height: 100%;
+}
+.dots-edge.is-last::before { box-shadow: 0 0 0 3px color-mix(in srgb, var(--dots-line) 30%, transparent); }
+.dots-point {
+  width: clamp(7px, 2.4cqi, 16px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--ink);
+  pointer-events: none;
+}
+.dots-column,.dots-row { pointer-events: none; font: 600 clamp(10px, 3cqi, 18px)/1 system-ui; color: var(--muted); }
+.dots-column { transform: translate(-50%, -160%); }
+.dots-row { transform: translate(-200%, -50%); }
+.dots-controls { max-width: 100%; }
+.dots-controls > p, .dots-setup p { line-height: 1.6; }
+.dots-guide { font-size: .8rem; }
+.dots-guide, .dots-controls > h3 + p, .dots-setup p { color: var(--muted); }
+.dots-scores, .dots-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.dots-score {
+  flex: 1;
+  display: flex;
+  gap: .35rem;
+  align-items: center;
+  padding: .45rem .55rem;
+  border: 1px solid var(--game-control-border);
+  border-radius: var(--ui-radius);
+}
+.dots-score strong { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.dots-status { font-weight: 650; }
+.dots-error { color: var(--dots-red); }
+.game-dots[data-compact="true"] .dots-play { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 12px; }
+.game-dots[data-compact="true"] .dots-controls { width: var(--dots-size); }
+@media (max-width: 640px) {
+  #dots-level-page .game-level-page-body { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
+  #dots-level-page .game-level-categories { border-inline-end: 0; }
+}

@@ -3,8 +3,6 @@
   container-name: xiangqi-layout;
 }
 .game-xiangqi {
-  --xiangqi-red: #ad3734;
-  --xiangqi-black: #262f35;
   --xiangqi-grid: color-mix(in srgb, var(--ink) 62%, var(--paper));
   --xiangqi-mark: color-mix(in srgb, var(--accent) 68%, var(--ink));
   width: 100%;
@@ -318,57 +316,6 @@
   min-height: 2.8em;
   line-height: 1.4;
   font-weight: 600;
-}
-.xiangqi-thinking {
-  align-self: flex-start;
-  flex: none;
-  width: 5.5rem;
-  height: 5.5rem;
-  margin-top: 0;
-  margin-bottom: 1rem;
-  color: color-mix(in srgb, var(--accent) 78%, var(--ink));
-  opacity: 0;
-  visibility: hidden;
-  transform: scale(0.96);
-  transition:
-    opacity 220ms ease,
-    transform 260ms cubic-bezier(.2,.75,.25,1),
-    visibility 260ms;
-  pointer-events: none;
-}
-.xiangqi-thinking[data-active] {
-  opacity: 1;
-  visibility: visible;
-  transform: scale(1);
-}
-.xiangqi-thinking[data-side="red"] {
-  color: var(--xiangqi-red);
-}
-.xiangqi-thinking[data-side="black"] {
-  color: var(--xiangqi-black);
-}
-.xiangqi-thinking-icon {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  fill: currentColor;
-}
-.xiangqi-thinking[data-active] .xiangqi-thinking-icon {
-  animation: xiangqi-thinking-breathe 2.4s ease-in-out infinite;
-  transform-origin: center;
-}
-.xiangqi-thinking[data-active] .xiangqi-thinking-gear {
-  animation: xiangqi-thinking-spin 3s linear infinite;
-  transform-box: fill-box;
-  transform-origin: center;
-}
-@keyframes xiangqi-thinking-breathe {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.035); }
-}
-@keyframes xiangqi-thinking-spin {
-  to { transform: rotate(360deg); }
 }
 .xiangqi-actions {
   display: grid;

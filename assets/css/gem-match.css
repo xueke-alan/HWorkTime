@@ -1,0 +1,312 @@
+.game-content:has(.gem-game) {
+  container: gem-room / size;
+}
+.gem-game {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(12px, 2.5cqw, 30px);
+  min-height: 100%;
+  color: var(--ink);
+  box-sizing: border-box;
+}
+.gem-game [hidden] {
+  display: none !important;
+}
+.gem-court {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  width: min(36rem, calc(100cqw - 13rem), 96cqh);
+  aspect-ratio: 1;
+  border-radius: 18px;
+  overflow: hidden;
+  background: linear-gradient(145deg, #dfede8, #c9dcd5);
+  box-shadow:
+    inset 0 0 0 1px #b4cbc2,
+    0 5px 14px #315e4d14;
+}
+.gem-board {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 1.45%;
+  display: grid;
+  grid-template: repeat(8, minmax(0, 1fr)) / repeat(8, minmax(0, 1fr));
+  gap: 0.65%;
+  touch-action: none;
+  user-select: none;
+}
+.gem-cell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 15%;
+  background: #f9fcfa;
+  cursor: pointer;
+  min-width: 0;
+  min-height: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+.gem-cell:nth-child(4n + 1),
+.gem-cell:nth-child(4n + 3) {
+  background: #f0f7f3;
+}
+.gem-cell:focus-visible,
+.gem-cell[aria-pressed="true"] {
+  outline: 2px solid #216d59;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 4px #bee6d7;
+}
+.gem-cell:focus-visible {
+  outline-style: dashed;
+}
+.gem-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 84%;
+  height: 84%;
+  pointer-events: none;
+  z-index: 1;
+}
+.gem-face img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 1px #355b492e);
+}
+.gem-face[data-color="0"] img {
+  filter: hue-rotate(70deg) drop-shadow(0 1px 1px #355b492e);
+}
+.gem-face:is(
+    [data-kind="row"],
+    [data-kind="column"],
+    [data-kind="bomb"]
+  )::before,
+.gem-face:is(
+    [data-kind="row"],
+    [data-kind="column"],
+    [data-kind="bomb"]
+  )::after {
+  content: "";
+  position: absolute;
+  right: -2%;
+  bottom: -2%;
+  width: max(35%, 12px);
+  aspect-ratio: 1;
+  box-sizing: border-box;
+}
+.gem-face:is(
+    [data-kind="row"],
+    [data-kind="column"],
+    [data-kind="bomb"]
+  )::before {
+  /* Keep the badge above the artwork's drop shadow. */
+  z-index: 1;
+  border: 1px solid #fff;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #367d75, #144841);
+  box-shadow: 0 1px 3px #29443e4d;
+}
+.gem-face[data-kind="bomb"]::before {
+  background: linear-gradient(145deg, #9764b6, #58346e);
+}
+.gem-face:is(
+    [data-kind="row"],
+    [data-kind="column"],
+    [data-kind="bomb"]
+  )::after {
+  z-index: 1;
+  background: #fff;
+}
+.gem-face[data-kind="row"]::after,
+.gem-face[data-kind="column"]::after {
+  clip-path: polygon(
+    17% 50%,
+    38% 29%,
+    38% 43%,
+    62% 43%,
+    62% 29%,
+    83% 50%,
+    62% 71%,
+    62% 57%,
+    38% 57%,
+    38% 71%
+  );
+}
+.gem-face[data-kind="column"]::after {
+  transform: rotate(90deg);
+}
+.gem-face[data-kind="bomb"]::after {
+  clip-path: polygon(
+    50% 15%,
+    61% 39%,
+    85% 50%,
+    61% 61%,
+    50% 85%,
+    39% 61%,
+    15% 50%,
+    39% 39%
+  );
+}
+.gem-face[data-kind="rainbow"] {
+  filter: drop-shadow(0 2px 2px #4c49884d);
+}
+.gem-face[data-kind="rainbow"]::before,
+.gem-face[data-kind="rainbow"]::after {
+  content: "";
+  position: absolute;
+  inset: 7%;
+}
+.gem-face[data-kind="rainbow"]::before {
+  clip-path: polygon(27% 14%, 73% 14%, 98% 37%, 50% 89%, 2% 37%);
+  background:
+    linear-gradient(155deg, #fff9, transparent 54%),
+    conic-gradient(
+      from -39deg at 50% 43%,
+      #f9d2fa 0deg 78deg,
+      #76c4ff 78deg 122deg,
+      #7359e3 122deg 176deg,
+      #4e70d3 176deg 219deg,
+      #ab5bd7 219deg 264deg,
+      #ef82af 264deg 316deg,
+      #ffc884 316deg 360deg
+    );
+}
+.gem-face[data-kind="rainbow"]::after {
+  clip-path: polygon(24% 36%, 35% 23%, 65% 23%, 76% 36%, 63% 49%, 37% 49%);
+  background: linear-gradient(125deg, #fff4e1 32%, #f3e6ff 47%, #aef4f1 68%);
+}
+.gem-panel {
+  width: min(12rem, 27cqw);
+  display: grid;
+  align-content: start;
+  gap: 0.8rem;
+  align-self: center;
+}
+.gem-stats {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+.gem-stats div {
+  text-align: center;
+  padding: 0.55rem 0.25rem;
+  border: 1px solid var(--game-edge);
+  border-radius: 12px;
+  background: var(--game-board);
+}
+.gem-stats dt,
+.gem-hint {
+  font-size: 0.8rem;
+  color: var(--theme-text-muted);
+  line-height: 1.45;
+}
+.gem-stats dd {
+  margin: 0.12rem 0 0;
+  font-size: clamp(1rem, 3cqw, 1.55rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.gem-stats [data-stat="needed"],
+.gem-stats [data-stat="left"] {
+  background: #e5f3ed;
+  border-color: #b2d2c4;
+  color: #215a46;
+}
+.gem-stats [data-stat="needed"] dd,
+.gem-stats [data-stat="left"] dd {
+  font-size: clamp(1.3rem, 3.8cqw, 1.85rem);
+}
+.gem-stats[data-low-moves="true"] [data-stat="left"] {
+  background: #fff0ce;
+  border-color: #d39c3c;
+  color: #754900;
+}
+.gem-stats[data-low-moves="true"] [data-stat="left"] dt {
+  color: inherit;
+}
+.gem-milestone {
+  margin: 0;
+  color: #215a46;
+  font-weight: 600;
+}
+.gem-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+}
+.gem-hint,
+.gem-warning {
+  margin: 0;
+}
+.gem-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+  gap: 0.65rem;
+  background: rgb(248 252 250 / 96%);
+  color: #25483e;
+  padding: 1rem;
+}
+.gem-cover h3,
+.gem-cover p {
+  margin: 0;
+}
+@container gem-room (max-width:560px) {
+  .gem-game {
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+  .gem-panel {
+    order: -1;
+    width: min(100cqw, 32rem);
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.4rem;
+    align-items: center;
+  }
+  .gem-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.2rem;
+  }
+  .gem-stats [data-stat="needed"],
+  .gem-stats [data-stat="left"] {
+    grid-column: span 2;
+  }
+  .gem-stats div {
+    padding: 0.24rem 0.1rem;
+  }
+  .gem-stats dt {
+    font-size: 0.68rem;
+  }
+  .gem-actions {
+    gap: 0.2rem;
+  }
+  .gem-hint,
+  .gem-milestone,
+  .gem-warning {
+    grid-column: 1/-1;
+  }
+  .gem-court {
+    width: min(100cqw, 32rem, max(13rem, calc(100cqh - 11rem)));
+  }
+}
+@container gem-room (max-width:350px) {
+  .gem-panel {
+    grid-template-columns: 1fr;
+  }
+  .gem-actions {
+    justify-content: flex-start;
+  }
+}

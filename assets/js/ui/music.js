@@ -1610,8 +1610,9 @@ WorkTimeApp.ui.music = (() => {
   window.addEventListener("pagehide", dispose, { once: true });
   function showPendingMini() {
     if (!pendingMini) return;
+    const valid = pendingMini;
     pendingMini = false;
-    showMini(true);
+    if (valid()) showMini(true);
   }
   function rememberVisibility(visible) {
     try {
@@ -1642,7 +1643,7 @@ WorkTimeApp.ui.music = (() => {
     openRevision++;
     rememberPresentation("mini");
     if (!expansion.isOpen) return showMini(true);
-    pendingMini = true;
+    pendingMini = () => true;
     void expansion.close();
   }
   async function expand() {
@@ -1683,23 +1684,28 @@ WorkTimeApp.ui.music = (() => {
     get isMini() {
       return presentation === "mini";
     },
-    async open({ mini: compact = false, restore = false } = {}) {
+    async open({
+      mini: compact = false,
+      restore = false,
+      valid = () => true,
+    } = {}) {
       const revision = ++openRevision;
+      const current = () => !disposed && revision === openRevision && valid();
       await presentationReady;
-      if (disposed || revision !== openRevision) return;
+      if (!current()) return;
       if (!compact && presentation !== "mini") return expand();
       if (compact) rememberPresentation("mini");
       try {
         await WorkTimeApp.services.assets.style("assets/css/music.css");
-        if (disposed || revision !== openRevision) return;
+        if (!current()) return;
         if (expansion.isOpen) {
-          pendingMini = true;
+          pendingMini = current;
           await expansion.close();
         } else {
           showMini(restore);
         }
       } catch {
-        if (!disposed && revision === openRevision) indicateLoadFailure();
+        if (current()) indicateLoadFailure();
       }
     },
     minimize,

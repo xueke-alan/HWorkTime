@@ -46,6 +46,7 @@ export default function DayActions() {
   return (
     <div
       className="editor-actions day-action-row leave-control"
+      data-sidebar-motion-group=""
       data-ui="toolbar"
     >
       <div id="dayDefaultActions" className="day-action-group">

@@ -85,6 +85,7 @@ export default function AnalysisSidebar() {
   return (
     <section
       id="analysisSidebar"
+      data-sidebar-page=""
       className="analysis-sidebar"
       hidden
       aria-labelledby="analysisSidebarTitle"
@@ -99,6 +100,7 @@ export default function AnalysisSidebar() {
       </SidebarHeader>
       <Card
         className="analysis-sidebar-section"
+        data-sidebar-motion-group=""
         size="small"
         role="region"
         aria-labelledby="analysisObservationTitle"
@@ -112,6 +114,7 @@ export default function AnalysisSidebar() {
       </Card>
       <Card
         className="analysis-sidebar-section"
+        data-sidebar-motion-group=""
         size="small"
         role="region"
         aria-labelledby="analysisFocusTitle"
@@ -171,6 +174,7 @@ export default function AnalysisSidebar() {
       </Card>
       <Card
         className="analysis-sidebar-section"
+        data-sidebar-motion-group=""
         size="small"
         role="region"
         aria-labelledby="analysisScopeTitle"

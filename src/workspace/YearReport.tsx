@@ -31,6 +31,7 @@ export default function YearReport() {
           <Card
             key={metrics[0][0]}
             className="year-report-card overview-metric-card"
+            data-sidebar-motion-group=""
             data-summary-card={metrics[0][0] === "total" ? "totals" : undefined}
             data-ui="card"
           >

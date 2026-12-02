@@ -5,12 +5,14 @@ import WorkScheduleSettings from "./WorkScheduleSettings";
 import { SidebarHeader } from "./SidebarLayout";
 import Button from "antd/es/button";
 import PreferenceFields from "./PreferenceFields";
+import OfflineApplications from "./OfflineApplications";
 import "../styles/settings-pane.css";
 export default function SettingsPane() {
   return (
     <>
       <section
         id="settingsPane"
+        data-sidebar-region=""
         className="page-settings-pane"
         hidden
         aria-labelledby="pageSettingsTitle"
@@ -61,6 +63,8 @@ export default function SettingsPane() {
         <SettingsSwitcher />
         <section
           id="pageSettingsPane"
+          data-sidebar-order="10"
+          data-sidebar-page=""
           className="settings-tab-panel"
           tabIndex={0}
           hidden
@@ -68,8 +72,11 @@ export default function SettingsPane() {
         >
           <div className="page-settings-body settings-pane-content">
             <PreferenceFields />
-            <hr className="settings-content-divider" />
-            <div className="auto-backup-settings">
+            <hr
+              className="settings-content-divider"
+              data-sidebar-motion-group=""
+            />
+            <div className="auto-backup-settings" data-sidebar-motion-group="">
               <div className="field auto-backup-folder" id="autoBackupFolder">
                 <label
                   id="autoBackupFolderLabel"
@@ -113,10 +120,13 @@ export default function SettingsPane() {
                 }
               />
             </div>
+            <OfflineApplications />
           </div>
         </section>
         <section
           id="settingsDialog"
+          data-sidebar-order="20"
+          data-sidebar-page=""
           className="settings-tab-panel"
           tabIndex={0}
           hidden
@@ -126,6 +136,8 @@ export default function SettingsPane() {
         </section>
         <section
           id="personalSettingsPane"
+          data-sidebar-order="30"
+          data-sidebar-page=""
           className="settings-tab-panel"
           tabIndex={0}
           hidden
@@ -137,7 +149,7 @@ export default function SettingsPane() {
               aria-label="个人信息"
               data-i18n-aria-label="copy.c241ef1b93"
             >
-              <div className="settings-field-row">
+              <div className="settings-field-row" data-sidebar-motion-group="">
                 <Label
                   htmlFor="employmentDate"
                   labelId="employmentDateLabel"

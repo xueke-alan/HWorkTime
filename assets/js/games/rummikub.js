@@ -14,7 +14,6 @@ WorkTimeApp.games.register({
     const storage = archive.session();
     const key = archive.keys["game-rummikub"];
     const t = (name, params) => i18n.t("games.rummikub." + name, params);
-    const boardTileGap = 6;
     const scrollRegions = [
       ".tm-rack-row:first-child",
       ".tm-rack-row:last-child",
@@ -888,6 +887,8 @@ WorkTimeApp.games.register({
       const {
         cellWidth,
         cellHeight,
+        tileWidth,
+        tileHeight,
         offsetX,
         offsetY,
         columnStart,
@@ -899,7 +900,6 @@ WorkTimeApp.games.register({
         firstRow,
         lastRow,
       } = geometry;
-      const tileWidth = cellWidth - boardTileGap;
       canvas.style.setProperty("--tm-columns", columnEnd - columnStart + 1);
       canvas.style.setProperty("--tm-rows", rowEnd - rowStart + 1);
       canvas.style.marginInlineStart = offsetX + "px";
@@ -907,10 +907,7 @@ WorkTimeApp.games.register({
       canvas.style.setProperty("--tm-cell-width", cellWidth + "px");
       canvas.style.setProperty("--tm-cell-height", cellHeight + "px");
       canvas.style.setProperty("--tm-tile-width", tileWidth + "px");
-      canvas.style.setProperty(
-        "--tm-tile-height",
-        cellHeight - boardTileGap + "px",
-      );
+      canvas.style.setProperty("--tm-tile-height", tileHeight + "px");
       canvas.style.setProperty(
         "--tm-board-left",
         (firstColumn - columnStart) * cellWidth + "px",
@@ -962,6 +959,15 @@ WorkTimeApp.games.register({
       fitRack();
       const { rows } = boardView;
       if (!rows.clientWidth || !rows.clientHeight) return;
+      const track = boardView.rack.tracks[0];
+      const card = track.querySelector(".tm-tile");
+      const sample = card ?? node("span", "tm-rack-slot", track);
+      const style = getComputedStyle(sample);
+      boardView.rackTile = {
+        width: parseFloat(style.width),
+        height: parseFloat(style.height),
+      };
+      if (!card) sample.remove();
       boardView.referenceTileWidth =
         body.querySelector(".tm-stock-back").offsetWidth || 60;
       rememberBoard();
@@ -971,6 +977,7 @@ WorkTimeApp.games.register({
         rows.clientHeight,
         computerPlay?.slots ?? draft.cells.keys(),
         boardZoom,
+        boardView.rackTile,
       );
       const { cellWidth, cellHeight, columnStart, rowStart, offsetX, offsetY } =
         boardView.geometry;
@@ -1132,6 +1139,7 @@ WorkTimeApp.games.register({
 
       layout.append(notice);
       const desk = node("div", "tm-panel tm-desk", layout);
+      if (active) desk.dataset.playerTurn = "true";
       const rows = node("div", "tm-groups", desk);
       rows.tabIndex = 0;
       rows.setAttribute("role", "region");
@@ -1372,6 +1380,7 @@ WorkTimeApp.games.register({
             target,
             boardView?.geometry,
             draft.locked,
+            state,
           )
         )
           return false;
@@ -1413,7 +1422,8 @@ WorkTimeApp.games.register({
         const slot = Number(cell.dataset.slot);
         const row = grid.rowOf(slot) - geometry.rowStart + 1;
         let column = grid.columnOf(slot) - geometry.columnStart + 1;
-        for (const id of selected) {
+        const group = grid.selectionOrder(draft.cells, selected, slot, state);
+        for (const id of group) {
           const ghost = tile(canvas, id, null, false, true);
           ghost.classList.add("tm-placement-preview");
           ghost.setAttribute("aria-hidden", "true");
@@ -1462,6 +1472,7 @@ WorkTimeApp.games.register({
           rows.clientHeight,
           draft.cells.keys(),
           next,
+          boardView.rackTile,
         );
         const left =
           updated.offsetX +

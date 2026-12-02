@@ -1,0 +1,211 @@
+.game-ball-sort {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.game-ball-sort [hidden] {
+  display: none !important;
+}
+.ball-sort-play {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(7rem, 19%, 14.5rem);
+  grid-template-rows: minmax(0, 1fr);
+  gap: clamp(0.5rem, 1.6vw, 1.5rem);
+}
+.ball-sort-court {
+  position: relative;
+  min-width: 0;
+  box-shadow: inset 0 0 0 1px #dce7e2;
+  border-radius: var(--ui-radius);
+  background: linear-gradient(145deg, #fff 5%, #f3f8f5);
+}
+.ball-sort-scroller {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  scrollbar-gutter: stable both-edges;
+  overscroll-behavior: contain;
+}
+.ball-sort-board {
+  position: relative;
+  margin: 0;
+  flex: none;
+}
+.ball-sort-rail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: auto;
+  gap: 1.1rem;
+  padding: 0 0.25rem 0 0;
+}
+.ball-sort-header,
+.ball-sort-footer {
+  display: grid;
+  gap: 0.85rem;
+}
+.ball-sort-heading h3 {
+  margin: 0.25rem 0 0;
+  color: var(--ink);
+  font-size: 1.55rem;
+}
+.ball-sort-heading span,
+.ball-sort-stats dt,
+.ball-sort-hint {
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+.ball-sort-stats,
+.ball-sort-controls,
+.ball-sort-result-actions {
+  display: flex;
+  gap: 0.55rem 1rem;
+  flex-wrap: wrap;
+}
+.ball-sort-stats {
+  margin: 0;
+}
+.ball-sort-stats dd {
+  margin: 0.2rem 0 0;
+  font: 650 1.35rem/1.15 var(--font-numeric);
+}
+.ball-sort-controls,
+.ball-sort-result-actions {
+  gap: 0.4rem;
+}
+.ball-sort-controls .game-button,
+.ball-sort-result-actions .game-button {
+  max-width: 100%;
+  padding-inline: 0.55rem;
+  white-space: normal;
+}
+.ball-sort-hint,
+.ball-sort-warning {
+  margin: 0;
+}
+.ball-sort-result h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.ball-sort-result p {
+  margin: 0.35rem 0 0.6rem;
+}
+.ball-sort-tube {
+  position: absolute;
+  overflow: visible;
+  width: var(--tube-width);
+  height: calc(var(--tube-width) * 3.7);
+  display: flex;
+  flex: none;
+  flex-direction: column-reverse;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 0 2px 3px;
+  box-sizing: border-box;
+  border: 2px solid #879e9b;
+  border-top: 0;
+  border-radius: 0 0 2rem 2rem;
+  background: linear-gradient(
+    90deg,
+    #d6e7e5aa,
+    #fff 22%,
+    #ffffff66 48%,
+    #c3d9d780
+  );
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ball-sort-tube::before {
+  content: "";
+  position: absolute;
+  top: -2px;
+  inset-inline: -4px;
+  height: 4px;
+  border-radius: 3px;
+  background: #829a97;
+}
+.ball-sort-tube[aria-pressed="true"] {
+  border-color: #ab6b16;
+}
+.ball-sort-tube[aria-pressed="true"]::before {
+  background: #ab6b16;
+}
+.ball-sort-tube[data-target="true"] {
+  border-color: #147b66;
+}
+.ball-sort-tube[data-target="true"]::before {
+  background: #147b66;
+}
+.ball-sort-tube:focus-visible {
+  outline: 2px solid #26685a;
+  outline-offset: 4px;
+}
+.ball-sort-ball {
+  --ball-diameter: calc(var(--tube-width) * 0.78);
+  position: relative;
+  width: var(--ball-diameter);
+  height: var(--ball-diameter);
+  box-sizing: border-box;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: color-mix(in srgb, var(--ball-tone) 28%, #152738);
+  font-variant-numeric: tabular-nums;
+  background: radial-gradient(
+    circle at 32% 24%,
+    color-mix(in srgb, var(--ball-tone) 60%, white),
+    var(--ball-tone) 50%,
+    color-mix(in srgb, var(--ball-tone) 62%, #192335) 100%
+  );
+  box-shadow: 0 1px 3px #04132180;
+  font:
+    700 calc(var(--tube-width) * 0.36)/1 system-ui,
+    sans-serif;
+  transition:
+    transform 150ms ease-out,
+    opacity 220ms ease-out;
+  user-select: none;
+  pointer-events: none;
+}
+.ball-sort-ball.is-hidden {
+  --ball-tone: #657387;
+  color: white;
+}
+.ball-sort-tube.is-sorted:not(.is-receiving) .ball-sort-ball {
+  opacity: 0.52;
+}
+.ball-sort-tube[aria-pressed="true"] .ball-sort-ball:last-child {
+  transform: translateY(-0.55rem);
+}
+.ball-sort-tube::after {
+  content: attr(data-number);
+  position: absolute;
+  top: calc(100% + 4px);
+  inset-inline: 0;
+  color: #536963;
+  text-align: center;
+  font: 600 11px/14px var(--font-numeric);
+}
+.ball-sort-ball .ui-icon {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 50%;
+  height: 50%;
+  filter: drop-shadow(0 1px 0 #ffffff66);
+}
+.ball-sort-tube.is-receiving {
+  z-index: 2;
+}
+.ball-sort-tube.is-receiving .ball-sort-ball:last-child {
+  position: relative;
+  z-index: 1;
+}

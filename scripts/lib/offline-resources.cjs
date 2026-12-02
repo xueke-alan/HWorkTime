@@ -24,17 +24,92 @@ function files(root, directory, matches) {
     .sort();
 }
 
+const goAssets = {
+  worker: "assets/vendor/katago/worker.mjs",
+  model: "assets/vendor/katago/b6c96.onnx",
+  rules: "assets/js/games/go-rules.js",
+  ai: "assets/js/games/go-ai.js",
+  runtime: "assets/vendor/mahjong/ort.wasm.min.mjs",
+  glue: "assets/vendor/mahjong/ort-wasm-simd-threaded.mjs",
+  wasm: "assets/vendor/mahjong/ort-wasm-simd-threaded.wasm",
+};
 const gameEngines = {
+  mahjong: [
+    "mahjong",
+    /^(worker\.mjs|ort.*\.(mjs|wasm)|(?:riichi|fan)\.wasm|(?:kdens[012]|mortal|tanyao)\.onnx)$/,
+  ],
   aeroplane: ["aeroplane", /^(manifest|model)\.js$/],
   gomoku: ["rapfi", /^(manifest|worker-source)\.js$|\.(?:wasm|lz4|bin)$/],
   jungle: ["misty-jungle", /^(manifest|worker-source)\.js$|\.wasm$/],
   "ultimate-ttt": ["utttai", /^(manifest|worker-source)\.js$|\.(?:wasm|onnx)$/],
+  draughts: ["scan", /^scan_normal\.(?:wasm\.js|wasm|data)$/],
+  chess: ["stockfish", /^stockfish-19-lite-single\.(js|wasm)$/],
   xiangqi: ["pikafish", /^(manifest|worker)\.js$|\.(?:wasm|nnue)$/],
   rummikub: ["rummikub", /^worker-source\.js$/],
 };
 
 function extraGameAssets(root, name) {
   const extra = [];
+  if (name === "mahjong")
+    extra.push(...files(root, "assets/vendor/mahjong/hangzhou", () => true));
+  if (name === "gem-match") {
+    const { edition, picture } = require("./emoji-kitchen.cjs");
+    const info = edition(root);
+    const app = { games: {} };
+    vm.runInNewContext(
+      fs.readFileSync(
+        path.join(root, "assets/js/games/gem-match-rules.js"),
+        "utf8",
+      ),
+      { WorkTimeApp: app },
+    );
+    for (const id of app.games.gemMatchRules.artwork)
+      extra.push(picture(Number(id.slice(3)), info));
+  }
+  if (name === "go")
+    extra.push(
+      ...Object.values(goAssets).filter((file) => file !== goAssets.rules),
+    );
+  if (name === "junqi")
+    extra.push(
+      "assets/images/xiangqi/ink-wash.svg",
+      "assets/images/xiangqi/ink-splash.svg",
+    );
+  if (name === "reversi" || name === "junqi")
+    extra.push(
+      ...["win", "draw", "loss"].map(
+        (result) => "assets/images/gomoku/" + result + "-brush.png",
+      ),
+    );
+  if (name === "quoridor")
+    extra.push(
+      "assets/images/gomoku/win-brush.png",
+      "assets/images/gomoku/loss-brush.png",
+    );
+  if (name === "chinese-checkers")
+    extra.push(
+      "assets/images/gomoku/win-brush.png",
+      "assets/images/gomoku/loss-brush.png",
+      "assets/images/xiangqi/ink-wash.svg",
+      "assets/images/xiangqi/ink-splash.svg",
+    );
+  if (name === "memory") {
+    const { edition, picture } = require("./emoji-kitchen.cjs");
+    const info = edition(root);
+    extra.push(
+      info.base + "index.js",
+      ...info.starter.map((n) => picture(n, info)),
+    );
+  }
+  if (name === "paodekuai" || name === "doudizhu")
+    extra.push("assets/vendor/douzero/worker.mjs");
+  if (name === "doudizhu")
+    extra.push(
+      ...files(root, "assets/vendor/douzero", (file) => file.endsWith(".onnx")),
+      ...files(root, "assets/vendor/mahjong", (file) =>
+        /^ort.*\.(wasm|mjs)$/.test(file),
+      ),
+    );
   const engine = gameEngines[name];
   if (engine)
     extra.push(
@@ -116,4 +191,4 @@ function offlineResources(root) {
     })),
   ];
 }
-module.exports = { extraGameAssets, localeAssets, offlineResources };
+module.exports = { extraGameAssets, localeAssets, offlineResources, goAssets };

@@ -1,0 +1,259 @@
+.game-content:has(.game-billiards) {
+  container-name: billiards-shell;
+  container-type: inline-size;
+}
+#gameShell > .game-content:has(.billiards-stage:not([hidden])) {
+  container-type: size;
+  padding: clamp(14px, 3vh, 28px) 0.5rem;
+}
+.game-billiards {
+  width: 100%;
+  height: 100%;
+  min-height: 19rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  align-items: stretch;
+  margin-inline: auto;
+  color: var(--ink);
+  box-sizing: border-box;
+}
+.game-billiards [hidden] {
+  display: none !important;
+}
+.game-billiards:has(> .billiards-stage:not([hidden])) {
+  --panel-width: clamp(8.75rem, 15cqw, 13rem);
+  --table-gap: clamp(0.55rem, 1.25cqw, 1.25rem);
+  display: grid;
+  min-height: 0;
+  grid-template-columns:
+    minmax(
+      0,
+      min(
+        calc(100% - var(--panel-width) - var(--table-gap)),
+        calc(100cqh * 872 / 472)
+      )
+    )
+    var(--panel-width);
+  grid-template-rows: auto;
+  align-content: safe center;
+  justify-content: center;
+  gap: 0.5rem var(--table-gap);
+}
+.game-billiards > .billiards-status {
+  grid-column: 1 / -1;
+}
+.billiards-panel {
+  display: flex;
+  flex-direction: column;
+  contain: size;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding-block-start: 30px;
+  scrollbar-gutter: stable;
+  gap: 0.95rem;
+}
+.billiards-panel > * {
+  flex: none;
+}
+.billiards-back {
+  align-self: flex-start;
+}
+#billiards-level-page {
+  position: relative;
+}
+#billiards-level-page .game-level-page-body {
+  grid-template-columns: clamp(8rem, 24%, 12rem) minmax(0, 1fr);
+}
+#billiards-level-page .game-level-categories {
+  grid-template-columns: 1fr;
+  grid-auto-rows: 3.5rem;
+}
+.billiards-section-title {
+  margin: 1.2rem 0 0.55rem;
+  font-size: 1rem;
+}
+.billiards-section-title:first-child {
+  margin-top: 0;
+}
+.billiards-level-grid,
+.billiards-mode-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.billiards-mode-grid .game-button,
+.billiards-level-grid .game-button {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 3.5rem;
+  aspect-ratio: auto;
+  padding: 0.65rem 0.45rem;
+  line-height: 1.35;
+  font-family: inherit;
+  white-space: normal;
+}
+.billiards-mode-grid + .game-button {
+  margin-top: 0.5rem;
+}
+.billiards-level-preview {
+  order: -1;
+  width: 100%;
+  max-width: 11rem;
+  height: auto;
+  pointer-events: none;
+}
+.billiards-level-grid small {
+  color: var(--muted);
+  font-size: var(--text-small);
+  font-weight: normal;
+}
+.billiards-actions,
+.billiards-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.55rem;
+}
+.billiards-match {
+  display: grid;
+  gap: 0.75rem;
+}
+.billiards-rule-title {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 1.15rem;
+  line-height: 1.3;
+}
+.billiards-info {
+  display: flex;
+  flex-direction: column;
+  block-size: 7.5rem;
+  overflow-y: auto;
+  gap: 0.2rem;
+}
+.billiards-info > * {
+  flex: none;
+}
+.billiards-actions {
+  border-top: 1px solid var(--line);
+  padding-top: 0.65rem;
+}
+.billiards-actions > * {
+  max-width: 100%;
+}
+.billiards-scores {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.3rem;
+}
+.billiards-scores div {
+  display: grid;
+  align-content: space-between;
+  gap: 0.15rem;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
+  font-size: var(--text-small);
+}
+.billiards-scores strong {
+  font: 650 1.45rem / 1.2 var(--font-numeric);
+  font-variant-numeric: tabular-nums;
+}
+.billiards-scores .is-active {
+  border-color: var(--accent);
+  background: var(--game-board);
+}
+.billiards-status:empty {
+  display: none;
+}
+.billiards-field {
+  display: grid;
+  gap: 0.1rem;
+  font-size: var(--text-small);
+}
+.billiards-field select {
+  max-width: 100%;
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
+  padding: 0.25rem 0.35rem;
+}
+.billiards-status,
+.billiards-target {
+  font-size: var(--text-small);
+  line-height: 1.4;
+}
+.billiards-stage {
+  min-width: 0;
+  min-height: 0;
+}
+.billiards-court {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 872/472;
+}
+.billiards-court canvas,
+.billiards-level-preview {
+  border-radius: calc(100% * 20 / 872) / calc(100% * 20 / 472);
+}
+.billiards-court canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  box-shadow: 0 4px 14px #38493322;
+  touch-action: none;
+  user-select: none;
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' width='25' height='25'%3E%3Cpath d='M12.5 2v7m0 7v7M2 12.5h7m7 0h7' fill='none' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M12.5 2v7m0 7v7M2 12.5h7m7 0h7' fill='none' stroke='%2315211c' stroke-width='2.3' stroke-linecap='round'/%3E%3C/svg%3E")
+      12 12,
+    crosshair;
+}
+.billiards-court canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@container billiards-shell (max-width: 480px) {
+  .game-billiards:has(> .billiards-stage:not([hidden])) {
+    height: auto;
+    min-height: 100%;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    align-content: start;
+  }
+  .billiards-panel {
+    contain: none;
+    gap: 0.65rem;
+    padding: 0.35rem 0.2rem;
+  }
+  .billiards-match {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 0.4rem 0.65rem;
+  }
+  .billiards-scores[hidden] + .billiards-info {
+    grid-column: 1 / -1;
+  }
+}
+@container (max-width: 540px) {
+  #billiards-level-page .game-level-page-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  #billiards-level-page .game-level-categories {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: auto;
+    border-inline-end: none;
+    border-bottom: 1px solid var(--line);
+    padding: 3px 3px 0.5rem;
+  }
+  .billiards-level-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

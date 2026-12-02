@@ -1,0 +1,183 @@
+.game-content:has(.game-draughts) {
+  container: draughts / inline-size;
+}
+.game-draughts {
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+  overflow: auto;
+}
+.game-draughts [hidden] {
+  display: none !important;
+}
+.draughts-options,
+.draughts-controls,
+.draughts-puzzles {
+  display: grid;
+  align-content: start;
+  gap: 0.85rem;
+}
+.draughts-options {
+  max-width: 34rem;
+  padding: 0.6rem;
+}
+.draughts-options h3,
+.draughts-options h4,
+.draughts-options p,
+.draughts-controls h3,
+.draughts-controls p {
+  margin: 0;
+}
+.draughts-options p,
+.draughts-options small,
+.draughts-controls p {
+  line-height: 1.55;
+}
+.draughts-options small {
+  color: var(--muted);
+}
+.draughts-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.draughts-choices .game-button,
+.draughts-puzzles .game-button {
+  min-height: 42px;
+}
+.game-draughts .game-button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.draughts-play {
+  --controls-width: 14rem;
+  --board-gap: 1.25rem;
+  height: 100%;
+  container-type: size;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: max-content var(--controls-width);
+  justify-content: center;
+  align-content: safe center;
+  align-items: start;
+  padding: 0.75rem;
+  gap: var(--board-gap);
+}
+.draughts-stage {
+  width: min(100cqh, calc(100cqw - var(--controls-width) - var(--board-gap)));
+  min-width: 0;
+  position: relative;
+  container-type: inline-size;
+}
+.draughts-board {
+  display: grid;
+  grid-template: repeat(10, minmax(0, 1fr)) / repeat(10, minmax(0, 1fr));
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
+  background: color-mix(in srgb, var(--paper) 64%, var(--accent-light));
+}
+.draughts-square {
+  position: relative;
+  display: grid;
+  place-items: center;
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--accent) 25%, var(--paper));
+  color: var(--ink);
+  cursor: pointer;
+}
+.draughts-board .draughts-square:is(:hover, :active) {
+  background: color-mix(in srgb, var(--accent) 35%, var(--paper));
+}
+.draughts-number {
+  position: absolute;
+  top: 1%;
+  left: 3%;
+  font: 500 clamp(8px, 1.45cqi, 13px)/1.1 var(--font-numeric);
+}
+.draughts-stone {
+  width: 69%;
+  aspect-ratio: 1;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, #58606a, #20242a 65%);
+  box-shadow: 0 1px 2px #0005;
+  pointer-events: none;
+}
+.draughts-stone[data-side="white"] {
+  background: radial-gradient(circle at 35% 28%, #fff, #e0e3e5 75%);
+  box-shadow: inset 0 0 0 1px #92989d, 0 1px 2px #0004;
+}
+.draughts-stone.king::after {
+  content: "";
+  display: block;
+  width: 70%;
+  height: 70%;
+  margin: 10% auto;
+  border-radius: 50%;
+  background: inherit;
+  border: 1px solid #92989d;
+  box-shadow: 0 2px 2px #0004;
+}
+.draughts-square.last {
+  box-shadow: inset 0 0 0 2px #dc7949;
+}
+.draughts-square.must-capture {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.draughts-square.selected {
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+.draughts-square.target::after {
+  content: "";
+  position: absolute;
+  inset: 36%;
+  border-radius: 100%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--paper);
+  pointer-events: none;
+}
+.draughts-square.jumped .draughts-stone {
+  opacity: 0.44;
+}
+.draughts-square:focus-visible {
+  outline: 2px dashed var(--ink);
+  outline-offset: -3px;
+  z-index: 1;
+}
+.draughts-thinking {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+.draughts-thinking[data-active] svg {
+  animation: draughts-think 1.6s linear infinite;
+}
+@keyframes draughts-think {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.draughts-warning {
+  color: var(--ink);
+  margin: 0.5rem;
+}
+@container draughts (width < 760px) {
+  .draughts-play {
+    height: auto;
+    container-type: normal;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+  .draughts-stage {
+    width: 100%;
+  }
+  .draughts-controls {
+    gap: 0.5rem;
+  }
+}

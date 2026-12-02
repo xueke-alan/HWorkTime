@@ -702,7 +702,8 @@ test("the rack keeps staged positions and re-sorts on confirmed plays and draws"
     assert.equal(play.staged().length, 0);
     play.select(existing[0]);
     assert.equal(play.emit("click", play.cellAt(0)), true);
-    for (const id of [...played, kept[0], kept[0]]) play.select(id);
+    for (const id of [played[2], played[0], played[1], kept[0], kept[0]])
+      play.select(id);
     const avoid = play.cellAt(1);
     const start = play.cellAt(4);
     const pointer = { isPrimary: true, pointerType: "mouse", pointerId: 1 };
@@ -923,6 +924,24 @@ test("the board keeps a nearly square playable area and expands at its edges", (
   assert.equal(grid.slotForCell(grid.maxRows, 0), undefined);
 });
 
+test("board tiles fit the viewport and never outgrow the rack tiles", () => {
+  for (const rack of [
+    { width: 52, height: 61.359375 },
+    { width: 28.25, height: 33.328125 },
+  ]) {
+    const maxZoom = grid.wheelZoom(0.75, -5000);
+    const wide = grid.geometry(1200, 480, [0], maxZoom, rack);
+    assert.equal(wide.tileWidth, rack.width);
+    assert.equal(wide.tileHeight, rack.height);
+    const smaller = grid.geometry(1200, 480, [0], 0.75, rack);
+    assert.ok(smaller.tileWidth < wide.tileWidth);
+    assert.ok(smaller.tileHeight < wide.tileHeight);
+    const narrow = grid.geometry(320, 480, [], maxZoom, rack);
+    assert.ok(narrow.tileWidth < rack.width);
+    assert.ok(narrow.tileHeight < rack.height);
+  }
+});
+
 test("wheel zoom clamps both ends and keeps the same slot under the pointer", () => {
   assert.equal(grid.wheelZoom(1, 5000), 0.75);
   assert.equal(grid.wheelZoom(1, -80), 1);
@@ -956,6 +975,34 @@ test("wheel zoom clamps both ends and keeps the same slot under the pointer", ()
     grid.slotAt(left + x, top + y, after),
     grid.slotAt(leftBefore + x, topBefore + y, before),
   );
+});
+
+test("selection order forms whole melds and fits jokers into legal positions", () => {
+  const cells = new Map();
+  const arrange = (ids, view) =>
+    Array.from(grid.selectionOrder(cells, new Set(ids), 0, view));
+  const expected = [red(2), red(3), joker, red(5)];
+  for (const ids of [
+    [red(5), joker, red(2), red(3)],
+    [red(3), red(5), red(2), joker],
+  ])
+    assert.deepEqual(arrange(ids), expected);
+  assert.deepEqual(arrange([black(4), red(4), blue(4)]), [
+    red(4),
+    blue(4),
+    black(4),
+  ]);
+  const twoJokers = arrange([second, red(13), joker, red(10)]);
+  assert.equal(rules.groupKind(twoJokers), "run");
+  assert.deepEqual([twoJokers[0], twoJokers[3]], [red(10), red(13)]);
+  const mixed = [red(5), blue(3), joker];
+  assert.deepEqual(arrange(mixed), mixed);
+
+  const tail = [joker, red(4), red(5)];
+  const view = { board: [tail], faces: { [joker]: face(red(3)) } };
+  assert.deepEqual(arrange([red(5), joker, red(4)], view), tail);
+  cells.set(3, red(6));
+  assert.deepEqual(arrange([red(5), red(4), joker]), tail);
 });
 
 test("a selection fits on one row and moves as a unit", () => {

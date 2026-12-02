@@ -27,6 +27,7 @@ WorkTimeApp.ui.createCountdownFocus = function ({ panel, button, onChange }) {
   }
   function liftContent() {
     if (session.lifted) return;
+    const focused = document.activeElement;
     session.lifted = true;
     document.body.append(panel);
     document.body.classList.add("is-countdown-focused");
@@ -44,7 +45,13 @@ WorkTimeApp.ui.createCountdownFocus = function ({ panel, button, onChange }) {
       )
       .map((element) => ({ element, resting: frame(element) }));
     onChange();
-    button.focus({ preventScroll: true });
+    if (
+      !focused ||
+      focused === document.body ||
+      focused === session.focusOrigin ||
+      panel.contains(focused)
+    )
+      button.focus({ preventScroll: true });
   }
   function restore(restoreFocus) {
     const saved = session;
@@ -57,19 +64,30 @@ WorkTimeApp.ui.createCountdownFocus = function ({ panel, button, onChange }) {
       if (hidden) element.classList.remove("countdown-focus-hidden");
     }
     stopMotion();
-    if (restoreFocus && button.isConnected)
+    const focused = document.activeElement;
+    if (
+      restoreFocus &&
+      button.isConnected &&
+      (!focused ||
+        focused === document.body ||
+        focused === saved.focusOrigin ||
+        focused === button ||
+        panel.contains(focused))
+    )
       button.focus({ preventScroll: true });
   }
-  async function transition(opening, initial = false) {
+  async function transition(opening, initial = false, sampledPanels) {
     const token = ++revision;
-    const poses = session.panels.map(({ element, resting }) =>
-      initial ? resting : frame(element),
+    const poses = session.panels.map(
+      ({ element, resting }, index) =>
+        sampledPanels?.[index] ?? (initial ? resting : frame(element)),
     );
     const contentPoses = session.content?.map(({ element }) => frame(element));
     const buttonOpacity = getComputedStyle(button).opacity;
     document.body.classList.add("is-countdown-transitioning");
     stopMotion();
     const animated = compat && !document.hidden;
+    let startTime = document.timeline?.currentTime;
     const track = (
       element,
       frames,
@@ -78,15 +96,35 @@ WorkTimeApp.ui.createCountdownFocus = function ({ panel, button, onChange }) {
       easing = "cubic-bezier(0.22, 1, 0.36, 1)",
     ) => {
       animations.push(
-        compat.animateHeld(element, frames, {
-          duration,
-          delay,
-          easing,
-          fill: "both",
-        }),
+        compat.animateHeld(
+          element,
+          frames,
+          {
+            duration,
+            delay,
+            easing,
+            fill: "both",
+          },
+          startTime,
+        ),
       );
     };
-    if (opening) {
+    if (opening && session.lifted && !session.docked) {
+      if (animated) {
+        session.panels.forEach(({ element, shift }, i) => {
+          track(
+            element,
+            [poses[i], { opacity: "0", translate: shift + "px 0px" }],
+            160,
+          );
+        });
+        track(button, [{ opacity: buttonOpacity }, { opacity: "1" }], 160);
+        session.content.forEach(({ element, resting }, i) => {
+          track(element, [contentPoses[i], resting], 160);
+        });
+        await Promise.all(animations.map((animation) => animation.finished));
+      }
+    } else if (opening) {
       // Keep live compact content inside its sidebar for the entire exit.
       if (animated) {
         session.panels.forEach(({ element, shift }, i) => {
@@ -101,14 +139,14 @@ WorkTimeApp.ui.createCountdownFocus = function ({ panel, button, onChange }) {
       }
       liftContent();
       if (animated) {
-        // Start the stagger immediately at handoff; only the content has delays.
+        startTime = document.timeline?.currentTime;
         track(button, [{ opacity: "0" }, { opacity: "1" }], 240);
-        session.content.forEach(({ element, resting }, i) => {
+        session.content.forEach(({ element, resting }) => {
           track(
             element,
             [{ opacity: "0", translate: "0px 12px" }, resting],
             640,
-            i * 160,
+            0,
             "cubic-bezier(0.2, 0.65, 0.3, 1)",
           );
         });
@@ -134,6 +172,7 @@ WorkTimeApp.ui.createCountdownFocus = function ({ panel, button, onChange }) {
       dockContent();
       stopMotion();
       if (animated) {
+        startTime = document.timeline?.currentTime;
         session.panels.forEach(({ element, resting }, i) => {
           track(element, [poses[i], resting], 260);
         });
@@ -147,7 +186,7 @@ WorkTimeApp.ui.createCountdownFocus = function ({ panel, button, onChange }) {
       stopMotion();
     } else restore(session.restoreFocus);
   }
-  function open() {
+  function open(sampledPanels) {
     if (session) return;
     const workspace = panel.closest(".workspace");
     if (!workspace) return;
@@ -184,12 +223,13 @@ WorkTimeApp.ui.createCountdownFocus = function ({ panel, button, onChange }) {
       panels,
       branches,
       placeholder,
+      focusOrigin: document.activeElement,
       x: window.scrollX,
       y: window.scrollY,
     };
     state = "opening";
     WorkTimeApp.ui.motion?.stop(panel);
-    void transition(true, true);
+    void transition(true, true, sampledPanels);
   }
   function close({ animate = true, restoreFocus = true } = {}) {
     if (!session) return;
@@ -213,11 +253,23 @@ WorkTimeApp.ui.createCountdownFocus = function ({ panel, button, onChange }) {
       stopMotion();
     }
   }
+  function toggle() {
+    if (!session) return open();
+    if (state !== "closing") return close();
+    if (session.docked) {
+      const poses = session.panels.map(({ element }) => frame(element));
+      restore(false);
+      open(poses);
+    } else {
+      state = "opening";
+      void transition(true);
+    }
+  }
   return {
     get isOpen() {
       return !!session && !session.docked;
     },
-    toggle: () => (session ? close() : open()),
+    toggle,
     close,
     settle,
   };

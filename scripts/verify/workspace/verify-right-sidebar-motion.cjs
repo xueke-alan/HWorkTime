@@ -120,6 +120,33 @@ async function verify() {
     list,
     form,
   ];
+  for (const page of pages) page.setAttribute("data-sidebar-page", "");
+  for (const region of [content, settings, agenda])
+    region.setAttribute("data-sidebar-region", "");
+  [general, schedule, personal].forEach((page, i) =>
+    page.setAttribute("data-sidebar-order", 10 * (i + 1)),
+  );
+  switcher.setAttribute("data-sidebar-region-chrome", "");
+  for (const row of [
+    ...dayRows,
+    ...day.children,
+    batchRow,
+    submit,
+    yearRow,
+    analysisRow,
+    generalRow,
+    scheduleRow,
+    personalRow,
+    ...overtimeContent.children,
+    overtimeActions,
+    formRow,
+  ])
+    row.setAttribute("data-sidebar-motion-group", "");
+  dayRows[0].firstElementChild.setAttribute("data-sidebar-motion-group", "");
+  for (const row of [direct, templates, overtimeFields])
+    row.setAttribute("data-sidebar-motion-group", "batch");
+  submitContinue.setAttribute("data-sidebar-motion-group", "batch-only");
+  listRow.parentElement.setAttribute("data-sidebar-motion-list", "");
   const show = (page) => {
     for (const entry of pages) entry.hidden = entry !== page;
     settings.hidden = !settings.contains(page);
@@ -142,16 +169,50 @@ async function verify() {
   ) {
     const phases = [];
     const openingBatch = target === "batchBar";
+    const closingBatch = from === batch && to === day;
+    const batchPageSwitch = (from === day && to === batch) || closingBatch;
     let linkedStart;
-    const handoff = motion.run(target, () => show(to), {
-      ready: (duration) => {
-        phases.push(duration);
+    const ordered = settings.contains(from) && settings.contains(to);
+    const delta = ordered
+      ? -Math.sign(
+          Number(from.getAttribute("data-sidebar-order")) -
+            Number(to.getAttribute("data-sidebar-order")),
+        ) * timing.distance
+      : timing.distance;
+    const startTime = batchPageSwitch
+      ? undefined
+      : f.document.timeline.currentTime;
+    const handoff = motion.run(
+      target,
+      () => {
+        // The native timeline can still expose the last frame during a large
+        // calendar redraw. A timestamp captured before commit skips the entry.
+        if (batchPageSwitch) f.document.timeline.currentTime += 1000;
+        show(to);
       },
-      onEnter: (duration, startTime) => {
-        phases.push(duration);
-        linkedStart = startTime;
+      {
+        ready: (duration) => {
+          phases.push(duration);
+          if (batchPageSwitch) {
+            assert.equal(from.hidden, false);
+            assert.equal(to.hidden, true);
+            // The calendar redraw can advance an already registered effect
+            // before its slide has ever been presented.
+            for (const effect of live()) effect.finish();
+            f.document.timeline.currentTime += 1000;
+            assert.equal(
+              live().length,
+              0,
+              "Finish calendar layout before scheduling the sidebar exit",
+            );
+          }
+        },
+        onEnter: (duration, startTime) => {
+          phases.push(duration);
+          linkedStart = startTime;
+        },
       },
-    });
+    );
     assert.equal(from.hidden, false);
     assert.equal(to.hidden, true);
     assert.equal(from.inert, true);
@@ -162,26 +223,25 @@ async function verify() {
     for (const effect of live()) {
       assert.equal(
         effect.keyframes[1].translate,
-        effect.element === switcher ? "6px 0px" : `${timing.distance}px 0px`,
+        `${effect.element === switcher ? Math.sign(delta) * timing.headingDistance : delta}px 0px`,
       );
       assert.equal(effect.keyframes[1].opacity, 0);
       assert.equal(effect.options.duration, timing.leave);
       assert.equal(effect.options.easing, timing.easing);
     }
-    const rowCount = leavingRows.filter((row) => row !== switcher).length;
     assert.deepEqual(phases, [
-      timing.leave + f.app.ui.sidebarRowMotion.span(rowCount),
+      timing.leave +
+        30 * (leavingRows.filter((row) => row !== switcher).length - 1),
     ]);
-    assert.deepEqual(
-      live().map(({ options }) => options.delay),
-      leavingRows.map((row, i) =>
-        row === switcher || rowCount <= 1
-          ? 0
-          : (i * Math.min(timing.maxStagger, (rowCount - 1) * timing.stagger)) /
-            (rowCount - 1),
+    assert(
+      live().every(
+        (effect, index) =>
+          effect.startTime === startTime &&
+          effect.options.delay ===
+            (effect.element === switcher ? 0 : index * 30),
       ),
     );
-    if (openingBatch) {
+    if (openingBatch || closingBatch) {
       live()
         .slice(0, -1)
         .forEach((effect) => effect.finish());
@@ -189,8 +249,10 @@ async function verify() {
       assert.equal(
         to.hidden,
         true,
-        "The batch editor waits for the final outgoing row",
+        "Keep the destination hidden until the final outgoing row finishes",
       );
+      assert.equal(from.hidden, false);
+      assert.equal(live().at(-1).done, undefined);
       f.document.timeline.currentTime += phases[0];
     }
     await finishEffects();
@@ -199,7 +261,7 @@ async function verify() {
     assert.equal(from.inert, false);
     assert.equal(
       linkedStart,
-      openingBatch ? f.document.timeline.currentTime : undefined,
+      batchPageSwitch ? undefined : f.document.timeline.currentTime,
     );
     assert.equal(
       phases[1],
@@ -211,13 +273,17 @@ async function verify() {
       live().map(({ element }) => element),
       enteringRows,
     );
-    for (const effect of live()) {
+    for (const [index, effect] of live().entries()) {
       assert.equal(
         effect.keyframes[0].translate,
-        effect.element === switcher ? "-6px 0px" : `${-timing.distance}px 0px`,
+        `${effect.element === switcher ? -Math.sign(delta) * timing.headingDistance : -delta}px 0px`,
       );
       assert.equal(effect.keyframes[0].opacity, 0);
       assert.equal(effect.options.duration, timing.enter);
+      assert.equal(
+        effect.options.delay,
+        effect.element === switcher ? 0 : index * 30,
+      );
       assert.equal(effect.options.easing, timing.easing);
       assert.equal(effect.startTime, linkedStart);
     }
@@ -250,9 +316,11 @@ async function verify() {
       entering.map(({ id }) => id),
     );
     for (const effect of live())
-      assert.equal(effect.keyframes[0].translate, `${-timing.distance}px 0px`);
+      assert.equal(effect.keyframes[0].translate, `-${timing.distance}px 0px`);
     await finishEffects();
   }
+  await switchPage(batch, day, [batchRow, direct, templates, submit], dayRows);
+  await switchPage(day, batch, dayRows, [batchRow, direct, templates, submit]);
   await switchPage(
     batch,
     year,
@@ -261,6 +329,8 @@ async function verify() {
   );
   await switchPage(year, analysis, [yearRow], [analysisRow]);
   await switchPage(analysis, general, [analysisRow], [generalRow, switcher]);
+  await switchPage(general, schedule, [generalRow], [scheduleRow]);
+  await switchPage(schedule, general, [scheduleRow], [generalRow]);
   await switchPage(general, schedule, [generalRow], [scheduleRow]);
   await switchPage(schedule, personal, [scheduleRow], [personalRow]);
   await switchPage(
@@ -297,7 +367,7 @@ async function verify() {
   const last = motion.run(analysis.id, () => show(analysis));
   assert.equal(await dropped, false);
   await finishEffects();
-  assert.equal(await first, true);
+  assert.equal(await first, false);
   await finishEffects();
   await finishEffects();
   assert.equal(await last, true);
@@ -331,7 +401,7 @@ async function verify() {
   const agendaList = listRow.parentElement;
   listRow.remove();
   agendaList.rect.top = 105;
-  agendaList.clientHeight = 120;
+  agendaList.clientHeight = 240;
   agendaList.style.overflowY = "auto";
   const scrolledRows = Array.from({ length: 120 }, (_, index) =>
     add(agendaList, "", "agenda-item", 105 + (index - 60) * 24, 24),
@@ -341,10 +411,14 @@ async function verify() {
   const scrolled = motion.run(day.id, () => show(day));
   assert.deepEqual(
     live().map(({ element }) => element),
-    scrolledRows.slice(60, 65),
+    scrolledRows.slice(60, 70),
+  );
+  assert.deepEqual(
+    live().map(({ options }) => options.delay),
+    Array.from({ length: 10 }, (_, index) => (index * 240) / 9),
   );
   assert(
-    f.stats().geometryReads - geometryBefore < 35,
+    f.stats().geometryReads - geometryBefore < 46,
     "Long agenda lists measure just the viewport and its search boundaries",
   );
   await finishEffects();
@@ -358,6 +432,67 @@ async function verify() {
   assert.equal(year.hidden, true);
   ready.resolve();
   assert.equal(await linked, true);
+  await finishEffects();
+
+  const rejecting = Promise.withResolvers();
+  const rejected = motion.run(day.id, () => assert.fail("Unprepared page"), {
+    ready: rejecting.promise,
+  });
+  await finishEffects();
+  rejecting.reject(Error("Failed to mount editor"));
+  assert.equal(await rejected, false);
+  assert.equal(year.hidden, false);
+  assert.equal(year.inert, false);
+  assert.equal(live().length, 0);
+
+  show(day);
+  const deferred = Promise.withResolvers();
+  const abandoned = motion.run(
+    year.id,
+    () => assert.fail("Stale preparation"),
+    {
+      ready: deferred.promise,
+      waitForEnter: true,
+    },
+  );
+  assert.equal(
+    motion.run(year.id, () => assert.fail("Duplicate request")),
+    abandoned,
+  );
+  const reversal = motion.run(day.id, () => show(day));
+  assert.equal(await abandoned, false);
+  assert.equal(await reversal, true);
+  assert.equal(live().length, dayRows.length);
+  assert(live().every(({ options }) => options.delay === 0));
+  deferred.resolve(true);
+  await finishEffects();
+  assert.equal(day.hidden, false);
+  assert.equal(day.inert, false);
+
+  const samePageCount = f.effects.length;
+  let updates = 0;
+  await motion.run(day.id, () => updates++);
+  assert.equal(updates, 1);
+  assert.equal(f.effects.length, samePageCount);
+  for (const page of pages) page.hidden = true;
+  const restored = motion.run(day.id, () => show(day));
+  assert.equal(await restored, true);
+  assert.equal(day.hidden, false);
+  assert.equal(f.effects.length, samePageCount);
+  const waitingForPage = Promise.withResolvers();
+  const staleAfterTool = motion.run(
+    batch.id,
+    () => assert.fail("Opened tool owns the sidebar"),
+    {
+      ready: waitingForPage.promise,
+    },
+  );
+  f.app.ui.sidebarApps.visiblePanel = new f.Node("section");
+  observe();
+  assert.equal(await staleAfterTool, false);
+  waitingForPage.resolve();
+  await finishEffects();
+  assert.equal(day.inert, false);
   motion.dispose();
   assert.equal(live().length, 0);
   assert.equal(observe, null);
@@ -382,7 +517,12 @@ async function verify() {
     "utf8",
   );
   let clipped = false;
+  let gutter = false;
   postcss.parse(css).walkRules((rule) => {
+    if (rule.selector.includes(".editor .editor-content"))
+      rule.walkDecls("padding", (declaration) => {
+        gutter ||= declaration.value === "15px";
+      });
     if (
       !rule.selector.includes(".sidebar-content") ||
       !rule.selector.includes(".editor-content")
@@ -396,8 +536,36 @@ async function verify() {
     clipped,
     "Right sidebar scrollports must clip animation overflow horizontally",
   );
+  assert(gutter);
+  const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+  const layout = read("src/workspace/SidebarLayout.tsx");
+  assert.deepEqual(
+    [
+      ...layout.matchAll(
+        /id="(sidebarHeader|sidebarContent|sidebarFunctions)"/g,
+      ),
+    ].map((match) => match[1]),
+    ["sidebarHeader", "sidebarContent", "sidebarFunctions"],
+  );
+  const tabs = read("src/workspace/tabs.tsx");
+  assert.match(tabs, /antd\/es\/tabs/);
+  assert.match(tabs, /tabPlacement="bottom"/);
+  const settingsSource = read("src/workspace/SettingsPane.tsx");
+  const order = [
+    ...settingsSource.matchAll(
+      /id="(pageSettingsPane|settingsDialog|personalSettingsPane)"\s+data-sidebar-order="(\d+)"/g,
+    ),
+  ];
+  assert.deepEqual(
+    order.map((match) => [match[1], Number(match[2])]),
+    [
+      ["pageSettingsPane", 10],
+      ["settingsDialog", 20],
+      ["personalSettingsPane", 30],
+    ],
+  );
   console.log(
-    "Right sidebar stagger, handoff, page coverage, overflow and cleanup verified without a browser.",
+    "Right sidebar staggered groups, handoff, page coverage, overflow and cleanup verified without a browser.",
   );
 }
 

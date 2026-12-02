@@ -120,6 +120,7 @@ export default function SummarySidebar() {
             id="cards"
             className="cards"
             data-left-page="overview"
+            data-sidebar-order="10"
             data-left-place="center"
             aria-label="工时汇总"
             tabIndex={0}
@@ -131,6 +132,7 @@ export default function SummarySidebar() {
               aria-label="导入 OA 记录"
               className="sidebar-oa-pane"
               data-left-page="import"
+              data-sidebar-order="20"
               data-left-place="right"
               aria-hidden="true"
               inert
@@ -253,6 +255,7 @@ export default function SummarySidebar() {
                   <section
                     id="importHistoryPage"
                     data-left-page="history"
+                    data-sidebar-order="10"
                     data-left-place="center"
                   >
                     <div
@@ -270,6 +273,7 @@ export default function SummarySidebar() {
                   <section
                     id="importResultsPage"
                     data-left-page="results"
+                    data-sidebar-order="20"
                     data-left-place="right"
                     aria-hidden="true"
                     inert
@@ -306,6 +310,7 @@ export default function SummarySidebar() {
               id="sourceDialog"
               className="sidebar-oa-pane"
               data-left-page="source"
+              data-sidebar-order="30"
               data-left-place="right"
               aria-hidden="true"
               inert

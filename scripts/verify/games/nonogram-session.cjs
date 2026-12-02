@@ -1,0 +1,243 @@
+"use strict";
+const assert = require("node:assert/strict");
+
+// Drive the registered factory with in-memory nodes, storage and a manual clock.
+module.exports = function session(app, context, owner) {
+  const noop = () => {};
+  let time = 0,
+    hit,
+    result,
+    cardGrid;
+  const listeners = (el) =>
+    Object.assign(el, {
+      events: {},
+      addEventListener(name, fn) {
+        this.events[name] = fn;
+      },
+    });
+  context.document = listeners({ elementFromPoint: () => hit });
+  context.window = listeners({ setInterval: noop, clearInterval: noop });
+  context.performance = { now: () => time };
+  const elements = [];
+  function element() {
+    const classes = new Set();
+    const el = listeners({
+      children: [],
+      dataset: {},
+      style: {
+        setProperty(key, value) {
+          this[key] = value;
+        },
+      },
+      classList: {
+        add: (c) => classes.add(c),
+        contains: (c) => classes.has(c),
+        toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)),
+      },
+      set className(value) {
+        classes.clear();
+        value.split(" ").forEach((c) => classes.add(c));
+      },
+      append(child) {
+        if (child.fragment) this.children.push(...child.children);
+        else this.children.push(child);
+      },
+      replaceChildren() {
+        this.children = [];
+      },
+      contains(child) {
+        return this.children.includes(child);
+      },
+      setAttribute(name, value) {
+        this[name] = value;
+      },
+      setPointerCapture(p) {
+        this.pointer = p;
+      },
+      hasPointerCapture(p) {
+        return this.pointer === p;
+      },
+      releasePointerCapture() {
+        this.pointer = null;
+      },
+      focus() {
+        context.document.activeElement = this;
+      },
+      remove: noop,
+      scrollIntoView: noop,
+    });
+    elements.push(el);
+    return el;
+  }
+  context.document.createDocumentFragment = () =>
+    Object.assign(element(), { fragment: true });
+  const archive = app.services.gameArchive;
+  app.services.gameArchive = { ...archive, ...owner };
+  const key = archive.keys["game-nonogram"];
+  const save = () => JSON.parse(owner.session().getItem(key));
+  app.i18n = { t: (k) => k };
+  app.ui = {
+    native: { createElement: element },
+    mountGameResult: () => ({
+      update(data) {
+        result = data;
+      },
+      focus: noop,
+    }),
+  };
+  Object.assign(app.games, {
+    createLevelPage: () => ({
+      page: element(),
+      entries: element(),
+      categories: element(),
+      refresh: noop,
+      setReturn: noop,
+      selectCategory: noop,
+    }),
+    paintLevelCard: (el, props) => {
+      el.card = props;
+    },
+    createPauseCover: () => Object.assign(noop, { reset: noop }),
+    createCelebration: () => ({ stop: noop, play: noop, dispose: noop }),
+    createHelp: () => ({ isOpen: () => false, refresh: noop }),
+    createRestartPrompt: () => ({ isOpen: () => false }),
+  });
+  const byClass = (name) => elements.find((el) => el.classList.contains(name));
+  const byText = (name) => elements.find((el) => el.textContent === name);
+  const click = (el) => {
+    assert.ok(el && !el.disabled && !el.hidden);
+    el.events.click();
+  };
+  function mount() {
+    elements.length = 0;
+    const game = app.games.get("game-nonogram").create({
+      container: element(),
+      signal: new AbortController().signal,
+    });
+    cardGrid = byClass("game-level-grid");
+    return game;
+  }
+  let game = mount();
+  click(cardGrid.children[0]);
+  const play = byClass("nonogram-play");
+  const rail = byClass("nonogram-rail");
+  const controls = byClass("nonogram-controls");
+  const frame = byClass("nonogram-frame");
+  assert.deepEqual(play.children, [byClass("nonogram-stage"), rail]);
+  assert.deepEqual(frame.children, [
+    byClass("nonogram-viewport"),
+    byClass("nonogram-cover"),
+  ]);
+  assert.ok(rail.contains(controls));
+  for (const name of [
+    "header",
+    "actions",
+    "tools",
+    "result",
+    "tutorial",
+    "warning",
+  ])
+    assert.ok(controls.contains(byClass("nonogram-" + name)), name);
+  const clockCard = byClass("nonogram-clock");
+  assert.ok(clockCard.classList.contains("game-stat"));
+  assert.deepEqual(
+    clockCard.children.map((el) => el.textContent),
+    ["games.sudoku.time", "0:00"],
+  );
+  for (const height of [510, 320.5]) {
+    game.resize({ width: 960, height });
+    assert.equal(
+      byClass("game-nonogram").style["--nonogram-height"],
+      Math.floor(height) + "px",
+    );
+  }
+  for (const label of [
+    "games.sudoku.zoomIn",
+    "games.nonogram.fill",
+    "games.nonogram.cross",
+  ])
+    assert.equal(byText(label), undefined);
+  const board = () => byClass("nonogram-board");
+  const cell = (i) =>
+    board().children.find((el) => el.dataset.index === String(i));
+  function event(name, i, args = {}) {
+    hit = cell(i);
+    board().events[name]({
+      target: hit,
+      button: 0,
+      pointerId: 1,
+      preventDefault: noop,
+      ...args,
+    });
+  }
+  for (const mark of [1, 2, 0]) {
+    event("pointerdown", 0, { pointerType: "touch" });
+    event("pointerup", 0, { pointerType: "touch" });
+    assert.equal(save().drafts.heart.cells[0], mark);
+  }
+  const erase = byText("games.sudoku.erase");
+  event("pointerdown", 0);
+  event("pointerup", 0);
+  click(erase);
+  event("pointerdown", 0);
+  event("pointerup", 0);
+  assert.equal(save().drafts.heart.cells[0], 0);
+  click(erase);
+  event("pointerdown", 5);
+  event("pointermove", 9);
+  event("pointermove", 5);
+  event("pointerup", 5);
+  assert.deepEqual(save().drafts.heart.cells.slice(5, 10), [1, 1, 1, 1, 1]);
+  const matched = () =>
+    board()
+      .children.filter((el) => el.classList.contains("nonogram-row"))[1]
+      .classList.contains("is-matched");
+  assert.ok(matched());
+  click(byText("games.sudoku.undo"));
+  assert.ok(!matched());
+  assert.deepEqual(save().drafts.heart.cells.slice(5, 10), [0, 0, 0, 0, 0]);
+  event("pointerdown", 0, { button: 2 });
+  event("pointerup", 0);
+  assert.equal(save().drafts.heart.cells[0], 2);
+  event("keydown", 0, { key: "ArrowRight" });
+  assert.equal(context.document.activeElement, cell(1));
+  event("keydown", 1, { key: " " });
+  time += 1700;
+  click(byText("games.sudoku.pause"));
+  assert.equal(byClass("nonogram-cover").hidden, false);
+  assert.equal(clockCard.children[1].textContent, "0:01");
+  time += 50000;
+  event("keydown", 0, { key: "Delete" });
+  assert.equal(save().drafts.heart.cells[0], 2);
+  click(byText("games.sudoku.resume"));
+  time += 300;
+  game.pause();
+  assert.equal(save().drafts.heart.elapsed, 2000);
+  time += 7000;
+  game.resume();
+  click(byText("games.sudoku.choose"));
+  click(cardGrid.children[1]);
+  event("keydown", 2, { key: "x" });
+  game.dispose();
+  game = mount();
+  assert.equal(save().current, "umbrella");
+  assert.equal(cell(2).dataset.value, "2");
+  click(byText("games.sudoku.choose"));
+  click(cardGrid.children[0]);
+  assert.equal(cell(1).dataset.value, "1");
+  assert.equal(save().drafts.heart.elapsed, 2000);
+  event("keydown", 0, { key: "Delete" });
+  time += 1000;
+  const image = app.data.nonogram[0].rows.join("");
+  for (let i = 0; i < image.length; i++)
+    if (image[i] === "#" && cell(i).dataset.value !== "1")
+      event("keydown", i, { key: " " });
+  assert.equal(result.title, "games.nonogram.heart");
+  assert.equal(save().completed.heart, 3000);
+  assert.ok(!save().drafts.heart.cells.includes(2));
+  result.actions.find((action) => action.id === "continue").run();
+  assert.equal(save().current, "umbrella");
+  assert.equal(cell(2).dataset.value, "2");
+  game.dispose();
+  app.services.gameArchive = archive;
+};

@@ -101,7 +101,7 @@ WorkTimeApp.ui.secondary.imports = function (options) {
     transition.transition({
       scope,
       to,
-      direction: mode === "history" ? -1 : 1,
+      refresh: true,
       prepare() {
         prepareHistory();
         if (mode === "results") {

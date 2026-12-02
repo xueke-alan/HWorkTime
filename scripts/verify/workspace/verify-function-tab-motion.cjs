@@ -83,7 +83,14 @@ function fixture({ initial = "notifications", reduced = false } = {}) {
   const effects = [];
   const commits = [];
   const suppressed = [];
-  const document = Object.assign(new EventTarget(), { hidden: false });
+  const document = Object.assign(new EventTarget(), {
+    hidden: false,
+    timeline: {
+      get currentTime() {
+        return ++sequence;
+      },
+    },
+  });
   const window = Object.assign(new EventTarget(), {
     getComputedStyle: (element) => ({
       display: element.hidden ? "none" : "flex",
@@ -235,12 +242,12 @@ function fixture({ initial = "notifications", reduced = false } = {}) {
 
 async function verify() {
   for (const [from, to, sign] of [
-    ["notifications", "countdown", 1],
-    ["tools", "weather", -1],
-    ["notifications", "history", 1],
-    ["history", "music", -1],
-    ["countdown", "weather", 1],
-    ["weather", "countdown", -1],
+    ["notifications", "countdown", -1],
+    ["tools", "weather", 1],
+    ["notifications", "history", -1],
+    ["history", "music", 1],
+    ["countdown", "weather", -1],
+    ["weather", "countdown", 1],
   ]) {
     const f = fixture({ initial: from });
     const oldContent = f.shared.content;
@@ -272,6 +279,8 @@ async function verify() {
     const entering = f.effects.slice(count);
     assert(entering.length);
     assert(entering.every((effect) => effect.options.duration === 180));
+    assert.equal(new Set(entering.map((effect) => effect.startTime)).size, 1);
+    assert(entering.every((effect) => Number.isFinite(effect.startTime)));
     assert(entering.every((effect) => effect.frames[0].opacity === 0));
     assert(
       entering.every(
@@ -309,11 +318,14 @@ async function verify() {
   void latest.motion.whenIdle().then(() => (idle = true));
   latest.request("countdown");
   latest.request("notifications");
-  assert(!latest.effects[1].cancelled, "A click cannot snap the entering pane");
+  assert(
+    latest.effects[1].cancelled,
+    "A new destination takes over immediately",
+  );
   assert.equal(latest.motion.target, "notifications");
   await latest.finishEffects();
   assert.equal(idle, false, "Entry completion cannot release a queued switch");
-  assert.equal(latest.effects.at(-1).frames[1].transform, "translateX(16px)");
+  assert.equal(latest.effects[2].frames[1].transform, "translateX(-16px)");
   await latest.finishEffects();
   await latest.finishEffects();
   assert.deepEqual(latest.commits, ["weather", "notifications"]);
@@ -331,7 +343,7 @@ async function verify() {
     reverse.effects[1].frames[0].transform,
     reverse.shared.sampleTransform,
   );
-  assert.equal(reverse.effects[1].frames[1].transform, "translateX(16px)");
+  assert.equal(reverse.effects[1].frames[1].transform, "translateX(-16px)");
   await reverse.finishEffects();
   await reverse.finishEffects();
   assert.deepEqual(reverse.commits, ["countdown"]);
@@ -339,8 +351,15 @@ async function verify() {
 
   const back = fixture();
   back.request("weather");
+  back.area.children.find(
+    (element) => element.id === "notifications",
+  ).sampleTransform = "matrix(1, 0, 0, 1, 7, 0)";
   back.request("notifications");
-  await flush();
+  assert(back.effects[0].cancelled);
+  assert.equal(back.effects[1].frames[0].transform, "matrix(1, 0, 0, 1, 7, 0)");
+  assert.equal(back.effects[1].frames[1].transform, "translateX(0px)");
+  assert.equal(back.area.inert, false);
+  await back.finishEffects();
   assert.deepEqual(back.commits, ["notifications"]);
   back.clean();
 
@@ -468,6 +487,7 @@ async function verify() {
     .find((node) => node.id.name === "motionKey");
   assert(navigate && motionKey && compactEntries.length === 1);
   const f = fixture();
+  f.context.navigationRevision = 0;
   const remembered = [];
   const selected = [];
   Object.assign(f.context, {
@@ -531,7 +551,10 @@ async function verify() {
     assert.equal(exit.element.id, "tools");
     assert.equal(exit.options.duration, 120);
     assert.equal(exit.frames[1].opacity, 0);
-    assert.equal(exit.frames[1].transform, "translateX(16px)");
+    assert.equal(
+      exit.frames[1].transform,
+      id === "music" ? "translateX(-16px)" : "translateX(0px)",
+    );
     assert.equal(selected.at(-1), f.tabFor(id));
     await f.finishEffects();
     assert.equal(f.context.active, id);
@@ -539,7 +562,10 @@ async function verify() {
     assert.equal(enter.element.id, id);
     assert.equal(enter.options.duration, 180);
     assert.equal(enter.frames[0].opacity, 0);
-    assert.equal(enter.frames[0].transform, "translateX(-16px)");
+    assert.equal(
+      enter.frames[0].transform,
+      id === "music" ? "translateX(16px)" : "translateX(0px)",
+    );
     await f.finishEffects();
     await opened;
   }
@@ -586,6 +612,7 @@ async function verify() {
     let display;
     Object.assign(f.context, {
       disposed: false,
+      navigationRevision: 0,
       editor: {
         classList: { contains: (name) => drawerClasses.includes(name) },
       },
@@ -650,12 +677,12 @@ async function verify() {
   }
 
   for (const [from, to, sign] of [
-    ["festivals", "history", 1],
-    ["history", "almanac", 1],
-    ["almanac", "history", -1],
-    ["history", "festivals", -1],
-    ["festivals", "almanac", 1],
-    ["almanac", "festivals", -1],
+    ["festivals", "history", -1],
+    ["history", "almanac", -1],
+    ["almanac", "history", 1],
+    ["history", "festivals", 1],
+    ["festivals", "almanac", -1],
+    ["almanac", "festivals", 1],
   ]) {
     const f = dateFixture(from);
     f.shared.scrollTop = 80;

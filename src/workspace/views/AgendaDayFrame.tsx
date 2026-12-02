@@ -8,7 +8,12 @@ export default function AgendaDayFrame() {
           <time id="agendaDateValue" /> <span id="agendaWeekday" />
         </h2>
       </SidebarHeader>
-      <div className="agenda-day-toolbar" hidden data-ui="toolbar">
+      <div
+        className="agenda-day-toolbar"
+        data-sidebar-motion-group="agendaForm"
+        hidden
+        data-ui="toolbar"
+      >
         <Button
           data-ui="button"
           id="agendaBack"
@@ -24,12 +29,17 @@ export default function AgendaDayFrame() {
       </div>
       <div
         id="agendaCritical"
+        data-sidebar-motion-group="agendaForm"
         className="agenda-critical"
         role="alert"
         hidden
       ></div>
-      <section id="agendaDayDetails" className="agenda-day-details">
-        <div className="agenda-list-actions">
+      <section
+        id="agendaDayDetails"
+        data-sidebar-page=""
+        className="agenda-day-details"
+      >
+        <div className="agenda-list-actions" data-sidebar-motion-group="">
           <p id="agendaListCount" />
           <Button
             data-ui="button"
@@ -45,9 +55,15 @@ export default function AgendaDayFrame() {
             <span data-agenda-text="new" />
           </Button>
         </div>
-        <div id="agendaList" className="agenda-list" tabIndex={0}></div>
+        <div
+          id="agendaList"
+          data-sidebar-motion-list=""
+          className="agenda-list"
+          tabIndex={0}
+        ></div>
         <div
           id="agendaDeleteFeedback"
+          data-sidebar-motion-group=""
           className="agenda-delete-feedback"
           hidden
         >
@@ -65,17 +81,36 @@ export default function AgendaDayFrame() {
       <div className="agenda-editor-body">
         <form
           id="agendaForm"
+          data-sidebar-page=""
           className="agenda-form"
           aria-labelledby="agendaFormTitle"
         >
-          <fieldset data-ui="fieldset" id="agendaFields"></fieldset>
+          <fieldset
+            data-ui="fieldset"
+            id="agendaFields"
+            data-sidebar-motion-group=""
+          ></fieldset>
         </form>
       </div>
       <div className="agenda-feedback">
-        <p id="agendaError" className="warnings" role="alert"></p>
-        <p id="agendaStatus" role="status" aria-live="polite"></p>
+        <p
+          id="agendaError"
+          data-sidebar-motion-group="agendaForm"
+          className="warnings"
+          role="alert"
+        ></p>
+        <p
+          id="agendaStatus"
+          data-sidebar-motion-group="agendaForm"
+          role="status"
+          aria-live="polite"
+        ></p>
       </div>
-      <div className="agenda-editor-footer" hidden>
+      <div
+        className="agenda-editor-footer"
+        data-sidebar-motion-group="agendaForm"
+        hidden
+      >
         <p
           id="agendaDraft"
           className="muted"

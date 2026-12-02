@@ -40,6 +40,7 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
     feedbackAnimations.clear();
   }
   let frame = 0,
+    revision = 0,
     jobs = [],
     cleanups = [],
     metricCleanups = [],
@@ -56,6 +57,7 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
     !window.document.hidden &&
     typeof window.Element.prototype.animate === "function";
   function stopMotion(finish = true, settleMetrics = true) {
+    revision++;
     window.cancelAnimationFrame(frame);
     frame = 0;
     if (finish)
@@ -82,11 +84,13 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
     paint(0);
   }
   function runMotion() {
-    if (!jobs.length) return;
+    if (!jobs.length || frame) return;
+    const request = ++revision;
     motionStart = window.performance.now();
     let numbersStarted = false;
     $("analysisPage").dataset.animating = "true";
     const tick = (now) => {
+      if (request !== revision) return;
       if (!canAnimate() || $("analysisPage").hidden) {
         stopMotion();
         return;
@@ -108,12 +112,13 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
         if (elapsed < 1) complete = false;
       }
       onFrame();
+      if (request !== revision) return;
       if (complete) stopMotion(true, false);
       else frame = window.requestAnimationFrame(tick);
     };
     frame = window.requestAnimationFrame(tick);
   }
-  function fadeText(element, text, delay = 0) {
+  function fadeText(element, text) {
     if (element.textContent === text) return;
     const before = element.cloneNode(true);
     element.textContent = text;
@@ -126,6 +131,7 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
     // Outgoing text is decorative and never changes the containing line box.
     before.removeAttribute("id");
     before.setAttribute("aria-hidden", "true");
+    before.inert = true;
     before.classList.add("analysis-text-outgoing");
     element.classList.add("analysis-text-changing");
     const incoming = window.document.createElement("span");
@@ -137,7 +143,7 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
         before.style.opacity = String(1 - p);
         incoming.style.opacity = String(p);
       },
-      delay,
+      0,
       180,
     );
     cleanups.push(() => {
@@ -897,7 +903,7 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
       );
     });
     if (!target.children.length) {
-      fadeText(element, target.textContent, delay === 220 ? 220 : 0);
+      fadeText(element, target.textContent);
       return;
     }
     const old = new Map(

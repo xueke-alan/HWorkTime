@@ -14,7 +14,7 @@ export default function DayEditor() {
   const endTime = useRef<TimeInputHandle>(null);
   const advanceToEnd = useTimeRange(startTime, endTime);
   return (
-    <div id="dayEditor" className="day-editor">
+    <div id="dayEditor" data-sidebar-page="" className="day-editor">
       <SidebarHeader className="editor-day-header editor-mode-header">
         <div
           id="editorDate"
@@ -26,6 +26,7 @@ export default function DayEditor() {
           <section
             id="dayImportedData"
             className="day-data-section day-imported-data"
+            data-sidebar-motion-group=""
             aria-labelledby="dayImportedTitle"
           >
             <h3 id="dayImportedTitle" className="day-data-title">
@@ -102,6 +103,7 @@ export default function DayEditor() {
           </section>
           <section
             className="day-data-section day-manual-data"
+            data-sidebar-motion-group=""
             aria-labelledby="dayManualTitle"
           >
             <h3 id="dayManualTitle" className="day-data-title">
@@ -148,6 +150,7 @@ export default function DayEditor() {
           </section>
           <div
             id="daySourceBadge"
+            data-sidebar-motion-group=""
             className="day-source-badge-track"
             data-source=""
             role="img"
@@ -176,7 +179,7 @@ export default function DayEditor() {
               </svg>
             </div>
           </div>
-          <div className="day-source-switch-track">
+          <div className="day-source-switch-track" data-sidebar-motion-group="">
             <div className="day-source-badge-pose day-source-switch-pose">
               <button
                 id="daySourceSwitch"
@@ -194,6 +197,7 @@ export default function DayEditor() {
         <div className="day-editor-bottom">
           <section
             className="time-template-area"
+            data-sidebar-motion-group=""
             aria-label="模板填写"
             data-i18n-aria-label="copy.a3aafbc510"
           >
@@ -235,6 +239,7 @@ export default function DayEditor() {
             <DayActions />
             <Card
               id="dayPreview"
+              data-sidebar-motion-group=""
               size="small"
               className="calc-preview editor-preview"
               aria-live="polite"

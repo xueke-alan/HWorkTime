@@ -1,7 +1,10 @@
-const transitions = new WeakMap<HTMLElement, () => void>();
+const transitions = new WeakMap<HTMLElement, (settle?: boolean) => void>();
 
-export function cancelDayActionsTransition(normal: HTMLElement) {
-  transitions.get(normal)?.();
+export function cancelDayActionsTransition(
+  normal: HTMLElement,
+  settle = false,
+) {
+  transitions.get(normal)?.(settle);
 }
 
 /** Fade only glyphs, never the button/input surfaces or the anchored leave icon. */
@@ -9,7 +12,7 @@ export function transitionDayActions(
   normal: HTMLElement,
   panel: HTMLElement,
   open: boolean,
-  reveal: () => void,
+  reveal: (allowFocus?: boolean) => void,
   instant = false,
 ) {
   cancelDayActionsTransition(normal);
@@ -67,10 +70,17 @@ export function transitionDayActions(
     animations.forEach((animation) => animation.cancel());
     animations = [];
   }
-  const cancel = () => {
+  let committed = false;
+  const revealOnce = (allowFocus = true) => {
+    if (committed) return;
+    committed = true;
+    reveal(allowFocus);
+  };
+  const cancel = (settle = false) => {
     live = false;
     release();
     if (transitions.get(normal) === cancel) transitions.delete(normal);
+    if (settle && normal.isConnected) revealOnce(false);
   };
   transitions.set(normal, cancel);
   function play(elements: HTMLElement[], entering: boolean, done: () => void) {
@@ -84,22 +94,24 @@ export function transitionDayActions(
     };
     try {
       animations = [];
-      for (const element of elements)
-        animations.push(
-          element.animate(
-            entering
-              ? [{ opacity: 0 }, { opacity: 1 }]
-              : [{ opacity: 1 }, { opacity: 0 }],
-            { duration, easing: "ease-out", fill: "both" },
-          ),
+      const startTime = document.timeline?.currentTime;
+      for (const element of elements) {
+        const animation = element.animate(
+          entering
+            ? [{ opacity: 0 }, { opacity: 1 }]
+            : [{ opacity: 1 }, { opacity: 0 }],
+          { duration, easing: "ease-out", fill: "both" },
         );
+        animations.push(animation);
+        if (typeof startTime === "number") animation.startTime = startTime;
+      }
       timer = setTimeout(complete, duration + 100);
       void Promise.allSettled(
         animations.map((animation) => animation.finished),
       ).then(complete);
     } catch {
       cancel();
-      reveal();
+      revealOnce();
     }
   }
   play(oldContent, false, () => {
@@ -107,7 +119,7 @@ export function transitionDayActions(
       cancel();
       return;
     }
-    reveal();
+    revealOnce();
     play(content(incoming), true, cancel);
   });
 }

@@ -4,10 +4,14 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const acorn = require("acorn");
 const { DOMParser, XMLSerializer } = require(
   require.resolve("@xmldom/xmldom", { paths: [require.resolve("epubjs")] }),
 );
-const root = path.resolve(process.argv[2] || path.join(__dirname, "../../.."));
+const root = path.resolve(
+  process.argv.slice(2).find((argument) => !argument.startsWith("--")) ||
+    path.join(__dirname, "../../.."),
+);
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const parser = new DOMParser();
 const serializer = new XMLSerializer();
@@ -180,8 +184,31 @@ const app = {
 };
 const preference = { matches: false };
 const realm = vm.createContext({ WorkTimeApp: app });
-vm.runInContext(read("assets/js/ui/analysis-graphics.js"), realm);
-vm.runInContext(read("assets/js/ui/analysis-renderer.js"), realm);
+for (const [file, runtime, name] of [
+  ["analysis-graphics", "application", "createAnalysisGraphics"],
+  ["analysis-renderer", "agenda", "createAnalysisRenderer"],
+]) {
+  let source = read(`assets/js/ui/${file}.js`);
+  if (process.argv.includes("--published")) {
+    const bundle = read(`_site/assets/js/ui/${runtime}-runtime.min.js`);
+    source = null;
+    function visit(node) {
+      if (!node || typeof node !== "object") return;
+      if (
+        node.type === "AssignmentExpression" &&
+        node.left?.property?.name === name
+      )
+        source = bundle.slice(node.start, node.end);
+      for (const value of Object.values(node)) {
+        if (Array.isArray(value)) value.forEach(visit);
+        else if (value && typeof value === "object") visit(value);
+      }
+    }
+    visit(acorn.parse(bundle, { ecmaVersion: "latest" }));
+    assert(source, `Published runtime contains ${name}`);
+  }
+  vm.runInContext(source, realm);
+}
 const graphics = app.ui.createAnalysisGraphics({
   escape: String,
   t: String,
@@ -943,6 +970,13 @@ const revived = reversal.querySelector(".analysis-range");
 renderer.animated = true;
 renderer.syncMarkup(reversal, monthMarkup(30, true));
 renderer.runMotion();
+const pendingFrame = frame;
+renderer.runMotion();
+assert.equal(
+  frame,
+  pendingFrame,
+  "Repeated render notifications keep one frame loop",
+);
 now += 110;
 frame(now);
 const visibleOpacity = Number(revived.style.opacity);
@@ -962,6 +996,13 @@ assert.equal(
   "A revived date preserves its actual group opacity without jumping",
 );
 renderer.runMotion();
+const currentFrame = frame;
+pendingFrame(now + 1100);
+assert.equal(
+  frame,
+  currentFrame,
+  "A released frame cannot take over the active loop",
+);
 now += 1100;
 frame(now);
 assert.equal(reversal.querySelectorAll(".analysis-range").length, 2);

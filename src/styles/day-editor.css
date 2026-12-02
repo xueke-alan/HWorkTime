@@ -313,6 +313,7 @@ body .editor #dayForm #dayLeaveToggle > .button-label {
 }
 body .editor #dayForm #dayDefaultActions #clearMonthManual {
   grid-area: 1 / 2;
+  padding-inline: 6px;
 }
 body .editor #dayForm #dayDefaultActions {
   --day-action-columns: minmax(0, 4fr) minmax(0, 3fr);
@@ -397,6 +398,7 @@ body .editor #dayPreview .preview-period > span {
   white-space: normal;
 }
 body .editor #dayPreview .preview-range {
+  color: var(--theme-accent-deep);
   white-space: nowrap;
   font-size: 14px;
   font-weight: 700;

@@ -7,6 +7,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const assert = require("node:assert/strict");
 const ts = require("typescript");
+const acorn = require("acorn");
 const root = path.resolve(__dirname, "../../..");
 const compile = (file) =>
   ts.transpileModule(fs.readFileSync(path.join(root, file), "utf8"), {
@@ -17,7 +18,45 @@ const compile = (file) =>
       esModuleInterop: true,
     },
   }).outputText;
-function fixture({ revealRows } = {}) {
+function publishedReveal() {
+  const assets = path.join(root, "_site/workspace/assets");
+  for (const file of fs
+    .readdirSync(assets)
+    .filter((name) => name.endsWith(".js"))) {
+    const bundle = fs.readFileSync(path.join(assets, file), "utf8");
+    if (!bundle.includes("data-history-reveal-row")) continue;
+    const program = acorn.parse(bundle, {
+      ecmaVersion: "latest",
+      sourceType: "module",
+    });
+    let implementation;
+    function visit(node) {
+      if (!node || typeof node !== "object") return;
+      if (
+        node.type === "FunctionDeclaration" ||
+        node.type === "FunctionExpression"
+      ) {
+        const body = bundle.slice(node.start, node.end);
+        if (
+          body.includes("[data-history-reveal-row]") &&
+          body.includes(".sidebar-history-scroll") &&
+          (!implementation || body.length < implementation.length)
+        )
+          implementation = body;
+      }
+      for (const value of Object.values(node)) {
+        if (Array.isArray(value)) value.forEach(visit);
+        else if (value && typeof value === "object") visit(value);
+      }
+    }
+    visit(program);
+    if (implementation)
+      return `\nexports.revealHistoryGroup = (${implementation});`;
+  }
+  assert.fail("Published workspace is missing history crossfade");
+}
+const published = process.argv.includes("--published") ? publishedReveal() : "";
+function fixture({ revealRows, viewport } = {}) {
   const effects = [],
     listeners = new Map(),
     slots = [],
@@ -64,6 +103,11 @@ function fixture({ revealRows } = {}) {
   });
   const document = {
     hidden: false,
+    timeline: {
+      get currentTime() {
+        return now;
+      },
+    },
     getElementById: (id) => {
       assert.equal(
         id,
@@ -124,11 +168,25 @@ function fixture({ revealRows } = {}) {
   };
   const contentNodes = [],
     skeletonNodes = [];
+  let boundsReads = 0;
+  const scrollport = viewport && {
+    clientTop: 0,
+    clientHeight: viewport.visible * 40,
+    getBoundingClientRect: () => ({ top: 0 }),
+    scrollTop: viewport.first * 40,
+  };
   cards.querySelectorAll = (selector) => {
     const nodes =
       selector === ".import-history-content" ? contentNodes : skeletonNodes;
     while (nodes.length < records.history.length) {
+      const index = nodes.length;
       const face = node();
+      face.closest = () => scrollport;
+      face.getBoundingClientRect = () => {
+        boundsReads++;
+        const top = index * 40 - scrollport.scrollTop;
+        return { top, bottom: top + 40 };
+      };
       const lines = [node(), node(), node()];
       face.querySelectorAll = (query) => {
         assert.equal(query, "[data-history-reveal-row]");
@@ -176,7 +234,7 @@ function fixture({ revealRows } = {}) {
     },
   };
   const motion = {};
-  vm.runInNewContext(compile("src/imports/history-motion.ts"), {
+  vm.runInNewContext(compile("src/imports/history-motion.ts") + published, {
     exports: motion,
     ...clock,
     getComputedStyle: () => ({ visibility: "visible" }),
@@ -249,6 +307,8 @@ function fixture({ revealRows } = {}) {
     listeners,
     document,
     render,
+    scrollport,
+    boundsReads: () => boundsReads,
     startSession() {
       records.historySession++;
       records.history = [];
@@ -518,8 +578,8 @@ async function verifyLifecycle() {
   assert.equal(fast.effects.length, 0);
   const crossing = fast.advance(1);
   assert(
-    fast.buttonTree().props.disabled,
-    "The initial reveal delay keeps classification disabled",
+    !fast.buttonTree().props.disabled,
+    "Classification is available on the first crossfade frame",
   );
   assert(
     hasSkeleton(crossing),
@@ -549,20 +609,12 @@ async function verifyLifecycle() {
     ).length,
     3,
   );
-  const firstDelay = Math.min(
-    ...fast.effects.map((effect) => effect.options.delay),
-  );
-  fast.advance(firstDelay - 1);
   assert(
-    fast.buttonTree().props.disabled,
-    "Classification waits until the first card actually starts fading",
+    fast.effects.every(
+      (effect) => effect.options.delay === 0 && effect.startTime === 300,
+    ),
   );
-  fast.advance(1);
-  assert(
-    !fast.buttonTree().props.disabled,
-    "Classification becomes available as the first card starts fading",
-  );
-  fast.advance(150 - firstDelay);
+  fast.advance(150);
   assert(
     hasSkeleton(fast.render()),
     "Mid-transition there is always an outgoing layer behind the incoming content",
@@ -730,6 +782,34 @@ async function verifyLifecycle() {
   assert(!hasSkeleton(empty.render()));
   assert(!hasClass(empty.countTree(), "import-history-count-skeleton"));
   empty.dispose();
+  const archive = fixture({ viewport: { first: 5000, visible: 6 } });
+  Object.assign(archive.records, {
+    historyVisible: true,
+    historySkeletonElapsed: true,
+    historyLoadStatus: "ready",
+    historyCardCount: 10000,
+    history: Array.from({ length: 10000 }, (_, index) => ({
+      id: String(index),
+    })),
+  });
+  archive.render();
+  assert.equal(
+    archive.effects.length,
+    37,
+    "Only six visible pairs and the date suffix animate",
+  );
+  assert(
+    archive.effects.every(
+      (effect) =>
+        effect.startTime === 0 &&
+        effect.options.delay === 0 &&
+        effect.options.duration === 300,
+    ),
+  );
+  assert(archive.boundsReads() <= 30, "Probe only the viewport boundaries");
+  await archive.finishEffects();
+  assert.equal(archive.scrollport.scrollTop, 200000);
+  archive.dispose();
   console.log(
     "History visit lifecycle verified: count-only skeletons on every entry, persistent shells within each visit, overlapping content crossfade, 300 ms minimum, fast/slow reads, interruption, error/retry, fresh reopening and cleanup without a browser.",
   );

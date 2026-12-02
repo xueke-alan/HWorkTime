@@ -1,0 +1,268 @@
+.game-nonogram {
+  width: 100%;
+  height: var(--nonogram-height, 100%);
+  container-type: size;
+  min-width: 0;
+  margin-inline: auto;
+}
+.game-nonogram [hidden] {
+  display: none;
+}
+.nonogram-play {
+  --rail-width: clamp(9rem, 24cqw, 15.5rem);
+  --rail-gap: 10px;
+  --board-space: calc(100cqw - var(--rail-width) - var(--rail-gap));
+  --unit: min(
+    5.5rem,
+    calc((var(--board-space) - 2px) / (var(--n) + var(--row-units))),
+    calc((100cqh - 2px) / (var(--n) + var(--col-units)))
+  );
+  --board-width: min(
+    var(--board-space),
+    calc(var(--unit) * (var(--n) + var(--row-units)))
+  );
+  --board-height: min(
+    100cqh,
+    calc(var(--unit) * (var(--n) + var(--col-units)))
+  );
+  display: grid;
+  grid-template-columns: var(--board-width) var(--rail-width);
+  grid-template-rows: minmax(0, max-content);
+  place-content: center;
+  gap: var(--rail-gap);
+  height: 100%;
+  min-width: 0;
+}
+.nonogram-rail {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+}
+.nonogram-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px;
+}
+.nonogram-controls > * {
+  flex: none;
+}
+.nonogram-header {
+  display: grid;
+  gap: 0.65rem;
+}
+.nonogram-actions,
+.nonogram-tools,
+.nonogram-result-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+.game-nonogram .nonogram-controls .game-button {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: clamp(44px, 4cqw, 52px);
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--ui-radius);
+  font-size: 1rem;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.nonogram-tools [data-game-help]::after {
+  content: attr(aria-label);
+}
+.nonogram-rail .game-help-screen {
+  justify-content: safe center;
+  padding: 0.65rem;
+  gap: 0.65rem;
+}
+.nonogram-rail .game-help-screen p {
+  line-height: 1.5;
+}
+.game-nonogram .game-title {
+  margin: 0;
+  font-size: clamp(1.1rem, 2.5vw, 1.5rem);
+  letter-spacing: normal;
+}
+.game-nonogram .nonogram-clock {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 0;
+  text-align: start;
+  padding: 0.55rem 0.85rem;
+}
+.nonogram-stage {
+  align-self: start;
+  min-width: 0;
+  min-height: 0;
+}
+.nonogram-frame {
+  --left: calc(var(--unit) * var(--row-units));
+  --top: calc(var(--unit) * var(--col-units));
+  width: 100%;
+  height: var(--board-height);
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--ui-radius);
+  outline: 1px solid #bfceca;
+  background: #fbfcfa;
+}
+.nonogram-viewport {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.nonogram-board {
+  width: max-content;
+  display: grid;
+  grid-template-columns: var(--left) repeat(var(--n), var(--unit));
+  grid-template-rows: var(--top) repeat(var(--n), var(--unit));
+  user-select: none;
+  font: 700 clamp(8px, calc(var(--unit) * 0.44), 18px)/1.1 var(--font-numeric);
+  font-variant-numeric: tabular-nums;
+}
+.nonogram-corner,
+.nonogram-row,
+.nonogram-col {
+  position: sticky;
+  z-index: 1;
+  display: flex;
+  overflow: hidden;
+  color: #304c48;
+  background: #eaf1ee;
+}
+.nonogram-corner {
+  left: 0;
+  top: 0;
+  z-index: 3;
+  align-items: center;
+  justify-content: center;
+  color: #49645e;
+  font-size: 0.8em;
+}
+.nonogram-row {
+  left: 0;
+  align-items: center;
+  justify-content: flex-end;
+  padding-inline-end: calc(var(--unit) * 0.15);
+  white-space: pre;
+  word-spacing: 0.1em;
+  border-bottom: 1px solid #c3d2cd;
+}
+.nonogram-col {
+  top: 0;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: calc(var(--unit) * 0.08);
+  white-space: pre;
+  text-align: center;
+  border-right: 1px solid #c3d2cd;
+}
+.nonogram-board .is-matched {
+  color: #657a74;
+}
+.nonogram-board :is(.nonogram-row, .nonogram-col).is-active {
+  background: #d2e5dd;
+}
+.game-nonogram .nonogram-cell {
+  --cell-fill: #fbfcfa;
+  position: relative;
+  display: grid;
+  place-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  border-right: 1px solid #a8b7ba;
+  border-bottom: 1px solid #a8b7ba;
+  color: #506570;
+  background: var(--cell-fill);
+  appearance: none;
+  box-shadow: none;
+  cursor: crosshair;
+  touch-action: none;
+  scroll-margin-inline-start: var(--left);
+  scroll-margin-block-start: var(--top);
+}
+.game-nonogram .nonogram-cell.group-left {
+  border-left: 1px solid #526876;
+}
+.game-nonogram .nonogram-cell.group-top {
+  border-top: 1px solid #526876;
+}
+.game-nonogram .nonogram-cell.is-active {
+  --cell-fill: #e4f0eb;
+}
+.game-nonogram .nonogram-cell[data-value="1"] {
+  --cell-fill: #243f49;
+}
+.game-nonogram .nonogram-cell[data-value="1"].is-active {
+  --cell-fill: #375b67;
+}
+body .game-nonogram .nonogram-cell:is(:hover, :active):not(:disabled) {
+  background: var(--cell-fill);
+}
+.game-nonogram .nonogram-cell[data-value="2"]::before {
+  content: "×";
+  font:
+    500 calc(var(--unit) * 0.68)/1 system-ui,
+    sans-serif;
+}
+.game-nonogram .is-solved .nonogram-cell {
+  border-color: transparent;
+}
+.game-nonogram .is-solved .nonogram-cell::before {
+  visibility: hidden;
+}
+.nonogram-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+.nonogram-tools [aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.nonogram-tutorial,
+.nonogram-warning,
+.nonogram-result p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.nonogram-result {
+  display: grid;
+  gap: 0.5rem;
+}
+.nonogram-result h3 {
+  margin: 0;
+}
+@container (max-width: 32rem) {
+  .nonogram-play {
+    --rail-width: max(6rem, 34cqw);
+    --rail-gap: 6px;
+  }
+  .nonogram-actions,
+  .nonogram-tools,
+  .nonogram-result-actions {
+    gap: 0.25rem;
+  }
+  .game-nonogram .nonogram-controls .game-button {
+    padding: 0.35rem 0.2rem;
+    font-size: 0.9rem;
+  }
+  .game-nonogram .game-title {
+    font-size: 1rem;
+  }
+}

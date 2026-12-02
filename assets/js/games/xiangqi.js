@@ -246,11 +246,10 @@ WorkTimeApp.games.register({
     const played = node(objective, "p", "xiangqi-detail");
     const status = node(controls, "p", "xiangqi-status");
     status.setAttribute("role", "status");
-    const thinkingIndicator = node(controls, "div", "xiangqi-thinking");
-    thinkingIndicator.setAttribute("aria-hidden", "true");
-    thinkingIndicator.innerHTML = `<svg class="xiangqi-thinking-icon" viewBox="0 0 24 24" focusable="false">
-      <use class="xiangqi-thinking-gear" href="#icon-thinking-gear" />
-    </svg>`;
+    const thinkingIndicator = WorkTimeApp.games.createThinkingIndicator(
+      controls,
+      "xiangqi-thinking",
+    );
     const actions = node(controls, "div", "xiangqi-actions");
     const undo = button(actions, "undo", undoRound);
     const restart = button(actions, "restart", (keyboard) => {

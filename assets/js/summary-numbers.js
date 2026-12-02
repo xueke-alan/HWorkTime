@@ -58,6 +58,7 @@
     track.removeEventListener("animationcancel", entry.end);
     clearTimeout(entry.timer);
     track.style.removeProperty("animation-play-state");
+    track.style.removeProperty("--number-start");
     // The final digit always occupies its resting line. Only the absolutely
     // positioned outgoing digit is removed; layout and paint origin stay fixed.
     entry.outgoing?.remove();
@@ -76,6 +77,33 @@
     if (!entry || entry.finished || entry.timer !== null) return;
     track.style.animationPlayState = "running";
     entry.timer = setTimeout(() => complete(track), entry.duration + 100);
+  }
+  function paintedDigits(tracks) {
+    const digits = new Map();
+    for (const track of tracks) {
+      const entry = active.get(track);
+      if (
+        !entry ||
+        entry.slot === undefined ||
+        entry.finished ||
+        entry.timer === null ||
+        typeof track.getBoundingClientRect !== "function"
+      )
+        continue;
+      const row = track.firstElementChild;
+      const slot = track.parentElement?.getBoundingClientRect();
+      if (!row || !slot?.height) continue;
+      const incoming = row.getBoundingClientRect().top - slot.top;
+      const outgoing = entry.outgoing
+        ? entry.outgoing.getBoundingClientRect().top - slot.top
+        : Infinity;
+      const useIncoming = Math.abs(incoming) <= Math.abs(outgoing);
+      digits.set(entry.slot, {
+        text: useIncoming ? entry.text : entry.before,
+        offset: (100 * (useIncoming ? incoming : outgoing)) / slot.height,
+      });
+    }
+    return digits;
   }
   function set(
     element,
@@ -133,10 +161,12 @@
       reserveSign,
     ]);
     if (old?.signature === signature) return;
-    for (const track of element.querySelectorAll(
+    const tracks = element.querySelectorAll(
       ".summary-number-track, .summary-number-sign",
-    ))
-      finish(track);
+    );
+    const painted =
+      motion && !document.hidden ? paintedDigits(tracks) : new Map();
+    for (const track of tracks) finish(track);
     const oldValue =
       old?.number ?? (key === undefined ? undefined : history.get(key)) ?? "0";
     const integerWidth = retainIntegerWidth
@@ -266,15 +296,23 @@
             : numberIndex < newDot
               ? oldDot - (newDot - numberIndex)
               : oldDot + (numberIndex - newDot);
-        const before = rollWhole
-          ? oldValue
+        const slot = rollWhole
+          ? "whole"
           : clock
-            ? oldClock[index] || ""
-            : /[\d_]/.test(oldValue[oldIndex] || "")
-              ? oldValue[oldIndex]
-              : retainIntegerWidth
-                ? ""
-                : "0";
+            ? `clock:${index}`
+            : numberIndex;
+        const sample = painted.get(rollWhole || clock ? slot : oldIndex);
+        const before =
+          sample?.text ??
+          (rollWhole
+            ? oldValue
+            : clock
+              ? oldClock[index] || ""
+              : /[\d_]/.test(oldValue[oldIndex] || "")
+                ? oldValue[oldIndex]
+                : retainIntegerWidth
+                  ? ""
+                  : "0");
         const column = document.createElement("span");
         column.className = "summary-number-column";
         if (clock) column.classList.add("summary-number-clock-part");
@@ -292,20 +330,33 @@
           return item;
         };
         const finalRow = row(digit);
-        if (animate && before !== digit) {
+        const changesDigit = before !== digit;
+        if (
+          animate &&
+          (changesDigit || (sample && Math.abs(sample.offset) > 1))
+        ) {
           track.classList.add(
             decreasing ? "number-roll-down" : "number-roll-up",
           );
           const delay = Math.min(pending.length * 12, 48);
           track.style.setProperty("--number-delay", delay + "ms");
-          const outgoing = row(before);
-          if (preserveText) {
-            outgoing.textContent = "";
-            outgoing.dataset.numberBefore = before;
-            outgoing.setAttribute("aria-hidden", "true");
+          if (sample)
+            track.style.setProperty(
+              "--number-start",
+              `${(changesDigit ? (decreasing ? -100 : 100) : 0) + sample.offset}%`,
+            );
+          track.append(finalRow);
+          let outgoing;
+          if (changesDigit) {
+            outgoing = row(before);
+            if (preserveText) {
+              outgoing.textContent = "";
+              outgoing.dataset.numberBefore = before;
+              outgoing.setAttribute("aria-hidden", "true");
+            }
+            outgoing.classList.add("summary-number-outgoing");
+            track.append(outgoing);
           }
-          outgoing.classList.add("summary-number-outgoing");
-          track.append(finalRow, outgoing);
           const end = (event) => {
             if (event.target === track) complete(track);
           };
@@ -315,6 +366,9 @@
           active.set(track, {
             end,
             outgoing,
+            slot,
+            text: digit,
+            before,
             timer: null,
             duration: 400 + delay,
             retainCompleted,

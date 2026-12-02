@@ -80,6 +80,7 @@ async function unit() {
         context,
       ),
     caches: {
+      has: async (name) => stores.has(name),
       open: async (name) => cacheFor(name),
       keys: async () => [...stores.keys()],
       delete: async (name) => stores.delete(name),
@@ -301,6 +302,61 @@ async function unit() {
     resources[wasm].size,
   );
   assert.equal(stores.get(cacheName).has(new URL(wasm, scope).href), false);
+  const kitchen = apps.find(({ id }) => id === "emoji-kitchen");
+  const memory = apps.find(({ id }) => id === "game-memory");
+  const seed = memory.files.filter(
+    (file) => file.startsWith(kitchen.base) && file.endsWith(".webp"),
+  );
+  assert.equal(seed.length, 24);
+  assert.equal(
+    assets.filter((file) => file.startsWith(kitchen.base)).length,
+    0,
+  );
+  failure = false;
+  assert.equal((await message("offline:download", memory.id)).ready, true);
+  failure = true;
+  assert.deepEqual(
+    Buffer.from(await (await fetchAsset(seed[0])).arrayBuffer()),
+    fs.readFileSync(path.join(root, seed[0])),
+  );
+  failure = false;
+  corrupt = kitchen.base + "pack/2.bin";
+  assert.equal((await message("offline:download", kitchen.id)).error, true);
+  const savedChunks = [...stores.get(kitchen.cache).keys()].filter((url) =>
+    url.endsWith(".bin"),
+  );
+  assert(savedChunks.length > 0);
+  assert(
+    !(await message("offline:list")).apps.find(({ id }) => id === kitchen.id)
+      .ready,
+  );
+  corrupt = "";
+  const beforeResume = requests;
+  assert.equal((await message("offline:download", kitchen.id)).ready, true);
+  assert.equal(
+    requests - beforeResume,
+    Math.ceil(kitchen.count / kitchen.perVolume) - savedChunks.length,
+  );
+  failure = true;
+  const beforePictures = requests;
+  for (const number of [1, 160, 161, kitchen.count]) {
+    const file =
+      kitchen.base +
+      Math.floor((number - 1) / kitchen.perVolume) +
+      "/EK-" +
+      String(number).padStart(5, "0") +
+      ".webp";
+    const image = await fetchAsset(file);
+    assert.equal(image.headers.get("content-type"), "image/webp");
+    assert.deepEqual(
+      Buffer.from(await image.arrayBuffer()),
+      fs.readFileSync(path.join(root, file)),
+    );
+  }
+  assert.equal(requests, beforePictures);
+  assert.equal((await message("offline:remove", kitchen.id)).ready, false);
+  assert(!stores.has(kitchen.cache));
+  assert(stores.has(memory.cache));
   console.log(
     "Offline shell: core precache, version cleanup, transport/cache fallback, verified app download, duplicate requests and removal passed.",
   );

@@ -3,7 +3,17 @@ import { ArrowCounterClockwiseIcon } from "../tabler-icons";
 import { createPortal } from "react-dom";
 import { mountView } from "../mount-view";
 
-type Game = "snake" | "link" | "sudoku" | "jump" | "garden";
+type Game =
+  | "snake"
+  | "link"
+  | "memory"
+  | "spider"
+  | "sudoku"
+  | "jump"
+  | "garden"
+  | "tetris"
+  | "bubble"
+  | "zuma";
 interface Choice {
   id: string;
   label: string;

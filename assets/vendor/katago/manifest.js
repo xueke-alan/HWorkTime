@@ -1,0 +1,1 @@
+WorkTimeApp.games.goAssets={"worker":"assets/vendor/katago/worker.mjs","model":"assets/vendor/katago/b6c96.onnx","rules":"assets/js/games/go-rules.js","ai":"assets/js/games/go-ai.js","runtime":"assets/vendor/mahjong/ort.wasm.min.mjs","glue":"assets/vendor/mahjong/ort-wasm-simd-threaded.mjs","wasm":"assets/vendor/mahjong/ort-wasm-simd-threaded.wasm"};

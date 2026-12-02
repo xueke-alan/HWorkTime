@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const ts = require("typescript");
+const acorn = require("acorn");
 const root = path.resolve(__dirname, "../../..");
 
 class Node {
@@ -102,10 +103,39 @@ const context = vm.createContext({
   requestIdleCallback,
   cancelIdleCallback: (id) => idleCallbacks.delete(id),
 });
-vm.runInContext(
-  fs.readFileSync(path.join(root, "assets/js/summary-numbers.js"), "utf8"),
-  context,
+let source = fs.readFileSync(
+  path.join(root, "assets/js/summary-numbers.js"),
+  "utf8",
 );
+if (process.argv.includes("--published")) {
+  const bundle = fs.readFileSync(
+    path.join(root, "_site/assets/js/ui/view-runtime.min.js"),
+    "utf8",
+  );
+  source = "";
+  function visit(node) {
+    if (!node || typeof node !== "object") return;
+    if (
+      node.type === "CallExpression" &&
+      node.callee?.type === "ArrowFunctionExpression"
+    ) {
+      const entry = bundle.slice(node.start, node.end);
+      if (
+        entry.includes(".ui.numbers=") &&
+        entry.includes('"summary-number-track"') &&
+        (!source || entry.length < source.length)
+      )
+        source = entry;
+    }
+    for (const item of Object.values(node)) {
+      if (Array.isArray(item)) item.forEach(visit);
+      else if (item && typeof item === "object") visit(item);
+    }
+  }
+  visit(acorn.parse(bundle, { ecmaVersion: "latest" }));
+  assert(source, "Published runtime owns numeric tracks");
+}
+vm.runInContext(source, context);
 const numbers = app.ui.numbers;
 const options = { decimals: 2, reserveSign: true, retainIntegerWidth: true };
 const field = new Node();
@@ -155,8 +185,8 @@ numbers.reveal(field);
 assert.equal(sign().style.animationPlayState, "running");
 reduced.matches = true;
 numbers.set(field, 0, options);
-assert.equal(all(".summary-number-outgoing").length, 0);
-assert.ok(!sign().classList.contains("number-sign-out"));
+assert.equal(all(".summary-number-outgoing").length, 4);
+assert.ok(sign().classList.contains("number-sign-out"));
 reduced.matches = false;
 const ordinary = new Node();
 numbers.set(ordinary, "2026", { preserveText: true });
@@ -168,6 +198,44 @@ assert.equal(
   "6",
   "Existing date text and rolling remain supported",
 );
+
+const rapid = new Node();
+numbers.set(rapid, 1, { animateInitial: false });
+numbers.set(rapid, 2);
+const interrupted = rapid.querySelector(".summary-number-track");
+Object.assign(interrupted, {
+  parentElement: { getBoundingClientRect: () => ({ top: 100, height: 20 }) },
+  firstElementChild: interrupted.children[0],
+  getBoundingClientRect: () => ({ top: 116 }),
+});
+interrupted.children[0].getBoundingClientRect = () => ({ top: 116 });
+interrupted.children[1].getBoundingClientRect = () => ({ top: 96 });
+const staleRoll = interrupted.listeners.get("animationend");
+const createNumberNode = document.createElement;
+document.createElement = () =>
+  Object.assign(createNumberNode(), {
+    style: {
+      setProperty(name, value) {
+        this[name] = value;
+      },
+      removeProperty(name) {
+        delete this[name];
+      },
+    },
+  });
+numbers.set(rapid, 3);
+document.createElement = createNumberNode;
+const newest = rapid.querySelector(".summary-number-track");
+assert.equal(newest.children[1].textContent, "1");
+assert.equal(newest.style["--number-start"], "80%");
+staleRoll({ target: interrupted });
+assert.equal(newest.children[0].textContent, "3");
+assert.equal(
+  rapid.querySelector(".summary-number-accessible").textContent,
+  "3",
+);
+numbers.settle(rapid);
+assert.equal(newest.style["--number-start"], undefined);
 
 const clock = new Node();
 const clockOptions = {
@@ -213,7 +281,7 @@ for (const [before, after] of [
 numbers.settle(clock);
 reduced.matches = true;
 numbers.set(clock, "H:M", clockOptions);
-assert.equal(clock.querySelectorAll(".summary-number-outgoing").length, 0);
+assert.equal(clock.querySelectorAll(".summary-number-outgoing").length, 2);
 reduced.matches = false;
 const ordinaryClock = new Node();
 numbers.set(ordinaryClock, "08:30", { preserveText: true });

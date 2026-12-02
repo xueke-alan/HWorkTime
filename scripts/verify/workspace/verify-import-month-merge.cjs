@@ -736,6 +736,7 @@ async function verifyFirstHistoryReveal() {
     outgoing = [face(1), face(1), face(1)];
   const dates = makeElement();
   dates.id = "importHistoryDates";
+  document.timeline.currentTime = 300;
   const beforeWave = effects.length;
   let waveFinished = 0;
   const wave = motion.revealHistoryGroup(
@@ -749,14 +750,11 @@ async function verifyFirstHistoryReveal() {
     19,
     "Three cards each own three incoming/outgoing lines, plus the date suffix",
   );
-  assert.deepEqual(
-    waveEffects.slice(0, 9).map((effect) => effect.options.delay),
-    [80, 140, 200, 170, 230, 290, 260, 320, 380],
-  );
-  assert.deepEqual(
-    waveEffects.slice(10).map((effect) => effect.options.delay),
-    waveEffects.slice(0, 9).map((effect) => effect.options.delay),
-    "Each skeleton line exits with its matching data line",
+  assert(
+    waveEffects.every(
+      (effect) => effect.options.delay === 0 && effect.startTime === 300,
+    ),
+    "Every visible skeleton and data line starts on the same frame",
   );
   assert(
     waveEffects.every(
@@ -774,8 +772,8 @@ async function verifyFirstHistoryReveal() {
   const fallback = [...timers.values()][0];
   assert.equal(
     fallback.delay,
-    780,
-    "The watchdog includes the final card and line delay",
+    400,
+    "The watchdog is independent of the number of cards and lines",
   );
   fallback.callback();
   assert.equal(waveFinished, 1);
@@ -819,7 +817,7 @@ async function verifyFirstHistoryReveal() {
   );
   assert.equal(
     effects[beforeArchive].options.delay,
-    80,
+    0,
     "Scrolling deep in the archive never adds a delay for preceding cards",
   );
   archiveWave();
@@ -2344,7 +2342,7 @@ async function verifyController() {
   );
   overrideUI.controller.dispose();
 
-  // Real target panes prepare before exit; semantic mode commits after entry.
+  // The controller prepares real panes and commits their semantic mode at handoff.
   const fading = makeController(owner(fixture()), true);
   fading.controller.openImport();
   await settle();
@@ -2358,7 +2356,7 @@ async function verifyController() {
     "History remains the committed page during preparation",
   );
   assert.equal(fading.transitions.length, 1);
-  assert.equal(fading.transitions[0].direction, 1);
+  assert.equal(fading.transitions[0].refresh, true);
   assert.equal(fading.transitions[0].scope.id, "importResultsStage");
   assert.equal(fading.transitions[0].to.id, "importResultsPage");
   assert.equal(
@@ -2380,7 +2378,7 @@ async function verifyController() {
   assert(!fading.view.historyMode, "The departing real results remain intact");
   assert.equal(fading.view.rows.length, 1);
   assert.equal(fading.transitions.length, 2);
-  assert.equal(fading.transitions[1].direction, -1);
+  assert.equal(fading.transitions[1].to.id, "importHistoryPage");
   fading.transitions[1].finish();
   assert(fading.view.historyMode);
   assert.equal(fading.view.rows.length, 0);

@@ -437,6 +437,7 @@ assert.equal((single.html.match(/<svg /g) || []).length, 1);
 const popover = read("assets/js/ui/popover.js");
 let legacyTimers = 0;
 const legacy = {
+  WorkTimeApp: { ui: { popover: {} } },
   close() {},
   target: null,
   setTimeout() {

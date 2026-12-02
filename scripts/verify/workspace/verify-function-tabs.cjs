@@ -336,6 +336,7 @@ const run = (saved, { date = "", target } = {}) => {
   ].map((id) => ({ id, label: id, icon: "calendar" }));
   const context = vm.createContext({
     disposed: false,
+    navigationRevision: 0,
     active: saved,
     previousMusicView: "notifications",
     date,
@@ -371,7 +372,8 @@ const run = (saved, { date = "", target } = {}) => {
         musicText: () => "music",
         music: {
           refresh() {},
-          open({ mini }) {
+          open({ mini, valid }) {
+            context.musicValid = valid;
             frames.push({ mini });
           },
         },
@@ -452,6 +454,18 @@ assert.equal(
 musicEntry.frames[0].activate("music");
 assert.deepEqual(musicEntry.frames.at(-1), { mini: true });
 assert.equal(musicEntry.context.active, "countdown");
+assert(musicEntry.context.musicValid());
+musicEntry.context.rememberTab = () => {};
+vm.runInContext(
+  controller.slice(navigate.start, navigate.end),
+  musicEntry.context,
+);
+musicEntry.frames[0].activate("weather");
+assert.equal(musicEntry.context.active, "weather");
+assert(
+  !musicEntry.context.musicValid(),
+  "A late music load cannot retake the tab",
+);
 tools.rememberTab = () => {};
 const closed = [];
 tools.WorkTimeApp.ui.overtimeApplication = {

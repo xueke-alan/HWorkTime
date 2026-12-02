@@ -207,6 +207,7 @@ const editorFile = published
 const editorSource = "assets/js/ui/editor.js";
 const scope = {
   WorkTimeApp: W,
+  document: context.document,
   C,
   $,
   getState: () => state,
@@ -1137,7 +1138,7 @@ async function main() {
     React.createElement(
       loadEditorComponent("src/workspace/WorkEditor.tsx").default,
     ),
-  );
+  ).replace(/ data-sidebar-motion-group="[^"]*"/g, "");
   const dayForm = html.slice(
     html.indexOf('id="dayForm"'),
     html.indexOf("</form>", html.indexOf('id="dayForm"')),
@@ -1258,6 +1259,23 @@ async function main() {
   assert.equal(closingTemplate.modalRender(null).props.inert, true);
   assert.equal(closingTemplate.children.key, templateModal.children.key);
   assert.equal(closingTemplate.mousePosition, templateModal.mousePosition);
+  const oldRequest = templateView.request;
+  for (const origin of [undefined, { x: NaN, y: 8 }]) {
+    templateView.request = {
+      ...oldRequest,
+      origin,
+      version: oldRequest.version + 1,
+    };
+    templateView.open = true;
+    const reopened = templateDialog().props;
+    assert.equal(reopened.mousePosition.x, 0);
+    assert.equal(reopened.mousePosition.y, 0);
+    assert.notEqual(reopened.children.key, closingTemplate.children.key);
+    closingTemplate.afterOpenChange(false);
+    assert.equal(templateView.open, true);
+    assert.equal(reopened.modalRender(null).props.inert, false);
+  }
+  templateView.request = oldRequest;
   templateView.request.template = { name: "Night shift", nextDay: true };
   const deleteTemplate = templateDialog().props.footer.props.children[0];
   assert.equal(deleteTemplate.props.variant, "text");

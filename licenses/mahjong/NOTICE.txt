@@ -1,0 +1,56 @@
+HWorkTime 麻将模型与第三方软件
+
+国标麻将
+Dannibal / IJCAI-2026 MCR Mahjong, kdens3 ensemble, MIT.
+https://huggingface.co/Dannibal/ijcai-mahjong-ckpts-2026/tree/5670a37/champion
+The three fp16 students were converted to ONNX with fp32 computation. Each
+student scores the same legal actions. Their softmax probabilities are averaged.
+The source SHA-256 values are recorded in scripts/mahjong/export-kdens.py.
+MIT terms: MIT.txt.
+
+国标计番
+ChineseOfficialMahjongHelper, copyright 2016–2020 Jeff Wang, MIT.
+https://github.com/ailab-pku/Chinese-Standard-Mahjong/tree/5e818212d833a74f0ed1f4e6fb24c5b533a48ef9
+fan.wasm uses the competition distribution of fan_calculator and shanten.
+Terms: guobiao-fan.txt.
+
+日本立直麻将
+hhim8826/mortal3-b40c192, AGPL-3.0. Unmodified v3 ONNX playing agent.
+https://huggingface.co/hhim8826/mortal3-b40c192
+SHA-256 ce6c44cb25f9381cb31065a035556df2ea5e86107b44151a8eff8c266e40971e
+Mortal / Equim, AGPL-3.0-or-later.
+https://github.com/Equim-chan/Mortal/tree/0cff2b52982be5b1163aa9a62fb01f03ce91e0d2
+riichi.wasm includes its arena, visible-state observation encoder and action
+mapping. HWorkTime adds a local WebAssembly interface and removes Python
+bindings. The corresponding source archive is riichi-source.zip in this
+directory. Build the archived crate with Rust 1.94 and Cargo.lock:
+cargo build --locked --release --target wasm32-wasip1
+License: AGPL-3.0.txt. The model card links to the training data and describes
+the model architecture. The separate hand-label display uses @kobalab/majiang-core
+1.4.1, Satoshi Kobayashi, MIT (majiang-core.txt).
+https://github.com/kobalab/majiang-core
+
+本地推理
+ONNX Runtime Web 1.24.3, Microsoft, MIT (onnxruntime.txt).
+https://github.com/microsoft/onnxruntime/tree/v1.24.3
+Resource sizes and SHA-256 digests used at runtime are published in
+assets/vendor/mahjong/manifest.js.
+
+TanyaoDojo (four-player riichi opponent), copyright 2026 twu3202.
+Checkpoint bc_v2_g186.pkl, MIT, Hugging Face commit 67fbc93eb93fbdda5abd2b847bc22073ce7ec59c:
+https://huggingface.co/Twu31/TanyaoDojo/tree/67fbc93eb93fbdda5abd2b847bc22073ce7ec59c
+Checkpoint SHA-256 b94b6768f6dbcc0b92a23faa1173b70936fc5db1413312c0488e293c5d86d512.
+The FP32 ONNX policy omits the training-only value head. See scripts/mahjong/export-tanyao.py.
+Network and mjai reference: https://github.com/twu3202/TanyaoDojo/tree/41d1d1feef11af6d3a03a7e529952e91b97e2bd7
+See TanyaoDojo.txt for MIT terms and the upstream mjai bridge exception.
+The corresponding JS adapter is distributed in assets/vendor/mahjong/tanyao.mjs under AGPL-3.0.
+
+杭州麻将 · Hangzhou Mahjong
+The r2600 trained policy, simulator, public observation and tactical encoders are by MaxwellCCC (MIT).
+https://github.com/MaxwellCCC/hangzhou-mahjong/tree/7d1d1b0ed2f74ce3727a4b154f55c8db5bc596f4
+The original weights/r2600.pt has SHA-256 6a5b4c29f830479b72b19b6e8ad4de33628b5331eb109a0fd99b026b67e9f0c2.
+The browser package includes a split FP32 ONNX policy, Python rules/encoders in table.zip, and equivalent numeric kernels.
+Build adapters: scripts/mahjong/hangzhou/. License: Hangzhou-r2600.txt.
+Pyodide 0.27.7 (MPL-2.0) https://github.com/pyodide/pyodide/tree/0.27.7
+The Pyodide runtime and CPython standard library are distributed unmodified; see Pyodide-Hangzhou.txt and Python-Hangzhou.txt.
+NumPy 2.0.2, Pyodide wheel: NumPy-Hangzhou.txt.

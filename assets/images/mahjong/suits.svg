@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="128" viewBox="0 0 480 128" preserveAspectRatio="none">
+  <defs>
+    <g id="dot">
+      <circle r="6.4" fill="none" stroke="currentColor" stroke-width="2.6"/>
+      <circle r="3.6" fill="none" stroke="currentColor" stroke-width=".85"/>
+      <circle r="1.9" fill="currentColor"/>
+    </g>
+    <g id="stick" fill="currentColor">
+      <path d="M-2.7 -9Q0 -10.4 2.7 -9L2.1 -1.6 3.1 -.9 3 1.2 2.1 1.7 2.8 9Q0 10.4 -2.8 9L-2.1 1.7 -3.1 1.2 -3.1 -.9 -2.1 -1.6Z"/>
+      <path d="M-.8 -7.9l.2 5.5m0 5 .1 5.2" fill="none" stroke="#f1eed0" stroke-width=".8" stroke-linecap="round"/>
+      <path d="M-2.5 -.8Q0 .2 2.4 -.8" fill="none" stroke="#f1eed0" stroke-width=".75"/>
+    </g>
+    <path id="petal" d="M24 14Q19 19 24 23Q29 19 24 14Z" fill="#f6e9c6"/>
+  </defs>
+  <g id="face-1p">
+    <circle cx="24" cy="32" r="21" fill="#a92430"/><circle cx="24" cy="32" r="18.6" fill="#17644e"/>
+    <use href="#petal" transform="rotate(0 24 32)"/>
+    <use href="#petal" transform="rotate(45 24 32)"/>
+    <use href="#petal" transform="rotate(90 24 32)"/>
+    <use href="#petal" transform="rotate(135 24 32)"/>
+    <use href="#petal" transform="rotate(180 24 32)"/>
+    <use href="#petal" transform="rotate(225 24 32)"/>
+    <use href="#petal" transform="rotate(270 24 32)"/>
+    <use href="#petal" transform="rotate(315 24 32)"/>
+    <circle cx="24" cy="32" r="9" fill="#f3e5c5"/><circle cx="24" cy="32" r="7.5" fill="#a92430"/>
+    <circle cx="24" cy="32" r="3" fill="#f3e5c5"/>
+  </g>
+  <g id="face-1s" transform="translate(0 64)">
+    <path d="M3 55Q21 49 44 54m-10-2 6-5M16 52l3-8m6 8 1-8" fill="none" stroke="#765534" stroke-width="2" stroke-linecap="round"/>
+    <path d="M3 49l10-22q8-3 12-15 2-9 11-9 8 1 7 9l-5 9q-1 16-17 23z" fill="#177650"/>
+    <path d="M20 42q13-6 18-22-1 18-13 26z" fill="#b6a05e"/>
+    <path d="M6 44l12-23q6-6 15-6-1 13-27 29z" fill="#204e58"/>
+    <path d="M10 39q11-8 17-18M16 36q10-6 14-13M18 27l5-3" fill="none" stroke="#c5c899" stroke-width="1.1" stroke-linecap="round"/>
+    <path d="M27 9q5-11 13-4l3 5-7-2-5 3z" fill="#a82c32"/>
+    <path d="M32 12q6-5 10 0l-5 5z" fill="#eee2bd"/><circle cx="38" cy="11" r="1.8" fill="#172c28"/>
+    <path d="M42 11l6 2-6 3z" fill="#aa7831"/>
+  </g>
+  <g id="face-2p" transform="translate(48 0)">
+    <use href="#dot" color="#196c51" transform="translate(24 17) scale(1.48)"/>
+    <use href="#dot" color="#196c51" transform="translate(24 47) scale(1.48)"/>
+  </g>
+  <g id="face-3p" transform="translate(96 0)">
+    <use href="#dot" color="#214f82" transform="translate(11 13) scale(1.17)"/>
+    <use href="#dot" color="#196c51" transform="translate(24 32) scale(1.17)"/>
+    <use href="#dot" color="#aa2331" transform="translate(37 51) scale(1.17)"/>
+  </g>
+  <g id="face-4p" transform="translate(144 0)">
+    <use href="#dot" color="#214f82" transform="translate(13 18) scale(1.2)"/>
+    <use href="#dot" color="#196c51" transform="translate(35 18) scale(1.2)"/>
+    <use href="#dot" color="#196c51" transform="translate(13 46) scale(1.2)"/>
+    <use href="#dot" color="#214f82" transform="translate(35 46) scale(1.2)"/>
+  </g>
+  <g id="face-5p" transform="translate(192 0)">
+    <use href="#dot" color="#214f82" transform="translate(12 14) scale(1.03)"/>
+    <use href="#dot" color="#196c51" transform="translate(36 14) scale(1.03)"/>
+    <use href="#dot" color="#aa2331" transform="translate(24 32) scale(1.03)"/>
+    <use href="#dot" color="#196c51" transform="translate(12 50) scale(1.03)"/>
+    <use href="#dot" color="#214f82" transform="translate(36 50) scale(1.03)"/>
+  </g>
+  <g id="face-6p" transform="translate(240 0)">
+    <use href="#dot" color="#214f82" transform="translate(13 12) scale(1.09)"/>
+    <use href="#dot" color="#214f82" transform="translate(35 12) scale(1.09)"/>
+    <use href="#dot" color="#aa2331" transform="translate(13 32) scale(1.09)"/>
+    <use href="#dot" color="#aa2331" transform="translate(35 32) scale(1.09)"/>
+    <use href="#dot" color="#aa2331" transform="translate(13 52) scale(1.09)"/>
+    <use href="#dot" color="#aa2331" transform="translate(35 52) scale(1.09)"/>
+  </g>
+  <g id="face-7p" transform="translate(288 0)">
+    <use href="#dot" color="#196c51" transform="translate(10 8) scale(0.88)"/>
+    <use href="#dot" color="#196c51" transform="translate(24 15) scale(0.88)"/>
+    <use href="#dot" color="#196c51" transform="translate(38 22) scale(0.88)"/>
+    <use href="#dot" color="#aa2331" transform="translate(13 37) scale(0.88)"/>
+    <use href="#dot" color="#aa2331" transform="translate(35 37) scale(0.88)"/>
+    <use href="#dot" color="#aa2331" transform="translate(13 54) scale(0.88)"/>
+    <use href="#dot" color="#aa2331" transform="translate(35 54) scale(0.88)"/>
+  </g>
+  <g id="face-8p" transform="translate(336 0)">
+    <use href="#dot" color="#214f82" transform="translate(13 8) scale(0.9)"/>
+    <use href="#dot" color="#214f82" transform="translate(35 8) scale(0.9)"/>
+    <use href="#dot" color="#214f82" transform="translate(13 24) scale(0.9)"/>
+    <use href="#dot" color="#214f82" transform="translate(35 24) scale(0.9)"/>
+    <use href="#dot" color="#214f82" transform="translate(13 40) scale(0.9)"/>
+    <use href="#dot" color="#214f82" transform="translate(35 40) scale(0.9)"/>
+    <use href="#dot" color="#214f82" transform="translate(13 56) scale(0.9)"/>
+    <use href="#dot" color="#214f82" transform="translate(35 56) scale(0.9)"/>
+  </g>
+  <g id="face-9p" transform="translate(384 0)">
+    <use href="#dot" color="#196c51" transform="translate(9 13) scale(0.86)"/>
+    <use href="#dot" color="#196c51" transform="translate(24 13) scale(0.86)"/>
+    <use href="#dot" color="#196c51" transform="translate(39 13) scale(0.86)"/>
+    <use href="#dot" color="#aa2331" transform="translate(9 32) scale(0.86)"/>
+    <use href="#dot" color="#aa2331" transform="translate(24 32) scale(0.86)"/>
+    <use href="#dot" color="#aa2331" transform="translate(39 32) scale(0.86)"/>
+    <use href="#dot" color="#214f82" transform="translate(9 51) scale(0.86)"/>
+    <use href="#dot" color="#214f82" transform="translate(24 51) scale(0.86)"/>
+    <use href="#dot" color="#214f82" transform="translate(39 51) scale(0.86)"/>
+  </g>
+  <g id="face-5pr" transform="translate(432 0)">
+    <use href="#dot" color="#aa2331" transform="translate(12 14) scale(1.03)"/>
+    <use href="#dot" color="#aa2331" transform="translate(36 14) scale(1.03)"/>
+    <use href="#dot" color="#aa2331" transform="translate(24 32) scale(1.03)"/>
+    <use href="#dot" color="#aa2331" transform="translate(12 50) scale(1.03)"/>
+    <use href="#dot" color="#aa2331" transform="translate(36 50) scale(1.03)"/>
+  </g>
+  <g id="face-2s" transform="translate(48 64)">
+    <use href="#stick" color="#196c51" transform="translate(24 17) scale(1.36)"/>
+    <use href="#stick" color="#196c51" transform="translate(24 46) scale(1.36)"/>
+  </g>
+  <g id="face-3s" transform="translate(96 64)">
+    <use href="#stick" color="#196c51" transform="translate(24 13) scale(1.28)"/>
+    <use href="#stick" color="#196c51" transform="translate(13 45) scale(1.28)"/>
+    <use href="#stick" color="#196c51" transform="translate(35 45) scale(1.28)"/>
+  </g>
+  <g id="face-4s" transform="translate(144 64)">
+    <use href="#stick" color="#196c51" transform="translate(13 16) scale(1.2)"/>
+    <use href="#stick" color="#196c51" transform="translate(35 16) scale(1.2)"/>
+    <use href="#stick" color="#196c51" transform="translate(13 48) scale(1.2)"/>
+    <use href="#stick" color="#196c51" transform="translate(35 48) scale(1.2)"/>
+  </g>
+  <g id="face-5s" transform="translate(192 64)">
+    <use href="#stick" color="#196c51" transform="translate(12 13) scale(1.08)"/>
+    <use href="#stick" color="#196c51" transform="translate(36 13) scale(1.08)"/>
+    <use href="#stick" color="#aa2331" transform="translate(24 32) scale(1.08)"/>
+    <use href="#stick" color="#196c51" transform="translate(12 51) scale(1.08)"/>
+    <use href="#stick" color="#196c51" transform="translate(36 51) scale(1.08)"/>
+  </g>
+  <g id="face-6s" transform="translate(240 64)">
+    <use href="#stick" color="#196c51" transform="translate(10 16) scale(1.22)"/>
+    <use href="#stick" color="#196c51" transform="translate(24 16) scale(1.22)"/>
+    <use href="#stick" color="#196c51" transform="translate(38 16) scale(1.22)"/>
+    <use href="#stick" color="#196c51" transform="translate(10 48) scale(1.22)"/>
+    <use href="#stick" color="#196c51" transform="translate(24 48) scale(1.22)"/>
+    <use href="#stick" color="#196c51" transform="translate(38 48) scale(1.22)"/>
+  </g>
+  <g id="face-7s" transform="translate(288 64)">
+    <use href="#stick" color="#aa2331" transform="translate(24 9) scale(0.9)"/>
+    <use href="#stick" color="#196c51" transform="translate(10 32) scale(0.9)"/>
+    <use href="#stick" color="#196c51" transform="translate(24 32) scale(0.9)"/>
+    <use href="#stick" color="#196c51" transform="translate(38 32) scale(0.9)"/>
+    <use href="#stick" color="#196c51" transform="translate(10 54) scale(0.9)"/>
+    <use href="#stick" color="#196c51" transform="translate(24 54) scale(0.9)"/>
+    <use href="#stick" color="#196c51" transform="translate(38 54) scale(0.9)"/>
+  </g>
+  <g id="face-8s" transform="translate(336 64)" color="#196c51">
+    <use href="#stick" transform="translate(5.5 17) scale(.9 1.15)"/>
+    <use href="#stick" transform="translate(16 17) rotate(28) scale(.82 1.15)"/>
+    <use href="#stick" transform="translate(32 17) rotate(-28) scale(.82 1.15)"/>
+    <use href="#stick" transform="translate(42.5 17) scale(.9 1.15)"/>
+    <use href="#stick" transform="translate(5.5 47) scale(.9 1.15)"/>
+    <use href="#stick" transform="translate(16 47) rotate(-28) scale(.82 1.15)"/>
+    <use href="#stick" transform="translate(32 47) rotate(28) scale(.82 1.15)"/>
+    <use href="#stick" transform="translate(42.5 47) scale(.9 1.15)"/>
+  </g>
+  <g id="face-9s" transform="translate(384 64)">
+    <use href="#stick" color="#196c51" transform="translate(10 10) scale(1)"/>
+    <use href="#stick" color="#aa2331" transform="translate(24 10) scale(1)"/>
+    <use href="#stick" color="#196c51" transform="translate(38 10) scale(1)"/>
+    <use href="#stick" color="#196c51" transform="translate(10 32) scale(1)"/>
+    <use href="#stick" color="#aa2331" transform="translate(24 32) scale(1)"/>
+    <use href="#stick" color="#196c51" transform="translate(38 32) scale(1)"/>
+    <use href="#stick" color="#196c51" transform="translate(10 54) scale(1)"/>
+    <use href="#stick" color="#aa2331" transform="translate(24 54) scale(1)"/>
+    <use href="#stick" color="#196c51" transform="translate(38 54) scale(1)"/>
+  </g>
+  <g id="face-5sr" transform="translate(432 64)">
+    <use href="#stick" color="#aa2331" transform="translate(12 13) scale(1.08)"/>
+    <use href="#stick" color="#aa2331" transform="translate(36 13) scale(1.08)"/>
+    <use href="#stick" color="#aa2331" transform="translate(24 32) scale(1.08)"/>
+    <use href="#stick" color="#aa2331" transform="translate(12 51) scale(1.08)"/>
+    <use href="#stick" color="#aa2331" transform="translate(36 51) scale(1.08)"/>
+  </g>
+</svg>

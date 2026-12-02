@@ -1,0 +1,157 @@
+.game-quoridor {
+  --quoridor-blue: #216c86;
+  --quoridor-red: #b44d45;
+  --quoridor-size: 540px;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  overflow: auto;
+  color: var(--ink);
+}
+.game-quoridor [hidden] { display: none !important; }
+.game-quoridor h3, .game-quoridor p { margin: 0; }
+.quoridor-setup, .quoridor-controls { display: grid; align-content: start; gap: 1rem; }
+.quoridor-setup { max-width: 30rem; margin-inline: auto; padding: 1rem; }
+.quoridor-setup fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.quoridor-setup legend { margin-bottom: .5rem; font-weight: 650; }
+.quoridor-options, .quoridor-starts {
+  max-width: 19rem;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .5rem;
+}
+.quoridor-options .game-button { min-height: 44px; }
+.quoridor-starts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.quoridor-starts .game-button { flex-direction: column; height: auto; min-height: 4.5rem; }
+.quoridor-starts .game-button:last-child { grid-column: 1 / -1; }
+.quoridor-mark { display: inline-flex; align-items: center; gap: .18rem; font-size: 1.4rem; }
+.quoridor-pawn {
+  position: relative; display: inline-block; flex: none; height: 1em; width: .7em;
+  color: var(--quoridor-blue); pointer-events: none;
+  filter: drop-shadow(0 1px 1px #15212b55);
+  --rim: color-mix(in srgb, currentColor 55%, #17292e);
+  --light: color-mix(in srgb, currentColor 42%, white);
+}
+.quoridor-pawn[data-side="-1"] { color: var(--quoridor-red); }
+/* A hood, flared cloak and turned base share the player's enamel finish. */
+.quoridor-cloak {
+  position: absolute; inset: 34% 11% 10%;
+  clip-path: polygon(25% 0,75% 0,82% 52%,100% 100%,0 100%,18% 52%);
+  background: linear-gradient(98deg,var(--rim),var(--light) 30%,currentColor 54%,var(--rim));
+}
+.quoridor-pawn::before {
+  content: ""; position: absolute; z-index: 1; inset: 0 17% 54%;
+  border-radius: 60% 60% 46% 46%; box-shadow: inset 0 -1px 1px var(--rim);
+  background: radial-gradient(ellipse at 35% 21%,var(--light),currentColor 60%,var(--rim));
+}
+.quoridor-pawn::after {
+  content: ""; position: absolute; inset: 80% 0 0; border-radius: 48% / 38%;
+  background: linear-gradient(var(--light),currentColor 45%,var(--rim));
+}
+.quoridor-play {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, var(--quoridor-size)) 235px;
+  align-content: center;
+  align-items: start;
+  justify-content: center;
+  gap: 24px;
+  min-height: 100%;
+  padding: 12px;
+}
+.quoridor-stage {
+  box-sizing: border-box;
+  container-type: inline-size;
+  flex: none;
+  width: var(--quoridor-size);
+  max-width: 100%;
+  aspect-ratio: 1;
+  display: grid;
+  border-radius: var(--ui-radius);
+  border: 2px solid color-mix(in srgb, var(--ink) 18%, var(--paper));
+  background: color-mix(in srgb, var(--paper) 92%, #d1b577);
+}
+
+.quoridor-stage { position: relative; }
+.quoridor-board { position: relative; margin: 4%; isolation: isolate; --turn-color: var(--quoridor-blue); }
+.quoridor-board[data-turn="-1"] { --turn-color: var(--quoridor-red); }
+.quoridor-board > .quoridor-pawn {
+  position: absolute; transform: translate(-50%, -50%); width: 5.5%; height: 8.2%; z-index: 4;
+}
+.quoridor-cell, .quoridor-slot {
+  box-sizing: border-box; position: absolute; padding: 0; margin: 0;
+  min-width: 0; min-height: 0; touch-action: manipulation; box-shadow: none;
+}
+.quoridor-cell {
+  width: 10%; height: 10%; margin: .55%; border-radius: 12%;
+  display: grid; place-items: center; line-height: 1; font-size: 6cqi;
+  border: 1px solid var(--game-control-border); color: var(--ink);
+  background: var(--paper); opacity: 1;
+}
+.quoridor-cell[data-goal="1"] { border-top: 3px solid var(--quoridor-blue); }
+.quoridor-cell[data-goal="-1"] { border-bottom: 3px solid var(--quoridor-red); }
+.quoridor-cell[data-legal="true"] { cursor: pointer; }
+.quoridor-cell[data-legal="true"]::before {
+  content: ""; z-index: 2; box-sizing: border-box; width: 31%; aspect-ratio: 1; border-radius: 50%;
+  border: clamp(1px,.3cqi,2px) solid color-mix(in srgb,var(--turn-color) 55%,transparent);
+  background: radial-gradient(circle,var(--turn-color) 0 25%,transparent 30%),
+    color-mix(in srgb,var(--turn-color) 12%,var(--paper)); opacity: .88;
+}
+.quoridor-routes {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1;
+}
+.quoridor-routes polyline {
+  fill: none; stroke: var(--quoridor-blue); stroke-width: 2.2; stroke-dasharray: 4 5;
+  stroke-linecap: round; stroke-linejoin: round; opacity: .78;
+  animation: quoridor-route-flow .85s linear infinite;
+}
+.quoridor-routes polyline:last-child { stroke: var(--quoridor-red); }
+@keyframes quoridor-route-flow { to { stroke-dashoffset: -9; } }
+.quoridor-slot {
+  transform: translate(-50%,-50%); width: 11.11%; height: 8%;
+  border: 0; background: transparent; z-index: 2; cursor: pointer;
+  display: grid; place-items: center;
+}
+.quoridor-board[data-tool="vertical"] .quoridor-slot { height: 11.11%; width: 8%; }
+.game-quoridor .quoridor-board .quoridor-slot:is(:hover,:active,:focus,:focus-visible) {
+  background: transparent; border: 0; outline: 0; box-shadow: none; transform: translate(-50%,-50%);
+}
+.quoridor-slot::after { content: ""; width: 40%; height: 3px; border-radius: 3px; background: var(--muted); }
+.quoridor-board[data-tool="vertical"] .quoridor-slot::after { width: 3px; height: 40%; }
+.quoridor-walls { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.quoridor-wall { position: absolute; transform: translate(-50%,-50%); width: 21.4%; height: 1.45%; border-radius: 4px; background: var(--ink); }
+.quoridor-wall[data-orientation="vertical"] { height: 21.4%; width: 1.45%; }
+.quoridor-wall[data-kind="placed"][data-side="1"] { background: var(--quoridor-blue); }
+.quoridor-wall[data-kind="placed"][data-side="-1"] { background: var(--quoridor-red); }
+.quoridor-wall[data-kind="hover"] { background: color-mix(in srgb,var(--turn-color) 56%,var(--paper)); outline: 1px solid var(--turn-color); }
+.quoridor-wall[data-kind="preview"] { background: var(--turn-color); outline: 1px dashed var(--paper); }
+.quoridor-wall[data-kind="invalid"] { background: var(--quoridor-red); outline: 2px dotted var(--quoridor-red); }
+.quoridor-score[data-active="true"] { border-color: var(--ink); }
+.quoridor-tools { display: flex; flex-wrap: wrap; gap: .4rem; }
+.quoridor-tools [aria-pressed="true"] { outline: 2px solid var(--quoridor-blue); outline-offset: -2px; }
+.quoridor-result { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 4; }
+.quoridor-result .gomoku-result-frame { width: 50%; }
+.quoridor-result img { display: block; width: 100%; }
+.quoridor-controls { max-width: 100%; }
+.quoridor-controls > p, .quoridor-setup p { line-height: 1.6; }
+.quoridor-guide { font-size: .8rem; }
+.quoridor-guide, .quoridor-controls > h3 + p, .quoridor-setup p { color: var(--muted); }
+.quoridor-scores, .quoridor-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.quoridor-score {
+  flex: 1;
+  display: flex;
+  gap: .35rem;
+  align-items: center;
+  padding: .45rem .55rem;
+  border: 1px solid var(--game-control-border);
+  border-radius: var(--ui-radius);
+}
+.quoridor-score strong { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.quoridor-status { font-weight: 650; }
+.quoridor-error { color: var(--quoridor-red); }
+.game-quoridor[data-compact="true"] .quoridor-play { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 12px; }
+.game-quoridor[data-compact="true"] .quoridor-controls { width: var(--quoridor-size); }
+@media (max-width: 640px) {
+  #quoridor-level-page .game-level-page-body { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
+  #quoridor-level-page .game-level-categories { border-inline-end: 0; }
+}

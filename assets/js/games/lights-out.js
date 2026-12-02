@@ -295,7 +295,7 @@ WorkTimeApp.games.register({
             }
           : null,
       );
-      catalog.selectCategory(data.chapter);
+      catalog.selectCategory(data.chapter, data.chapter);
       chapterButtons.forEach((el, i) => {
         el.replaceChildren();
         node("strong", "", el).textContent =

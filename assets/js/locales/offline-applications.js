@@ -86,6 +86,18 @@
       "다시 시도",
     ],
   };
+  const kitchenNames = [
+    "Emoji Kitchen 素材库",
+    "Emoji Kitchen 素材庫",
+    "Emoji Kitchen 素材庫",
+    "Emoji Kitchen artwork",
+    "Emoji Kitchen 素材集",
+    "Emoji Kitchen 그림 라이브러리",
+  ];
+  Object.keys(labels).forEach((language, i) => {
+    WorkTimeApp.data.locales[language]["offline.emojiKitchen"] =
+      kitchenNames[i];
+  });
   for (const [language, copy] of Object.entries(labels))
     keys.forEach((key, index) => {
       WorkTimeApp.data.locales[language]["offline." + key] = copy[index];

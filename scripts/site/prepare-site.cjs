@@ -27,6 +27,16 @@ bundleSite(site);
 fs.cpSync(path.join(root, "dist/workspace"), path.join(site, "workspace"), {
   recursive: true,
 });
+// The PaddleOCR worker bundles ONNX Runtime 1.24.3 and loads these matching binaries on demand.
+const ocrRuntime = path.dirname(require.resolve("ocr-onnxruntime-web/wasm"));
+for (const file of [
+  "ort-wasm-simd-threaded.jsep.mjs",
+  "ort-wasm-simd-threaded.jsep.wasm",
+])
+  fs.copyFileSync(
+    path.join(ocrRuntime, file),
+    path.join(site, "assets/vendor/overtime-ocr", file),
+  );
 const manifest = JSON.parse(
   fs.readFileSync(
     path.join(root, "dist/workspace/.vite/manifest.json"),

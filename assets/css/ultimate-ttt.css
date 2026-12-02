@@ -329,26 +329,3 @@
 .uttt-thinking[data-side="x"] {
   color: var(--uttt-x);
 }
-.uttt-thinking-icon {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  fill: currentColor;
-}
-.uttt-thinking[data-active] .uttt-thinking-icon {
-  animation: uttt-thinking-breathe 2.4s ease-in-out infinite;
-  transform-origin: center;
-}
-.uttt-thinking[data-active] .uttt-thinking-gear {
-  animation: uttt-thinking-spin 3s linear infinite;
-  transform-box: fill-box;
-  transform-origin: center;
-}
-@keyframes uttt-thinking-breathe {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.035); }
-}
-@keyframes uttt-thinking-spin {
-  to { transform: rotate(360deg); }
-}

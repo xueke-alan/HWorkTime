@@ -263,13 +263,16 @@ def parse_longman(root):
             if found := sense(get(item, "def", skip=skip), get(item, "defcn", skip=skip), examples):
                 senses.append(found)
         origin = node.first("etymology")
+        # The Longman popup puts its "Origin:" heading and numbered senses in sibling elements.
+        origin_senses = [clean(item.text()) for item in origin.parent.children
+                         if isinstance(item, Element) and "etymsense" in item.classes] if origin else []
         yield {
             "word": get(header, "hwd", skip=("at-link",)), "pos": get(header, "pos", skip=("at-link",)), "senses": senses,
             "prons": prons, "breaks": breaks_for(header), "forms": values(header, "inflections", ("at-link",)),
             "collocations": values(node, "colloc") or values(node, "collocate"),
             "idioms": values(node, "lexunit", skip), "phrasalVerbs": values(node, "phrvbhwd"),
             "family": values(node, "wfwd"), "derived": [x.lstrip("— ") for x in values(node, "deriv", skip=("at-link",))],
-            "origin": clean(origin.text()) if origin else "",
+            "origin": " ".join(unique(origin_senses)),
         }
 
 

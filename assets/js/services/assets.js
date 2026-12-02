@@ -151,6 +151,7 @@ WorkTimeApp.services.assets = (() => {
     return task;
   }
   return {
+    url: (path) => new URL(path, root).href,
     prefetch,
     script,
     style: (path, options) => load(path, true, options),

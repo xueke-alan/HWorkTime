@@ -14,7 +14,7 @@ from urllib.parse import unquote
 from uuid import uuid4
 import zlib
 
-from coverage_review import apply_review, coverage_report, gaps_csv, load_reviews
+from coverage_review import add_recorded_examples, apply_review, coverage_report, gaps_csv, load_reviews
 from import_exam_books import SOURCES as BOOK_SOURCES, key as book_key, load_book
 from mdict_extract import Markup, PARSERS, unique
 from mdict_reader import MDict
@@ -648,16 +648,17 @@ def make_pack(source, output, sample, catalog_path=CATALOG):
         with (staging / "audio.bin").open("wb") as stream:
             audio = Audio(resources, stream)
             records, audits, requests = extract_cards(cards, dictionaries, audio, pronunciation_reviews)
-        reviews = load_reviews(review_catalog)
-        for card, record, audit in zip(cards, records, audits, strict=True):
-            if reviewed := apply_review(card, record, reviews.get(card["id"])):
-                senses = record.get("senses", [])
-                if senses:
-                    record["meaning"] = summarize(senses)
-                audit["reviewed"] = reviewed
-                for field in ("senses", "examples"):
-                    if field in reviewed:
-                        audit["fields"][field] = "found"
+            reviews = load_reviews(review_catalog)
+            for card, record, audit in zip(cards, records, audits, strict=True):
+                if reviewed := apply_review(card, record, reviews.get(card["id"])):
+                    senses = record.get("senses", [])
+                    if senses:
+                        record["meaning"] = summarize(senses)
+                    audit["reviewed"] = reviewed
+                    for field in ("senses", "examples"):
+                        if field in reviewed:
+                            audit["fields"][field] = "found"
+            add_recorded_examples(records, audits, dictionaries["oxford"], audio)
         coverage = coverage_report(cards, records, audits)
         audio_csv = gaps_csv(coverage["missingAudio"],
                              ("card_id", "word", "books", "missing_accents", "reasons"))

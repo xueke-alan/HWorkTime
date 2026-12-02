@@ -1,9 +1,23 @@
 .game-menu-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   flex: none;
   padding: 0.5rem var(--editor-gutter, 1.428571rem);
+}
+.game-menu-header .ant-input-affix-wrapper.game-menu-search {
+  width: min(152px, 55%);
+  min-width: 0;
+  height: 24px;
+  margin-inline-start: auto;
+  font-size: var(--text-small, 0.857143rem);
+}
+.game-menu-search .ant-input-prefix .ui-icon {
+  display: block;
+  width: 14px;
+  height: 14px;
+  color: var(--ui-muted, var(--muted));
 }
 .game-menu-header > h2 {
   min-width: 0;
@@ -12,10 +26,18 @@
   overflow-wrap: anywhere;
 }
 .game-menu-storage-notice {
+  flex-basis: 100%;
   margin: 0;
   color: var(--theme-danger, #a44336);
   font-size: var(--text-small, 0.857143rem);
   overflow-wrap: anywhere;
+}
+.game-menu-empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0.5rem var(--editor-gutter, 1.428571rem);
+  color: var(--muted);
+  font-size: var(--text-small, 0.857143rem);
 }
 .game-menu-storage-notice:empty {
   display: none;
@@ -180,6 +202,19 @@ body button.ui-button.game-menu-entry {
 .game-menu-artwork > .ui-icon {
   width: 70%;
   height: 70%;
+}
+.game-menu-artwork[data-icon="game-ball-sort"] > .ui-icon {
+  grid-area: 1 / 1;
+  width: 92%;
+  height: 92%;
+  color: #32736b;
+  background: radial-gradient(circle at 50% 72%, #50bfa6 0 8%, transparent 9%);
+  transform: translate(-20%, 2%) rotate(-9deg);
+}
+.game-menu-artwork[data-icon="game-ball-sort"] > .ui-icon + .ui-icon {
+  color: #95612d;
+  background: radial-gradient(circle at 50% 72%, #edb452 0 8%, transparent 9%);
+  transform: translate(18%, -5%) rotate(9deg);
 }
 .game-menu-name {
   min-width: 0;

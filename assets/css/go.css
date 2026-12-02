@@ -1,0 +1,189 @@
+.game-content:has(.game-go) {
+  container-type: inline-size;
+}
+.game-go {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  overflow: auto;
+}
+.game-go [hidden] {
+  display: none;
+}
+.go-options,
+.go-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.go-options {
+  padding: 1rem;
+  max-width: 36rem;
+}
+.go-options p,
+.go-options h4,
+.go-controls h3,
+.go-controls p {
+  margin: 0;
+}
+.go-options h4 {
+  margin-bottom: 0.4rem;
+}
+.go-options .game-button[aria-pressed="true"],
+.game-go .game-level-categories .game-button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--paper);
+}
+.go-play {
+  display: grid;
+  grid-template-columns: minmax(0, 65vh) minmax(12rem, 17rem);
+  justify-content: center;
+  align-content: safe center;
+  align-items: start;
+  gap: 1rem;
+  padding: 1rem;
+  min-height: 100%;
+  box-sizing: border-box;
+}
+.go-stage {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+}
+.go-board {
+  display: grid;
+  grid-template-columns: repeat(var(--go-size), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--go-size), minmax(0, 1fr));
+  width: 100%;
+  aspect-ratio: 1;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
+  background: color-mix(in srgb, var(--paper) 64%, var(--accent-light));
+  overflow: clip;
+  touch-action: manipulation;
+}
+.go-cell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: color-mix(in srgb, var(--ink) 55%, var(--paper));
+  cursor: pointer;
+}
+.go-cell:before,
+.go-cell:after {
+  content: "";
+  position: absolute;
+  background: currentColor;
+  pointer-events: none;
+}
+.go-cell:before {
+  height: 1px;
+  left: 0;
+  right: 0;
+  top: 50%;
+}
+.go-cell:after {
+  width: 1px;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+}
+.go-cell.left:before {
+  left: 50%;
+}
+.go-cell.right:before {
+  right: 50%;
+}
+.go-cell.top:after {
+  top: 50%;
+}
+.go-cell.bottom:after {
+  bottom: 50%;
+}
+.go-stone {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.go-stone.star {
+  width: 17%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: currentColor;
+}
+.go-cell[data-stone="1"] .go-stone,
+.go-cell[data-stone="2"] .go-stone {
+  width: 82%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.go-cell[data-stone="1"] .go-stone {
+  background: radial-gradient(circle at 35% 28%, #58606a, #20242a 65%);
+  box-shadow: 0 1px 2px #0005;
+}
+.go-cell[data-stone="2"] .go-stone {
+  background: radial-gradient(circle at 35% 28%, #fff, #e0e3e5 75%);
+  box-shadow: inset 0 0 0 1px #92989d, 0 1px 2px #0004;
+}
+.go-cell.last .go-stone:after {
+  content: "";
+  width: 22%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #dc7949;
+}
+.go-cell.dead .go-stone {
+  opacity: 0.45;
+}
+.go-cell.dead .go-stone:after {
+  content: "×";
+  font-weight: bold;
+  color: #b32d12;
+}
+.go-cell[data-stone="0"]:is([data-owner="1"], [data-owner="2"]) .go-stone {
+  width: 30%;
+  aspect-ratio: 1;
+  border-radius: 0;
+  background: #353537;
+}
+.go-cell[data-stone="0"][data-owner="2"] .go-stone {
+  background: #fffaf1;
+}
+.go-cell:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  z-index: 2;
+}
+.go-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+.go-detail,
+.go-warning {
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+.go-status,
+.go-score {
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width:42rem) {
+  .go-play {
+    grid-template-columns: minmax(0, 66vh);
+    align-content: start;
+    gap: 1rem;
+    padding: 0.6rem;
+  }
+  .go-controls {
+    gap: 0.65rem;
+  }
+}

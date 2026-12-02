@@ -1,0 +1,150 @@
+.game-content-twenty-four { container-type: inline-size; display: flex; flex-direction: column; }
+.game-twenty-four {
+  --card-outline: color-mix(in srgb, var(--ink) 65%, var(--paper));
+  --pile-width: clamp(1.85rem, 4.5cqw, 3rem);
+  --pile-gap: clamp(.35rem, 1cqw, .75rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(7.3rem, 27%, 16rem);
+  column-gap: calc(var(--pile-width) + 2 * var(--pile-gap));
+  flex: none;
+  width: min(100%, 61rem);
+  margin: auto;
+  align-items: center;
+}
+.game-twenty-four [hidden] { display: none !important; }
+.twenty-four-table {
+  position: relative;
+  min-width: 0;
+  min-height: 21rem;
+  align-self: stretch;
+  display: grid;
+  align-content: center;
+  padding: clamp(.55rem, 2cqw, 1.5rem);
+  padding-block: calc(var(--pile-width) * 1.4 + .75rem);
+  border-radius: var(--ui-radius);
+}
+.twenty-four-play { display: grid; justify-items: center; gap: 1rem; min-width: 0; }
+.twenty-four-stock, .twenty-four-discard {
+  width: var(--pile-width);
+  aspect-ratio: 5/7;
+  transform-origin: top left;
+  box-shadow: 1px 1px #aaa6a0, 2px 2px var(--paper),
+    calc(var(--stock-depth) * 1.6px) calc(var(--stock-depth) * 1.6px) #787477;
+}
+.twenty-four-discard { --stock-depth: 3; position: absolute; left: 0; bottom: 0; z-index: 3; }
+.twenty-four-discard.is-empty { background: transparent; box-shadow: none; border: 1px dashed var(--card-outline); }
+.twenty-four-inputs { min-width: 0; display: grid; gap: .8rem; }
+.twenty-four-stock strong {
+  padding: .08em .25em;
+  border-radius: .2em;
+  color: #fff8ed;
+  background: #37344a;
+  font: 700 clamp(1rem, 2.5cqw, 1.65rem)/1.2 var(--font-numeric);
+}
+.twenty-four-stock.is-empty { visibility: hidden; }
+.twenty-four-cards.is-collected { visibility: hidden; }
+.twenty-four-cards {
+  --card-gap: clamp(.3rem, 1cqw, .85rem);
+  width: 100%;
+  max-width: 37rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--card-gap);
+}
+.game-twenty-four .twenty-four-cards.is-dealing .twenty-four-card[hidden] { display: grid !important; visibility: hidden; animation: none; }
+.game-twenty-four .twenty-four-card {
+  position: relative;
+  display: grid;
+  align-content: center;
+  gap: .15em;
+  min-width: 0;
+  width: calc((100% - 3 * var(--card-gap)) / 4);
+  box-sizing: border-box;
+  height: auto;
+  aspect-ratio: 5/7;
+  padding: 0;
+  font: 650 clamp(1.15rem, 3.1cqw, 2.2rem)/1 var(--font-numeric);
+  background: transparent;
+  color: var(--ink);
+  border: 2px solid var(--card-outline);
+  border-radius: .32em;
+  cursor: pointer;
+  transform-origin: top left;
+  z-index: 4;
+}
+.twenty-four-card .poker-card-face { background: transparent; color: inherit; border: 0; box-shadow: none; }
+.game-twenty-four .twenty-four-card.red { color: #b63440; }
+.twenty-four-card small { padding: 0 .3em; font-size: .48em; line-height: 1.25; overflow-wrap: anywhere; }
+.twenty-four-calculation { position: absolute; inset: 0 0 40%; display: grid; align-content: center; gap: .15em; }
+.twenty-four-card .twenty-four-sources {
+  position: absolute; inset: auto 3% 8%;
+  display: flex; justify-content: center; align-items: center; gap: 2%;
+}
+.twenty-four-sources .twenty-four-mini {
+  position: relative; box-sizing: border-box; container-type: inline-size;
+  flex: 0 1 30%; min-width: 0; aspect-ratio: 5/7;
+  border: 1px solid var(--card-outline); border-radius: .12em; background: transparent; box-shadow: none;
+}
+.twenty-four-mini > .poker-card-face { font-size: 24cqi; }
+.twenty-four-card:disabled { opacity: 1; cursor: default; }
+.twenty-four-card[aria-pressed="true"], .twenty-four-card:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+}
+.twenty-four-operators, .twenty-four-controls, .twenty-four-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem; }
+.twenty-four-operators .game-button {
+  width: clamp(2.8rem, 5.5cqw, 3.75rem); height: clamp(2.8rem, 5.5cqw, 3.75rem);
+  min-width: 0; padding: 0; font: 650 clamp(1.65rem, 3.3cqw, 2.15rem)/1 var(--font-numeric);
+}
+.twenty-four-warning, .twenty-four-cover p { margin: 0; color: var(--muted); font-size: var(--text-small); text-align: center; }
+.twenty-four-rail { min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
+.twenty-four-rail > :is([data-stat="time"], [data-stat="lives"], .twenty-four-controls, .twenty-four-warning) { grid-column: 1 / -1; }
+.twenty-four-rail .game-stat {
+  box-sizing: border-box; width: auto; min-width: 0;
+  display: grid; align-content: center; justify-items: center; gap: .25rem;
+}
+.twenty-four-stat > span { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.twenty-four-stat[data-stat="lives"] { grid-row: 3; }
+.twenty-four-stat[data-stat="lives"] > strong { display: flex; justify-content: center; gap: .3rem; }
+.twenty-four-stock {
+  grid-area: 3 / 1 / 4 / -1; place-self: center start;
+  translate: calc(-100% - var(--pile-gap)) 0;
+}
+.twenty-four-joker {
+  position: relative;
+  display: block;
+  width: clamp(2rem, 4.5cqw, 3rem);
+  aspect-ratio: 5/7;
+  perspective: 18rem;
+}
+.twenty-four-joker > span {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  box-sizing: border-box; border-radius: .3rem;
+  backface-visibility: hidden; transition: transform 280ms ease-in-out;
+}
+.twenty-four-joker-front { color: var(--ink); border: 1.5px solid var(--card-outline); transform: rotateY(0); }
+.twenty-four-joker[data-joker="big"] .twenty-four-joker-front { color: #b63440; }
+.twenty-four-joker-front::before, .twenty-four-joker-front::after {
+  content: ""; position: absolute; width: .23rem; height: .23rem; background: currentColor; transform: rotate(45deg);
+}
+.twenty-four-joker-front::before { top: .28rem; left: .26rem; }
+.twenty-four-joker-front::after { bottom: .28rem; right: .26rem; }
+.twenty-four-joker-front > .ui-icon { width: 80%; height: auto; aspect-ratio: 1; }
+.twenty-four-joker-back { transform: rotateY(-180deg); }
+.twenty-four-joker.is-spent .twenty-four-joker-front { transform: rotateY(180deg); }
+.twenty-four-joker.is-spent .twenty-four-joker-back { transform: rotateY(0); }
+.twenty-four-controls { margin-top: .5rem; }
+.twenty-four-controls .game-button, .twenty-four-actions .game-button { height: auto; min-height: var(--control-height); white-space: normal; overflow-wrap: anywhere; }
+.twenty-four-cover { position: absolute; inset: 0; z-index: 5; display: grid; place-content: center; justify-items: center; gap: .8rem; padding: .75rem; border-radius: inherit; background: var(--paper); text-align: center; }
+.twenty-four-cover h3 { margin: 0; }
+@container (max-width: 38rem) {
+  .twenty-four-cards { max-width: 16rem; }
+  .game-twenty-four .twenty-four-card { width: calc((100% - var(--card-gap)) / 2); }
+  .twenty-four-table { min-height: 19rem; }
+  .game-twenty-four { column-gap: var(--pile-gap); }
+  .twenty-four-stock { translate: none; }
+  .twenty-four-stat[data-stat="lives"] { margin-inline-start: calc(var(--pile-width) + var(--pile-gap)); }
+  .twenty-four-rail { gap: .25rem; }
+  .twenty-four-rail .game-stat { padding: .35rem .15rem; }
+}

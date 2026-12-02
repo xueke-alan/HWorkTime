@@ -1,6 +1,27 @@
 "use strict";
 /** Agenda rendering helpers with explicit dependencies; no persistence or view state. */
 WorkTimeApp.ui.createAgendaChipMotion = function ({ calendar, document }) {
+  const overlaps = (a, b) => a.date <= b.end && a.end >= b.date;
+  function byEventId(segments) {
+    const result = new Map();
+    for (const segment of segments) {
+      const group = result.get(segment.id);
+      if (group) group.push(segment);
+      else result.set(segment.id, [segment]);
+    }
+    return result;
+  }
+  function matchingSegment(segments, target) {
+    return (
+      segments?.find(
+        (entry) => entry.date === target.date && entry.end === target.end,
+      ) ??
+      segments?.find(
+        (entry) => entry.date === target.date && overlaps(entry, target),
+      ) ??
+      segments?.find((entry) => overlaps(entry, target))
+    );
+  }
   function captureAgendaEdge(node) {
     const face =
       (!node.classList.contains("is-selected") &&
@@ -56,18 +77,17 @@ WorkTimeApp.ui.createAgendaChipMotion = function ({ calendar, document }) {
   }
   function weekendChipPlans(before, timing, transition) {
     const plans = [];
+    const sources = byEventId(before);
     for (const node of calendar.querySelectorAll(
       ".agenda-week-lane .agenda-chip[data-agenda-edit]:not([hidden]), .timetable-column .timetable-event[data-agenda-edit]",
     )) {
       const date =
         node.dataset.agendaSegmentStart || node.dataset.timetableDate;
-      const endDate = node.dataset.agendaSegmentEnd || date;
-      const old = before.find(
-        (item) =>
-          item.id === node.dataset.agendaEdit &&
-          item.date <= endDate &&
-          item.end >= date,
-      );
+      const end = node.dataset.agendaSegmentEnd || date;
+      const old = matchingSegment(sources.get(node.dataset.agendaEdit), {
+        date,
+        end,
+      });
       const rect = node.getBoundingClientRect();
       if (!old) {
         if (!node.classList.contains("timetable-event"))
@@ -171,6 +191,7 @@ WorkTimeApp.ui.createAgendaChipMotion = function ({ calendar, document }) {
         const ghost = source.clone;
         ghost.classList.add("agenda-arrow-exit");
         ghost.setAttribute("aria-hidden", "true");
+        ghost.inert = true;
         Object.assign(ghost.style, {
           position: "absolute",
           left: source.rect.left - old.rect.left + "px",
@@ -196,6 +217,7 @@ WorkTimeApp.ui.createAgendaChipMotion = function ({ calendar, document }) {
   }
   function weekToFortnightChipPlans(before, dayMotions, timing, transition) {
     const plans = [];
+    const sources = byEventId(before);
     const bounds = calendar.getBoundingClientRect();
     const rows = [...calendar.querySelectorAll(".agenda-week-lane")];
     const destinations = rows.flatMap((row) => {
@@ -216,8 +238,7 @@ WorkTimeApp.ui.createAgendaChipMotion = function ({ calendar, document }) {
           : node.getBoundingClientRect(),
       }));
     });
-    const overlaps = (a, b) =>
-      a.id === b.id && a.date <= b.end && a.end >= b.date;
+    const targets = byEventId(destinations);
     const used = new Set();
     for (const row of rows) {
       transition.styles.set(row, row.getAttribute("style"));
@@ -225,9 +246,7 @@ WorkTimeApp.ui.createAgendaChipMotion = function ({ calendar, document }) {
     }
     for (const target of destinations.filter(({ node }) => !node.hidden)) {
       const { node, rect } = target;
-      const candidates = before.filter((old) => overlaps(old, target));
-      const old =
-        candidates.find((item) => item.date === target.date) || candidates[0];
+      const old = matchingSegment(sources.get(target.id), target);
       if (old) {
         used.add(old);
         plans.push(...agendaEdgePlans(old, node, timing));
@@ -280,7 +299,7 @@ WorkTimeApp.ui.createAgendaChipMotion = function ({ calendar, document }) {
       });
       // Preserve the source ink position as a time block becomes a ribbon.
       for (const part of node.querySelectorAll(
-        ".agenda-chip-title-text, .agenda-chip-time, .agenda-chip-note, .agenda-chip-status",
+        ".agenda-chip-title-text, .agenda-chip-time, .agenda-chip-note",
       )) {
         const previous = old?.parts.find(
           (item) => item.key === part.classList[0],
@@ -319,7 +338,7 @@ WorkTimeApp.ui.createAgendaChipMotion = function ({ calendar, document }) {
       calendar.append(layer);
       (transition.exits ||= []).push(layer);
       for (const old of outgoing) {
-        const target = destinations.find((entry) => overlaps(old, entry));
+        const target = matchingSegment(targets.get(old.id), old);
         const owner = dayMotions.get(old.date);
         const final = owner?.frames.at(-1);
         const first = owner?.frames[0];

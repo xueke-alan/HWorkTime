@@ -68,8 +68,17 @@ interface Binding {
   externalError(value: boolean): void;
   select(segment: number): void;
   rangeSelection(selection: [number, number] | null): void;
+  cancelFade(): void;
 }
 const bindings = new WeakMap<HTMLInputElement, Binding>();
+
+export function cancelTimeInputFades(root: HTMLElement) {
+  root
+    .querySelectorAll<HTMLInputElement>(".time-input-native")
+    .forEach((input) => {
+      bindings.get(input)?.cancelFade();
+    });
+}
 
 /** Paint a coordinated selection even in the unfocused half of a time range. */
 export function setTimeRangeSelection(
@@ -273,7 +282,7 @@ export default function TimeInput(props: TimeInputProps) {
           "TimeInput expects digits and a single time separator",
         );
       const changed = input.value !== next;
-      if (changed || !fadeFromPlaceholder) cancelFade();
+      if (changed) cancelFade();
       if (changed) input.value = next;
       revision++;
       rangeSelection = null;
@@ -536,6 +545,7 @@ export default function TimeInput(props: TimeInputProps) {
       attributeFilter: ["disabled", "readonly", "required", "placeholder"],
     });
     bindings.set(input, {
+      cancelFade,
       rangeSelection: (selection) => {
         rangeSelection = selection;
         paintSelection();

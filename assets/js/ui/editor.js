@@ -625,6 +625,7 @@ WorkTimeApp.ui.createEditor = function (options) {
       toggle = $("dayLeaveToggle"),
       normal = $("dayDefaultActions");
     // Update the logical state before hiding a focused input can fire blur.
+    const previousFocus = document.activeElement;
     toggle.setAttribute("aria-expanded", String(open));
     panel.inert = !open;
     normal.inert = open;
@@ -635,9 +636,17 @@ WorkTimeApp.ui.createEditor = function (options) {
       normal,
       panel,
       open,
-      () => {
+      (allowFocus = true) => {
+        const focused = document.activeElement;
+        const mayFocus =
+          allowFocus &&
+          (focused === previousFocus ||
+            focused === document.body ||
+            normal.contains(focused) ||
+            panel.contains(focused));
         panel.hidden = !open;
         normal.hidden = open;
+        if (!mayFocus) return;
         if (open) {
           $("dayLeave").focus({ preventScroll: true });
           $("dayLeave").select();

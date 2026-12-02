@@ -14,7 +14,11 @@ type Game =
   | "uttt"
   | "sliding"
   | "lights"
+  | "ball-sort"
+  | "nonogram"
+  | "screw-sort"
   | "puzzle"
+  | "gem-match"
   | "mine"
   | "tank";
 interface Action {

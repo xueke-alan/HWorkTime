@@ -4,6 +4,7 @@ import {
   setDateError,
 } from "../components/DateInput";
 import {
+  cancelTimeInputFades,
   setTimeValue,
   validateTimeValue,
   setTimeError,
@@ -69,6 +70,7 @@ export const { state: oaActions, useSnapshot: useOAActions } = controllerState({
   },
 });
 export const workspaceViews = {
+  cancelTimeInputFades,
   monthManualClear,
   timeTemplateDialog,
   transitionDayActions,

@@ -260,11 +260,10 @@ WorkTimeApp.games.register({
     const feedback = node(controls, "div", "gomoku-feedback");
     const status = node(feedback, "p", "gomoku-status");
     status.setAttribute("role", "status");
-    const thinkingIndicator = node(controls, "div", "gomoku-thinking");
-    thinkingIndicator.setAttribute("aria-hidden", "true");
-    thinkingIndicator.innerHTML = `<svg class="gomoku-thinking-icon" viewBox="0 0 24 24" focusable="false">
-      <use class="gomoku-thinking-gear" href="#icon-thinking-gear" />
-    </svg>`;
+    const thinkingIndicator = WorkTimeApp.games.createThinkingIndicator(
+      controls,
+      "gomoku-thinking",
+    );
     const actions = node(controls, "div", "gomoku-actions");
     const undo = button(actions, "undo", (keyboard) => {
       settle();

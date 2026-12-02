@@ -7,34 +7,18 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
   const getStyle = window.getComputedStyle.bind(window);
   const editor = content.parentElement;
   const motion = WorkTimeApp.ui.sidebarRowMotion;
-  const { timing, span, delay, verticalClip } = motion;
-  const batchModeRows =
-    "#batchDirectFields, #batchOvertimeFields, #batchDirectTemplates";
-  const pageRows = {
-    overtimeApplication:
-      ".overtime-form-content > *, .overtime-form-footer > *",
-    pageSettingsPane: ".page-settings-body > *",
-    settingsDialog:
-      ".work-schedule-settings > hr, #scheduleWorkHoursTitle, .schedule-work-header, #settingsError, #scheduleEditFields > *, .schedule-apply-row, #overtimeRequirementsForm",
-    personalSettingsPane: "#personalSettingsForm > *",
-    agendaDayDetails: ".agenda-list-actions",
-    agendaForm:
-      ".agenda-day-toolbar, #agendaCritical, #agendaFields > *, .agenda-feedback > *, .agenda-editor-footer",
-    analysisSidebar: ".analysis-sidebar-section",
-    yearAnalysisSidebar: ".year-report-card",
-    batchBar: "#batchPreview, .batch-footer, " + batchModeRows,
-    dayEditor:
-      ".day-data-section, #daySourceBadge, .day-source-switch-track, .time-template-area, .day-action-row, #dayLeavePanel, #dayPreview",
-  };
-  const headingOwners = {
-    pageSettingsPane: "settingsPane",
-    settingsDialog: "settingsPane",
-    personalSettingsPane: "settingsPane",
-    agendaDayDetails: "agendaEditor",
-    agendaForm: "agendaEditor",
-  };
-  const headingKey = (page) =>
-    page?.startsWith("batch:") ? "batchBar" : (headingOwners[page] ?? page);
+  const { timing, clock, direction, paintedPose, verticalClip } = motion;
+  const regionOf = (page) => page?.closest("[data-sidebar-region]") || content;
+  const headingKey = (page, key) =>
+    page?.hasAttribute("data-sidebar-app")
+      ? page.id
+      : regionOf(page) !== content
+        ? regionOf(page).id
+        : (page?.id ?? key);
+  const pageFor = (key) =>
+    [...content.querySelectorAll("[data-sidebar-page]")].find(
+      (page) => page.id === key,
+    );
   let active = null;
   let queued = null;
   let committing = false;
@@ -45,10 +29,7 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
     getStyle(element).visibility === "visible";
   const expandedPanel = () => WorkTimeApp.ui.sidebarApps?.visiblePanel;
   function current() {
-    for (const id of Object.keys(pageRows)) {
-      const page = content.querySelector("#" + id);
-      if (shown(page)) return page;
-    }
+    return [...content.querySelectorAll("[data-sidebar-page]")].find(shown);
   }
   const canAnimate = () =>
     !document.hidden &&
@@ -56,11 +37,19 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
     WorkTimeApp.ui.animationCompat?.animateHeld;
 
   function rows(page, nestedBatch) {
-    const root =
-      page.id === "agendaForm" ? page.closest("#agendaEditor") : page;
-    const selector = nestedBatch
-      ? batchModeRows + ", #batchSubmitContinue"
-      : pageRows[page.id];
+    const region = regionOf(page);
+    const group = "[data-sidebar-motion-group]";
+    const elements = [...page.querySelectorAll(group)].filter((element) => {
+      const kind = element.getAttribute("data-sidebar-motion-group");
+      return nestedBatch
+        ? kind === "batch" || kind === "batch-only"
+        : kind !== "batch-only" &&
+            element.closest("[data-sidebar-page]") === page;
+    });
+    if (region !== content)
+      for (const element of region.querySelectorAll(group))
+        if (element.getAttribute("data-sidebar-motion-group") === page.id)
+          elements.push(element);
     const viewport = content.getBoundingClientRect();
     const clips = new Map();
     const bounds = new Map();
@@ -79,10 +68,8 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
       }
       return [top, bottom];
     }
-    const elements = [...root.querySelectorAll(selector)];
-    const list =
-      page.id === "agendaDayDetails" && page.querySelector("#agendaList");
-    if (list && list.children.length) {
+    for (const list of page.querySelectorAll("[data-sidebar-motion-list]")) {
+      if (!list.children.length) continue;
       // AgendaList owns a single ordered column of in-flow rows. Only probe
       // its two viewport boundaries, then inspect the intersecting rows.
       const [top, bottom] = verticalBounds(list);
@@ -133,62 +120,67 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
       .sort((a, b) => a.top - b.top);
   }
 
-  function play(task, page, entering, heading, startTime) {
-    // The tools with a mini panel animate their own bodies.
+  function planTracks(task, page, entering, heading, recovering = false) {
+    // Sidebar apps own their surfaces and background. This executor can join
+    // that handoff for the heading alone.
     const headingOnly = page.hasAttribute("data-sidebar-app");
-    const visible = headingOnly
-      ? []
-      : rows(page, task.nestedBatch && page.id === "batchBar");
-    const headingOpacity =
-      heading && (visible.length || headingOnly) && !WorkTimeApp.i18n?.changing
-        ? getStyle(heading).opacity
+    const visible = headingOnly ? [] : rows(page, task.nestedBatch);
+    const region = regionOf(page);
+    const other = entering ? task.from : task.targetPage;
+    const chrome =
+      region !== content && region !== regionOf(other)
+        ? region.querySelector("[data-sidebar-region-chrome]")
         : null;
-    const otherPage = entering ? task.fromKey : task.request.page;
-    const settingsTabs =
-      headingKey(page.id) === "settingsPane" &&
-      headingKey(otherPage) !== "settingsPane"
-        ? page.closest("#settingsPane")?.querySelector(".settings-option-bar")
-        : null;
-    const tabsOpacity = shown(settingsTabs)
-      ? getStyle(settingsTabs).opacity
-      : null;
-    const options = { entering, direction: -1, startTime };
-    const headerOptions = { ...options, distance: 6 };
-    task.effects = visible.map((row, index) =>
-      motion.play(row, {
-        ...options,
-        delay: delay(index, visible.length),
-      }),
+    const tracks = [];
+    const track = (row, { delay = 0, distance } = {}) => {
+      const departure = task.poses.get(row.element);
+      if (recovering && !departure) return;
+      tracks.push({ row, delay, distance, departure });
+    };
+    const staggerCount = recovering ? 0 : visible.length;
+    visible.forEach((row, index) =>
+      track(row, { delay: motion.staggerDelay(index, staggerCount) }),
     );
-    if (headingOpacity !== null)
-      task.effects.push(
-        motion.play(
-          { element: heading, opacity: headingOpacity },
-          headerOptions,
-        ),
+    if (heading && !WorkTimeApp.i18n?.changing)
+      track(
+        { element: heading, opacity: getStyle(heading).opacity },
+        { distance: timing.headingDistance },
       );
-    if (tabsOpacity !== null) {
-      if (!entering) lock(task, settingsTabs);
-      task.effects.push(
-        motion.play(
-          { element: settingsTabs, opacity: tabsOpacity },
-          headerOptions,
-        ),
+    if (shown(chrome)) {
+      if (!entering) lock(task, chrome);
+      track(
+        { element: chrome, opacity: getStyle(chrome).opacity },
+        { distance: timing.headingDistance },
       );
     }
-    return {
-      duration: task.effects.length
-        ? (entering ? timing.enter : timing.leave) + span(visible.length)
-        : 0,
-      finished: Promise.allSettled(
-        task.effects.map(({ finished }) => finished),
-      ),
-    };
+    const duration = tracks.length
+      ? (entering ? timing.enter : timing.leave) +
+        motion.staggerSpan(staggerCount)
+      : 0;
+    return { tracks, duration };
+  }
+
+  function play(task, { tracks }, entering, startTime) {
+    const options = { entering, direction: task.direction, startTime };
+    for (const { row, delay, distance, departure } of tracks) {
+      task.effects.set(
+        row.element,
+        motion.play(row, {
+          ...options,
+          delay,
+          distance,
+          departure,
+        }),
+      );
+    }
+    return Promise.allSettled(
+      [...task.effects.values()].map((effect) => effect.finished),
+    );
   }
 
   function clear(task) {
-    for (const effect of task.effects) effect.cancel();
-    task.effects = [];
+    for (const effect of task.effects.values()) effect.cancel();
+    task.effects.clear();
     unlock(task);
   }
 
@@ -209,41 +201,68 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
       : page?.id;
   }
 
-  function complete(task) {
+  function complete(task, succeeded = task.succeeded) {
     if (active !== task) return;
     clear(task);
+    if (!succeeded || task.instant) task.title?.cancel?.();
     task.title?.release();
-    if (task.request.waitForEnter) task.request.resolve(task.succeeded);
+    task.request.resolve(succeeded);
     active = null;
-    const next = queued;
-    queued = null;
-    if (next) start(next);
   }
 
-  function handoff(task, instant, interrupted = false) {
-    if (active !== task || task.committed) return;
-    task.committed = true;
-    const { request, fromKey, nestedBatch } = task;
-    if (request.valid && !request.valid()) {
-      request.resolve(false);
+  function enter(task, page, heading, startTime, recovering = false) {
+    if (!page) return complete(task);
+    let entering;
+    let duration;
+    try {
+      const plan = planTracks(task, page, true, heading, recovering);
+      duration = plan.duration;
+      entering = play(task, plan, true, startTime);
+    } catch {
       return complete(task);
     }
-    // Use the frame delivering the outgoing finish for both incoming tracks.
-    const startTime =
-      !instant && request.page === "batchBar"
-        ? document.timeline?.currentTime
-        : undefined;
+    try {
+      const linked = !recovering && task.request.onEnter?.(duration, startTime);
+      const finished = linked
+        ? Promise.allSettled([entering, linked])
+        : entering;
+      void finished.then(() => complete(task));
+    } catch (error) {
+      task.request.reject(error);
+      complete(task);
+    }
+  }
+
+  function handoff(task) {
+    if (
+      active !== task ||
+      task.committed ||
+      !task.ready ||
+      (!task.exitDone && !task.instant)
+    )
+      return;
+    if (queued) return startQueued();
+    const { request, fromKey, nestedBatch } = task;
+    if (request.valid && !request.valid()) return complete(task, false);
+    task.committed = true;
+    // Batch commits repaint the calendar before starting the sidebar and its
+    // checkbox tracks. Start them on the next rendering update so a slow
+    // repaint cannot advance the incoming effects before their first paint.
+    const startTime = task.batchPageSwitch ? undefined : clock(document);
     unlock(task);
-    if (!task.title && task.switchesHeading && !expandedPanel())
+    if (
+      !task.title &&
+      (task.switchesHeading || task.poses.size) &&
+      !expandedPanel()
+    )
       task.title = WorkTimeApp.ui.motion?.holdEditorTitle?.();
     try {
       committing = true;
-      request.commit({ instant: interrupted || request.instant });
+      request.commit({ instant: task.instant, startTime });
       task.succeeded = true;
-      if (!request.waitForEnter) request.resolve(true);
     } catch (error) {
       request.reject(error);
-      instant = true;
+      return complete(task, false);
     } finally {
       committing = false;
       clear(task);
@@ -251,90 +270,169 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
     const tool = expandedPanel();
     const expandedTool = request.page === "settings-closed" && tool;
     const heading = (!tool || expandedTool) && task.title?.sync();
-    const to =
-      !instant && canAnimate() && (expandedTool || (!tool && current()));
-    if (!to || pageKey(to, nestedBatch) === fromKey) return complete(task);
+    if (!request.waitForEnter) request.resolve(true);
+    if (task.instant || !canAnimate()) return complete(task);
+    if (
+      request.page === "settings-closed" &&
+      !tool &&
+      WorkTimeApp.ui.sidebarApps?.opening
+    )
+      return complete(task);
+    const to = expandedTool || (!tool && current());
+    if (!to) return complete(task);
+    const samePage = pageKey(to, nestedBatch) === fromKey;
+    if (samePage && !task.poses.size) return complete(task);
     task.enteringTool = !!tool;
     const enteringHeading =
-      task.switchesHeading && heading !== task.fromHeading ? heading : null;
-    const entering = play(task, to, true, enteringHeading, startTime);
-    try {
-      const linked = request.onEnter?.(entering.duration, startTime);
-      const finished = linked
-        ? Promise.allSettled([entering.finished, linked])
-        : entering.finished;
-      void finished.then(() => complete(task));
-    } catch (error) {
-      request.reject(error);
-      complete(task);
-    }
+      (task.switchesHeading && heading !== task.fromHeading) ||
+      (heading && task.poses.has(heading))
+        ? heading
+        : null;
+    enter(task, to, enteringHeading, startTime, samePage);
   }
 
-  function start(request) {
+  function start(request, poses = new Map()) {
     if (request.valid && !request.valid()) return request.resolve(false);
-    let from;
-    if (!request.instant && canAnimate()) {
-      const tool = expandedPanel();
-      from = tool
-        ? headingKey(request.page) === "settingsPane" && tool
-        : current();
-    }
+    const targetPage = pageFor(request.page);
+    const tool = expandedPanel();
+    const from = tool || current();
     const nestedBatch =
       from?.id === "batchBar" && request.page?.startsWith("batch:");
     const fromKey = pageKey(from, nestedBatch);
+    const batchPageSwitch =
+      (fromKey === "dayEditor" && targetPage?.id === "batchBar") ||
+      (fromKey === "batchBar" && targetPage?.id === "dayEditor");
     const task = (active = {
       request,
+      from,
       fromKey,
+      targetPage,
       nestedBatch,
-      effects: [],
+      batchPageSwitch,
+      poses,
+      effects: new Map(),
       locks: [],
+      direction: direction(
+        from,
+        regionOf(from) === regionOf(targetPage) ? targetPage : undefined,
+      ),
+      instant: request.instant || !from || !canAnimate(),
+      switchesHeading:
+        headingKey(from) !==
+        headingKey(nestedBatch ? from : targetPage, request.page),
       succeeded: false,
-      switchesHeading: headingKey(fromKey) !== headingKey(request.page),
     });
-    const leave = from && fromKey !== request.page;
-    const collapsingTool = from?.hasAttribute?.("data-sidebar-app");
+    const leave = !task.instant && from && fromKey !== request.page;
+    const startTime =
+      request.startTime ?? (batchPageSwitch ? undefined : clock(document));
+    const collapsingTool = leave && from.hasAttribute("data-sidebar-app");
     task.collapsingTool = collapsingTool;
-    if (leave) {
-      if (task.switchesHeading) {
+    let plan;
+    const prepare = (duration) =>
+      typeof request.ready === "function"
+        ? request.instant
+          ? undefined
+          : request.ready(duration)
+        : request.ready;
+    const fail = () => {
+      if (active !== task) return;
+      complete(task, false);
+    };
+    try {
+      if (from && fromKey !== request.page)
+        WorkTimeApp.ui.workspaceViews.cancelTimeInputFades?.(from);
+      if (from?.id === "dayEditor" && fromKey !== request.page) {
+        const actions = from.querySelector("#dayDefaultActions");
+        if (actions)
+          WorkTimeApp.ui.workspaceViews.cancelDayActionsTransition?.(
+            actions,
+            true,
+          );
+      }
+      if (leave && task.switchesHeading) {
         task.title = WorkTimeApp.ui.motion?.holdEditorTitle?.();
         task.fromHeading = task.title?.sync();
-        if (collapsingTool) task.title?.leave(task.fromHeading);
+        if (collapsingTool && targetPage && regionOf(targetPage) !== content)
+          task.title?.leave(task.fromHeading, startTime);
         else lock(task, task.fromHeading);
       }
-      if (!collapsingTool)
+      if (leave && !collapsingTool) {
         lock(
           task,
           (nestedBatch && from.querySelector("#batchInputSection")) || from,
         );
+        plan = planTracks(task, from, false, task.fromHeading);
+      }
+    } catch {
+      clear(task);
+      task.instant = true;
     }
-    // The tool can shrink as soon as its heading has an exit copy.
-    const leaving =
-      leave && !collapsingTool
-        ? play(task, from, false, task.fromHeading)
-        : null;
-    let ready = request.ready;
     try {
-      // Start a linked exit only when this request owns the sidebar queue.
-      if (typeof ready === "function")
-        ready = request.instant ? undefined : ready(leaving?.duration ?? 0);
-    } catch (error) {
-      request.reject(error);
-      return complete(task);
+      // A batch-mode calendar redraw can force layout while creating its own
+      // effects. Register the sidebar exit only after that synchronous work.
+      const batchReady = batchPageSwitch
+        ? prepare(plan?.duration ?? 0)
+        : undefined;
+      if (batchReady === false) return fail();
+      let leaving;
+      if (plan) {
+        try {
+          leaving = play(task, plan, false, startTime);
+        } catch {
+          clear(task);
+          task.instant = true;
+        }
+        // The incoming page has its own starting pose after the handoff.
+        task.poses.clear();
+      }
+      const ready = batchPageSwitch
+        ? batchReady
+        : prepare(leaving ? plan.duration : 0);
+      if (ready === false) return fail();
+      task.ready = !ready?.then;
+      task.exitDone = !leaving;
+      if (!task.ready)
+        Promise.resolve(ready).then((value) => {
+          if (value === false) return fail();
+          task.ready = true;
+          handoff(task);
+        }, fail);
+      if (leaving)
+        void leaving.then(() => {
+          task.exitDone = true;
+          handoff(task);
+        });
+      handoff(task);
+    } catch {
+      fail();
     }
-    if (!leaving && !ready) return handoff(task, !leave);
-    void Promise.allSettled([leaving?.finished, ready]).then(() =>
-      handoff(task, !leave),
-    );
+  }
+
+  function startQueued() {
+    const next = queued;
+    if (!next || disposed || committing) return;
+    queued = null;
+    const poses = new Map();
+    if (active) {
+      for (const element of active.effects.keys())
+        poses.set(element, paintedPose(getStyle(element)));
+      complete(active);
+    }
+    start(next, poses);
   }
 
   function finish() {
     if (committing) return;
-    while (active) {
-      const task = active;
-      if (queued) queued.instant = true;
-      handoff(task, true, true);
-      complete(task);
+    if (queued) {
+      queued.instant = true;
+      startQueued();
     }
+    const task = active;
+    if (!task) return;
+    task.instant = true;
+    if (task.committed) return complete(task);
+    clear(task);
+    handoff(task);
   }
 
   function onVisibility() {
@@ -345,8 +443,10 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
       expandedPanel() &&
       !active?.enteringTool &&
       !(active?.collapsingTool && !active.committed)
-    )
-      finish();
+    ) {
+      if (active && !active.ready) complete(active, false);
+      else finish();
+    }
   });
   appObserver.observe(editor, {
     attributes: true,
@@ -355,6 +455,7 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
   document.addEventListener("visibilitychange", onVisibility);
   window.addEventListener("pagehide", finish);
   window.addEventListener("blur", finish);
+  window.addEventListener("resize", finish);
 
   return {
     get target() {
@@ -363,7 +464,15 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
     run(
       page,
       commit,
-      { instant = false, ready, onEnter, valid, waitForEnter = false } = {},
+      {
+        instant = false,
+        ready,
+        onEnter,
+        valid,
+        waitForEnter = false,
+        startTime,
+        refresh = false,
+      } = {},
     ) {
       if (disposed) return Promise.resolve(false);
       if (committing) {
@@ -371,25 +480,33 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
         commit({ instant: true });
         return Promise.resolve(true);
       }
-      return new Promise((resolve, reject) => {
-        const request = {
-          page,
-          commit,
-          instant,
-          ready,
-          onEnter,
-          valid,
-          waitForEnter,
-          resolve,
-          reject,
-        };
-        if (!active) start(request);
-        else {
-          queued?.resolve(false);
-          queued = request;
-          if (instant) finish();
-        }
-      });
+      if (!instant && !refresh) {
+        if (queued?.page === page) return queued.result;
+        if (!queued && active?.request.page === page)
+          return active.request.result;
+      }
+      const { promise, resolve, reject } = Promise.withResolvers();
+      const request = {
+        page,
+        commit,
+        instant,
+        ready,
+        onEnter,
+        valid,
+        waitForEnter,
+        startTime,
+        result: promise,
+        resolve,
+        reject,
+      };
+      if (!active && !queued) start(request);
+      else {
+        queued?.resolve(false);
+        queued = request;
+        if (instant) finish();
+        else void Promise.resolve().then(startQueued);
+      }
+      return promise;
     },
     finish,
     dispose() {
@@ -398,6 +515,7 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", finish);
       window.removeEventListener("blur", finish);
+      window.removeEventListener("resize", finish);
       queued?.resolve(false);
       queued = null;
       if (active) {

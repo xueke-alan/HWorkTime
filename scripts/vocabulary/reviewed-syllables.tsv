@@ -13,7 +13,7 @@ acknowledgment	acknowledgment	us	əkˈnɑːlɪdʒmənt	ac·knowl·edg·ment	moby
 aero	aero	uk	eərəʊ	aer·o	moby	Moby Hyphenator II and matching pronunciation syllable count
 affirmation	affirmation	uk	ˌæfəˈmeɪʃn	af·fir·ma·tion	moby	Moby Hyphenator II and matching pronunciation syllable count
 aggregation	aggregation	uk	ˌæɡrɪˈɡeɪʃn	ag·gre·ga·tion	moby	Moby Hyphenator II and matching pronunciation syllable count
-agriculturally	agriculturally	us				variable-syllable-count
+agriculturally	agriculturally	us		ag·ri·cul·tur·al·ly	moby	https://dictionary.cambridge.org/us/pronunciation/english/agriculturally
 air-conditioning	air-conditioning	us	ˌeɚkənˈdɪʃənɪŋ	air-·con·di·tion·ing	editorial	Compound components and pronunciation
 aldosterone	aldosterone	uk		al·do·ste·rone	editorial	https://www.merriam-webster.com/dictionary/aldosterone
 aldosterone	aldosterone	us		al·do·ste·rone	editorial	https://www.merriam-webster.com/dictionary/aldosterone
@@ -115,8 +115,8 @@ cither	cither	uk		cith·er	moby	Moby Hyphenator II and matching pronunciation sy
 cither	cither	us		cith·er	moby	Moby Hyphenator II and matching pronunciation syllable count
 close-up	close-up	uk	ˈkləʊs ʌp	close-·up	editorial	Compound components and pronunciation
 close-up	close-up	us	ˈkləʊs ʌp	close-·up	editorial	Compound components and pronunciation
-coal-fired	coal-fired	uk	ˌkəʊl ˈfaɪəd			variable-syllable-count
-coal-fired	coal-fired	us	ˌkəʊl ˈfaɪərd			variable-syllable-count
+coal-fired	coal-fired	uk	ˌkəʊl ˈfaɪəd	coal-·fired	editorial	Cambridge UK compound boundary in local dictionary
+coal-fired	coal-fired	us	ˌkəʊl ˈfaɪərd	coal-·fired	editorial	Cambridge US compound boundary in local dictionary
 coalescence	coalescence	uk	ˌkəʊəˈlesns	co·a·les·cence	editorial	Spelling reviewed against pronunciation
 cold-blooded	cold-blooded	uk	ˌkəʊld ˈblʌdɪd	cold-·blood·ed	editorial	Compound components and pronunciation
 cold-blooded	cold-blooded	us	ˌkəʊld ˈblʌdɪd	cold-·blood·ed	editorial	Compound components and pronunciation
@@ -178,8 +178,8 @@ deterioration	deterioration	uk	dɪˌtɪəriəˈreɪʃn	de·te·ri·o·ra·tion	m
 determinedly	determinedly	uk	dɪˈtɜːmɪndli	de·ter·mined·ly	moby	Moby Hyphenator II and matching pronunciation syllable count
 determinedly	determinedly	us	dɪˈtɜːrmɪndli	de·ter·mined·ly	moby	Moby Hyphenator II and matching pronunciation syllable count
 devaluation	devaluation	uk	ˌdiːˌvæljuˈeɪʃn	de·val·u·a·tion	moby	Moby Hyphenator II and matching pronunciation syllable count
-dial	dial	uk	ˈdaɪəl			variable-syllable-count
-dial	dial	us	ˈdaɪəl			variable-syllable-count
+dial	dial	uk	ˈdaɪəl	di·al	moby	Cambridge UK explicit two-syllable pronunciation in local dictionary
+dial	dial	us	ˈdaɪəl	di·al	moby	Cambridge US explicit two-syllable pronunciation in local dictionary
 diarrhea	diarrhea	uk	ˌdaɪəˈrɪə	di·ar·rhe·a	editorial	Spelling reviewed against pronunciation
 diffusion	diffusion	uk	dɪˈfjuːʒn	dif·fu·sion	moby	Moby Hyphenator II and matching pronunciation syllable count
 diffusion	diffusion	us	dɪˈfjuːʒn	dif·fu·sion	moby	Moby Hyphenator II and matching pronunciation syllable count
@@ -261,18 +261,18 @@ figural	figural	uk		fig·ur·al	editorial	Spelling reviewed against pronunciatio
 filmmaker	filmmaker	uk	ˈfɪlm meɪkə(r)	film·mak·er	moby	Moby Hyphenator II and matching pronunciation syllable count
 filmmaker	filmmaker	us	ˈfɪlm meɪkər	film·mak·er	moby	Moby Hyphenator II and matching pronunciation syllable count
 fire	fire	uk	ˈfaɪə(r)			variable-syllable-count
-firing	firing	uk	ˈfaɪərɪŋ			variable-syllable-count
-firing	firing	us	ˈfaɪərɪŋ			variable-syllable-count
+firing	firing	uk	ˈfaɪərɪŋ	fir·ing	moby	Cambridge UK keeps the first vowel sequence together in local dictionary
+firing	firing	us	ˈfaɪərɪŋ	fir·ing	moby	Cambridge US two-syllable pronunciation in local dictionary
 first-rate	first-rate	uk	ˌfɜːst ˈreɪt	first-·rate	editorial	Compound components and pronunciation
 first-rate	first-rate	us	ˌfɜːrst ˈreɪt	first-·rate	editorial	Compound components and pronunciation
 flattish	flattish	us		flat·tish	moby	Moby Hyphenator II and matching pronunciation syllable count
 flavin	flavin	us		fla·vin	moby	Moby Hyphenator II and matching pronunciation syllable count
 fletcher	fletcher	uk		fletch·er	moby	Moby Hyphenator II and matching pronunciation syllable count
-flour	flour	us	ˈflaʊər			variable-syllable-count
+flour	flour	us	ˈflaʊər	flou·r	editorial	Cambridge US explicitly separates the rhotic vowel and Wolfram marks the written break
 follow-up	follow-up	uk	ˈfɒləʊ ʌp	fol·low-·up	editorial	Compound components and pronunciation
 follow-up	follow-up	us	ˈfɑːləʊ ʌp	fol·low-·up	editorial	Compound components and pronunciation
-foraminifera	foraminifera	uk				variable-syllable-count
-foraminifera	foraminifera	us				variable-syllable-count
+foraminifera	foraminifera	uk		for·a·min·if·era	editorial	https://en.wiktionary.org/wiki/foraminifera#Pronunciation (published spelling division with the short RP reading)
+foraminifera	foraminifera	us		for·a·min·if·era	editorial	https://en.wiktionary.org/wiki/foraminifera#Pronunciation (published spelling division with the short General American reading)
 forward-looking	forward-looking	uk	ˈfɔːwəd lʊkɪŋ	for·ward-·look·ing	editorial	Compound components and pronunciation
 forward-looking	forward-looking	us	ˈfɔːrwərd lʊkɪŋ	for·ward-·look·ing	editorial	Compound components and pronunciation
 fossilization	fossilization	uk	ˌfɒsəlaɪˈzeɪʃn	fos·sil·i·za·tion	moby	Moby Hyphenator II and matching pronunciation syllable count
@@ -313,9 +313,9 @@ henderson	Henderson	uk		Hen·der·son	moby	Moby Hyphenator II and matching pronu
 henderson	Henderson	us	ˈhɛndɚsən	Hen·der·son	moby	Moby Hyphenator II and matching pronunciation syllable count
 hexagonal	hexagonal	uk	hekˈsæɡənl	hex·ag·o·nal	editorial	Spelling reviewed against pronunciation
 hexagonal	hexagonal	us	hekˈsæɡənl	hex·ag·o·nal	editorial	Spelling reviewed against pronunciation
-hieroglyphic	hieroglyphic	uk	ˌhaɪərəˈɡlɪfɪk			variable-syllable-count
-high-powered	high-powered	uk	ˌhaɪ ˈpaʊəd			variable-syllable-count
-high-powered	high-powered	us	ˌhaɪ ˈpaʊərd			variable-syllable-count
+hieroglyphic	hieroglyphic	uk	ˌhaɪərəˈɡlɪfɪk	hie·ro·gly·phic	editorial	Oxford UK pronunciation with a single initial vowel group and Wolfram spelling boundaries
+high-powered	high-powered	uk	ˌhaɪ ˈpaʊəd	high-·powered	editorial	Cambridge UK groups the vowel sequence in powered in local dictionary
+high-powered	high-powered	us	ˌhaɪ ˈpaʊərd	high-·pow·ered	editorial	Cambridge US separates the rhotic vowel in local dictionary and Moby marks pow·ered
 high-pressure	high-pressure	uk	ˌhaɪ ˈpreʃə(r)	high-·pres·sure	editorial	Compound components and pronunciation
 high-pressure	high-pressure	us	ˌhaɪ ˈpreʃər	high-·pres·sure	editorial	Compound components and pronunciation
 high-quality	high-quality	us		high-·qual·i·ty	editorial	Compound components and pronunciation
@@ -341,8 +341,8 @@ hunter-gatherer	hunter-gatherer	uk	ˌhʌntə ˈɡæðərə(r)	hunt·er-·gath·e
 hunter-gatherer	hunter-gatherer	us	ˌhʌntər ˈɡæðərər	hunt·er-·gath·er·er	editorial	Compound components and pronunciation
 hydration	hydration	uk	haɪˈdreɪʃn	hy·dra·tion	moby	Moby Hyphenator II and matching pronunciation syllable count
 hydration	hydration	us	haɪˈdreɪʃn	hy·dra·tion	moby	Moby Hyphenator II and matching pronunciation syllable count
-hydropower	hydropower	uk	ˈhaɪdrəʊpaʊər			variable-syllable-count
-hydropower	hydropower	us	ˈhaɪdroʊpaʊɚ			variable-syllable-count
+hydropower	hydropower	uk	ˈhaɪdrəʊpaʊər	hy·dro·power	editorial	Cambridge UK explicitly groups the final vowel sequence in local dictionary
+hydropower	hydropower	us	ˈhaɪdroʊpaʊɚ	hy·dro·pow·er	moby	Cambridge US explicitly separates the final rhotic vowel in local dictionary
 hypha	hypha	uk	ˈhaɪfə	hy·pha	moby	Moby Hyphenator II and matching pronunciation syllable count
 hypha	hypha	us	ˈhaɪfə	hy·pha	moby	Moby Hyphenator II and matching pronunciation syllable count
 i.e.	i.e.	uk	ˌaɪ ˈiː	i.·e.	editorial	Letter-by-letter reading
@@ -384,7 +384,7 @@ irreverence	irreverence	us	ɪˈrevərəns	ir·rev·er·ence	moby	Moby Hyphenator
 jeopardise	jeopardise	uk	ˈdʒepədaɪz	jeop·ard·ise	moby	Moby Hyphenator II and matching pronunciation syllable count
 jeopardise	jeopardise	us	ˈdʒepərdaɪz	jeop·ard·ise	moby	Moby Hyphenator II and matching pronunciation syllable count
 jewett	Jewett	us		Jew·ett	moby	Moby Hyphenator II and matching pronunciation syllable count
-junior	junior	us	ˈdʒuːniər			variable-syllable-count
+junior	junior	us	ˈdʒuːniər	ju·nior	editorial	Cambridge and Webster US glide pronunciation in local dictionaries and Wolfram spelling boundary
 karst	karst	us	ˈkɑɚst	karst	editorial	https://www.merriam-webster.com/dictionary/karst
 katherine	Katherine	uk	ˈkæθrɪn	Kath·erine	editorial	Spelling reviewed against pronunciation
 katherine	Katherine	us	ˈkæθrɪn	Kath·erine	editorial	Spelling reviewed against pronunciation
@@ -471,7 +471,7 @@ modern-day	modern-day	us	ˌmɑːdərn ˈdeɪ	mod·ern-·day	editorial	Compound c
 modernization	modernization	uk	ˌmɒdənaɪˈzeɪʃn	mod·ern·i·za·tion	moby	Moby Hyphenator II and matching pronunciation syllable count
 modulation	modulation	uk	ˌmɒdjəˈleɪʃn	mod·u·la·tion	moby	Moby Hyphenator II and matching pronunciation syllable count
 modulation	modulation	us	ˌmɑːdʒəˈleɪʃn	mod·u·la·tion	moby	Moby Hyphenator II and matching pronunciation syllable count
-moralism	moralism	uk				insufficient-same-accent-evidence
+moralism	moralism	uk		mor·al·i·sm	editorial	https://www.collinsdictionary.com/us/dictionary/english/moralism (British pronunciation with four syllables)
 moralism	moralism	us		mor·al·i·sm	editorial	Spelling reviewed against pronunciation
 mother-in-law	mother-in-law	uk	ˈmʌðər ɪn lɔː	moth·er-·in-·law	editorial	Compound components and pronunciation
 mother-in-law	mother-in-law	us	ˈmʌðər ɪn lɔː	moth·er-·in-·law	editorial	Compound components and pronunciation
@@ -494,7 +494,7 @@ needlefish	needlefish	us		nee·dle·fish	moby	Moby Hyphenator II and matching pr
 needlelike	needlelike	us	ˈniːdl̟ˌlaɪk	nee·dle·like	editorial	Spelling reviewed against pronunciation
 negligibly	negligibly	us	ˈnɛglɪʤəbli	neg·li·gi·bly	moby	Moby Hyphenator II and matching pronunciation syllable count
 newberry	newberry	us		new·ber·ry	moby	Moby Hyphenator II and matching pronunciation syllable count
-nile	nile	us	ˈnajəl			variable-syllable-count
+nile	nile	us	ˈnajəl			no-spelling-boundary
 non-western	non-western	us	ˈnɑːnˈwɛstɚn	non-·west·ern	editorial	Compound components and pronunciation
 nonagricultural	nonagricultural	us		non·ag·ri·cul·tur·al	moby	Moby Hyphenator II and matching pronunciation syllable count
 nonessential	nonessential	us	ˌnɑːn ɪˈsenʃl	non·es·sen·tial	moby	Moby Hyphenator II and matching pronunciation syllable count
@@ -526,8 +526,8 @@ onrushing	onrushing	uk	ˈɒnˌrʌʃɪŋ	on·rush·ing	moby	Moby Hyphenator II an
 onrushing	onrushing	us	ˈɑːnˌrʌʃɪŋ	on·rush·ing	moby	Moby Hyphenator II and matching pronunciation syllable count
 organizational	organizational	uk	ˌɔːɡənaɪˈzeɪʃənl	or·gan·i·za·tion·al	editorial	Spelling reviewed against pronunciation
 organizational	organizational	us	ˌɔːrɡənəˈzeɪʃənl	or·gan·i·za·tion·al	editorial	Spelling reviewed against pronunciation
-orleans	Orleans	uk				variable-syllable-count
-orleans	Orleans	us				variable-syllable-count
+orleans	Orleans	uk				ambiguous-reference-pronunciation
+orleans	Orleans	us				ambiguous-reference-pronunciation
 orogeny	orogeny	uk	ɒˈrɒdʒəni	o·rog·e·ny	moby	Moby Hyphenator II and matching pronunciation syllable count
 orogeny	orogeny	us	ɔːˈrɑːdʒəni	o·rog·e·ny	moby	Moby Hyphenator II and matching pronunciation syllable count
 out-of-date	out-of-date	us	ˌaʊtəvˈdeɪt	out-·of-·date	editorial	Compound components and pronunciation
@@ -640,7 +640,7 @@ sapiens	sapiens	us		sa·pi·ens	editorial	Spelling reviewed against pronunciatio
 sargeant	sargeant	us		sar·geant	editorial	Spelling reviewed against pronunciation
 scientifically	scientifically	uk	ˌsaɪənˈtɪfɪkli	sci·en·tif·i·cally	editorial	Spelling reviewed against pronunciation
 scientifically	scientifically	us	ˌsaɪənˈtɪfɪkli	sci·en·tif·i·cally	editorial	Spelling reviewed against pronunciation
-scour	scour	us	ˈskaʊər			variable-syllable-count
+scour	scour	us	ˈskaʊər	scou·r	editorial	Cambridge US explicitly separates the rhotic vowel and Wolfram marks the written break
 seafloor	seafloor	uk	ˈsiːflɔː	sea·floor	editorial	Spelling reviewed against pronunciation
 seafloor	seafloor	us	ˈsiːˌfloɚ	sea·floor	editorial	Spelling reviewed against pronunciation
 secondhand	secondhand	uk	ˌsekəndˈhænd◂	sec·ond·hand	editorial	Spelling reviewed against pronunciation
@@ -656,7 +656,7 @@ self-sufficient	self-sufficient	uk	ˌself səˈfɪʃnt	self-suf·fi·cient	moby	
 self-sufficient	self-sufficient	us	ˌself səˈfɪʃnt	self-suf·fi·cient	moby	Moby Hyphenator II and matching pronunciation syllable count
 self-taught	self-taught	uk	ˌself ˈtɔːt	self-·taught	editorial	Compound components and pronunciation
 self-taught	self-taught	us	ˌself ˈtɔːt	self-·taught	editorial	Compound components and pronunciation
-senior	senior	us	ˈsiːniər			variable-syllable-count
+senior	senior	us	ˈsiːniər	se·nior	editorial	Cambridge and Webster US glide pronunciation in local dictionaries and Wolfram spelling boundary
 seventeenth	seventeenth	uk	ˌsevnˈtiːnθ	sev·en·teenth	editorial	Spelling reviewed against pronunciation
 seventeenth	seventeenth	us	ˌsevnˈtiːnθ	sev·en·teenth	editorial	Spelling reviewed against pronunciation
 sexually	sexually	uk	ˈsekʃəli	sex·u·ally	editorial	Spelling reviewed against pronunciation
@@ -691,8 +691,8 @@ struggler	struggler	us	ˈstrʌglɚ	strug·gler	moby	Moby Hyphenator II and match
 stylize	stylize	us		styl·ize	moby	Moby Hyphenator II and matching pronunciation syllable count
 subfreezing	subfreezing	uk	ˌsʌbˈfriːzɪŋ	sub·freez·ing	moby	Moby Hyphenator II and matching pronunciation syllable count
 subfreezing	subfreezing	us	ˌsʌbˈfriːzɪŋ	sub·freez·ing	moby	Moby Hyphenator II and matching pronunciation syllable count
-subglacial	subglacial	uk				variable-syllable-count
-subglacial	subglacial	us				variable-syllable-count
+subglacial	subglacial	uk		sub·gla·ci·al	editorial	https://www.collinsdictionary.com/dictionary/english/subglacial (first British reading with four syllables)
+subglacial	subglacial	us		sub·gla·cial	moby	https://www.collinsdictionary.com/dictionary/english/subglacial (American reading with three syllables)
 subjugation	subjugation	uk	ˌsʌbdʒuˈɡeɪʃn	sub·ju·ga·tion	moby	Moby Hyphenator II and matching pronunciation syllable count
 subjugation	subjugation	us	ˌsʌbdʒuˈɡeɪʃn	sub·ju·ga·tion	moby	Moby Hyphenator II and matching pronunciation syllable count
 subsequence	subsequence	us		sub·se·quence	moby	Moby Hyphenator II and matching pronunciation syllable count
@@ -782,7 +782,7 @@ well-preserved	well-preserved	us	ˌwɛlprɪˈzɚvd	well-·pre·served	editorial	
 well-to-do	well-to-do	uk	ˌwel tə ˈduː	well-·to-·do	editorial	Compound components and pronunciation
 well-to-do	well-to-do	us	ˌwel tə ˈduː	well-·to-·do	editorial	Compound components and pronunciation
 welland	welland	us		well·and	editorial	Spelling reviewed against pronunciation
-wildflower	wildflower	uk	ˈwaɪldflaʊə(r)			variable-syllable-count
+wildflower	wildflower	uk	ˈwaɪldflaʊə(r)	wild·flower	editorial	https://dictionary.cambridge.org/us/pronunciation/english/wildflower (British pronunciation groups the final vowel sequence)
 working-class	working-class	uk	ˌwɜːkɪŋ ˈklɑːs	work·ing-·class	editorial	Compound components and pronunciation
 world-wide	world-wide	uk	ˌwɜːldˈwaɪd	world-·wide	editorial	Compound components and pronunciation
 world-wide	world-wide	us	ˌwɜːrldˈwaɪd	world-·wide	editorial	Compound components and pronunciation

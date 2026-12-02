@@ -124,7 +124,7 @@ async function fixture() {
   zip.file("xl/media/existing.png", png);
   zip.file(
     "xl/worksheets/sheet2.xml",
-    `<worksheet xmlns="${S}"><sheetData><row r="1">${inline("A1", "{{ name }}")}</row><row r="2">${inline("A2", "{{requirementScreenshot}}")}</row></sheetData><extLst/></worksheet>`,
+    `<worksheet xmlns="${S}"><sheetData><row r="1">${inline("A1", "{{ name }}")}</row><row r="2" ht="7.5" customHeight="1">${inline("A2", "{{requirementScreenshot}}")}</row></sheetData><extLst/></worksheet>`,
   );
   zip.file(
     "xl/worksheets/sheet3.xml",
@@ -186,6 +186,7 @@ async function excelTests(published) {
   const cached = model.cacheFields(fields);
   assert.deepEqual(JSON.parse(JSON.stringify(cached)), {
     projectGroup: "研发",
+    projectName: "PDU-01",
     name: fields.name,
     employeeId: "00712",
     officeLocation: "上海",
@@ -198,7 +199,6 @@ async function excelTests(published) {
       start: "2026-11-29T02:00",
       averageHours: "12",
       overtimeContent: "leaked",
-      projectName: "leaked",
       screenshot: "leaked",
     },
   );
@@ -255,7 +255,7 @@ async function excelTests(published) {
   );
   assert.equal(cell("B1").textContent, "Department: 研发");
   assert.equal(cell("A2").textContent, "08:00-17:30");
-  assert.equal(cell("B2").textContent, "2.05h");
+  assert.equal(cell("B2").textContent, "2.05");
   assert.deepEqual(
     Array.from("ABCDEF", (column) => cell(column + "3").textContent),
     ["研发", "00712", "2026/11/29", "9.5h", "PDU-01", "3"],
@@ -293,7 +293,14 @@ async function excelTests(published) {
   );
   const extent = elements(drawing, X, "ext")[1];
   const mergedHeight = (60 + 18 + 18) * 12700;
-  assert.equal(Number(extent.getAttribute("cy")), mergedHeight);
+  const mergedInset = 2 * 9525;
+  const screenshotHeight = mergedHeight - 2 * mergedInset;
+  assert.equal(elements(drawing, X, "row")[1].textContent, "3");
+  assert.equal(
+    Number(elements(drawing, X, "rowOff")[1].textContent),
+    mergedInset,
+  );
+  assert.equal(Number(extent.getAttribute("cy")), screenshotHeight);
   assert.equal(
     Number(extent.getAttribute("cx")) / Number(extent.getAttribute("cy")),
     2,
@@ -313,7 +320,17 @@ async function excelTests(published) {
     "extLst",
     "new drawing precedes extension list",
   );
-  assert(result.file("xl/drawings/overtime1.xml"));
+  const shortDrawing = parse(
+    await result.file("xl/drawings/overtime1.xml").async("string"),
+  );
+  const shortInset = Number(elements(shortDrawing, X, "rowOff")[0].textContent);
+  const shortExtent = elements(shortDrawing, X, "ext")[0];
+  assert.equal(elements(shortDrawing, X, "row")[0].textContent, "1");
+  assert.equal(shortInset, 9525);
+  assert.equal(
+    Number(shortExtent.getAttribute("cy")) + 2 * shortInset,
+    7.5 * 12700,
+  );
   assert.equal(
     Object.keys(result.files).filter((file) =>
       /^xl\/media\/overtime\d+\.png$/.test(file),
@@ -327,10 +344,13 @@ async function excelTests(published) {
     await repeated.file("xl/drawings/drawing1.xml").async("string"),
   );
   const wideExtent = elements(wideDrawing, X, "ext")[1];
-  assert.equal(Number(wideExtent.getAttribute("cy")), mergedHeight);
-  assert.equal(Number(wideExtent.getAttribute("cx")), 5 * mergedHeight);
+  assert.equal(Number(wideExtent.getAttribute("cy")), screenshotHeight);
+  assert.equal(Number(wideExtent.getAttribute("cx")), 5 * screenshotHeight);
   assert.equal(elements(wideDrawing, X, "colOff")[1].textContent, "0");
-  assert.equal(elements(wideDrawing, X, "rowOff")[1].textContent, "0");
+  assert.equal(
+    Number(elements(wideDrawing, X, "rowOff")[1].textContent),
+    mergedInset,
+  );
   const portrait = await JSZip.loadAsync(
     await excel.fillTemplate(bytes, values, {
       ...image,
@@ -697,6 +717,90 @@ function navigationTests() {
   });
 }
 
+function ocrLine(text, left, top, width = 180, height = 16) {
+  return {
+    text,
+    poly: [
+      [left, top],
+      [left + width, top],
+      [left + width, top + height],
+      [left, top + height],
+    ],
+  };
+}
+
+function chatScreenshotTests() {
+  const { filterChatScreenshot } = loader()("src/overtime/chat-screenshot.ts");
+  const test = (items, text, filtered = true) =>
+    assert.deepEqual(JSON.parse(JSON.stringify(filterChatScreenshot(items))), {
+      text,
+      filtered,
+    });
+
+  const request = "今晚 22:00 前修复 TICKET-123，完成后回群";
+  test(
+    [
+      ocrLine("张三 00712 2026-12-02 18:43:21", 24, 10),
+      ocrLine(request, 24, 40),
+      ocrLine("收到。", 24, 74, 56),
+      ocrLine("（ＯＫ！）", 300, 103, 56),
+    ],
+    request,
+  );
+
+  test(
+    [
+      ocrLine("张三", 30, 4, 32),
+      ocrLine("工号：A00712", 30, 24, 92),
+      ocrLine("2026年12月2日 18:43:21", 30, 44),
+      ocrLine("修复问题", 30, 64, 62),
+      ocrLine("收到，今晚 22:00 前修复 TICKET-123", 30, 98),
+      ocrLine("2026-12-02 22:00:00", 100, 137),
+      ocrLine("执行完请反馈", 30, 162),
+    ],
+    "修复问题\n收到，今晚 22:00 前修复 TICKET-123\n执行完请反馈",
+  );
+
+  test(
+    [
+      ocrLine("00712", 72, 6, 46),
+      ocrLine("张三", 30, 8, 30),
+      ocrLine("2026/12/2 18:43", 128, 9, 130),
+      ocrLine("先检查告警，再回复", 24, 36),
+      ocrLine("「收到」", 24, 57, 60),
+      ocrLine("收到", 24, 90, 32),
+      ocrLine("就通知值班同事", 60, 91, 100),
+      ocrLine("了解。", 305, 90, 44),
+    ],
+    "先检查告警，再回复\n「收到」\n收到\n就通知值班同事",
+  );
+
+  test(
+    [
+      ocrLine("上线时间", 24, 15),
+      ocrLine("2026-12-02 22:00:00", 24, 37),
+      ocrLine("王五", 24, 90),
+      ocrLine("00712", 210, 125),
+      ocrLine("告警状态", 24, 170),
+      ocrLine("OK", 24, 191, 32),
+    ],
+    "上线时间\n2026-12-02 22:00:00\n王五\n00712\n告警状态\nOK",
+    false,
+  );
+
+  test(
+    [
+      ocrLine("姓名：张三  2026-12-02 18:43:21", 24, 10),
+      ocrLine("好。", 24, 46, 34),
+      ocrLine("嗯", 24, 82, 20),
+      ocrLine("知道了", 24, 118, 48),
+    ],
+    "",
+  );
+  test([], "", false);
+  test([{ text: "明白", poly: [] }], "明白", false);
+}
+
 async function formTests() {
   // A hook harness invokes the shipped React form's handlers. Layout is not simulated.
   let hooks = [],
@@ -758,6 +862,8 @@ async function formTests() {
   const Input = () => {};
   Input.TextArea = "textarea";
   const screenshot = { bytes: png, width: 1, height: 1 };
+  const ocrRequests = [];
+  let deferOcr = false;
   const { inspectTemplate: inspectXlsxTemplate } = loader()(
     "src/overtime/template.ts",
   );
@@ -806,11 +912,20 @@ async function formTests() {
         pastedImage: (data) => data.file,
         async readScreenshot(file) {
           if (file.invalid) throw Error("invalidImage");
-          return screenshot;
+          return file.image ?? screenshot;
+        },
+      },
+      "./ocr": {
+        async recognizeScreenshot(image, signal) {
+          if (!deferOcr) return { text: "", filtered: false };
+          return new Promise((resolve, reject) => {
+            ocrRequests.push({ image, signal, resolve, reject });
+          });
         },
       },
     },
     {
+      AbortController,
       WorkTimeApp: {
         i18n: {
           t: (key, values) =>
@@ -841,6 +956,7 @@ async function formTests() {
     },
   );
   const Component = load("src/overtime/Application.tsx").default;
+  const { cacheKey } = load("src/overtime/model.ts");
   function render() {
     cursor = 0;
     const child = Component();
@@ -974,7 +1090,6 @@ async function formTests() {
   assertCompletion(labelFor("overtime-overtimeContent"), false);
   assertCompletion(node("overtime-screenshot-label"), false);
   assertCompletion(node("overtime-period-label"), true);
-  assert.equal(byClass("overtime-template-name"), undefined);
   const formRows = byClass("overtime-form-content").props.children;
   const footerActions = () =>
     Array.from(
@@ -1008,8 +1123,8 @@ async function formTests() {
     ),
     [
       ["overtime-averageHours", "overtime-start", "overtime-end"],
-      ["overtime-overtimeContent"],
       ["overtime-screenshot"],
+      ["overtime-overtimeContent"],
       ["overtime-name", "overtime-employeeId"],
     ],
   );
@@ -1041,6 +1156,7 @@ async function formTests() {
   );
   assert.equal(periodLabel().title, "overtime.overtimeDateLabel 2026/11/29");
   const average = node("overtime-averageHours");
+  assert.equal(average.props.defaultValue, "2.00");
   assert.equal(average.props.precision, 2);
   assert.equal(average.props.unit, "h");
   assert.equal(average.props.align, "center");
@@ -1048,6 +1164,21 @@ async function formTests() {
   assert.equal(average.props.required, undefined);
   assert.equal(durationLabel(), "overtime.expectedHoursLabel 9.5");
   assert.equal(node("overtime-overtimeContent").props.rows, 2);
+  const ocrButton = () => byClass("overtime-ocr-fill").props;
+  const reasonValue = () => node("overtime-overtimeContent").props.value;
+  assert.equal(ocrButton().disabled, true);
+  assert.equal(ocrButton().children, "OCR");
+  assert.equal(
+    ocrButton().icon.props.children.props.href,
+    "#icon-text-scan-ai",
+  );
+  assert.deepEqual(
+    Array.from(
+      byClass("overtime-reason-row").props.children,
+      ({ props }) => props.id ?? props.className,
+    ),
+    ["overtime-overtimeContent", "overtime-ocr-fill"],
+  );
   assert(!nodes().some((element) => element.type === "details"));
   change("start", "09:", "incomplete");
   assertCompletion(node("overtime-period-label"), false);
@@ -1124,6 +1255,7 @@ async function formTests() {
   clickArea(picker);
   assert.equal(focusCalls, 1);
   assert.equal(imagePickerClicks, 1);
+  deferOcr = true;
   let prevented = false;
   byClass("overtime-screenshot").props.onPaste({
     clipboardData: { file: {} },
@@ -1133,6 +1265,30 @@ async function formTests() {
   });
   await settle();
   assert(prevented);
+  assert.equal(ocrRequests.length, 1, "pasting starts OCR automatically");
+  assert.equal(ocrRequests[0].image, screenshot);
+  assert.equal(ocrButton().loading, true);
+  assert.equal(ocrButton().disabled, true);
+  const { filterChatScreenshot } = loader()("src/overtime/chat-screenshot.ts");
+  ocrRequests[0].resolve(
+    filterChatScreenshot([
+      ocrLine("张三 00712 2026-12-02 18:43:21", 20, 10),
+      ocrLine("工单 A-123", 20, 40),
+      ocrLine("处理线上问题", 20, 62),
+      ocrLine("收到。", 290, 91, 46),
+    ]),
+  );
+  await settle();
+  assert.equal(reasonValue(), "private requirement");
+  assert.equal(ocrButton().disabled, false);
+  ocrButton().onClick();
+  render();
+  assert.equal(reasonValue(), "private requirement\n工单 A-123\n处理线上问题");
+  assert.equal(ocrButton().disabled, true);
+  assert.equal(byClass("overtime-ocr-status"), undefined);
+  assert(![...local.values()].join("").includes("工单 A-123"));
+  change("overtimeContent", "private requirement");
+  deferOcr = false;
   assert.equal(node("overtime-screenshot").props["aria-invalid"], undefined);
   assertCompletion(node("overtime-screenshot-label"), true);
   assert(nodes().some((element) => element.type === "img"));
@@ -1144,6 +1300,7 @@ async function formTests() {
   change("projectGroup", "研发");
   assert.equal(node("overtime-projectGroup").props.status, undefined);
   change("projectName", "PDU-01");
+  assert.equal(JSON.parse(local.get(cacheKey)).projectName, "PDU-01");
   await submit();
   render();
   assert.equal(tabs().activeKey, "location");
@@ -1162,7 +1319,11 @@ async function formTests() {
   assert.equal(tree, null);
   assert.equal(downloads.length, 0);
   alive = true;
-  context = { ...formContext, session: 2 };
+  context = {
+    ...formContext,
+    defaults: { ...formContext.defaults, averageMinutes: 150 },
+    session: 2,
+  };
   render();
   await settle();
   assert.equal(
@@ -1170,7 +1331,7 @@ async function formTests() {
     "private requirement",
   );
   assert.equal(node("overtime-end").props.value, "17:00");
-  assert.equal(node("overtime-averageHours").props.defaultValue, "1.2");
+  assert.equal(node("overtime-averageHours").props.defaultValue, "2.50");
   assert(nodes().some((element) => element.type === "img"));
   selectDetails("location");
   assertDetailTrack(-200, [true, true, false]);
@@ -1215,10 +1376,7 @@ async function formTests() {
   fileChange(".xlsx", templateFile);
   await settle();
   assert.deepEqual(footerActions()[0], replaceTemplateAction);
-  assert.equal(
-    byClass("overtime-template-name").props.children,
-    templateFile.name,
-  );
+  assert.equal(byClass("overtime-template-name"), undefined);
   assert.deepEqual(Object.keys(savedTemplates[0]).sort(), ["bytes", "name"]);
   const unknown = await JSZip.loadAsync(templateBytes);
   const sheetPath = "xl/worksheets/sheet2.xml";
@@ -1251,11 +1409,6 @@ async function formTests() {
     assert.equal(alert.props["data-template-error"], true);
     assert.deepEqual(footerActions()[0], replaceTemplateAction);
   }
-  assert.equal(
-    byClass("overtime-template-name").props.children,
-    templateFile.name,
-    "invalid template keeps prior bytes",
-  );
   change("end", "08:00");
   await submit();
   render();
@@ -1266,6 +1419,7 @@ async function formTests() {
   change("end", "01:00");
   assert.equal(node("overtime-end").props["aria-label"], "overtime.endNextDay");
   assert.equal(durationLabel(), "overtime.expectedHoursLabel 17.0");
+  change("averageHours", "1.75");
   failExport = true;
   await submit();
   render();
@@ -1281,10 +1435,15 @@ async function formTests() {
   await submit();
   render();
   assert.deepEqual(downloads, ["申请模板-张三-20261129.xlsx"]);
+  assert.equal(
+    exports[0].bytes,
+    templateBytes,
+    "invalid template keeps prior bytes",
+  );
   assert.equal(exports[0].values.overtimeDate, "2026/11/29");
   assert.equal(exports[0].values.overtimePeriod, "08:00-01:00");
   assert.equal(exports[0].values.expectedHours, "17h");
-  assert.equal(exports[0].values.averageHours, "1.2h");
+  assert.equal(exports[0].values.averageHours, "1.75");
   assert.equal(exports[0].values.overtimeDays, "3");
   assert.equal(exports[0].values.officeLocation, "上海");
   assert.equal(exports[0].values.projectName, "PDU-01");
@@ -1322,14 +1481,61 @@ async function formTests() {
   assert.equal(node("overtime-start").props.value, "09:00");
   assert.equal(node("overtime-employeeId").props.value, "00712");
   selectDetails("project");
-  assert.equal(node("overtime-projectName").props.value, "");
+  assert.equal(node("overtime-projectName").props.value, "PDU-01");
   assert.equal(node("overtime-overtimeContent").props.value, "");
   assert(!nodes().some((element) => element.type === "img"));
-  assert.deepEqual(footerActions()[0], replaceTemplateAction);
+  deferOcr = true;
+  fileChange("image/png,image/jpeg,image/webp", {});
+  await settle();
+  const originalOcr = ocrRequests.at(-1);
   assert.equal(
-    byClass("overtime-template-name").props.children,
-    templateFile.name,
+    ocrButton().loading,
+    true,
+    "choosing a file starts OCR automatically",
   );
+  const replacement = { ...screenshot };
+  fileChange("image/png,image/jpeg,image/webp", { image: replacement });
+  await settle();
+  assert(originalOcr.signal.aborted);
+  assert.equal(ocrRequests.at(-1).image, replacement);
+  originalOcr.resolve({ text: "过期结果", filtered: false });
+  await settle();
+  assert.equal(ocrButton().loading, true);
+  ocrRequests.at(-1).reject(Error("worker failed"));
+  await settle();
+  assert.equal(ocrButton()["aria-label"], "overtime.ocrRetry");
+  assert.equal(reasonValue(), "");
+  ocrButton().onClick();
+  await settle();
+  assert.equal(ocrButton().loading, true);
+  ocrRequests.at(-1).resolve({ text: "修复线上问题", filtered: false });
+  await settle();
+  ocrButton().onClick();
+  render();
+  assert.equal(reasonValue(), "修复线上问题");
+  change("overtimeContent", "");
+  fileChange("image/png,image/jpeg,image/webp", { image: { ...screenshot } });
+  await settle();
+  ocrRequests.at(-1).resolve({ text: "", filtered: true });
+  await settle();
+  const ocrStatus = byClass("overtime-ocr-status").props;
+  assert.equal(ocrStatus.hidden, false);
+  assert(ocrStatus.children.includes("overtime.ocrFiltered"));
+  assert.equal(ocrButton().disabled, true);
+  assert.equal(reasonValue(), "");
+  fileChange("image/png,image/jpeg,image/webp", { image: { ...screenshot } });
+  await settle();
+  const removedOcr = ocrRequests.at(-1);
+  byClass("overtime-image-remove").props.onClick();
+  render();
+  assert(removedOcr.signal.aborted);
+  removedOcr.resolve({ text: "已移除截图的结果", filtered: false });
+  await settle();
+  assert.equal(ocrButton().disabled, true);
+  assert.equal(reasonValue(), "");
+  deferOcr = false;
+  assert.deepEqual(footerActions()[0], replaceTemplateAction);
+  assert.equal(byClass("overtime-template-name"), undefined);
   failStorage = true;
   change("projectGroup", "财务");
   assert(
@@ -1350,10 +1556,16 @@ async function formTests() {
   assert.equal(alive, false);
   failStorage = false;
   alive = true;
-  context = { ...context, session: 4 };
+  context = {
+    ...context,
+    defaults: { ...context.defaults, averageMinutes: null },
+    session: 4,
+  };
   render();
   await settle();
+  assert.equal(node("overtime-averageHours").props.defaultValue, "");
   selectDetails("project");
+  change("averageHours", "3");
   change("overtimeContent", "new private request");
   change("projectName", "PDU-02");
   fileChange("image/png,image/jpeg,image/webp", {});
@@ -1630,6 +1842,7 @@ async function publishedTests() {
       html.includes('id="icon-circle-check"'),
   );
   assert(html.includes('id="icon-photo-plus"'));
+  assert(html.includes('id="icon-text-scan-ai"'));
   assert(html.includes('<symbol id="icon-file-type-xls"'));
   const code = Object.values(manifest)
     .filter((entry) => entry.file.endsWith(".js"))
@@ -1638,6 +1851,7 @@ async function publishedTests() {
     )
     .join("\n");
   assert(code.includes("overtimeApplicationTitle"));
+  assert(!code.includes("overtime-template-name"));
   assert(code.includes("#icon-circle-asterisk"));
   assert(code.includes("#icon-circle-check"));
   assert(code.includes("#icon-file-type-xls"));
@@ -1648,6 +1862,27 @@ async function publishedTests() {
   assert(code.includes("overtime-summary-row"));
   assert(code.includes("overtime-period-label"));
   assert(code.includes("overtime-image-picker"));
+  assert(code.includes("#icon-text-scan-ai"));
+  const ocr = manifest["src/overtime/ocr.ts"];
+  assert(ocr?.isDynamicEntry, "OCR only loads once a screenshot is selected");
+  const ocrCode = fs.readFileSync(
+    path.join(site, "workspace", ocr.file),
+    "utf8",
+  );
+  assert.match(ocrCode, /PP-OCRv6_tiny_det/);
+  assert.match(ocrCode, /PP-OCRv6_tiny_rec/);
+  assert(ocrCode.length < 300_000, "OpenCV loads in the OCR worker only");
+  const worker = ocrCode.match(/worker-entry-[\w-]+\.js/)?.[0];
+  assert(worker && fs.existsSync(path.join(site, "workspace/assets", worker)));
+  for (const file of [
+    "PP-OCRv6_tiny_det.tar",
+    "PP-OCRv6_tiny_rec.tar",
+    "ort-wasm-simd-threaded.jsep.mjs",
+    "ort-wasm-simd-threaded.jsep.wasm",
+  ])
+    assert(
+      fs.statSync(path.join(site, "assets/vendor/overtime-ocr", file)).size > 0,
+    );
   assert(code.includes("overtime-preview-image"));
   assert(code.includes("overtime-detail-tabs"));
   assert(code.includes("data-overtime-average-source"));
@@ -1658,6 +1893,24 @@ async function publishedTests() {
     path.join(site, "workspace", manifest["style.css"].file),
     "utf8",
   );
+  for (const styles of [
+    css,
+    fs.readFileSync(
+      path.join(site, "assets/js/ui/workspace-file.min.css"),
+      "utf8",
+    ),
+  ]) {
+    const ocrButtonStyles = styles.match(
+      /body \.editor \.overtime-ocr-fill\.ant-btn\s*\{([^}]*)\}/,
+    )?.[1];
+    assert.ok(ocrButtonStyles);
+    assert.match(ocrButtonStyles, /align-self:\s*stretch/);
+    assert.match(ocrButtonStyles, /height:\s*auto/);
+    assert.match(ocrButtonStyles, /padding:\s*0 8px/);
+    assert.match(ocrButtonStyles, /display:\s*grid/);
+    assert.match(ocrButtonStyles, /place-content:\s*center/);
+    assert.match(ocrButtonStyles, /place-items:\s*center/);
+  }
   assert.match(
     css,
     /\.overtime-summary-row\{grid-template-columns:minmax\(0,\s*6\.75rem\)/,
@@ -2095,6 +2348,7 @@ function calendarWaveThemeTests() {
   await excelTests();
   applicationDefaultsTests();
   await navigationTests();
+  chatScreenshotTests();
   await formTests();
   await storageTests();
   await imageAndStateTests();

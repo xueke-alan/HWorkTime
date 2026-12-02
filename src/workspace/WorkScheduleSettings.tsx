@@ -41,11 +41,11 @@ export default function WorkScheduleSettings() {
         aria-labelledby="scheduleWorkHoursTitle"
         noValidate
       >
-        <h3 id="scheduleWorkHoursTitle">
+        <h3 id="scheduleWorkHoursTitle" data-sidebar-motion-group="">
           <ClockEditIcon size={20} />
           <span>{t("settings.editWorkScheduleTitle")}</span>
         </h3>
-        <div className="schedule-work-header">
+        <div className="schedule-work-header" data-sidebar-motion-group="">
           <fieldset id="scheduleWorkHoursFields" disabled>
             <span id="scheduleWorkHoursLabel" className="label">
               {t("settings.workHours")}
@@ -92,12 +92,12 @@ export default function WorkScheduleSettings() {
           </Button>
         </div>
         <fieldset id="scheduleEditFields" disabled>
-          <div id="breaksList">
+          <div id="breaksList" data-sidebar-motion-group="">
             <BreakFields />
           </div>
         </fieldset>
         <fieldset id="scheduleApplyFields" disabled>
-          <div className="schedule-apply-row">
+          <div className="schedule-apply-row" data-sidebar-motion-group="">
             <label className="label" htmlFor="scheduleWorkDuration">
               {t("settings.workDuration")}
             </label>
@@ -144,11 +144,17 @@ export default function WorkScheduleSettings() {
             </Btn>
           </div>
         </fieldset>
-        <div id="settingsError" className="warnings" role="alert" />
+        <div
+          id="settingsError"
+          data-sidebar-motion-group=""
+          className="warnings"
+          role="alert"
+        />
       </form>
-      <hr className="settings-content-divider" />
+      <hr className="settings-content-divider" data-sidebar-motion-group="" />
       <form
         id="overtimeRequirementsForm"
+        data-sidebar-motion-group=""
         aria-labelledby="overtimeRequirementsTitle"
       >
         <h3 id="overtimeRequirementsTitle">

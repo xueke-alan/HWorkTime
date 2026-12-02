@@ -134,8 +134,10 @@ Object.assign(f.context, {
   },
 });
 let source = read("assets/js/ui/notifications.js");
-if (process.argv.includes("--built")) {
-  source = read("_site/assets/js/ui/view-runtime.min.js");
+const published =
+  process.argv.includes("--built") || process.argv.includes("--published");
+if (published) {
+  source = read("_site/assets/js/ui/application-runtime.min.js");
   let assignment;
   function visit(node) {
     if (!node || typeof node !== "object") return;
@@ -151,6 +153,95 @@ if (process.argv.includes("--built")) {
   visit(acorn.parse(source, { ecmaVersion: "latest" }));
   assert.ok(assignment, "Built site contains notification controller");
   source = source.slice(assignment.start, assignment.end);
+}
+
+async function verifyEmptyMotion() {
+  const f = fixture();
+  f.document.documentElement = new f.Node("html");
+  const panel = new f.Node("section", { id: "editorInfo" });
+  const empty = new f.Node("div", { id: "notificationEmpty" });
+  const parts = ["icon", "title", "description"].map(
+    (name) => new f.Node("div", { class: `notification-empty-${name}` }),
+  );
+  parts[2].style.opacity = "0.65";
+  empty.append(...parts);
+  panel.append(empty);
+  f.root.append(panel);
+  let sync;
+  f.context.MutationObserver = class {
+    constructor(callback) {
+      sync = callback;
+    }
+    observe() {}
+    disconnect() {
+      sync = null;
+    }
+  };
+  let source = read("assets/js/notification-motion.js");
+  if (published) {
+    const bundle = read("_site/assets/js/ui/startup-runtime.min.js");
+    let entry;
+    function visit(node) {
+      if (!node || typeof node !== "object") return;
+      if (
+        node.type === "CallExpression" &&
+        node.callee?.type === "ArrowFunctionExpression"
+      ) {
+        const code = bundle.slice(node.start, node.end);
+        if (
+          code.includes(".notificationMotion=") &&
+          code.includes("notificationEmpty") &&
+          (!entry || code.length < entry.length)
+        )
+          entry = code;
+      }
+      for (const value of Object.values(node)) {
+        if (Array.isArray(value)) value.forEach(visit);
+        else if (value && typeof value === "object") visit(value);
+      }
+    }
+    visit(acorn.parse(bundle, { ecmaVersion: "latest" }));
+    assert(entry, "Published startup contains notification motion");
+    source = entry;
+  }
+  panel.hidden = true;
+  vm.runInContext(source, f.context);
+  const motion = f.app.ui.notificationMotion;
+  motion.setEmpty(true);
+  assert.equal(f.effects.length, 0);
+  panel.hidden = false;
+  sync();
+  assert.deepEqual(
+    f.effects.map((effect) => effect.element),
+    parts,
+  );
+  assert(
+    f.effects.every(
+      (effect) => effect.startTime === 100 && effect.options.delay === 0,
+    ),
+  );
+  assert.equal(f.effects[2].keyframes[1].opacity, "0.65");
+  sync();
+  assert.equal(f.effects.length, 3);
+  motion.setEmpty(false);
+  const interrupted = f.effects.at(-1);
+  motion.setEmpty(true);
+  assert(interrupted.cancelled);
+  await Promise.resolve();
+  assert(!empty.classList.contains("hidden"));
+  motion.setEmpty(false);
+  f.effects.at(-1).finish();
+  await Promise.resolve();
+  assert(empty.classList.contains("hidden"));
+  motion.setEmpty(true);
+  panel.hidden = true;
+  sync();
+  assert(f.effects.every((effect) => effect.cancelled));
+  motion.dispose();
+  assert.equal(sync, null);
+  console.log(
+    "Notification empty-state tracks share a frame and clean up on replacement and hide.",
+  );
 }
 vm.runInContext(source, f.context);
 const state = { days: {} };
@@ -899,7 +990,9 @@ async function verifyAnimatedClear() {
   );
 }
 
-verifyAnimatedClear().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+verifyAnimatedClear()
+  .then(verifyEmptyMotion)
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });

@@ -897,6 +897,24 @@ async function verify() {
   verifyNativeBridge();
   verifyControllerClicks();
   await require("./verify-weekday-controls.cjs")();
+  if (process.argv.includes("--published")) {
+    const manifest = JSON.parse(read("_site/workspace/.vite/manifest.json"));
+    const assets = Object.values(manifest);
+    const js = assets
+      .filter((asset) => asset.file.endsWith(".js"))
+      .map((asset) => read("_site/workspace/" + asset.file))
+      .join("\n");
+    const css =
+      read("_site/assets/css/site.css") +
+      assets
+        .filter((asset) => asset.file.endsWith(".css"))
+        .map((asset) => read("_site/workspace/" + asset.file))
+        .join("\n");
+    assert.match(js, /data-btn-component/);
+    assert.match(js, /site-inset-wave-dot/);
+    assert.match(js, /btn-cancel-hold/);
+    assert.match(css, /\.site-inset-wave[^{]*\{[^}]*pointer-events\s*:\s*none/);
+  }
   console.log(
     "Btn: display/date slots, icon sizes, clicks after React rerenders, keyboard activation, disabled/loading recovery, confirmations, toggle, files, holds, split focus, mounts and isolated bundle passed (no browser).",
   );

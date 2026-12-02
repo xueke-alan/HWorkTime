@@ -5,7 +5,7 @@ import { useLanguage } from "../ApplicationTheme";
 import { useMonthManualClear } from "./month-manual-clear";
 import { useOutsideDismiss } from "../components/useOutsideDismiss";
 import {
-  sidebarModalCenter,
+  resolveSidebarModalOrigin,
   sidebarModalMotion,
   type SidebarModalOrigin,
 } from "./sidebar-modal-motion";
@@ -86,7 +86,7 @@ export default function MonthManualClear() {
         rootClassName="sidebar-modal-root"
         className="sidebar-modal"
         {...sidebarModalMotion}
-        mousePosition={request?.origin ?? sidebarModalCenter}
+        mousePosition={resolveSidebarModalOrigin(request?.origin)}
         modalRender={(content) => (
           <div
             id="clearMonthManualDialog"

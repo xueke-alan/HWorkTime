@@ -3,10 +3,12 @@ type Animator = (
   element: HTMLElement,
   frames: Keyframe[],
   options: { duration: number; easing: string; fill: "both" },
+  startTime?: CSSNumberish | null,
 ) => Effect;
 type Request = {
   key: string;
   order: readonly string[];
+  position?(key: string): string;
   commit(): void;
   instant?: boolean;
 };
@@ -44,10 +46,21 @@ export function createFunctionTabMotion(
         window.getComputedStyle(element).display !== "none",
     );
   const direction = (request: Request) => {
-    const from = request.order.indexOf(current());
-    const to = request.order.indexOf(request.key);
-    return from < 0 || to < 0 ? 0 : Math.sign(to - from);
+    const fromKey = current();
+    const from = request.order.indexOf(request.position?.(fromKey) ?? fromKey);
+    const to = request.order.indexOf(
+      request.position?.(request.key) ?? request.key,
+    );
+    return from < 0 || to < 0 ? 0 : Math.sign(from - to);
   };
+  function paintedPose() {
+    const poses = new Map<HTMLElement, Keyframe>();
+    for (const element of effects.keys()) {
+      const { opacity, transform } = window.getComputedStyle(element);
+      poses.set(element, { opacity, transform });
+    }
+    return poses;
+  }
   function release() {
     generation++;
     clearTimeout(timer);
@@ -74,6 +87,7 @@ export function createFunctionTabMotion(
       complete();
     };
     try {
+      const startTime = document.timeline?.currentTime;
       for (const element of from?.keys() ?? surfaces()) {
         const rest = { opacity: 1, transform: "translateX(0px)" };
         const shifted = {
@@ -84,12 +98,15 @@ export function createFunctionTabMotion(
           element,
           animate!(
             element,
-            entering ? [shifted, rest] : [from?.get(element) ?? rest, shifted],
+            entering
+              ? [from?.get(element) ?? shifted, rest]
+              : [from?.get(element) ?? rest, shifted],
             {
               duration: entering ? 180 : 120,
               easing: "cubic-bezier(0.2, 0.65, 0.3, 1)",
               fill: "both",
             },
+            startTime,
           ),
         );
       }
@@ -119,7 +136,7 @@ export function createFunctionTabMotion(
       throw error;
     }
     if (generation !== batch || phase !== "enter") return;
-    if (!sign || document.hidden) continueRequest();
+    if (document.hidden) continueRequest();
     else play(true, sign, continueRequest);
   }
   function finish() {
@@ -142,25 +159,32 @@ export function createFunctionTabMotion(
       return;
     }
     const sign = direction(wanted);
-    if (!sign || document.hidden) {
+    if (document.hidden) {
       finish();
       return;
     }
-    let from: Map<HTMLElement, Keyframe> | undefined;
-    if (phase === "leave") {
-      if (sign === leavingDirection) return;
-      // Capture the outgoing pose before releasing the native fill.
-      from = new Map();
-      for (const element of effects.keys()) {
-        const { opacity, transform } = window.getComputedStyle(element);
-        from.set(element, { opacity, transform });
+    if (wanted.key === current()) {
+      if (phase === "enter" && effects.size) return;
+      if (phase === "leave" && effects.size) {
+        const from = paintedPose();
+        release();
+        phase = "enter";
+        area.inert = previousInert;
+        play(true, 0, continueRequest, from);
+      } else {
+        finish();
       }
+      return;
     }
+    if (phase === "leave" && sign === leavingDirection) return;
+    // Sample native fill before canceling the old transition.
+    const from = effects.size ? paintedPose() : undefined;
+    const alreadyLeaving = phase === "leave";
     release();
     phase = "leave";
     leavingDirection = sign;
     area.inert = true;
-    if (!from) beforeLeave();
+    if (!alreadyLeaving) beforeLeave();
     play(false, sign, arrive, from);
   }
   const onVisibility = () => {
@@ -182,8 +206,7 @@ export function createFunctionTabMotion(
       if (!phase) previousInert = area.inert;
       wanted = request;
       if (instant) finish();
-      // Hand queued clicks off at the resting pose so entry cannot snap.
-      else if (phase !== "enter" || !effects.size) continueRequest();
+      else continueRequest();
     },
     finish,
     whenIdle(): Promise<void> {

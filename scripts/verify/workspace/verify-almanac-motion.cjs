@@ -164,6 +164,7 @@ function setup() {
     defaultDateView: "festivals",
     dateViews: ["festivals", "history", "almanac"],
     renderedAlmanacKey: null,
+    dateContentKey: null,
     renderedView: null,
     readerInSidebar: false,
     countdownNodes: null,
@@ -252,7 +253,7 @@ async function verify() {
     0,
     "Initial content keeps the standard panel entry",
   );
-  assert.equal(f.entryOptions.at(-1).animateEntry, true);
+  assert.equal(f.entryOptions.at(-1).animateEntry, false);
   f.context.date = "2027-01-02";
   f.render();
   assert.equal(
@@ -273,6 +274,7 @@ async function verify() {
     "Six changed text regions crossfade individually",
   );
   assert(fades.every((effect) => effect.options.duration === 360));
+  assert(f.effects.every((effect) => effect.startTime === 100));
   assert(
     fades.every((effect) =>
       effect.keyframes.every(
@@ -336,9 +338,85 @@ async function verify() {
   assert.equal(f.panel.querySelectorAll(".almanac-motion-layer").length, 0);
   assert.equal(f.timers.size, 0);
   const count = f.effects.length;
+  const sheet = f.panel.querySelector(".almanac-sheet");
   f.render();
   assert.equal(f.effects.length, count, "Same-date refreshes stay still");
+  assert.equal(f.panel.querySelector(".almanac-sheet"), sheet);
   f.motion.dispose();
+
+  const race = setup();
+  const dateInfoSource = ts.transpileModule(
+    read("src/workspace/date-info-motion.ts"),
+    {
+      compilerOptions: { module: ts.ModuleKind.CommonJS },
+    },
+  ).outputText;
+  race.context.require = () => {};
+  vm.runInContext(dateInfoSource, race.context);
+  race.context.dateInfoMotion = race.context.exports.createDateInfoMotion(
+    race.panel,
+  );
+  const requests = new Map();
+  race.app.services.dateInfo.loadLunar = () => {
+    const deferred = Promise.withResolvers();
+    requests.set(race.context.date, deferred);
+    return deferred.promise;
+  };
+  race.context.g.Solar = false;
+  for (const day of ["01", "02", "03"]) {
+    race.context.date = "2027-01-" + day;
+    race.render();
+  }
+  assert.equal(requests.size, 3);
+  assert.equal(race.panel.getAttribute("aria-busy"), "true");
+  race.context.g.Solar = true;
+  requests.get("2027-01-03").resolve();
+  await flush();
+  assert.equal(race.panel.getAttribute("aria-busy"), null);
+  const latestSheet = race.panel.querySelector(".almanac-sheet");
+  assert.match(latestSheet.textContent, /2027-01-03/);
+  requests.get("2027-01-02").resolve();
+  await flush();
+  assert.equal(race.panel.querySelector(".almanac-sheet"), latestSheet);
+  race.context.active = "music";
+  race.render();
+  requests.get("2027-01-01").resolve();
+  await flush();
+  assert(race.panel.hidden);
+  assert.equal(race.context.active, "music");
+  assert.equal(race.timers.size, 0);
+  race.context.dateInfoMotion.dispose();
+  race.motion.dispose();
+
+  const noHistory = setup();
+  noHistory.context.require = () => {};
+  vm.runInContext(dateInfoSource, noHistory.context);
+  noHistory.context.dateInfoMotion =
+    noHistory.context.exports.createDateInfoMotion(noHistory.panel);
+  noHistory.context.active = "history";
+  const historyDownload = Promise.withResolvers();
+  let historyLoads = 0;
+  Object.assign(noHistory.app.services.dateInfo, {
+    historyData: () => ({}),
+    loadHistory: () => {
+      historyLoads++;
+      return historyDownload.promise;
+    },
+    getContent: () => ({ ok: false, message: "No history for this date" }),
+  });
+  noHistory.render();
+  historyDownload.resolve();
+  await flush();
+  assert.equal(historyLoads, 1);
+  assert.match(noHistory.panel.textContent, /No history for this date/);
+  noHistory.render();
+  assert.equal(
+    historyLoads,
+    1,
+    "An ordinary refresh leaves the loaded view in place",
+  );
+  noHistory.context.dateInfoMotion.dispose();
+  noHistory.motion.dispose();
 
   const systemPreference = setup();
   systemPreference.window.matchMedia = () => ({ matches: true });

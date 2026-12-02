@@ -33,14 +33,18 @@ WorkTimeApp.ui.createAgenda = function ({
   const editor = document.querySelector(".workspace > .editor");
   function changeSidebar(page, commit, ready) {
     const motion = WorkTimeApp.ui.rightSidebarMotion;
+    const prepare =
+      ready ?? (page === "agendaForm" && !formOpen ? loadEditor() : undefined);
     if (!motion) {
-      const waiting = ready?.();
-      return waiting ? waiting.then(commit) : commit();
+      const waiting = typeof prepare === "function" ? prepare() : prepare;
+      return waiting?.then
+        ? waiting.then((result) => result !== false && commit())
+        : waiting !== false && commit();
     }
     return motion.run(page, commit, {
-      ready:
-        ready ??
-        (page === "agendaForm" && !formOpen ? loadEditor() : undefined),
+      refresh: page === "agendaForm",
+      ready: prepare,
+      valid: () => !disposed,
     });
   }
   const t = (key, values) => WorkTimeApp.i18n.t("agenda." + key, values);
@@ -2103,6 +2107,7 @@ WorkTimeApp.ui.createAgenda = function ({
     signal: scope.signal,
   });
   const pane = make("section", "agendaEditor", "agenda-editor", editor);
+  pane.setAttribute("data-sidebar-region", "");
   editor.querySelector(".sidebar-content").append(pane);
   pane.hidden = true;
   pane.setAttribute("aria-labelledby", "agendaDate");
@@ -2239,7 +2244,7 @@ WorkTimeApp.ui.createAgenda = function ({
         : import(new URL(url, document.baseURI).href);
       editorReady = editor
         .then(({ mount }) => {
-          if (disposed) return;
+          if (disposed) return false;
           formController = mount($("agendaFields"), {
             draft: fields,
             schedule: scheduleRoot,
@@ -2248,12 +2253,14 @@ WorkTimeApp.ui.createAgenda = function ({
             changed: formChanged,
           });
           times();
+          return true;
         })
         .catch(() => {
           editorReady = null;
           if (!disposed)
             $("agendaError").textContent =
               WorkTimeApp.i18n.message("页面初始化失败：") + t("edit");
+          return false;
         });
     }
     return editorReady;
@@ -2272,6 +2279,7 @@ WorkTimeApp.ui.createAgenda = function ({
   const summaryPage = document.createElement("div");
   summaryPage.className = "agenda-summary-page";
   summaryPage.setAttribute("data-left-page", "agenda");
+  summaryPage.setAttribute("data-sidebar-order", "40");
   summaryPage.setAttribute("data-left-place", "right");
   summaryPage.setAttribute("aria-hidden", "true");
   summaryPage.inert = true;
@@ -2484,10 +2492,9 @@ WorkTimeApp.ui.createAgenda = function ({
     });
     return duration;
   }
-  function animateDrawerExit() {
+  function animateDrawerExit(startTime = document.timeline?.currentTime) {
     if (drawerExit) return drawerExit.finished;
     if (!canAnimate() || !editor.classList.contains("agenda-sidebar")) return;
-    const startTime = document.timeline?.currentTime;
     const opacity = drawerHeaderEntry
       ? Number(window.getComputedStyle(drawerGrip).opacity)
       : 1;
@@ -3871,6 +3878,7 @@ WorkTimeApp.ui.createAgenda = function ({
   async function switchMonthMode(target) {
     const month = model.month;
     const sidebar = WorkTimeApp.ui.rightSidebarMotion;
+    const startTime = document.timeline?.currentTime;
     let arrive, arriveContent, stopWaiting;
     const handoff = new Promise((resolve) => {
       arrive = resolve;
@@ -3981,7 +3989,7 @@ WorkTimeApp.ui.createAgenda = function ({
       if (!window.matchMedia("(max-width: 1150px)").matches)
         transition.left = actions.showAgendaSidebar(
           target ? summaryPage : null,
-          { handoff: target ? contentHandoff : handoff },
+          { handoff: target ? contentHandoff : handoff, startTime },
         );
       transition.toolbar = renderContextToolbar(
         toolbarControls[target ? "agenda" : "attendance"],
@@ -4007,7 +4015,7 @@ WorkTimeApp.ui.createAgenda = function ({
     };
     const startExit = () => {
       if (!valid() || transition.instant) return;
-      const finished = animateDrawerExit();
+      const finished = animateDrawerExit(startTime);
       start();
       return finished;
     };
@@ -4022,6 +4030,7 @@ WorkTimeApp.ui.createAgenda = function ({
             valid,
             instant: transition.instant,
             waitForEnter: true,
+            startTime,
           },
         );
         await settled;
@@ -4055,6 +4064,8 @@ WorkTimeApp.ui.createAgenda = function ({
     }
   }
   function requestMonthMode(target) {
+    if (monthModeTransition && monthModeTransition.target !== target)
+      finishMonthMode(!monthModeTransition.committed);
     monthModeWanted = target;
     if (monthModeTask) return monthModeTask;
     monthModeTask = Promise.resolve()
@@ -4096,14 +4107,19 @@ WorkTimeApp.ui.createAgenda = function ({
       setActive(false);
     });
   }
-  function selectView(view) {
+  let viewRevision = 0;
+  async function selectView(view) {
     if (view === "agenda" && !isDevelopmentEnabled()) return;
     if (model.batchMode || busy) return;
-    if (view === "analysis" && monthModeTask)
-      return monthModeTask.then(() => selectView(view));
-    actions.finishCalendarNavigation();
+    const revision = ++viewRevision;
+    if (view === "analysis" && monthModeTask) {
+      await monthModeTask;
+      if (revision !== viewRevision || disposed || model.batchMode || busy)
+        return;
+    }
     if (monthModeTask && isMonthModeSwitch(view))
       return changeAgendaMode(view === "agenda");
+    actions.finishCalendarNavigation({ settle: false });
     const current = active
       ? "agenda"
       : model.analysisMode

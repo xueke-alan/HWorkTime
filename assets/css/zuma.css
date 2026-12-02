@@ -1,0 +1,199 @@
+.game-content:has(> .game-zuma) {
+  padding: clamp(4px, 0.6vw, 10px);
+}
+.game-zuma {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  container-type: size;
+  color: #344e43;
+  --game-button-fill: #edf5e9;
+  --game-button-edge: #aec8b5;
+}
+.game-zuma [hidden] {
+  display: none !important;
+}
+.zuma-layout {
+  box-sizing: border-box;
+  --zuma-tools: clamp(10rem, 15cqw, 12rem);
+  --zuma-gutter: clamp(0.75rem, 1.6cqw, 1.5rem);
+  width: min(
+    99cqw,
+    calc(
+      min(70rem, max(20rem, (100cqh - 1rem) * 1.61)) + var(--zuma-tools) +
+        var(--zuma-gutter)
+    )
+  );
+  margin-inline: auto;
+  padding-block: 0.35rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--zuma-tools);
+  grid-template-areas: "board tools";
+  align-items: start;
+  gap: var(--zuma-gutter);
+}
+.zuma-board {
+  grid-area: board;
+  min-height: 0;
+  aspect-ratio: 500 / 310;
+  position: relative;
+  overflow: hidden;
+  border-radius: 1rem;
+  border: 1px solid #b9cdb9;
+  background:
+    radial-gradient(ellipse at 25% 5%, #fff9e692, transparent 55%),
+    radial-gradient(circle, #aac6ad50 0.8px, transparent 1.2px) 0 0 / 13px 13px,
+    linear-gradient(140deg, #f5f6e6, #f8fbef 52%, #e1efe3);
+  box-shadow:
+    inset 0 0 0 5px #fffff760,
+    0 3px 12px #405d4312;
+}
+.zuma-board canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  cursor: crosshair;
+}
+.zuma-scenery {
+  pointer-events: none;
+}
+.zuma-damage-edge {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 clamp(20px, 4cqw, 48px) 5px #e77868;
+  opacity: 0;
+  pointer-events: none;
+}
+.game-zuma {
+  align-content: safe center;
+}
+.zuma-panel {
+  grid-area: tools;
+  display: grid;
+  grid-template-areas: "heading" "chapter" "controls" "stats" "notice";
+  align-content: start;
+  min-width: 0;
+  row-gap: 0.5rem;
+}
+.zuma-heading,
+.zuma-chapter,
+.zuma-panel p,
+.zuma-course-heading {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.zuma-heading {
+  grid-area: heading;
+  font-size: 1.15rem;
+}
+.zuma-chapter {
+  grid-area: chapter;
+}
+.zuma-chapter,
+.zuma-panel p,
+.zuma-stats dt {
+  color: var(--muted);
+  font: 500 var(--text-small) / 1.45 var(--font-ui);
+}
+.zuma-panel > [role="status"] {
+  grid-area: notice;
+}
+.zuma-controls {
+  grid-area: controls;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem;
+}
+.zuma-panel .game-icon-button {
+  min-width: 0;
+  width: 2.3rem;
+  border: 0;
+  background: transparent;
+  --game-button-hover: var(--accent-light);
+}
+.zuma-stats {
+  grid-area: stats;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin: 0.2rem 0 0;
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--line);
+}
+.zuma-stats dd {
+  margin: 0.2rem 0 0;
+  font: 650 1.45rem / 1.1 var(--font-numeric);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.zuma-course-heading {
+  margin-bottom: 0.75rem;
+  font-size: 1rem;
+}
+.zuma-cover,
+.zuma-pause {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  text-align: center;
+}
+.zuma-cover {
+  gap: 0.55rem;
+  padding: 1rem;
+  background: #f5f8eada;
+}
+.zuma-cover h3,
+.zuma-cover p {
+  margin: 0;
+}
+.zuma-cover p {
+  max-width: 22em;
+  font-size: var(--text-small);
+}
+.zuma-cover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem;
+}
+@container (max-width: 880px) {
+  .zuma-layout {
+    width: min(99cqw, max(16rem, (100cqh - 5rem) * 1.61));
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "tools" "board";
+  }
+  .zuma-panel {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "heading stats controls" "chapter stats controls";
+    align-items: center;
+    column-gap: 0.6rem;
+    row-gap: 0.1rem;
+  }
+  .zuma-panel > [role="status"] {
+    grid-area: auto;
+    grid-column: 1 / -1;
+  }
+  .zuma-stats {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+}
+@container (max-width: 520px) {
+  .zuma-panel {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "heading controls" "chapter stats";
+  }
+  .zuma-controls {
+    justify-content: end;
+  }
+  .zuma-stats dd {
+    font-size: 1.15rem;
+  }
+}

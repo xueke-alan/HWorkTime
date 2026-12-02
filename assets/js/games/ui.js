@@ -218,21 +218,54 @@ WorkTimeApp.games.matchRecordTitle = function (id, record, date) {
   const t = (name, params) =>
     WorkTimeApp.i18n.t("games.history." + name, params);
   const config = record.config;
+  if (id === "game-chess" || id === "game-connect-four") {
+    const detail = WorkTimeApp.i18n.t("games.chess." + config.difficulty);
+    const result = record.winner
+      ? t(record.winner === config.human ? "victory" : "defeat")
+      : WorkTimeApp.i18n.t("games.gomoku.draw");
+    return t("matchRecord", { date, detail, result });
+  }
+  if (id === "game-junqi" || id === "game-reversi" || id === "game-draughts") {
+    const detail =
+      config.mode === "local"
+        ? t("local")
+        : WorkTimeApp.i18n.t("games.gomoku.ai" + config.difficulty);
+    const side = WorkTimeApp.i18n.t(
+      id === "game-junqi"
+        ? "games.jungle." + (record.winner === 1 ? "red" : "blue")
+        : "games.reversi." +
+            (record.winner === (id === "game-draughts" ? -1 : 1)
+              ? "black"
+              : "white"),
+    );
+    const result = !record.winner
+      ? WorkTimeApp.i18n.t("games.gomoku.draw")
+      : config.mode === "local"
+        ? t("sideVictory", { side })
+        : t(record.winner === config.human ? "victory" : "defeat");
+    return t("matchRecord", { date, detail, result });
+  }
   let detail, result;
   if (config.mode === "local") {
     detail = t("local");
     const side =
-      id === "game-jungle"
+      id === "game-chinese-checkers"
         ? WorkTimeApp.i18n.t(
-            "games.jungle." + (record.winner === 1 ? "red" : "blue"),
+            "games.chineseCheckers." +
+              WorkTimeApp.games.chineseCheckersRules.colors[record.winner],
           )
-        : t(record.winner === 1 ? "xSide" : "oSide");
+        : id === "game-jungle"
+          ? WorkTimeApp.i18n.t(
+              "games.jungle." + (record.winner === 1 ? "red" : "blue"),
+            )
+          : t(record.winner === 1 ? "xSide" : "oSide");
     result = t("sideVictory", { side });
   } else {
     const prefix = {
       "game-xiangqi": "xiangqi.ai",
       "game-gomoku": "gomoku.ai",
       "game-jungle": "jungle.",
+      "game-chinese-checkers": "gomoku.ai",
       "game-ultimate-ttt": "uttt.",
     }[id];
     detail = WorkTimeApp.i18n.t("games." + prefix + config.difficulty);
@@ -240,7 +273,28 @@ WorkTimeApp.games.matchRecordTitle = function (id, record, date) {
       id === "game-xiangqi" ? (config.humanRed ? 1 : -1) : config.human;
     result = t(record.winner === human ? "victory" : "defeat");
   }
+  if (id === "game-chinese-checkers") {
+    const seats = WorkTimeApp.i18n.t("games.chineseCheckers.players", {
+      count: config.players ?? 2,
+    });
+    detail =
+      seats +
+      " · " +
+      (config.mode === "local"
+        ? WorkTimeApp.i18n.t("games.chineseCheckers.local")
+        : detail);
+  }
   return t("matchRecord", { date, detail, result });
+};
+
+WorkTimeApp.games.createThinkingIndicator = function (host, className) {
+  const indicator = WorkTimeApp.ui.native.createElement("div");
+  indicator.className = className;
+  indicator.setAttribute("aria-hidden", "true");
+  indicator.innerHTML =
+    '<svg class="game-thinking-icon" viewBox="0 0 24 24" focusable="false"><use href="#icon-thinking-gear"/></svg>';
+  host.append(indicator);
+  return indicator;
 };
 
 // Presentation pacing is independent of search strength.
@@ -318,7 +372,12 @@ WorkTimeApp.games.paintCounter = function (element, value) {
   if (element.style.fontSize !== size) element.style.fontSize = size;
   if (element.dataset.hintText !== text) element.dataset.hintText = text;
 };
-WorkTimeApp.games.createLevelPage = function (root, id, signal) {
+WorkTimeApp.games.createLevelPage = function (
+  root,
+  id,
+  signal,
+  titleKey = "games.levelStatus.choose",
+) {
   function node(parent, tag, className) {
     const element = WorkTimeApp.ui.native.createElement(tag);
     element.className = className;
@@ -368,11 +427,18 @@ WorkTimeApp.games.createLevelPage = function (root, id, signal) {
     once: true,
   });
   const compat = WorkTimeApp.ui.animationCompat;
-  let selectedCategory, animation;
+  let selectedCategory, selectedOrder, animation;
   signal?.addEventListener("abort", () => animation?.cancel(), { once: true });
-  function selectCategory(key) {
+  function selectCategory(key, order) {
+    if (signal?.aborted) return;
     const changed = selectedCategory !== undefined && selectedCategory !== key;
+    const direction =
+      Number.isFinite(selectedOrder) && Number.isFinite(order)
+        ? Math.sign(selectedOrder - order)
+        : 0;
     selectedCategory = key;
+    selectedOrder = order;
+    entries.dataset.category = String(key);
     if (!changed) return;
     animation?.cancel();
     entries.scrollTop = 0;
@@ -380,8 +446,8 @@ WorkTimeApp.games.createLevelPage = function (root, id, signal) {
     animation = compat.animate(
       entries,
       [
-        { opacity: 0, transform: "translateX(14px)" },
-        { opacity: 1, transform: "translateX(0)" },
+        { opacity: 0, transform: `translateX(${direction * 14}px)` },
+        { opacity: 1, transform: "translateX(0px)" },
       ],
       { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
     );
@@ -391,6 +457,7 @@ WorkTimeApp.games.createLevelPage = function (root, id, signal) {
     const cards = [...grid.children];
     const buttons = [];
     function reveal(index) {
+      if (signal?.aborted) return;
       const range = Math.floor(index / size);
       buttons.forEach((button, i) => {
         button.setAttribute("aria-pressed", String(i === range));
@@ -398,7 +465,7 @@ WorkTimeApp.games.createLevelPage = function (root, id, signal) {
       cards.forEach((card, i) => {
         card.hidden = Math.floor(i / size) !== range;
       });
-      selectCategory(range);
+      selectCategory(range, range);
     }
     for (let start = 0; start < cards.length; start += size) {
       const button = node(categories, "button", "game-button");
@@ -428,7 +495,7 @@ WorkTimeApp.games.createLevelPage = function (root, id, signal) {
       back.hidden = !callback;
     },
     refresh() {
-      title.textContent = WorkTimeApp.i18n.t("games.levelStatus.choose");
+      title.textContent = WorkTimeApp.i18n.t(titleKey);
       const label = WorkTimeApp.i18n.t("games.levelStatus.returnGame");
       back.dataset.hintText = label;
       back.setAttribute("aria-label", label);

@@ -1,0 +1,1042 @@
+.game-battleship {
+  container-type: inline-size;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: clamp(0.65rem, 2%, 1.5rem);
+  border-radius: var(--ui-radius);
+  color: #283d34;
+  background: transparent;
+  font-family: var(--font-ui);
+  --sea-line: #c3d4c8;
+  --sea-muted: #506459;
+}
+.game-battleship :is(h3, h4, p, fieldset) {
+  margin: 0;
+}
+.game-battleship :is(h3, h4, legend, strong) {
+  color: inherit;
+}
+.game-battleship h3 {
+  font-size: 1.45rem;
+}
+.game-battleship h4,
+.game-battleship legend {
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+.game-battleship .game-button {
+  color: #354f40;
+  border-color: var(--sea-line);
+  background: #fff;
+  height: auto;
+  min-height: 2.2rem;
+  white-space: normal;
+}
+.game-battleship .game-button:hover {
+  color: #284e38;
+  background: #ecf4e9;
+}
+.game-battleship .game-button[aria-pressed="true"],
+.game-battleship [data-action="start"],
+.game-battleship [data-action="ready"] {
+  background: #d8eada;
+  border-color: #99b9a3;
+  color: #254834;
+}
+.sea-card,
+.sea-rosters,
+.sea-score {
+  border: 1px solid var(--sea-line);
+  background: #fafbf7;
+  border-radius: 0.75rem;
+}
+.sea-card {
+  display: grid;
+  align-content: center;
+  gap: 1rem;
+  padding: clamp(1rem, 3cqw, 2rem);
+}
+.game-battleship .game-level-page {
+  gap: 1.25rem;
+}
+.game-battleship .game-level-categories {
+  grid-auto-rows: 2.75rem;
+}
+.sea-settings {
+  display: grid;
+  gap: 1.25rem;
+  max-width: 30rem;
+  margin-inline: auto;
+  padding: 1rem;
+}
+.game-battleship .sea-settings h4 {
+  font-size: 1.45rem;
+  line-height: 1.2;
+}
+.sea-settings p {
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: var(--sea-muted);
+}
+.sea-settings .sea-choices legend {
+  margin-bottom: 0.65rem;
+}
+.sea-level-choices,
+.sea-rule-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  max-width: 17rem;
+}
+.sea-rule-choices {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.sea-settings .sea-choices button {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0.4rem;
+  justify-content: center;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.sea-level-choices button {
+  aspect-ratio: 1;
+}
+.game-battleship .sea-rule-choices button {
+  min-height: 4.5rem;
+}
+.game-battleship .game-level-page [aria-pressed="true"] {
+  background: var(--ui-accent, var(--accent));
+  border-color: var(--ui-accent, var(--accent));
+  color: var(--ui-on-accent, white);
+}
+.game-battleship .sea-settings [data-action="start"] {
+  min-height: 3rem;
+  padding-inline: 1.5rem;
+}
+@container (max-width: 640px) {
+  .game-battleship .game-level-page-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .game-battleship .game-level-categories {
+    border-inline-end: 0;
+    padding-inline-end: 3px;
+  }
+  .sea-settings {
+    gap: 1rem;
+    padding: 0.75rem;
+  }
+}
+.sea-card p,
+.sea-score span,
+.sea-status span {
+  color: var(--sea-muted);
+  font-size: 0.88rem;
+}
+.sea-choices {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.sea-choices legend {
+  margin-bottom: 0.4rem;
+}
+.sea-choices button {
+  margin: 0 0.35rem 0.35rem 0;
+}
+.sea-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.sea-layout {
+  --sea-column-gap: clamp(0.65rem, 2cqw, 1.25rem);
+  width: min(100%, 63rem, calc(140vh - 12rem));
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 0.64fr) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sea-column-gap);
+}
+.sea-scores,
+.sea-rosters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.sea-scores {
+  margin-top: 0.45rem;
+}
+.sea-score {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.45rem 0.8rem;
+}
+.sea-chart {
+  min-width: 0;
+}
+.sea-chart h4 {
+  margin: 0 0 0.35rem 0.25rem;
+}
+.sea-grid {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 0.48fr repeat(var(--sea-size), minmax(0, 1fr));
+  grid-template-rows: 0.48fr repeat(var(--sea-size), minmax(0, 1fr));
+  aspect-ratio: 1;
+  padding: 0.3rem 0.45rem 0.45rem 0.15rem;
+  border: 1px solid var(--sea-frame-edge, #a9c0b2);
+  border-radius: 0.7rem;
+  background: var(--sea-frame, #f7faf4);
+  box-sizing: border-box;
+}
+.sea-grid::before {
+  content: "";
+  position: absolute;
+  grid-area: 2 / 2 / -1 / -1;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--sea-water, #e2f1e9);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='160' viewBox='0 0 320 160'%3E%3Cg fill='none' stroke='%23fff' stroke-opacity='.52' stroke-width='1.3' stroke-linecap='round'%3E%3Cpath d='M14 43q17-4 35-1t32 0m7-1 8-1M171 22q14 3 25 1t26-2M119 108q24-5 46-1t41 0M251 77q12-3 25-1m-237 60q11 2 22 0'/%3E%3C/g%3E%3C/svg%3E"),
+    radial-gradient(
+      ellipse at 20% 25%,
+      var(--sea-light, #eff7eebb),
+      transparent 65%
+    ),
+    linear-gradient(
+      153deg,
+      var(--sea-shallows, #deeee4),
+      var(--sea-water, #e7f2eb) 50%,
+      var(--sea-deep, #d8eae2)
+    );
+  background-size:
+    23rem 11.5rem,
+    cover,
+    cover;
+  animation: sea-tide 18s ease-in-out infinite alternate;
+}
+@keyframes sea-tide {
+  to {
+    background-position:
+      1.8rem 0.35rem,
+      0 0,
+      0 0;
+  }
+}
+.sea-axis {
+  display: grid;
+  place-items: center;
+  color: #465d50;
+  font: 650 clamp(0.52rem, 1.6cqw, 1rem)/1 var(--font-numeric);
+}
+.game-battleship .sea-grid .sea-cell {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  appearance: none;
+  transform: none;
+  background: transparent;
+  background-image: var(--sea-aim, none);
+  background-size: 96% 96%;
+  background-position: center;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 0 0 0.5px var(--sea-grid-line, #9fbcae);
+  transition: background-color 120ms ease-out;
+  -webkit-tap-highlight-color: transparent;
+}
+button.sea-cell {
+  cursor: crosshair;
+  touch-action: manipulation;
+}
+.sea-player-waters .sea-cell[aria-disabled="true"] {
+  cursor: default;
+}
+@media (hover: hover) {
+  .game-battleship
+    .sea-grid
+    button.sea-cell[aria-disabled="false"]:where(
+      :not([data-drop="blocked"])
+    ):hover {
+    background-color: #77a88740;
+    transition-delay: 45ms;
+  }
+}
+.game-battleship .game-button:focus-visible {
+  outline: 3px solid #327554;
+  outline-offset: -3px;
+  z-index: 2;
+}
+.sea-cell:is(.last, :focus-visible) {
+  --sea-aim: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cg fill='none' stroke='%23507160' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M5.4 12.6a11.2 11.2 0 0 1 7.2-7.2m6.8 0a11.2 11.2 0 0 1 7.2 7.2m0 6.8a11.2 11.2 0 0 1-7.2 7.2m-6.8 0a11.2 11.2 0 0 1-7.2-7.2M16 2.5v5m13 8.5h-5M16 29.5v-5M3 16h5'/%3E%3C/g%3E%3C/svg%3E");
+}
+.game-battleship .sea-grid .sea-cell:focus-visible {
+  outline: none;
+  background-color: #adceb588;
+}
+@media (forced-colors: active) {
+  .game-battleship .sea-grid .sea-cell:is(.last, :focus-visible) {
+    outline: 2px dashed Highlight;
+    outline-offset: -2px;
+  }
+}
+.sea-cell::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.sea-cell[data-mark="clear"]::after {
+  width: 16%;
+  height: 16%;
+  border-radius: 50%;
+  background: #739285;
+  animation: sea-clear-breathe 3.6s ease-in-out infinite;
+}
+.sea-cell[data-mark="miss"]::after {
+  width: 46%;
+  height: 46%;
+  box-sizing: border-box;
+  border: 2px solid #648a79;
+  border-radius: 50%;
+  background: radial-gradient(circle, #617e6f 0 28%, transparent 32%);
+}
+.sea-cell[data-mark="hit"]::after,
+.sea-cell[data-mark="sunk"]::after {
+  width: 70%;
+  height: 70%;
+  background:
+    linear-gradient(45deg, transparent 43%, #ad3923 44% 56%, transparent 57%),
+    linear-gradient(-45deg, transparent 43%, #ad3923 44% 56%, transparent 57%);
+}
+.sea-ship-slot {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  container-type: size;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  pointer-events: none;
+}
+.sea-preview-layer {
+  position: absolute;
+  grid-area: 2 / 2 / -1 / -1;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+}
+.sea-preview-layer .sea-ship-slot {
+  inset: auto;
+}
+.sea-preview-layer .sea-hull {
+  opacity: 0.86;
+  animation: none;
+}
+.sea-preview-layer .sea-ship-slot[data-drop="blocked"] {
+  background: #c748391c;
+  box-shadow: inset 0 0 0 2px #ae493e;
+}
+.sea-preview-layer .sea-ship-slot[data-drop="blocked"] .sea-hull {
+  filter: sepia(1) saturate(4) hue-rotate(316deg) drop-shadow(0 0 2px #a92e27);
+}
+.game-battleship .sea-deploy .sea-cell {
+  cursor: default;
+}
+.game-battleship .sea-deploy .sea-cell[data-occupied] {
+  cursor: grab;
+}
+.game-battleship .sea-deploy .sea-cell[data-drop] {
+  cursor: grabbing;
+}
+.game-battleship .sea-deploy .sea-grid .sea-cell[data-drop="blocked"] {
+  cursor: not-allowed;
+  background-color: #c7483936;
+}
+.sea-placement .sea-notice {
+  min-height: 1.5em;
+}
+.sea-hull {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  --outline: #424e53;
+  --metal: #718384;
+  --deck: #d6bf96;
+  --shape: polygon(
+    2% 50%,
+    6% 37%,
+    17% 21%,
+    30% 15%,
+    71% 15%,
+    88% 23%,
+    96% 35%,
+    98% 43%,
+    98% 57%,
+    96% 65%,
+    88% 77%,
+    71% 85%,
+    30% 85%,
+    17% 79%,
+    6% 63%
+  );
+  filter: drop-shadow(0 1px 1px #354b423d);
+  animation: sea-bob 4s ease-in-out infinite alternate;
+}
+.sea-ship-slot[data-axis="v"] .sea-hull {
+  width: 100cqh;
+  height: 100cqw;
+  rotate: 90deg;
+}
+.sea-hull > i {
+  position: absolute;
+  display: block;
+  box-sizing: border-box;
+}
+.sea-keel,
+.sea-deck {
+  clip-path: var(--shape);
+}
+.sea-keel {
+  inset: 0;
+  background: linear-gradient(#e3e8dd, var(--metal) 24%, var(--outline) 80%);
+}
+.sea-deck {
+  inset: 6% 1.2% 8%;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 3px, #453c2614 3px 4px),
+    linear-gradient(#f4ecda, var(--deck) 35% 65%, #a79b81);
+}
+.sea-ship-slot.selected .sea-hull {
+  filter: drop-shadow(0 0 1px #855f16) drop-shadow(0 0 2px #e8ac37);
+}
+.sea-ship-slot[data-sunk="true"] .sea-hull {
+  filter: grayscale(0.75) sepia(0.4) opacity(0.72);
+  animation: none;
+}
+/* Flat flight deck, offset island and parked aircraft. */
+.sea-carrier {
+  --shape: polygon(
+    2% 39%,
+    7% 23%,
+    21% 23%,
+    29% 10%,
+    48% 10%,
+    52% 17%,
+    88% 17%,
+    97% 26%,
+    98% 63%,
+    93% 77%,
+    62% 77%,
+    51% 88%,
+    26% 88%,
+    18% 78%,
+    6% 77%,
+    2% 65%
+  );
+  --outline: #424f51;
+}
+.sea-carrier .sea-deck {
+  background: linear-gradient(#a5b0a9, #778788 60%, #94a09a);
+}
+.sea-runway {
+  left: 8%;
+  top: 44%;
+  width: 81%;
+  height: 22%;
+  border-block: 1px solid #eee6c8;
+  background:
+    repeating-linear-gradient(90deg, #f3e6b6 0 7%, transparent 7% 11%) center /
+      100% 1px no-repeat,
+    #58696a;
+  transform: skewY(-2deg);
+}
+.sea-island,
+.sea-bridge {
+  background: linear-gradient(
+    0deg,
+    #566361 0 15%,
+    #a3b2af 18% 50%,
+    #e8e9df 55% 78%,
+    #819391 80%
+  );
+  border: 1px solid #566662;
+  border-radius: 22% 14% 16% 22%;
+  box-shadow: 0 1px 1px #303b3840;
+}
+.sea-island {
+  left: 55%;
+  top: 19%;
+  width: 20%;
+  height: 18%;
+}
+.sea-plane {
+  left: 23%;
+  top: 23%;
+  width: 8%;
+  height: 24%;
+  background: #f9efce;
+  clip-path: polygon(
+    0 49%,
+    35% 38%,
+    53% 0,
+    64% 0,
+    56% 39%,
+    80% 39%,
+    94% 23%,
+    100% 23%,
+    95% 51%,
+    100% 78%,
+    94% 78%,
+    80% 62%,
+    56% 62%,
+    64% 100%,
+    53% 100%,
+    35% 61%
+  );
+}
+.sea-plane + .sea-plane {
+  left: 34%;
+}
+/* Armoured gunhouses sit above the planked deck. */
+.sea-turret {
+  left: 18%;
+  top: 35%;
+  width: 9%;
+  height: 30%;
+  border: 1px solid #545e59;
+  border-radius: 40% 27% 27% 40%;
+  background: linear-gradient(#e4dfc9, #9faaa1);
+}
+.sea-turret::before {
+  content: "";
+  position: absolute;
+  right: 88%;
+  top: 22%;
+  width: 84%;
+  height: 54%;
+  border-block: 1px solid #495653;
+}
+.sea-turret:last-child {
+  left: 77%;
+  rotate: 180deg;
+}
+.sea-battleship .sea-turret + .sea-turret {
+  left: 32%;
+}
+.sea-bridge {
+  left: 45%;
+  top: 28%;
+  width: 15%;
+  height: 44%;
+  clip-path: polygon(
+    0 28%,
+    24% 0,
+    81% 0,
+    100% 22%,
+    100% 78%,
+    81% 100%,
+    24% 100%,
+    0 72%
+  );
+}
+.sea-bridge::after {
+  content: "";
+  position: absolute;
+  inset: 23% 28%;
+  background: #4d6565;
+  border-radius: 24%;
+  border-left: 1px solid #f6f0d7;
+}
+.sea-funnel {
+  left: 61%;
+  top: 32%;
+  width: 8%;
+  height: 36%;
+  border: 1px solid #65736b;
+  border-radius: 35%;
+  background: radial-gradient(
+    ellipse,
+    #3f4a49 0 32%,
+    #a9b1a5 38% 60%,
+    #d3d3bd 74%
+  );
+}
+/* Split copper funnels and a slim hull distinguish the cruiser. */
+.sea-cruiser {
+  --shape: polygon(
+    2% 50%,
+    16% 29%,
+    38% 20%,
+    68% 20%,
+    87% 28%,
+    98% 43%,
+    98% 57%,
+    87% 72%,
+    68% 80%,
+    38% 80%,
+    16% 71%
+  );
+  --deck: #cfb08c;
+  --metal: #9a806a;
+}
+.sea-cruiser .sea-bridge {
+  left: 31%;
+  top: 31%;
+  height: 38%;
+  width: 16%;
+}
+.sea-cruiser .sea-funnel {
+  left: 50%;
+  top: 34%;
+  height: 32%;
+  background: radial-gradient(
+    ellipse,
+    #433e39 0 33%,
+    #b2805f 40% 68%,
+    #dcc2a0 75%
+  );
+}
+.sea-cruiser .sea-funnel + .sea-funnel {
+  left: 62%;
+}
+/* A graphite casing, raised sail and stern diving planes. */
+.sea-submarine {
+  --shape: ellipse(46% 25% at 48% 50%);
+  --metal: #637276;
+  --outline: #39474b;
+}
+.sea-submarine .sea-deck {
+  inset: 5% 4% 9% 1%;
+  background: linear-gradient(
+    #414f54 8%,
+    #95a49d 34%,
+    #54686b 58%,
+    #354448 82%
+  );
+}
+.sea-fins {
+  left: 78%;
+  top: 16%;
+  width: 17%;
+  height: 68%;
+  background: linear-gradient(90deg, #788888, #435559);
+  clip-path: polygon(
+    5% 10%,
+    35% 0,
+    60% 37%,
+    100% 44%,
+    100% 56%,
+    60% 63%,
+    35% 100%,
+    5% 90%,
+    23% 54%,
+    23% 46%
+  );
+}
+.sea-sail {
+  left: 38%;
+  top: 36%;
+  width: 21%;
+  height: 27%;
+  border-radius: 55% 35% 35% 55%;
+  border: 1px solid #303f43;
+  background: linear-gradient(#bdc9bf, #6e807e 55%, #435356);
+}
+.sea-sail::after {
+  content: "";
+  position: absolute;
+  left: 27%;
+  top: 15%;
+  width: 18%;
+  height: 35%;
+  border-radius: 50%;
+  background: #edc578;
+}
+.sea-hatch {
+  left: 23%;
+  top: 43%;
+  width: 5%;
+  height: 14%;
+  border: 1px solid #b3bcab;
+  border-radius: 50%;
+}
+.sea-sail + .sea-hatch {
+  left: 68%;
+}
+/* Short faceted bow and an open stern landing pad. */
+.sea-destroyer {
+  --shape: polygon(
+    2% 50%,
+    23% 25%,
+    43% 22%,
+    61% 25%,
+    91% 27%,
+    98% 36%,
+    98% 64%,
+    91% 73%,
+    61% 75%,
+    43% 78%,
+    23% 75%
+  );
+  --metal: #6c8a82;
+}
+.sea-destroyer .sea-deck {
+  background: linear-gradient(#ccd7ca, #9eb6a9 60%, #829b90);
+}
+.sea-destroyer .sea-turret {
+  left: 21%;
+  top: 39%;
+  width: 11%;
+  height: 23%;
+}
+.sea-destroyer .sea-bridge {
+  left: 38%;
+  top: 30%;
+  width: 20%;
+  height: 40%;
+}
+.sea-destroyer .sea-funnel {
+  left: 59%;
+  top: 37%;
+  width: 8%;
+  height: 26%;
+}
+.sea-landing {
+  left: 72%;
+  top: 34%;
+  width: 17%;
+  height: 32%;
+  border: 1px solid #f3f1cf;
+  border-radius: 50%;
+  background: linear-gradient(#f2eccf, #f2eccf) center / 40% 1px no-repeat;
+}
+@keyframes sea-bob {
+  to {
+    transform: translate(var(--sea-bob-x, 0px), var(--sea-bob-y, 0.7px));
+  }
+}
+/* A shot triggers the entry effects only on newly marked squares. */
+.sea-cell[data-impact]::before {
+  content: "";
+  position: absolute;
+  inset: 12%;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  border: 2px solid #5b9a86;
+  border-radius: 50%;
+  animation: sea-ripple 580ms ease-out;
+}
+.sea-cell:is([data-impact="hit"], [data-impact="sunk"])::before {
+  border-color: #bd592d;
+  background: radial-gradient(
+    circle,
+    #fff5c3 0 13%,
+    #df9d5566 18% 36%,
+    transparent 63%
+  );
+  box-shadow: 0 0 0 3px #e5a25366;
+  animation: sea-strike 560ms ease-out;
+}
+.sea-cell[data-impact="sunk"]::before {
+  animation-duration: 680ms;
+}
+.sea-cell[data-impact]::after {
+  animation: sea-mark-in 340ms ease-out;
+}
+.sea-cell[data-mark="clear"]::before {
+  content: "";
+  position: absolute;
+  inset: 30%;
+  border: 1px solid #5f927f;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  animation: sea-clear-ring 3.6s ease-out infinite;
+}
+.sea-cell.sea-new-clear::before {
+  animation:
+    sea-ripple 720ms ease-out,
+    sea-clear-ring 3.6s ease-out 720ms infinite;
+}
+.sea-cell.sea-new-clear::after {
+  animation:
+    sea-mark-in 450ms ease-out,
+    sea-clear-breathe 3.6s ease-in-out 720ms infinite;
+}
+@keyframes sea-clear-breathe {
+  0%,
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    opacity: 0.8;
+    transform: translate(0.8px, -1px) scale(1.15);
+  }
+}
+@keyframes sea-clear-ring {
+  0%,
+  30% {
+    opacity: 0;
+    transform: translate(0.5px, -0.7px) scale(0.42);
+  }
+  45% {
+    opacity: 0.42;
+  }
+  86%,
+  100% {
+    opacity: 0;
+    transform: translate(1px, -1px) scale(1.15);
+  }
+}
+.sea-ship-slot.sea-new-wreck .sea-hull {
+  animation: sea-settle 540ms ease-out;
+}
+@keyframes sea-ripple {
+  from {
+    opacity: 0.9;
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.3);
+  }
+}
+@keyframes sea-strike {
+  0% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  18% {
+    opacity: 1;
+    transform: scale(0.82);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+@keyframes sea-mark-in {
+  from {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+  65% {
+    transform: scale(1.1);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes sea-settle {
+  from {
+    transform: translateY(-1.5px);
+  }
+  50% {
+    transform: translateY(1px);
+  }
+  to {
+    transform: none;
+  }
+}
+.sea-rosters {
+  margin-top: 0.5rem;
+  padding: 0.55rem;
+}
+.sea-roster h4 {
+  margin-bottom: 0.3rem;
+}
+.sea-vessel {
+  display: flex;
+  gap: 0.3rem;
+  align-items: center;
+  color: var(--sea-muted);
+  font-size: 0.72rem;
+}
+.sea-segments {
+  width: 2.25rem;
+  display: flex;
+  gap: 1px;
+  flex-shrink: 0;
+}
+.sea-segments i {
+  width: 0.36rem;
+  height: 0.6rem;
+  border-radius: 2px;
+  background: #92947c;
+  transition: background-color 300ms;
+}
+.sea-segments[data-sunk="true"] i {
+  background: #b06d51;
+}
+.sea-footer {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0.65rem;
+}
+.sea-status {
+  display: grid;
+  gap: 0.1rem;
+}
+.sea-notice {
+  color: #845b22;
+}
+.game-battleship:has(> .sea-local-match) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: safe center;
+}
+.sea-local-match {
+  --sea-board-gap: clamp(0.5rem, 1.2cqw, 1rem);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) clamp(9rem, 14cqw, 12rem);
+  grid-template-areas:
+    "one two ."
+    "one two info";
+  align-items: start;
+  column-gap: var(--sea-board-gap);
+  width: min(100%, 86rem, calc(200vh - 8rem));
+  margin-inline: auto;
+}
+.sea-player-waters,
+.sea-player-waters > .sea-chart {
+  display: grid;
+  grid-template-rows: subgrid;
+  align-self: stretch;
+  align-items: start;
+}
+.sea-player-waters > .sea-chart {
+  grid-row: span 2;
+}
+.sea-player-waters[data-player="1"] {
+  grid-area: one;
+}
+.sea-player-waters[data-player="2"] {
+  grid-area: two;
+  --sea-frame-edge: #aabfce;
+  --sea-frame: #f4f8fb;
+  --sea-grid-line: #a5bdce;
+  --sea-light: #f4faffbb;
+  --sea-shallows: #ddecf6;
+  --sea-water: #e7f2f8;
+  --sea-deep: #d6e7f2;
+}
+.sea-player-waters[data-player="2"] :is(h4, .sea-axis),
+.sea-player-card[data-player="2"] h4 {
+  color: #425e71;
+}
+.sea-match-info {
+  grid-area: info;
+  display: grid;
+  gap: 0.55rem;
+}
+.sea-player-card {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--sea-line);
+  border-radius: 0.65rem;
+  background: #f7faf6;
+}
+.sea-player-card[data-player="2"] {
+  border-color: #c3d5e1;
+  background: #f4f8fb;
+}
+.sea-player-card .sea-score {
+  margin-top: 0.4rem;
+  padding: 0.4rem 0 0;
+  border: 0;
+  border-top: 1px solid #6b848633;
+  border-radius: 0;
+  background: transparent;
+}
+.sea-match-info .sea-footer {
+  flex-direction: column;
+  align-items: stretch;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 740px) {
+  .sea-local-match {
+    grid-template-columns: minmax(0, 1fr) clamp(7rem, 27cqw, 10rem);
+    grid-template-areas:
+      "one ."
+      "one info"
+      "two info"
+      "two info";
+  }
+  .sea-player-waters[data-player="2"] .sea-chart h4 {
+    padding-block-start: var(--sea-board-gap);
+  }
+  .sea-match-info {
+    position: sticky;
+    top: 0;
+  }
+}
+@container (width > 640px) {
+  .sea-layout:not(.sea-placement) {
+    width: min(100%, 66rem, calc(140vh - 12rem));
+    /* Reserve the difference in height between the roster and the firing controls. */
+    grid-template-columns:
+      minmax(0, calc((100% - var(--sea-column-gap) - 9rem) / 2))
+      minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .sea-port {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+  }
+  .sea-port .sea-roster,
+  .sea-starboard {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+}
+@container (max-width: 640px) {
+  .sea-layout {
+    grid-template-columns: 1fr;
+  }
+  .sea-starboard {
+    grid-row: 1;
+  }
+  .sea-port {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .sea-rosters {
+    margin-top: 0;
+    grid-template-columns: 1fr;
+  }
+  .sea-scores {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .sea-placement .sea-card {
+    gap: 0.5rem;
+  }
+}

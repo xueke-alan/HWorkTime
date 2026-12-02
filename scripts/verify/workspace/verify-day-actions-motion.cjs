@@ -4,8 +4,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const ts = require("typescript");
+const acorn = require("acorn");
 const root = path.resolve(__dirname, "../../..");
-const compiled = ts.transpileModule(
+let compiled = ts.transpileModule(
   fs.readFileSync(
     path.join(root, "src/workspace/day-actions-motion.ts"),
     "utf8",
@@ -17,12 +18,73 @@ const compiled = ts.transpileModule(
     },
   },
 ).outputText;
+if (process.argv.includes("--published")) {
+  const directory = path.join(root, "_site/workspace/assets");
+  for (const file of fs
+    .readdirSync(directory)
+    .filter((file) => file.endsWith(".js"))) {
+    const source = fs.readFileSync(path.join(directory, file), "utf8");
+    if (!source.includes("cancelDayActionsTransition")) continue;
+    const program = acorn.parse(source, {
+      ecmaVersion: "latest",
+      sourceType: "module",
+    });
+    const names = new Map();
+    function visit(node) {
+      if (!node || typeof node !== "object") return;
+      if (
+        node.type === "Property" &&
+        ["transitionDayActions", "cancelDayActionsTransition"].includes(
+          node.key?.name,
+        )
+      )
+        names.set(node.key.name, node.value);
+      for (const value of Object.values(node)) {
+        if (Array.isArray(value)) value.forEach(visit);
+        else if (value && typeof value === "object") visit(value);
+      }
+    }
+    visit(program);
+    if (names.size !== 2) continue;
+    for (const [key, value] of names) {
+      if (value.type === "Identifier")
+        names.set(
+          key,
+          program.body.find(
+            (node) =>
+              node.type === "FunctionDeclaration" &&
+              node.id.name === value.name,
+          ),
+        );
+    }
+    const cancel = names.get("cancelDayActionsTransition");
+    const transition = names.get("transitionDayActions");
+    if (!cancel || !transition) continue;
+    const map = source
+      .slice(cancel.body.start, cancel.body.end)
+      .match(/([\w$]+)\.get\(/)?.[1];
+    assert(map, "Published day-actions controller retains its effect map");
+    compiled =
+      `const ${map} = new WeakMap();\n` +
+      source.slice(cancel.start, cancel.end) +
+      "\n" +
+      `exports.cancelDayActionsTransition = ${cancel.id.name};\n` +
+      `exports.transitionDayActions = (${source.slice(transition.start, transition.end)});`;
+    break;
+  }
+  assert.match(
+    compiled,
+    /^const [\w$]+ = new WeakMap\(\);/,
+    "Published workspace exports both day-actions controllers",
+  );
+}
 const flush = () => new Promise(setImmediate);
 function fixture() {
   const effects = [],
     timers = new Map(),
     captured = {},
-    reveals = [];
+    reveals = [],
+    focusRequests = [];
   let sequence = 0,
     reduced = false;
   const exports = {};
@@ -39,6 +101,7 @@ function fixture() {
   });
   const document = {
     hidden: false,
+    timeline: { currentTime: 42 },
     defaultView: { matchMedia: () => ({ matches: reduced }) },
   };
   function glyph(id, firstIcon = false) {
@@ -113,10 +176,11 @@ function fixture() {
       normal,
       panel,
       open,
-      () => {
+      (allowFocus = true) => {
         normal.hidden = open;
         panel.hidden = !open;
         reveals.push(open);
+        focusRequests.push(allowFocus);
         assert.notEqual(
           normal.hidden,
           panel.hidden,
@@ -129,6 +193,7 @@ function fixture() {
     effects,
     captured,
     reveals,
+    focusRequests,
     normal,
     panel,
     document,
@@ -138,7 +203,7 @@ function fixture() {
     reduce() {
       reduced = true;
     },
-    cancel: () => exports.cancelDayActionsTransition(normal),
+    cancel: (settle) => exports.cancelDayActionsTransition(normal, settle),
     async finish() {
       effects.filter((e) => !e.cancelled).forEach((e) => e.finish());
       await flush();
@@ -158,12 +223,15 @@ async function main() {
     "Outgoing text fades before swapping surfaces",
   );
   assert.equal(f.effects.length, 5);
+  assert(f.effects.every((effect) => effect.startTime === 42));
   assert.equal(f.captured["--day-leave-icon-left"], "19px");
   assert.equal(f.captured["--day-leave-icon-top"], "11px");
   assert.equal(f.captured["--day-leave-icon-width"], "14px");
+  f.document.timeline.currentTime = 162;
   await f.finish();
   assert.equal(f.panel.hidden, false);
   assert.equal(f.effects.length, 11);
+  assert(f.effects.slice(5).every((effect) => effect.startTime === 162));
   assert(
     f.effects.some(
       (e) =>
@@ -243,7 +311,11 @@ async function main() {
   assert.equal(fallback.timers.size, 0);
   const navigation = fixture();
   navigation.request(true);
+  navigation.cancel(true);
+  assert.deepEqual(navigation.focusRequests, [false]);
+  assert.equal(navigation.panel.hidden, false);
   await navigation.finish();
+  assert.deepEqual(navigation.reveals, [true]);
   navigation.request(false, true);
   await navigation.finish();
   assert.equal(navigation.panel.hidden, true);

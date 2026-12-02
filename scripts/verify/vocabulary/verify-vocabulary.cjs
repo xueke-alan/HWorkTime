@@ -330,7 +330,7 @@ function unit() {
 }
 unit();
 
-function verifyWordDetails() {
+async function verifyWordDetails() {
   const ts = require("typescript");
   const { createElement } = require("react");
   const { renderToStaticMarkup } = require("react-dom/server");
@@ -569,6 +569,37 @@ function verifyWordDetails() {
     "An older save preserves newer input",
   );
 
+  const firstWord = { id: "first" };
+  const latestWord = { id: "latest" };
+  const firstLookup = Promise.withResolvers();
+  const latestLookup = Promise.withResolvers();
+  const paintedWords = [];
+  const lookup = {
+    localSelection: null,
+    localDictionary: {
+      read: (word) => (word === firstWord ? firstLookup : latestLookup).promise,
+    },
+    disposed: false,
+    isMini: () => false,
+    view: "study",
+    current: firstWord,
+    data: { settings, draft: { id: latestWord.id, answer: "latest answer" } },
+    unavailableMeaning: new Set(),
+    nextCard: () => assert.fail("A stale lookup advanced the study queue"),
+    renderStudyView: () => paintedWords.push(lookup.current.id),
+  };
+  const localFor = controllerFunction("localFor", lookup);
+  const stale = localFor(firstWord);
+  lookup.current = latestWord;
+  const current = localFor(latestWord);
+  latestLookup.resolve({ meaning: "current result" });
+  await current.pending;
+  firstLookup.resolve(null);
+  await stale.pending;
+  assert.deepEqual(paintedWords, [latestWord.id]);
+  assert.equal(localFor(latestWord), current);
+  assert.equal(lookup.data.draft.answer, "latest answer");
+
   const actions = [];
   const keyboard = controllerFunction("keyboard", {
     Element,
@@ -615,4 +646,90 @@ function verifyWordDetails() {
     "Vocabulary details: tab navigation and review shortcuts are isolated.",
   );
 }
-verifyWordDetails();
+verifyWordDetails().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
+
+async function verifyAnswerMotion() {
+  const published = process.argv.includes("--published");
+  const source = fs.readFileSync(
+    path.join(
+      root,
+      published
+        ? "_site/assets/js/ui/vocabulary-runtime.min.js"
+        : "assets/js/ui/vocabulary.js",
+    ),
+    "utf8",
+  );
+  const ts = require("typescript");
+  const tree = ts.createSourceFile(
+    "controller.js",
+    source,
+    ts.ScriptTarget.ES2022,
+    true,
+  );
+  let entry;
+  function visit(node) {
+    if (ts.isFunctionLike(node) && node.parameters.length === 2) {
+      const code = node.getText(tree);
+      if (
+        code.includes(".vocabulary-meaning, .vocabulary-right") &&
+        code.includes("translateY(8px)") &&
+        (!entry || code.length < entry.length)
+      )
+        entry = code;
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(tree);
+  assert(entry, "Vocabulary runtime contains the answer reveal");
+  const effects = [];
+  const document = { hidden: false, timeline: { currentTime: 48 } };
+  const playAnswer = vm.runInNewContext(`(${entry})`, {
+    document,
+    WorkTimeApp: {
+      ui: {
+        animationCompat: {
+          animate(element, frames, options, startTime) {
+            const ready = Promise.withResolvers();
+            effects.push({ element, frames, options, startTime, ready });
+            return { finished: ready.promise };
+          },
+        },
+      },
+    },
+  });
+  const meaning = { parentElement: { closest: () => null } };
+  const details = { parentElement: { closest: () => null } };
+  const detailsTab = { parentElement: { closest: () => details } };
+  const surface = {
+    querySelectorAll: () => [meaning, details, detailsTab],
+    contains: (node) => node === details,
+  };
+  const active = new Set();
+  playAnswer(surface, active);
+  assert.deepEqual(
+    effects.map((effect) => effect.element),
+    [meaning, details],
+  );
+  assert(
+    effects.every(
+      (effect) => effect.startTime === 48 && effect.options.duration === 320,
+    ),
+  );
+  assert.equal(active.size, 2);
+  effects.forEach((effect) => effect.ready.resolve());
+  await Promise.resolve();
+  assert.equal(active.size, 0);
+  document.hidden = true;
+  playAnswer(surface, active);
+  assert.equal(effects.length, 2);
+  console.log(
+    "Vocabulary answer fields share one start frame and nested fields inherit it.",
+  );
+}
+verifyAnswerMotion().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

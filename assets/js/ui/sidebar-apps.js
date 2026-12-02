@@ -99,7 +99,7 @@ WorkTimeApp.ui.createSidebarApps = function ({
     expanding,
     compact,
     start,
-    { fadeBackground = true, settings = false },
+    { fadeBackground = true, settings = false, startTime },
   ) {
     const play = WorkTimeApp.ui.animationCompat?.animateHeld;
     if (!play || !compact?.rect.height || inDrawer() || document.hidden) return;
@@ -121,9 +121,8 @@ WorkTimeApp.ui.createSidebarApps = function ({
       1,
       Math.abs(to.rect.top - from.rect.top) / distance,
     );
-    const duration = Math.max(100, (expanding ? 460 : 280) * fraction);
-    const easing = "cubic-bezier(.22,.8,.25,1)";
-    const startTime = document.timeline?.currentTime;
+    const { enter, leave, easing } = WorkTimeApp.ui.sidebarRowMotion.timing;
+    const duration = Math.max(100, (expanding ? enter : leave) * fraction);
     const effects = [];
     const cleanup = [];
     let preview;
@@ -193,10 +192,7 @@ WorkTimeApp.ui.createSidebarApps = function ({
             : expanding
               ? visible
               : hidden;
-          track(node, [initial, expanding ? hidden : visible], {
-            duration: Math.min(duration, 320),
-            easing: "ease-out",
-          });
+          track(node, [initial, expanding ? hidden : visible]);
         }
       }
       if (compact.face) {
@@ -296,9 +292,14 @@ WorkTimeApp.ui.createSidebarApps = function ({
       (expanding && !app.mini.hidden ? captureMini(app) : compactLayout(app));
     const resumePanel = moving && expanding && start && app.mode === mode;
     const startMotion = () => {
-      task.motion = animate(app, expanding, compact, start, options);
+      const startTime =
+        options.startTime ?? WorkTimeApp.ui.sidebarRowMotion.clock(document);
+      task.motion = animate(app, expanding, compact, start, {
+        ...options,
+        startTime,
+      });
       if (options.syncHeading !== false)
-        WorkTimeApp.ui.motion?.syncEditorTitle();
+        WorkTimeApp.ui.motion?.syncEditorTitle(startTime);
     };
     if (moving && (!expanding || resumePanel)) startMotion();
     const ready = view.ready?.();
@@ -330,7 +331,15 @@ WorkTimeApp.ui.createSidebarApps = function ({
     }
     task.motion?.cancel();
     if (!valid() || current() !== app.id) return false;
-    if (task.focus) {
+    const focused = document.activeElement;
+    if (
+      task.focus &&
+      (!focused ||
+        focused === document.body ||
+        focused === task.focusOrigin ||
+        app.mini.contains(focused) ||
+        app.panel.contains(focused))
+    ) {
       const root = expanding ? app.panel : app.mini;
       const target =
         view.focusTarget?.(mode) ??
@@ -367,6 +376,7 @@ WorkTimeApp.ui.createSidebarApps = function ({
       app,
       mode,
       focus: options.focus !== false,
+      focusOrigin: document.activeElement,
       abandon,
     });
     task.promise = Promise.race([
@@ -495,6 +505,7 @@ WorkTimeApp.ui.createSidebarApps = function ({
       });
       events.listen(window, "resize", stopMotion);
       events.listen(window, "blur", stopMotion);
+      events.listen(window, "pagehide", stopMotion);
     },
     stopMotion,
     async selectTab(id, select) {
@@ -531,11 +542,10 @@ WorkTimeApp.ui.createSidebarApps = function ({
     },
     expandFromSettings(id) {
       return request(id, "sidebar", {
-        syncHeading: false,
         fadeBackground: false,
       });
     },
-    collapseForSettings() {
+    collapseForSettings(startTime) {
       if (inDrawer()) return false;
       const source = this.visiblePanel;
       if (source || this.opening)
@@ -544,6 +554,7 @@ WorkTimeApp.ui.createSidebarApps = function ({
           syncHeading: false,
           fadeBackground: false,
           focus: false,
+          startTime,
         });
       return !!source;
     },

@@ -37,6 +37,7 @@ export default function BatchEditor() {
   return (
     <section
       id="batchBar"
+      data-sidebar-page=""
       className="batch-editor hidden"
       aria-label="批量填写"
       data-i18n-aria-label="copy.3f712eac83"
@@ -52,6 +53,7 @@ export default function BatchEditor() {
       >
         <Card
           id="batchPreview"
+          data-sidebar-motion-group=""
           size="small"
           className="calc-preview editor-preview batch-preview-card"
         >
@@ -99,6 +101,7 @@ export default function BatchEditor() {
         <div id="batchInputSection" className="batch-input-section">
           <section
             id="batchDirectFields"
+            data-sidebar-motion-group="batch"
             className="day-data-section day-manual-data"
             aria-labelledby="batchManualTitle"
           >
@@ -153,7 +156,11 @@ export default function BatchEditor() {
               <p id="batchSchedule" className="day-schedule"></p>
             </div>
           </section>
-          <div id="batchOvertimeFields" hidden>
+          <div
+            id="batchOvertimeFields"
+            data-sidebar-motion-group="batch"
+            hidden
+          >
             <div className="field">
               <label
                 htmlFor="batchFillStart"
@@ -189,6 +196,7 @@ export default function BatchEditor() {
           <div className="day-editor-bottom">
             <section
               id="batchDirectTemplates"
+              data-sidebar-motion-group="batch"
               className="time-template-area batch-template-area"
               aria-label="模板填写"
               data-i18n-aria-label="copy.a3aafbc510"
@@ -229,12 +237,16 @@ export default function BatchEditor() {
                 ></div>
               </div>
             </section>
-            <div className="batch-footer day-editor-footer">
+            <div
+              className="batch-footer day-editor-footer"
+              data-sidebar-motion-group=""
+            >
               <div id="batchError" className="warnings" role="alert"></div>
               <div className="editor-actions day-action-row" data-ui="toolbar">
                 <div className="day-action-group batch-editor-actions">
                   <Button
                     id="batchSubmitContinue"
+                    data-sidebar-motion-group="batch-only"
                     autoInsertSpace={false}
                     icon={actionIcon("#icon-arrow-forward")}
                     htmlType="button"

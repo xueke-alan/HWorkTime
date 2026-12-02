@@ -31,6 +31,13 @@ function prepareAssets({ check = false } = {}) {
     }
   }
   // Embed pinned Tabler SVGs so controls also work on file://.
+  const kitchen = require("../lib/emoji-kitchen.cjs");
+  const artwork = kitchen.edition(root);
+  if (!check) kitchen.prepareVolumes(root, artwork);
+  write(
+    "assets/js/emoji-kitchen-edition.js",
+    "WorkTimeApp.data.emojiKitchenEdition=" + JSON.stringify(artwork) + ";\n",
+  );
   const {
     iconSymbols,
     standaloneIcon,
@@ -107,26 +114,132 @@ function prepareAssets({ check = false } = {}) {
     }
   }
   require("./rummikub-worker.cjs").rummikubWorker(root, write);
+  // A file: page can load a classic script, but cannot import adjacent worker modules.
+  const pokerSource = (file) =>
+    fs.readFileSync(path.join(root, file), "utf8").replace(/\r\n/g, "\n");
+  const pokerWorker = [
+    "globalThis.WorkTimeApp = { games: {} };",
+    pokerSource("assets/js/games/poker-rules.js"),
+    pokerSource("assets/js/games/poker-ai.js"),
+    pokerSource("assets/vendor/douzero/worker.mjs"),
+  ].join("\n");
+  write(
+    "assets/vendor/douzero/file-worker.js",
+    "WorkTimeApp.games.pokerFileWorker=" + JSON.stringify(pokerWorker) + ";\n",
+  );
+  const pokerModels = {};
+  for (const file of [
+    "mahjong/ort.wasm.min.mjs",
+    "mahjong/ort-wasm-simd-threaded.mjs",
+    "mahjong/ort-wasm-simd-threaded.wasm",
+    "douzero/landlord.onnx",
+    "douzero/landlord_down.onnx",
+    "douzero/landlord_up.onnx",
+  ]) {
+    const asset = "assets/vendor/" + file;
+    const bytes = file.endsWith(".mjs")
+      ? pokerSource(asset)
+      : fs.readFileSync(path.join(root, asset));
+    pokerModels[path.basename(file)] = require("node:zlib")
+      .gzipSync(bytes)
+      .toString("base64");
+  }
+  write(
+    "assets/vendor/douzero/file-models.js",
+    "WorkTimeApp.games.pokerFileModels=" + JSON.stringify(pokerModels) + ";\n",
+  );
+  // Package a script-loaded copy for direct file:// play, where fetch is restricted.
+  const scan = "assets/vendor/scan/scan_normal.";
+  write(
+    "assets/vendor/scan/file-engine.js",
+    "WorkTimeApp.games.scanFileEngine=" +
+      JSON.stringify({
+        script: fs.readFileSync(path.join(root, scan + "wasm.js"), "utf8"),
+        wasm: fs
+          .readFileSync(path.join(root, scan + "wasm"))
+          .toString("base64"),
+        data: fs
+          .readFileSync(path.join(root, scan + "data"))
+          .toString("base64"),
+      }) +
+      ";\n",
+  );
+  const stockfish = "assets/vendor/stockfish/stockfish-19-lite-single";
+  write(
+    "assets/vendor/stockfish/file-engine.js",
+    "WorkTimeApp.games.chessFileEngine=" +
+      JSON.stringify({
+        script: fs.readFileSync(path.join(root, stockfish + ".js"), "utf8"),
+        wasm: fs
+          .readFileSync(path.join(root, stockfish + ".wasm"))
+          .toString("base64"),
+      }) +
+      ";\n",
+  );
+  const { goAssets } = require("../lib/offline-resources.cjs");
+  write(
+    "assets/vendor/katago/manifest.js",
+    "WorkTimeApp.games.goAssets=" + JSON.stringify(goAssets) + ";\n",
+  );
+  const fileGo = Object.fromEntries(
+    Object.entries(goAssets).map(([id, file]) => {
+      const bytes = fs.readFileSync(path.join(root, file));
+      const normalized = /\.m?js$/.test(file)
+        ? Buffer.from(bytes.toString().replace(/\r\n/g, "\n"))
+        : bytes;
+      return [id, require("node:zlib").gzipSync(normalized).toString("base64")];
+    }),
+  );
+  write(
+    "assets/vendor/katago/file-engine.js",
+    "WorkTimeApp.games.goFileResources=" + JSON.stringify(fileGo) + ";\n",
+  );
   const games = [
+    "mahjong",
     "2048",
+    "twenty-four",
+    "gem-match",
+    "watermelon",
     "minesweeper",
     "snake",
+    "tetris",
     "sudoku",
+    "nonogram",
     "jump",
+    "ball-sort",
+    "screw-sort",
+    "bubble-shooter",
+    "zuma",
     "sokoban",
     "link",
+    "memory",
+    "spider-solitaire",
     "garden",
     "tank",
     "xiangqi",
+    "chess",
     "gomoku",
+    "go",
+    "draughts",
+    "chinese-checkers",
+    "junqi",
+    "reversi",
+    "connect-four",
+    "battleship",
     "sliding-puzzle",
     "klotski",
     "lights-out",
     "jungle",
     "ultimate-ttt",
+    "dots-and-boxes",
+    "quoridor",
     "uno",
+    "paodekuai",
+    "doudizhu",
     "rummikub",
     "aeroplane",
+    "breakout",
+    "billiards",
   ];
   const entries = games.map((id) => {
     const source = fs.readFileSync(
@@ -145,20 +258,37 @@ function prepareAssets({ check = false } = {}) {
         .map((node) => [node.key.name, node.value.value]),
     );
     const rules = [];
+    if (id === "watermelon")
+      rules.push(
+        "assets/vendor/planck/planck.min.js",
+        "assets/js/games/watermelon-art.js",
+      );
+    if (id === "mahjong")
+      rules.push(
+        "assets/vendor/mahjong/manifest.js",
+        "assets/js/games/mahjong-hongzhong.js",
+        "assets/js/games/mahjong-sichuan.js",
+      );
     if (id === "lights-out") rules.push("assets/data/lights-out-legacy.js");
     if (id === "gomoku") rules.push("assets/data/gomoku-legacy.js");
     if (
       [
         "sudoku",
+        "nonogram",
         "sokoban",
         "xiangqi",
         "gomoku",
         "lights-out",
         "klotski",
+        "ball-sort",
+        "screw-sort",
+        "bubble-shooter",
       ].includes(id)
     )
       rules.push("assets/data/" + id + ".js");
+    if (id === "zuma") rules.push("assets/js/games/zuma-courses.js");
     if (id === "aeroplane") rules.push("assets/js/games/dice3d.js");
+    if (id === "billiards") rules.push("assets/js/games/billiards-physics.js");
     if (id === "tank") rules.push("assets/js/games/tank-stages.js");
     if (id === "gomoku")
       rules.push(
@@ -167,13 +297,28 @@ function prepareAssets({ check = false } = {}) {
       );
     if (id === "ultimate-ttt")
       rules.push("assets/js/games/ultimate-ttt-engine.js");
+    if (id === "chess")
+      rules.push(
+        "assets/vendor/chess/chess.js",
+        "assets/js/games/chess-engine.js",
+      );
     if (id === "xiangqi") rules.push("assets/js/games/xiangqi-engine.js");
     if (id === "jungle")
       rules.push(
         "assets/js/games/jungle-art.js",
         "assets/js/games/jungle-engine.js",
       );
-    rules.push("assets/js/games/" + id + "-rules.js");
+    const poker = id === "paodekuai" || id === "doudizhu";
+    if (poker || id === "spider-solitaire" || id === "twenty-four")
+      rules.push("assets/js/games/playing-card.js");
+    if (poker)
+      rules.push(
+        "assets/js/games/uno-ranking.js",
+        ...["rules", "ai", "table"].map(
+          (part) => "assets/js/games/poker-" + part + ".js",
+        ),
+      );
+    else rules.push("assets/js/games/" + id + "-rules.js");
     if (id === "uno")
       rules.push(
         "assets/js/games/uno-ai.js",
@@ -182,6 +327,31 @@ function prepareAssets({ check = false } = {}) {
         "assets/js/games/uno-ranking.js",
       );
     if (id === "aeroplane") rules.push("assets/js/games/aeroplane-ai.js");
+    if (id === "tetris") rules.push("assets/js/games/tetris-ai.js");
+    if (id === "draughts")
+      rules.push(
+        "assets/data/draughts.js",
+        "assets/js/games/draughts-engine.js",
+      );
+    if (id === "junqi") rules.push("assets/js/games/junqi-ai.js");
+    if (id === "reversi") rules.push("assets/js/games/reversi-ai.js");
+    if (id === "connect-four") rules.push("assets/js/games/connect-four-ai.js");
+    if (id === "chinese-checkers")
+      rules.push("assets/js/games/chinese-checkers-ai.js");
+    if (id === "go")
+      rules.push(
+        "assets/vendor/katago/manifest.js",
+        "assets/js/games/go-engine.js",
+      );
+    if (id === "dots-and-boxes")
+      rules.push("assets/js/games/dots-and-boxes-ai.js");
+    if (id === "quoridor") rules.push("assets/js/games/quoridor-ai.js");
+    if (id === "billiards")
+      rules.push(
+        "assets/js/games/billiards-ai.js",
+        "assets/js/games/billiards-challenges.js",
+        "assets/js/games/billiards-table.js",
+      );
     if (id === "rummikub")
       rules.push(
         "assets/js/games/rummikub-ai.js",
@@ -200,7 +370,14 @@ function prepareAssets({ check = false } = {}) {
       };
     }
     const gameScript = "assets/js/games/" + id + ".js";
-    const style = "assets/css/" + id + ".css";
+    const style =
+      "assets/css/" +
+      (poker
+        ? "poker"
+        : ["reversi", "connect-four", "chinese-checkers", "junqi"].includes(id)
+          ? "gomoku"
+          : id) +
+      ".css";
     return {
       ...metadata,
       ...archiveMetadata,
@@ -314,6 +491,8 @@ function prepareAssets({ check = false } = {}) {
         "services/clock",
         "services/clipboard",
         "services/downloads",
+        "emoji-kitchen-edition",
+        "services/emoji-kitchen",
         "auto-backup-folder-loader",
         "services/pwa-install",
         "indexed-storage",
@@ -616,23 +795,48 @@ function prepareAssets({ check = false } = {}) {
     "oa",
     "additions",
     "offline-applications",
+    "twenty-four",
+    "gem-match",
+    "watermelon",
+    "poker",
+    "mahjong",
     "snake",
+    "tetris",
     "sudoku",
+    "nonogram",
     "jump",
+    "bubble-shooter",
+    "ball-sort",
+    "screw-sort",
+    "zuma",
     "sokoban",
     "link",
+    "memory",
+    "spider-solitaire",
     "garden",
     "tank",
     "xiangqi",
+    "chess",
     "gomoku",
+    "go",
+    "draughts",
+    "chinese-checkers",
+    "junqi",
+    "reversi",
+    "connect-four",
+    "battleship",
     "sliding-puzzle",
     "klotski",
     "lights-out",
     "jungle",
     "ultimate-ttt",
+    "dots-and-boxes",
+    "quoridor",
     "uno",
     "rummikub",
     "aeroplane",
+    "breakout",
+    "billiards",
     "typing",
     "vocabulary",
   ])
@@ -669,6 +873,10 @@ function prepareAssets({ check = false } = {}) {
   const gameLabels = new Set(
     entries.flatMap((entry) => [entry.nameKey, entry.descriptionKey]),
   );
+  for (const mode of ["casual", "challenge", "relay", "rainbow"])
+    gameLabels.add("games.memory." + mode);
+  for (const stat of ["score", "best"])
+    gameLabels.add("games.watermelon." + stat);
   function languageModule(key) {
     const parts = key.split(".");
     if (sharedLabels.has(parts.at(-1)) || gameLabels.has(key)) return "core";

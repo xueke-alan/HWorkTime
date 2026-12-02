@@ -233,11 +233,10 @@ WorkTimeApp.games.register({
     const matchDetail = node(objective, "p", "jungle-detail");
     const status = node(objective, "p", "jungle-status");
     status.setAttribute("role", "status");
-    const thinkingIndicator = node(objective, "div", "jungle-thinking");
-    thinkingIndicator.setAttribute("aria-hidden", "true");
-    thinkingIndicator.innerHTML = `<svg class="jungle-thinking-icon" viewBox="0 0 24 24" focusable="false">
-      <use class="jungle-thinking-gear" href="#icon-thinking-gear" />
-    </svg>`;
+    const thinkingIndicator = WorkTimeApp.games.createThinkingIndicator(
+      objective,
+      "jungle-thinking",
+    );
     const engineFailure = node(controls, "div", "jungle-engine-error");
     const engineFailureText = node(engineFailure, "p", "jungle-detail");
     engineFailureText.setAttribute("role", "alert");

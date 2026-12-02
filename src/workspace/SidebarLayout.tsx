@@ -22,7 +22,11 @@ export function SidebarLayout({
         data-theme-scope="sidebar"
       >
         <header id="sidebarHeader" className="sidebar-header" />
-        <div id="sidebarContent" className="sidebar-content">
+        <div
+          id="sidebarContent"
+          data-sidebar-region=""
+          className="sidebar-content"
+        >
           {children}
         </div>
         <footer id="sidebarFunctions" className="sidebar-functions">

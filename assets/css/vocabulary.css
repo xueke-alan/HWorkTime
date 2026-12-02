@@ -188,9 +188,6 @@ body .editor .ant-btn.vocabulary-pronunciation-play:is(:hover, :active, :focus, 
 body .editor .ant-btn.vocabulary-pronunciation-play:focus-visible { background: color-mix(in srgb,var(--accent) 12%,transparent); }
 
 /* Reveal only the new answer content; keep the word and pronunciation steady. */
-.vocabulary-revealing :is(.vocabulary-meaning, .vocabulary-right, .vocabulary-wrong, .vocabulary-detail-section, .vocabulary-detail-tabs) { animation: vocabulary-answer-enter .32s var(--motion-ease, ease-out) both; }
-.vocabulary-revealing :is(.vocabulary-detail-section, .vocabulary-detail-tabs) { animation-delay: .05s; }
-@keyframes vocabulary-answer-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 
 
 

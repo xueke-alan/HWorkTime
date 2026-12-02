@@ -20,7 +20,10 @@ function fileWorkspaceBundle(root, write, check) {
     minify: true,
     metafile: true,
     legalComments: "eof",
-    define: { "process.env.NODE_ENV": '"production"' },
+    define: {
+      "process.env.NODE_ENV": '"production"',
+      __WORKTIME_FILE_BUNDLE__: "true",
+    },
     write: false,
   });
   const outputs = build.metafile.outputs;
