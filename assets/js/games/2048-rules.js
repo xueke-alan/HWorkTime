@@ -111,6 +111,7 @@ WorkTimeApp.games.rules2048 = (() => {
       state: snapshot(value.state),
       best: Math.max(value.best, value.state.score),
       aiBest: value.aiBest || 0,
+      elapsed: validNumber(value.elapsed) ? value.elapsed : null,
       aiDemo: value.aiDemo
         ? { state: snapshot(value.aiDemo.state), steps: value.aiDemo.steps }
         : null,

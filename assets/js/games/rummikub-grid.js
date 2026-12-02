@@ -137,6 +137,48 @@ WorkTimeApp.games.rummikubGrid = (() => {
     return cells;
   }
 
+  function playSteps(previous, target) {
+    const cells = new Map(previous);
+    const sources = new Map([...cells].map(([slot, id]) => [id, slot]));
+    const destinations = ordered(target);
+    const pending = destinations.filter(
+      ([slot, id]) => sources.has(id) && sources.get(id) !== slot,
+    );
+    const steps = [];
+
+    function move(id, to) {
+      const from = sources.get(id);
+      cells.delete(from);
+      cells.set(to, id);
+      sources.set(id, to);
+      steps.push({ id, from, to });
+    }
+
+    while (pending.length) {
+      const index = pending.findIndex(([slot]) => !cells.has(slot));
+      if (index !== -1) {
+        const [[slot, id]] = pending.splice(index, 1);
+        move(id, slot);
+        continue;
+      }
+
+      // A cycle needs one empty cell before any tile can reach its destination.
+      const [, id] = pending[0];
+      const source = sources.get(id);
+      for (let distance = 1; distance <= maxSlot - minSlot; distance++) {
+        const spare = [source + distance, source - distance].find(
+          (slot) => validSlot(slot) && !cells.has(slot) && !target.has(slot),
+        );
+        if (spare === undefined) continue;
+        move(id, spare);
+        break;
+      }
+    }
+
+    for (const [slot, id] of destinations) if (!sources.has(id)) move(id, slot);
+    return steps;
+  }
+
   const slotFor = (cells, id) =>
     [...cells].find(([, tile]) => tile === id)?.[0];
 
@@ -194,9 +236,22 @@ WorkTimeApp.games.rummikubGrid = (() => {
 
   const minZoom = 0.75;
   const maxZoom = 1;
+  const minBoardRows = 10;
   const playablePadding = 1;
   const horizontalPanPadding = 2;
   const verticalPanPadding = 1;
+
+  function playableBounds(first, last, minimum, lowerLimit, upperLimit) {
+    const start = Math.max(lowerLimit, first - playablePadding);
+    const end = Math.min(upperLimit, last + playablePadding);
+    const size = Math.max(minimum, end - start + 1);
+    const centeredStart = Math.floor((start + end - size + 1) / 2);
+    const fittedStart = Math.max(
+      lowerLimit,
+      Math.min(upperLimit - size + 1, centeredStart),
+    );
+    return [fittedStart, fittedStart + size - 1];
+  }
 
   function geometry(width, height, slots, zoom = 1) {
     const baseWidth = Math.max(28, width / columns);
@@ -217,7 +272,7 @@ WorkTimeApp.games.rummikubGrid = (() => {
     }
     if (firstColumn === Infinity) {
       const starterRows = Math.max(
-        1,
+        minBoardRows,
         Math.ceil(height / baseHeight),
         Math.ceil(height / (baseHeight * minZoom)) - 2 * verticalPanPadding,
       );
@@ -226,10 +281,20 @@ WorkTimeApp.games.rummikubGrid = (() => {
       firstRow = 0;
       lastRow = Math.min(maxRow, starterRows - 1);
     } else {
-      firstColumn = Math.max(minColumn, firstColumn - playablePadding);
-      lastColumn = Math.min(maxColumn, lastColumn + playablePadding);
-      firstRow = Math.max(minRow, firstRow - playablePadding);
-      lastRow = Math.min(maxRow, lastRow + playablePadding);
+      [firstColumn, lastColumn] = playableBounds(
+        firstColumn,
+        lastColumn,
+        columns,
+        minColumn,
+        maxColumn,
+      );
+      [firstRow, lastRow] = playableBounds(
+        firstRow,
+        lastRow,
+        minBoardRows,
+        minRow,
+        maxRow,
+      );
     }
     const columnStart = firstColumn - horizontalPanPadding;
     const columnEnd = lastColumn + horizontalPanPadding;
@@ -284,6 +349,42 @@ WorkTimeApp.games.rummikubGrid = (() => {
     const row = rowStart + Math.floor((y - offsetY) / cellHeight);
     const slot = slotForCell(row, column);
     return isPlayable(slot, geometry) ? slot : undefined;
+  }
+
+  function canPlaceSelection(cells, selected, start, geometry, locked) {
+    if (!selected.size || !isPlayable(start, geometry)) return false;
+    const firstId = selected.values().next().value;
+    if (selected.size === 1) return canPlace(cells, firstId, start, locked);
+
+    const end = start + selected.size - 1;
+    if (rowOf(end) !== rowOf(start) || !isPlayable(end, geometry)) return false;
+    for (let slot = start; slot <= end; slot++) {
+      const occupant = cells.get(slot);
+      if (occupant !== undefined && !selected.has(occupant)) return false;
+    }
+    if (locked?.size) {
+      for (const id of selected) if (locked.has(id)) return false;
+      // Check the resulting group after lifting the selected tiles.
+      const at = (slot) => {
+        if (slot >= start && slot <= end) return firstId;
+        const id = cells.get(slot);
+        return selected.has(id) ? undefined : id;
+      };
+      if (touchesLocked(at, start, locked)) return false;
+    }
+    return true;
+  }
+
+  function placeSelection(cells, selected, start, geometry, locked) {
+    if (!canPlaceSelection(cells, selected, start, geometry, locked))
+      return false;
+    if (selected.size === 1)
+      return place(cells, selected.values().next().value, start, locked);
+
+    for (const [slot, id] of cells) if (selected.has(id)) cells.delete(slot);
+    let slot = start;
+    for (const id of selected) cells.set(slot++, id);
+    return true;
   }
 
   const indexes = (length) => Array.from({ length }, (_, index) => index);
@@ -496,9 +597,12 @@ WorkTimeApp.games.rummikubGrid = (() => {
     restore,
     restoreDraft,
     arrange,
+    playSteps,
     slotFor,
     canPlace,
     place,
+    canPlaceSelection,
+    placeSelection,
     geometry,
     isPlayable,
     wheelZoom,

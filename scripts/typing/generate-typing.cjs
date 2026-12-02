@@ -58,6 +58,58 @@ const paragraphs = [
   "Cooking together is a lesson in timing. One person washes vegetables while another prepares the rice. We taste the soup, adjust the heat, and clear the table. A simple meal feels special when everyone helps.",
   "The workshop has a place for every tool. We measure twice before cutting a piece of wood and keep the floor clear. At the end of the afternoon, the new shelf fits perfectly beside the window.",
 ];
+// Each continuation develops the same subject as its opening paragraph.
+const continuations = [
+  "I carry the cup to the window. A sparrow lands on the sill and shakes the rain from its wings. I watch until it flies away. Then I clear the table and open my notebook. The first line describes the bird.",
+  "One corner of the bed stayed empty. We dug down and found a flat stone under the soil. We moved it to the edge of the path. New seeds went into the loose earth. By Friday the first shoots had reached the light.",
+  "I kept missing the same letter during my morning lesson. I wrote down three words that used it. The next day I tried those words before the timer started. My hands found the letter more easily. I added a new word for tomorrow.",
+  "On Monday a colleague opened the notebook to a sketch of a shelf. She measured the wall and added the missing width. Another reader noticed that the door needed room to swing. We shifted the shelf a little to the left. The revised drawing went back into the book.",
+  "Past the bridge we find a marker beside an oak. Its arrow points away from the water. We follow it uphill until the village roofs come into view. From the ridge we can see both bends in the river. We trace our walk on the map.",
+  "In my story the key opens a box under a bench. Inside is a letter addressed to the owner of the coat. The ink has faded except for a name and a date. My reader wants to know who wrote it. That question gives me a place to start the next page.",
+  "At the last shelf a visitor asks for a book about stars. The librarian brings a small atlas to the reading table. Together they find a chart for the winter sky. The visitor copies three names onto a slip of paper. Tonight she will look for them from her window.",
+  "At the trailhead we hear rain tapping the sign. We pull on our jackets and choose the shorter path. A stand of trees shelters the first bend. When the shower passes we stop for water. We reach the gate just as the clouds lift.",
+  "Today we set aside a bowl for a neighbor. We let the soup cool while we pack the rice. A folded towel keeps the lid in place. At the door she hands us a bunch of fresh herbs. We save them for the next pot.",
+  "We slide three books onto the new shelf. The board stays level and the brackets hold firm. A pencil line still shows near the window. We rub it away and sweep the last chips into a pan. The shelf is ready for the rest of the books.",
+];
+const focusKeys = [
+  "asdfjkl;",
+  "gh",
+  "qwertyuiop",
+  "zxcvbnm",
+  "abcdefghijklmnopqrstuvwxyz",
+  " ",
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+  ".,!?':\"-;",
+  "0123456789",
+  "`~!@#$%^&*()-_=+[]{}\\|;:'\",.<>/?",
+  " .",
+  " \n",
+];
+function readingText(chapter, i) {
+  const topic = i % paragraphs.length;
+  const stage = Math.floor(i / paragraphs.length);
+  const opening = paragraphs[topic].match(/[^.!?]+[.!?]/g).map((s) => s.trim());
+  const follow = continuations[topic].split(/(?<=\.) /);
+  if (chapter === 10) {
+    const sentences = [...opening, follow[0]];
+    const ranges = [
+      [0, 1],
+      [0, 2],
+      [1, 3],
+      [0, 3],
+      [0, 4],
+    ];
+    return sentences.slice(...ranges[stage]).join(" ");
+  }
+  const ending = follow.slice(0, stage + 1);
+  return [
+    opening.join(" "),
+    ending.slice(0, 3).join(" "),
+    ending.slice(3).join(" "),
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
 function rng(seed) {
   return () => {
     seed = Math.imul(seed ^ (seed >>> 15), 1 | seed);
@@ -86,7 +138,11 @@ for (let chapter = 0; chapter < en.length; chapter++) {
     [...word].every((c) => keys.includes(c)),
   );
   for (let i = 0; i < 50; i++) {
-    const type = ["keys", "patterns", "words", "review", "checkpoint"][i % 5];
+    const type = (
+      chapter >= 10
+        ? [key, key, key, "review", "checkpoint"]
+        : ["keys", "patterns", "words", "review", "checkpoint"]
+    )[i % 5];
     let text;
     if (chapter < 5 && i % 5 < 2) {
       const current = keys.replace(/;/g, ""),
@@ -97,17 +153,7 @@ for (let chapter = 0; chapter < en.length; chapter++) {
         ).join(""),
       ).join(" ");
     } else if (chapter >= 10) {
-      const base = paragraphs[(i + chapter) % paragraphs.length];
-      const extra = paragraphs[(i * 3 + 2) % paragraphs.length];
-      text =
-        i % 5 === 0
-          ? `${base} ${extra}`
-          : `${base
-              .split(". ")
-              .slice(i % 3)
-              .join(". ")} ${extra.split(". ")[i % 3]}.`;
-      // Give every lesson its own meaningful selection/order of text.
-      text += ` ${["Keep your hands relaxed.", "Focus on a steady rhythm.", "Review the words that need care.", "Accuracy improves with patience.", "Pause and stretch when needed."][i % 5]} ${["Read ahead before typing.", "Return to the home row.", "Let each sentence flow.", "Finish with a careful review.", "Notice the spaces between words."][Math.floor(i / 5) % 5]}`;
+      text = readingText(chapter, i);
     } else {
       const selected = Array.from(
         { length: 15 + Math.floor(i / 5) + chapter },
@@ -147,6 +193,51 @@ for (let chapter = 0; chapter < en.length; chapter++) {
           ][Math.floor(i / 3 + j) % 19];
       text = selected.join(" ");
     }
+    const focus = type === "checkpoint" ? focusKeys[chapter] : "";
+    if (focus && chapter < 10) {
+      // Include every target at least twice, in different combinations.
+      const drills = [];
+      if (chapter < 5) {
+        const rounds = Math.max(2, Math.ceil(12 / focus.length));
+        for (let round = 0; round < rounds; round++)
+          for (const key of focus)
+            drills.push(pick(vocabulary)[0] + key + pick(vocabulary)[0]);
+      } else if (chapter === 6) {
+        const initials =
+          "Ada Ben Cora Dan Eva Finn Gia Hana Iris Jay Kai Leo Mia Nora Owen Pia Quinn Ravi Sara Theo Uma Vera Will Xia Yara Zoe".split(
+            " ",
+          );
+        for (let j = 0; j < initials.length; j++) {
+          const name = initials[(i + j) % initials.length];
+          drills.push(name + " " + name[0]);
+        }
+      } else if (chapter === 7) {
+        const item = pick(vocabulary);
+        drills.push(
+          `"Ready?" Yes! Check: it's on-line; type "${item}," then "${item}." Next: who's on-call? Wait, please; go!`,
+        );
+      } else if (chapter === 8) {
+        for (let round = 0; round < 2; round++) {
+          const digits = [...focus];
+          let sequence = "";
+          while (digits.length)
+            sequence += digits.splice(
+              Math.floor(random() * digits.length),
+              1,
+            )[0];
+          drills.push(...sequence.match(/.{1,3}/g));
+        }
+      } else if (chapter === 9) {
+        const pairs = focus.match(/.{1,2}/g);
+        for (let j = 0; j < pairs.length; j++) {
+          const pair = pairs[(i + j) % pairs.length];
+          drills.push(pair + pair);
+        }
+      }
+      // The common-word check already contains at least fourteen word boundaries.
+      if (drills.length)
+        text = [...drills, ...text.split(" ").slice(0, 5)].join(" ");
+    }
     const number = chapter * 50 + i + 1;
     const lesson = {
       id: `en-${String(number).padStart(3, "0")}`,
@@ -155,7 +246,8 @@ for (let chapter = 0; chapter < en.length; chapter++) {
       number,
       type,
       text,
-      keys: keys + " ",
+      keys: keys + (chapter === 11 ? " \n" : " "),
+      ...(focus ? { focus } : {}),
       goal: Math.round(low + ((high - low) * i) / 49),
       source: "original",
     };

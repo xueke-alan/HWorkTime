@@ -120,6 +120,21 @@ WorkTimeApp.services.typingStorage = (() => {
         invalid();
       if (row.mode === "lesson" && row.lessonId === null) invalid();
       if (
+        row.focus !== undefined &&
+        (!text(row.focus, 100) || !row.focus.length)
+      )
+        invalid();
+      if (
+        row.focusAttempts !== undefined &&
+        !integer(row.focusAttempts, 0, 1000000)
+      )
+        invalid();
+      if (
+        row.focusCorrect !== undefined &&
+        !integer(row.focusCorrect, 0, row.focusAttempts)
+      )
+        invalid();
+      if (
         row.mode === "placement" &&
         !integer(row.placementChapter, 0, row.language === "en" ? 11 : 4)
       )

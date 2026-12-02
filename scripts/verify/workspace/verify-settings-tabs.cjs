@@ -79,7 +79,12 @@ async function verify() {
       await page.locator("#scheduleDraftContinue").click();
       await selected("#settingsWorkTab");
       assert.equal(await page.locator("#standardStart").inputValue(), draft);
-      await page.locator("#nextMonth").click();
+      for (const id of ["prevMonth", "nextMonth", "todayButton"])
+        assert.equal(await page.locator("#" + id).isDisabled(), true);
+      assert.equal(
+        await page.locator("#monthTitle").getAttribute("aria-disabled"),
+        "true",
+      );
       assert.equal(
         await page.locator("#scheduleDraftDialog").isVisible(),
         false,
@@ -121,9 +126,8 @@ async function verify() {
       await page.locator("#scheduleConfirm").click();
       await page.waitForFunction(
         (value) =>
-          document
-            .getElementById("currentScheduleWork")
-            .textContent.startsWith(value + "–"),
+          document.getElementById("scheduleEditToggle").dataset.editing ===
+            "false" && document.getElementById("standardStart").value === value,
         draft,
       );
       await page.locator("#pageSettingsOpen").click();
@@ -282,35 +286,20 @@ async function verify() {
         0,
       );
       await page.locator("#pageSettingsOpen").click();
-      // Settings use plain text tabs and keep the lower tools docked in agenda mode.
       await toggleAgenda(page);
       await open();
-      const assertDocked = async () => {
-        assert.equal(await page.locator(".date-info-area").isVisible(), true);
-        assert.deepEqual(
-          await page.evaluate(() => {
-            const area = document.querySelector(".date-info-area");
-            const bounds = area.getBoundingClientRect();
-            const settings = document
-              .getElementById("settingsPane")
-              .getBoundingClientRect();
-            const tabs = document
-              .querySelector(".editor > .notification-tabs")
-              .getBoundingClientRect();
-            const style = getComputedStyle(area);
-            return {
-              static: style.position === "static",
-              clear:
-                settings.bottom <= bounds.top + 1 &&
-                bounds.bottom <= tabs.top + 1,
-              height: bounds.height > 200,
-              transform: style.transform,
-            };
-          }),
-          { static: true, clear: true, height: true, transform: "none" },
+      const assertDrawer = async (expanded) => {
+        await page.locator(".agenda-auxiliary-open .date-info-area").waitFor({
+          state: expanded ? "visible" : "hidden",
+        });
+        assert.equal(await page.locator("#settingsPane").isVisible(), true);
+        assert.equal(await page.locator("#agendaDrawerGrip").isVisible(), true);
+        assert.equal(
+          await page.locator("#agendaDrawerGrip").getAttribute("aria-expanded"),
+          String(expanded),
         );
       };
-      await assertDocked();
+      await assertDrawer(false);
       await page.emulateMedia({ reducedMotion: "no-preference" });
       await animatedClick("#pageSettingsOpen", "#agendaEditor");
       await animatedClick("#pageSettingsOpen");
@@ -319,7 +308,7 @@ async function verify() {
           document.querySelector("#settingsPane").getAnimations().length === 0,
       );
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await assertDocked();
+      await assertDrawer(false);
       for (const id of [
         "#date-tab-history",
         "#date-tab-countdown",
@@ -329,7 +318,7 @@ async function verify() {
         "#date-tab-notifications",
       ]) {
         await page.locator(id).click();
-        await assertDocked();
+        await assertDrawer(true);
       }
       for (const id of [
         "#settingsGeneralTab",
@@ -337,7 +326,7 @@ async function verify() {
         "#settingsPersonalTab",
       ]) {
         await tab(id);
-        await assertDocked();
+        await assertDrawer(false);
         assert.deepEqual(
           await page.locator(id).evaluate((element) => {
             const style = getComputedStyle(element);
@@ -361,11 +350,13 @@ async function verify() {
         fullPage: true,
       });
       await page.locator("#pageSettingsOpen").click();
-      assert.equal(await page.locator(".date-info-area").isVisible(), false);
+      assert.equal(await page.locator("#agendaDrawerGrip").isVisible(), true);
       await page.locator("#date-tab-notifications").click();
       assert.equal(await page.locator(".date-info-area").isVisible(), true);
       await page.locator("#agendaDrawerGrip").click();
-      await page.locator(".date-info-area").waitFor({ state: "hidden" });
+      await page
+        .locator(".agenda-auxiliary-open .date-info-area")
+        .waitFor({ state: "hidden" });
       assert.deepEqual(errors, []);
       const guideState = await page.evaluate(() => {
         const state = WorkTimeApp.domain.state.defaultState();

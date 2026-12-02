@@ -10,11 +10,17 @@ WorkTimeApp.ui.createMusicController = function () {
   let tracks = [],
     index = new Map(),
     handle = null,
+    lastDirectoryHandle = null,
     directory = "";
   let current = null,
     details = null,
     favorites = new Set(),
     mode = "list";
+  let queue = null,
+    libraryRevision = 0;
+  let collections = { lists: [], later: [] },
+    collectionsRevision = 0,
+    collectionsLoaded = false;
   let legacyTracks = [],
     legacyCurrent = null;
   let autoplayRequested = false;
@@ -43,10 +49,18 @@ WorkTimeApp.ui.createMusicController = function () {
   const emit = () => {
     if (!disposed) for (const listener of listeners) listener();
   };
-  const currentIndex = () => tracks.indexOf(current);
+  function playbackTracks() {
+    if (!queue) return tracks;
+    const byId = new Map(tracks.map((track) => [id(track), track]));
+    return queue.map((key) => byId.get(key)).filter(Boolean);
+  }
   function snapshot() {
     return {
       tracks,
+      libraryRevision,
+      collections,
+      collectionsRevision,
+      collectionsLoaded,
       current,
       details,
       coverURL,
@@ -60,7 +74,7 @@ WorkTimeApp.ui.createMusicController = function () {
       sleep,
       deadline,
       handle: Boolean(handle),
-      needsAccess: tracks.some((track) => !track.getFile),
+      needsAccess: tracks.length > 0 && !handle,
       paused: audio.paused,
       duration: Number.isFinite(audio.duration) ? audio.duration : 0,
       position: pendingPosition || audio.currentTime || 0,
@@ -69,6 +83,133 @@ WorkTimeApp.ui.createMusicController = function () {
       rate: audio.playbackRate,
       favorites,
     };
+  }
+  function memberIds(value) {
+    return Array.isArray(value)
+      ? [
+          ...new Set(
+            value.filter((key) => typeof key === "string" && key.includes("|")),
+          ),
+        ]
+      : [];
+  }
+  function readCollections(value) {
+    return {
+      later: memberIds(value?.later),
+      lists: Array.isArray(value?.lists)
+        ? value.lists
+            .filter(
+              (list) =>
+                typeof list?.id === "string" && typeof list?.name === "string",
+            )
+            .map(({ id, name, tracks }) => ({
+              id,
+              name,
+              tracks: memberIds(tracks),
+            }))
+        : [],
+    };
+  }
+  function acceptCollections(value) {
+    if (disposed) return;
+    collections = value;
+    collectionsRevision++;
+    emit();
+  }
+  async function restoreCollections() {
+    try {
+      const saved = await storage.readCollections();
+      if (disposed) return;
+      collectionsLoaded = true;
+      acceptCollections(readCollections(saved));
+    } catch {
+      collectionsLoaded = true;
+      storageIssue = true;
+      emit();
+    }
+  }
+  const collectionsReady = restoreCollections();
+  async function updateCollections(change) {
+    await collectionsReady;
+    if (disposed) return { error: "storageIssue" };
+    try {
+      const result = await storage.updateCollections((saved) => {
+        const value = readCollections(saved);
+        return { value, ...change(value) };
+      });
+      collectionsLoaded = true;
+      acceptCollections(result.value);
+      return result;
+    } catch {
+      storageIssue = true;
+      emit();
+      return { error: "storageIssue" };
+    }
+  }
+  function changeCollection(action, { listId, name = "", trackId } = {}) {
+    return updateCollections((value) => {
+      const list =
+        action === "create"
+          ? undefined
+          : value.lists.find((entry) => entry.id === listId);
+      if (action === "create" || action === "rename") {
+        if (action === "rename" && !list) return { error: "playlistMissing" };
+        name = name.trim();
+        if (!name || Array.from(name).length > 60)
+          return { error: "playlistInvalidName" };
+        const normalized = name.normalize("NFKC").toLowerCase();
+        if (
+          value.lists.some(
+            (entry) =>
+              entry !== list &&
+              entry.name.normalize("NFKC").toLowerCase() === normalized,
+          )
+        )
+          return { error: "playlistDuplicateName" };
+        if (list) {
+          list.name = name;
+          return { changed: true, id: list.id };
+        }
+        const id =
+          globalThis.crypto?.randomUUID?.() ??
+          `playlist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        value.lists.push({ id, name, tracks: [] });
+        return { changed: true, id };
+      }
+      const members = listId === "later" ? value.later : list?.tracks;
+      if (!members) return { error: "playlistMissing" };
+      if (action === "delete" && list) {
+        value.lists = value.lists.filter((entry) => entry !== list);
+        return { changed: true };
+      }
+      const index = members.indexOf(trackId);
+      if ((action === "remove" || action === "toggle") && index !== -1)
+        members.splice(index, 1);
+      else if ((action === "add" || action === "toggle") && index === -1) {
+        if (!tracks.some((track) => id(track) === trackId))
+          return { error: "fileUnavailable" };
+        members.push(trackId);
+      } else return { changed: false };
+      return { changed: true };
+    });
+  }
+  async function migrateCollections(replacements) {
+    if (!replacements.size) return;
+    await updateCollections((value) => {
+      let changed = false;
+      for (const list of [
+        value.later,
+        ...value.lists.map((item) => item.tracks),
+      ]) {
+        if (!list.some((key) => replacements.has(key))) continue;
+        const mapped = [
+          ...new Set(list.map((key) => replacements.get(key) || key)),
+        ];
+        list.splice(0, list.length, ...mapped);
+        changed = true;
+      }
+      return { changed };
+    });
   }
   function serialized() {
     return {
@@ -159,8 +300,12 @@ WorkTimeApp.ui.createMusicController = function () {
     audioURL = coverURL = null;
     details = null;
   }
-  function resetShuffle() {
-    bag = tracks.filter((track) => track !== current).map(id);
+  function resetShuffle(start = current) {
+    history = start ? [id(start)] : [];
+    historyAt = history.length - 1;
+    bag = playbackTracks()
+      .filter((track) => track !== start)
+      .map(id);
   }
   function record(track) {
     if (history[historyAt] === id(track)) return;
@@ -181,10 +326,10 @@ WorkTimeApp.ui.createMusicController = function () {
     if (!audioURL) return select(current, true, pendingPosition);
     try {
       await audio.play();
-      if (token !== loading || disposed) return;
+      if (token !== loading || disposed || !autoplayRequested) return;
       status = "";
     } catch (error) {
-      if (token !== loading || disposed) return;
+      if (token !== loading || disposed || !autoplayRequested) return;
       if (error.name === "NotAllowedError") status = "playHint";
       else if (error.name !== "AbortError") return failCurrent();
     }
@@ -193,12 +338,15 @@ WorkTimeApp.ui.createMusicController = function () {
   function failCurrent(access = false) {
     if (!current || failed.has(id(current))) return;
     current.error = access ? "fileUnavailable" : "unsupported";
+    libraryRevision++;
     failed.add(id(current));
     status = access ? "accessHint" : "skipError";
     audio.pause();
     emit();
     if (!autoplayRequested) return;
-    if (!tracks.some((track) => track.getFile && !failed.has(id(track)))) {
+    if (
+      !playbackTracks().some((track) => track.getFile && !failed.has(id(track)))
+    ) {
       status = "allFailed";
       emit();
       return;
@@ -233,7 +381,7 @@ WorkTimeApp.ui.createMusicController = function () {
       audioURL = URL.createObjectURL(file);
       audio.src = audioURL;
       audio.load();
-      if (autoplay) void play();
+      if (autoplayRequested) void play();
       else {
         status = "";
         emit();
@@ -245,11 +393,7 @@ WorkTimeApp.ui.createMusicController = function () {
         lyrics: library.lyrics(""),
       }));
       if (token !== loading || disposed) return;
-      Object.assign(track, {
-        title: extra.title,
-        artist: extra.artist,
-        album: extra.album,
-      });
+      updateTags(track, extra);
       details = extra;
       if (extra.cover) coverURL = URL.createObjectURL(extra.cover);
       media();
@@ -262,39 +406,70 @@ WorkTimeApp.ui.createMusicController = function () {
         );
     }
   }
+  function updateTags(track, tags) {
+    let changed = false;
+    for (const key of ["title", "artist", "album"]) {
+      if (!tags[key] || track[key] === tags[key]) continue;
+      track[key] = tags[key];
+      changed = true;
+    }
+    if (changed) libraryRevision++;
+    return changed;
+  }
+  function startTrack(track, visibleTracks) {
+    const byId = new Map(tracks.map((item) => [id(item), item]));
+    const selected = track && byId.get(id(track));
+    if (!selected || disposed) return;
+    if (visibleTracks) {
+      queue = [...new Set(visibleTracks.map(id))].filter((key) =>
+        byId.has(key),
+      );
+      if (!queue.includes(id(selected))) queue = null;
+      resetShuffle(selected);
+    } else if (queue && !queue.includes(id(selected))) {
+      queue = null;
+      resetShuffle(selected);
+    }
+    failed.clear();
+    if (selected === current && audioURL && !current.error) {
+      void play();
+    } else {
+      void select(selected);
+    }
+  }
   function nextTrack(previous = false, skipFailure = false) {
-    const available = tracks.filter(
+    const ordered = playbackTracks();
+    const available = ordered.filter(
       (track) => track.getFile && !failed.has(id(track)),
     );
-    const availableIds = new Set(available.map(id));
+    const availableById = new Map(available.map((track) => [id(track), track]));
     const availableTracks = new Set(available);
     if (!available.length) return null;
     if (mode === "shuffle") {
-      if (previous && historyAt <= 0) return current;
-      if (previous && historyAt > 0) {
+      if (previous) {
         while (historyAt > 0) {
-          const key = history[--historyAt];
-          const track = tracks.find((item) => id(item) === key);
-          if (track && !failed.has(id(track))) return track;
+          const track = availableById.get(history[--historyAt]);
+          if (track) return track;
         }
+        return availableTracks.has(current) ? current : available[0];
       }
-      if (!previous && historyAt < history.length - 1) {
-        const key = history[++historyAt];
-        const track = tracks.find((item) => id(item) === key);
-        if (track && !failed.has(id(track))) return track;
+      while (historyAt < history.length - 1) {
+        const track = availableById.get(history[++historyAt]);
+        if (track) return track;
       }
-      bag = bag.filter((key) => availableIds.has(key));
+      bag = bag.filter((key) => availableById.has(key));
       if (!bag.length)
         bag = available.filter((track) => track !== current).map(id);
       if (!bag.length) return skipFailure ? null : available[0];
       const key = bag.splice(Math.floor(Math.random() * bag.length), 1)[0];
-      return tracks.find((track) => id(track) === key);
+      return availableById.get(key);
     }
-    const start = currentIndex();
-    for (let offset = 1; offset <= tracks.length; offset++) {
+    const start = ordered.indexOf(current);
+    if (start < 0) return previous ? available.at(-1) : available[0];
+    for (let offset = 1; offset <= ordered.length; offset++) {
       const raw = start + (previous ? -offset : offset);
-      if (!previous && mode === "order" && raw >= tracks.length) return null;
-      const track = tracks[(raw + tracks.length * 2) % tracks.length];
+      if (!previous && mode === "order" && raw >= ordered.length) return null;
+      const track = ordered[(raw + ordered.length) % ordered.length];
       if (availableTracks.has(track)) return track;
     }
     return null;
@@ -363,15 +538,34 @@ WorkTimeApp.ui.createMusicController = function () {
         },
       });
       if (token !== scanning || disposed) return;
-      const oldId = current && id(current),
-        oldPosition = pendingPosition || audio.currentTime || 0,
+      const oldId = current ? id(current) : legacyCurrent?.id,
+        oldPosition = current
+          ? pendingPosition || audio.currentTime || 0
+          : legacyCurrent?.position || 0,
         wasPlaying = !audio.paused;
-      const sameDirectory = directory === name;
+      const sameDirectory =
+        directory === name &&
+        (!lastDirectoryHandle?.isSameEntry ||
+          lastDirectoryHandle === newHandle ||
+          (await lastDirectoryHandle
+            .isSameEntry(newHandle)
+            .catch(() => false)));
+      if (token !== scanning || disposed) return;
       const aliases = new Map(
         (WorkTimeApp.services.runtimeFolder.state.migration || []).map(
           (alias) => [alias.path, alias],
         ),
       );
+      const replacements = new Map();
+      for (const track of result.tracks) {
+        const fingerprints = aliases.get(track.path)?.fingerprints;
+        if (!fingerprints?.includes(track.fingerprint)) continue;
+        for (const fingerprint of fingerprints) {
+          const from = `${track.path}|${fingerprint}`;
+          if (from !== id(track)) replacements.set(from, id(track));
+          if (favorites.delete(from)) favorites.add(id(track));
+        }
+      }
       const migrated = result.tracks.find((track) => {
         const alias = aliases.get(track.path);
         return (
@@ -382,28 +576,36 @@ WorkTimeApp.ui.createMusicController = function () {
         );
       });
       tracks = result.tracks;
+      libraryRevision++;
+      if (queue) {
+        const present = new Set(tracks.map(id));
+        queue = sameDirectory ? queue.filter((key) => present.has(key)) : null;
+        if (!queue?.length) queue = null;
+      }
       index = result.index;
-      handle = newHandle;
+      handle = lastDirectoryHandle = newHandle;
       directory = name;
       current =
         migrated ||
         (sameDirectory
           ? tracks.find((track) => id(track) === oldId) || null
           : null);
+      if (current && legacyCurrent?.id === oldId) legacyCurrent = null;
       if (!current) {
         ++loading;
         release();
       }
       // Keep unmatched favorites until their source files are imported.
       failed.clear();
-      history = [];
-      historyAt = -1;
       resetShuffle();
       busy = false;
       status = tracks.length ? "" : "emptyFolder";
       if (current && !audioURL)
         await select(current, restore ? false : wasPlaying, oldPosition);
-      else if (!current && tracks.length) await select(tracks[0], false);
+      else if (!current && tracks.length)
+        await select(playbackTracks()[0], false);
+      if (token !== scanning || disposed) return;
+      await migrateCollections(replacements);
       if (token !== scanning || disposed) return;
       persist();
       readingTags = true;
@@ -414,9 +616,7 @@ WorkTimeApp.ui.createMusicController = function () {
         try {
           const tags = await library.metadata(await track.getFile());
           if (token !== scanning || disposed) return;
-          for (const key of ["title", "artist", "album"])
-            if (tags[key]) track[key] = tags[key];
-          emit();
+          if (updateTags(track, tags)) emit();
         } catch {
           /* Missing tags are harmless. */
         }
@@ -441,6 +641,18 @@ WorkTimeApp.ui.createMusicController = function () {
     status = "cancelled";
     emit();
   }
+  function detachLibrary() {
+    ++loading;
+    pendingPosition = pendingPosition || audio.currentTime || 0;
+    const currentId = current && id(current);
+    release();
+    tracks = tracks.map(({ getFile, file, handle, ...track }) => track);
+    libraryRevision++;
+    index.clear();
+    handle = null;
+    current = tracks.find((track) => id(track) === currentId) || null;
+    status = "accessHint";
+  }
   async function rescan(importResult) {
     if (disposed) return false;
     const token = ++scanning;
@@ -453,24 +665,7 @@ WorkTimeApp.ui.createMusicController = function () {
       )
         return false;
       if (disposed || token !== scanning) return false;
-      // Files copied to a new workspace have new modification times. Match the
-      // committed lineage instead of losing favorites and the saved playhead.
-      const tracksByPath = new Map(tracks.map((track) => [track.path, track]));
-      for (const alias of runtime.state.migration || []) {
-        const next = tracksByPath.get(alias.path);
-        if (!next || !alias.fingerprints.includes(next.fingerprint)) continue;
-        for (const fingerprint of alias.fingerprints) {
-          const oldId = `${alias.path}|${fingerprint}`;
-          if (favorites.has(oldId)) {
-            favorites.delete(oldId);
-            favorites.add(id(next));
-          }
-          if (legacyCurrent?.id === oldId) {
-            await select(next, false, legacyCurrent.position);
-            legacyCurrent = null;
-          }
-        }
-      }
+      const replacements = new Map();
       for (const item of importResult?.imported || []) {
         const previous = legacyTracks.find(
           (track) =>
@@ -480,30 +675,27 @@ WorkTimeApp.ui.createMusicController = function () {
         );
         const next = tracks.find((track) => track.path === item.target);
         if (!previous || !next) continue;
+        if (id(previous) !== id(next)) replacements.set(id(previous), id(next));
         if (favorites.has(id(previous))) {
           favorites.add(id(next));
           if (id(previous) !== id(next)) favorites.delete(id(previous));
+          libraryRevision++;
         }
-        if (legacyCurrent?.id === id(previous)) {
+        if (legacyCurrent?.id === id(previous) && !autoplayRequested) {
           await select(next, false, legacyCurrent.position);
           legacyCurrent = null;
         }
       }
+      await migrateCollections(replacements);
+      if (disposed || token !== scanning) return false;
       persist();
+      emit();
       return true;
     } catch {
       if (disposed || token !== scanning) return false;
       busy = readingTags = false;
-      ++loading;
       // Missing authorization must not erase the saved library or playhead.
-      pendingPosition = pendingPosition || audio.currentTime || 0;
-      const currentId = current && id(current);
-      release();
-      tracks = tracks.map(({ getFile, file, handle, ...track }) => track);
-      index.clear();
-      handle = null;
-      current = tracks.find((track) => id(track) === currentId) || null;
-      status = "accessHint";
+      detachLibrary();
       emit();
       return false;
     }
@@ -515,9 +707,11 @@ WorkTimeApp.ui.createMusicController = function () {
     readingTags = false;
     release();
     setSleep("off");
-    handle = null;
+    handle = lastDirectoryHandle = null;
     directory = "";
     tracks = [];
+    queue = null;
+    libraryRevision++;
     index.clear();
     current = null;
     pendingPosition = 0;
@@ -533,8 +727,11 @@ WorkTimeApp.ui.createMusicController = function () {
   }
   const handlers = {
     loadedmetadata() {
-      if (current) {
+      if (current?.error) {
         delete current.error;
+        libraryRevision++;
+      }
+      if (current) {
         failed.delete(id(current));
       }
       if (pendingPosition && Number.isFinite(audio.duration))
@@ -592,7 +789,10 @@ WorkTimeApp.ui.createMusicController = function () {
   if ("mediaSession" in navigator)
     for (const [action, fn] of Object.entries({
       play: () => void play(),
-      pause: () => audio.pause(),
+      pause: () => {
+        autoplayRequested = false;
+        audio.pause();
+      },
       previoustrack: () => void advance(true),
       nexttrack: () => void advance(),
       seekto: (event) => seek(event.seekTime),
@@ -632,6 +832,7 @@ WorkTimeApp.ui.createMusicController = function () {
               typeof track.fingerprint === "string",
           )
         : [];
+      libraryRevision++;
       favorites = new Set(
         Array.isArray(value.favorites) ? value.favorites : [],
       );
@@ -656,7 +857,7 @@ WorkTimeApp.ui.createMusicController = function () {
       emit();
     }
   }
-  const ready = restore();
+  const ready = Promise.all([restore(), collectionsReady]);
   const runtimeChanged = () => {
     if (current)
       legacyCurrent = {
@@ -671,11 +872,16 @@ WorkTimeApp.ui.createMusicController = function () {
       });
     legacyTracks = [...history.values()];
     ++scanning;
-    ++loading;
-    release();
-    current = null;
-    tracks = [];
-    index.clear();
+    detachLibrary();
+    if (
+      directory !==
+      WorkTimeApp.services.runtimeFolder.state.name + "/music"
+    ) {
+      current = null;
+      tracks = [];
+      queue = null;
+      pendingPosition = 0;
+    }
     emit();
     void ready.then(rescan);
   };
@@ -692,6 +898,8 @@ WorkTimeApp.ui.createMusicController = function () {
   return {
     ready,
     snapshot,
+    trackId: id,
+    changeCollection,
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
@@ -708,17 +916,17 @@ WorkTimeApp.ui.createMusicController = function () {
       await rescan(result);
       return result;
     },
-    select(track) {
-      failed.clear();
-      void select(track);
-    },
+    select: startTrack,
     toggle() {
-      if (audio.paused) {
+      if (audio.paused && !(status === "loading" && autoplayRequested)) {
         failed.clear();
-        void play();
+        if (status === "loading" && !audioURL) autoplayRequested = true;
+        else if (current?.error) void select(current, true, pendingPosition);
+        else void play();
       } else {
         autoplayRequested = false;
         audio.pause();
+        emit();
       }
     },
     previous() {
@@ -748,8 +956,6 @@ WorkTimeApp.ui.createMusicController = function () {
     mode(value) {
       if (["list", "order", "one", "shuffle"].includes(value)) {
         mode = value;
-        history = current ? [id(current)] : [];
-        historyAt = history.length - 1;
         resetShuffle();
         persist();
         emit();
@@ -759,6 +965,7 @@ WorkTimeApp.ui.createMusicController = function () {
       const key = id(track);
       if (favorites.has(key)) favorites.delete(key);
       else favorites.add(key);
+      libraryRevision++;
       persist();
       emit();
     },

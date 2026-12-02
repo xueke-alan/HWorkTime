@@ -105,9 +105,8 @@ WorkTimeApp.ui.createGamesController = function ({
       sidebar.hidden ||
       (workspace.classList.contains("is-game-expanded") && !returning) ||
       !["closed", "closing"].includes(state);
-    const enteringTab = idleWasCovered && !covered;
-    idleWasCovered = covered;
     if (covered || disposed || !hoverDevice.matches) {
+      idleWasCovered = covered;
       coverOnReturn = false;
       hideIdleCover();
       return;
@@ -117,6 +116,8 @@ WorkTimeApp.ui.createGamesController = function ({
       pauseIdleClock();
       return;
     }
+    const enteringTab = idleWasCovered;
+    idleWasCovered = false;
     if (idleVisible) {
       if (idleTick === null) startIdleClock();
       return;
@@ -160,7 +161,6 @@ WorkTimeApp.ui.createGamesController = function ({
   function reportStorageIssue(code) {
     storageNotice = "gameArchive." + code;
     sidebarMenu?.refreshProgress();
-    shellMenu?.refreshProgress();
   }
   gameArchive
     .initialize()
@@ -198,7 +198,7 @@ WorkTimeApp.ui.createGamesController = function ({
   let selectedId = WorkTimeApp.games.get(recentGame)
     ? recentGame
     : WorkTimeApp.games.list()[0]?.id;
-  let sidebarMenu, shellMenu;
+  let sidebarMenu;
   const t = (key) => WorkTimeApp.i18n.t(key);
   const expansion = WorkTimeApp.ui.createWorkspacePageTransition({
     document,
@@ -243,16 +243,11 @@ WorkTimeApp.ui.createGamesController = function ({
     instance = null;
     currentId = null;
     lastSize = null;
-    shellMenu?.dispose();
-    shellMenu = null;
     content.replaceChildren();
     if (exitSize) {
       Object.assign(content.style, exitSize);
       exitSize = null;
     }
-  }
-  function translateToolbar() {
-    toolbarView.show(WorkTimeApp.games.get(currentId)?.nameKey || "games.menu");
   }
   function notifySize() {
     if (!instance || (state !== "opening" && state !== "open")) return;
@@ -284,7 +279,8 @@ WorkTimeApp.ui.createGamesController = function ({
       !disposed &&
       selectedId === id &&
       !currentId &&
-      ((state === "closed" && !sidebar.hidden) || state === "open");
+      state === "closed" &&
+      !sidebar.hidden;
     if (!isCurrent()) return;
     void WorkTimeApp.services.assets
       .script("assets/js/services/game-prefetch.js", { fetchPriority: "low" })
@@ -294,37 +290,25 @@ WorkTimeApp.ui.createGamesController = function ({
       })
       .catch(() => {});
   }
-  function renderMenu(container) {
-    if (container === sidebar) sidebarMenu?.dispose();
-    else shellMenu?.dispose();
-    const menu = WorkTimeApp.ui.renderGameMenu(container, {
+  function renderSidebarMenu() {
+    sidebarMenu?.dispose();
+    sidebarMenu = WorkTimeApp.ui.renderGameMenu(sidebar, {
       selectedId,
       onSelect(id) {
         selectedId = id;
-        if (container === content) sidebarMenu.select(id);
         warmSelection(id);
       },
       onLaunch: launch,
       storageNotice: () => storageNotice,
     });
-    if (container === sidebar) {
-      sidebar.append(idleCover);
-      if (idleVisible) updateIdleClock();
-    }
-    return menu;
+    sidebar.append(idleCover);
+    if (idleVisible) updateIdleClock();
   }
-  function showMenu() {
-    if (state !== "open") return;
-    releaseGame();
-    shellMenu = renderMenu(content);
-    translateToolbar();
-    content.querySelector('.game-menu-entry[aria-pressed="true"]')?.focus();
-  }
-  async function prepareGame(id) {
+  async function prepareGame(id, nameKey) {
     releaseGame();
     const token = loadGeneration;
     currentId = id;
-    translateToolbar();
+    toolbarView.show(nameKey);
     content.setAttribute("aria-busy", "true");
     let entry, failure;
     try {
@@ -373,15 +357,12 @@ WorkTimeApp.ui.createGamesController = function ({
     } catch {
       // Games remain playable when the browser blocks persistent storage.
     }
-    if (disposed || !["closed", "open"].includes(state)) return;
-    if (!WorkTimeApp.games.get(id)) return;
-    if (state === "closed") {
-      await requestSettingsLeave(() => expansion.open(() => prepareGame(id)));
-    } else {
-      const mount = await prepareGame(id);
-      mount();
-      if (state === "open") exitButton.focus({ preventScroll: true });
-    }
+    if (disposed || state !== "closed") return;
+    const game = WorkTimeApp.games.get(id);
+    if (!game) return;
+    await requestSettingsLeave(() =>
+      expansion.open(() => prepareGame(id, game.nameKey)),
+    );
   }
   function finishExit() {
     call("pause");
@@ -426,14 +407,9 @@ WorkTimeApp.ui.createGamesController = function ({
       ".game-menu-header, .game-library",
     )?.parentElement;
     const play = focused?.classList.contains("game-menu-play");
-    sidebarMenu = renderMenu(sidebar);
-    if (state === "opening" || state === "open") {
-      translateToolbar();
-      if (content.querySelector("[data-game-error]"))
-        content.querySelector("[data-game-error]").textContent =
-          t("games.failed");
-      else if (!currentId) shellMenu = renderMenu(content);
-    }
+    renderSidebarMenu();
+    const error = content.querySelector("[data-game-error]");
+    if (error) error.textContent = t("games.failed");
     const selector = gameId
       ? `[data-game="${gameId}"]`
       : play
@@ -504,15 +480,6 @@ WorkTimeApp.ui.createGamesController = function ({
     },
     true,
   );
-  events.listen(panel, "keydown", (event) => {
-    if (state === "closed") return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      if (state === "open" && currentId) showMenu();
-      else exit();
-    }
-  });
   events.listen(document, "visibilitychange", () => {
     if (state !== "opening" && state !== "open") return;
     call(document.hidden ? "pause" : "resume");
@@ -522,7 +489,6 @@ WorkTimeApp.ui.createGamesController = function ({
     if (handlingArchiveChange || disposed) return;
     if (!currentId) {
       sidebarMenu.refreshProgress();
-      shellMenu?.refreshProgress();
       return;
     }
     handlingArchiveChange = true;
@@ -547,6 +513,7 @@ WorkTimeApp.ui.createGamesController = function ({
   const contentObserver = new window.ResizeObserver(notifySize);
   contentObserver.observe(content);
   refreshLanguage();
+  refreshIdleCover();
   if (selectedId && selectedId === recentGame) warmSelection(selectedId);
   return {
     dispose() {

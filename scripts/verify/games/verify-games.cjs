@@ -117,6 +117,7 @@ async function verifyPuzzle(browser) {
       { version: 1, state: { board, score, continued }, previous, best: 100 },
     );
     await enter(page);
+    if (await action("resume").isVisible()) await action("resume").click();
   };
   const read = () =>
     page.evaluate(() =>
@@ -129,7 +130,7 @@ async function verifyPuzzle(browser) {
       .evaluateAll((cells) => cells.map((cell) => Number(cell.dataset.value)));
   await seed();
   const stableBoard = await page.locator(".puzzle-board").boundingBox();
-  assert.equal(await page.locator(".game-2048 .ui-button").count(), 0);
+  assert.equal(await page.locator(".game-2048 .ui-button:visible").count(), 0);
   assert.equal(await page.locator(".game-2048 [data-game-help]").count(), 0);
   assert.equal(await page.locator(".game-2048 .game-help-screen").count(), 0);
   assert.deepEqual(
@@ -178,9 +179,11 @@ async function verifyPuzzle(browser) {
   assert.deepEqual(await read(), unchanged);
   await page.keyboard.press("d");
   assert.ok((await read()).previous);
+  await close(page);
   const afterMove = await read();
-  await page.keyboard.press("Escape");
-  await launchGame(page, "game-2048", { menu: "#gameShell" });
+  await launchGame(page, "game-2048");
+  await action("resume").waitFor();
+  await page.keyboard.press("ArrowRight");
   assert.deepEqual(
     await read(),
     afterMove,
@@ -192,6 +195,7 @@ async function verifyPuzzle(browser) {
   );
   await enter(page);
   assert.deepEqual(await values(), afterMove.state.board);
+  await action("resume").click();
   await action("undo").click();
   assert.deepEqual(await values(), unchanged.state.board);
   await seed();
@@ -291,6 +295,11 @@ async function verifyPuzzle(browser) {
     delete document.hidden;
     document.dispatchEvent(new Event("visibilitychange"));
   });
+  await action("resume").waitFor();
+  await page.keyboard.press("ArrowRight");
+  assert.deepEqual(await read(), beforePause);
+  await action("resume").click();
+  assert.equal(await action("resume").isVisible(), false);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await seed();
   const beforeSlide = await page.locator(".puzzle-board").boundingBox();
@@ -532,11 +541,8 @@ async function verify() {
         .evaluate((el) => el === document.activeElement),
     );
     await page.keyboard.press("Escape");
-    assert.equal(await page.locator(".game-2048").count(), 0);
-    assert.equal(
-      await page.locator("#gameShell [data-game]").count(),
-      await page.evaluate(() => WorkTimeApp.games.list().length),
-    );
+    assert.equal(await page.locator(".game-2048").count(), 1);
+    assert.equal(await page.locator("#gameShell .game-library").count(), 0);
     await page.locator("#gameExitButton").click();
     await state(page, "closed");
     assert.equal(
@@ -631,8 +637,7 @@ async function verify() {
       delete document.hidden;
     });
     await page.setViewportSize({ width: 1600, height: 900 });
-    await page.keyboard.press("Escape");
-    await launchGame(page, "probe", { menu: "#gameShell" });
+    await launchGame(page, "probe");
     await close(page);
     const probe = await page.evaluate(() => window.gameProbe);
     assert.equal(probe.created, 2);

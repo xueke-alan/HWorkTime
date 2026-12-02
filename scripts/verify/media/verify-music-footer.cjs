@@ -58,6 +58,7 @@ function wav() {
       () => WorkTimeApp.services.runtimeFolder.state.status === "available",
     );
     await page.locator("#musicOpen").click();
+    await page.locator("#musicMiniExpand").click();
     await page.locator('#musicDialog[data-state="open"]').waitFor();
     await page
       .locator('#musicDialog [data-runtime-import="files"]')

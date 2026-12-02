@@ -67,6 +67,8 @@ const order = [
   "weather",
   "games",
   "music",
+  "reader",
+  "vocabulary",
   "tools",
   "history",
 ];
@@ -101,19 +103,20 @@ function fixture({ initial = "notifications", reduced = false } = {}) {
     inert: false,
   };
   const panels = Object.fromEntries(
-    ["notifications", "games", "music", "tools"].map((key) => [
-      key,
-      { id: key, hidden: true },
-    ]),
+    ["notifications", "games", "music", "reader", "vocabulary", "tools"].map(
+      (key) => [key, { id: key, hidden: true }],
+    ),
   );
   area.children = [header, shared, ...Object.values(panels)];
   const state = { active: initial };
   const keyFor = (id) =>
     ["festivals", "history", "almanac"].includes(id)
       ? "history"
-      : ["reader", "typing", "vocabulary"].includes(id)
+      : id === "typing"
         ? "tools"
         : id;
+  const tabFor = (id) =>
+    ["reader", "vocabulary"].includes(id) ? "tools" : keyFor(id);
   const render = () => {
     const key = keyFor(state.active);
     for (const [id, panel] of Object.entries(panels)) panel.hidden = id !== key;
@@ -189,6 +192,7 @@ function fixture({ initial = "notifications", reduced = false } = {}) {
     context,
     timers,
     keyFor,
+    tabFor,
     commit,
     request(key, options = {}) {
       motion.request({
@@ -343,7 +347,7 @@ async function verify() {
   for (const key of ["notifications", "festivals", "reader"]) {
     const f = fixture({ initial: key });
     f.request(key === "festivals" ? "almanac" : key);
-    assert.equal(f.effects.length, 0, "Same bottom tab does not slide");
+    assert.equal(f.effects.length, 0, "The same function pane does not slide");
     f.clean();
   }
 
@@ -447,14 +451,29 @@ async function verify() {
     (node) =>
       node.type === "FunctionDeclaration" && node.id.name === "navigate",
   );
-  assert(navigate);
+  const drawerIsCollapsed = body.find(
+    (node) => node.id?.name === "drawerIsCollapsed",
+  );
+  const showSidebarApp = body.find(
+    (node) => node.id?.name === "showSidebarApp",
+  );
+  const dateInfo = body.find(
+    (node) => node.expression?.left?.property?.name === "dateInfo",
+  ).expression.right;
+  const compactEntries = dateInfo.properties.filter(
+    (node) => node.key.name === "openDrawerMini",
+  );
+  const motionKey = body
+    .flatMap((node) => node.declarations ?? [])
+    .find((node) => node.id.name === "motionKey");
+  assert(navigate && motionKey && compactEntries.length === 1);
   const f = fixture();
   const remembered = [];
   const selected = [];
   Object.assign(f.context, {
     disposed: false,
     date: "2026-11-29",
-    functionTab: f.keyFor,
+    functionTab: f.tabFor,
     functionTabOrder: order,
     functionTabMotion: f.motion,
     dateViewMotion: null,
@@ -464,9 +483,23 @@ async function verify() {
     rememberTab: () => remembered.push(f.context.active),
     render: () => f.commit(f.context.active),
     active: "notifications",
+    sidebarApps: {
+      mode: (id) =>
+        ["reader", "vocabulary"].includes(id) ? "mini" : undefined,
+      leaveFor() {},
+    },
+    editor: { classList: { contains: () => false } },
+    isDevelopmentEnabled: () => true,
+    requestAuxiliary: () => true,
   });
   f.context.WorkTimeApp.i18n = { changing: false };
-  vm.runInContext(controller.slice(navigate.start, navigate.end), f.context);
+  f.context.WorkTimeApp.ui.vocabulary = { isMini: true };
+  vm.runInContext(
+    `const ${controller.slice(motionKey.start, motionKey.end)};`,
+    f.context,
+  );
+  for (const node of [drawerIsCollapsed, navigate, showSidebarApp])
+    vm.runInContext(controller.slice(node.start, node.end), f.context);
   let opened = 0;
   f.context.navigate("weather", () => opened++);
   assert.equal(f.context.active, "notifications");
@@ -480,6 +513,56 @@ async function verify() {
     "Auxiliary actions wait until the target is rendered",
   );
   await f.finishEffects();
+  vm.runInContext(
+    `WorkTimeApp.ui.dateInfo = {${compactEntries
+      .map((node) => controller.slice(node.start, node.end))
+      .join(",")}};`,
+    f.context,
+  );
+  for (const [id, method] of [
+    ["music", () => f.context.navigate("music")],
+    ["reader", () => f.context.showSidebarApp("reader", false)],
+    ["vocabulary", () => f.context.showSidebarApp("vocabulary", false)],
+  ]) {
+    await f.context.navigate("tools", undefined, { instant: true });
+    const firstEffect = f.effects.length;
+    const opened = method();
+    const exit = f.effects[firstEffect];
+    assert.equal(exit.element.id, "tools");
+    assert.equal(exit.options.duration, 120);
+    assert.equal(exit.frames[1].opacity, 0);
+    assert.equal(exit.frames[1].transform, "translateX(16px)");
+    assert.equal(selected.at(-1), f.tabFor(id));
+    await f.finishEffects();
+    assert.equal(f.context.active, id);
+    const enter = f.effects.at(-1);
+    assert.equal(enter.element.id, id);
+    assert.equal(enter.options.duration, 180);
+    assert.equal(enter.frames[0].opacity, 0);
+    assert.equal(enter.frames[0].transform, "translateX(-16px)");
+    await f.finishEffects();
+    await opened;
+  }
+  await f.context.navigate("tools", undefined, { instant: true });
+  const beforeHandoff = f.effects.length;
+  for (const id of ["reader", "vocabulary"]) {
+    f.context.editor.classList.contains = () => false;
+    await f.context.showSidebarApp(id, true, true);
+    assert.equal(f.context.active, id);
+    assert.equal(selected.at(-1), "tools");
+    const drawerRequests = [];
+    f.context.requestAuxiliary = (...args) => drawerRequests.push(args);
+    f.context.editor.classList.contains = (name) => name === "agenda-sidebar";
+    await f.context.showSidebarApp(id, true, true);
+    assert.deepEqual(drawerRequests, [["tools", true]]);
+    f.context.sidebarApps.expanded = id;
+    f.context.sidebarApps.collapse = () => {
+      f.context.sidebarApps.expanded = undefined;
+    };
+    assert.equal(f.context.WorkTimeApp.ui.dateInfo.openDrawerMini(), true);
+    assert.equal(f.context.WorkTimeApp.ui.dateInfo.openDrawerMini(), false);
+  }
+  assert.equal(f.effects.length, beforeHandoff);
   f.clean();
 
   const mount = body.find(
@@ -497,17 +580,22 @@ async function verify() {
   );
   assert(dateMotionSetup);
   assert(syncDisplay);
-  function dateFixture(initial = "festivals") {
+  function dateFixture(initial = "festivals", drawerClasses = []) {
     const f = fixture({ initial });
     const remembered = [];
     let display;
     Object.assign(f.context, {
       disposed: false,
+      editor: {
+        classList: { contains: (name) => drawerClasses.includes(name) },
+      },
       date: "2026-11-29",
       active: initial,
+      sidebarApps: { leaveFor() {} },
       selectedDateView: initial,
       dateViews: ["festivals", "history", "almanac"],
-      functionTab: f.keyFor,
+      functionTab: f.tabFor,
+      motionKey: f.keyFor,
       functionTabOrder: order,
       functionTabMotion: f.motion,
       dateInfoMotion: null,
@@ -523,10 +611,42 @@ async function verify() {
       createFunctionTabMotion: f.context.exports.createFunctionTabMotion,
       DateInfoDisplay: (_host, props) => (display = props),
     };
-    for (const node of [dateMotionSetup, navigate, syncDisplay])
+    for (const node of [
+      drawerIsCollapsed,
+      dateMotionSetup,
+      navigate,
+      syncDisplay,
+    ])
       vm.runInContext(controller.slice(node.start, node.end), f.context);
     f.context.syncDateDisplay();
     return { ...f, remembered, display, dateMotion: f.context.dateViewMotion };
+  }
+
+  for (const [classes, target] of [
+    [["agenda-sidebar"], "weather"],
+    [["agenda-sidebar"], "history"],
+    [
+      ["agenda-sidebar", "agenda-auxiliary-open", "agenda-auxiliary-closing"],
+      "weather",
+    ],
+  ]) {
+    const f = dateFixture("festivals", classes);
+    let renderedOnOpen;
+    await f.context.navigate(target, () => {
+      renderedOnOpen = f.context.active;
+    });
+    assert.equal(
+      renderedOnOpen,
+      target,
+      "The drawer opens on the committed tab",
+    );
+    assert.equal(
+      f.effects.length,
+      0,
+      "Collapsed drawers skip tab content motion",
+    );
+    f.dateMotion.dispose();
+    f.clean();
   }
 
   for (const [from, to, sign] of [

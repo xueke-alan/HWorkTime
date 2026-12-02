@@ -1,22 +1,25 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Button from "antd/es/button";
 import Input from "antd/es/input";
-import DateInput from "../components/DateInput";
+import Modal from "antd/es/modal";
+import Tabs from "antd/es/tabs";
+import NumberInput from "../components/NumberInput";
 import TimeInput from "../components/TimeInput";
 import TimeRange from "../components/TimeRange";
 import { SidebarHeader } from "../workspace/SidebarLayout";
 import { useLanguage } from "../ApplicationTheme";
+import { TrashIcon } from "../tabler-icons";
 import {
   cacheFields,
   cacheKey,
   cachedKeys,
-  dateFields,
   downloadName,
   endsNextDay,
   expectedHours,
+  expectedMinutes,
   initialFields,
-  templateFields,
   templateValues,
+  validAverageHours,
   validateFields,
   type ApplicationContext,
   type ApplicationFields,
@@ -24,11 +27,90 @@ import {
 import { useApplication } from "./state";
 import { templateStorage, type StoredTemplate } from "./storage";
 import { pastedImage, readScreenshot } from "./image";
-import type { Screenshot } from "./template";
+import type { Screenshot, TemplateError } from "./template";
 
-const t = (key: string) => WorkTimeApp.i18n.t("overtime." + key);
-type EditableField = Exclude<keyof ApplicationFields, "overtimeDays">;
+const t = (key: string, values?: Record<string, string>) =>
+  WorkTimeApp.i18n.t("overtime." + key, values);
+type TemplateFeedback = Pick<TemplateError, "code"> &
+  Partial<Pick<TemplateError, "detail" | "location">> & {
+    parse?: boolean;
+  };
+
+function templateFailure(cause: unknown, fallback: string): TemplateFeedback {
+  if (!cause || typeof cause !== "object") return { code: fallback };
+  const { code, detail, location } = cause as Partial<TemplateError>;
+  const known = [
+    "invalidTemplate",
+    "templateArchive",
+    "templateEncryptedOrLegacy",
+    "unknownPlaceholder",
+    "screenshotCell",
+    "missingScreenshot",
+    "invalidImage",
+  ];
+  if (typeof code !== "string" || !known.includes(code))
+    return { code: fallback };
+  return { code, detail, location };
+}
+
+function errorMessage(error: string | TemplateFeedback) {
+  if (typeof error === "string") return t(error);
+  const reason = t(
+    error.code,
+    error.detail ? { placeholder: `{{${error.detail}}}` } : undefined,
+  );
+  const message = error.location ? `${reason} · ${error.location}` : reason;
+  return error.parse ? t("templateParseError", { reason: message }) : message;
+}
+
+type EditableField = Exclude<
+  keyof ApplicationFields,
+  "overtimeDays" | "overtimeDate"
+>;
 const shortLabel = (key: string) => t(key + "Short");
+function actionIcon(href: string) {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <use href={href} />
+    </svg>
+  );
+}
+function completionMark(complete: boolean) {
+  return (
+    <svg
+      className="overtime-completion-mark"
+      data-complete={complete}
+      viewBox="0 0 24 24"
+      role="img"
+      aria-label={t(complete ? "fieldComplete" : "fieldIncomplete")}
+      focusable="false"
+    >
+      <use href={complete ? "#icon-circle-check" : "#icon-circle-asterisk"} />
+    </svg>
+  );
+}
+const detailTabs = [
+  { key: "employee", label: "employeeTab", fields: ["name", "employeeId"] },
+  {
+    key: "project",
+    label: "projectTab",
+    fields: ["projectGroup", "projectName"],
+  },
+  { key: "location", label: "officeLocationShort", fields: ["officeLocation"] },
+] as const;
+
+type ApplicationDraft = {
+  fields: ApplicationFields;
+  screenshot: Screenshot | null;
+};
+const drafts = new Map<string, ApplicationDraft>();
+
 function readCache() {
   try {
     return {
@@ -43,21 +125,31 @@ function readCache() {
 function ApplicationForm({ context }: { context: ApplicationContext }) {
   useLanguage();
   const [cache] = useState(readCache);
-  const [fields, setFields] = useState(() =>
-    initialFields(context, cache.value),
+  const [initial] = useState(
+    () =>
+      drafts.get(context.date) ?? {
+        fields: initialFields(context, cache.value),
+        screenshot: null,
+      },
   );
-  const estimatedHours = expectedHours(context, fields);
+  const [draft, setDraft] = useState(initial);
+  const currentDraft = useRef(initial);
+  const { fields, screenshot } = draft;
+  const [detailTab, setDetailTab] = useState<string>(detailTabs[0].key);
+  const detailTabIndex = detailTabs.findIndex(({ key }) => key === detailTab);
+  const estimatedMinutes = expectedMinutes(context, fields);
   const [template, setTemplate] = useState<StoredTemplate | null>(null);
-  const [screenshot, setScreenshot] = useState<Screenshot | null>(null);
   const [preview, setPreview] = useState("");
-  const [error, setError] = useState("");
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [error, setError] = useState<string | TemplateFeedback>("");
+  const [showValidation, setShowValidation] = useState(false);
   const [warning, setWarning] = useState(cache.failed);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [imageLoading, setImageLoading] = useState(false);
   const templateInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
-  const form = useRef<HTMLFormElement>(null);
+  const imageArea = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   const templateGeneration = useRef(0);
   const imageGeneration = useRef(0);
@@ -76,9 +168,6 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
         if (alive.current && templateGeneration.current === generation)
           setWarning(true);
       });
-    form.current
-      ?.querySelector<HTMLInputElement>("input:not([readonly])")
-      ?.focus({ preventScroll: true });
     return () => {
       alive.current = false;
     };
@@ -94,12 +183,15 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
     setPreview(url);
     return () => URL.revokeObjectURL(url);
   }, [screenshot]);
+  function updateDraft(changes: Partial<ApplicationDraft>) {
+    const next = { ...currentDraft.current, ...changes };
+    currentDraft.current = next;
+    drafts.set(context.date, next);
+    setDraft(next);
+  }
   function change(key: EditableField, value: string) {
-    const next =
-      key === "overtimeDate"
-        ? { ...fields, ...dateFields(context, value) }
-        : { ...fields, [key]: value };
-    setFields(next);
+    const next = { ...currentDraft.current.fields, [key]: value };
+    updateDraft({ fields: next });
     setError("");
     if (!cachedKeys.some((cachedKey) => cachedKey === key)) return;
     try {
@@ -108,26 +200,26 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
       setWarning(true);
     }
   }
-  function failure(cause: unknown, fallback: string) {
-    const code = cause instanceof Error ? cause.message : fallback;
-    const known = [
-      "invalidTemplate",
-      "unknownPlaceholder",
-      "screenshotCell",
-      "missingScreenshot",
-      "invalidImage",
-    ];
-    return known.includes(code) ? code : fallback;
-  }
   async function loadTemplate(file: File) {
     const generation = ++templateGeneration.current;
+    const fileIssue = !/\.xlsx$/i.test(file.name)
+      ? "templateExtension"
+      : file.size > 20 * 1024 * 1024
+        ? "templateTooLarge"
+        : null;
+    if (fileIssue) {
+      setLoading(false);
+      setError({ parse: true, code: fileIssue });
+      return;
+    }
     setLoading(true);
     setError("");
+    let fallback = "templateReadFailed";
     try {
-      if (!/\.xlsx$/i.test(file.name) || file.size > 20 * 1024 * 1024)
-        throw Error("invalidTemplate");
       const bytes = await file.arrayBuffer();
+      fallback = "templateParserUnavailable";
       const { inspectTemplate } = await import("./template");
+      fallback = "invalidTemplate";
       await inspectTemplate(bytes);
       if (!alive.current || generation !== templateGeneration.current) return;
       const next = { name: file.name, bytes };
@@ -139,7 +231,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
       }
     } catch (cause) {
       if (alive.current && generation === templateGeneration.current)
-        setError(failure(cause, "invalidTemplate"));
+        setError({ parse: true, ...templateFailure(cause, fallback) });
     } finally {
       if (alive.current && generation === templateGeneration.current)
         setLoading(false);
@@ -152,7 +244,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
     try {
       const image = await readScreenshot(file);
       if (alive.current && generation === imageGeneration.current)
-        setScreenshot(image);
+        updateDraft({ screenshot: image });
     } catch {
       if (alive.current && generation === imageGeneration.current)
         setError("invalidImage");
@@ -165,7 +257,14 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
     event.preventDefault();
     if (busy || loading || imageLoading) return;
     const invalid = validateFields(fields, !!screenshot);
+    setShowValidation(!!invalid);
     if (invalid) {
+      if (invalid === "required") {
+        const incompleteTab = detailTabs.find(({ fields: keys }) =>
+          keys.some((key) => !fields[key].trim()),
+        );
+        if (incompleteTab) setDetailTab(incompleteTab.key);
+      }
       setError(invalid);
       return;
     }
@@ -179,7 +278,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
       const { fillTemplate } = await import("./template");
       const bytes = await fillTemplate(
         template.bytes,
-        templateValues(fields, estimatedHours),
+        templateValues(fields, expectedHours(context, fields)),
         screenshot!,
       );
       if (!alive.current) return;
@@ -189,56 +288,34 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = downloadName(fields);
+      link.download = downloadName(template.name, fields);
       document.body.append(link);
       try {
         link.click();
+        if (drafts.get(context.date) === draft) drafts.delete(context.date);
       } finally {
         link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
     } catch (cause) {
-      if (alive.current) setError(failure(cause, "exportFailed"));
+      if (alive.current) setError(templateFailure(cause, "exportFailed"));
     } finally {
       if (alive.current) setBusy(false);
     }
   }
-  const field = (key: EditableField, type = "text") => (
-    <div className="field">
-      <label htmlFor={"overtime-" + key} title={t(key)}>
-        {key === "projectGroup" ? t(key) : shortLabel(key)} *
-      </label>
-      <Input
-        id={"overtime-" + key}
-        aria-label={t(key)}
-        className="hw-field"
-        type={type}
-        value={fields[key]}
-        required
-        autoComplete="off"
-        step={type === "number" ? "any" : undefined}
-        onChange={(event) => change(key, event.target.value)}
-      />
-    </div>
-  );
-  const computedField = (
-    key: "expectedHours" | "overtimeDays",
-    value: string,
-  ) => (
-    <div className="field">
-      <label htmlFor={"overtime-" + key} title={t(key)}>
-        {shortLabel(key)}
-      </label>
-      <Input
-        id={"overtime-" + key}
-        aria-label={t(key)}
-        className="hw-field"
-        value={value}
-        readOnly
-      />
-    </div>
-  );
   const nextDay = endsNextDay(fields);
+  const averageComplete = validAverageHours(fields.averageHours);
+  const periodComplete = estimatedMinutes !== null;
+  const reasonComplete = !!fields.overtimeContent.trim();
+  const footerError = error && errorMessage(error);
+  const parseError = typeof error !== "string" && error.parse;
+  const fieldValidation = (complete: boolean) => {
+    const invalid = showValidation && !complete;
+    return {
+      status: invalid ? ("error" as const) : undefined,
+      "aria-invalid": invalid || undefined,
+    };
+  };
   return (
     <section
       id="overtimeApplication"
@@ -249,138 +326,258 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
         <h2 id="overtimeApplicationTitle">{t("title")}</h2>
       </SidebarHeader>
       <form
-        ref={form}
         className="overtime-form"
         onSubmit={download}
         autoComplete="off"
+        noValidate
       >
-        <div className="overtime-form-row overtime-summary-row">
-          {computedField("overtimeDays", fields.overtimeDays)}
-          {field("averageHours", "number")}
-          {field("projectName")}
-          {field("projectGroup")}
-        </div>
-        <div className="overtime-form-row">
-          {field("name")}
-          {field("employeeId")}
-          {field("officeLocation")}
-        </div>
-        <div className="overtime-form-row overtime-time-row">
-          <div className="field">
-            <label htmlFor="overtime-overtimeDate" title={t("overtimeDate")}>
-              {shortLabel("overtimeDate")} *
-            </label>
-            <DateInput
-              id="overtime-overtimeDate"
-              aria-label={t("overtimeDate")}
-              min="1900-01-01"
-              size="middle"
-              value={fields.overtimeDate}
-              required
-              onChange={(value) => change("overtimeDate", value)}
-            />
-          </div>
-          <div className="field overtime-period">
-            <span
-              id="overtime-period-label"
-              className="label"
-              title={t("overtimePeriod")}
-            >
-              {shortLabel("overtimePeriod")} *
-              {nextDay && (
-                <span className="overtime-next-day" aria-hidden="true">
-                  +1
-                </span>
-              )}
-            </span>
-            <TimeRange
-              labelledBy="overtime-period-label"
-              start={
-                <TimeInput
-                  id="overtime-start"
-                  aria-label={t("start")}
-                  value={fields.start}
-                  required
-                  onChange={(value) => change("start", value)}
-                />
-              }
-              end={
-                <TimeInput
-                  id="overtime-end"
-                  aria-label={t(nextDay ? "endNextDay" : "end")}
-                  value={fields.end}
-                  required
-                  onChange={(value) => change("end", value)}
-                />
-              }
-            />
-          </div>
-          {computedField("expectedHours", estimatedHours)}
-        </div>
-        <div className="field">
-          <label
-            htmlFor="overtime-overtimeContent"
-            title={t("overtimeContent")}
-          >
-            {shortLabel("overtimeContent")} *
-          </label>
-          <Input.TextArea
-            id="overtime-overtimeContent"
-            aria-label={t("overtimeContent")}
-            className="hw-field"
-            required
-            autoComplete="off"
-            rows={4}
-            value={fields.overtimeContent}
-            onChange={(event) => change("overtimeContent", event.target.value)}
-          />
-        </div>
-        <div className="field">
-          <label id="overtime-screenshot-label">
-            {t("requirementScreenshot")} *
-          </label>
-          <div
-            id="overtime-screenshot"
-            className="overtime-screenshot"
-            role="group"
-            tabIndex={0}
-            aria-labelledby="overtime-screenshot-label"
-            aria-describedby="overtime-paste-hint"
-            aria-busy={imageLoading}
-            onPaste={(event) => {
-              const file = pastedImage(event.clipboardData);
-              if (file) {
-                event.preventDefault();
-                void loadImage(file);
-              }
-            }}
-          >
-            <p id="overtime-paste-hint">{t("pasteHint")}</p>
-            {screenshot && preview && (
-              <img src={preview} alt={t("requirementScreenshot")} />
-            )}
-            <div className="overtime-image-actions">
-              <Button
-                htmlType="button"
-                onClick={() => imageInput.current?.click()}
-                loading={imageLoading}
+        <div className="overtime-form-content">
+          <div className="overtime-form-row overtime-summary-row">
+            <div className="field overtime-average-hours">
+              <label
+                className="overtime-caption"
+                htmlFor="overtime-averageHours"
+                title={t("averageHours")}
               >
-                {t(screenshot ? "replaceImage" : "chooseImage")}
-              </Button>
-              {screenshot && (
-                <Button
-                  htmlType="button"
-                  onClick={() => {
-                    imageGeneration.current++;
-                    setImageLoading(false);
-                    setScreenshot(null);
-                  }}
+                {completionMark(averageComplete)}
+                {t("averageHoursLabel")}
+              </label>
+              <NumberInput
+                id="overtime-averageHours"
+                defaultValue={initial.fields.averageHours}
+                precision={2}
+                unit="h"
+                align="center"
+                aria-required="true"
+                {...fieldValidation(averageComplete)}
+                onChange={(value) => change("averageHours", value)}
+              />
+            </div>
+            <div className="field overtime-period">
+              <div className="label">
+                <span
+                  id="overtime-period-label"
+                  className="overtime-caption"
+                  title={t("overtimeDateLabel", {
+                    date: fields.overtimeDate.replaceAll("-", "/"),
+                  })}
                 >
-                  {t("removeImage")}
-                </Button>
+                  {completionMark(periodComplete)}
+                  <span>
+                    {shortLabel("overtimePeriod")}
+                    <output className="overtime-estimated-hours">
+                      {estimatedMinutes !== null &&
+                        t("expectedHoursLabel", {
+                          hours: (estimatedMinutes / 60).toFixed(1),
+                        })}
+                    </output>
+                    {nextDay && (
+                      <span className="overtime-next-day" aria-hidden="true">
+                        +1
+                      </span>
+                    )}
+                  </span>
+                </span>
+              </div>
+              <TimeRange
+                labelledBy="overtime-period-label"
+                start={
+                  <TimeInput
+                    id="overtime-start"
+                    aria-label={t("start")}
+                    value={fields.start}
+                    aria-required="true"
+                    {...fieldValidation(periodComplete)}
+                    onChange={(value) => change("start", value)}
+                  />
+                }
+                end={
+                  <TimeInput
+                    id="overtime-end"
+                    aria-label={t(nextDay ? "endNextDay" : "end")}
+                    value={fields.end}
+                    aria-required="true"
+                    {...fieldValidation(periodComplete)}
+                    onChange={(value) => change("end", value)}
+                  />
+                }
+              />
+            </div>
+          </div>
+          <div className="field">
+            <label
+              className="overtime-caption"
+              htmlFor="overtime-overtimeContent"
+              title={t("overtimeContent")}
+            >
+              {completionMark(reasonComplete)}
+              {shortLabel("overtimeContent")}
+            </label>
+            <Input.TextArea
+              id="overtime-overtimeContent"
+              aria-label={t("overtimeContent")}
+              className="hw-field overtime-reason"
+              required
+              {...fieldValidation(reasonComplete)}
+              autoComplete="off"
+              rows={2}
+              value={fields.overtimeContent}
+              onChange={(event) =>
+                change("overtimeContent", event.target.value)
+              }
+            />
+          </div>
+          <div className="field">
+            <label id="overtime-screenshot-label" className="overtime-caption">
+              {completionMark(!!screenshot)}
+              {t("requirementScreenshot")}
+            </label>
+            <div
+              id="overtime-screenshot"
+              ref={imageArea}
+              className="overtime-screenshot"
+              data-has-image={!!screenshot}
+              role="group"
+              tabIndex={0}
+              aria-labelledby="overtime-screenshot-label"
+              aria-describedby={
+                screenshot ? undefined : "overtime-paste-shortcut"
+              }
+              aria-invalid={showValidation && !screenshot ? true : undefined}
+              aria-busy={imageLoading}
+              onClick={(event) => {
+                if (
+                  !(event.target as Element).closest("button, [role='button']")
+                )
+                  event.currentTarget.focus({ preventScroll: true });
+              }}
+              onPaste={(event) => {
+                const file = pastedImage(event.clipboardData);
+                if (file) {
+                  event.preventDefault();
+                  void loadImage(file);
+                }
+              }}
+            >
+              {screenshot ? (
+                preview && (
+                  <>
+                    <img
+                      className="overtime-image-thumbnail"
+                      src={preview}
+                      alt={t("requirementScreenshot")}
+                      role="button"
+                      aria-label={t("previewImage")}
+                      tabIndex={0}
+                      draggable={false}
+                      onDoubleClick={() => setPreviewOpen(true)}
+                      onClick={(event) => {
+                        if (event.detail === 0) setPreviewOpen(true);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setPreviewOpen(true);
+                        }
+                      }}
+                    />
+                    <Button
+                      className="overtime-image-remove"
+                      htmlType="button"
+                      size="small"
+                      color="danger"
+                      variant="filled"
+                      aria-label={t("removeImage")}
+                      title={t("removeImage")}
+                      icon={<TrashIcon size={16} />}
+                      onClick={() => {
+                        imageGeneration.current++;
+                        setImageLoading(false);
+                        updateDraft({ screenshot: null });
+                        setPreviewOpen(false);
+                        imageArea.current?.focus({ preventScroll: true });
+                      }}
+                    />
+                  </>
+                )
+              ) : (
+                <>
+                  <Button
+                    htmlType="button"
+                    className="overtime-image-picker"
+                    aria-label={t("chooseImage")}
+                    title={t("chooseImage")}
+                    icon={
+                      <svg
+                        className="ui-icon"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                        focusable="false"
+                      >
+                        <use href="#icon-photo-plus" />
+                      </svg>
+                    }
+                    onClick={() => imageInput.current?.click()}
+                    loading={imageLoading}
+                  />
+                  <span className="overtime-image-or">{t("imageOr")}</span>
+                  <kbd
+                    id="overtime-paste-shortcut"
+                    className="overtime-image-paste"
+                    title={t("pasteImage")}
+                  >
+                    Ctrl + V
+                  </kbd>
+                </>
               )}
             </div>
           </div>
+          <Tabs
+            id="overtime-details"
+            className="overtime-detail-tabs"
+            classNames={{ body: "overtime-detail-track" }}
+            size="small"
+            tabBarGutter={10}
+            activeKey={detailTab}
+            onChange={setDetailTab}
+            styles={{
+              body: { transform: `translateX(${-100 * detailTabIndex}%)` },
+            }}
+            items={detailTabs.map(({ key, label, fields: keys }) => ({
+              key,
+              forceRender: true,
+              label: (
+                <span className="overtime-caption">
+                  {completionMark(
+                    keys.every((field) => !!fields[field].trim()),
+                  )}
+                  {t(label)}
+                </span>
+              ),
+              children: (
+                <div
+                  className="overtime-form-row overtime-detail-row"
+                  inert={detailTab !== key}
+                >
+                  {keys.map((field) => (
+                    <Input
+                      key={field}
+                      id={"overtime-" + field}
+                      className="hw-field"
+                      aria-label={t(field)}
+                      placeholder={
+                        field === "projectGroup" ? t(field) : shortLabel(field)
+                      }
+                      value={fields[field]}
+                      required={detailTab === key}
+                      {...fieldValidation(!!fields[field].trim())}
+                      onChange={(event) => change(field, event.target.value)}
+                    />
+                  ))}
+                </div>
+              ),
+            }))}
+          />
         </div>
         <input
           ref={imageInput}
@@ -404,49 +601,69 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
             if (file) void loadTemplate(file);
           }}
         />
-        <p className="overtime-template-name" role="status">
-          {template ? template.name : t("noTemplate")}
-        </p>
-        <details className="overtime-template-help">
-          <summary>{t("templateHelp")}</summary>
-          <p>{t("templateHint")}</p>
-          <ul>
-            {templateFields.map((key) => (
-              <li key={key}>
-                <code>{"{{" + key + "}}"}</code> — {t(key)}
-              </li>
-            ))}
-          </ul>
-        </details>
-        {warning && (
-          <p className="notice" role="status">
-            {t("storageWarning")}
-          </p>
-        )}
-        {error && (
-          <p className="warnings" role="alert">
-            {t(error)}
-          </p>
-        )}
-        <div className="overtime-form-actions">
-          <Button
-            htmlType="button"
-            loading={loading}
-            disabled={busy}
-            onClick={() => templateInput.current?.click()}
-          >
-            {t("loadTemplate")}
-          </Button>
-          <Button
-            htmlType="submit"
-            type="primary"
-            loading={busy}
-            disabled={loading || imageLoading}
-          >
-            {t("download")}
-          </Button>
+        <div className="overtime-form-footer">
+          {template && (
+            <p className="overtime-template-name" role="status">
+              {template.name}
+            </p>
+          )}
+          {warning && (
+            <p className="notice" role="status">
+              {t("storageWarning")}
+            </p>
+          )}
+          {footerError && (
+            <p
+              className="warnings"
+              role="alert"
+              data-template-error={parseError || undefined}
+              title={parseError ? footerError : undefined}
+            >
+              {footerError}
+            </p>
+          )}
+          <div className="overtime-form-actions">
+            <Button
+              htmlType="button"
+              icon={actionIcon(
+                template ? "#icon-file-type-xls" : "#icon-upload-simple",
+              )}
+              loading={loading}
+              disabled={busy}
+              onClick={() => templateInput.current?.click()}
+            >
+              {t(template ? "replaceTemplate" : "loadTemplate")}
+            </Button>
+            <Button
+              htmlType="submit"
+              type="primary"
+              icon={actionIcon("#icon-download")}
+              loading={busy}
+              disabled={loading || imageLoading}
+            >
+              {t("download")}
+            </Button>
+          </div>
         </div>
       </form>
+      {screenshot && preview && (
+        <Modal
+          rootClassName="overtime-preview-modal"
+          open={previewOpen}
+          onCancel={() => setPreviewOpen(false)}
+          title={t("previewImage")}
+          centered
+          destroyOnHidden
+          footer={null}
+          width="min(90vw, 1100px)"
+        >
+          <img
+            className="overtime-preview-image"
+            src={preview}
+            alt={t("requirementScreenshot")}
+          />
+        </Modal>
+      )}
     </section>
   );
 }

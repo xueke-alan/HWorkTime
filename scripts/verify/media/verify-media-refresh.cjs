@@ -40,6 +40,12 @@ async function main() {
       page.waitForFunction(
         () => document.documentElement.dataset.appState === "ready",
       );
+    async function openReader() {
+      const entry = page.locator("#readerOpen");
+      if (!(await entry.isVisible()))
+        await page.locator("#date-tab-tools").click();
+      await entry.click();
+    }
     await page.goto(server.url);
     await ready();
     assert.equal(
@@ -48,6 +54,7 @@ async function main() {
       "Fresh startup stays lazy",
     );
     await page.locator("#musicOpen").click();
+    await page.locator("#musicMiniExpand").click();
     await page
       .locator('#musicDialog [data-runtime-import="files"]')
       .setInputFiles({
@@ -86,7 +93,7 @@ async function main() {
       "Music position survives refresh",
     );
     await page.locator("#musicExitButton").click();
-    await page.locator("#readerOpen").click();
+    await openReader();
     await page
       .locator('#readerDialog [data-runtime-import="files"]')
       .setInputFiles({
@@ -107,8 +114,11 @@ async function main() {
       e.dispatchEvent(new Event("change"));
     });
     await page.waitForTimeout(600);
+    await page.locator("#readerMinimize").click();
+    await page.locator("#readerMiniViewport iframe").waitFor();
     await page.reload();
     await ready();
+    await openReader();
     await page.waitForFunction(
       () =>
         document.querySelector("#readerMiniViewport iframe") &&
@@ -117,12 +127,12 @@ async function main() {
     assert.equal(
       await page.locator("#readerDialog").isVisible(),
       false,
-      "Full reader restores as a mini panel",
+      "Reader reopens in the bottom-right function area",
     );
     assert.ok(
-      (await page.locator(".reader-mini-title").textContent()).includes(
-        "Refresh book",
-      ),
+      (
+        await page.locator("#readerMiniViewport").getAttribute("aria-label")
+      ).includes("Refresh book"),
     );
     assert.ok(
       Number(await page.locator("#readerMiniProgress").inputValue()) > 300,
@@ -144,7 +154,7 @@ async function main() {
       .locator("#musicPanel .music-mini-song")
       .filter({ hasText: "Refresh" })
       .waitFor();
-    await page.locator("#readerOpen").click();
+    await openReader();
     await page.waitForFunction(
       () =>
         document.querySelector("#readerMiniViewport iframe") &&
@@ -161,6 +171,7 @@ async function main() {
     );
     await page.reload();
     await ready();
+    await openReader();
     await page.locator("#readerPanel .reader-mini-empty").waitFor();
     assert.equal(
       await page.locator("#readerMiniViewport iframe").count(),
@@ -181,7 +192,7 @@ async function main() {
       "Inactive media stays lazy",
     );
     console.log(
-      "Media refresh: full-to-mini restore, selected tab, music track/position without autoplay, reading book/position and lazy startup passed.",
+      "Media refresh: compact reader restore, selected tab, music track/position without autoplay, reading book/position and lazy startup passed.",
     );
   } finally {
     await browser.close();

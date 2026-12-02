@@ -111,27 +111,6 @@ body .panel-head > .row {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
 }
-body .editor .editor-day-header .editor-date {
-  justify-self: center;
-  justify-content: center;
-  margin: 0;
-  transform: none;
-  display: flex;
-  align-items: center;
-  height: var(--control-height);
-  gap: 0;
-}
-body .editor .editor-day-header .editor-date,
-body .editor .analysis-sidebar-header {
-  font-family: var(--font-ui);
-  line-height: 1;
-  color: var(--text);
-  font-size: var(--text-title);
-  font-weight: 700;
-  letter-spacing: normal;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 .calendar-today-number,
 .calendar-today-weekday {
   display: block;
@@ -206,6 +185,7 @@ body .editor .analysis-sidebar-header {
   font-size: 12px;
 }
 .calendar {
+  --calendar-muted-card-opacity: 0.3;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 7px;
@@ -252,7 +232,28 @@ body .editor .analysis-sidebar-header {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+.calendar.is-schedule-preview .day {
+  display: grid;
+  grid-template:
+    "heading heading" auto
+    "hours lunar" auto
+    "footer footer" minmax(0, 1fr)
+    / minmax(0, 1fr) auto;
+  column-gap: 8px;
+}
+.calendar.is-schedule-preview .day > .daytop {
+  grid-area: heading;
+}
+body .calendar.is-schedule-preview .day > .daytime {
+  display: contents;
+}
+.calendar.is-schedule-preview .day > .daytime > .day-lunar {
+  grid-area: lunar;
+  align-self: start;
+}
 .calendar .day > .day-schedule-preview {
+  --schedule-time-inset: clamp(2px, 0.45cqi, 6px);
+  grid-area: hours;
   display: grid;
   justify-items: start;
   row-gap: clamp(2px, 0.55cqi, 6px);
@@ -264,20 +265,26 @@ body .editor .analysis-sidebar-header {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.calendar .day.selected > .day-schedule-preview {
-  color: var(--ink);
-}
 .calendar .day-schedule-preview > :first-child {
+  margin-block-end: 2px;
+  padding: 1px var(--schedule-time-inset);
+  border-radius: var(--ui-radius, 4px);
+  color: hsl(var(--schedule-shift-hue, 160) 55% 23%);
+  background-color: hsl(var(--schedule-shift-hue, 160) 38% 89%);
   font-size: 1.24em;
   font-weight: 650;
+}
+.calendar .day-schedule-preview > span + span {
+  margin-inline-start: var(--schedule-time-inset);
+  color: color-mix(in srgb, var(--muted) 72%, var(--paper));
+  font-weight: 400;
 }
 .calendar .day-schedule-preview .summary-number {
   display: flex;
 }
 .calendar.is-schedule-preview .day > :is(
-    .daytime,
     .dayhours,
-    .day-footer,
+    .day-footer:not(:has(.schedule-change-tag)),
     .overtime-application-trigger,
     .calendar-planned-outgoing,
     .calendar-day-content-outgoing,
@@ -285,6 +292,29 @@ body .editor .analysis-sidebar-header {
     .calendar-weather-outgoing
   ) {
   display: none;
+}
+body .calendar.is-schedule-preview .day > .day-footer {
+  grid-area: footer;
+  margin-top: 0;
+}
+.calendar.is-schedule-preview .day :is(
+    .daytime-content,
+    .date-markers,
+    .day-footer .day-average,
+    .day-footer .day-status-tags > :not(.schedule-change-tag),
+    .day-footer .worktime-corner
+  ) {
+  display: none;
+}
+@container calendar-panel (max-width: 699px) {
+  .calendar.is-schedule-preview .day {
+    grid-template:
+      "heading" auto
+      "lunar" auto
+      "hours" auto
+      "footer" minmax(0, 1fr)
+      / minmax(0, 1fr);
+  }
 }
 .dayhours {
   font-size: 12px;
@@ -1057,9 +1087,12 @@ body .calendar .day-footer:not(:has(.day-average:not(:empty))) .daystatus {
 .calendar .day.weekend:not([data-holiday], .full-leave, .rest-overtime)::before {
   content: "";
   position: absolute;
-  inset: 0;
-  background: url("../images/weekend.svg") center 70% / cover no-repeat;
-  opacity: 0.29;
+  inset: auto 0 0;
+  width: 100%;
+  aspect-ratio: 160 / 104;
+  max-height: 68%;
+  background: url("../images/weekend.svg") center bottom / 100% 100% no-repeat;
+  opacity: 0.54;
   pointer-events: none;
   z-index: -1;
 }
@@ -1486,9 +1519,7 @@ body .workspace .day {
   gap: 0.285714rem;
 }
 @media (max-width: 699px) {
-  .calendar-today,
-  body .editor .editor-day-header .editor-date,
-  body .editor .analysis-sidebar-header {
+  .calendar-today {
     font-size: 1.285714rem;
   }
   body .month-controls .month-title {
@@ -2764,6 +2795,23 @@ body .calendar .day-date .daynum-text .summary-number-column {
     border-color 140ms ease,
     color 140ms ease;
 }
+.calendar.is-overtime-applying .day.selected .overtime-application-trigger,
+.calendar:not(.is-overtime-applying)
+  .day:is(:hover, :focus-within) .overtime-application-trigger {
+  opacity: 1;
+}
+.calendar:not(.is-overtime-applying)
+  .day:is(:hover, :focus-within) .overtime-application-trigger {
+  pointer-events: auto;
+}
+:where(.workspace:not(.agenda-mode))
+  .calendar.is-overtime-applying .day.selected.has-overtime-application
+  > :is(.calendar-weather-icon, .calendar-weather-outgoing) img,
+:where(.workspace:not(.agenda-mode)) .calendar:not(.is-overtime-applying)
+  .day.has-overtime-application:is(:hover, :focus-within)
+  > :is(.calendar-weather-icon, .calendar-weather-outgoing) img {
+  opacity: 0;
+}
 .calendar .day .overtime-application-trigger svg {
   width: calc(clamp(16px, 1.5vw, 24px) - 2px);
   height: calc(clamp(16px, 1.5vw, 24px) - 2px);
@@ -2778,29 +2826,9 @@ body .calendar .day-date .daynum-text .summary-number-column {
   border-color: color-mix(in srgb, var(--ui-text) 32%, transparent);
   background: color-mix(in srgb, var(--ui-text) 8%, var(--ui-surface));
 }
-.calendar .day:is(:hover, :has(:focus-visible)) .overtime-application-trigger {
-  opacity: 1;
-  pointer-events: auto;
-}
-.calendar
-  .day.has-overtime-application:is(:hover, :has(:focus-visible))
-  > :is(.calendar-weather-icon, .calendar-weather-outgoing) img {
-  opacity: 0;
-}
 .calendar .day .overtime-application-trigger:focus-visible {
-  outline: 2px solid var(--ui-accent);
-  outline-offset: 2px;
-}
-@media (hover: none) {
-  .calendar .day .overtime-application-trigger {
-    opacity: 1;
-    pointer-events: auto;
-  }
-  .calendar
-    .day.has-overtime-application
-    > :is(.calendar-weather-icon, .calendar-weather-outgoing) img {
-    opacity: 0;
-  }
+  outline: none;
+  background: color-mix(in srgb, var(--ui-accent) 12%, var(--ui-surface));
 }
 .calendar.is-batch-editing
   .day
@@ -2828,8 +2856,8 @@ body .calendar .day-date .daynum-text .summary-number-column {
 }
 body .calendar .day:is(.planned-overtime-day, .rest-overtime):not(.full-leave) {
   --day-surface: #fffaef;
-  background: var(--day-surface) url("../images/overtime.svg") center 70% / cover
-    no-repeat padding-box;
+  background: var(--day-surface) url("../images/overtime.svg") center bottom /
+    100% auto no-repeat padding-box;
 }
 .calendar .day[data-holiday].rest-overtime:not(.full-leave)::before,
 .calendar .day[data-holiday].rest-overtime:not(.full-leave)::after {
@@ -2987,6 +3015,8 @@ body .calendar .batchselected :is(.batch-date-checkbox, .batch-date-cutoff) {
 body .calendar :is(.batch-date-checkbox, .batch-date-cutoff) > svg {
   width: 100%;
   height: 100%;
+}
+body .calendar .batch-date-cutoff > svg {
   animation: batch-marker-enter var(--motion-fast) ease-out;
 }
 body .calendar .batch-date-cutoff use,
@@ -3228,9 +3258,51 @@ body .calendar .date-marker-track[data-count="6"] {
   display: flex;
   align-items: flex-end;
 }
-body .calendar.is-batch-editing > .day[data-date]:not(.batch-eligible) {
-  --day-opacity: 0.3;
+body .calendar.is-batch-editing > .day[data-date]:not(.batch-eligible),
+body #calendar.is-overtime-applying > .day:not(.selected):not(
+    [data-overtime-average-source]:has(.day-average-value)
+  ) {
+  --day-opacity: var(--calendar-muted-card-opacity);
   opacity: var(--day-opacity);
+}
+.calendar[data-batch-calendar-motion] .day > :is(.daytime, .dayhours),
+.calendar[data-batch-calendar-motion] .day-footer > :is(.day-average, .daystatus),
+body .calendar[data-batch-calendar-motion] .worktime-corner,
+.calendar[data-batch-calendar-motion] .day
+  > :is(.calendar-weather-icon, .calendar-weather-outgoing) img {
+  transition: opacity var(--calendar-batch-duration)
+    var(--calendar-batch-ease, var(--motion-ease));
+}
+.calendar[data-batch-checkbox-pending] .batch-date-checkbox {
+  opacity: 0;
+}
+/* Composite the source card's wash below its live average number. */
+body #calendar.is-overtime-applying
+  > .day[data-overtime-average-source]:not(.selected):has(.day-average-value) {
+  border-color: transparent;
+  box-shadow: none;
+}
+body #calendar.is-overtime-applying
+  > .day[data-overtime-average-source]:not(.selected):has(.day-average-value)
+  > .day-footer {
+  position: static;
+  z-index: auto;
+}
+body #calendar.is-overtime-applying
+  > .day[data-overtime-average-source]:not(.selected):has(.day-average-value)
+  > .day-footer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--ui-surface, white);
+  opacity: calc(1 - var(--calendar-muted-card-opacity));
+  z-index: 5;
+  pointer-events: none;
+}
+body #calendar.is-overtime-applying
+  > .day[data-overtime-average-source]:not(.selected) .day-average-value {
+  position: relative;
+  z-index: 6;
 }
 body #monthTitle[aria-disabled="true"] {
   cursor: default;
@@ -3405,39 +3477,6 @@ body .editor.is-year-view #batchBar {
   margin: 0;
   overflow: visible;
   color: var(--ink);
-}
-.year-analysis-header {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--column-header-height, 68px);
-  padding: 0 var(--editor-gutter);
-  background: var(--column-header-background);
-  border-bottom: 1px solid var(--line);
-  text-align: center;
-}
-.year-analysis-header > h2 {
-  width: 100%;
-  margin: 0;
-  color: inherit;
-  font: inherit;
-  font-size: 1.571429rem;
-  font-weight: 650;
-  line-height: 1.3;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-body .editor .year-analysis-header > h2 {
-  font-family: var(--font-ui);
-  font-size: var(--text-title);
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: normal;
-}
-@media (max-width: 699px) {
-  body .editor .year-analysis-header > h2 {
-    font-size: 1.285714rem;
-  }
 }
 .year-analysis-cards {
   display: grid;

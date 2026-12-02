@@ -1,6 +1,168 @@
 "use strict";
 (() => {
   const music = {
+    libraryMenu: [
+      "曲库",
+      "曲庫",
+      "曲庫",
+      "Library",
+      "ライブラリ",
+      "라이브러리",
+    ],
+    listenLater: [
+      "稍后再听",
+      "稍後再聽",
+      "稍後再聽",
+      "Listen later",
+      "後で聴く",
+      "나중에 듣기",
+    ],
+    listenLaterAdd: [
+      "加入稍后再听",
+      "加入稍後再聽",
+      "加入稍後再聽",
+      "Add to Listen later",
+      "「後で聴く」に追加",
+      "나중에 듣기에 추가",
+    ],
+    listenLaterRemove: [
+      "移出稍后再听",
+      "移出稍後再聽",
+      "移出稍後再聽",
+      "Remove from Listen later",
+      "「後で聴く」から削除",
+      "나중에 듣기에서 제거",
+    ],
+    playlistNew: [
+      "新建歌单",
+      "新增歌單",
+      "新增歌單",
+      "New playlist",
+      "プレイリストを作成",
+      "새 재생목록",
+    ],
+    playlistName: [
+      "歌单名称",
+      "歌單名稱",
+      "歌單名稱",
+      "Playlist name",
+      "プレイリスト名",
+      "재생목록 이름",
+    ],
+    playlistActions: [
+      "歌单操作",
+      "歌單操作",
+      "歌單操作",
+      "Playlist actions",
+      "プレイリストの操作",
+      "재생목록 작업",
+    ],
+    playlistTrackActions: [
+      "歌曲操作",
+      "歌曲操作",
+      "歌曲操作",
+      "Track actions",
+      "曲の操作",
+      "곡 작업",
+    ],
+    playlistRename: [
+      "重命名歌单",
+      "重新命名歌單",
+      "重新命名歌單",
+      "Rename playlist",
+      "名前を変更",
+      "재생목록 이름 변경",
+    ],
+    playlistDelete: [
+      "删除歌单",
+      "刪除歌單",
+      "刪除歌單",
+      "Delete playlist",
+      "プレイリストを削除",
+      "재생목록 삭제",
+    ],
+    playlistDeleteConfirm: [
+      "删除「{n}」的歌单记录？",
+      "刪除「{n}」的歌單記錄？",
+      "刪除「{n}」的歌單記錄？",
+      "Delete the playlist “{n}”?",
+      "「{n}」のプレイリストを削除しますか？",
+      "재생목록 ‘{n}’을 삭제할까요?",
+    ],
+    playlistAddedOrder: [
+      "加入顺序",
+      "加入順序",
+      "加入順序",
+      "Order added",
+      "追加順",
+      "추가한 순서",
+    ],
+    playlistAdd: [
+      "加入歌单",
+      "加入歌單",
+      "加入歌單",
+      "Add to playlist",
+      "プレイリストに追加",
+      "재생목록에 추가",
+    ],
+    playlistRemoveTrack: [
+      "移出当前歌单",
+      "移出目前歌單",
+      "移出目前歌單",
+      "Remove from current playlist",
+      "現在のプレイリストから削除",
+      "현재 재생목록에서 제거",
+    ],
+    playlistCancel: ["取消", "取消", "取消", "Cancel", "キャンセル", "취소"],
+    playlistSave: ["保存", "儲存", "儲存", "Save", "保存", "저장"],
+    playlistEmpty: [
+      "此列表还没有歌曲",
+      "此清單尚無歌曲",
+      "此清單尚無歌曲",
+      "No songs in this list yet",
+      "このリストには曲がありません",
+      "이 목록에 곡이 없습니다",
+    ],
+    playlistInvalidName: [
+      "歌单名称须为 1 到 60 个字符",
+      "歌單名稱須為 1 到 60 個字元",
+      "歌單名稱須為 1 到 60 個字元",
+      "Enter a playlist name of 1 to 60 characters.",
+      "名前を1〜60文字で入力してください。",
+      "이름을 1~60자로 입력하세요.",
+    ],
+    playlistDuplicateName: [
+      "已有同名歌单，请换一个名称",
+      "已有同名歌單，請換一個名稱",
+      "已有同名歌單，請換一個名稱",
+      "That name is already in use. Choose a different name.",
+      "同じ名前のリストがあります。別の名前を入力してください。",
+      "이미 사용 중인 이름입니다. 다른 이름을 입력하세요.",
+    ],
+    playlistMissing: [
+      "此歌单已不存在",
+      "此歌單已不存在",
+      "此歌單已不存在",
+      "This playlist is no longer available.",
+      "このプレイリストは削除されています。",
+      "이 재생목록은 더 이상 사용할 수 없습니다.",
+    ],
+    playlistAlreadyAdded: [
+      "这首歌已在所有自建歌单中",
+      "這首歌已在所有自建歌單中",
+      "這首歌已在所有自建歌單中",
+      "This song is already in every custom playlist.",
+      "この曲はすべての自作プレイリストに追加済みです。",
+      "이 곡은 모든 사용자 재생목록에 이미 있습니다.",
+    ],
+    playlistTrackUnavailable: [
+      "曲库中暂时找不到该文件",
+      "曲庫中暫時找不到該檔案",
+      "曲庫中暫時找不到該檔案",
+      "File unavailable in the library.",
+      "ライブラリにファイルがありません。",
+      "라이브러리에서 파일을 찾을 수 없습니다.",
+    ],
     returnMain: [
       "返回主页面",
       "返回主頁面",
@@ -56,6 +218,79 @@
       "Now playing",
       "再生中",
       "지금 재생 중",
+    ],
+    paused: ["已暂停", "已暫停", "已暫停", "Paused", "一時停止中", "일시 정지"],
+    emptyLibraryTitle: [
+      "曲库暂时为空",
+      "曲庫暫時為空",
+      "曲庫暫時為空",
+      "Your music library is empty",
+      "ライブラリに曲がありません",
+      "음악 라이브러리가 비어 있습니다",
+    ],
+    emptyFavorites: [
+      "还没有收藏的歌曲",
+      "尚無收藏的歌曲",
+      "尚無收藏的歌曲",
+      "No liked songs yet",
+      "お気に入りの曲がありません",
+      "아직 좋아하는 곡이 없습니다",
+    ],
+    openLibrary: [
+      "打开曲库",
+      "開啟曲庫",
+      "開啟曲庫",
+      "Open library",
+      "ライブラリを開く",
+      "라이브러리 열기",
+    ],
+    playVisible: [
+      "播放此列表",
+      "播放此清單",
+      "播放此清單",
+      "Play this list",
+      "このリストを再生",
+      "이 목록 재생",
+    ],
+    followLyrics: [
+      "回到当前歌词",
+      "回到目前歌詞",
+      "回到目前歌詞",
+      "Return to current lyric",
+      "現在の歌詞に戻る",
+      "현재 가사로 돌아가기",
+    ],
+    readingTags: [
+      "正在读取歌曲信息…",
+      "正在讀取歌曲資訊…",
+      "正在讀取歌曲資訊…",
+      "Reading song information…",
+      "曲の情報を読み込み中…",
+      "곡 정보 불러오는 중…",
+    ],
+    cancelTags: [
+      "停止读取",
+      "停止讀取",
+      "停止讀取",
+      "Stop reading",
+      "読み込みを中止",
+      "읽기 중지",
+    ],
+    reconnectHint: [
+      "恢复运行文件夹授权后可继续播放。",
+      "恢復執行資料夾授權後可繼續播放。",
+      "恢復執行資料夾授權後可繼續播放。",
+      "Restore access to the workspace folder to resume playback.",
+      "作業フォルダーへのアクセスを許可すると再生を再開できます。",
+      "작업 폴더 권한을 다시 허용하면 재생을 계속할 수 있습니다.",
+    ],
+    musicFolderRequired: [
+      "先设置运行文件夹，再导入音乐。",
+      "請先設定執行資料夾，再匯入音樂。",
+      "請先設定執行資料夾，再匯入音樂。",
+      "Choose a workspace folder to import music.",
+      "音楽を取り込むには作業フォルダーを選択してください。",
+      "음악을 가져오려면 작업 폴더를 선택하세요.",
     ],
     manage: [
       "管理音乐文件夹",
@@ -140,12 +375,12 @@
       "같은 이름의 LRC 파일로 가사를 동기화하세요",
     ],
     clearSearch: [
-      "清除搜索与筛选",
-      "清除搜尋與篩選",
-      "清除搜尋與篩選",
-      "Clear search and filters",
-      "検索と絞り込みを解除",
-      "검색 및 필터 지우기",
+      "清除搜索",
+      "清除搜尋",
+      "清除搜尋",
+      "Clear search",
+      "検索をクリア",
+      "검색어 지우기",
     ],
     fileFormats: [
       "MP3 · FLAC · M4A · WAV 及更多",
@@ -527,8 +762,21 @@
       "最小化阅读|最小化閱讀|最小化閱讀|Minimize reader|読書を最小化|독서 최소화",
     expand:
       "展开阅读器|展開閱讀器|展開閱讀器|Expand reader|リーダーを開く|리더 펼치기",
+    openReaderSidebar:
+      "在右栏阅读|在右欄閱讀|在右欄閱讀|Read in the sidebar|右サイドバーで読む|오른쪽 사이드바에서 읽기",
     miniEmpty:
-      "展开阅读器，选择或重新连接书籍。|展開閱讀器，選擇或重新連接書籍。|展開閱讀器，選擇或重新連接書籍。|Expand the reader to choose or reconnect a book.|リーダーを開いて本を選択・再接続してください。|리더를 펼쳐 책을 선택하거나 다시 연결하세요.",
+      "从书架选一本书，就能在这里阅读。|從書架選一本書，即可在這裡閱讀。|從書架選一本書，即可在這裡閱讀。|Choose a book from your library to read here.|本棚で本を選ぶと、ここで読めます。|서재에서 책을 선택하면 여기에서 읽을 수 있어요.",
+    miniIdleTitle:
+      "没有打开的书|尚未開啟書籍|尚未開啟書籍|No book open|開いている本がありません|열려 있는 책이 없어요",
+    miniUnavailable:
+      "上次阅读的书暂时无法访问，可在书架中重新连接。|上次閱讀的書暫時無法存取，可在書架重新連接。|上次閱讀的書暫時無法存取，可在書架重新連接。|Your last book is unavailable. Reconnect it from the library.|前回の本を開けません。本棚から再接続できます。|지난번에 읽던 책에 접근할 수 없어요. 서재에서 다시 연결하세요.",
+    openLibrary: "打开书架|開啟書架|開啟書架|Open library|本棚を開く|서재 열기",
+    libraryFilters:
+      "浏览书架|瀏覽書架|瀏覽書架|Browse library|本棚を閲覧|서재 둘러보기",
+    closeSidebar:
+      "关闭侧栏|關閉側欄|關閉側欄|Close sidebar|サイドバーを閉じる|사이드바 닫기",
+    closeSettings:
+      "关闭设置|關閉設定|關閉設定|Close settings|設定を閉じる|설정 닫기",
     sidebar:
       "切换侧栏|切換側欄|切換側欄|Toggle sidebar|サイドバー切替|사이드바 전환",
     more: "更多|更多|更多|More|その他|더 보기",
@@ -551,9 +799,6 @@
       "刷新书架|重新整理書架|重新整理書架|Refresh library|本棚を更新|서재 새로 고침",
     cancel: "取消|取消|取消|Cancel|キャンセル|취소",
     exit: "返回日历|返回日曆|返回日曆|Return to calendar|カレンダーに戻る|달력으로 돌아가기",
-    fullscreen: "全屏|全螢幕|全螢幕|Fullscreen|全画面|전체 화면",
-    fullscreenFailed:
-      "当前环境不支持全屏，可继续在工作区阅读。|目前環境不支援全螢幕，可繼續閱讀。|目前環境不支援全螢幕，可繼續閱讀。|Fullscreen is unavailable. Continue reading here.|全画面表示は利用できません。|전체 화면을 사용할 수 없습니다.",
     scanning:
       "正在扫描书籍|正在掃描書籍|正在掃描書籍|Scanning books|本を検索中|책 검색 중",
     opening:
@@ -603,8 +848,35 @@
       "待连接|待連接|待連接|Reconnect needed|再接続が必要|재연결 필요",
     continue:
       "继续阅读|繼續閱讀|繼續閱讀|Continue reading|続きを読む|계속 읽기",
+    resumeTitle:
+      "上次读到|上次讀到|上次讀到|Last read|前回読んだ本|지난번에 읽던 책",
+    emptyShelf:
+      "书架还是空的|書架還是空的|書架還是空的|Your library is empty|本棚は空です|서재가 비어 있어요",
+    emptyShelfHint:
+      "导入 EPUB、TXT 或 PDF 文件后，即可在这里阅读。|匯入 EPUB、TXT 或 PDF 檔案後，即可在這裡閱讀。|匯入 EPUB、TXT 或 PDF 檔案後，即可在這裡閱讀。|Import EPUB, TXT, or PDF files to start reading here.|EPUB・TXT・PDF ファイルを読み込むと、ここで読めます。|EPUB, TXT 또는 PDF 파일을 가져와 읽어 보세요.",
+    scanShelfHint:
+      "找到的书籍会显示在书架中。|找到的書籍會顯示在書架中。|找到的書籍會顯示在書架中。|Books will appear here after scanning.|検索後、見つかった本がここに表示されます。|검색된 책이 서재에 표시돼요.",
+    connectFolder:
+      "连接运行文件夹|連接執行資料夾|連接執行資料夾|Connect runtime folder|作業フォルダーに接続|실행 폴더 연결",
+    emptyCategory:
+      "这里还没有书|這裡還沒有書|這裡還沒有書|No books here yet|ここにはまだ本がありません|아직 여기에 책이 없어요",
+    categoryEmptyHint:
+      "可以回到全部书籍继续浏览。|可回到全部書籍繼續瀏覽。|可回到全部書籍繼續瀏覽。|Browse all books to find something to read.|すべての本に戻って探せます。|전체 서재에서 읽을 책을 찾아보세요.",
     noResults:
       "没有匹配结果|沒有符合結果|沒有符合結果|No matching results|該当する結果なし|검색 결과 없음",
+    searchEmptyHint:
+      "试试其他书名或作者。|試試其他書名或作者。|試試其他書名或作者。|Try another title or author.|別の書名や著者で検索してください。|다른 제목이나 저자를 검색해 보세요.",
+    clearSearch:
+      "清除搜索|清除搜尋|清除搜尋|Clear search|検索をクリア|검색 지우기",
+    showAll:
+      "查看全部书籍|查看全部書籍|查看全部書籍|See all books|すべての本を表示|모든 책 보기",
+    readingStatus:
+      "阅读状态|閱讀狀態|閱讀狀態|Reading status|読書状況|독서 상태",
+    readingLayout:
+      "阅读排版|閱讀排版|閱讀排版|Reading layout|読書レイアウト|읽기 레이아웃",
+    appearance: "配色|配色|配色|Appearance|配色|색상",
+    formatSettings:
+      "格式设置|格式設定|格式設定|Format settings|形式別の設定|형식 설정",
     previous: "上一页|上一頁|上一頁|Previous page|前のページ|이전 페이지",
     next: "下一页|下一頁|下一頁|Next page|次のページ|다음 페이지",
     previousChapter: "上一章|上一章|上一章|Previous chapter|前の章|이전 장",

@@ -15,6 +15,16 @@ interface Example {
   zh: string;
   audio?: ExampleAudio;
 }
+interface FormationPart {
+  form: string;
+  surface: string;
+  role: "prefix" | "root" | "base" | "suffix";
+  zh?: string;
+}
+interface Formation {
+  parts: FormationPart[];
+  sources: Record<string, string[]>;
+}
 interface LocalDetails {
   senses?: { pos: string; en: string; zh: string; examples: Example[] }[];
   forms?: string[];
@@ -25,6 +35,74 @@ interface LocalDetails {
   derived?: string[];
   origin?: string[];
   morphology?: string[];
+  wordFormation?: Formation;
+  wordFormationReference?: Formation;
+}
+
+function WordFormation({
+  parts,
+  sources,
+  reference,
+}: Formation & {
+  reference: boolean;
+}) {
+  const sourceNames = Object.keys(sources);
+  return (
+    <section className="vocabulary-formation">
+      {reference && (
+        <p className="vocabulary-muted">
+          {WorkTimeApp.i18n.t(
+            sourceNames.length > 1
+              ? "vocabulary.formationGlossPending"
+              : "vocabulary.formationReference",
+            { sources: sourceNames.join(" · ") },
+          )}
+        </p>
+      )}
+      <p className="vocabulary-formation-word" lang="en">
+        {parts.map((part, i) => (
+          <span data-role={part.role} key={i}>
+            {part.surface}
+          </span>
+        ))}
+      </p>
+      <dl className="vocabulary-formation-cards">
+        {parts.map(({ form, role, zh }, i) => (
+          <div data-role={role} key={i}>
+            <dt lang="en">
+              {role === "suffix" && "-"}
+              {form}
+              {role === "prefix" && "-"}
+            </dt>
+            <dd>
+              <small>{t("morphologyRole." + role)}</small>
+              {zh && <span lang="zh-CN">{zh}</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {parts.map(({ form, surface }, i) => {
+        const suffix = parts[i + 1];
+        if (surface.toLowerCase() === form) return null;
+        const dropsE =
+          form === surface.toLowerCase() + "e" && suffix?.role === "suffix";
+        return (
+          <p className="vocabulary-muted" key={i}>
+            {WorkTimeApp.i18n.t(
+              dropsE
+                ? "vocabulary.formationDropE"
+                : "vocabulary.formationSpelling",
+              {
+                form,
+                surface,
+                suffix: suffix?.form || "",
+              },
+            )}
+          </p>
+        );
+      })}
+    </section>
+  );
 }
 type Speak = (sentence: string, audio: ExampleAudio) => void;
 function ExampleSentence({
@@ -74,7 +152,7 @@ function ExampleSentence({
 }
 
 export interface DetailsProps {
-  entry: { id: string; word: string };
+  entry: { id: string; word: string; kind?: "word" | "phrase" };
   local?: LocalDetails;
   accent: string;
   disabled: boolean;
@@ -125,6 +203,18 @@ export function WordDetails({
       ),
     });
   }
+  const verifiedFormation = local?.wordFormation;
+  const formation = verifiedFormation ?? local?.wordFormationReference;
+  const formationItem = {
+    key: "wordFormation",
+    label: t("wordFormation"),
+    children: formation?.parts.length ? (
+      <WordFormation {...formation} reference={!verifiedFormation} />
+    ) : (
+      <p className="vocabulary-muted">{t("morphologyUnavailable")}</p>
+    ),
+  };
+  if (entry.kind !== "phrase" && formation) items.push(formationItem);
   for (const [title, values] of fields) {
     if (!values?.length) continue;
     items.push({
@@ -138,6 +228,7 @@ export function WordDetails({
         ),
     });
   }
+  if (entry.kind !== "phrase" && !formation) items.push(formationItem);
   if (!items.length) return null;
   const activeKey =
     items.find(({ key }) => key === selected)?.key ?? items[0].key;

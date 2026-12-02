@@ -8,6 +8,7 @@ async function verify({
   hover = true,
   reducedMotion = false,
   narrow = false,
+  background = false,
 } = {}) {
   const listeners = new Map();
   const timers = new Set();
@@ -228,7 +229,7 @@ async function verify({
         "date-tab-games": trigger,
       }[id];
     },
-    hidden: false,
+    hidden: background,
   };
   function schedule(callback, delay) {
     const timer = { callback, delay };
@@ -442,6 +443,19 @@ async function verify({
       ?.get(type)
       ?.forEach((handler) => handler({ type, ...event }));
   }
+  assert.equal(visible(), hover && !background, "Initialize the restored tab");
+  if (background) {
+    assert.equal(timers.size, 0);
+    document.hidden = false;
+    emit(document, "visibilitychange");
+  }
+  assert.equal(
+    visible(),
+    hover,
+    "Show the cover when the restored tab is visible",
+  );
+  assert.equal(cover.classList.contains("is-initial"), hover);
+  assert.equal(timers.size, hover ? 2 : 0);
   workspace.dispatchEvent = (event) => emit(workspace, event.type);
   function changeOther(state) {
     otherState = state;
@@ -707,6 +721,8 @@ async function verify({
   const stationary = { pointerType: "mouse", clientX: 40, clientY: 55 };
   emit(document, "pointermove", stationary);
   sidebar.hovered = true;
+  emit(sidebar, "pointerenter", stationary);
+  assert.equal(visible(), false, "Entering the restored tab uncovers the menu");
   await Promise.resolve();
   await launch("game-2048");
   assert.equal(gameShell.dataset.state, "closed", "Honor the settings guard");
@@ -777,6 +793,23 @@ async function verify({
   if (narrow) assert.deepEqual(scroll, ["panel"]);
 
   const { frame, container, signal } = session;
+  function pressEscape() {
+    const unexpected = () => assert.fail("Game navigation intercepted Escape");
+    const event = {
+      key: "Escape",
+      preventDefault: unexpected,
+      stopPropagation: unexpected,
+      stopImmediatePropagation: unexpected,
+    };
+    emit(document, "keydown", event);
+    emit(panel, "keydown", event);
+  }
+  pressEscape();
+  assert.equal(gameShell.dataset.state, "open");
+  assert.deepEqual(container.children, [frame]);
+  assert.equal(signal.aborted, false);
+  await launch("game-2048");
+  assert.equal(session.signal, signal, "A session can only launch from home");
   lifecycle.length = 0;
   let focusPrevented = false;
   emit(exitButton, "mousedown", {
@@ -928,11 +961,9 @@ async function verify({
   const abandoned = Promise.withResolvers();
   load = () => abandoned.promise;
   const canceled = launch("game-2048");
-  emit(panel, "keydown", {
-    key: "Escape",
-    preventDefault() {},
-    stopPropagation() {},
-  });
+  pressEscape();
+  assert.equal(gameShell.dataset.state, "opening");
+  exit();
   assert.equal(gameShell.dataset.state, "closed");
   abandoned.resolve(game);
   await canceled;
@@ -1007,7 +1038,7 @@ async function verify({
     musicToolbar = node(),
     musicMain = node();
   const musicLayers = [musicToolbar, musicMain];
-  musicShell.append(...musicLayers);
+  musicShell.append(musicMain);
   musicShell.closest = () => contentHost;
   musicShell.hidden = true;
   contentHost.append(musicShell);
@@ -1033,6 +1064,8 @@ async function verify({
   await music.open();
   assert.deepEqual(musicStates, ["opening", "closed"]);
   assert.equal(musicShell.hidden, true);
+  assert.equal(musicToolbar.hidden, true);
+  assert.equal(musicToolbar.parentElement, header);
   assert.equal(animations.length, 0);
   assert.equal(footer.inert, false);
   assert.equal(editor.inert, false);
@@ -1061,6 +1094,7 @@ async function verify({
   assertCalendarMotion(musicCalendarExit, true);
   assertSharedFooter(musicCalendarExit);
   assert.equal(musicShell.hidden, false);
+  assert.equal(musicToolbar.hidden, false);
   assert.equal(gameShell.hidden, true);
   assert.equal(panel.getAttribute("aria-labelledby"), "musicTitle");
   assert.equal(musicShell.parentElement, contentHost);
@@ -1081,6 +1115,8 @@ async function verify({
     await new Promise(setImmediate);
     assert.equal(musicShell.hidden, false);
     assert.equal(musicShell.style.position, "fixed");
+    assert.equal(musicToolbar.style.position, "fixed");
+    assert.equal(musicToolbar.inert, true);
     assert.equal(workspace.classList.contains("is-game-panel"), false);
     assertSharedFooter(animations);
   }
@@ -1106,7 +1142,7 @@ async function verify({
   assert.equal(musicShell.dataset.state, "open");
   assert.equal(musicShell.style.position, undefined);
   assert.equal(
-    musicShell.children[1],
+    musicShell.children[0],
     musicMain,
     "Keep the live music views mounted",
   );
@@ -1128,18 +1164,90 @@ async function verify({
 
   music.dispose();
   assert.equal(musicShell.hidden, true);
+  assert.equal(header.children.includes(musicToolbar), false);
   assertSharedFooter();
   assert.equal(document.documentElement.style.overflow, "auto");
   assert.equal(timers.size, 0);
+
+  const readerShell = node(),
+    readerToolbar = node(),
+    readerMain = node();
+  readerShell.hidden = true;
+  readerShell.closest = () => contentHost;
+  readerShell.append(readerMain);
+  contentHost.append(readerShell);
+
+  const escapeReady = Promise.withResolvers();
+  let escapeClose;
+  const reader = ui.createWorkspacePageTransition({
+    document,
+    window,
+    workspace,
+    panel,
+    shell: readerShell,
+    toolbar: readerToolbar,
+    viewport: readerMain,
+    titleId: "readerTitle",
+    closeSettings: () => (settingsExitAllowed ? undefined : false),
+    returnFocus: () => trigger,
+    onEscape() {
+      escapeClose = escapeReady.promise.then(() => reader.close());
+    },
+    onChange() {},
+  });
+  let mountedBook;
+  const openReader = (book) =>
+    reader.open(() => () => {
+      assert.equal(readerShell.hidden, false);
+      assert.equal(readerToolbar.hidden, false);
+      assert.equal(readerToolbar.parentElement, header);
+      assert.equal(workspace.classList.contains("is-game-panel"), true);
+      mountedBook = book;
+    });
+
+  settingsExitAllowed = false;
+  await openReader("Canceled");
+  assert.equal(mountedBook, undefined);
+  assert.equal(readerShell.hidden, true);
+  settingsExitAllowed = true;
+  const emptyReader = openReader(null);
+  assert.equal(readerShell.hidden, true);
+  await finishTracks();
+  await finishTracks();
+  await emptyReader;
+  assert.equal(mountedBook, null);
+  assertSharedFooter();
+
+  const escape = { key: "Escape", preventDefault() {} };
+  emit(panel, "keydown", { ...escape, target: { closest: () => ({}) } });
+  emit(panel, "keydown", { ...escape, defaultPrevented: true });
+  assert.equal(escapeClose, undefined);
+  emit(panel, "keydown", escape);
+  assert.ok(escapeClose);
+  assert.equal(readerShell.dataset.state, "open");
+  escapeReady.resolve();
+  await new Promise(setImmediate);
+  assert.equal(readerShell.dataset.state, "closing");
+  const reopening = openReader("Current book");
+  await finishTracks();
+  await finishTracks();
+  await escapeClose;
+  await finishTracks();
+  await finishTracks();
+  await reopening;
+  assert.equal(readerShell.dataset.state, "open");
+  assert.equal(mountedBook, "Current book");
+  assertSharedFooter();
+  reader.dispose();
 }
 
 verify()
-  .then(() => verify({ reducedMotion: true }))
+  .then(() => verify({ reducedMotion: true, background: true }))
   .then(() => verify({ hover: false, narrow: true }))
   .then(() => verify({ hover: false, reducedMotion: true, narrow: true }))
   .then(() => {
     console.log(
-      "Game and music workspace transitions: staged geometry, shared timing, interruption, lazy load, fixed-size exit and game idle cover passed.",
+      "Game and media workspace transitions: staged geometry, shared timing, interruption, fixed-size exit and game idle cover passed.",
     );
   })
   .catch((error) => {

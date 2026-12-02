@@ -165,6 +165,7 @@ function setup() {
     dateViews: ["festivals", "history", "almanac"],
     renderedAlmanacKey: null,
     renderedView: null,
+    readerInSidebar: false,
     countdownNodes: null,
     almanacMotion: motion,
     functionTabMotion: outer,
@@ -173,6 +174,8 @@ function setup() {
     tabController: null,
     g: { Solar: true },
     bar: { closest: () => f.root },
+    editor: f.root,
+    Event,
     panel,
     area: f.root,
     dateHeader: node("div"),
@@ -183,7 +186,7 @@ function setup() {
     synchronizeTimer: refresh,
     refreshTools: refresh,
     syncDateDisplay: refresh,
-    toolIds: ["reader", "typing", "vocabulary"],
+    toolIds: ["typing", "vocabulary"],
     dateInfoMotion: {
       begin(_key, options) {
         entryOptions.push(options);
@@ -197,10 +200,12 @@ function setup() {
     "gamesPanel",
     "musicPanel",
     "readerPanel",
+    "readerSidebarPanel",
     "typingPanel",
     "vocabularyPanel",
   ])
     f.context[id] = node("section");
+  f.context.sidebarApps = { render() {} };
   const source = read("assets/js/date-info-ui.js");
   const body = acorn.parse(source, { ecmaVersion: "latest" }).body[0].expression
     .callee.body.body;
@@ -222,6 +227,24 @@ function setup() {
 }
 
 async function verify() {
+  const drawer = setup();
+  drawer.root.classList.add("agenda-sidebar");
+  const layoutEvents = [];
+  drawer.root.addEventListener("worktime:auxiliarylayout", () =>
+    layoutEvents.push(drawer.root.classList.contains("has-sidebar-view")),
+  );
+  drawer.context.active = "vocabulary";
+  drawer.render();
+  drawer.context.sidebarApps.expanded = "vocabulary";
+  drawer.render();
+  drawer.context.active = "reader";
+  drawer.context.sidebarApps.expanded = "reader";
+  drawer.render();
+  drawer.context.sidebarApps.expanded = undefined;
+  drawer.render();
+  assert.deepEqual(layoutEvents, [true, false]);
+  drawer.motion.dispose();
+
   const f = setup();
   f.render();
   assert.equal(

@@ -22,7 +22,6 @@ const WorkTimeDomainState = (() => {
       preferences: {
         pageTheme: "green",
         language: "auto",
-        showCalendarMascot: true,
         lastAutoBackupDate: null,
         lastAutoBackupHour: null,
         lastBackupAt: null,

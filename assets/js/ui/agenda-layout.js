@@ -31,6 +31,8 @@ WorkTimeApp.ui.createAgendaLayout = function ({
   const chipSignatures = new WeakMap();
   let selectionLayouts = new WeakMap();
   const watched = new Set();
+  const observedSizes = new WeakMap();
+  let monthLayout = null;
   function stop() {
     if (frame !== null) cancelAnimationFrame(frame);
     frame = null;
@@ -288,9 +290,19 @@ WorkTimeApp.ui.createAgendaLayout = function ({
         : undefined,
     };
   }
-  function render({ animate = true } = {}) {
+  function render(options) {
+    renderRows(options).next();
+  }
+  function restoreMonth() {
+    calendar.classList.toggle(
+      "agenda-lane-view",
+      layer.parentElement === calendar,
+    );
+  }
+  function* renderRows({ animate = true, staged = false, cardRects } = {}) {
     if (disposed) return;
     const state = getState();
+    if (state.staging && !staged) return;
     if (!state.active) textInitialized = false;
     else if (!textInitialized) {
       textDate = state.selectedDate || null;
@@ -303,6 +315,8 @@ WorkTimeApp.ui.createAgendaLayout = function ({
         state.items.some((item) => rules.lastDate(item) > item.date));
     calendar.classList.toggle("agenda-lane-view", enabled);
     if (!enabled) {
+      if (!state.active && !state.weeks && monthLayout) return;
+      monthLayout = null;
       for (const button of calendar.querySelectorAll(".agenda-day-more"))
         button.remove();
       layer.remove();
@@ -311,6 +325,38 @@ WorkTimeApp.ui.createAgendaLayout = function ({
       return;
     }
     if (state.transitioning) return;
+    const monthKey = !state.weeks && [
+      state.items,
+      textDate,
+      state.selectedDate,
+      WorkTimeApp.i18n.locale,
+    ];
+    const monthCards = monthKey && [
+      ...calendar.querySelectorAll(":scope > .day"),
+    ];
+    if (
+      monthKey &&
+      monthLayout &&
+      layer.parentElement === calendar &&
+      monthKey.every((value, i) => value === monthLayout.key[i]) &&
+      monthCards.length === monthLayout.cards.length &&
+      monthCards.every((card, i) => card === monthLayout.cards[i])
+    ) {
+      for (const row of layer.children) {
+        const entries = moreByRow.get(row) || [];
+        if (
+          entries.some(
+            ({ date: day }) =>
+              !monthCards
+                .find((card) => date(card) === day)
+                ?.querySelector(".agenda-day-more"),
+          )
+        )
+          updateMore(row, entries);
+      }
+      return;
+    }
+    monthLayout = null;
     // Calendar selection can replace day contents while keeping cached ribbon
     // geometry. Restore each date's native label even on layout shortcuts.
     for (const row of layer.children) updateMore(row, moreByRow.get(row) || []);
@@ -321,10 +367,11 @@ WorkTimeApp.ui.createAgendaLayout = function ({
         ),
       ) || 0;
     const groups = rows();
-    const geometry = groups.map((cards) => {
+    const geometry = [];
+    for (const cards of groups) {
       const metrics = cards.map((card) => {
         const style = getComputedStyle(card);
-        const rect = card.getBoundingClientRect();
+        const rect = cardRects?.get(card) ?? card.getBoundingClientRect();
         return {
           left:
             card.offsetLeft +
@@ -386,7 +433,7 @@ WorkTimeApp.ui.createAgendaLayout = function ({
               : 2),
         ),
       );
-      return {
+      geometry.push({
         cards,
         metrics,
         edges: cards.map((card) => card.classList.contains("selected")),
@@ -395,8 +442,9 @@ WorkTimeApp.ui.createAgendaLayout = function ({
         top,
         width: right - left,
         height: Math.max(0, bottom - top),
-      };
-    });
+      });
+      if (staged) yield;
+    }
     const current = new Set(
       groups.flatMap((cards) =>
         cards.flatMap((card) => [card, card.querySelector(".daytop")]),
@@ -427,9 +475,11 @@ WorkTimeApp.ui.createAgendaLayout = function ({
       ]),
       WorkTimeApp.i18n.locale,
     ]);
-    if (nextSignature === signature && layer.parentElement === calendar) return;
+    if (nextSignature === signature && layer.parentElement === calendar) {
+      if (monthKey) monthLayout = { key: monthKey, cards: monthCards };
+      return;
+    }
     const changed = signature !== "";
-    signature = nextSignature;
     const focused = layer.contains(document.activeElement)
       ? document.activeElement.dataset.agendaEdit
       : null;
@@ -454,7 +504,9 @@ WorkTimeApp.ui.createAgendaLayout = function ({
         packedLayouts.delete(row);
       }
       const rowItems = state.items.filter((item) =>
-        dates.some((date) => rules.overlaps(item, date, date)),
+        state.weeks
+          ? dates.some((date) => rules.overlaps(item, date, date))
+          : rules.overlaps(item, dates[0], dates.at(-1)),
       );
       const rowSignature = JSON.stringify([
         textDate,
@@ -493,6 +545,7 @@ WorkTimeApp.ui.createAgendaLayout = function ({
         contentSignatures.has(row) &&
         contentSignatures.get(row) !== contentSignature;
       if (row.parentElement !== layer) layer.append(row);
+      if (staged) yield;
       if (rowSignatures.get(row) === rowSignature) continue;
       rowSignatures.set(row, rowSignature);
       row.classList.toggle(
@@ -761,6 +814,8 @@ WorkTimeApp.ui.createAgendaLayout = function ({
             WorkTimeApp.ui.motion?.play(button, "motion-card-content");
     }
     for (const row of previousRows.values()) row.remove();
+    signature = nextSignature;
+    if (monthKey) monthLayout = { key: monthKey, cards: monthCards };
     animateText = false;
     if (focused)
       [...layer.querySelectorAll("[data-agenda-edit]")]
@@ -1077,7 +1132,25 @@ WorkTimeApp.ui.createAgendaLayout = function ({
       render();
     });
   }
-  const observer = new ResizeObserver(schedule);
+  const observer = new ResizeObserver((entries) => {
+    const state = getState();
+    if (!state.active || state.staging) return;
+    if (state.weeks) return schedule();
+    let changed = false;
+    for (const {
+      target,
+      contentRect: { width, height },
+    } of entries) {
+      const size = `${width}x${height}`;
+      const previous = observedSizes.get(target);
+      observedSizes.set(target, size);
+      if (previous !== undefined && previous !== size) changed = true;
+    }
+    if (changed) {
+      monthLayout = null;
+      schedule();
+    }
+  });
   observer.observe(calendar);
   const invalidate = () => {
     // A font can change chip height without changing any date-card geometry.
@@ -1087,6 +1160,7 @@ WorkTimeApp.ui.createAgendaLayout = function ({
     selectionLayouts = new WeakMap();
     packedLayouts = new WeakMap();
     signature = "";
+    monthLayout = null;
     schedule();
   };
   document.fonts?.ready.then(invalidate);
@@ -1134,6 +1208,12 @@ WorkTimeApp.ui.createAgendaLayout = function ({
         row.classList.remove("agenda-text-shifting");
     },
     render,
+    renderRows,
+    restoreMonth,
+    canRestoreMonth: () => !!monthLayout && layer.parentElement === calendar,
+    invalidateMonth() {
+      monthLayout = null;
+    },
     capture,
     stop,
     planAnimation(

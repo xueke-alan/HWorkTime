@@ -120,13 +120,13 @@ const site = path.resolve(
     await page.locator("#date-tab-tools").click();
     await page.locator("#musicToolOpen").focus();
     await page.keyboard.press("Enter");
-    await page.locator('#musicDialog[data-state="open"]').waitFor();
+    await page.locator("#musicPanel").waitFor({ state: "visible" });
     await page.evaluate(() => WorkTimeApp.ui.music.close());
-    await page.locator("#musicDialog").waitFor({ state: "hidden" });
+    await page.locator("#musicPanel").waitFor({ state: "hidden" });
     await page.locator("#musicOpen").click();
-    await page.locator('#musicDialog[data-state="open"]').waitFor();
+    await page.locator("#musicPanel").waitFor({ state: "visible" });
     await page.evaluate(() => WorkTimeApp.ui.music.close());
-    await page.locator("#musicDialog").waitFor({ state: "hidden" });
+    await page.locator("#musicPanel").waitFor({ state: "hidden" });
     await page.locator("#date-tab-tools").click();
     await page.locator("#readerOpen").focus();
     await page.keyboard.press("Enter");
@@ -242,6 +242,17 @@ const site = path.resolve(
     );
     await page.locator("#scheduleDraftDialog[open]").waitFor();
     await page.locator("#scheduleDraftDiscard").click();
+    const vocabularyMini = page.locator(".vocabulary-mini-expand");
+    await vocabularyMini.waitFor();
+    await page
+      .locator("#vocabularyPanel")
+      .evaluate((panel) =>
+        Promise.allSettled(
+          panel.getAnimations().map((animation) => animation.finished),
+        ),
+      );
+    assert.equal(await page.locator("#vocabularyContent").isVisible(), false);
+    await vocabularyMini.click();
     await page.locator("#vocabularyContent").waitFor();
     assert.equal(await page.locator("#settingsPane").isVisible(), false);
     assert.equal(

@@ -355,8 +355,7 @@ WorkTimeApp.ui.createReaderController = function () {
       .catch(() => {})
       .then(async () => {
         if (revision !== mountRevision || !adapter || !current) return false;
-        // Re-entering the same auxiliary tab does not move or re-render its
-        // iframe. The resize observer handles any actual geometry change.
+        // Reopening the same window keeps its iframe in place.
         if (stage?.parentElement === host && wasCompact === mini) {
           emit();
           return true;
@@ -471,6 +470,14 @@ WorkTimeApp.ui.createReaderController = function () {
     refresh: () => ready.then(loadRuntime),
     open,
     remount,
+    reparentViewport(panel, parent, viewport) {
+      // Moving an ancestor reloads embedded documents on engines without moveBefore.
+      const restore = stage?.parentElement === viewport && current && adapter;
+      if (restore) current.location = adapter.position();
+      parent.append(panel);
+      if (restore)
+        return open(current.id, viewport, passwordPrompt, openedFile, true);
+    },
     resize,
     closeBook,
     go,

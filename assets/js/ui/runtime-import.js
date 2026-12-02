@@ -140,8 +140,9 @@ WorkTimeApp.ui.createRuntimeImport = function ({
     host.append(input);
     return input;
   });
-  setup.onclick = async () => {
-    if (disposed) return;
+  async function requestAccess() {
+    if (disposed || !runtime.state.supported || runtime.state.busy || abort)
+      return;
     problem = "";
     try {
       if (runtime.state.name) await runtime.authorize();
@@ -153,7 +154,8 @@ WorkTimeApp.ui.createRuntimeImport = function ({
       });
     }
     render();
-  };
+  }
+  setup.onclick = requestAccess;
   cancel.onclick = () => abort?.abort();
   const unsubscribe = runtime.subscribe(render);
   document.addEventListener("worktime:languagechange", render);
@@ -165,6 +167,7 @@ WorkTimeApp.ui.createRuntimeImport = function ({
     get isImporting() {
       return !!abort;
     },
+    requestAccess,
     open(folder = false) {
       if (disposed) return;
       if (runtime.state.status !== "available" || !runtime.state.supported) {

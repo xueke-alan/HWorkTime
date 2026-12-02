@@ -275,7 +275,6 @@ body .site-music-controls .site-music-button .ui-icon {
 /* Shared solid surface stays unchanged when sidebar content switches. */
 body .work-body > .summary-sidebar .sidebar-brand,
 body .work-body > section.panel > .panel-head,
-body .workspace > .editor .editor-mode-header,
 body .workspace > .editor #settingsDialog > .dialog-head {
   background: var(--column-header-background);
 }

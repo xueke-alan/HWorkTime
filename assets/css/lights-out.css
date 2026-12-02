@@ -295,13 +295,6 @@
 .lights-cell[data-on="true"] .lights-circuit {
   stroke: #bc8e3b;
 }
-.game-lights-out[data-theme="3"] .lights-cell:focus-visible::after {
-  border-color: #ffffff;
-}
-.game-lights-out[data-theme="3"]
-  .lights-cell[data-on="true"]:focus-visible::after {
-  border-color: #433318;
-}
 .lights-cell .lights-orbit {
   fill: none;
   stroke: #a69bb9;
@@ -378,17 +371,6 @@
 }
 .lights-warning:empty {
   display: none;
-}
-.game-lights-out .lights-cell:focus-visible {
-  outline: none;
-}
-.game-lights-out .lights-cell:focus-visible::after {
-  content: "";
-  position: absolute;
-  inset: 6px;
-  border: 2px dashed var(--lights-ink);
-  border-radius: inherit;
-  pointer-events: none;
 }
 @media (hover: hover) and (pointer: fine) {
   body .game-lights-out .lights-cells .lights-cell:hover {

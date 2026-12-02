@@ -1,10 +1,8 @@
 import Button from "antd/es/button";
-import Input from "antd/es/input";
 import { createPortal } from "react-dom";
 import {
-  CalendarIcon,
-  MagnifyingGlassIcon,
   FolderIcon,
+  HorizontalRuleIcon,
   ShuffleIcon,
   SkipBackIcon,
   SkipForwardIcon,
@@ -14,6 +12,8 @@ import {
 } from "../tabler-icons";
 import { mountView } from "../mount-view";
 import { useLanguage } from "../ApplicationTheme";
+import { WorkspaceReturnButton } from "../workspace/WorkspaceReturnButton";
+import { WorkspaceToolbarIconButton } from "../workspace/WorkspaceToolbarIconButton";
 
 interface ToolbarState {
   busy: boolean;
@@ -34,65 +34,32 @@ function MusicToolbar({
   statusHost,
 }: ToolbarActions & ToolbarState) {
   useLanguage();
-  const actionClass =
-    "hw-button music-button ui-button icon-only workspace-toolbar-action";
   return (
     <>
-      <Button
+      <WorkspaceReturnButton
         id="musicExitButton"
-        aria-label={text("returnMain")}
+        label={text("returnMain")}
         onClick={() => activate("exit")}
-        className={actionClass}
-      >
-        <CalendarIcon className="ui-icon" aria-hidden="true" />
-      </Button>
+      />
       <h2 id="musicTitle">{text("title")}</h2>
-      <div className="music-search-box">
-        <span className="music-glyph" aria-hidden="true">
-          <MagnifyingGlassIcon />
-        </span>
-        <Input
-          type="search"
-          aria-label={text("search")}
-          data-hint-text={text("search")}
-          placeholder={text("search")}
-          className="hw-field music-search"
-        />
-      </div>
-      <details className="music-menu music-management" data-ui="disclosure">
-        <summary
-          className="music-menu-toggle workspace-toolbar-action"
-          data-ui="summary"
-          aria-label={text("manage")}
-          data-hint-text={text("manage")}
-        >
-          <FolderIcon aria-hidden="true" />
-        </summary>
-        <div className="music-menu-panel music-toolbar" data-ui="toolbar">
-          {["choose", "importFolder", "rescan"].map((key) => (
-            <Button
-              key={key}
-              disabled={key === "rescan" && busy}
-              data-runtime-action={key !== "rescan" ? "import" : undefined}
-              onClick={() => activate(key)}
-              className="hw-button music-button"
-            >
-              {text(key)}
-            </Button>
-          ))}
-        </div>
-      </details>
       <Button
-        id="musicMinimize"
-        data-hint-text={text("minimize")}
-        aria-label={text("minimize")}
-        onClick={() => activate("minimize")}
-        className={actionClass}
+        id="musicLibraryToggle"
+        aria-controls="musicLibraryRail"
+        aria-label={text("libraryMenu")}
+        data-hint-text={text("libraryMenu")}
+        onClick={() => activate("library")}
+        className="hw-button music-button workspace-toolbar-action music-rail-toggle"
       >
-        <svg className="ui-icon" aria-hidden="true">
-          <use href="#icon-horizontal-rule" />
-        </svg>
+        <FolderIcon aria-hidden="true" />
+        <span>{text("libraryMenu")}</span>
       </Button>
+      <WorkspaceToolbarIconButton
+        id="musicMinimize"
+        label={text("minimize")}
+        hint={text("minimize")}
+        icon={<HorizontalRuleIcon />}
+        onClick={() => activate("minimize")}
+      />
       {statusHost &&
         createPortal(
           <>
@@ -109,7 +76,7 @@ function MusicToolbar({
               onClick={() => activate("cancel")}
               className="hw-button music-button"
             >
-              {text("cancel")}
+              {text(reading && !busy ? "cancelTags" : "cancel")}
             </Button>
           </>,
           statusHost,
@@ -138,6 +105,12 @@ export function mountMusicToolbar(
       render();
     },
     update(busy: boolean, reading: boolean, needsAccess: boolean) {
+      if (
+        state.busy === busy &&
+        state.reading === reading &&
+        state.needsAccess === needsAccess
+      )
+        return;
       Object.assign(state, { busy, reading, needsAccess });
       render();
     },
@@ -216,12 +189,16 @@ export function mountMusicTransport(
   activate: TransportAction,
 ) {
   const view = mountView(host);
+  let previous = "";
   function update(
     mode: string,
     paused: boolean,
     empty: boolean,
     access: boolean,
   ) {
+    const signature = [mode, paused, empty, access].join("/");
+    if (signature === previous) return;
+    previous = signature;
     view.render(
       <MusicTransport {...{ activate, mode, paused, empty, access }} />,
     );

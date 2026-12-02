@@ -28,8 +28,9 @@ function extract(file, name, binding = false) {
     if (
       binding
         ? node.type === "VariableDeclarator" && node.id?.name === name
-        : node.type === "AssignmentExpression" &&
-          node.left?.property?.name === name
+        : (node.type === "AssignmentExpression" &&
+            node.left?.property?.name === name) ||
+          (node.type === "FunctionDeclaration" && node.id?.name === name)
     )
       found = node;
     for (const value of Object.values(node)) {
@@ -210,21 +211,22 @@ function setup(configure = () => {}) {
         )
       : source,
   );
+  const actions = {
+    renderStats: noOp,
+    renderCalendar,
+    render: noOp,
+    renderBatchTimeTemplates: noOp,
+    leaveBatch: workspace.leaveBatch,
+    toast: (message) => feedback.push(message),
+    saveFeedback: (...args) => feedback.push(args),
+  };
   const controller = W.ui.createNavigationController({
     core: C,
     model,
     element: $,
     application: owner,
     clock: { today: () => first },
-    actions: {
-      renderStats: noOp,
-      renderCalendar,
-      render: noOp,
-      renderBatchTimeTemplates: noOp,
-      leaveBatch: workspace.leaveBatch,
-      toast: (message) => feedback.push(message),
-      saveFeedback: (...args) => feedback.push(args),
-    },
+    actions,
   });
   controller.bind();
   const click = (id) => $(id).onclick({ preventDefault() {} });
@@ -280,6 +282,8 @@ function setup(configure = () => {}) {
   }
   return {
     $,
+    actions,
+    Node,
     document,
     W,
     D,
@@ -549,58 +553,160 @@ async function verifyAverageMode() {
 async function verifyCalendarFadeTiming() {
   const f = setup();
   const calendar = f.$("calendar");
+  const cards = [first, "", second, third].map((date) => {
+    const card = new f.Node("div", { class: "day" });
+    card.dataset.date = date;
+    calendar.append(card);
+    return card;
+  });
+  const fades = [];
+  f.W.ui.animationCompat.animate = (marker, frames, options, startTime) => {
+    let finish;
+    const finished = new Promise((resolve) => {
+      finish = resolve;
+    });
+    fades.push({ marker, frames: plain(frames), options, startTime, finish });
+    return { finished, cancel: finish };
+  };
+  const calendarUpdates = [];
+  const clearMarkers = () => {
+    calendar
+      .querySelectorAll(".batch-date-checkbox")
+      .forEach((marker) => marker.remove());
+  };
+  const preparedMonth = { html: "", refreshAt: null };
+  const createBatchMotion = vm.runInNewContext(
+    "let batchCalendarMotion, batchCalendarStage;" +
+      extract("assets/js/ui/calendar.js", "startBatchCalendarMotion") +
+      "startBatchCalendarMotion",
+    {
+      WorkTimeApp: f.W,
+      $: f.$,
+      getView: () => ({ ...f.model }),
+      getOriginalState: () => f.owner.state,
+      getRevision: () => 0,
+      batchCalendarView: () => ({}),
+      buildMonthCards: () => preparedMonth,
+      updateCalendar(_, { batchMotion }) {
+        calendarUpdates.push(batchMotion);
+        calendar.classList.toggle("is-batch-editing", batchMotion.entering);
+        if (batchMotion.entering) {
+          for (const card of cards) {
+            if (card.dataset.date)
+              card.append(new f.Node("span", { class: "batch-date-checkbox" }));
+          }
+        } else clearMarkers();
+      },
+      finishBatchFades() {},
+    },
+  );
+  let batchEntry;
+  f.actions.startBatchCalendarMotion = (entering, duration) => {
+    const motion = createBatchMotion(entering, duration);
+    if (entering) batchEntry = motion;
+    return motion;
+  };
   const requests = [];
   let committing = false;
   f.W.ui.rightSidebarMotion = {
     get target() {
       return requests.at(-1)?.page;
     },
-    run(page, commit) {
+    run(page, commit, options) {
       if (committing) {
         commit();
         return Promise.resolve(true);
       }
       return new Promise((resolve) => {
-        requests.push({ page, commit, resolve });
+        if (!requests.length) options.ready(390);
+        requests.push({ page, commit, options, resolve });
       });
     },
   };
   const handoff = () => {
-    const request = requests.shift();
+    const { commit, options, resolve } = requests[0];
+    assert.equal(options.waitForEnter, true);
     committing = true;
     try {
-      request.commit();
-      request.resolve(true);
+      commit();
     } finally {
       committing = false;
     }
+    if (f.model.batchMode) {
+      assert.equal(
+        batchEntry.takePreparedMonth(f.owner.state, f.model),
+        preparedMonth,
+      );
+    }
+    return Promise.resolve(options.onEnter(450, 490)).then(() => {
+      requests.shift();
+      resolve(true);
+      requests[0]?.options.ready(360);
+    });
   };
   const editing = () => calendar.classList.contains("is-batch-editing");
   const entering = f.click("batchToggle");
-  assert.equal(editing(), true, "The month dims before entering the editor");
+  assert.equal(editing(), true, "Card styles start with the sidebar exit");
+  assert.equal(
+    calendar.style.getPropertyValue("--calendar-batch-duration"),
+    "390ms",
+  );
+  assert.equal(calendar.dataset.batchCheckboxPending, "");
+  const batchEntryEasing = "cubic-bezier(0.3, 0.15, 0.7, 0.85)";
+  assert.equal(
+    calendar.style.getPropertyValue("--calendar-batch-ease"),
+    batchEntryEasing,
+  );
+  assert.equal(calendarUpdates[0].easing, batchEntryEasing);
+  assert.equal(calendar.inert, true);
+  assert.equal(fades.length, 0);
   assert.equal(f.model.batchMode, false);
   const leaving = f.click("batchToggle");
-  assert.equal(editing(), false, "A second click reverses the month fade");
-  handoff();
-  await entering;
+  assert.equal(
+    calendarUpdates.length,
+    1,
+    "A queued exit waits for its sidebar phase",
+  );
+  const entered = handoff();
   assert.equal(f.model.batchMode, true);
-  assert.equal(calendar.dataset.batchEditingTarget, "false");
-  assert.equal(editing(), false, "An older handoff preserves the newer fade");
-  handoff();
+  assert.equal(calendar.dataset.batchCheckboxPending, undefined);
+  assert.equal(calendar.inert, false);
+  assert.deepEqual(
+    fades.map(({ marker }) => marker.parentElement.dataset.date),
+    [first, second, third],
+  );
+  assert.deepEqual(
+    fades.map(({ options }) => options.delay),
+    [0, 82.5, 165],
+  );
+  for (const { frames, options, startTime, finish } of fades) {
+    assert.deepEqual(frames, [{ opacity: 0 }, { opacity: 1 }]);
+    assert.equal(options.duration, 150);
+    assert.equal(options.easing, "linear");
+    assert.equal(options.fill, "backwards");
+    assert.equal(startTime, 490);
+    finish();
+  }
+  await entered;
+  await entering;
+  assert.equal(
+    editing(),
+    false,
+    "The calendar previews normal mode during the batch sidebar exit",
+  );
+  assert.equal(f.model.batchMode, true);
+  assert.equal(calendar.style.getPropertyValue("--calendar-batch-ease"), "");
+  assert.equal(
+    calendar.style.getPropertyValue("--calendar-batch-duration"),
+    "360ms",
+  );
+  assert.equal(calendar.querySelectorAll(".batch-date-checkbox").length, 0);
+  await handoff();
   await leaving;
   assert.equal(f.model.batchMode, false);
-  assert.equal(calendar.dataset.batchEditingTarget, undefined);
-
-  const enterAgain = f.click("batchToggle");
-  handoff();
-  await enterAgain;
-  const exit = f.click("batchToggle");
-  assert.equal(editing(), false, "The month brightens before the editor exits");
-  assert.equal(f.model.batchMode, true);
-  handoff();
-  await exit;
-  assert.equal(f.model.batchMode, false);
-  assert.equal(calendar.dataset.batchEditingTarget, undefined);
+  assert.equal(calendar.dataset.batchCalendarMotion, undefined);
+  assert.equal(calendar.inert, false);
+  assert.equal(fades.length, 3, "Exit has no staggered checkbox entry");
   f.controller.dispose();
 }
 

@@ -208,7 +208,7 @@ export function BtnSplit({
     left: !!left && leftVisible,
     right: !!right && rightVisible,
   };
-  const [widths, setWidths] = useState<[number, number]>([0, 0]);
+  const [widths, setWidths] = useState<[number, number] | null>(null);
   const local = {
     size,
     color,
@@ -247,12 +247,14 @@ export function BtnSplit({
     typeof controlHeight === "number" ? `${controlHeight}px` : controlHeight;
   useLayoutEffect(() => {
     const measure = () => {
+      // A hidden ancestor removes the layout box but keeps the side widths.
+      if (!group.current?.getClientRects().length) return;
       const next: [number, number] = [
         leftHost.current?.getBoundingClientRect().width ?? 0,
         rightHost.current?.getBoundingClientRect().width ?? 0,
       ];
       setWidths((before) =>
-        before[0] === next[0] && before[1] === next[1] ? before : next,
+        before?.[0] === next[0] && before[1] === next[1] ? before : next,
       );
     };
     measure();
@@ -262,15 +264,17 @@ export function BtnSplit({
         : undefined;
     for (const node of [leftHost.current, rightHost.current])
       if (node) observer?.observe(node);
-    // Initial measurement must not animate from the unmeasured geometry.
+    return () => observer?.disconnect();
+  }, [!!left, !!right, leftWidth, rightWidth, sideSize]);
+  const measured = widths !== null;
+  useLayoutEffect(() => {
+    // Enable transitions after the first visible widths have rendered.
+    if (!measured) return;
     const frame = requestAnimationFrame(() =>
       group.current?.setAttribute("data-btn-ready", "true"),
     );
-    return () => {
-      observer?.disconnect();
-      cancelAnimationFrame(frame);
-    };
-  }, [!!left, !!right, leftWidth, rightWidth, sideSize]);
+    return () => cancelAnimationFrame(frame);
+  }, [measured]);
   useLayoutEffect(() => {
     for (const [side, host, visible] of [
       ["left", leftHost.current, !!left && leftVisible],
@@ -290,9 +294,11 @@ export function BtnSplit({
       }
     }
   }, [leftVisible, rightVisible, !!left, !!right]);
+  const leftSpace = left && leftVisible ? (widths?.[0] ?? 0) : 0;
+  const rightSpace = right && rightVisible ? (widths?.[1] ?? 0) : 0;
   const geometry = splitGeometry(
-    left && leftVisible ? widths[0] : 0,
-    right && rightVisible ? widths[1] : 0,
+    leftSpace,
+    rightSpace,
     config.direction === "rtl",
   );
   return (
@@ -318,7 +324,7 @@ export function BtnSplit({
             "--btn-side-size": sideSize,
             "--btn-available": geometry.available,
             "--btn-offset": geometry.offset,
-            "--btn-sides": `${(left && leftVisible ? widths[0] : 0) + (right && rightVisible ? widths[1] : 0)}px`,
+            "--btn-sides": `${leftSpace + rightSpace}px`,
             ...style,
           } as CSSProperties
         }

@@ -73,36 +73,35 @@ function Keyboard({
 interface TextProps {
   chars: string[];
   input: string[];
-  offset: number;
-  end: number;
+  lines: [number, number][];
   cards: boolean;
-  width: number;
 }
-function PracticeText({ chars, input, offset, end, cards, width }: TextProps) {
-  const visible = Math.max(3, Math.min(7, Math.floor((width || 700) / 92)));
-  const start = Math.max(0, Math.min(chars.length - visible, input.length - 1));
-  return chars.slice(offset, end).map((char, position) => {
-    const index = offset + position;
-    const state =
-      index < input.length
-        ? input[index] === char
-          ? "is-correct"
-          : "is-error"
-        : index === input.length
-          ? "is-cursor"
-          : "";
-    return (
-      <span
-        key={index}
-        className={[state, cards && char === " " && "is-space"]
-          .filter(Boolean)
-          .join(" ")}
-        hidden={cards && (index < start || index >= start + visible)}
-      >
-        {char}
-      </span>
-    );
-  });
+function PracticeText({ chars, input, lines, cards }: TextProps) {
+  return lines.map(([start, end]) => (
+    <div className="typing-text-line" key={start}>
+      {chars.slice(start, end).map((char, position) => {
+        const index = start + position;
+        const state =
+          index < input.length
+            ? input[index] === char
+              ? "is-correct"
+              : "is-error"
+            : index === input.length
+              ? "is-cursor"
+              : "";
+        return (
+          <span
+            key={index}
+            className={[state, cards && char === " " && "is-space"]
+              .filter(Boolean)
+              .join(" ")}
+          >
+            {char === "\n" ? "↵" : char}
+          </span>
+        );
+      })}
+    </div>
+  ));
 }
 export function practiceViews() {
   const roots = new Map<HTMLElement, ReturnType<typeof mountView>>();

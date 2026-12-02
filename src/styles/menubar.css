@@ -98,10 +98,6 @@ body .workspace-header .month-controls button.icon-only {
   body .workspace > .editor {
     --column-header-height: var(--workspace-toolbar-height, 68px);
   }
-  body .editor .editor-mode-header {
-    box-sizing: border-box;
-    height: var(--column-header-height);
-  }
 }
 .workspace-header-controls,
 .workspace-tool-buttons {

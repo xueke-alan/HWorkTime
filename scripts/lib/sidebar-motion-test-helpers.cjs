@@ -345,6 +345,7 @@ function fixture() {
     document,
     window,
     Event,
+    CustomEvent,
     getComputedStyle(node) {
       styleReads++;
       return {
@@ -374,9 +375,14 @@ function fixture() {
         "sidebar-scrollbars.js": "createSidebarScrollbars",
         "right-sidebar-motion.js": "createRightSidebarMotion",
         "sidebar-panels.js": "createSidebarPanels",
+        "reader.js": "reader",
+        "sidebar-apps.js": "createSidebarApps",
       }[path.basename(file)];
+      const bundle = ["reader", "createSidebarApps"].includes(property)
+        ? "view"
+        : "application";
       source = fs.readFileSync(
-        path.join(rootPath, "_site/assets/js/ui/application-runtime.min.js"),
+        path.join(rootPath, `_site/assets/js/ui/${bundle}-runtime.min.js`),
         "utf8",
       );
       const tree = acorn.parse(source, { ecmaVersion: "latest" });

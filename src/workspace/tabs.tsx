@@ -9,17 +9,6 @@ export interface WorkspaceTab {
   icon: string;
   divider?: boolean;
 }
-function GameIcon() {
-  const ref = useRef<SVGSVGElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current!;
-    const icon = WorkTimeApp.games.createIcon("joystick");
-    for (const attr of Array.from(icon.attributes))
-      el.setAttribute(attr.name, attr.value);
-    el.replaceChildren(...Array.from(icon.childNodes));
-  }, []);
-  return <svg ref={ref} aria-hidden="true" />;
-}
 function MusicIcon() {
   return (
     <svg
@@ -52,8 +41,6 @@ function FunctionIcon({ tab }: { tab: WorkspaceTab }) {
     <span className="function-tab-icon" aria-hidden="true">
       {tab.id === "music" ? (
         <MusicIcon />
-      ) : tab.id === "games" ? (
-        <GameIcon />
       ) : (
         <svg className="ui-icon">
           <use href={"#icon-" + tab.icon} />
@@ -85,6 +72,7 @@ export function FunctionTabs({
       // Keep the existing controller hooks on Ant Design's actual accessible tab.
       node.id = tab.id === "music" ? "musicOpen" : "date-tab-" + tab.id;
       node.dataset.tab = tab.id;
+      if (tab.id === "music") node.dataset.secondaryEntry = tab.id;
       node.dataset.hintText = tab.label;
       node.setAttribute("aria-label", tab.label);
       node.setAttribute("aria-controls", tab.controls);

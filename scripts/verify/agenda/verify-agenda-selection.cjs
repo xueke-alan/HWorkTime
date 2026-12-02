@@ -73,8 +73,8 @@ const { chromium } = require("playwright");
         await strip.click({ position: { x: stripBox.width * 0.8, y: 8 } });
         await page.locator("#agendaForm").waitFor({ state: "visible" });
         assert.equal(
-          await page.locator("#agendaDate").textContent(),
-          "20261014周三",
+          await page.locator("#agendaDate time").getAttribute("datetime"),
+          "2026-10-14",
           "Opening a spanning event uses its start date for the sidebar heading",
         );
         const flashes = await page.evaluate(async () => {
@@ -138,8 +138,8 @@ const { chromium } = require("playwright");
         await strip.focus();
         await strip.press("Enter");
         assert.equal(
-          await page.locator("#agendaDate").textContent(),
-          "20261014周三",
+          await page.locator("#agendaDate time").getAttribute("datetime"),
+          "2026-10-14",
           "Keyboard activation also uses the event start date",
         );
         await page.locator("#agendaCancel").click();

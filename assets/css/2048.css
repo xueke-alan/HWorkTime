@@ -43,6 +43,12 @@
 .puzzle-scores .game-stat > strong {
   line-height: 1.2;
 }
+.puzzle-time {
+  container-type: inline-size;
+}
+.puzzle-scores .puzzle-time > strong {
+  font-size: min(1.3rem, calc(175cqi / var(--puzzle-time-length, 5)));
+}
 .puzzle-actions {
   display: flex;
   flex-wrap: wrap;

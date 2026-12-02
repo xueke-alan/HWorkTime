@@ -1450,6 +1450,7 @@ async function verifyController() {
   let releaseDeletionFade;
   const workspace = W.ui.createWorkspace({
     document: { querySelector: () => null },
+    model: {},
     notifications: {
       renderOAStaleNotice() {},
       updateNotificationEmptyState() {},

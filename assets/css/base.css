@@ -504,8 +504,6 @@ samp {
 }
 /* Ordinary labels use their container's flex/grid or baseline alignment. */
 body :is(
-  .batch-editor-header h2,
-  .page-settings-header h2,
   .dialog-head h2,
   #gameTitle,
   #musicTitle,

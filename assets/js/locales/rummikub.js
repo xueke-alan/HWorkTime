@@ -91,12 +91,12 @@
       "{row} 行 {column} 列",
     ],
     emptyBoard: [
-      "拖牌到格子里组牌。",
-      "Drag tiles onto the grid to make melds.",
-      "拖牌到格子裡組牌。",
-      "拖牌到格子裡組牌。",
-      "타일을 칸으로 끌어 조합하세요.",
-      "手牌をマスへドラッグして組を作ります。",
+      "点击选牌，再点格子放牌。",
+      "Click tiles to select them, then click a cell to place them.",
+      "點擊選牌，再點格子放牌。",
+      "點擊選牌，再點格子放牌。",
+      "타일을 선택한 뒤 칸을 클릭해 놓으세요.",
+      "牌をクリックして選び、マスをクリックして置きます。",
     ],
     panBoard: [
       "拖动空白处移动棋盘 · 滚轮缩放",

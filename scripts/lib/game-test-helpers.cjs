@@ -1,19 +1,14 @@
 "use strict";
 
-async function launchGame(
-  page,
-  id,
-  { menu = "#gamesPanel", touch = false } = {},
-) {
-  const list = page.locator(menu);
-  if (menu === "#gamesPanel") {
-    if (await page.locator("#gameShell").isVisible()) {
-      await page.locator("#gameExitButton").click();
-      await page.locator("#gameShell").waitFor({ state: "hidden" });
-    }
-    if (!(await list.isVisible()))
-      await page.locator("#date-tab-games").click();
+async function launchGame(page, id, { touch = false } = {}) {
+  const list = page.locator("#gamesPanel");
+  if (await page.locator("#gameShell").isVisible()) {
+    await page.locator("#gameExitButton").click();
+    await page.locator('#gameShell[data-state="closed"]').waitFor({
+      state: "attached",
+    });
   }
+  if (!(await list.isVisible())) await page.locator("#date-tab-games").click();
   const entry = list.locator(`[data-game="${id}"]`);
   const play = list.locator(".game-menu-play");
   if (touch) {

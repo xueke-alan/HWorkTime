@@ -188,6 +188,9 @@ const app = {
     },
     createCalendarRenderer: () => ({
       updateSchedulePreview() {},
+      updateMonthSelection(from, to) {
+        return from?.startsWith(view.month) && to?.startsWith(view.month);
+      },
       updateCalendar(html, options) {
         lastMonthMarkup = html;
         lastContentMotion = options?.animateContent;
@@ -361,6 +364,24 @@ assert.equal(
 );
 const initialDrawingCalls = drawingCalls;
 const initialMetricWrites = metricWrites;
+const preparedMonthWrites = monthWrites;
+view.selected = "2026-11-16";
+calendar.renderCalendar(false, {
+  surfaceOnly: true,
+  retainMonthSelection: true,
+});
+assert.equal(
+  calendar.renderAttendanceView(),
+  true,
+  "Selection-only path retains the cached month",
+);
+assert.equal(monthWrites, preparedMonthWrites);
+assert.equal(drawingCalls, initialDrawingCalls);
+view.selected = "2026-11-28";
+calendar.renderCalendar(false, {
+  surfaceOnly: true,
+  retainMonthSelection: true,
+});
 view.yearMode = true;
 assert.equal(calendar.renderAttendanceView(), true);
 assert.equal(element("yearPage").hidden, false);
@@ -629,6 +650,17 @@ assert.equal(
   "A month first built during a held exit caches its own text, not the outgoing year text",
 );
 view.yearMode = false;
+for (const preview of [{ schedule: null, start: null, end: null }, null]) {
+  view.schedulePreview = preview;
+  calendar.renderSchedulePreview(false);
+  for (const id of ["prevMonth", "nextMonth", "todayButton"])
+    assert.equal(element(id).disabled, Boolean(preview), id);
+  assert.equal(
+    element("monthTitle").getAttribute("aria-disabled"),
+    String(Boolean(preview)),
+  );
+  assert.equal(element("monthTitle").tabIndex, preview ? -1 : 0);
+}
 view.analysisMode = true;
 calendar.renderCalendar();
 assert.equal(element("monthTitle").getAttribute("aria-disabled"), "false");

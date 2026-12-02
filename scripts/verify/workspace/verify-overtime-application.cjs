@@ -133,21 +133,20 @@ async function fixture() {
   return zip;
 }
 function applicationContext(overrides = {}, date = "2026-11-29") {
+  const { duration } = applicationDomain();
   const defaults = {
     workStart: "08:00",
     workEnd: "17:30",
     overtimeDays: 3,
     averageMinutes: 123,
+    averageSourceDate: "2026-11-26",
     ...overrides,
   };
   return {
     date,
-    defaultsForDate: () => defaults,
-    duration: (_, start, end, nextDay) => {
-      const minutes = (clock) =>
-        Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
-      return minutes(end) - minutes(start) + (nextDay ? 1440 : 0);
-    },
+    defaults,
+    duration: (_, start, end, nextDay) =>
+      duration({ start, end, nextDay }, { breaks: [] }),
   };
 }
 
@@ -172,6 +171,9 @@ async function excelTests(published) {
   );
   assert(model.endsNextDay(overnight));
   assert.equal(model.expectedHours(context, overnight), "8.00");
+  const overnightValues = model.templateValues(overnight, "8.00");
+  assert.equal(overnightValues.expectedHours, "8h");
+  assert.equal(overnightValues.overtimePeriod, "22:00-06:00");
   const fields = {
     ...fresh,
     name: "张三 & <主管>",
@@ -224,7 +226,10 @@ async function excelTests(published) {
     model.validateFields({ ...fields, averageHours: "Infinity" }, true),
     "invalidHours",
   );
-  assert(!/[<>:"/\\|?*]/.test(model.downloadName(fields)));
+  assert.equal(
+    model.downloadName("申请模板.v2.XLSX", fields),
+    "申请模板.v2-张三 & _主管_-20261129.xlsx",
+  );
   const original = await fixture();
   const bytes = await original.generateAsync({ type: "arraybuffer" });
   await excel.inspectTemplate(bytes);
@@ -249,9 +254,11 @@ async function excelTests(published) {
     "rich run formatting survives replacement",
   );
   assert.equal(cell("B1").textContent, "Department: 研发");
+  assert.equal(cell("A2").textContent, "08:00-17:30");
+  assert.equal(cell("B2").textContent, "2.05h");
   assert.deepEqual(
     Array.from("ABCDEF", (column) => cell(column + "3").textContent),
-    ["研发", "00712", "2026-11-29", "9.50", "PDU-01", "3"],
+    ["研发", "00712", "2026/11/29", "9.5h", "PDU-01", "3"],
   );
   assert.equal(cell("C2").textContent, fields.overtimeContent);
   assert.equal(cell("C2").getAttribute("t"), "inlineStr");
@@ -285,6 +292,8 @@ async function excelTests(published) {
     ["1", "2"],
   );
   const extent = elements(drawing, X, "ext")[1];
+  const mergedHeight = (60 + 18 + 18) * 12700;
+  assert.equal(Number(extent.getAttribute("cy")), mergedHeight);
   assert.equal(
     Number(extent.getAttribute("cx")) / Number(extent.getAttribute("cy")),
     2,
@@ -312,8 +321,16 @@ async function excelTests(published) {
     1,
   );
   const repeated = await JSZip.loadAsync(
-    await excel.fillTemplate(bytes, values, image),
+    await excel.fillTemplate(bytes, values, { ...image, width: 1000 }),
   );
+  const wideDrawing = parse(
+    await repeated.file("xl/drawings/drawing1.xml").async("string"),
+  );
+  const wideExtent = elements(wideDrawing, X, "ext")[1];
+  assert.equal(Number(wideExtent.getAttribute("cy")), mergedHeight);
+  assert.equal(Number(wideExtent.getAttribute("cx")), 5 * mergedHeight);
+  assert.equal(elements(wideDrawing, X, "colOff")[1].textContent, "0");
+  assert.equal(elements(wideDrawing, X, "rowOff")[1].textContent, "0");
   const portrait = await JSZip.loadAsync(
     await excel.fillTemplate(bytes, values, {
       ...image,
@@ -334,11 +351,7 @@ async function excelTests(published) {
     Number(elements(portraitFrom, X, "colOff")[0].textContent) < 173 * 9525,
   );
   assert.equal(
-    elements(
-      parse(await repeated.file("xl/drawings/drawing1.xml").async("string")),
-      X,
-      "pic",
-    ).length,
+    elements(wideDrawing, X, "pic").length,
     2,
     "second download starts with the original template",
   );
@@ -353,7 +366,10 @@ async function excelTests(published) {
     excel.inspectTemplate(
       await unsupported.generateAsync({ type: "arraybuffer" }),
     ),
-    (error) => error.code === "unknownPlaceholder",
+    (error) =>
+      error.code === "unknownPlaceholder" &&
+      error.detail === "unknown" &&
+      error.location === "Sheet2!A1",
   );
   const missing = await fixture();
   for (const path of ["xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml"])
@@ -378,11 +394,26 @@ async function excelTests(published) {
   );
   await assert.rejects(
     excel.inspectTemplate(await mixed.generateAsync({ type: "arraybuffer" })),
-    (error) => error.code === "screenshotCell",
+    (error) =>
+      error.code === "screenshotCell" && error.location === "Sheet2!A2",
   );
   await assert.rejects(
     excel.inspectTemplate(new ArrayBuffer(3)),
-    (error) => error.code === "invalidTemplate",
+    (error) => error.code === "templateArchive",
+  );
+  const compoundFile = Uint8Array.of(
+    0xd0,
+    0xcf,
+    0x11,
+    0xe0,
+    0xa1,
+    0xb1,
+    0x1a,
+    0xe1,
+  );
+  await assert.rejects(
+    excel.inspectTemplate(compoundFile.buffer),
+    (error) => error.code === "templateEncryptedOrLegacy",
   );
   await assert.rejects(
     excel.fillTemplate(bytes, values, { ...image, width: 0 }),
@@ -414,7 +445,9 @@ function calendarApplicationVisibilityTests() {
     if (!node || typeof node !== "object") return;
     if (
       node.type === "VariableDeclarator" &&
-      ["showPlannedHours", "showOvertimeApplication"].includes(node.id.name)
+      ["showPlannedHours", "showOvertimeApplication", "restOvertime"].includes(
+        node.id.name,
+      )
     )
       expressions.set(
         node.id.name,
@@ -430,7 +463,7 @@ function calendarApplicationVisibilityTests() {
       else if (value && typeof value === "object") visit(value);
   }
   visit(acorn.parse(source, { ecmaVersion: "latest" }));
-  assert.equal(expressions.size, 2);
+  assert.equal(expressions.size, 3);
   assert.equal(
     uses,
     2,
@@ -487,6 +520,20 @@ function calendarApplicationVisibilityTests() {
   assert.equal(visible({}, { batchMode: true }), false);
   assert.equal(visible({}, { planned: false }), false);
   assert.equal(visible({}, { info: { work: true } }), false);
+  const earlierRestDay = {
+    planned: false,
+    info: { work: false },
+    r: { start: "08:00", end: "17:30" },
+    calc: { minutes: 480 },
+  };
+  assert.equal(
+    vm.runInNewContext(expressions.get("restOvertime"), earlierRestDay),
+    true,
+  );
+  assert.equal(
+    vm.runInNewContext(expressions.get("showPlannedHours"), earlierRestDay),
+    false,
+  );
   console.log(
     "Application button hides for partial, complete and duration-only records.",
   );
@@ -534,10 +581,13 @@ function applicationDefaultsTests() {
   const defaults = (date) => core.overtimeApplicationDefaults(state, date);
   assert.equal(defaults("2026-11-29").overtimeDays, 3);
   assert.equal(defaults("2026-11-29").averageMinutes, 60);
+  assert.equal(defaults("2026-11-29").averageSourceDate, "2026-11-26");
   assert.equal(defaults("2026-11-30").overtimeDays, 4);
   assert.equal(defaults("2026-12-01").overtimeDays, 1);
   assert.equal(defaults("2026-12-01").averageMinutes, 60);
+  assert.equal(defaults("2026-12-01").averageSourceDate, "2026-11-26");
   assert.equal(defaults("2026-12-06").averageMinutes, null);
+  assert.equal(defaults("2026-12-06").averageSourceDate, null);
 }
 
 function navigationTests() {
@@ -572,7 +622,6 @@ function navigationTests() {
     "(" + source.slice(handler.start, handler.end) + ")",
     {
       resettingBatch: false,
-      changeSidebar: (_, commit) => commit(),
       model,
       C: core,
       actions: {
@@ -589,7 +638,12 @@ function navigationTests() {
       WorkTimeApp: {
         ui: {
           overtimeApplication: {
-            open: (context) => calls.push(context),
+            open(context, { selectCalendar, renderEditor, valid }) {
+              assert(valid());
+              selectCalendar();
+              renderEditor();
+              calls.push(context);
+            },
           },
         },
       },
@@ -599,6 +653,7 @@ function navigationTests() {
     dataset: { overtimeApplication: "2026-11-29" },
   };
   const event = {
+    currentTarget: { inert: false },
     target: {
       closest: (selector) =>
         selector === "[data-overtime-application]"
@@ -612,18 +667,26 @@ function navigationTests() {
     assert.deepEqual(calls.slice(0, 2), ["calendar", "editor"]);
     const context = calls[2];
     assert.equal(context.date, "2026-11-29");
-    assert.deepEqual(
-      JSON.parse(JSON.stringify(context.defaultsForDate(context.date))),
-      {
-        workStart: "08:00",
-        workEnd: "17:30",
-        overtimeDays: 1,
-        averageMinutes: null,
-      },
-    );
+    assert.deepEqual(JSON.parse(JSON.stringify(context.defaults)), {
+      workStart: "08:00",
+      workEnd: "17:30",
+      overtimeDays: 1,
+      averageMinutes: null,
+      averageSourceDate: null,
+    });
     assert.equal(context.duration(context.date, "08:00", "17:30", false), 480);
     assert.equal(context.duration(context.date, "23:00", "13:00", true), 780);
+    assert.equal(context.duration(context.date, "09:00", "17:30", false), 420);
     calls.length = 0;
+    event.currentTarget.inert = true;
+    await click({
+      ...event,
+      target: {
+        closest: () => assert.fail("A locked calendar must not handle clicks"),
+      },
+    });
+    assert.equal(calls.length, 0);
+    event.currentTarget.inert = false;
     model.batchMode = true;
     await click(event);
     assert.equal(calls.length, 0);
@@ -651,22 +714,9 @@ async function formTests() {
     storedTemplate = null;
   let deferredExport = false,
     finishExport;
+  let imagePickerClicks = 0;
   const formContext = {
     ...applicationContext({ averageMinutes: 120 }),
-    defaultsForDate: (date) =>
-      date === "2026-11-29"
-        ? {
-            workStart: "08:00",
-            workEnd: "17:30",
-            overtimeDays: 3,
-            averageMinutes: 120,
-          }
-        : {
-            workStart: "09:00",
-            workEnd: "18:00",
-            overtimeDays: 1,
-            averageMinutes: 180,
-          },
     session: 1,
   };
   let context = formContext;
@@ -708,17 +758,25 @@ async function formTests() {
   const Input = () => {};
   Input.TextArea = "textarea";
   const screenshot = { bytes: png, width: 1, height: 1 };
+  const { inspectTemplate: inspectXlsxTemplate } = loader()(
+    "src/overtime/template.ts",
+  );
+  let inspectingTemplate;
   const load = loader(
     {
       react,
       "antd/es/button": "button",
       "antd/es/input": Input,
-      "../components/DateInput": "date-input",
+      "antd/es/modal": "modal",
+      "antd/es/tabs": "tabs",
+      "../components/NumberInput": "number-input",
       "../components/TimeInput": "time-input",
       "../components/TimeRange": "time-range",
       "../ApplicationTheme": { useLanguage() {} },
       "../workspace/SidebarLayout": { SidebarHeader: "header" },
-      "./state": { useApplication: () => ({ context }) },
+      "./state": {
+        useApplication: () => ({ context }),
+      },
       "./storage": {
         async templateStorage(value) {
           if (failStorage) throw Error("storage");
@@ -730,8 +788,9 @@ async function formTests() {
         },
       },
       "./template": {
-        async inspectTemplate(bytes) {
-          if (bytes.byteLength < 2) throw Error("invalidTemplate");
+        inspectTemplate(bytes) {
+          inspectingTemplate = inspectXlsxTemplate(bytes);
+          return inspectingTemplate;
         },
         async fillTemplate(bytes, values, image) {
           if (failExport) throw Error("failed");
@@ -752,7 +811,12 @@ async function formTests() {
       },
     },
     {
-      WorkTimeApp: { i18n: { t: (key) => key } },
+      WorkTimeApp: {
+        i18n: {
+          t: (key, values) =>
+            values ? `${key} ${Object.values(values).join(" ")}` : key,
+        },
+      },
       localStorage: {
         getItem: (key) => local.get(key) || null,
         setItem(key, value) {
@@ -781,12 +845,21 @@ async function formTests() {
     cursor = 0;
     const child = Component();
     tree = child ? child.type(child.props) : null;
+    if (!tree) return;
+    const imageInput = nodes().find((element) =>
+      element.props.accept?.startsWith("image/"),
+    );
+    imageInput.props.ref.current = { click: () => imagePickerClicks++ };
     const effects = pending;
     pending = [];
     effects.forEach((effect) => effect());
   }
   async function settle() {
     await new Promise(setImmediate);
+    if (inspectingTemplate) {
+      await Promise.allSettled([inspectingTemplate]);
+      inspectingTemplate = null;
+    }
     render();
     await new Promise(setImmediate);
     render();
@@ -809,6 +882,12 @@ async function formTests() {
         visit(element.props.start);
         visit(element.props.end);
       }
+      if (element.type === "tabs") {
+        visit(
+          element.props.items.find(({ key }) => key === element.props.activeKey)
+            .children,
+        );
+      }
       visit(element.props.children);
     }
     visit(rootElement);
@@ -817,28 +896,34 @@ async function formTests() {
   const node = (id) => nodes().find((element) => element.props.id === id);
   const byClass = (name) =>
     nodes().find((element) => element.props.className === name);
-  const change = (id, value) => {
-    const target = node("overtime-" + id);
-    target.props.onChange(
-      ["date-input", "time-input"].includes(target.type)
-        ? value
-        : { target: { value } },
-    );
+  const tabs = () => node("overtime-details").props;
+  const selectDetails = (key) => {
+    tabs().onChange(key);
     render();
   };
-  const submit = () =>
-    nodes()
-      .find((element) => element.type === "form")
-      .props.onSubmit({ preventDefault() {} });
+  const form = () => nodes().find((element) => element.type === "form");
+  const change = (id, value, status = "valid") => {
+    const target = node("overtime-" + id);
+    if (target.type === "time-input") target.props.onChange(value, { status });
+    else if (target.type === "number-input") target.props.onChange(value);
+    else target.props.onChange({ target: { value } });
+    render();
+  };
+  const submit = () => form().props.onSubmit({ preventDefault() {} });
   const fileChange = (accept, file) =>
     nodes()
       .find((element) => element.props.accept === accept)
       .props.onChange({ target: { files: [file], value: "selected" } });
+  const templateBytes = await (
+    await fixture()
+  ).generateAsync({
+    type: "arraybuffer",
+  });
   const templateFile = {
     name: "申请模板.xlsx",
-    size: 10,
+    size: templateBytes.byteLength,
     async arrayBuffer() {
-      return new ArrayBuffer(2);
+      return templateBytes;
     },
   };
   render();
@@ -846,63 +931,199 @@ async function formTests() {
   const header = nodes().find((element) => element.type === "header");
   assert.equal(header.props.children.type, "h2");
   assert.equal(header.props.children.props.id, "overtimeApplicationTitle");
-  const formRows = nodes()
-    .find((element) => element.type === "form")
-    .props.children.slice(0, 5);
+  assert.equal(form().props.ref, undefined);
+  assert.equal(form().props.noValidate, true);
+  assert(!nodes().some((element) => element.props.autoFocus));
+  assert.equal(tabs().activeKey, "employee");
+  assert.equal(tabs().tabBarGutter, 10);
+  assert.equal(tabs().classNames.body, "overtime-detail-track");
+  assert(tabs().items.every((item) => item.forceRender));
+  function assertDetailTrack(offset, inactive) {
+    assert.equal(tabs().styles.body.transform, `translateX(${offset}%)`);
+    assert.deepEqual(
+      Array.from(tabs().items, (item) => item.children.props.inert),
+      inactive,
+    );
+  }
+  assertDetailTrack(0, [false, true, true]);
+  assert.deepEqual(
+    Array.from(tabs().items, ({ label }) => label.props.children[1]),
+    [
+      "overtime.employeeTab",
+      "overtime.projectTab",
+      "overtime.officeLocationShort",
+    ],
+  );
+  const tabLabel = (key) => tabs().items.find((item) => item.key === key).label;
+  const labelFor = (id) =>
+    nodes().find((element) => element.props.htmlFor === id);
+  const assertCompletion = (label, complete) => {
+    assert.equal(label.props.className, "overtime-caption");
+    const [icon] = label.props.children;
+    assert.equal(icon.props.className, "overtime-completion-mark");
+    assert.equal(icon.props["data-complete"], complete);
+    assert.equal(
+      icon.props.children.props.href,
+      complete ? "#icon-circle-check" : "#icon-circle-asterisk",
+    );
+  };
+  assertCompletion(tabLabel("employee"), false);
+  assertCompletion(tabLabel("project"), false);
+  assertCompletion(tabLabel("location"), false);
+  assertCompletion(labelFor("overtime-averageHours"), true);
+  assertCompletion(labelFor("overtime-overtimeContent"), false);
+  assertCompletion(node("overtime-screenshot-label"), false);
+  assertCompletion(node("overtime-period-label"), true);
+  assert.equal(byClass("overtime-template-name"), undefined);
+  const formRows = byClass("overtime-form-content").props.children;
+  const footerActions = () =>
+    Array.from(
+      nodes(byClass("overtime-form-footer")).filter(
+        (element) => element.type === "button",
+      ),
+      (button) => [
+        button.props.children,
+        button.props.icon.props.children.props.href,
+      ],
+    );
+  assert.deepEqual(footerActions(), [
+    ["overtime.loadTemplate", "#icon-upload-simple"],
+    ["overtime.download", "#icon-download"],
+  ]);
+  const replaceTemplateAction = [
+    "overtime.replaceTemplate",
+    "#icon-file-type-xls",
+  ];
   assert.deepEqual(
     Array.from(formRows, (row) =>
       nodes(row)
         .filter(
           (element) =>
             element.props.id &&
-            ("value" in element.props || element.props.role === "group"),
+            ("value" in element.props ||
+              element.type === "number-input" ||
+              element.props.role === "group"),
         )
         .map((element) => element.props.id),
     ),
     [
-      [
-        "overtime-overtimeDays",
-        "overtime-averageHours",
-        "overtime-projectName",
-        "overtime-projectGroup",
-      ],
-      ["overtime-name", "overtime-employeeId", "overtime-officeLocation"],
-      [
-        "overtime-overtimeDate",
-        "overtime-start",
-        "overtime-end",
-        "overtime-expectedHours",
-      ],
+      ["overtime-averageHours", "overtime-start", "overtime-end"],
       ["overtime-overtimeContent"],
       ["overtime-screenshot"],
+      ["overtime-name", "overtime-employeeId"],
     ],
   );
   assert(
     nodes()
       .filter((element) => "value" in element.props)
-      .every((element) => element.props.required || element.props.readOnly),
+      .every(
+        (element) =>
+          element.props.required ||
+          element.props["aria-required"] === "true" ||
+          element.props.readOnly,
+      ),
   );
   assert.equal(node("overtime-start").props.value, "08:00");
-  assert.equal(node("overtime-overtimeDays").props.value, "3");
-  assert.equal(node("overtime-expectedHours").props.value, "9.50");
-  change("overtimeDate", "2026-12-06");
-  assert.equal(node("overtime-start").props.value, "09:00");
-  assert.equal(node("overtime-overtimeDays").props.value, "1");
-  assert.equal(node("overtime-averageHours").props.value, "3.00");
-  change("overtimeDate", "2026-11-29");
+  const averageLabel = () =>
+    nodes().find((element) => element.props.htmlFor === "overtime-averageHours")
+      .props.children[1];
+  const periodLabel = () => node("overtime-period-label").props;
+  const durationLabel = () =>
+    byClass("overtime-estimated-hours").props.children;
+  assert.equal(averageLabel(), "overtime.averageHoursLabel");
+  assert.equal(
+    periodLabel().children[1].props.children[0],
+    "overtime.overtimePeriodShort",
+  );
+  assert.equal(
+    periodLabel().children[1].props.children[1].props.className,
+    "overtime-estimated-hours",
+  );
+  assert.equal(periodLabel().title, "overtime.overtimeDateLabel 2026/11/29");
+  const average = node("overtime-averageHours");
+  assert.equal(average.props.precision, 2);
+  assert.equal(average.props.unit, "h");
+  assert.equal(average.props.align, "center");
+  assert.equal(average.props["aria-required"], "true");
+  assert.equal(average.props.required, undefined);
+  assert.equal(durationLabel(), "overtime.expectedHoursLabel 9.5");
+  assert.equal(node("overtime-overtimeContent").props.rows, 2);
+  assert(!nodes().some((element) => element.type === "details"));
+  change("start", "09:", "incomplete");
+  assertCompletion(node("overtime-period-label"), false);
+  assert.equal(node("overtime-end").props.value, "17:30");
+  assert.equal(durationLabel(), false);
+  change("start", "22:00");
+  assert.equal(node("overtime-start").props.value, "22:00");
+  assert.equal(node("overtime-end").props.value, "17:30");
+  assert.equal(node("overtime-end").props["aria-label"], "overtime.endNextDay");
+  assert.equal(durationLabel(), "overtime.expectedHoursLabel 19.5");
+  change("end", "06:00");
+  assert.equal(durationLabel(), "overtime.expectedHoursLabel 8.0");
+  change("start", "09:00");
+  assert.equal(node("overtime-end").props.value, "06:00");
+  assert.equal(durationLabel(), "overtime.expectedHoursLabel 21.0");
+  change("start", "08:00");
   change("name", "张三");
-  change("projectGroup", "研发");
+  assertCompletion(tabLabel("employee"), false);
   change("employeeId", "00712");
-  change("officeLocation", "上海");
-  change("projectName", "PDU-01");
+  assertCompletion(tabLabel("employee"), true);
+  change("averageHours", "");
+  assertCompletion(labelFor("overtime-averageHours"), false);
+  change("averageHours", "0");
+  assertCompletion(labelFor("overtime-averageHours"), true);
+  change("averageHours", "1.2");
   change("overtimeContent", "private requirement");
+  assertCompletion(labelFor("overtime-overtimeContent"), true);
   assert(![...local.values()].join("").includes("private requirement"));
+  change("averageHours", "");
+  change("start", "", "empty");
+  change("overtimeContent", " ");
+  assert.equal(node("overtime-averageHours").props.status, undefined);
+  assert.equal(node("overtime-screenshot").props["aria-invalid"], undefined);
   await submit();
   render();
+  assert.equal(node("overtime-averageHours").props.status, "error");
+  assert.equal(node("overtime-start").props.status, "error");
+  assert.equal(node("overtime-overtimeContent").props.status, "error");
+  assert.equal(node("overtime-screenshot").props["aria-invalid"], true);
+  assert.equal(tabs().activeKey, "project");
+  assert.equal(node("overtime-projectName").props.status, "error");
   assert.equal(
     nodes().find((element) => element.props.role === "alert").props.children,
     "overtime.required",
   );
+  assert.equal(byClass("overtime-image-or").props.children, "overtime.imageOr");
+  change("averageHours", "1.2");
+  change("start", "08:00");
+  change("overtimeContent", "private requirement");
+  assert.equal(node("overtime-averageHours").props.status, undefined);
+  assert.equal(node("overtime-start").props.status, undefined);
+  assert.equal(node("overtime-overtimeContent").props.status, undefined);
+  assert.equal(node("overtime-projectName").props.status, "error");
+  const screenshotArea = byClass("overtime-screenshot");
+  const picker = byClass("overtime-image-picker");
+  const paste = byClass("overtime-image-paste");
+  assert.equal(picker.props["aria-label"], "overtime.chooseImage");
+  assert.equal(picker.props.children, undefined);
+  assert.equal(picker.props.icon.props.children.props.href, "#icon-photo-plus");
+  assert.equal(paste.type, "kbd");
+  assert.equal(paste.props.children, "Ctrl + V");
+  assert.equal(paste.props.onClick, undefined);
+  assert.equal(screenshotArea.props["aria-describedby"], paste.props.id);
+  let focusCalls = 0;
+  const clickArea = (target) =>
+    screenshotArea.props.onClick({
+      target: { closest: () => target },
+      currentTarget: { focus: () => focusCalls++ },
+    });
+  clickArea(null);
+  assert.equal(focusCalls, 1);
+  assert.equal(imagePickerClicks, 0);
+  picker.props.onClick();
+  clickArea(picker);
+  assert.equal(focusCalls, 1);
+  assert.equal(imagePickerClicks, 1);
   let prevented = false;
   byClass("overtime-screenshot").props.onPaste({
     clipboardData: { file: {} },
@@ -912,7 +1133,79 @@ async function formTests() {
   });
   await settle();
   assert(prevented);
+  assert.equal(node("overtime-screenshot").props["aria-invalid"], undefined);
+  assertCompletion(node("overtime-screenshot-label"), true);
   assert(nodes().some((element) => element.type === "img"));
+  await submit();
+  render();
+  assert.equal(tabs().activeKey, "project");
+  assert.equal(node("overtime-name"), undefined);
+  assert(node("overtime-projectGroup"));
+  change("projectGroup", "研发");
+  assert.equal(node("overtime-projectGroup").props.status, undefined);
+  change("projectName", "PDU-01");
+  await submit();
+  render();
+  assert.equal(tabs().activeKey, "location");
+  assert.equal(node("overtime-officeLocation").props.status, "error");
+  change("officeLocation", "上海");
+  selectDetails("employee");
+  assertCompletion(tabLabel("project"), true);
+  assertCompletion(tabLabel("location"), true);
+  assert.equal(node("overtime-name").props.value, "张三");
+  assert.equal(node("overtime-employeeId").props.value, "00712");
+  assert.equal(node("overtime-officeLocation"), undefined);
+  change("end", "17:00");
+  context = null;
+  unmount();
+  render();
+  assert.equal(tree, null);
+  assert.equal(downloads.length, 0);
+  alive = true;
+  context = { ...formContext, session: 2 };
+  render();
+  await settle();
+  assert.equal(
+    node("overtime-overtimeContent").props.value,
+    "private requirement",
+  );
+  assert.equal(node("overtime-end").props.value, "17:00");
+  assert.equal(node("overtime-averageHours").props.defaultValue, "1.2");
+  assert(nodes().some((element) => element.type === "img"));
+  selectDetails("location");
+  assertDetailTrack(-200, [true, true, false]);
+  assert.equal(node("overtime-officeLocation").props.value, "上海");
+  selectDetails("project");
+  assertDetailTrack(-100, [true, false, true]);
+  assert.equal(node("overtime-projectName").props.value, "PDU-01");
+  selectDetails("employee");
+  assert.equal(byClass("overtime-image-or"), undefined);
+  assert.deepEqual(
+    nodes(node("overtime-screenshot"))
+      .filter((element) => element.type === "button")
+      .map((button) => button.props["aria-label"]),
+    ["overtime.removeImage"],
+  );
+  const thumbnail = byClass("overtime-image-thumbnail");
+  const previewModal = () =>
+    nodes().find((element) => element.type === "modal");
+  assert.equal(previewModal().props.open, false);
+  thumbnail.props.onClick({ detail: 1 });
+  render();
+  assert.equal(previewModal().props.open, false);
+  thumbnail.props.onDoubleClick();
+  render();
+  assert.equal(previewModal().props.open, true);
+  assert.equal(previewModal().props.children.props.src, "blob:result");
+  assert.equal(imagePickerClicks, 1);
+  previewModal().props.onCancel();
+  render();
+  assert.equal(previewModal().props.open, false);
+  thumbnail.props.onKeyDown({ key: "Enter", preventDefault() {} });
+  render();
+  assert.equal(previewModal().props.open, true);
+  previewModal().props.onCancel();
+  render();
   await submit();
   render();
   assert.equal(
@@ -921,19 +1214,43 @@ async function formTests() {
   );
   fileChange(".xlsx", templateFile);
   await settle();
+  assert.deepEqual(footerActions()[0], replaceTemplateAction);
   assert.equal(
     byClass("overtime-template-name").props.children,
     templateFile.name,
   );
   assert.deepEqual(Object.keys(savedTemplates[0]).sort(), ["bytes", "name"]);
-  fileChange(".xlsx", {
-    ...templateFile,
-    name: "broken.xlsx",
-    async arrayBuffer() {
-      return new ArrayBuffer(1);
-    },
-  });
-  await settle();
+  const unknown = await JSZip.loadAsync(templateBytes);
+  const sheetPath = "xl/worksheets/sheet2.xml";
+  unknown.file(
+    sheetPath,
+    (await unknown.file(sheetPath).async("string")).replace(
+      "{{ name }}",
+      "{{typo}}",
+    ),
+  );
+  const unknownBytes = await unknown.generateAsync({ type: "arraybuffer" });
+  for (const [file, reason] of [
+    [{ name: "template.xls" }, "overtime.templateExtension"],
+    [{ size: 20 * 1024 * 1024 + 1 }, "overtime.templateTooLarge"],
+    [
+      { arrayBuffer: () => Promise.reject(Error("read")) },
+      "overtime.templateReadFailed",
+    ],
+    [{ arrayBuffer: () => new ArrayBuffer(1) }, "overtime.templateArchive"],
+    [
+      { arrayBuffer: () => unknownBytes },
+      "overtime.unknownPlaceholder {{typo}} · Sheet2!A1",
+    ],
+  ]) {
+    fileChange(".xlsx", { ...templateFile, ...file });
+    await settle();
+    const alert = byClass("warnings");
+    assert.equal(alert.props.children, `overtime.templateParseError ${reason}`);
+    assert.equal(alert.props.title, alert.props.children);
+    assert.equal(alert.props["data-template-error"], true);
+    assert.deepEqual(footerActions()[0], replaceTemplateAction);
+  }
   assert.equal(
     byClass("overtime-template-name").props.children,
     templateFile.name,
@@ -948,7 +1265,7 @@ async function formTests() {
   );
   change("end", "01:00");
   assert.equal(node("overtime-end").props["aria-label"], "overtime.endNextDay");
-  assert.equal(node("overtime-expectedHours").props.value, "17.00");
+  assert.equal(durationLabel(), "overtime.expectedHoursLabel 17.0");
   failExport = true;
   await submit();
   render();
@@ -963,35 +1280,52 @@ async function formTests() {
   failExport = false;
   await submit();
   render();
-  assert.equal(downloads.length, 1);
-  assert.equal(
-    exports[0].values.overtimePeriod,
-    "2026-11-29 08:00 – 2026-11-30 01:00",
-  );
-  assert.equal(exports[0].values.expectedHours, "17.00");
+  assert.deepEqual(downloads, ["申请模板-张三-20261129.xlsx"]);
+  assert.equal(exports[0].values.overtimeDate, "2026/11/29");
+  assert.equal(exports[0].values.overtimePeriod, "08:00-01:00");
+  assert.equal(exports[0].values.expectedHours, "17h");
+  assert.equal(exports[0].values.averageHours, "1.2h");
+  assert.equal(exports[0].values.overtimeDays, "3");
+  assert.equal(exports[0].values.officeLocation, "上海");
+  assert.equal(exports[0].values.projectName, "PDU-01");
   assert.equal(exports[0].image, screenshot);
-  const remove = byClass("overtime-image-actions").props.children[1];
+  const remove = byClass("overtime-image-remove");
   remove.props.onClick();
   render();
+  assertCompletion(node("overtime-screenshot-label"), false);
   assert(!nodes().some((element) => element.type === "img"));
+  assert.equal(previewModal(), undefined);
+  assert(byClass("overtime-image-paste"));
   assert(revoked.includes("blob:result"), "removing an image releases its URL");
   fileChange("image/png,image/jpeg,image/webp", {});
   await settle();
   unmount();
   context = {
-    ...formContext,
-    date: "2026-12-06",
-    session: 2,
+    ...applicationContext(
+      {
+        workStart: "09:00",
+        workEnd: "18:00",
+        overtimeDays: 1,
+        averageMinutes: 180,
+        averageSourceDate: "2026-12-03",
+      },
+      "2026-12-06",
+    ),
+    session: 3,
   };
   alive = true;
   render();
   await settle();
-  assert.equal(node("overtime-overtimeDate").props.value, "2026-12-06");
+  assert.equal(periodLabel().title, "overtime.overtimeDateLabel 2026/12/06");
+  assert.equal(averageLabel(), "overtime.averageHoursLabel");
+  assert.equal(node("overtime-averageHours").props.defaultValue, "3.00");
   assert.equal(node("overtime-start").props.value, "09:00");
   assert.equal(node("overtime-employeeId").props.value, "00712");
+  selectDetails("project");
   assert.equal(node("overtime-projectName").props.value, "");
   assert.equal(node("overtime-overtimeContent").props.value, "");
   assert(!nodes().some((element) => element.type === "img"));
+  assert.deepEqual(footerActions()[0], replaceTemplateAction);
   assert.equal(
     byClass("overtime-template-name").props.children,
     templateFile.name,
@@ -1016,9 +1350,10 @@ async function formTests() {
   assert.equal(alive, false);
   failStorage = false;
   alive = true;
-  context = { ...context, session: 3 };
+  context = { ...context, session: 4 };
   render();
   await settle();
+  selectDetails("project");
   change("overtimeContent", "new private request");
   change("projectName", "PDU-02");
   fileChange("image/png,image/jpeg,image/webp", {});
@@ -1117,11 +1452,33 @@ async function storageTests() {
 
 async function imageAndStateTests() {
   const classes = new Set();
+  const calendarClasses = new Set();
+  const ui = {};
+  const createCard = () => {
+    const attributes = new Set();
+    return {
+      hasAttribute: (name) => attributes.has(name),
+      setAttribute: (name) => attributes.add(name),
+      removeAttribute: (name) => attributes.delete(name),
+    };
+  };
+  let sourceCard = createCard();
+  const calendar = {
+    classList: {
+      toggle: (name, active) =>
+        active ? calendarClasses.add(name) : calendarClasses.delete(name),
+    },
+    querySelector: (selector) => {
+      assert.equal(selector, '.day[data-date="2026-11-26"]');
+      return sourceCard;
+    },
+  };
   const state = loader(
     {},
     {
-      WorkTimeApp: { ui: {} },
+      WorkTimeApp: { ui },
       document: {
+        getElementById: (id) => (id === "calendar" ? calendar : null),
         querySelector: () => ({
           classList: {
             add: (name) => classes.add(name),
@@ -1131,14 +1488,79 @@ async function imageAndStateTests() {
       },
     },
   )("src/overtime/state.ts").overtimeApplication;
-  state.open({ date: "2026-11-29" });
+  const marker = "data-overtime-average-source";
+  state.open(applicationContext());
   assert(classes.has("is-overtime-application-open"));
+  assert(calendarClasses.has("is-overtime-applying"));
+  assert.equal(calendar.inert, true);
+  assert(sourceCard.hasAttribute(marker));
+  const previousCard = sourceCard;
+  sourceCard = createCard();
+  state.refreshCalendar();
+  assert(sourceCard.hasAttribute(marker));
+  assert(!previousCard.hasAttribute(marker));
   state.reconcile("2026-11-29");
   assert(classes.has("is-overtime-application-open"));
   state.reconcile("2026-12-06");
   assert(!classes.has("is-overtime-application-open"));
-  state.open({ date: "2026-11-29" });
+  assert(!calendarClasses.has("is-overtime-applying"));
+  assert.equal(calendar.inert, false);
+  assert(!sourceCard.hasAttribute(marker));
+  state.open(
+    applicationContext({ averageMinutes: null, averageSourceDate: null }),
+  );
+  assert(calendarClasses.has("is-overtime-applying"));
+  assert(!sourceCard.hasAttribute(marker));
   state.close();
+  assert(!classes.has("is-overtime-application-open"));
+  assert(!calendarClasses.has("is-overtime-applying"));
+  assert.equal(calendar.inert, false);
+  let handoff;
+  ui.rightSidebarMotion = {
+    run(page, commit, { ready, valid }) {
+      assert.equal(page, "overtimeApplication");
+      assert(valid());
+      return new Promise((resolve) => {
+        handoff = () => {
+          const accepted = valid();
+          if (accepted) commit();
+          resolve(accepted);
+        };
+        ready();
+      });
+    },
+  };
+  const order = [];
+  const open = state.open(applicationContext(), {
+    selectCalendar: () => order.push("calendar"),
+    renderEditor: () => order.push("editor"),
+  });
+  assert.deepEqual(order, ["calendar"]);
+  assert(calendarClasses.has("is-overtime-applying"));
+  assert.equal(calendar.inert, true);
+  assert(sourceCard.hasAttribute(marker));
+  assert(!classes.has("is-overtime-application-open"));
+  const openingCard = sourceCard;
+  sourceCard = createCard();
+  state.refreshCalendar();
+  assert(!openingCard.hasAttribute(marker));
+  assert(sourceCard.hasAttribute(marker));
+  handoff();
+  assert.equal(await open, true);
+  assert.deepEqual(order, ["calendar", "editor"]);
+  assert(classes.has("is-overtime-application-open"));
+  assert(calendarClasses.has("is-overtime-applying"));
+  const sidebarMotion = ui.rightSidebarMotion;
+  delete ui.rightSidebarMotion;
+  state.close();
+  ui.rightSidebarMotion = sidebarMotion;
+  const cancelledOpen = state.open(applicationContext());
+  state.close();
+  assert.equal(calendar.inert, false);
+  assert(!calendarClasses.has("is-overtime-applying"));
+  assert(!sourceCard.hasAttribute(marker));
+  handoff();
+  assert.equal(await cancelledOpen, false);
   assert(!classes.has("is-overtime-application-open"));
   const revoked = [];
   const image = loader(
@@ -1203,6 +1625,12 @@ async function publishedTests() {
     html.includes('id="icon-edit"'),
     "published page includes the edit sprite",
   );
+  assert(
+    html.includes('id="icon-circle-asterisk"') &&
+      html.includes('id="icon-circle-check"'),
+  );
+  assert(html.includes('id="icon-photo-plus"'));
+  assert(html.includes('<symbol id="icon-file-type-xls"'));
   const code = Object.values(manifest)
     .filter((entry) => entry.file.endsWith(".js"))
     .map((entry) =>
@@ -1210,23 +1638,240 @@ async function publishedTests() {
     )
     .join("\n");
   assert(code.includes("overtimeApplicationTitle"));
+  assert(code.includes("#icon-circle-asterisk"));
+  assert(code.includes("#icon-circle-check"));
+  assert(code.includes("#icon-file-type-xls"));
+  assert(!code.includes("overtime-exit"));
+  assert(code.includes("noValidate:!0"));
   assert(!code.includes("overtime-back"));
   assert(code.includes("worktime.overtimeApplication.v1"));
   assert(code.includes("overtime-summary-row"));
-  assert(code.includes("overtime-time-row"));
+  assert(code.includes("overtime-period-label"));
+  assert(code.includes("overtime-image-picker"));
+  assert(code.includes("overtime-preview-image"));
+  assert(code.includes("overtime-detail-tabs"));
+  assert(code.includes("data-overtime-average-source"));
+  assert(!code.includes("overtime-expectedHours"));
+  assert(!code.includes("overtime-overtimeDate"));
+  assert(!code.includes("overtime-template-help"));
   const css = fs.readFileSync(
     path.join(site, "workspace", manifest["style.css"].file),
     "utf8",
   );
-  assert(css.includes(".overtime-summary-row{grid-template-columns:"));
-  assert(css.includes(".overtime-time-row{grid-template-columns:"));
+  assert.match(
+    css,
+    /\.overtime-summary-row\{grid-template-columns:minmax\(0,\s*6\.75rem\)/,
+  );
+  assert(css.includes(".overtime-detail-row:has(>:only-child)"));
+  assert.match(css, /\.overtime-form-actions\{[^}]*--icon-size-button:\s*16px/);
+  assert.match(
+    css,
+    /\.overtime-detail-tabs\.ant-tabs\s*>\s*\.ant-tabs-nav \.ant-tabs-tab\{[^}]*padding-inline-end:15px/,
+  );
+  assert.match(
+    css,
+    /\.overtime-detail-tabs\.ant-tabs \.ant-tabs-ink-bar\{background-color:var\(--ui-badge-success-text\)/,
+  );
+  assert.match(
+    css,
+    /\.overtime-detail-tabs\.ant-tabs \.ant-tabs-tab-active:has\(\.overtime-completion-mark\[data-complete=(?:"false"|false)\]\)\s*~\s*\.ant-tabs-ink-bar\{background-color:var\(--ui-danger\)/,
+  );
+  assert.match(
+    css,
+    /\.overtime-detail-tabs \.overtime-caption\{[^}]*color:var\(--muted\)/,
+  );
+  assert.match(
+    css,
+    /\.overtime-detail-track\{display:flex;transition:transform (?:280ms|0?\.28s) var\(--motion-ease\)/,
+  );
+  assert(css.includes(".overtime-estimated-hours{"));
+  assert(
+    css.includes(
+      ".overtime-form .ant-input.hw-field{font:400 14px/22px var(--font-ui-medium)",
+    ),
+  );
+  assert.match(
+    css,
+    /\.overtime-average-hours \.number-input\{[^}]*grid-template:[^;}]*\/\s*0(?:px)? minmax\(0,\s*1fr\) 1em[^}]*font:700 16px\/22px var\(--font-ui\)/,
+  );
+  assert.match(css, /\.time-input\{[^}]*font-size:16px;font-weight:700/);
+  assert.match(
+    css,
+    /\.overtime-average-hours \.number-input:not\(\[data-status=(?:"error"|error)\]\)\{--number-danger:\s*var\(--number-border\)/,
+  );
+  assert.match(
+    css,
+    /\.overtime-period \.time-input\{--time-inline-padding:\s*0px\}/,
+  );
+  assert.match(
+    css,
+    /\.overtime-image-remove\.ant-btn\{position:absolute;inset-inline-end:5px;inset-block-start:5px;inline-size:32px;--ant-btn-bg-color-hover:\s*color-mix\(/,
+  );
+  assert.match(css, /\.overtime-screenshot\{[^}]*block-size:120px/);
+  assert.match(
+    css,
+    /\.overtime-screenshot\[data-has-image=(?:"false"|false)\]\{[^}]*justify-content:center;align-content:center/,
+  );
+  assert.match(
+    css,
+    /\.overtime-screenshot\[data-has-image=(?:"false"|false)\] :is\(\.overtime-image-picker,\s*\.overtime-image-paste\)\{[^}]*height:52px;aspect-ratio:1\.414213562\s*\/\s*1/,
+  );
+  assert.match(
+    css,
+    /\.overtime-image-picker\.ant-btn:hover:not\(:disabled,\s*\.ant-btn-loading\)\{--control-border:\s*var\(--ui-accent\);--ant-btn-bg-color-hover:\s*var\(--accent-light\)/,
+  );
+  assert.match(
+    css,
+    /\.overtime-image-paste\{[^}]*box-shadow:0 2px 0 var\(--control-border\)/,
+  );
+  assert.match(
+    css,
+    /\.overtime-image-thumbnail\{[^}]*object-fit:contain;object-position:center/,
+  );
+  assert(
+    css.includes(".overtime-form-content{") &&
+      css.includes("overflow:hidden auto"),
+  );
+  const footerStyle = /\.overtime-form-footer\{([^}]+)\}/.exec(css);
+  assert(footerStyle && !footerStyle[1].includes("border-top"));
+  assert.match(css, /\.overtime-form-footer \.warnings\{text-align:end/);
+  assert.match(
+    css,
+    /\.overtime-form-footer \.warnings\[data-template-error\]\{white-space:nowrap;overflow:hidden;text-overflow:ellipsis/,
+  );
+  assert(css.includes(".overtime-form textarea.overtime-reason{resize:none}"));
+  assert.match(
+    css,
+    /\.overtime-screenshot\[aria-invalid=(?:"true"|true)\]\{border-color:var\(--ui-danger\)/,
+  );
+  assert(
+    css.includes(
+      ".overtime-completion-mark[data-complete=true]{color:var(--ui-badge-success-text)}",
+    ),
+  );
+  assert(
+    css.includes(
+      ".overtime-caption{display:inline-flex;align-items:baseline;gap:6px}",
+    ),
+  );
+  assert.match(
+    css,
+    /\.overtime-completion-mark\{position:relative;inset-block-start:4px;[^}]*width:20px;height:20px/,
+  );
   assert(!css.includes(".overtime-back"));
+  const calendarCss = fs.readFileSync(
+    path.join(site, "assets/css/site.css"),
+    "utf8",
+  );
+  const calendarRules = require("postcss").parse(calendarCss).nodes;
+  const trigger = calendarRules.find(
+    ({ selector }) =>
+      selector === ".calendar .day .overtime-application-trigger",
+  );
+  assert(
+    trigger?.nodes.some(
+      ({ prop, value }) => prop === "opacity" && value === "0",
+    ),
+  );
+  assert(
+    trigger?.nodes.some(
+      ({ prop, value }) => prop === "pointer-events" && value === "none",
+    ),
+  );
+  const selectedTrigger =
+    ".calendar.is-overtime-applying .day.selected .overtime-application-trigger";
+  const hoverTrigger =
+    ".calendar:not(.is-overtime-applying) .day:is(:hover,:focus-within) .overtime-application-trigger";
+  const visibleTriggerRules = calendarRules.filter(
+    ({ selector, nodes }) =>
+      selector?.includes(".overtime-application-trigger") &&
+      nodes.some(({ prop, value }) => prop === "opacity" && value === "1"),
+  );
+  assert.deepEqual(
+    visibleTriggerRules.flatMap(({ selectors }) => selectors).sort(),
+    [selectedTrigger, hoverTrigger].sort(),
+  );
+  assert(
+    visibleTriggerRules.every(({ nodes }) =>
+      nodes.every(({ prop }) => prop !== "pointer-events"),
+    ),
+  );
+  const triggerFocus = calendarRules.find(
+    ({ selector }) =>
+      selector === ".calendar .day .overtime-application-trigger:focus-visible",
+  );
+  assert(
+    triggerFocus?.nodes.some(
+      ({ prop, value }) => prop === "outline" && ["0", "none"].includes(value),
+    ),
+  );
+  const dimmed = calendarRules.find(({ selector }) =>
+    selector?.includes(".is-overtime-applying>.day:not(.selected):not("),
+  );
+  assert(
+    dimmed?.selector.includes(
+      "[data-overtime-average-source]:has(.day-average-value)",
+    ),
+  );
+  assert(
+    dimmed.nodes.some(
+      ({ prop, value }) => prop === "opacity" && value === "var(--day-opacity)",
+    ),
+  );
+  const sourceLayers = calendarRules.filter(
+    ({ selector }) =>
+      selector?.includes(".is-overtime-applying") &&
+      selector.includes("[data-overtime-average-source]"),
+  );
+  assert(
+    sourceLayers.some(({ nodes }) =>
+      nodes.some(
+        ({ prop, value }) => prop === "border-color" && value === "transparent",
+      ),
+    ),
+  );
+  const wash = sourceLayers.find(
+    ({ selector }) =>
+      selector.endsWith(".day-footer:after") ||
+      selector.endsWith(".day-footer::after"),
+  );
+  const number = sourceLayers.find(({ selector }) =>
+    selector.endsWith(" .day-average-value"),
+  );
+  const zIndex = (rule) =>
+    Number(rule?.nodes.find(({ prop }) => prop === "z-index")?.value);
+  assert(
+    zIndex(number) > zIndex(wash),
+    "The original average is painted above the dimmed card",
+  );
   const catalog = fs.readFileSync(
     path.join(site, "assets/js/locales/runtime/zh-CN.js"),
     "utf8",
   );
-  for (const label of ["第几天", "平均工时", "收益 PDU", "项目组", "预计时长"])
+  for (const label of ["平均工时", "加班时间段", "项目组"])
     assert(catalog.includes(JSON.stringify(label)), "Published label " + label);
+  for (const [key, label] of Object.entries({
+    employeeTab: "姓名",
+    projectTab: "项目",
+    projectNameShort: "项目名称",
+    expectedHoursLabel: " - 预计{hours}h",
+    templateParseError: "模板解析错误 · {reason}",
+    replaceTemplate: "更换模板",
+    missingScreenshot: "缺少 {{requirementScreenshot}}",
+    officeLocationShort: "地点",
+    overtimeContentShort: "延长服务原因",
+    requirementScreenshot: "指令性截图",
+    close: "关闭申报加班",
+    imageOr: "或者",
+  })) {
+    assert(
+      catalog.includes(
+        `${JSON.stringify("overtime." + key)}:${JSON.stringify(label)}`,
+      ),
+    );
+  }
+  assert(!catalog.includes("模板占位符说明"));
+  assert(!catalog.includes("尚未载入模板"));
   const shell = { self: {} };
   vm.runInNewContext(
     fs.readFileSync(path.join(site, "offline-shell.js"), "utf8"),

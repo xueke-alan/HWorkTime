@@ -654,9 +654,7 @@ async function main() {
       "custom clear advances to the next standard map",
     );
     assert.equal(await page.evaluate(() => window.tankTest.stage), 2);
-    await page.locator(".tank-board").focus();
-    await page.keyboard.press("Escape");
-    await launchGame(page, "game-tank", { menu: "#gameShell" });
+    await launchGame(page, "game-tank");
     await page.evaluate(() => {
       const el = document.querySelector('[data-tank-select="players"]');
       el.value = "2";

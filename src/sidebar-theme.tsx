@@ -22,7 +22,6 @@ export const sidebarTheme: ThemeConfig = {
     borderRadiusSM: 4,
     borderRadiusLG: 4,
     borderRadiusOuter: 4,
-    controlOutlineWidth: 2,
   },
   components: {
     Button: { borderRadius: 4, borderRadiusSM: 4, borderRadiusLG: 4 },

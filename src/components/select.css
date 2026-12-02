@@ -24,18 +24,12 @@
   border: 1px solid var(--select-border);
   border-radius: var(--select-radius);
   background: var(--select-surface);
-  transition:
-    border-color 150ms,
-    box-shadow 150ms;
+  transition: border-color 150ms;
 }
 .hw-combobox:is(:hover, :focus-within, [data-open="true"]):not(
     [data-disabled="true"]
   ) {
   border-color: var(--select-accent);
-}
-.hw-combobox:focus-within {
-  box-shadow: 0 0 0 2px
-    color-mix(in srgb, var(--select-accent) 16%, transparent);
 }
 .hw-combobox[data-disabled="true"] {
   opacity: 0.5;
@@ -149,9 +143,6 @@
   background: var(--select-highlight);
   color: var(--select-accent);
 }
-.hw-combobox :is(.hw-combobox-clear, .hw-combobox-tag > button):focus-visible {
-  outline: 1px solid var(--select-accent);
-}
 .hw-combobox-popup {
   position: fixed;
   z-index: 1100;
@@ -218,9 +209,9 @@
   overflow-wrap: anywhere;
 }
 @media (forced-colors: active) {
-  .hw-combobox-option[data-active="true"],
-  .hw-combobox:focus-within {
-    outline: 1px solid Highlight;
-    outline-offset: -2px;
+  .hw-combobox-popup .hw-combobox-option[data-active="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
   }
 }

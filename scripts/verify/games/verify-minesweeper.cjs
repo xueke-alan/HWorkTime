@@ -759,12 +759,7 @@ async function verifyBrowser(fixtures) {
     await page.locator(".game-2048").waitFor();
     assert.equal(await page.locator(".game-2048").count(), 1);
     await verifyOfficialIcons(page);
-    await page.keyboard.press("Escape");
-    assert.equal(
-      await page.locator("#gameShell [data-game]").count(),
-      await page.evaluate(() => WorkTimeApp.games.list().length),
-    );
-    await launchGame(page, "game-minesweeper", { menu: "#gameShell" });
+    await launchGame(page, "game-minesweeper");
     assert.deepEqual((await saved(page)).state, departed.state);
     await seed(page, fixtures.state, 61000);
     const chordTarget = fixtures.state.revealed.findIndex(

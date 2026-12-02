@@ -6,44 +6,112 @@ const view = controllerState({
   context: null as (ApplicationContext & { session: number }) | null,
 });
 let session = 0;
+let opening: ApplicationContext | null = null;
+let averageSourceCard: Element | null = null;
+
+function syncCalendar(context: ApplicationContext | null) {
+  const calendar = document.getElementById("calendar");
+  if (calendar)
+    calendar.inert =
+      !!context || calendar.dataset?.agendaMonthSwitch === "true";
+  calendar?.classList.toggle("is-overtime-applying", !!context);
+  const sourceDate = context?.defaults.averageSourceDate;
+  const sourceCard = sourceDate
+    ? (calendar?.querySelector(`.day[data-date="${sourceDate}"]`) ?? null)
+    : null;
+  if (
+    sourceCard === averageSourceCard &&
+    sourceCard?.hasAttribute("data-overtime-average-source")
+  )
+    return;
+  averageSourceCard?.removeAttribute("data-overtime-average-source");
+  sourceCard?.setAttribute("data-overtime-average-source", "");
+  averageSourceCard = sourceCard;
+}
+
 function switchPage(
   page: string,
   commit: () => void,
-  { valid, after }: { valid?: () => boolean; after?: () => void } = {},
+  options: { valid?: () => boolean; ready?: () => void },
 ) {
-  const render = () => {
-    flushSync(commit);
-    after?.();
-  };
   if (WorkTimeApp.ui.rightSidebarMotion)
-    return WorkTimeApp.ui.rightSidebarMotion.run(page, render, { valid });
-  render();
+    return WorkTimeApp.ui.rightSidebarMotion.run(page, commit, options);
+  if (!options.valid || options.valid()) commit();
 }
 export const useApplication = view.useSnapshot;
 export const overtimeApplication = {
-  open(context: ApplicationContext) {
-    return switchPage("overtimeApplication", () => {
-      view.state.context = { ...context, session: ++session };
-      document
-        .querySelector(".workspace > .editor")
-        ?.classList.add("is-overtime-application-open");
+  open(
+    context: ApplicationContext,
+    {
+      selectCalendar,
+      renderEditor,
+      valid,
+    }: {
+      selectCalendar?: () => void;
+      renderEditor?: () => void;
+      valid?: () => boolean;
+    } = {},
+  ) {
+    let started = false;
+    const prepareCalendar = () => {
+      // The sidebar queue calls ready as the outgoing rows start to animate.
+      started = true;
+      opening = context;
+      selectCalendar?.();
+      if (opening === context) syncCalendar(context);
+    };
+    const canOpen = () =>
+      (!started || opening === context) && (!valid || valid());
+    const transition = switchPage(
+      "overtimeApplication",
+      () => {
+        if (!started) prepareCalendar();
+        if (!canOpen()) return;
+        renderEditor?.();
+        flushSync(() => {
+          view.state.context = { ...context, session: ++session };
+          opening = null;
+          document
+            .querySelector(".workspace > .editor")
+            ?.classList.add("is-overtime-application-open");
+        });
+      },
+      { valid: canOpen, ready: prepareCalendar },
+    );
+    return transition?.finally(() => {
+      if (opening !== context) return;
+      opening = null;
+      syncCalendar(view.state.context);
     });
   },
   close(after?: () => void) {
     const current = view.state.context;
+    if (opening) {
+      opening = null;
+      syncCalendar(current);
+    }
     if (!current) return after?.();
     return switchPage(
       "overtime-closed",
       () => {
-        view.state.context = null;
-        document
-          .querySelector(".workspace > .editor")
-          ?.classList.remove("is-overtime-application-open");
+        flushSync(() => {
+          view.state.context = null;
+          syncCalendar(null);
+          document
+            .querySelector(".workspace > .editor")
+            ?.classList.remove("is-overtime-application-open");
+        });
+        after?.();
       },
-      { valid: () => view.state.context === current, after },
+      { valid: () => view.state.context === current },
     );
   },
   reconcile(date: string | null) {
-    if (view.state.context && view.state.context.date !== date) this.close();
+    const context = opening ?? view.state.context;
+    if (context && context.date !== date) this.close();
+  },
+  refreshCalendar() {
+    const context = opening ?? view.state.context;
+    if (context) syncCalendar(context);
   },
 };

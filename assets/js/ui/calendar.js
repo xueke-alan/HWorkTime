@@ -26,6 +26,8 @@ WorkTimeApp.ui.createCalendar = function (options) {
     now = () => new Date(),
   } = options;
   let workEndTimer = null;
+  let batchCalendarStage = null,
+    batchCalendarMotion = null;
   let renderedMode = null,
     renderedYearMode = null;
   const yearSnapshots = new Map();
@@ -124,7 +126,9 @@ WorkTimeApp.ui.createCalendar = function (options) {
   const {
     updateText,
     updateCalendar,
+    updateMonthSelection,
     updateSchedulePreview,
+    finishBatchFades,
     dispose: disposeRenderer,
   } = WorkTimeApp.ui.createCalendarRenderer({
     element: $,
@@ -173,7 +177,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
       '">⁺¹</span></span>'
     );
   }
-  function sourceIndicator(day, record) {
+  function sourceIndicator(day, record, batchMode) {
     const dot = (source, attributes = ' aria-hidden="true"') =>
       '<svg class="record-source-dot ' +
       source +
@@ -223,7 +227,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
           (priority === "manual") +
           '"' +
           hintDetails +
-          (getView().batchMode ? " disabled" : "") +
+          (batchMode ? " disabled" : "") +
           ">" +
           dot("oa") +
           dot("manual") +
@@ -241,7 +245,14 @@ WorkTimeApp.ui.createCalendar = function (options) {
   const dateDivider =
     '<span class="calendar-date-divider month-title-divider" aria-hidden="true">/</span>';
 
-  function dateMarkers(date, payday, paydayHint, batchEligible, averageBatch) {
+  function dateMarkers(
+    date,
+    payday,
+    paydayHint,
+    batchEligible,
+    averageBatch,
+    batchMode = getView().batchMode,
+  ) {
     // Keep the icon layers mounted while the card changes the active layer.
     if (batchEligible && averageBatch)
       return {
@@ -346,7 +357,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
         { count: WorkTimeApp.i18n.number(progress.days) },
         { employmentDate: start },
       );
-    if (getView().batchMode)
+    if (batchMode)
       return {
         label: "",
         html: markers.length
@@ -525,6 +536,12 @@ WorkTimeApp.ui.createCalendar = function (options) {
       "</span></div>"
     );
   }
+  function syncMonthControls(locked) {
+    for (const id of ["prevMonth", "nextMonth", "todayButton"])
+      $(id).disabled = locked;
+    $("monthTitle").setAttribute("aria-disabled", String(locked));
+    $("monthTitle").tabIndex = locked ? -1 : 0;
+  }
   function schedulePreviewTimes(schedule) {
     const clock = (minutes) =>
       C.pad(Math.floor(minutes / 60)) + ":" + C.pad(minutes % 60);
@@ -537,20 +554,21 @@ WorkTimeApp.ui.createCalendar = function (options) {
   }
   function renderSchedulePreview(animateContent = true) {
     const { schedulePreview, yearMode, analysisMode, batchMode } = getView();
+    syncMonthControls(Boolean(batchMode || schedulePreview));
     if (!schedulePreview || yearMode || analysisMode || batchMode) {
       updateSchedulePreview(null, animateContent);
       return;
     }
     const state = getState();
-    updateSchedulePreview(
-      (date) =>
-        schedulePreviewTimes(C.scheduleForDate(state, date, schedulePreview)),
-      animateContent,
-    );
+    updateSchedulePreview((date) => {
+      const schedule = C.scheduleForDate(state, date, schedulePreview);
+      return {
+        times: schedulePreviewTimes(schedule),
+        signature: C.scheduleSignature(schedule),
+      };
+    }, animateContent);
   }
-  function adjacentDayCard(k) {
-    const state = getState();
-    const view = getView();
+  function adjacentDayCard(k, state = getState(), view = getView()) {
     const highlighted =
       view.calendarSelected === undefined
         ? view.selected
@@ -748,247 +766,29 @@ WorkTimeApp.ui.createCalendar = function (options) {
     stopImportContentMotion();
     return startImportContentMotion(visible, true);
   }
-  function renderCalendar(
-    keepLeavePanel = false,
-    {
-      surfaceOnly = false,
-      animateContent = true,
-      revealImportDeletion = false,
-      revealImportedDates,
-      startTiming,
-    } = {},
-  ) {
-    window.clearTimeout(workEndTimer);
-    workEndTimer = null;
-    const state = getState();
+  function buildMonthCards(state, view) {
     const {
       today,
       month,
       selected,
       calendarSelected = selected,
-      schedulePreview,
       batchMode,
       batchDays,
       batchInput,
       batchCutoff,
-      batchDraft,
-      batchSaving,
-      yearMode,
-      analysisMode,
-    } = getView();
-    const importedView = importContentMotion?.importedView;
-    const keepImportReveal =
-      importedView &&
-      importedView.state === state &&
-      importedView.month === month &&
-      !yearMode &&
-      !analysisMode &&
-      !batchMode &&
-      !schedulePreview &&
-      !revealImportedDates?.length &&
-      !document.hidden;
-    const previousImportMotion = keepImportReveal
-      ? null
-      : stopImportContentMotion();
+      agendaViewWeeks,
+      agendaViewAnchor,
+    } = view;
     const averageBatch = batchMode && batchInput?.mode === "overtime";
-    WorkTimeApp.ui.overtimeApplication?.reconcile(
-      !batchMode &&
-        !yearMode &&
-        !analysisMode &&
-        selected.slice(0, 7) === month &&
-        selected >= today &&
-        state.days[selected]?.plannedOvertime
-        ? selected
-        : null,
-    );
-    updateSidebarYearMonth(yearMode && !analysisMode, month);
-    const yearWatermark = $("yearWatermark");
-    const retainingYear = $("yearPage").classList.contains(
-      "is-attendance-outgoing",
-    );
-    if (!yearMode && !retainingYear) {
-      // Leaving the year page belongs to the page transition. Do not leave a
-      // separately fading watermark over the destination calendar.
-      yearWatermark.classList.remove("is-mode-transition", "is-visible");
-    }
-    if (!retainingYear)
-      yearWatermark.classList.toggle(
-        "is-visible",
-        yearMode && !analysisMode && getView().yearViewMode === "calendar",
-      );
-    for (const id of ["prevMonth", "nextMonth", "todayButton"])
-      $(id).disabled = batchMode;
-    $("monthTitle").setAttribute("aria-disabled", String(batchMode));
-    $("monthTitle").tabIndex = batchMode ? -1 : 0;
-    // The preview already contains staged changes. Current punch edits do not
-    // change date eligibility, so rendering need not replay the session again.
-    const batchState = state;
     const defaultCutoff = averageBatch
       ? C.defaultAverageCutoff(month, today)
       : null;
     const cutoff =
       averageBatch &&
       batchCutoff?.slice(0, 7) === month &&
-      C.canBatchEditDate(batchState, batchCutoff)
+      C.canBatchEditDate(state, batchCutoff)
         ? batchCutoff
         : defaultCutoff;
-    for (const date of batchDays)
-      if (date.slice(0, 7) !== month || !C.canBatchEditDate(batchState, date))
-        batchDays.delete(date);
-    if (!keepLeavePanel) closeLeavePanel();
-    const returningToMonth = renderedYearMode === true && !yearMode;
-    renderedYearMode = yearMode;
-    const showYear = yearMode && !analysisMode;
-    for (const [id, active] of [
-      ["monthPage", !yearMode && !analysisMode],
-      ["yearPage", showYear],
-    ]) {
-      const page = $(id);
-      page.hidden = false;
-      page.inert =
-        !active ||
-        $("panelContent").classList.contains("is-attendance-transition");
-      page.dataset.active = String(active);
-      page.setAttribute("aria-hidden", String(!active));
-    }
-    if (!retainingYear)
-      $("yearCalendar").classList.toggle(
-        "year-calendar-detail",
-        yearMode && getView().yearViewMode === "calendar",
-      );
-    const calendar = $("calendar");
-    const batchEditing = calendar.dataset.batchEditingTarget;
-    calendar.classList.toggle(
-      "is-batch-editing",
-      !yearMode &&
-        (batchEditing === undefined ? batchMode : batchEditing === "true"),
-    );
-    document
-      .querySelector("#monthPage>.weekdays")
-      .classList.toggle("hidden", !!analysisMode);
-    updateFooter(() => {
-      $("yearLegend").classList.toggle("hidden", !yearMode);
-      if (!yearMode) {
-        $("calendarFoot").classList.remove("is-inactive");
-        $("calendarFoot").removeAttribute("aria-hidden");
-        $("yearLegend").classList.remove("is-inactive");
-        $("yearLegend").removeAttribute("aria-hidden");
-      }
-    });
-    if (!yearMode || analysisMode) {
-      stopNoteTicker();
-      detailDrawing = null;
-    }
-    $("batchToggle").disabled = analysisMode;
-    $("analysisToggle").disabled = batchMode;
-    const agendaMode = $("agendaMode");
-    if (agendaMode) agendaMode.disabled = batchMode;
-    $("analysisToggle").setAttribute("aria-pressed", String(!!analysisMode));
-    $("analysisToggle").classList.toggle("is-active", !!analysisMode);
-    const analysisLabel = analysisMode
-      ? "analysis.calendar"
-      : "analysis.toggle";
-    for (const attribute of ["data-hint-text", "aria-label"])
-      $("analysisToggle").setAttribute(
-        attribute,
-        WorkTimeApp.i18n.t(analysisLabel),
-      );
-    $("analysisToggle").setAttribute("data-i18n-hint-text", analysisLabel);
-    $("analysisToggle").setAttribute("data-i18n-aria-label", analysisLabel);
-    $("analysisToggle").dataset.actionHint = analysisMode
-      ? "agenda.monthView"
-      : "";
-    $("calendar").classList.toggle("hidden", !!analysisMode);
-    $("calendar").inert = yearMode || !!analysisMode;
-    $("monthTitle").setAttribute(
-      "aria-controls",
-      showYear ? "yearCalendar" : "calendar",
-    );
-    $("analysisPage").hidden = !analysisMode;
-    $("analysisSidebar").hidden = !analysisMode;
-    $("yearAnalysisSidebar").hidden = !yearMode || !!analysisMode;
-    document
-      .querySelector(".workspace > .editor")
-      .classList.toggle("is-analysis-mode", !!analysisMode);
-    document
-      .querySelector(".workspace > .editor")
-      .classList.toggle("is-year-view", !!yearMode && !analysisMode);
-    if (analysisMode) {
-      document.querySelector("#monthPage>.weekdays").classList.add("hidden");
-      updateFooter(() => $("yearLegend").classList.add("hidden"));
-      $("monthTitle").setAttribute("aria-pressed", "false");
-      $("monthTitle").dataset.actionHint = "calendarHint.yearView";
-      updateMonthTitle(
-        Number(month.slice(0, 4)),
-        Number(month.slice(5)),
-        false,
-      );
-      $("monthTitle").setAttribute(
-        "aria-label",
-        WorkTimeApp.i18n.t("copy.d298e51191"),
-      );
-      for (const [id, key] of [
-        ["prevMonth", "copy.69bb1687b5"],
-        ["nextMonth", "copy.8c9b38e26d"],
-      ])
-        $(id).setAttribute("aria-label", WorkTimeApp.i18n.t(key));
-      updateFooterText(WorkTimeApp.i18n.t("analysis.footer"));
-      const finishAnalysis = startTiming?.("analysisRender");
-      options.renderAnalysis();
-      finishAnalysis?.();
-      return;
-    }
-    $("monthTitle").setAttribute("aria-pressed", String(yearMode));
-    $("monthTitle").dataset.actionHint = yearMode
-      ? "agenda.monthView"
-      : "calendarHint.yearView";
-    $("monthTitle").setAttribute(
-      "aria-label",
-      yearMode
-        ? WorkTimeApp.i18n.t("copy.ae8e82c4fe")
-        : WorkTimeApp.i18n.t("copy.d298e51191"),
-    );
-    $("prevMonth").setAttribute(
-      "aria-label",
-      yearMode
-        ? WorkTimeApp.i18n.t("copy.cbd823c1d8")
-        : WorkTimeApp.i18n.t("copy.69bb1687b5"),
-    );
-    $("nextMonth").setAttribute(
-      "aria-label",
-      yearMode
-        ? WorkTimeApp.i18n.t("copy.743fc07e03")
-        : WorkTimeApp.i18n.t("copy.8c9b38e26d"),
-    );
-    if (yearMode) {
-      const finishYear = startTiming?.("yearRender");
-      renderYear({ surfaceOnly });
-      syncNoteTicker(true);
-      finishYear?.();
-      // The page transition already animates the incoming year.
-      return;
-    }
-    const modeChanged = renderedMode !== null && renderedMode !== batchMode;
-    const monthViewYear = month.slice(0, 4),
-      yearNotice = $("yearNotice");
-    updateMonthTitle(Number(monthViewYear), Number(month.slice(5)), false);
-    updateText(
-      yearNotice.querySelector(".notification-body"),
-      monthViewYear + WorkTimeApp.i18n.t("copy.29c9747e36"),
-    );
-    yearNotice.classList.toggle("hidden", C.calendarKnown(month + "-01"));
-    if (
-      (surfaceOnly || returningToMonth) &&
-      !batchMode &&
-      monthReady(getView())
-    ) {
-      updateFooterText(renderedMonth.footer);
-      if (renderedMonth.refreshAt !== null)
-        scheduleMonthRefresh(renderedMonth.refreshAt);
-      if (!surfaceOnly) prepareYearEntry(startTiming);
-      return;
-    }
-    const finishMonthData = startTiming?.("monthData");
     const [first, last] = monthBounds(),
       d = C.localDate(first),
       offset = (d.getDay() + 6) % 7,
@@ -1022,14 +822,13 @@ WorkTimeApp.ui.createCalendar = function (options) {
     for (let i = offset; i > 0; i--) {
       const preview = C.localDate(first);
       preview.setDate(preview.getDate() - i);
-      html += adjacentDayCard(C.dateKey(preview));
+      html += adjacentDayCard(C.dateKey(preview), state, view);
     }
     const plannedAverages = new Map();
     for (let i = 1; i <= total; i++) {
       const k = month + "-" + C.pad(i),
         day = state.days[k] || {},
-        batchEligible =
-          k === defaultCutoff || C.canBatchEditDate(batchState, k),
+        batchEligible = k === defaultCutoff || C.canBatchEditDate(state, k),
         cutoffSelected = k === cutoff,
         cutoffIcon =
           !averageBatch || !batchEligible
@@ -1083,6 +882,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
           paydayHint,
           batchMode && batchEligible,
           averageBatch,
+          batchMode,
         ),
         kindLabel =
           calendarKind(info) + (info.work ? " " + ++workdayNumber : "");
@@ -1193,7 +993,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
                   false,
                 )
               : "",
-        sourceDot = showPlannedHours ? "" : sourceIndicator(day, r);
+        sourceDot = showPlannedHours ? "" : sourceIndicator(day, r, batchMode);
       html +=
         cardStart +
         " " +
@@ -1352,25 +1152,391 @@ WorkTimeApp.ui.createCalendar = function (options) {
     for (let i = 1; i <= weeks * 7 - offset - total; i++) {
       const preview = C.localDate(last);
       preview.setDate(preview.getDate() + i);
-      html += adjacentDayCard(C.dateKey(preview));
+      html += adjacentDayCard(C.dateKey(preview), state, view);
     }
     // Multiweek views may extend beyond the month's final calendar row.
     // Generate those dates with the same adjacent-day component and keyed renderer.
-    if (getView().agendaViewWeeks > 1) {
-      const end = C.localDate(getView().agendaViewAnchor || selected);
+    if (agendaViewWeeks > 1) {
+      const end = C.localDate(agendaViewAnchor || selected);
       end.setDate(
-        end.getDate() -
-          ((end.getDay() + 6) % 7) +
-          getView().agendaViewWeeks * 7 -
-          1,
+        end.getDate() - ((end.getDay() + 6) % 7) + agendaViewWeeks * 7 - 1,
       );
       const next = C.localDate(last);
       next.setDate(next.getDate() + weeks * 7 - offset - total + 1);
       while (next <= end) {
-        html += adjacentDayCard(C.dateKey(next));
+        html += adjacentDayCard(C.dateKey(next), state, view);
         next.setDate(next.getDate() + 1);
       }
     }
+    return { html, weeks, counts, refreshAt, first, last };
+  }
+
+  function batchCalendarView(view) {
+    const { entering } = batchCalendarStage;
+    return {
+      ...view,
+      batchMode: entering,
+      batchDays: new Set(),
+      batchInput: null,
+      batchCutoff: null,
+      calendarSelected: null,
+    };
+  }
+
+  function startBatchCalendarMotion(entering, duration) {
+    const view = getView();
+    if (
+      !duration ||
+      view.yearMode ||
+      view.analysisMode ||
+      view.batchMode === entering
+    )
+      return;
+    batchCalendarMotion?.finish();
+    const calendar = $("calendar");
+    const wasInert = calendar.inert;
+    const originalState = getOriginalState();
+    const revision = getRevision();
+    const language = WorkTimeApp.i18n.language;
+    const sidebarTiming = WorkTimeApp.ui.sidebarRowMotion.timing;
+    const batchEntryEasing = "cubic-bezier(0.3, 0.15, 0.7, 0.85)";
+    let preparedMonth;
+    let effects = [];
+    const motion = {
+      entering,
+      handoff() {
+        if (batchCalendarStage !== motion) return;
+        batchCalendarStage = null;
+        calendar.inert = wasInert;
+      },
+      takePreparedMonth(state, current) {
+        const monthCards = preparedMonth;
+        preparedMonth = null;
+        if (
+          entering &&
+          monthCards &&
+          state === originalState &&
+          getRevision() === revision &&
+          WorkTimeApp.i18n.language === language &&
+          current.month === view.month &&
+          current.today === view.today &&
+          current.agendaViewWeeks === view.agendaViewWeeks &&
+          (current.agendaViewAnchor || current.selected) ===
+            (view.agendaViewAnchor || view.selected) &&
+          current.batchInput?.mode === "direct" &&
+          current.batchDays.size === 0 &&
+          (monthCards.refreshAt === null ||
+            now().getTime() < monthCards.refreshAt)
+        )
+          return monthCards;
+      },
+      enter(sidebarDuration, startTime) {
+        if (!entering || batchCalendarMotion !== motion) return;
+        const duration = (sidebarDuration || sidebarTiming.enter) * 0.7;
+        const markers = [...calendar.querySelectorAll(".batch-date-checkbox")];
+        const fade = Math.min(150, duration);
+        const step = (duration - fade) / Math.max(1, markers.length - 1);
+        effects = markers.map((marker, index) =>
+          WorkTimeApp.ui.animationCompat.animate(
+            marker,
+            [{ opacity: 0 }, { opacity: 1 }],
+            {
+              duration: fade,
+              delay: index * step,
+              easing: "linear",
+              fill: "backwards",
+            },
+            startTime,
+          ),
+        );
+        delete calendar.dataset.batchCheckboxPending;
+        return Promise.all(effects.map(({ finished }) => finished));
+      },
+      finish(restore = true) {
+        if (batchCalendarMotion !== motion) return;
+        motion.handoff();
+        batchCalendarMotion = null;
+        for (const effect of effects) effect.cancel();
+        finishBatchFades();
+        delete calendar.dataset.batchCheckboxPending;
+        delete calendar.dataset.batchCalendarMotion;
+        calendar.style.removeProperty("--calendar-batch-duration");
+        calendar.style.removeProperty("--calendar-batch-ease");
+        if (
+          restore &&
+          calendar.classList.contains("is-batch-editing") !==
+            getView().batchMode
+        )
+          renderCalendar();
+      },
+    };
+    batchCalendarMotion = batchCalendarStage = motion;
+    if (entering) {
+      calendar.dataset.batchCheckboxPending = "";
+      calendar.style.setProperty("--calendar-batch-ease", batchEntryEasing);
+    }
+    calendar.dataset.batchCalendarMotion = "";
+    calendar.style.setProperty("--calendar-batch-duration", `${duration}ms`);
+    try {
+      preparedMonth = buildMonthCards(originalState, batchCalendarView(view));
+      updateCalendar(preparedMonth.html, {
+        animateContent: false,
+        batchMotion: {
+          entering,
+          duration,
+          easing: entering ? batchEntryEasing : sidebarTiming.easing,
+        },
+      });
+      calendar.inert = true;
+    } catch (error) {
+      motion.finish();
+      throw error;
+    }
+    return motion;
+  }
+  function renderCalendar(
+    keepLeavePanel = false,
+    {
+      surfaceOnly = false,
+      retainMonthSelection = false,
+      animateContent = true,
+      revealImportDeletion = false,
+      revealImportedDates,
+      startTiming,
+    } = {},
+  ) {
+    window.clearTimeout(workEndTimer);
+    workEndTimer = null;
+    const state = getState();
+    const view = getView();
+    const {
+      today,
+      month,
+      selected,
+      calendarSelected = selected,
+      schedulePreview,
+      batchMode,
+      batchDays,
+      batchInput,
+      batchDraft,
+      batchSaving,
+      yearMode,
+      analysisMode,
+    } = view;
+    const importedView = importContentMotion?.importedView;
+    const keepImportReveal =
+      importedView &&
+      importedView.state === state &&
+      importedView.month === month &&
+      !yearMode &&
+      !analysisMode &&
+      !batchMode &&
+      !schedulePreview &&
+      !revealImportedDates?.length &&
+      !document.hidden;
+    const previousImportMotion = keepImportReveal
+      ? null
+      : stopImportContentMotion();
+    const averageBatch = batchMode && batchInput?.mode === "overtime";
+    WorkTimeApp.ui.overtimeApplication?.reconcile(
+      !batchMode &&
+        !yearMode &&
+        !analysisMode &&
+        selected.slice(0, 7) === month &&
+        selected >= today &&
+        state.days[selected]?.plannedOvertime
+        ? selected
+        : null,
+    );
+    updateSidebarYearMonth(yearMode && !analysisMode, month);
+    const yearWatermark = $("yearWatermark");
+    const retainingYear = $("yearPage").classList.contains(
+      "is-attendance-outgoing",
+    );
+    if (!yearMode && !retainingYear) {
+      // Leaving the year page belongs to the page transition. Do not leave a
+      // separately fading watermark over the destination calendar.
+      yearWatermark.classList.remove("is-mode-transition", "is-visible");
+    }
+    if (!retainingYear)
+      yearWatermark.classList.toggle(
+        "is-visible",
+        yearMode && !analysisMode && getView().yearViewMode === "calendar",
+      );
+    syncMonthControls(Boolean(batchMode || schedulePreview));
+    for (const date of batchDays)
+      if (date.slice(0, 7) !== month || !C.canBatchEditDate(state, date))
+        batchDays.delete(date);
+    if (!keepLeavePanel) closeLeavePanel();
+    const returningToMonth = renderedYearMode === true && !yearMode;
+    renderedYearMode = yearMode;
+    const showYear = yearMode && !analysisMode;
+    for (const [id, active] of [
+      ["monthPage", !yearMode && !analysisMode],
+      ["yearPage", showYear],
+    ]) {
+      const page = $(id);
+      page.hidden = false;
+      page.inert =
+        !active ||
+        $("panelContent").classList.contains("is-attendance-transition");
+      page.dataset.active = String(active);
+      page.setAttribute("aria-hidden", String(!active));
+    }
+    if (!retainingYear)
+      $("yearCalendar").classList.toggle(
+        "year-calendar-detail",
+        yearMode && getView().yearViewMode === "calendar",
+      );
+    const calendar = $("calendar");
+    calendar.classList.toggle(
+      "is-batch-editing",
+      !yearMode && (batchCalendarStage?.entering ?? batchMode),
+    );
+    document
+      .querySelector("#monthPage>.weekdays")
+      .classList.toggle("hidden", !!analysisMode);
+    updateFooter(() => {
+      $("yearLegend").classList.toggle("hidden", !yearMode);
+      if (!yearMode) {
+        $("calendarFoot").classList.remove("is-inactive");
+        $("calendarFoot").removeAttribute("aria-hidden");
+        $("yearLegend").classList.remove("is-inactive");
+        $("yearLegend").removeAttribute("aria-hidden");
+      }
+    });
+    if (!yearMode || analysisMode) {
+      stopNoteTicker();
+      detailDrawing = null;
+    }
+    $("batchToggle").disabled = analysisMode;
+    $("analysisToggle").disabled = batchMode;
+    const agendaMode = $("agendaMode");
+    if (agendaMode) agendaMode.disabled = batchMode;
+    $("analysisToggle").setAttribute("aria-pressed", String(!!analysisMode));
+    $("analysisToggle").classList.toggle("is-active", !!analysisMode);
+    const analysisLabel = analysisMode
+      ? "analysis.calendar"
+      : "analysis.toggle";
+    for (const attribute of ["data-hint-text", "aria-label"])
+      $("analysisToggle").setAttribute(
+        attribute,
+        WorkTimeApp.i18n.t(analysisLabel),
+      );
+    $("analysisToggle").setAttribute("data-i18n-hint-text", analysisLabel);
+    $("analysisToggle").setAttribute("data-i18n-aria-label", analysisLabel);
+    $("analysisToggle").dataset.actionHint = analysisMode
+      ? "agenda.monthView"
+      : "";
+    $("calendar").classList.toggle("hidden", !!analysisMode);
+    calendar.inert =
+      !!batchCalendarStage ||
+      yearMode ||
+      !!analysisMode ||
+      calendar.dataset.agendaMonthSwitch === "true";
+    $("monthTitle").setAttribute(
+      "aria-controls",
+      showYear ? "yearCalendar" : "calendar",
+    );
+    $("analysisPage").hidden = !analysisMode;
+    $("analysisSidebar").hidden = !analysisMode;
+    $("yearAnalysisSidebar").hidden = !yearMode || !!analysisMode;
+    document
+      .querySelector(".workspace > .editor")
+      .classList.toggle("is-analysis-mode", !!analysisMode);
+    document
+      .querySelector(".workspace > .editor")
+      .classList.toggle("is-year-view", !!yearMode && !analysisMode);
+    if (analysisMode) {
+      document.querySelector("#monthPage>.weekdays").classList.add("hidden");
+      updateFooter(() => $("yearLegend").classList.add("hidden"));
+      $("monthTitle").setAttribute("aria-pressed", "false");
+      $("monthTitle").dataset.actionHint = "calendarHint.yearView";
+      updateMonthTitle(
+        Number(month.slice(0, 4)),
+        Number(month.slice(5)),
+        false,
+      );
+      $("monthTitle").setAttribute(
+        "aria-label",
+        WorkTimeApp.i18n.t("copy.d298e51191"),
+      );
+      for (const [id, key] of [
+        ["prevMonth", "copy.69bb1687b5"],
+        ["nextMonth", "copy.8c9b38e26d"],
+      ])
+        $(id).setAttribute("aria-label", WorkTimeApp.i18n.t(key));
+      updateFooterText(WorkTimeApp.i18n.t("analysis.footer"));
+      const finishAnalysis = startTiming?.("analysisRender");
+      options.renderAnalysis();
+      finishAnalysis?.();
+      return;
+    }
+    $("monthTitle").setAttribute("aria-pressed", String(yearMode));
+    $("monthTitle").dataset.actionHint = yearMode
+      ? "agenda.monthView"
+      : "calendarHint.yearView";
+    $("monthTitle").setAttribute(
+      "aria-label",
+      yearMode
+        ? WorkTimeApp.i18n.t("copy.ae8e82c4fe")
+        : WorkTimeApp.i18n.t("copy.d298e51191"),
+    );
+    $("prevMonth").setAttribute(
+      "aria-label",
+      yearMode
+        ? WorkTimeApp.i18n.t("copy.cbd823c1d8")
+        : WorkTimeApp.i18n.t("copy.69bb1687b5"),
+    );
+    $("nextMonth").setAttribute(
+      "aria-label",
+      yearMode
+        ? WorkTimeApp.i18n.t("copy.743fc07e03")
+        : WorkTimeApp.i18n.t("copy.8c9b38e26d"),
+    );
+    if (yearMode) {
+      const finishYear = startTiming?.("yearRender");
+      renderYear({ surfaceOnly });
+      syncNoteTicker(true);
+      finishYear?.();
+      // The page transition already animates the incoming year.
+      return;
+    }
+    const modeChanged = renderedMode !== null && renderedMode !== batchMode;
+    const monthViewYear = month.slice(0, 4),
+      yearNotice = $("yearNotice");
+    updateMonthTitle(Number(monthViewYear), Number(month.slice(5)), false);
+    updateText(
+      yearNotice.querySelector(".notification-body"),
+      monthViewYear + WorkTimeApp.i18n.t("copy.29c9747e36"),
+    );
+    yearNotice.classList.toggle("hidden", C.calendarKnown(month + "-01"));
+    const reuseMonth =
+      (surfaceOnly || returningToMonth) && !batchMode && !batchCalendarStage;
+    if (
+      reuseMonth &&
+      (monthReady(getView()) ||
+        (retainMonthSelection &&
+          monthReady(getView(), true) &&
+          updateMonthSelection?.(renderedMonth.selected, calendarSelected)))
+    ) {
+      renderedMonth.selected = calendarSelected;
+      updateFooterText(renderedMonth.footer);
+      if (renderedMonth.refreshAt !== null)
+        scheduleMonthRefresh(renderedMonth.refreshAt);
+      if (!surfaceOnly) prepareYearEntry(startTiming);
+      return true;
+    }
+    const finishMonthData = startTiming?.("monthData");
+    const preparedBatchMonth =
+      modeChanged && batchMode && !batchCalendarStage
+        ? batchCalendarMotion?.takePreparedMonth(state, view)
+        : null;
+    const { html, weeks, counts, refreshAt, first, last } =
+      preparedBatchMonth ??
+      (batchCalendarStage
+        ? buildMonthCards(getOriginalState(), batchCalendarView(view))
+        : buildMonthCards(state, view));
     finishMonthData?.();
     const finishDateCells = startTiming?.("dateCellsAndMotion");
     const container = $("calendar");
@@ -1400,6 +1566,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
         !modeChanged &&
         !batchMode,
     });
+    WorkTimeApp.ui.overtimeApplication?.refreshCalendar();
     renderSchedulePreview(animateContent);
     if (
       revealImportDeletion &&
@@ -1470,31 +1637,33 @@ WorkTimeApp.ui.createCalendar = function (options) {
     // never as a prerequisite of a later title click.
     prepareYearEntry(startTiming);
     if (refreshAt !== null) scheduleMonthRefresh(refreshAt);
-    renderedMonth = batchMode
-      ? null
-      : {
-          state,
-          revision: getRevision(),
-          month,
-          today,
-          selected: calendarSelected,
-          language: WorkTimeApp.i18n.language,
-          footer: footerText,
-          refreshAt,
-        };
+    renderedMonth =
+      batchMode || batchCalendarStage
+        ? null
+        : {
+            state,
+            revision: getRevision(),
+            month,
+            today,
+            selected: calendarSelected,
+            language: WorkTimeApp.i18n.language,
+            footer: footerText,
+            refreshAt,
+          };
     renderedMode = batchMode;
   }
-  function monthReady(view) {
+  function monthReady(view, ignoreSelection = false) {
     return (
       renderedMonth &&
       renderedMonth.state === getState() &&
       renderedMonth.revision === getRevision() &&
       renderedMonth.month === view.month &&
       renderedMonth.today === view.today &&
-      renderedMonth.selected ===
-        (view.calendarSelected === undefined
-          ? view.selected
-          : view.calendarSelected) &&
+      (ignoreSelection ||
+        renderedMonth.selected ===
+          (view.calendarSelected === undefined
+            ? view.selected
+            : view.calendarSelected)) &&
       renderedMonth.language === WorkTimeApp.i18n.language &&
       (renderedMonth.refreshAt === null ||
         now().getTime() < renderedMonth.refreshAt)
@@ -1802,8 +1971,9 @@ WorkTimeApp.ui.createCalendar = function (options) {
   }
   return {
     monthWorkdayNumber,
-    adjacentDayCard,
+    adjacentDayCard: (date) => adjacentDayCard(date),
     renderCalendar,
+    startBatchCalendarMotion,
     renderSchedulePreview,
     fadeImportDeletion,
     renderAttendanceView,
@@ -1819,6 +1989,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
       return updateDetails;
     },
     dispose: () => {
+      batchCalendarMotion?.finish(false);
       stopImportContentMotion();
       disposeRenderer?.();
       window.clearTimeout(workEndTimer);

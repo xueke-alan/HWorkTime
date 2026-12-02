@@ -103,7 +103,9 @@ async function main() {
     await menu.press("Escape");
     await toggle.click();
     assert.equal(await menu.isVisible(), true);
-    await page.locator(".reader-mini-title").click();
+    await page
+      .locator(".reader-mini-header")
+      .click({ position: { x: 8, y: 8 } });
     assert.equal(
       await menu.isVisible(),
       true,

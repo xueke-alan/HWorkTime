@@ -18,6 +18,7 @@ export class TemplateError extends Error {
   constructor(
     public code: string,
     public detail = "",
+    public location = "",
   ) {
     super(code);
   }
@@ -25,15 +26,15 @@ export class TemplateError extends Error {
 
 const elements = (node: Document | Element, ns: string, name: string) =>
   Array.from(node.getElementsByTagNameNS(ns, name));
-function parse(xml: string) {
+function parse(xml: string, part = "") {
   if (xml.length > 10 * 1024 * 1024 || /<!DOCTYPE/i.test(xml))
-    throw new TemplateError("invalidTemplate");
+    throw new TemplateError("invalidTemplate", "", part);
   const document = new DOMParser().parseFromString(xml, "application/xml");
   if (
     document.getElementsByTagName("parsererror").length ||
     !document.documentElement
   )
-    throw new TemplateError("invalidTemplate");
+    throw new TemplateError("invalidTemplate", "", part);
   return document;
 }
 const serialize = (document: Document) =>
@@ -71,8 +72,8 @@ function addRelationship(document: Document, type: string, target: string) {
 }
 async function readXml(zip: JSZip, path: string) {
   const file = zip.file(path);
-  if (!file) throw new TemplateError("invalidTemplate");
-  return parse(await file.async("string"));
+  if (!file) throw new TemplateError("invalidTemplate", "", path);
+  return parse(await file.async("string"), path);
 }
 function textNodes(node: Element) {
   return elements(node, S, "t").filter((text) =>
@@ -158,14 +159,25 @@ function coordinate(reference: string) {
 }
 
 async function load(bytes: ArrayBuffer) {
+  // Legacy Excel files and password-encrypted XLSX files both use this header.
+  const compoundFileHeader = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+  const header = new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 8));
+  if (compoundFileHeader.every((byte, index) => byte === header[index]))
+    throw new TemplateError("templateEncryptedOrLegacy");
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(bytes, { checkCRC32: true });
   } catch {
-    throw new TemplateError("invalidTemplate");
+    throw new TemplateError("templateArchive");
   }
   const contentTypes = await readXml(zip, "[Content_Types].xml");
-  const workbook = await readXml(zip, "xl/workbook.xml");
+  const workbookPath = "xl/workbook.xml";
+  const workbook = await readXml(zip, workbookPath);
+  if (
+    workbook.documentElement.namespaceURI !== S ||
+    workbook.documentElement.localName !== "workbook"
+  )
+    throw new TemplateError("invalidTemplate", "", workbookPath);
   const relations = await readXml(zip, "xl/_rels/workbook.xml.rels");
   const strings = zip.file("xl/sharedStrings.xml")
     ? elements(await readXml(zip, "xl/sharedStrings.xml"), S, "si")
@@ -177,31 +189,33 @@ async function load(bytes: ArrayBuffer) {
   }[] = [];
   let screenshots = 0;
   for (const sheet of elements(workbook, S, "sheet")) {
+    const sheetName = sheet.getAttribute("name");
     const relation = elements(relations, P, "Relationship").find(
       (r) => r.getAttribute("Id") === sheet.getAttributeNS(R, "id"),
     );
     if (!relation || relation.getAttribute("TargetMode") === "External")
-      throw new TemplateError("invalidTemplate");
+      throw new TemplateError("invalidTemplate", "", sheetName || workbookPath);
     // Chart sheets have no form cells and are retained byte-for-byte.
     if (relation.getAttribute("Type") !== R + "/worksheet") continue;
     const path = relativePath(
-      "xl/workbook.xml",
+      workbookPath,
       relation.getAttribute("Target") || "",
     );
     const document = await readXml(zip, path);
     if (document.documentElement.namespaceURI !== S)
-      throw new TemplateError("invalidTemplate");
+      throw new TemplateError("invalidTemplate", "", sheetName || path);
     const cells = [];
     for (const cell of elements(document, S, "c")) {
       const text = cellText(cell, strings);
       const matches = [...text.matchAll(/{{\s*([^{}]+?)\s*}}/g)];
       if (!matches.length) continue;
+      const location = `${sheetName || path}!${cell.getAttribute("r") || "?"}`;
       for (const match of matches) {
         if (!placeholders.includes(match[1] as (typeof placeholders)[number]))
-          throw new TemplateError("unknownPlaceholder", match[1]);
+          throw new TemplateError("unknownPlaceholder", match[1], location);
         if (match[1] === "requirementScreenshot") {
           if (text.trim() !== match[0])
-            throw new TemplateError("screenshotCell");
+            throw new TemplateError("screenshotCell", "", location);
           coordinate(cell.getAttribute("r") || "");
           screenshots++;
         }
@@ -353,17 +367,17 @@ async function embed(
   );
   const pictureId = Math.max(0, ...ids) + 1;
   const box = imageBox(sheet, cell.getAttribute("r") || "");
-  const scale = Math.min(box.width / image.width, box.height / image.height);
-  const width = Math.max(1, Math.round(image.width * scale * 9525));
-  const height = Math.max(1, Math.round(image.height * scale * 9525));
+  // Fit the full row height and keep the screenshot intact at its original ratio.
+  const height = Math.max(1, Math.round(box.height * 9525));
+  const width = Math.max(
+    1,
+    Math.round((image.width / image.height) * box.height * 9525),
+  );
   const col = anchorOffset(
     Math.max(0, Math.round((box.width * 9525 - width) / 2)),
     box.columnWidths,
   );
-  const row = anchorOffset(
-    Math.max(0, Math.round((box.height * 9525 - height) / 2)),
-    box.rowHeights,
-  );
+  const row = anchorOffset(0, box.rowHeights);
   const anchor = parse(
     `<xdr:oneCellAnchor xmlns:xdr="${X}" xmlns:a="${A}" xmlns:r="${R}"><xdr:from><xdr:col>${box.column + col.index}</xdr:col><xdr:colOff>${col.offset}</xdr:colOff><xdr:row>${box.row + row.index}</xdr:row><xdr:rowOff>${row.offset}</xdr:rowOff></xdr:from><xdr:ext cx="${width}" cy="${height}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${pictureId}" name="Overtime screenshot ${pictureId}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="${imageId}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${width}" cy="${height}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`,
   );

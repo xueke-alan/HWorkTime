@@ -9,26 +9,6 @@ body .editor.is-analysis-mode #dayEditor {
   margin: calc(-1 * var(--editor-gutter)) calc(-1 * var(--editor-gutter)) 0;
   color: var(--ink);
 }
-.analysis-sidebar-header {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  gap: 10px;
-  height: var(--column-header-height, 68px);
-  min-height: var(--column-header-height, 68px);
-  padding: 0 var(--editor-gutter);
-  background: var(--column-header-background);
-  border-bottom: 1px solid var(--line);
-}
-.analysis-sidebar-header > p,
-.analysis-sidebar-header > h2 {
-  margin: 0;
-  font: inherit;
-  letter-spacing: inherit;
-  color: inherit;
-  white-space: nowrap;
-}
 #analysisSidebar .analysis-sidebar-section {
   min-width: 0;
   margin: 12px var(--editor-gutter) 0;
@@ -546,10 +526,6 @@ body .editor.is-analysis-mode #dayEditor {
   stroke: transparent;
   pointer-events: all;
 }
-.analysis-day:focus-visible .analysis-axis-hit {
-  stroke: var(--accent);
-  stroke-width: 2;
-}
 .analysis-date {
   pointer-events: none;
 }
@@ -782,6 +758,12 @@ body
   }
 }
 @container calendar-panel (min-width: 1000px) {
+  #analysisMetrics
+    :is(.analysis-metric-group-Arrival, .analysis-metric-group-Departure, .analysis-metric-group-Late) {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    align-self: stretch;
+  }
   #analysisMetrics .analysis-metric-group-Late .ant-card-body {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }

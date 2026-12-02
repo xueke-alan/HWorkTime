@@ -12,16 +12,13 @@ body .editor .day-time-range {
   border: 1px solid var(--control-border);
   border-radius: var(--ui-radius);
   background: var(--ui-surface);
-  transition:
-    border-color 180ms ease,
-    box-shadow 180ms ease;
+  transition: border-color 180ms ease;
 }
 body .editor .day-time-range:hover {
   border-color: var(--ui-accent);
 }
 body .editor .day-time-range:focus-within {
   border-color: var(--ui-accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-accent) 15%, transparent);
 }
 body .editor .day-time-range .time-input {
   --time-height: calc(var(--input-height) - 2px);
@@ -82,9 +79,6 @@ body
 }
 body .editor .day-time-range:has(.time-input[data-error="true"]) {
   border-color: var(--red);
-}
-body .editor .day-time-range:has(.time-input[data-error="true"]):focus-within {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 15%, transparent);
 }
 body .editor .day-time-range .day-time-separator {
   width: 12px;

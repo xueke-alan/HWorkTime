@@ -468,15 +468,16 @@ async function main() {
             () => !document.querySelector(".reader-library").hidden,
           );
         }
-        const entry = page
-          .locator(".reader-book-open")
-          .filter({ has: page.locator("h4", { hasText: name }) });
+        const entry = page.locator(".reader-book-open").filter({
+          has: page.locator(".reader-book-name", { hasText: name }),
+        });
         await page.waitForFunction(
           (title) =>
             [...document.querySelectorAll(".reader-book-open")].some(
               (button) =>
                 !button.disabled &&
-                button.querySelector("h4")?.textContent === title,
+                button.querySelector(".reader-book-name")?.textContent ===
+                  title,
             ),
           name,
         );
@@ -546,12 +547,18 @@ async function main() {
             document.querySelector("#readerMiniViewport .reader-stage"),
         );
         assert.equal(
-          await page.locator("#readerOpen").getAttribute("role"),
-          "tab",
+          await page.locator("#readerOpen").getAttribute("aria-haspopup"),
+          null,
         );
         assert.equal(
-          await page.locator("#readerOpen").getAttribute("aria-selected"),
+          await page.locator("#readerOpen").getAttribute("aria-expanded"),
           "true",
+        );
+        assert.equal(
+          await page
+            .locator("#sidebarFunctions > .date-info-area > #readerPanel")
+            .count(),
+          1,
         );
         assert.equal(
           await page.locator(".reader-stage").count(),
@@ -635,6 +642,7 @@ async function main() {
         if (!musicChecked) {
           musicChecked = true;
           await page.locator("#musicOpen").click();
+          await page.locator("#musicMiniExpand").click();
           await page.waitForFunction(
             () =>
               document.querySelector("#musicDialog")?.dataset.state === "open",
@@ -689,7 +697,13 @@ async function main() {
           );
         }
         await page.locator("#date-tab-notifications").click();
-        assert.equal(await page.locator("#readerPanel").isVisible(), false);
+        await page.waitForSelector(
+          "#date-tab-notifications[aria-selected=true]",
+        );
+        await page.locator("#readerPanel").waitFor({ state: "hidden" });
+        await openReader();
+        await page.locator("#readerMiniExpand").press("Escape");
+        await page.locator("#readerPanel").waitFor({ state: "hidden" });
         await openReader();
         await page.waitForFunction(
           () =>
@@ -735,14 +749,14 @@ async function main() {
       await page.locator("#readerNewGroup").click();
       await page.locator(".reader-prompt textarea").fill("For later");
       await page.locator('.reader-prompt button[type="submit"]').click();
-      const novelCard = page
-        .locator(".reader-book")
-        .filter({ has: page.locator("h4", { hasText: "Novel" }) });
-      await novelCard.locator(".reader-card-more summary").click();
-      await novelCard.getByRole("combobox", { name: "分组" }).click();
+      const novelCard = page.locator(".reader-book").filter({
+        has: page.locator(".reader-book-name", { hasText: "Novel" }),
+      });
+      await novelCard.locator(".reader-book-options").click();
       await page
-        .getByRole("option", { name: "For later", exact: true })
-        .click();
+        .locator(".reader-card-editor")
+        .getByRole("combobox", { name: "分组" })
+        .selectOption("For later");
       await novelCard.locator(".reader-heart").click();
       await page.locator('[data-category="favorites"]').click();
       assert.equal(await page.locator(".reader-book").count(), 1);
@@ -983,9 +997,9 @@ async function main() {
       await page.waitForSelector('.reader-pdf-page[data-ready="true"]');
       assert.equal(await page.locator(".textLayer span").count(), 0);
       await shelf();
-      const passwordBook = page
-        .locator(".reader-book-open")
-        .filter({ has: page.locator("h4", { hasText: "Password" }) });
+      const passwordBook = page.locator(".reader-book-open").filter({
+        has: page.locator(".reader-book-name", { hasText: "Password" }),
+      });
       await passwordBook.scrollIntoViewIfNeeded();
       expectedShelfScroll = await page
         .locator(".reader-library-content")
@@ -1508,7 +1522,9 @@ async function main() {
       await shelf();
       await page
         .locator(".reader-book-open")
-        .filter({ has: page.locator("h4", { hasText: "Broken" }) })
+        .filter({
+          has: page.locator(".reader-book-name", { hasText: "Broken" }),
+        })
         .click();
       await page.waitForFunction(() =>
         document

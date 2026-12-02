@@ -524,10 +524,37 @@ test("the rack keeps staged positions and re-sorts on confirmed plays and draws"
 
   function controller(mode) {
     let savedRack;
+    let finishPan;
+    const listeners = {};
+    const emit = (type, target, extra = {}) =>
+      listeners[type]({ target, detail: 1, ...extra });
+    const cellAt = (slot) =>
+      game.boardView.canvas.children.find(
+        ({ dataset }) => dataset.slot === slot,
+      );
     const game = vm.createContext({
       rules,
       grid,
       state,
+      signal: {},
+      shellPaused: false,
+      setup: false,
+      confirming: false,
+      helpOpen: false,
+      computerPlay: null,
+      blocked: () => false,
+      root: {
+        addEventListener(type, listener) {
+          listeners[type] = listener;
+        },
+      },
+      selected: new Set(),
+      boardView: null,
+      boardColumn: 0,
+      boardRow: 0,
+      boardPan: null,
+      ignorePanClick: false,
+      clearFlights() {},
       committedCells: new Map(existing.map((id, slot) => [slot, id])),
       rackLayout: {
         mode,
@@ -540,11 +567,14 @@ test("the rack keeps staged positions and re-sorts on confirmed plays and draws"
       handSort: mode,
       clock: null,
       tick: null,
+      setTimeout(callback) {
+        finishPan = callback;
+      },
       clearTimeout() {},
       newClock: () => null,
       schedule() {},
       sizeBoard() {},
-      editable: () => false,
+      editable: () => true,
       t: (key) => key,
       getComputedStyle: () => ({
         paddingLeft: "5",
@@ -554,6 +584,7 @@ test("the rack keeps staged positions and re-sorts on confirmed plays and draws"
       node(tag, className, parent) {
         const element = {
           className,
+          classList: new Set(),
           children: [],
           dataset: {},
           attributes: {},
@@ -561,25 +592,53 @@ test("the rack keeps staged positions and re-sorts on confirmed plays and draws"
           setAttribute(name, value) {
             this.attributes[name] = value;
           },
+          removeAttribute(name) {
+            if (name === "data-preview") delete this.dataset.preview;
+          },
+          contains(child) {
+            return (
+              this === child ||
+              this.children.some((element) => element.contains(child))
+            );
+          },
+          closest(selector) {
+            if (selector === "[data-tile-id]")
+              return this.dataset.tileId === undefined ? null : this;
+            if (tag !== "button") return null;
+            return selector === "button[data-tm]" || this.dataset.tm === "cell"
+              ? this
+              : null;
+          },
+          setPointerCapture() {},
+          hasPointerCapture: () => false,
           getBoundingClientRect: () => ({ width: 50 }),
           remove() {
             parent.children.splice(parent.children.indexOf(element), 1);
           },
         };
-        parent.children.push(element);
+        parent?.children.push(element);
         return element;
       },
-      tile(parent, id) {
+      button(parent, code, label, disabled, value) {
+        const button = game.node("button", "", parent);
+        button.dataset.tm = code;
+        button.dataset.value = value;
+        button.disabled = disabled;
+        return button;
+      },
+      tile(parent, id, action, disabled, sample) {
         const card = game.node("span", "tm-tile", parent);
         card.id = id;
+        card.sample = sample;
         return card;
       },
       save() {
         savedRack = clean(game.rackLayout);
       },
       render() {
+        game.clearPlacementPreview();
         game.boardView = {
-          rows: { children: [] },
+          rows: game.node("div", "tm-groups"),
           geometry: grid.geometry(650, 240, game.draft.cells.keys()),
           rack: {
             grooves: [{ clientWidth: 260 }, { clientWidth: 260 }],
@@ -590,22 +649,45 @@ test("the rack keeps staged positions and re-sorts on confirmed plays and draws"
         game.fitRack();
       },
     });
-    loadControllerFunctions(game, [
-      "makeDraft",
-      "canMove",
-      "moveTile",
-      "commit",
-      "renderBoard",
-      "fitRack",
-      "sortRack",
-    ]);
+    loadControllerFunctions(
+      game,
+      [
+        "makeDraft",
+        "canReturnSelection",
+        "moveSelection",
+        "clearPlacementPreview",
+        "previewPlacement",
+        "clearBoardPan",
+        "commit",
+        "renderBoard",
+        "fitRack",
+        "sortRack",
+      ],
+      ["click", "pointermove", "pointerout", "pointerdown", "pointerup"],
+    );
     game.makeDraft();
     game.render();
     return {
       game,
+      cellAt,
+      emit,
+      finishPan: () => finishPan(),
+      select: (id) => emit("click", game.button(null, "select", "", false, id)),
       positions: () =>
         game.boardView.rack.tracks.map(({ children }) =>
-          children.map((group) => group.children.map(({ id }) => id ?? null)),
+          children.map((group) =>
+            group.children.map(({ id, classList }) =>
+              classList.has("tm-rack-slot") ? null : id,
+            ),
+          ),
+        ),
+      ghosts: () =>
+        game.boardView.rack.tracks.flatMap(({ children }) =>
+          children.flatMap((group) =>
+            group.children.filter(({ classList }) =>
+              classList.has("tm-rack-slot"),
+            ),
+          ),
         ),
       staged: () =>
         game.boardView.canvas.children.filter(({ dataset }) => dataset.staged),
@@ -615,13 +697,53 @@ test("the rack keeps staged positions and re-sorts on confirmed plays and draws"
 
   for (const mode of ["runs", "sets"]) {
     const play = controller(mode);
-    assert.equal(play.game.moveTile(existing[0], -1), true);
+    play.select(existing[0]);
+    assert.equal(play.emit("click", play.cellAt(-1)), true);
     assert.equal(play.staged().length, 0);
-    assert.equal(play.game.moveTile(existing[0], 0), true);
-    assert.equal(play.game.moveTile(played[0], 4), false);
-    assert.equal(play.game.moveTile(played[0], 3), true);
-    for (const [index, id] of played.entries())
-      assert.equal(play.game.moveTile(id, index + 4), true);
+    play.select(existing[0]);
+    assert.equal(play.emit("click", play.cellAt(0)), true);
+    for (const id of [...played, kept[0], kept[0]]) play.select(id);
+    const avoid = play.cellAt(1);
+    const start = play.cellAt(4);
+    const pointer = { isPrimary: true, pointerType: "mouse", pointerId: 1 };
+    play.emit("pointermove", avoid, pointer);
+    assert.equal(avoid.dataset.preview, "blocked");
+    assert.equal(play.emit("click", avoid), false);
+    play.emit("pointermove", start, pointer);
+    assert.equal(avoid.dataset.preview, undefined);
+    assert.equal(start.dataset.preview, "valid");
+    const preview = play.game.boardView.preview.tiles;
+    assert.deepEqual(
+      Array.from(preview, ({ id }) => id),
+      played,
+    );
+    assert.deepEqual(
+      Array.from(preview, ({ style }) => style.gridArea),
+      [4, 5, 6].map((slot) => play.cellAt(slot).style.gridArea),
+    );
+    assert.ok(
+      preview.every(({ attributes }) => attributes["aria-hidden"] === "true"),
+    );
+    assert.equal(play.staged().length, 0);
+    play.emit("pointerout", start, { relatedTarget: null });
+    assert.equal(start.dataset.preview, undefined);
+    play.emit("pointerdown", start, {
+      ...pointer,
+      button: 0,
+      clientX: 0,
+      clientY: 0,
+    });
+    play.emit("pointermove", start, {
+      ...pointer,
+      clientX: 12,
+      clientY: 0,
+      preventDefault() {},
+    });
+    play.emit("pointerup", start, pointer);
+    play.emit("click", start);
+    assert.equal(play.staged().length, 0);
+    play.finishPan();
+    assert.equal(play.emit("click", start), true);
     assert.deepEqual(
       play.staged().map(({ id }) => id),
       played,
@@ -637,14 +759,32 @@ test("the rack keeps staged positions and re-sorts on confirmed plays and draws"
       [[null, kept[0], null]],
       [[null, ...kept.slice(1)]],
     ]);
+    assert.deepEqual(
+      play.ghosts().map(({ id }) => id),
+      played,
+    );
+    assert.ok(
+      play
+        .ghosts()
+        .every(
+          ({ attributes, sample }) =>
+            sample && attributes["aria-hidden"] === "true",
+        ),
+    );
     assert.equal(play.game.commit(action([[played[0]]])), false);
-    assert.equal(play.game.moveTile(played[0], "hand"), true);
+    play.select(played[0]);
+    assert.equal(play.game.moveSelection("hand"), true);
     assert.deepEqual(
       play.staged().map(({ id }) => id),
       played.slice(1),
     );
     assert.equal(play.positions()[0][0][0], played[0]);
-    assert.equal(play.game.moveTile(played[0], 4), true);
+    assert.deepEqual(
+      play.ghosts().map(({ id }) => id),
+      played.slice(1),
+    );
+    play.select(played[0]);
+    assert.equal(play.emit("click", play.cellAt(4)), true);
     play.game.makeDraft(new Map(play.game.draft.cells));
     play.game.render();
     assert.deepEqual(
@@ -653,6 +793,7 @@ test("the rack keeps staged positions and re-sorts on confirmed plays and draws"
     );
     assert.equal(play.game.commit(action([existing, played])), true);
     assert.equal(play.staged().length, 0);
+    assert.equal(play.ghosts().length, 0);
     const meld =
       mode === "runs" ? kept.slice(0, 3) : [red(4), blue(4), black(4)];
     assert.deepEqual(play.positions()[0][0], meld);
@@ -664,7 +805,8 @@ test("the rack keeps staged positions and re-sorts on confirmed plays and draws"
       { type: "timeout", incomplete: true },
     ]) {
       const draw = controller(mode);
-      assert.equal(draw.game.moveTile(played[0], 3), true);
+      draw.select(played[0]);
+      assert.equal(draw.emit("click", draw.cellAt(3)), true);
       assert.equal(draw.game.commit(take), true);
       assert.equal(draw.staged().length, 0);
       const expected = clean(
@@ -709,7 +851,7 @@ test("explicit rack sorting compacts visible tiles and reserves spots for staged
   assert.equal(grid.restoreRackLayout(rack, [loose, ...meld]), null);
 });
 
-test("the board leaves one playable cell around tiles and a pan-only buffer beyond it", () => {
+test("the board keeps a nearly square playable area and expands at its edges", () => {
   const at = (row, column, geometry) =>
     grid.slotAt(
       geometry.offsetX +
@@ -718,37 +860,41 @@ test("the board leaves one playable cell around tiles and a pan-only buffer beyo
       geometry,
     );
   const layout = new Map([[0, red(1)]]);
+  const empty = grid.geometry(650, 480, []);
   const initial = grid.geometry(650, 480, layout.keys());
   assert.equal(initial.cellWidth * grid.columns, 650);
-  assert.deepEqual(
-    [
-      initial.firstColumn,
-      initial.lastColumn,
-      initial.firstRow,
-      initial.lastRow,
-    ],
-    [-1, 1, -1, 1],
+  const sparse = grid.geometry(
+    750,
+    440,
+    [0, 1, 2, 3, 5, 6, 7, 8].map((column) => grid.slotForCell(0, column)),
   );
-  assert.deepEqual(
-    [initial.columnStart, initial.columnEnd, initial.rowStart, initial.rowEnd],
-    [-3, 3, -2, 2],
-  );
-  assert.ok(initial.offsetX > 0 && initial.offsetY > 0);
+  for (const board of [empty, initial, sparse]) {
+    const columns = board.lastColumn - board.firstColumn + 1;
+    const rows = board.lastRow - board.firstRow + 1;
+    assert.equal(columns, 13);
+    assert.equal(rows, 10);
+    const ratio = (columns * board.cellWidth) / (rows * board.cellHeight);
+    assert.ok(ratio > 1 && ratio < 1.15);
+    assert.equal(board.firstColumn - board.columnStart, 2);
+    assert.equal(board.columnEnd - board.lastColumn, 2);
+    assert.equal(board.firstRow - board.rowStart, 1);
+    assert.equal(board.rowEnd - board.lastRow, 1);
+  }
   assert.equal(grid.slotAt(0, 0, initial), undefined);
   for (const [row, col] of [
-    [0, -3],
-    [0, -2],
-    [0, 2],
-    [0, 3],
-    [-2, 0],
-    [2, 0],
+    [0, initial.columnStart],
+    [0, initial.firstColumn - 1],
+    [0, initial.lastColumn + 1],
+    [0, initial.columnEnd],
+    [initial.rowStart, 0],
+    [initial.rowEnd, 0],
   ])
     assert.equal(at(row, col, initial), undefined);
   const edges = [
-    [0, -1],
-    [0, 1],
-    [-1, 0],
-    [1, 0],
+    [0, initial.firstColumn],
+    [0, initial.lastColumn],
+    [initial.firstRow, 0],
+    [initial.lastRow, 0],
   ];
   for (const [index, [row, col]] of edges.entries()) {
     const slot = at(row, col, initial);
@@ -764,17 +910,15 @@ test("the board leaves one playable cell around tiles and a pan-only buffer beyo
   assert.equal(at(0, 0, expanded), 0);
   for (const [row, col] of edges)
     assert.equal(at(row, col, expanded), at(row, col, initial));
-  layout.delete(grid.slotForCell(0, 1));
-  assert.equal(
-    grid.geometry(650, 480, layout.keys()).lastColumn,
-    initial.lastColumn,
-  );
+  for (const [row, col] of edges) layout.delete(grid.slotForCell(row, col));
+  assert.deepEqual(grid.geometry(650, 480, layout.keys()), initial);
 
   const tall = grid.geometry(240, 600, [], 0.75);
   assert.ok((tall.rowEnd - tall.rowStart + 1) * tall.cellHeight >= 600);
   const lowest = grid.slotForCell(grid.maxRows - 1, 0);
   const atLimit = grid.geometry(650, 240, [lowest]);
   assert.equal(atLimit.lastRow, grid.maxRows - 1);
+  assert.equal(atLimit.lastRow - atLimit.firstRow + 1, 10);
   assert.equal(atLimit.rowEnd, grid.maxRows);
   assert.equal(grid.slotForCell(grid.maxRows, 0), undefined);
 });
@@ -811,6 +955,46 @@ test("wheel zoom clamps both ends and keeps the same slot under the pointer", ()
   assert.equal(
     grid.slotAt(left + x, top + y, after),
     grid.slotAt(leftBefore + x, topBefore + y, before),
+  );
+});
+
+test("a selection fits on one row and moves as a unit", () => {
+  const cells = new Map([
+    [0, red(7)],
+    [1, joker],
+    [2, red(9)],
+  ]);
+  const geometry = grid.geometry(650, 240, cells.keys());
+  const selected = new Set([blue(2), blue(1)]);
+  const before = grid.ordered(cells);
+  const locked = new Set(cells.values());
+  for (const [slot, protectedTiles] of [
+    [1, new Set()],
+    [grid.slotForCell(0, geometry.lastColumn), new Set()],
+    [3, locked],
+  ]) {
+    assert.equal(
+      grid.canPlaceSelection(cells, selected, slot, geometry, protectedTiles),
+      false,
+    );
+    assert.equal(
+      grid.placeSelection(cells, selected, slot, geometry, protectedTiles),
+      false,
+    );
+    assert.deepEqual(grid.ordered(cells), before);
+  }
+  assert.equal(grid.placeSelection(cells, selected, 4, geometry, locked), true);
+  assert.deepEqual([cells.get(4), cells.get(5)], [...selected]);
+
+  const moving = new Set([joker, red(7)]);
+  assert.equal(grid.placeSelection(cells, moving, -1, geometry, locked), false);
+  assert.equal(
+    grid.placeSelection(cells, moving, -1, geometry, new Set()),
+    true,
+  );
+  assert.deepEqual(
+    [cells.get(-1), cells.get(0), cells.get(1)],
+    [joker, red(7), undefined],
   );
 });
 
@@ -885,6 +1069,10 @@ test("the scrollable canvas fills the board and remains draggable", () => {
   assert.equal(viewport.overflow, "auto");
   assert.equal(viewport.cursor, "grab");
   assert.equal(declarations(".tm-groups[data-panning]").cursor, "grabbing");
+  assert.equal(
+    declarations(".tm-board-grid > .tm-placement-preview")["pointer-events"],
+    "none",
+  );
   assert.equal(
     declarations(".tm-board-grid")["background-position"].replace(/\s+/g, " "),
     "0 0, 0 0, var(--tm-board-left) var(--tm-board-top)",
@@ -984,7 +1172,7 @@ test("worker timeout uses a legal fallback and ignores late replies", async () =
   service.dispose();
 });
 
-function loadControllerFunctions(game, names) {
+function loadControllerFunctions(game, names, events = []) {
   const source = read("assets/js/games/rummikub.js");
   const registration = acorn
     .parse(source, { ecmaVersion: "latest" })
@@ -998,8 +1186,17 @@ function loadControllerFunctions(game, names) {
     names.includes(id?.name),
   );
   assert.equal(functions.length, names.length);
+  const listeners = create.value.body.body.filter(
+    ({ expression }) =>
+      expression?.callee?.object?.name === "root" &&
+      expression.callee.property.name === "addEventListener" &&
+      events.includes(expression.arguments[0].value),
+  );
+  assert.equal(listeners.length, events.length);
   vm.runInContext(
-    functions.map(({ start, end }) => source.slice(start, end)).join("\n"),
+    [...functions, ...listeners]
+      .map(({ start, end }) => source.slice(start, end))
+      .join("\n"),
     game,
   );
 }
@@ -1062,10 +1259,9 @@ test("finished rounds and matches keep the board open and reveal each seat's til
     setup: false,
     paused: false,
     shellPaused: false,
-    playingSeat: null,
-    flightLayer: { animate() {} },
+    computerPlay: { seat: 2, handCount: 1, opened: true, faces: {} },
     scrollRegions: [],
-    selected: null,
+    selected: new Set(),
     draft: { changed: false },
     progress: {},
     gameNumber: {},
@@ -1077,16 +1273,13 @@ test("finished rounds and matches keep the board open and reveal each seat's til
     switches: node("div", "tm-switches", header),
     editable: () => !rules.finished(game.state),
     rememberBoard() {},
-    clearDrag() {},
+    clearBoardInteraction() {},
     fitBoard() {},
     renderClock() {},
     captureTiles: () => ({}),
     clearFlights: () => flights.clear(),
-    flyTiles: () => flights.set("last tile", {}),
     schedule() {},
     withIcon: (el) => el,
-    section: (parent, text, className) =>
-      node("section", className, parent, text),
     button(parent, action, text, disabled) {
       return Object.assign(node("button", "", parent, text), {
         action,
@@ -1107,19 +1300,27 @@ test("finished rounds and matches keep the board open and reveal each seat's til
     body.children[0].children.find(
       ({ className }) => className === "tm-panel tm-desk",
     );
-  const actions = () =>
+  const stockPanel = () =>
     body.children[0].children
       .find(({ className }) => className === "tm-rail")
-      .children[1].children.find(
-        ({ className }) => className === "tm-turn-actions",
-      )?.children ?? [];
+      .children.find(({ className }) => className === "tm-panel tm-draw-panel");
+  const actions = () =>
+    stockPanel().children.find(
+      ({ className }) => className === "tm-turn-actions",
+    )?.children ?? [];
   const seatFields = (index) =>
     body.children[0].children[0].children.map(
       (seat) => seat.children[1].children[index],
     );
   const remaining = () => seatFields(1);
-  game.render(undefined, { type: "play", seat: 2 });
+  game.render();
   assert.ok(board());
+  const [draw] = stockPanel().children;
+  assert.equal(draw.action, "draw");
+  assert.equal(
+    draw.children[0].children[0].textContent,
+    String(state.deck.length),
+  );
   assert.equal(status.textContent, "playing");
   assert.equal(
     actions().some(({ action }) => action === "next-game"),
@@ -1127,12 +1328,13 @@ test("finished rounds and matches keep the board open and reveal each seat's til
   );
   assert.deepEqual(
     remaining().map(({ textContent }) => textContent),
-    ["2", "1", "0"],
+    ["2", "1", "1"],
   );
   assert.ok(
     seatFields(2).every(({ className }) => className === "tm-seat-opening"),
   );
   assert.ok(seatFields(3).every((field) => field === undefined));
+  game.computerPlay = null;
   game.render();
   assert.equal(root.dataset.view, "table");
   assert.ok(board());
@@ -1187,7 +1389,7 @@ test("finished rounds and matches keep the board open and reveal each seat's til
   );
 });
 
-test("computer turns wait for the minimum, then play as soon as ready", () => {
+test("computer turns vary their pauses and play before the clock runs out", () => {
   const play = action([run(red, 9, 10, 11)]);
   const state = fixture(
     [[black(1)], [...play.board[0], blue(4)], [orange(1)]],
@@ -1195,7 +1397,7 @@ test("computer turns wait for the minimum, then play as soon as ready", () => {
     { turn: 1 },
   );
 
-  function controller() {
+  function controller(currentState = state, variation = 0.5) {
     let now = 0;
     let pending = null;
     const timers = new Map();
@@ -1203,7 +1405,7 @@ test("computer turns wait for the minimum, then play as soon as ready", () => {
     const game = vm.createContext({
       rules,
       ai,
-      state,
+      state: currentState,
       busy: false,
       clock: null,
       tick: null,
@@ -1211,9 +1413,10 @@ test("computer turns wait for the minimum, then play as soon as ready", () => {
       paused: false,
       degraded: false,
       knownPlays: [],
-      playingSeat: null,
+      computerPlay: null,
       performance: { now: () => now },
       Date: { now: () => now },
+      Math: Object.assign(Object.create(Math), { random: () => variation }),
       blocked: () => game.paused,
       remaining: () => Math.max(0, game.clock.deadline - now),
       setTimeout(callback, delay) {
@@ -1233,7 +1436,7 @@ test("computer turns wait for the minimum, then play as soon as ready", () => {
       },
       renderClock() {},
       save() {},
-      clearDrag() {},
+      clearBoardInteraction() {},
       clearFlights() {},
       commit(move) {
         const next = rules.apply(game.state, move);
@@ -1247,7 +1450,13 @@ test("computer turns wait for the minimum, then play as soon as ready", () => {
         return true;
       },
     });
-    loadControllerFunctions(game, ["schedule", "stop", "expire", "tickClock"]);
+    loadControllerFunctions(game, [
+      "computerThinkTime",
+      "schedule",
+      "stop",
+      "expire",
+      "tickClock",
+    ]);
     return {
       game,
       moves,
@@ -1275,26 +1484,51 @@ test("computer turns wait for the minimum, then play as soon as ready", () => {
   }
 
   const normal = controller();
-  normal.game.playingSeat = 2;
-  normal.game.schedule();
-  assert.equal(normal.solving, false);
-  normal.game.playingSeat = null;
   normal.game.schedule();
   assert.equal(normal.solving, true);
   normal.advance(200);
   normal.reply(play);
-  normal.advance(999);
+  normal.advance(3784);
   assert.deepEqual(normal.moves, []);
-  normal.advance(1000);
-  assert.deepEqual(normal.moves, [[1000, "play"]]);
+  normal.advance(3785);
+  assert.deepEqual(normal.moves, [[3785, "play"]]);
   assert.equal(normal.solving, true);
-  normal.advance(2200);
+  normal.advance(6500);
   normal.reply(rules.drawAction(rules.view(normal.game.state)), true);
   assert.equal(normal.game.degraded, true);
   assert.deepEqual(normal.moves, [
-    [1000, "play"],
-    [2200, "draw"],
+    [3785, "play"],
+    [6500, "draw"],
   ]);
+
+  const fastDraw = controller(state, 0);
+  fastDraw.game.schedule();
+  fastDraw.reply(rules.drawAction(rules.view(state)));
+  fastDraw.advance(1799);
+  assert.deepEqual(fastDraw.moves, []);
+  fastDraw.advance(1800);
+  assert.deepEqual(fastDraw.moves, [[1800, "draw"]]);
+
+  const split = controller(
+    fixture(
+      [[black(1)], [red(3), red(5), blue(5)], [orange(1)]],
+      [run(blue, 1, 2, 3, 4), [red(4), orange(4), black(4)]],
+      { turn: 1 },
+    ),
+    0.8,
+  );
+  split.game.schedule();
+  split.reply(
+    action([
+      run(blue, 1, 2, 3),
+      run(red, 3, 4, 5),
+      [blue(4), orange(4), black(4)],
+    ]),
+  );
+  split.advance(5859);
+  assert.deepEqual(split.moves, []);
+  split.advance(5860);
+  assert.deepEqual(split.moves, [[5860, "play"]]);
 
   const paused = controller();
   paused.game.knownPlays[1] = play;
@@ -1306,20 +1540,163 @@ test("computer turns wait for the minimum, then play as soon as ready", () => {
   assert.deepEqual(paused.moves, []);
   paused.game.paused = false;
   paused.game.schedule();
-  paused.advance(2499);
+  paused.advance(5284);
   assert.deepEqual(paused.moves, []);
-  paused.advance(2500);
-  assert.deepEqual(paused.moves, [[2500, "play"]]);
+  paused.advance(5285);
+  assert.deepEqual(paused.moves, [[5285, "play"]]);
 
   const timed = controller();
   timed.game.clock = { remaining: 250, deadline: null };
   timed.game.schedule();
   timed.reply(play);
-  timed.advance(1400);
-  assert.deepEqual(timed.moves, [[251, "timeout"]]);
+  timed.advance(149);
+  assert.deepEqual(timed.moves, []);
+  timed.advance(150);
+  assert.deepEqual(timed.moves, [[150, "play"]]);
+
+  const expired = controller();
+  expired.game.clock = { remaining: 250, deadline: null };
+  expired.game.schedule();
+  expired.advance(251);
+  assert.deepEqual(expired.moves, [[251, "timeout"]]);
 });
 
-test("computer plays reveal one tile at a time in board group order", () => {
+test("computer rearrangement steps use a free cell to break placement cycles", () => {
+  const [first, second, third, fixed, added] = run(red, 1, 2, 3, 4, 5);
+  const previous = new Map([
+    [0, first],
+    [1, second],
+    [2, third],
+    [3, fixed],
+  ]);
+  const target = new Map([
+    [0, second],
+    [1, third],
+    [2, first],
+    [3, fixed],
+    [4, added],
+  ]);
+  const cells = new Map(previous);
+  const steps = grid.playSteps(previous, target);
+  assert.equal(steps.length, 5);
+  assert.equal(target.has(steps[0].to), false);
+  for (const { id, from, to } of steps) {
+    assert.equal(cells.has(to), false);
+    assert.notEqual(id, fixed);
+    if (from !== undefined) {
+      assert.equal(cells.get(from), id);
+      cells.delete(from);
+    }
+    cells.set(to, id);
+  }
+  assert.deepEqual(cells, target);
+  assert.equal(steps.at(-1).id, added);
+});
+
+test("computer plays move one board tile at a time before starting the next turn", () => {
+  const state = fixture(
+    [[black(1)], [red(3), red(5), blue(5)]],
+    [run(blue, 1, 2, 3, 4), [red(4), orange(4), black(4)]],
+    { turn: 1 },
+  );
+  const play = action([
+    run(blue, 1, 2, 3),
+    run(red, 3, 4, 5),
+    [blue(4), orange(4), black(4)],
+  ]);
+  const committedCells = grid.arrange(state.board);
+  const original = new Map(committedCells);
+  const timers = new Map();
+  const rendered = [];
+  const saved = [];
+  let nextClock = 0;
+  const game = vm.createContext({
+    state,
+    rules,
+    grid,
+    committedCells,
+    computerPlay: null,
+    timer: null,
+    tick: null,
+    clock: null,
+    busy: false,
+    boardView: null,
+    paused: false,
+    blocked: () => game.paused,
+    newClock: () => ({ remaining: 60_000, deadline: null }),
+    tickClock: () => ++nextClock,
+    makeDraft() {},
+    save: () => saved.push(new Map(game.committedCells)),
+    render(_, move) {
+      const playback = game.computerPlay;
+      rendered.push({
+        move: move?.id,
+        count: playback?.handCount,
+        cells: new Map(playback?.cells ?? game.committedCells),
+      });
+    },
+    engine: { cancel() {} },
+    clearBoardInteraction() {},
+    clearFlights() {},
+    setTimeout(callback, delay) {
+      const id = Symbol();
+      timers.set(id, { callback, delay });
+      return id;
+    },
+    clearTimeout: (id) => timers.delete(id),
+  });
+  loadControllerFunctions(game, [
+    "commit",
+    "playComputerStep",
+    "schedule",
+    "stop",
+  ]);
+  function advance(delay) {
+    assert.equal(timers.size, 1);
+    const [[id, step]] = timers;
+    assert.equal(step.delay, delay);
+    timers.delete(id);
+    step.callback();
+  }
+
+  assert.equal(game.commit(play), true);
+  assert.deepEqual(saved, [new Map(game.committedCells)]);
+  assert.deepEqual(rendered[0], { move: undefined, count: 3, cells: original });
+  advance(0);
+  game.paused = true;
+  game.stop();
+  assert.equal(timers.size, 0);
+  assert.equal(nextClock, 0);
+  game.paused = false;
+  game.schedule();
+  advance(0);
+  for (let index = 0; index < 3; index++) advance(470);
+  assert.equal(nextClock, 0);
+  advance(470);
+  assert.equal(nextClock, 1);
+  assert.equal(timers.size, 0);
+  assert.deepEqual(
+    rendered.slice(1, -1).map(({ move, count }) => [move, count]),
+    [
+      [blue(4), 3],
+      [orange(4), 3],
+      [black(4), 3],
+      [red(3), 2],
+      [red(5), 1],
+    ],
+  );
+  for (let index = 1; index < rendered.length - 1; index++) {
+    const { cells: before } = rendered[index - 1];
+    const { move, cells } = rendered[index];
+    assert.deepEqual(
+      [...cells].filter(([, id]) => id !== move),
+      [...before].filter(([, id]) => id !== move),
+    );
+  }
+  assert.deepEqual(rendered.at(-1).cells, new Map(game.committedCells));
+});
+
+test("tile flights keep rack styling and animate only the current computer placement", () => {
   const old = red(8);
   const left = run(red, 9, 10, 11);
   const right = run(blue, 1, 2, 3);
@@ -1340,29 +1717,25 @@ test("computer plays reveal one tile at a time in board group order", () => {
     },
     closest: () => null,
     cloneNode() {
+      const classes = new Set();
       return {
-        classList: { add() {}, remove() {} },
+        classList: { add: (name) => classes.add(name), remove() {} },
         style: {},
         remove() {},
         animate(keyframes, options) {
           const animation = {};
-          played.push({ id, options, animation, style: this.style });
+          played.push({ id, options, animation, classes, style: this.style });
           return animation;
         },
       };
     },
   }));
-  let transitions = 0;
   const game = vm.createContext({
-    grid,
-    committedCells,
-    playingSeat: 1,
     flights: new Map(),
     root: { getBoundingClientRect: () => rect(0) },
     body: { querySelectorAll: () => tiles.toReversed() },
     flightLayer: { append() {} },
     visibleRect: (tile) => tile.rect,
-    render: () => transitions++,
   });
   loadControllerFunctions(game, ["flyTiles"]);
   game.flyTiles(
@@ -1370,30 +1743,38 @@ test("computer plays reveal one tile at a time in board group order", () => {
       tiles: new Map([[String(old), { rect: rect(100) }]]),
       seats: [rect(450), rect(450)],
     },
-    { type: "play", seat: 1 },
+    { type: "computer-step", seat: 1, id: old, duration: 400 },
   );
   assert.deepEqual(
-    played.map(({ id, options }) => [id, options.delay, options.duration]),
-    [
-      [old, 0, 480],
-      [left[0], 480, 300],
-      [left[1], 780, 300],
-      [left[2], 1080, 300],
-      [right[0], 1520, 300],
-      [right[1], 1820, 300],
-      [right[2], 2120, 300],
-    ],
+    played.map(({ id, options }) => [id, options.duration]),
+    [[old, 400]],
   );
-  for (const { style, options } of played.slice(1)) {
-    assert.equal(style.opacity, "0");
-    assert.equal(options.fill, "forwards");
-  }
-  assert.equal(hidden.size, tiles.length);
-  for (const { animation } of played.slice(0, -1)) animation.onfinish();
-  assert.equal(transitions, 0);
-  played.at(-1).animation.onfinish();
+  assert.deepEqual(hidden, new Set([old]));
+  played[0].animation.onfinish();
   assert.equal(hidden.size, 0);
-  assert.equal(transitions, 1);
+
+  played.length = 0;
+  game.flyTiles(
+    { tiles: new Map(), seats: [rect(450), rect(450)] },
+    { type: "computer-step", seat: 1, id: left[0], duration: 400 },
+  );
+  assert.deepEqual(
+    played.map(({ id }) => id),
+    [left[0]],
+  );
+  played[0].animation.onfinish();
+
+  const rackTile = tiles[0];
+  rackTile.closest = (selector) => (selector === ".tm-rack-tiles" ? {} : null);
+  played.length = 0;
+  game.flyTiles(
+    { tiles: new Map([[rackTile.dataset.tileId, { rect: rect(100) }]]) },
+    { type: "sort" },
+  );
+  assert.deepEqual(
+    [...played[0].classes],
+    ["tm-flying-tile", "tm-rack-flight"],
+  );
 });
 
 test("the solver proves a blocked rack and finds plays on a crowded table", async () => {
@@ -1484,6 +1865,10 @@ test("catalog, locale, and offline manifest switch to Rummikub", async () => {
     /"games\.rummikub\.name":"拉密"/,
   );
   assert.doesNotMatch(read("assets/js/locales/runtime/zh-CN.js"), /"彩序"/);
+  assert.match(
+    read("assets/js/locales/runtime/games/zh-CN.js"),
+    /"games\.rummikub\.emptyBoard":"点击选牌，再点格子放牌。"/,
+  );
   if (published) {
     const workspace = path.join(site, "workspace/assets");
     const displayed = fs

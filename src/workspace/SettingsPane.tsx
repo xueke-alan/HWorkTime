@@ -4,11 +4,9 @@ import SettingsSwitcher from "./SettingsTabs";
 import WorkScheduleSettings from "./WorkScheduleSettings";
 import { SidebarHeader } from "./SidebarLayout";
 import Button from "antd/es/button";
-import PreferenceFields, { CalendarMascotSetting } from "./PreferenceFields";
-import useDevelopmentEnabled from "../useDevelopmentEnabled";
+import PreferenceFields from "./PreferenceFields";
 import "../styles/settings-pane.css";
 export default function SettingsPane() {
-  const development = useDevelopmentEnabled();
   return (
     <>
       <section
@@ -180,12 +178,6 @@ export default function SettingsPane() {
                 </Label>
               </div>
             </form>
-            {development && (
-              <>
-                <hr className="settings-content-divider" />
-                <CalendarMascotSetting />
-              </>
-            )}
           </div>
         </section>
       </section>

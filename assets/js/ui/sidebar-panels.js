@@ -11,9 +11,11 @@ WorkTimeApp.ui.createSidebarPanels = function ({
     panes = new Map(ids.map((id) => [id, document.getElementById(id)])),
     overview = document.getElementById("cards"),
     host = sidebar.querySelector("[data-left-stage]"),
+    oaEntry = sidebar.querySelector(".sidebar-actions"),
     stack = [];
   let desiredStack = [],
     headerStack = [],
+    agendaRequested = false,
     windowFocusTime = -Infinity,
     activatingPointer = null;
   const scrollbars = WorkTimeApp.ui.createSidebarScrollbars?.({
@@ -89,17 +91,30 @@ WorkTimeApp.ui.createSidebarPanels = function ({
   let activeTab = tabs[0];
   const changeSidebar = (page, commit, options) =>
     WorkTimeApp.ui.rightSidebarMotion?.run(page, commit, options) ?? commit();
+  const isOvertimeApplicationOpen = () =>
+    editor.classList.contains("is-overtime-application-open");
   function updateSettingsButton(animate = false) {
-    const open = !settings.hidden;
+    const overtime = isOvertimeApplicationOpen();
+    const open = overtime || !settings.hidden;
+    settingsButton.setAttribute(
+      "aria-controls",
+      overtime ? "overtimeApplication" : "settingsPane",
+    );
     settingsButton.setAttribute("aria-pressed", String(open));
     settingsButton.setAttribute("aria-expanded", String(open));
     settingsButton.dataset.hintText = WorkTimeApp.i18n.t(
-      open ? "copy.e2ae92e1ec" : "copy.165118b1d4",
+      overtime
+        ? "overtime.close"
+        : open
+          ? "copy.e2ae92e1ec"
+          : "copy.165118b1d4",
     );
     settingsButton.setAttribute("aria-label", settingsButton.dataset.hintText);
-    settingsButton.dataset.actionHint = open
-      ? "calendarHint.closeSettings"
-      : "calendarHint.settings";
+    settingsButton.dataset.actionHint = overtime
+      ? "overtime.close"
+      : open
+        ? "calendarHint.closeSettings"
+        : "calendarHint.settings";
     WorkTimeApp.ui.motion.setToggleIcon(
       settingsButton,
       open,
@@ -131,19 +146,17 @@ WorkTimeApp.ui.createSidebarPanels = function ({
       return changeSidebar(tab.getAttribute("aria-controls"), commit);
     commit();
   }
-  function closeSettingsPanel({
-    animate = true,
-    focus = animate,
-    after,
-    ready,
-    valid,
-  } = {}) {
+  function closeSettingsPanel(options = {}) {
+    const { animate = true, focus = animate, after, ready, valid } = options;
     if (settings.hidden) {
       if (!isOpeningSettings()) return after?.();
     }
     if (
       !settings.dispatchEvent(
-        new Event("settings-close-request", { cancelable: true }),
+        new CustomEvent("settings-close-request", {
+          cancelable: true,
+          detail: { resume: () => closeSettingsPanel(options) },
+        }),
       )
     )
       return false;
@@ -159,7 +172,7 @@ WorkTimeApp.ui.createSidebarPanels = function ({
     };
     if (!animate) return commit();
     return changeSidebar("settings-closed", commit, {
-      instant: editor.classList.contains("is-vocabulary-open"),
+      instant: !!WorkTimeApp.ui.sidebarApps?.visiblePanel,
       ready,
       valid,
     });
@@ -172,7 +185,7 @@ WorkTimeApp.ui.createSidebarPanels = function ({
       )
     )
       return;
-    return changeSidebar(tab.getAttribute("aria-controls"), () => {
+    const commit = () => {
       if (disposed) return;
       if (settings.hidden) {
         WorkTimeApp.ui.overtimeApplication?.close();
@@ -181,21 +194,26 @@ WorkTimeApp.ui.createSidebarPanels = function ({
         document
           .getElementById("personalSettingsPane")
           .dispatchEvent(new Event("personal-settings-open"));
+        const source = WorkTimeApp.ui.sidebarApps?.collapseForSettings();
         settings.hidden = false;
-        settings.dispatchEvent(new Event("settings-opened"));
         editor.classList.add("is-page-settings-open", "is-settings-open");
+        if (source) WorkTimeApp.ui.motion.syncEditorTitle();
+        settings.dispatchEvent(new Event("settings-opened"));
         updateSettingsButton(true);
         if (window.matchMedia("(max-width: 1150px)").matches)
           editor.scrollIntoView({ block: "start" });
       }
       selectTab(tab, false, false);
-    });
+    };
+    return changeSidebar(tab.getAttribute("aria-controls"), commit);
   }
   function isOpeningSettings() {
     const target = WorkTimeApp.ui.rightSidebarMotion?.target;
     return tabs.some((tab) => tab.getAttribute("aria-controls") === target);
   }
   function toggleSettings() {
+    if (isOvertimeApplicationOpen())
+      return WorkTimeApp.ui.overtimeApplication?.close();
     if (
       WorkTimeApp.ui.rightSidebarMotion?.target === "settings-closed" ||
       (settings.hidden && !isOpeningSettings())
@@ -212,6 +230,14 @@ WorkTimeApp.ui.createSidebarPanels = function ({
     if (tab) return selectTab(tab);
   }
   WorkTimeApp.ui.selectSettingsTab = selectSettingsTab;
+  const settingsButtonObserver = new window.MutationObserver(() => {
+    if (
+      isOvertimeApplicationOpen() !==
+      (settingsButton.getAttribute("aria-controls") === "overtimeApplication")
+    )
+      updateSettingsButton(true);
+  });
+  settingsButtonObserver.observe(editor, { attributeFilter: ["class"] });
   settingsButton.addEventListener("click", toggleSettings);
   tablist.addEventListener("click", tabClick);
 
@@ -246,21 +272,35 @@ WorkTimeApp.ui.createSidebarPanels = function ({
   }
   function navigate(
     next,
-    { instant = false, focus = null, restoreFocus = true, beforeOpen } = {},
+    {
+      instant = false,
+      focus = null,
+      restoreFocus = true,
+      beforeOpen,
+      destination = overview,
+      direction,
+      leadingRow,
+      beforeEnter,
+      afterEnter,
+      beforeArrival,
+      onFailed,
+    } = {},
   ) {
     desiredStack = next;
     const id = next.at(-1)?.id;
     const pane = panes.get(id);
     let wasOpen = true;
-    transition.transition({
+    return transition.transition({
       scope: host,
-      to: pane || overview,
-      getDirection: () => (next.length > stack.length ? 1 : -1),
+      to: pane || destination,
+      getDirection: () => direction ?? (next.length > stack.length ? 1 : -1),
       instant,
+      leadingRow,
+      beforeEnter,
       prepare() {
-        // Start the existing button/icon transition with the page transition.
-        render(next);
-        if (!pane) return;
+        // Keep a departing header's label and side button until it is hidden.
+        if (!leadingRow) render(next);
+        if (!pane) return beforeArrival?.();
         wasOpen = pane.open;
         beforeOpen?.();
         if (!pane.open) pane.show();
@@ -289,8 +329,9 @@ WorkTimeApp.ui.createSidebarPanels = function ({
         render(next);
       },
       onEntered() {
-        if (disposed || desiredStack.at(-1)?.id !== id) return;
-        if (!restoreFocus) return;
+        if (disposed) return;
+        afterEnter?.();
+        if (!restoreFocus || desiredStack.at(-1)?.id !== id) return;
         const target =
           focus?.isConnected && focus.getClientRects().length
             ? focus
@@ -308,6 +349,7 @@ WorkTimeApp.ui.createSidebarPanels = function ({
       onFailed() {
         desiredStack = [...stack];
         if (pane?.open && !wasOpen) nativeCloses.get(id).call(pane);
+        onFailed?.();
         render(stack);
       },
     });
@@ -318,7 +360,8 @@ WorkTimeApp.ui.createSidebarPanels = function ({
       return true;
     }
     WorkTimeApp.ui.overtimeApplication?.close();
-    if (!panes.has(id) || disposed) return false;
+    if (!panes.has(id) || disposed || agendaRequested || oaEntry.hidden)
+      return false;
     const index = desiredStack.findIndex((entry) => entry.id === id);
     if (index >= 0 && index === desiredStack.length - 1) {
       const alreadyEntered =
@@ -354,6 +397,43 @@ WorkTimeApp.ui.createSidebarPanels = function ({
   function closeImport({ animate = true, restoreFocus = true } = {}) {
     if (disposed || !desiredStack.length) return;
     navigate([], { instant: !animate, restoreFocus });
+  }
+  function showAgendaSidebar(page, { instant = false, handoff } = {}) {
+    if (disposed) return;
+    const agenda = Boolean(page);
+    agendaRequested = agenda;
+    if (
+      host.contains(document.activeElement) ||
+      (agenda && oaEntry.contains(document.activeElement))
+    )
+      WorkTimeApp.ui.workspaceViews.focusMenu();
+    if (agenda) oaEntry.inert = true;
+    return navigate([], {
+      destination: page || overview,
+      direction: agenda ? 1 : -1,
+      leadingRow: oaEntry,
+      instant,
+      restoreFocus: false,
+      beforeArrival:
+        handoff &&
+        (() =>
+          handoff.then((committed) => {
+            if (!committed) throw Error("Agenda switch cancelled");
+          })),
+      onFailed() {
+        if (agendaRequested !== agenda) return;
+        agendaRequested = oaEntry.hidden;
+        oaEntry.inert = agendaRequested;
+      },
+      beforeEnter() {
+        // Keep the outgoing rows at their measured height until they leave.
+        oaEntry.hidden = agenda;
+      },
+      afterEnter() {
+        oaEntry.inert = agenda || agendaRequested;
+        oaEntry.setAttribute("aria-hidden", String(agenda));
+      },
+    });
   }
   function clickOutside(event) {
     if (event.detail > 0) {
@@ -436,6 +516,7 @@ WorkTimeApp.ui.createSidebarPanels = function ({
     disposed = true;
     transition.dispose();
     scrollbars?.dispose();
+    settingsButtonObserver.disconnect();
     if (WorkTimeApp.ui.sidebarTransition === transition)
       delete WorkTimeApp.ui.sidebarTransition;
     if (WorkTimeApp.ui.revealSidebarRows === transition.revealRows)
@@ -507,6 +588,7 @@ WorkTimeApp.ui.createSidebarPanels = function ({
   return {
     open,
     closeImport,
+    showAgendaSidebar,
     dispose,
     closeSettings: closeSettingsPanel,
     finishNavigationMotion,

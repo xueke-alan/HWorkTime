@@ -7,7 +7,8 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
   numbers,
 }) {
   let calendarMarkup = "",
-    calendarAgenda = false;
+    calendarAgenda = false,
+    scheduleFade = null;
   const calendarNodes = new Map(),
     markup = new WeakMap();
   const bodyContents = new WeakMap();
@@ -22,9 +23,12 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
     ".worktime-corner",
   ];
   const plannedAnimations = new WeakMap();
+  const scheduleColors = new Map();
+  const scheduleHues = [160, 219, 28, 280, 344, 185, 60, 105];
   const artworkAnimations = new Set();
   const dataReveals = new Map();
   const dataExits = new Set();
+  const batchFades = new Set();
   const dataSelectors = [".daytime-content", ".dayhours", ".day-average"];
   const sourceSelectors = [
     ".record-source-dot.oa",
@@ -155,6 +159,81 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
   function restoreDataOpacity(field, opacity) {
     if (opacity) field.style.opacity = opacity;
     else field.style.removeProperty("opacity");
+  }
+
+  function stopBatchFade(fade) {
+    if (!batchFades.delete(fade)) return;
+    fade.outgoing?.remove();
+    fade.handle.cancel();
+  }
+
+  function finishBatchFades() {
+    for (const fade of batchFades) stopBatchFade(fade);
+  }
+
+  function prepareBatchFades(candidates, entering) {
+    finishBatchFades();
+    const selectors = [".date-markers", ".overtime-application-trigger"];
+    const oldCards = new Map();
+    if (!entering && calendarMarkup) {
+      const template = document.createElement("template");
+      template.innerHTML = calendarMarkup;
+      for (const card of template.content.children)
+        oldCards.set(card.dataset.date, card);
+      selectors.push(
+        ".daytime-content",
+        ".dayhours",
+        ".day-average",
+        ".day-status-tags",
+        ".worktime-corner",
+      );
+    }
+    const layers = [];
+    for (const candidate of candidates) {
+      const date = candidate.dataset.date;
+      const card = date && calendarNodes.get("DIV:" + date)?.element;
+      if (!card) continue;
+      for (const selector of selectors) {
+        const field = card.querySelector(selector);
+        const old = (oldCards.get(date) || card).querySelector(selector);
+        const next = candidate.querySelector(selector);
+        if (old?.innerHTML === next?.innerHTML) continue;
+        let opacity = 1;
+        for (let part = field; part && part !== card; part = part.parentElement)
+          opacity *= Number(getComputedStyle(part).opacity);
+        const outgoing =
+          hasData(field) && opacity > 0 && dataSnapshot(card, field);
+        if (outgoing) outgoing.style.opacity = String(opacity);
+        const incoming =
+          hasData(next) && !next.classList.contains("batch-date-checkbox");
+        if (outgoing || incoming)
+          layers.push({ card, selector, outgoing, incoming });
+      }
+    }
+    return layers;
+  }
+
+  function playBatchFades(layers, { duration, easing }) {
+    const animate = (element, frames, outgoing) => {
+      const handle = WorkTimeApp.ui.animationCompat.animate(element, frames, {
+        duration,
+        easing,
+        fill: "backwards",
+      });
+      const fade = { handle, outgoing };
+      batchFades.add(fade);
+      void handle.finished.then(() => stopBatchFade(fade));
+    };
+    for (const { card, selector, outgoing, incoming } of layers) {
+      if (outgoing) {
+        const opacity = Number(outgoing.style.opacity);
+        outgoing.style.opacity = "0";
+        card.append(outgoing);
+        animate(outgoing, [{ opacity }, { opacity: 0 }], outgoing);
+      }
+      const field = incoming && card.querySelector(selector);
+      if (field) animate(field, [{ opacity: 0 }, {}]);
+    }
   }
   function stopDataReveal(field) {
     const active = dataReveals.get(field);
@@ -463,15 +542,27 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
     if (element.textContent !== text) element.textContent = text;
   }
 
-  function updateSchedulePreview(readTimes, animateContent = true) {
-    const container = $("calendar");
-    const active = !!readTimes;
-    const switching =
-      active !== container.classList.contains("is-schedule-preview");
+  function scheduleContentFields(card, preview) {
+    if (preview) return card.querySelectorAll(":scope > .day-schedule-preview");
+    // Lunar dates and the schedule-change tag stay visible during the switch.
+    const tags = card.querySelector(".day-status-tags")?.children ?? [];
+    return [
+      ...card.querySelectorAll(
+        ".daytime-content, .dayhours, .date-markers, .day-average, .worktime-corner",
+      ),
+      ...Array.from(tags).filter((tag) => !tag.matches(".schedule-change-tag")),
+    ].filter(hasData);
+  }
+  function stopScheduleFade() {
+    const fade = scheduleFade;
+    scheduleFade = null;
+    for (const handle of fade?.handles ?? []) handle.cancel();
+  }
+  function paintSchedulePreview(container, readSchedule, motion, switching) {
+    const active = !!readSchedule;
     if (!active && !switching) return;
-    const motion =
-      animateContent && !document.hidden && !container.dataset.calendarTravel;
     if (switching) {
+      if (!active) scheduleColors.clear();
       for (const field of dataReveals.keys()) stopDataReveal(field);
       for (const motion of dataExits) stopDataExit(motion);
       container.classList.toggle("is-schedule-preview", active);
@@ -488,7 +579,17 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
             body.append(document.createElement("span"));
           card.append(body);
         }
-        readTimes(date).forEach((value, index) => {
+        const { times, signature } = readSchedule(date);
+        if (!scheduleColors.has(signature)) {
+          const index = scheduleColors.size;
+          const hue = scheduleHues[index] ?? (160 + index * 137.508) % 360;
+          scheduleColors.set(signature, String(hue));
+        }
+        body.style.setProperty(
+          "--schedule-shift-hue",
+          scheduleColors.get(signature),
+        );
+        times.forEach((value, index) => {
           const field = body.children[index];
           if (field.textContent === value) return;
           numbers.set(field, value, {
@@ -503,26 +604,58 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
         numbers.settle(body);
         body.remove();
       }
-      if (switching && motion) {
-        const fields = active
-          ? [body]
-          : card.querySelectorAll(
-              ":scope > .daytime, :scope > .dayhours, :scope > .day-footer, :scope > .overtime-application-trigger",
-            );
-        for (const field of fields) {
+      if (switching && motion)
+        for (const field of scheduleContentFields(card, active)) {
           const opacity = field.style.opacity;
-          field.style.opacity = "0.65";
-          startDataReveal(field, 0.65, 140, opacity);
+          field.style.opacity = "0";
+          startDataReveal(field, 0, 180, opacity);
         }
-      }
     }
     if (switching) weatherLayer.refresh();
   }
-  function updateCalendar(html, { animateContent = true } = {}) {
-    const container = $("calendar"),
-      pageTravel = ["horizontal", "month"].includes(
-        container.dataset.calendarTravel,
+  function updateSchedulePreview(readSchedule, animateContent = true) {
+    const container = $("calendar");
+    const preview = container.classList.contains("is-schedule-preview");
+    const switching = !!readSchedule !== preview;
+    const canAnimate = () =>
+      animateContent && !document.hidden && !container.dataset.calendarTravel;
+    if (!switching || !canAnimate()) {
+      stopScheduleFade();
+      paintSchedulePreview(container, readSchedule, canAnimate(), switching);
+      return;
+    }
+    if (scheduleFade) {
+      scheduleFade.readSchedule = readSchedule;
+      return;
+    }
+    const fields = [...container.children]
+      .filter((card) => card.matches(".day"))
+      .flatMap((card) => [...scheduleContentFields(card, preview)]);
+    if (!fields.length) {
+      paintSchedulePreview(container, readSchedule, true, true);
+      return;
+    }
+    const { animateHeld } = WorkTimeApp.ui.animationCompat;
+    const fade = {
+      readSchedule,
+      handles: fields.map((field) =>
+        animateHeld(field, [{}, { opacity: 0 }], {
+          duration: 120,
+          easing: "ease-in",
+          fill: "both",
+        }),
       ),
+    };
+    scheduleFade = fade;
+    void Promise.all(fade.handles.map(({ finished }) => finished)).then(() => {
+      if (scheduleFade !== fade) return;
+      stopScheduleFade();
+      paintSchedulePreview(container, fade.readSchedule, canAnimate(), true);
+    });
+  }
+  function updateCalendar(html, { animateContent = true, batchMotion } = {}) {
+    const container = $("calendar"),
+      pageTravel = Boolean(container.dataset.calendarTravel),
       agenda = Boolean(container.closest(".agenda-mode")),
       schedulePreview = container.classList.contains("is-schedule-preview"),
       animateArtworkLayers = animateContent && !pageTravel && !document.hidden,
@@ -537,7 +670,8 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
       for (const active of dataExits) stopDataExit(active);
       clearTimeTransitions(container);
     }
-    if (html === calendarMarkup && agenda === calendarAgenda) return;
+    if (html === calendarMarkup && agenda === calendarAgenda && !batchMotion)
+      return;
     const focused = document.activeElement,
       focusDate = focused?.closest(".day[data-date]")?.dataset.date,
       focusSource = focused?.matches(".source-toggle");
@@ -575,6 +709,11 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
         candidate.dataset.yearMonth ||
         candidate.getAttribute("aria-label") ||
         index);
+    // Resolve the departing paint before changing the keyed card attributes.
+    if (batchMotion) void container.offsetWidth;
+    const batchComponents = batchMotion
+      ? prepareBatchFades(candidates, batchMotion.entering)
+      : [];
     const surfaces = WorkTimeApp.ui.calendarCells(
       candidates.map((candidate, index) => ({
         key: nodeKey(candidate, index),
@@ -974,6 +1113,10 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
     }
     for (const { field, from, duration, opacity } of dataMotions)
       startDataReveal(field, from, duration, opacity);
+    if (batchMotion) {
+      container.classList.toggle("is-batch-editing", batchMotion.entering);
+      playBatchFades(batchComponents, batchMotion);
+    }
     weatherLayer.refresh();
     for (const { card, outgoing, entering, opacity } of plannedMotions) {
       const field = entering
@@ -1037,8 +1180,37 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
       }
     }
   }
+  function updateMonthSelection(previous, selected) {
+    const container = $("calendar");
+    const cell = (date) =>
+      date &&
+      (calendarNodes.get("DIV:" + date) || calendarNodes.get("BUTTON:" + date));
+    const from = cell(previous);
+    const to = cell(selected);
+    if (
+      (previous && from?.element.parentElement !== container) ||
+      (selected && to?.element.parentElement !== container)
+    )
+      return false;
+    for (const [entry, pressed] of [
+      [from, false],
+      [to, true],
+    ]) {
+      if (!entry) continue;
+      entry.element.classList.toggle("selected", pressed);
+      entry.element
+        .querySelector(":scope > .day-select")
+        ?.setAttribute("aria-pressed", String(pressed));
+      // A later full render must compare these two cards against their new pose.
+      entry.source = null;
+    }
+    calendarMarkup = null;
+    return true;
+  }
   return {
     dispose() {
+      stopScheduleFade();
+      finishBatchFades();
       for (const active of artworkAnimations) stopArtworkAnimation(active);
       for (const field of dataReveals.keys()) stopDataReveal(field);
       for (const active of dataExits) stopDataExit(active);
@@ -1047,6 +1219,8 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
     updateHTML,
     updateText,
     updateCalendar,
+    finishBatchFades,
+    updateMonthSelection,
     updateSchedulePreview,
   };
 };

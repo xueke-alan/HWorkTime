@@ -29,9 +29,7 @@
   letter-spacing: normal;
   text-align: center;
   vertical-align: middle;
-  transition:
-    border-color 150ms,
-    box-shadow 150ms;
+  transition: border-color 150ms;
 }
 .time-input[data-size="small"] {
   --time-height: 24px;
@@ -44,7 +42,6 @@
 }
 .time-input:focus-within {
   border-color: var(--time-accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--time-accent) 15%, transparent);
 }
 .time-input[data-variant="filled"] {
   background: color-mix(in srgb, var(--time-color) 5%, var(--time-background));
@@ -57,9 +54,6 @@
 }
 .time-input[data-error="true"] {
   border-color: var(--time-danger);
-}
-.time-input[data-error="true"]:focus-within {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--time-danger) 15%, transparent);
 }
 .time-input [data-error="true"] {
   color: var(--time-danger);

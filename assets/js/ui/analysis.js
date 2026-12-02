@@ -654,18 +654,6 @@ WorkTimeApp.ui.createAnalysis = function ({
       });
     const restDays = data.days.filter((day) => !day.work);
     const maximum = metrics.maximumOvertime;
-    const scheduledEnds = [
-      ...new Set(
-        metrics.calendarDays
-          .filter((day) => day.work)
-          .map((day) => day.workEnd),
-      ),
-    ];
-    const scheduledEnd = scheduledEnds.length === 1 ? scheduledEnds[0] : null;
-    const scheduledLabel =
-      scheduledEnd !== null && scheduledEnd < 1230
-        ? clock(scheduledEnd)
-        : t("scheduledDeparture");
     const groups = [
       group("Arrival", [
         extremeMetric("earliest", earliest),
@@ -680,24 +668,21 @@ WorkTimeApp.ui.createAnalysis = function ({
       group(
         "Late",
         metrics.departureDistribution.map(({ key, start, end, count }) => {
-          const values = {
-            start: start === null ? scheduledLabel : clock(start),
-            end: end === null ? "" : clock(end),
-          };
+          const format =
+            start === null
+              ? "departureBefore"
+              : end === null
+                ? "departureAfter"
+                : "departureRange";
+          const values = { start: clock(start), end: clock(end) };
           return metric(
             key,
             metrics.count ? number(count) : "—",
             percent(count),
             [],
             {
-              label: t(
-                end === null ? "departureAfter" : "departureRange",
-                values,
-              ),
-              title: t(
-                end === null ? "departureAfterHint" : "departureRangeHint",
-                values,
-              ),
+              label: t(format, values),
+              title: t(format + "Hint", values),
             },
           );
         }),

@@ -1,7 +1,6 @@
 import { version } from "../package.json";
 import WorkspaceMenubar from "./workspace/WorkspaceMenubar";
 import CalendarPanel from "./workspace/CalendarPanel";
-import CalendarMascot from "./workspace/CalendarMascot";
 import SummarySidebar from "./workspace/SummarySidebar";
 import WorkEditor from "./workspace/WorkEditor";
 import WorkspaceDialogs from "./workspace/WorkspaceDialogs";
@@ -18,7 +17,6 @@ export default function WorkWorkspace({ stage }: { stage: number }) {
     <>
       <main className="wrap work-layout">
         <div className="workspace" data-ui="workspace">
-          {stage >= 2 && <CalendarMascot />}
           <section className="work-main panel">
             <div className="work-body">
               {menubar}

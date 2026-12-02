@@ -1,6 +1,6 @@
 {
   "name": "hworktime",
-  "version": "4.12.0",
+  "version": "4.13.1",
   "private": true,
   "description": "HWorkTime on GitHub Pages",
   "scripts": {
@@ -11,6 +11,7 @@
     "prepare:vocabulary": "python -X utf8 scripts/vocabulary/build_local_dictionary.py",
     "check:vocabulary": "node scripts/verify/vocabulary/verify-vocabulary.cjs",
     "check:reader": "node scripts/verify/media/verify-reader.cjs",
+    "check:reader:unit": "node scripts/verify/media/verify-reader-ui.cjs",
     "check:release": "pnpm run check && pnpm run lint && pnpm run check:format && pnpm run prepare:site && pnpm run check:artifacts",
     "check:artifacts": "node scripts/site/check-motion-policy.cjs _site && node scripts/verify/site/verify-offline-shell.cjs _site --published --unit && node scripts/verify/site/verify-feature-assets.cjs && node scripts/verify/workspace/verify-workspace-expansion.cjs --published && node scripts/verify/games/verify-game-idle-return.cjs --published && node scripts/verify/startup/verify-startup-logo.cjs --published && node scripts/verify/calendar/verify-attendance-data-reveal.cjs --published && node scripts/verify/performance/verify-year-switch.cjs --published && node scripts/verify/performance/verify-year-transition.cjs --published && node scripts/verify/workspace/verify-function-tab-motion.cjs --published && node scripts/verify/workspace/verify-almanac-motion.cjs --published && node scripts/verify/workspace/verify-sidebar-heading-motion.cjs --published",
     "generate:locales": "node scripts/i18n/generate-locales.cjs && prettier --write \"assets/js/locales/**/*.js\" && pnpm run prepare:assets",
@@ -30,7 +31,7 @@
     "check:selection": "node scripts/verify/workspace/verify-view-selection.cjs && node scripts/verify/workspace/verify-segmented-handoff.cjs",
     "check:imports": "node scripts/verify/workspace/verify-oa-clipboard-entry.cjs && node scripts/verify/workspace/verify-import-month-merge.cjs && node scripts/verify/workspace/verify-history-first-load.cjs && node scripts/verify/workspace/verify-sidebar-row-motion.cjs && node scripts/verify/workspace/verify-sidebar-scrollbars.cjs",
     "check:overtime": "node scripts/verify/workspace/verify-overtime-application.cjs",
-    "check:month": "node scripts/verify/calendar/verify-month-content-motion.cjs && node scripts/verify/calendar/verify-attendance-data-reveal.cjs",
+    "check:month": "node scripts/verify/calendar/verify-month-content-motion.cjs && node scripts/verify/calendar/verify-attendance-data-reveal.cjs && node scripts/verify/agenda/verify-agenda-month-mode.cjs",
     "check:markers": "node scripts/verify/calendar/verify-calendar-events.cjs && node scripts/verify/calendar/verify-calendar-marker-hints.cjs",
     "check:year": "node scripts/verify/performance/verify-year-switch.cjs && node scripts/verify/performance/verify-year-transition.cjs && node scripts/verify/performance/verify-year-page.cjs",
     "check:year:browser": "node scripts/verify/performance/verify-attendance-browser.cjs _site",

@@ -465,10 +465,11 @@ const WorkTimeServiceApplication = (() => {
           timeTemplates: state.timeTemplates.filter((item) => item.id !== id),
         });
       },
-      saveAgenda(item) {
+      saveAgenda(item, { ifMissing = false } = {}) {
         const clean = WorkTimeApp.domain.agenda.validate(item);
         const items = state.agenda || [];
         const previous = items.find((entry) => entry.id === clean.id);
+        if (previous && ifMissing) return Promise.resolve(skipWrite());
         return commit(
           {
             ...state,

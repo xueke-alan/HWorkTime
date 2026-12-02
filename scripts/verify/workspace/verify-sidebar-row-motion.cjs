@@ -648,7 +648,7 @@ async function verifyPanels() {
   background.append(f.workspace);
   const workMain = node(f.workspace, "section", "workMain", "work-main panel");
   workMain.append(f.root);
-  const header = node(f.root, "header", "oaHeader", "oa-entry");
+  const header = node(f.root, "header", "oaHeader", "oa-entry sidebar-actions");
   const open = node(header, "button", "importOpen");
   const stage = node(f.root, "div", "leftStage", "left-page-viewport", 50, 450);
   stage.setAttribute("data-left-stage", "");
@@ -687,8 +687,216 @@ async function verifyPanels() {
   tab.setAttribute("aria-controls", "workSettingsPane");
   node(settings, "section", "workSettingsPane");
   node(settings, "section", "personalSettingsPane");
+  let notifyEditorChange;
+  f.window.MutationObserver = class {
+    constructor(callback) {
+      notifyEditorChange = callback;
+    }
+    observe(element, options) {
+      assert.equal(element, editor);
+      assert.deepEqual(Array.from(options.attributeFilter), ["class"]);
+    }
+    disconnect() {
+      notifyEditorChange = null;
+    }
+  };
+  f.app.ui.motion.setToggleIcon = (button, active, icon) => {
+    assert.equal(button, settingsButton);
+    button.setAttribute("data-test-icon", active ? "#icon-close" : icon);
+  };
+  let applicationCloses = 0;
+  f.app.ui.overtimeApplication = {
+    close() {
+      applicationCloses++;
+      editor.classList.remove("is-overtime-application-open");
+      notifyEditorChange();
+    },
+  };
   f.run("assets/js/ui/sidebar-panels.js");
   const panels = f.app.ui.createSidebarPanels({ ...f, leaveBatch() {} });
+  editor.classList.add("is-overtime-application-open");
+  notifyEditorChange();
+  assert.equal(
+    settingsButton.getAttribute("aria-controls"),
+    "overtimeApplication",
+  );
+  assert.equal(settingsButton.getAttribute("aria-label"), "overtime.close");
+  assert.equal(settingsButton.getAttribute("aria-pressed"), "true");
+  assert.equal(settingsButton.getAttribute("data-test-icon"), "#icon-close");
+  settingsButton.dispatchEvent({ type: "click" });
+  assert.equal(applicationCloses, 1);
+  assert.equal(settings.hidden, true);
+  assert.equal(settingsButton.getAttribute("aria-controls"), "settingsPane");
+  assert.equal(settingsButton.getAttribute("aria-pressed"), "false");
+  assert.equal(settingsButton.getAttribute("data-test-icon"), "#icon-settings");
+  delete f.app.ui.overtimeApplication;
+
+  let miniMode = false;
+  const titles = ["Vocabulary"];
+  f.app.ui.motion.syncEditorTitle = () => {
+    titles.push(
+      editor.classList.contains("is-page-settings-open") && !settings.hidden
+        ? "Settings"
+        : !miniMode
+          ? "Vocabulary"
+          : "Date",
+    );
+  };
+  let vocabularyCollapses = 0;
+  f.app.ui.sidebarApps = {
+    get visiblePanel() {
+      return !miniMode;
+    },
+    collapseForSettings() {
+      assert.equal(settings.hidden, true);
+      if (miniMode) return false;
+      vocabularyCollapses++;
+      miniMode = true;
+      return true;
+    },
+  };
+  let openWhenReady;
+  f.app.ui.secondaryControllers = {
+    deferSettings(run) {
+      openWhenReady = run;
+      return true;
+    },
+  };
+  settingsButton.dispatchEvent({ type: "click" });
+  assert.equal(settings.hidden, true);
+  assert.equal(!miniMode, true);
+  delete f.app.ui.secondaryControllers;
+  openWhenReady();
+  assert.equal(!miniMode, false);
+  assert.deepEqual(titles, ["Vocabulary", "Settings"]);
+  settingsButton.dispatchEvent({ type: "click" });
+  assert.equal(settings.hidden, true);
+  assert.equal(miniMode, true);
+  assert.equal(!miniMode, false);
+  assert.equal(f.document.activeElement, settingsButton);
+
+  miniMode = false;
+  settingsButton.dispatchEvent({ type: "click" });
+  f.document.dispatchEvent({ type: "keydown", key: "Escape" });
+  assert.equal(settings.hidden, true);
+  assert.equal(miniMode, true);
+  assert.equal(!miniMode, false);
+
+  settingsButton.dispatchEvent({ type: "click" });
+  panels.closeSettings({ animate: false });
+  assert.equal(
+    miniMode,
+    true,
+    "Navigation can leave vocabulary in its mini panel",
+  );
+  const titleCount = titles.length;
+  settingsButton.dispatchEvent({ type: "click" });
+  settingsButton.dispatchEvent({ type: "click" });
+  assert.equal(
+    titles.length,
+    titleCount,
+    "Keep the mini mode when settings opened from it",
+  );
+  assert.equal(vocabularyCollapses, 2);
+  delete f.app.ui.sidebarApps;
+
+  let readerSidebar = false;
+  let miniActivations = 0;
+  let activeTool = "tools";
+  const collapse = Promise.withResolvers();
+  f.app.ui.dateInfo = { isActive: (id) => id === activeTool };
+  f.app.ui.loadFeature = async (feature, { validate }) => {
+    assert.equal(feature, "reader");
+    assert.equal(validate(), true);
+  };
+  function readerSettingsCollapse() {
+    assert.equal(settings.hidden, true);
+    miniActivations++;
+    return collapse.promise.then(() => {
+      readerSidebar = false;
+    });
+  }
+  f.app.ui.createReaderWorkspace = () => ({
+    open() {
+      activeTool = "reader";
+      readerSidebar = true;
+    },
+    get isSidebar() {
+      return readerSidebar;
+    },
+    get isMini() {
+      return activeTool === "reader" && !readerSidebar;
+    },
+    expandSidebar({ fadeBackground }) {
+      assert.equal(fadeBackground, false);
+      readerSidebar = true;
+    },
+  });
+  f.app.ui.sidebarApps = {
+    get visiblePanel() {
+      return readerSidebar;
+    },
+    collapseForSettings() {
+      if (!readerSidebar) return false;
+      void readerSettingsCollapse();
+      return true;
+    },
+  };
+  f.context.location = { hash: "#dev" };
+  f.run("assets/js/reader.js");
+  assert.equal(f.app.ui.reader.isSidebar, false);
+  await f.app.ui.reader.open();
+  assert.equal(f.app.ui.reader.isSidebar, true);
+  let settingsTransition;
+  f.app.ui.rightSidebarMotion = {
+    run(_page, commit) {
+      return (settingsTransition = Promise.resolve(commit()));
+    },
+  };
+  const readerTitles = [];
+  f.app.ui.motion.syncEditorTitle = () => {
+    readerTitles.push(
+      !settings.hidden ? "Settings" : readerSidebar ? "Reader" : "Date",
+    );
+  };
+  settingsButton.dispatchEvent({ type: "click" });
+  assert.equal(
+    settings.hidden,
+    false,
+    "Settings opens while the reader is still collapsing",
+  );
+  assert.equal(miniActivations, 1);
+  assert.equal(f.app.ui.reader.isSidebar, true);
+  collapse.resolve();
+  await settingsTransition;
+  assert.equal(f.app.ui.reader.isMini, true);
+  assert.equal(settings.hidden, false);
+  settingsButton.dispatchEvent({ type: "click" });
+  await settingsTransition;
+  assert.equal(f.app.ui.reader.isMini, true);
+  assert.equal(settings.hidden, true);
+  assert.equal(
+    miniActivations,
+    1,
+    "Closing settings keeps the same mini reader",
+  );
+  assert.deepEqual(readerTitles, ["Settings"]);
+  f.app.ui.reader.expandSidebar({ fadeBackground: false });
+  assert.equal(f.app.ui.reader.isSidebar, true);
+  activeTool = "tools";
+  await f.app.ui.reader.open();
+  assert.equal(f.app.ui.reader.isSidebar, true);
+  settingsButton.dispatchEvent({ type: "click" });
+  await settingsTransition;
+  f.document.dispatchEvent({ type: "keydown", key: "Escape" });
+  await settingsTransition;
+  assert.equal(settings.hidden, true);
+  assert.equal(f.app.ui.reader.isMini, true);
+  assert.equal(miniActivations, 2);
+  delete f.app.ui.rightSidebarMotion;
+  delete f.app.ui.dateInfo;
+  delete f.app.ui.reader;
+
   const hiddenPages = [];
   const onHidden = () =>
     hiddenPages.push(imports.getAttribute("data-left-place"));
@@ -913,6 +1121,14 @@ async function verifyPanels() {
   f.closeEvents();
   assert(!imports.open, "A background activation uses up the skipped click");
   await verifyNavigationExits(f, panels);
+  await verifyAgendaSidebar(f, {
+    panels,
+    stage,
+    header,
+    cards,
+    imports,
+    source,
+  });
 
   panels.open("importDialog");
   f.frame();
@@ -1318,6 +1534,234 @@ function verifyScrollCSS() {
     ),
     "All scrollports inherit the measured scrollbar width so their right edges stay aligned",
   );
+}
+async function verifyAgendaSidebar(
+  f,
+  { panels, stage, header, cards, imports, source },
+) {
+  const text = fs.readFileSync(
+    path.join(rootPath, "assets/js/ui/agenda.js"),
+    "utf8",
+  );
+  const controller = acorn
+    .parse(text, { ecmaVersion: "latest" })
+    .body.find(
+      (node) => node.expression?.left?.property?.name === "createAgenda",
+    ).expression.right;
+  const functions = controller.body.body
+    .filter((node) =>
+      ["syncOverviewHost", "syncSidebarMode"].includes(node.id?.name),
+    )
+    .map((node) => text.slice(node.start, node.end));
+  assert.equal(functions.length, 2);
+  const bind = vm.runInContext(
+    `({ actions, summaryPage, summary, overviewDialog }) => {
+      let active = false;
+      let sidebarMode = null;
+      const monthModeTransition = null;
+      const canAnimate = () => !document.hidden;
+      ${functions.join("\n")}
+      return (mode) => {
+        active = mode;
+        syncSidebarMode(syncOverviewHost());
+      };
+    }`,
+    f.context,
+  );
+  const summaryPage = page(f, stage, "agenda", "right", 50, 450);
+  const summary = new f.Node("section", { id: "agendaSummary" });
+  summaryPage.append(summary);
+  const memo = f.row(summary, 60, 100);
+  const title = f.row(summary, 200, 30);
+  const group = new f.Node("section", { "data-left-motion-row": "" }, 240, 150);
+  group.append(new f.Node("h3", {}, 240, 32));
+  group.append(new f.Node("button", { "data-agenda-jump": "task" }, 272, 48));
+  group.append(
+    new f.Node("button", { "data-agenda-expand": "today" }, 320, 36),
+  );
+  summary.append(group);
+  const agendaRows = [memo, title, group];
+  const input = new f.Node("textarea", { id: "agendaMemo" });
+  input.value = "retained memo";
+  memo.append(input);
+  const overviewDialog = new f.Node("dialog");
+  const dialogHost = new f.Node("div", { class: "agenda-overview-host" });
+  overviewDialog.append(dialogHost);
+  f.workspace.append(overviewDialog);
+  const options = {
+    actions: {
+      ...panels,
+      finishSidebarNavigation: panels.finishNavigationMotion,
+    },
+    summaryPage,
+    summary,
+    overviewDialog,
+  };
+  const select = bind(options);
+  const matchMedia = f.window.matchMedia;
+  const distance = f.app.ui.sidebarRowMotion.timing.distance;
+  const place = (node) => node.getAttribute("data-left-place");
+  const menu = new f.Node("button");
+  f.workspace.append(menu);
+  f.app.ui.workspaceViews.focusMenu = () => menu.focus();
+
+  select(false);
+  cards.focus();
+  let start = f.effects.length;
+  select(true);
+  assert.equal(f.document.activeElement, menu);
+  assert.equal(panels.open("importDialog"), false);
+  f.frame();
+  assert(!header.hidden && header.inert && cards.inert && summaryPage.inert);
+  const [headerExit, ...cardExits] = f.effects.slice(start);
+  assert.equal(headerExit.element, header);
+  assert.equal(headerExit.keyframes.at(-1).opacity, 0);
+  assert.equal(headerExit.keyframes.at(-1).translate, `${-distance}px 0px`);
+  assert.equal(headerExit.options.delay, 0);
+  assert(
+    cardExits.length &&
+      cardExits.every(({ element }) => cards.contains(element)),
+  );
+  assert(cardExits[0].options.delay > headerExit.options.delay);
+  await finishEffects(f);
+  assert(header.hidden && header.inert && summaryPage.inert);
+  assert.equal(place(cards), "left");
+  const incoming = f.effects.slice(start + 1 + cardExits.length);
+  assert.deepEqual(
+    incoming.map(({ element }) => element),
+    agendaRows,
+    "The complete agenda card enters as one motion target",
+  );
+  assert.equal(incoming[0].keyframes[0].translate, `${distance}px 0px`);
+  await complete(f);
+  assert.equal(place(summaryPage), "center");
+  assert.equal(summaryPage.inert, false);
+
+  start = f.effects.length;
+  select(false);
+  f.frame();
+  assert(header.hidden && summaryPage.inert);
+  assert.deepEqual(
+    f.effects.slice(start).map(({ element }) => element),
+    agendaRows,
+    "The complete agenda card exits as one motion target",
+  );
+  assert.equal(
+    f.effects[start].keyframes.at(-1).translate,
+    `${distance}px 0px`,
+  );
+  await finishEffects(f);
+  assert(!header.hidden && header.inert && cards.inert);
+  const headerEntry = f.effects[start + agendaRows.length];
+  assert.equal(headerEntry.element, header);
+  assert.equal(headerEntry.keyframes[0].translate, `${-distance}px 0px`);
+  await complete(f);
+  assert(!header.inert);
+  assert.equal(header.getAttribute("aria-hidden"), "false");
+
+  select(true);
+  f.frame();
+  select(false);
+  await complete(f);
+  assert.equal(place(cards), "center");
+  assert(summaryPage.inert && !header.hidden);
+
+  select(true);
+  f.frame();
+  f.window.matchMedia = () => ({ matches: true });
+  select(true);
+  assert.equal(place(summaryPage), "center");
+  assert.equal(summary.parentElement, dialogHost);
+  assert(f.effects.every((effect) => effect.done));
+  select(false);
+  f.window.matchMedia = matchMedia;
+
+  panels.open("importDialog", { motionDuration: 0 });
+  panels.open("sourceDialog", { motionDuration: 0 });
+  const oaActions = f.app.ui.workspaceViews.oaActions;
+  const back = oaActions.back;
+  start = f.effects.length;
+  select(true);
+  f.frame();
+  assert(source.open && imports.open && !header.hidden);
+  assert(back && oaActions.back === back);
+  assert.equal(f.effects[start].element, header);
+  assert.equal(
+    f.effects[start + 1].element.closest("[data-left-page]"),
+    source,
+  );
+  await complete(f);
+  f.closeEvents();
+  assert(!source.open && !imports.open);
+  assert.equal(oaActions.back, "");
+  assert.equal(place(summaryPage), "center");
+
+  start = f.effects.length;
+  f.window.matchMedia = () => ({ matches: true });
+  select(true);
+  assert.equal(summary.parentElement, dialogHost);
+  overviewDialog.show();
+  f.window.matchMedia = matchMedia;
+  select(true);
+  assert(!overviewDialog.open);
+  assert.equal(summary.parentElement, summaryPage);
+  assert.equal(input.value, "retained memo");
+
+  f.window.matchMedia = () => ({ matches: true });
+  select(false);
+  assert.equal(place(cards), "center");
+  select(true);
+  assert.equal(place(summaryPage), "center");
+  assert.equal(summary.parentElement, dialogHost);
+  select(false);
+  assert.equal(summary.parentElement, summaryPage);
+  assert.equal(f.effects.length, start);
+  f.window.matchMedia = matchMedia;
+
+  const restore = bind(options);
+  restore(true);
+  assert.equal(place(summaryPage), "center");
+  assert(header.hidden && !summaryPage.inert);
+  assert.equal(f.effects.length, start);
+  panels.showAgendaSidebar(null, { instant: true });
+
+  let arrive;
+  const handoff = new Promise((resolve) => {
+    arrive = resolve;
+  });
+  const staged = panels.showAgendaSidebar(summaryPage, { handoff });
+  f.frame();
+  await finishEffects(f);
+  assert(!header.hidden && summaryPage.inert);
+  assert.notEqual(place(summaryPage), "center");
+  arrive(true);
+  await complete(f);
+  assert((await staged).completed);
+  assert.equal(place(summaryPage), "center");
+
+  const cancelled = panels.showAgendaSidebar(null, {
+    handoff: Promise.resolve(false),
+  });
+  assert.equal((await cancelled).completed, false);
+  assert.equal(place(summaryPage), "center");
+  assert.equal(summaryPage.inert, false);
+  assert(header.hidden && header.inert);
+  panels.showAgendaSidebar(null, { instant: true });
+
+  let rejectHandoff;
+  const cancelledExit = panels.showAgendaSidebar(summaryPage, {
+    handoff: new Promise((resolve) => {
+      rejectHandoff = () => resolve(false);
+    }),
+  });
+  f.frame();
+  await finishEffects(f);
+  assert(!header.hidden && header.inert);
+  rejectHandoff();
+  assert.equal((await cancelledExit).completed, false);
+  assert(!header.hidden && !header.inert);
+  assert.equal(header.style.getPropertyValue("translate"), "");
+  assert.equal(place(cards), "center");
 }
 async function verifyNavigationExits(f, panels) {
   // Run the real navigation entry points up to their shared close operation;

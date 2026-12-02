@@ -1,5 +1,8 @@
 "use strict";
-const { toggleAgenda } = require("../../lib/workspace-menu-test-helpers.cjs");
+const {
+  deleteAgendaFromMenu,
+  toggleAgenda,
+} = require("../../lib/workspace-menu-test-helpers.cjs");
 const {
   downloadBackup,
   importBackupFile,
@@ -453,11 +456,13 @@ async function verify() {
     )
       await page.locator("[data-schedule-close]").click();
     await page.locator("#agendaCancel").click();
-    await page
-      .locator("#agendaList .agenda-item")
-      .filter({ hasText: "跨天项目" })
-      .locator("[data-agenda-delete]")
-      .click();
+    await deleteAgendaFromMenu(
+      page,
+      page
+        .locator("#agendaList .agenda-item")
+        .filter({ hasText: "跨天项目" })
+        .locator("[data-agenda-more]"),
+    );
     await page.waitForFunction(
       () =>
         ![

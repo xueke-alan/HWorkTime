@@ -103,7 +103,7 @@ const site = path.resolve(
     await page.locator("#gameExitButton").click();
     await page.locator("#gameShell").waitFor({ state: "hidden" });
     await page.evaluate(() => WorkTimeApp.ui.typing.open());
-    await verifyShell("#typingDialog", ".typing-main");
+    await verifyInlineShell("#typingDialog");
     await page.locator("#typingExitButton").click();
     await page.locator("#typingDialog").waitFor({ state: "hidden" });
     await page.evaluate(() => WorkTimeApp.ui.music.open());
@@ -124,21 +124,18 @@ const site = path.resolve(
         );
         await WorkTimeApp.ui.reader.open();
       });
-      await verifyShell("#readerDialog", ".reader-main");
+      await verifyInlineShell("#readerDialog");
       await page.locator("#readerFullscreen").click();
       await page.waitForFunction(() => !!document.fullscreenElement);
-      assert(await page.locator("#readerDialog .workspace-footer").isVisible());
+      await verifyShell("#readerDialog", ".reader-main");
       await page.evaluate(() => document.exitFullscreen());
     } else {
       await page.evaluate(() => WorkTimeApp.ui.typing.open());
-      await verifyShell("#typingDialog", ".typing-main");
+      await verifyInlineShell("#typingDialog");
     }
-    const activeShell = hasReader ? "#readerDialog" : "#typingDialog";
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(300);
-    const footer = await page
-      .locator(`${activeShell} .workspace-footer`)
-      .boundingBox();
+    const footer = await calendarFooter.boundingBox();
     assert(footer.x >= 0 && footer.x + footer.width <= 391);
     assert(footer.y + footer.height <= 845);
     assert.deepEqual(errors, []);

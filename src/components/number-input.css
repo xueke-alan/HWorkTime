@@ -27,9 +27,7 @@
   font-size: 14px;
   font-weight: 600;
   line-height: 1.5;
-  transition:
-    border-color 150ms,
-    box-shadow 150ms;
+  transition: border-color 150ms;
 }
 .number-input[data-size="small"] {
   --number-height: 24px;
@@ -42,8 +40,6 @@
 }
 .number-input:focus-within {
   border-color: var(--number-accent);
-  box-shadow: 0 0 0 2px
-    color-mix(in srgb, var(--number-accent) 15%, transparent);
 }
 .number-input[data-variant="filled"] {
   background: color-mix(
@@ -60,10 +56,6 @@
 }
 .number-input[data-error="true"] {
   border-color: var(--number-danger);
-}
-.number-input[data-error="true"]:focus-within {
-  box-shadow: 0 0 0 2px
-    color-mix(in srgb, var(--number-danger) 15%, transparent);
 }
 .number-input[data-disabled="true"] {
   opacity: 0.5;

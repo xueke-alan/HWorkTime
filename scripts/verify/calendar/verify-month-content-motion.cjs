@@ -258,9 +258,22 @@ function day(date, adjacent, top, height = 100) {
   }
   return card;
 }
-function fixture({ agenda = false, model = {}, random = Math.random } = {}) {
+function fixture({
+  agenda = false,
+  model = {},
+  core,
+  random = Math.random,
+} = {}) {
   const host = new Element("month-page");
   const calendar = new Element("calendar", 0, 600);
+  const elements = new Map([
+    ["calendar", calendar],
+    ["settingsPane", { hidden: true }],
+  ]);
+  function element(id) {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  }
   calendar.rect.width = 1022;
   calendar.offsetTop = 0;
   if (agenda)
@@ -287,7 +300,12 @@ function fixture({ agenda = false, model = {}, random = Math.random } = {}) {
   }
   const app = {
     ui: {
-      createEventScope: () => ({}),
+      createEventScope: () => ({
+        listen() {},
+        handler(node, type, callback) {
+          node[type] = callback;
+        },
+      }),
       animationCompat: {
         preference: () => preference,
         listen: () => () => {},
@@ -332,6 +350,7 @@ function fixture({ agenda = false, model = {}, random = Math.random } = {}) {
     {
       WorkTimeApp: app,
       document,
+      window: {},
       Math: Object.assign(Object.create(Math), { random }),
       getComputedStyle: (node, pseudo) => {
         if (pseudo) {
@@ -359,9 +378,11 @@ function fixture({ agenda = false, model = {}, random = Math.random } = {}) {
     },
   );
   const controller = app.ui.createNavigationController({
+    core,
     model,
-    actions: { closeImport() {} },
-    element: () => calendar,
+    clock: { today: () => model.today },
+    actions: { closeImport() {}, render() {} },
+    element,
   });
   function render(cards) {
     for (const child of [...calendar.children]) child.remove();
@@ -373,6 +394,7 @@ function fixture({ agenda = false, model = {}, random = Math.random } = {}) {
     preference,
     batches,
     document,
+    element,
     controller,
     render,
     motion: app.ui.motion.calendar,
@@ -381,6 +403,55 @@ function fixture({ agenda = false, model = {}, random = Math.random } = {}) {
     },
   };
 }
+
+function verifyMonthEditorDate() {
+  const app = { domain: {} };
+  vm.runInNewContext(
+    fs.readFileSync(path.join(root, "assets/js/domain/time.js"), "utf8"),
+    { WorkTimeApp: app },
+  );
+  const model = {
+    month: "2026-12",
+    today: "2026-12-03",
+    selected: "2026-12-01",
+    calendarSelected: "2026-12-01",
+    batchDays: new Set(),
+  };
+  const { controller, document, element } = fixture({
+    model,
+    core: app.domain.time,
+  });
+  document.hidden = true;
+  controller.bind();
+  model.schedulePreview = { schedule: null, start: null, end: null };
+  for (const id of ["prevMonth", "nextMonth", "todayButton", "monthTitle"]) {
+    element(id).onclick();
+    assert.equal(model.month, "2026-12", id);
+    assert.equal(model.calendarSelected, "2026-12-01", id);
+    assert.equal(Boolean(model.yearMode), false, id);
+  }
+  model.schedulePreview = null;
+  for (const [button, date] of [
+    ["prevMonth", "2026-11-01"],
+    ["prevMonth", "2026-10-01"],
+    ["nextMonth", "2026-11-01"],
+    ["nextMonth", "2026-12-01"],
+    ["nextMonth", "2027-01-01"],
+    ["prevMonth", "2026-12-01"],
+    ["todayButton", "2026-12-03"],
+    ["prevMonth", "2026-11-01"],
+    ["todayButton", "2026-12-03"],
+  ]) {
+    element(button).onclick();
+    assert.equal(model.month, date.slice(0, 7));
+    assert.equal(model.selected, date, "Editor follows the visible month");
+    assert.equal(
+      model.calendarSelected,
+      button === "todayButton" ? date : null,
+    );
+  }
+}
+
 function verifyStyles() {
   const css = postcss.parse(
     fs.readFileSync(
@@ -517,8 +588,8 @@ function verifyStyles() {
     values.get(
       "body .calendar .day:is(.planned-overtime-day,.rest-overtime):not(.full-leave):background",
     ),
-    /overtime\.svg["']?\) center 70%\s*\/\s*cover\s+no-repeat padding-box$/,
-    "Overtime artwork stays in the card background below the inset shadow",
+    /overtime\.svg["']?\) center bottom\s*\/\s*100% auto\s+no-repeat padding-box$/,
+    "Overtime artwork scales with the card width and stays anchored to the bottom",
   );
 }
 
@@ -1487,13 +1558,23 @@ async function verifyOtherViews() {
     const before = day("2026-12-01", false, 0),
       after = day("2027-01-01", false, 0);
     before.dataset.agendaWeek = after.dataset.agendaWeek = "true";
+    for (const card of [before, after])
+      card.getBoundingClientRect = () =>
+        assert.fail("Full-page travel needs only the calendar bounds");
     f.render([before]);
     f.controller.animateCalendarNavigation(
       1,
-      () => f.render([after]),
+      () => {
+        assert.equal(
+          f.calendar.dataset.calendarTravel,
+          axis === "x" ? "horizontal" : "vertical",
+        );
+        f.render([after]);
+      },
       undefined,
       { axis },
     );
+    assert.equal(f.calendar.dataset.calendarTravel, undefined);
     const { plans, handles } = f.batches[0];
     assert.equal(plans.length, 2);
     assert.equal(plans[1].element, f.calendar);
@@ -1603,6 +1684,7 @@ async function verifyHeldDeadline() {
 async function verify() {
   await verifyHeldDeadline();
   verifyStyles();
+  verifyMonthEditorDate();
   const { motion } = fixture();
   assert.equal(motion.monthNavigationDuration, monthLandingTime);
   assert.deepEqual(Array.from(motion.monthColumnDelays), columnDelays);

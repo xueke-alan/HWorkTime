@@ -510,6 +510,7 @@ async function modelChecks() {
   window.MediaMetadata = class {};
   let saved = {},
     denyStorage = false,
+    denyDirectory = false,
     delayScan = false;
   const library = {
     async scan(handle, files, { cancelled }) {
@@ -543,11 +544,14 @@ async function modelChecks() {
     },
   };
   let runtimeDirectory = { name: "runtime-fixture", files: [] };
+  let savedCollections;
   const app = {
     services: {
       runtimeFolder: {
         state: { name: "runtime-fixture" },
         async getDirectory() {
+          if (denyDirectory)
+            throw new DOMException("Denied", "NotAllowedError");
           return runtimeDirectory;
         },
         async importFiles(kind, files) {
@@ -559,6 +563,15 @@ async function modelChecks() {
       musicStorage: {
         async read() {
           return saved;
+        },
+        async readCollections() {
+          return structuredClone(savedCollections);
+        },
+        async updateCollections(update) {
+          if (denyStorage) throw Error("quota");
+          const result = update(structuredClone(savedCollections));
+          if (result.changed) savedCollections = structuredClone(result.value);
+          return result;
         },
         async write(value) {
           if (denyStorage) throw Error("quota");
@@ -758,6 +771,53 @@ async function modelChecks() {
   await nativeRestore.ready;
   assert.equal(nativeRestore.snapshot().position, 9);
   assert.equal(nativeRestore.snapshot().paused, true);
+  const created = await nativeRestore.changeCollection("create", {
+    name: "  Chill  ",
+  });
+  const listId = created.id;
+  assert.equal(nativeRestore.snapshot().collections.lists[0].name, "Chill");
+  const secondList = await nativeRestore.changeCollection("create", {
+    listId,
+    name: "Focus",
+  });
+  assert.notEqual(secondList.id, listId);
+  assert.equal(nativeRestore.snapshot().collections.lists[0].name, "Chill");
+  await nativeRestore.changeCollection("delete", { listId: secondList.id });
+  assert.equal(
+    (await nativeRestore.changeCollection("create", { name: "ＣＨＩＬＬ" }))
+      .error,
+    "playlistDuplicateName",
+  );
+  assert.equal(
+    (await nativeRestore.changeCollection("create", { name: " " })).error,
+    "playlistInvalidName",
+  );
+  assert.equal(
+    (await nativeRestore.changeCollection("rename", { listId, name: "Relax" }))
+      .changed,
+    true,
+  );
+  const listOrder = ["C.wav|100:1", "A.wav|100:1"];
+  for (const trackId of listOrder)
+    assert.equal(
+      (await nativeRestore.changeCollection("add", { listId, trackId }))
+        .changed,
+      true,
+    );
+  assert.equal(
+    (
+      await nativeRestore.changeCollection("add", {
+        listId,
+        trackId: listOrder[0],
+      })
+    ).changed,
+    false,
+  );
+  await nativeRestore.changeCollection("toggle", {
+    listId: "later",
+    trackId: listOrder[0],
+  });
+  assert.deepEqual(savedCollections.lists[0].tracks, listOrder);
   nativeRestore.select(nativeRestore.snapshot().tracks[1]);
   await until(
     () =>
@@ -784,7 +844,8 @@ async function modelChecks() {
     () =>
       !nativeRestore.snapshot().busy &&
       nativeRestore.snapshot().current?.path === migratedTrack.path &&
-      nativeRestore.snapshot().position === 17,
+      nativeRestore.snapshot().position === 17 &&
+      nativeRestore.snapshot().collections.later.includes("C.wav|100:2"),
     "Migrated track and playhead",
   );
   assert.equal(
@@ -799,9 +860,115 @@ async function modelChecks() {
   await wait();
   assert.equal(saved.current, `${migratedTrack.path}|100:2`);
   assert.equal(saved.position, 17);
+  assert.equal(saved.collections, undefined);
   nativeRestore.dispose();
+  await wait();
+
+  const queuePlayer = app.ui.createMusicController();
+  await queuePlayer.ready;
+  assert.equal(queuePlayer.snapshot().collections.lists[0].name, "Relax");
+  assert.deepEqual(savedCollections.lists[0].tracks, [
+    "C.wav|100:2",
+    "A.wav|100:2",
+  ]);
+  const queueAudio = instances.at(-1);
+  const byPath = (path) =>
+    queuePlayer.snapshot().tracks.find((track) => track.path === path);
+  const waitForSong = (path) =>
+    until(
+      () =>
+        queuePlayer.snapshot().current?.path === path &&
+        !queuePlayer.snapshot().paused,
+      path,
+    );
+  queuePlayer.mode("order");
+  const playlistMembers = [byPath("C.wav"), byPath("A.wav")];
+  queuePlayer.select(playlistMembers[0], playlistMembers);
+  await waitForSong("C.wav");
+  queueAudio.dispatchEvent(new Event("ended"));
+  await waitForSong("A.wav");
+  assert.equal(
+    queuePlayer.snapshot().collections.later.includes("C.wav|100:2"),
+    true,
+  );
+  await queuePlayer.changeCollection("remove", {
+    listId: "later",
+    trackId: "C.wav|100:2",
+  });
+  assert.equal(queuePlayer.snapshot().collections.later.length, 0);
+  await queuePlayer.changeCollection("delete", { listId });
+  assert.equal(queuePlayer.snapshot().collections.lists.length, 0);
+  const visible = [byPath("D.wav"), byPath("C.wav"), byPath("A.wav")];
+  queuePlayer.select(visible[1], visible);
+  await waitForSong("C.wav");
+  // Browsing and unliking songs must not change a list already in use.
+  visible.reverse();
+  queuePlayer.favorite(byPath("A.wav"));
+  mediaActions.get("nexttrack")();
+  await waitForSong("A.wav");
+  queueAudio.dispatchEvent(new Event("ended"));
+  await until(() => queuePlayer.snapshot().paused, "End of the selected list");
+  assert.equal(queuePlayer.snapshot().current.path, "A.wav");
+
+  queuePlayer.mode("list");
+  queuePlayer.next();
+  await waitForSong("D.wav");
+  queueAudio.dispatchEvent(new Event("error"));
+  await waitForSong("C.wav");
+  assert.equal(byPath("D.wav").error, "unsupported");
+  queuePlayer.mode("one");
+  queueAudio.dispatchEvent(new Event("ended"));
+  await waitForSong("C.wav");
+  queuePlayer.next();
+  await waitForSong("A.wav");
+
+  queuePlayer.mode("shuffle");
+  const played = [queuePlayer.snapshot().current.path];
+  for (let i = 0; i < 2; i++) {
+    queuePlayer.next();
+    await wait();
+    played.push(queuePlayer.snapshot().current.path);
+  }
+  assert.deepEqual(played.sort(), ["A.wav", "C.wav", "D.wav"]);
+
+  queuePlayer.mode("list");
+  queuePlayer.select(byPath("D.wav"), [
+    byPath("D.wav"),
+    byPath("C.wav"),
+    byPath("A.wav"),
+  ]);
+  await waitForSong("D.wav");
+  queuePlayer.seek(8);
+  runtimeDirectory.files = runtimeDirectory.files.filter(
+    (file) => file.name !== "C.wav",
+  );
+  await queuePlayer.rescan();
+  assert.equal(queuePlayer.snapshot().current.path, "D.wav");
+  assert.equal(queuePlayer.snapshot().position, 8);
+  assert.equal(queuePlayer.snapshot().paused, false);
+  denyDirectory = true;
+  await queuePlayer.rescan();
+  assert.equal(queuePlayer.snapshot().needsAccess, true);
+  denyDirectory = false;
+  document.dispatchEvent(new Event("worktime:runtimefolderchange"));
+  await until(
+    () => !queuePlayer.snapshot().needsAccess && queuePlayer.snapshot().details,
+    "Same directory authorized again",
+  );
+  assert.equal(queuePlayer.snapshot().position, 8);
+  assert.equal(queuePlayer.snapshot().paused, true);
+  queuePlayer.next();
+  await waitForSong("A.wav");
+  queuePlayer.select(byPath("D.wav"), [byPath("D.wav")]);
+  await waitForSong("D.wav");
+  queueAudio.dispatchEvent(new Event("error"));
+  assert.equal(queuePlayer.snapshot().status, "allFailed");
+  assert.equal(queuePlayer.snapshot().current.path, "D.wav");
+  queuePlayer.dispose();
+  await wait();
+  assert.equal(urls.size, 0);
   console.log(
-    "Music state: playback, shuffle history, repeat, failures, timers, persistence, cancellation and URL cleanup passed.",
+    "Music state: playlists, visible-list playback, shuffle history, repeat, failures, timers, rescan, authorization, persistence, cancellation and URL cleanup passed.",
   );
 }
 
@@ -855,7 +1022,6 @@ async function miniChecks(browser) {
       () => document.documentElement.dataset.appState === "ready",
     );
     await page.locator("#musicOpen").click();
-    await page.locator("#musicMinimize").click();
     await page.waitForFunction(
       () =>
         document.querySelector("#musicDialog").hidden &&
@@ -963,6 +1129,10 @@ async function miniChecks(browser) {
       await page.locator("#musicOpen").getAttribute("aria-selected"),
       "true",
     );
+    assert.equal(
+      await page.locator("#date-tab-games").getAttribute("aria-selected"),
+      "false",
+    );
     for (let i = 0; i < 3; i++) {
       await page.locator("#musicMiniExpand").click();
       await page.locator("#musicMinimize").click();
@@ -1031,6 +1201,10 @@ async function miniChecks(browser) {
               .getBoundingClientRect(),
             bounds = panel.getBoundingClientRect();
           return (
+            panel.parentElement.matches(
+              "#sidebarFunctions > .date-info-area",
+            ) &&
+            getComputedStyle(panel).position === "static" &&
             getComputedStyle(panel.querySelector("#musicMiniProgress"))
               .appearance === "none" &&
             panel.scrollWidth <= panel.clientWidth &&
@@ -1054,13 +1228,10 @@ async function miniChecks(browser) {
     await page.locator("#pageSettingsOpen").click();
     await page.locator("#musicOpen").click();
     assert.equal(await page.locator("#musicPanel").isVisible(), true);
-    const settingsHeight = await height();
-    await page.locator("#date-tab-weather").click();
-    assert.ok(Math.abs((await height()) - settingsHeight) <= 1);
-    assert.equal(await page.locator("#settingsPane").isVisible(), false);
+    assert.equal(await page.locator("#pageSettingsPane").isVisible(), true);
     await toggleAgenda(page);
     await page.locator("#musicOpen").click();
-    assert.equal(await page.locator("#musicPanel").isVisible(), true);
+    await page.locator("#musicPanel").waitFor({ state: "visible" });
     assert.equal(
       await page
         .locator(".editor")
@@ -1069,9 +1240,8 @@ async function miniChecks(browser) {
         ),
       true,
     );
-    const agendaHeight = await height();
     await page.locator("#date-tab-weather").click();
-    assert.ok(Math.abs((await height()) - agendaHeight) <= 1);
+    await page.locator("#musicPanel").waitFor({ state: "hidden" });
     await page.locator("#musicOpen").click();
     await page.locator("#musicMiniExpand").click();
     await page.locator("#musicMinimize").click();
@@ -1162,11 +1332,12 @@ async function miniChecks(browser) {
       () => document.querySelector("#musicDialog")?.dataset.state === "open",
     );
     assert.equal(
-      await page.locator("#musicOpen").getAttribute("aria-selected"),
-      null,
+      await page.locator("#musicOpen").getAttribute("aria-controls"),
+      "musicPanel",
     );
     await page.locator("#musicExitButton").click();
     await page.locator("#musicOpen").click();
+    await page.locator("#musicMiniExpand").click();
     await page.waitForFunction(
       () => document.querySelector("#musicDialog").dataset.state === "open",
     );
@@ -1198,7 +1369,7 @@ async function miniChecks(browser) {
     assert.equal(await page.evaluate(() => window.musicTestAudio.length), 1);
     assert.deepEqual(errors, []);
     console.log(
-      "Music mini: empty state, controls, continuous audio, single audio instance, six languages, matching panel heights, agenda drawer, settings and persistent full/mini presentation passed.",
+      "Music mini: empty state, controls, continuous audio, six languages, embedded bottom panel and persistent full/mini presentation passed.",
     );
   } finally {
     await page.close();
@@ -1226,11 +1397,10 @@ async function animationChecks(browser, { musicOnly = false } = {}) {
         );
         document.querySelector(exit).click();
         const parts = {
-          ...(kind === "reader" && { shell }),
           toolbar:
             kind === "game"
               ? document.getElementById("gameToolbar")
-              : shell.querySelector(
+              : document.querySelector(
                   kind === "reader" ? ".reader-header" : ".music-header",
                 ),
           content:
@@ -1292,6 +1462,7 @@ async function animationChecks(browser, { musicOnly = false } = {}) {
       () => document.querySelector("#gameShell").hidden,
     );
     await page.locator("#musicOpen").click();
+    await page.locator("#musicMiniExpand").click();
     await page.waitForFunction(
       () => document.querySelector("#musicDialog")?.dataset.state === "open",
     );
@@ -1312,6 +1483,7 @@ async function animationChecks(browser, { musicOnly = false } = {}) {
       () => document.querySelector("#musicDialog").hidden,
     );
     await page.locator("#musicOpen").click();
+    await page.locator("#musicMiniExpand").click();
     await page.waitForFunction(
       () => document.querySelector("#musicDialog").dataset.state === "open",
     );
@@ -1414,7 +1586,7 @@ async function animationChecks(browser, { musicOnly = false } = {}) {
       "closing",
       "Reader return starts in the click handler",
     );
-    assert.ok(reader.tracks.shell.length || reader.tracks.content.length);
+    assert.ok(reader.tracks.content.length);
     await page.waitForFunction(
       () => document.querySelector("#readerDialog").hidden,
     );
@@ -1454,17 +1626,14 @@ async function animationChecks(browser, { musicOnly = false } = {}) {
       () => document.querySelector("#readerDialog").dataset.state === "open",
     );
     await page.waitForSelector(".reader-warning", { state: "visible" });
-    await page.locator("#readerFullscreen").click();
-    await page.waitForFunction(() => !!document.fullscreenElement);
+    assert.equal(await page.locator("#readerFullscreen").count(), 0);
     await page.locator("#readerExit").click();
     await page.waitForFunction(
-      () =>
-        !document.fullscreenElement &&
-        document.querySelector("#readerDialog").dataset.state === "closing",
+      () => document.querySelector("#readerDialog").dataset.state === "closing",
     );
     assert.ok(
       await page
-        .locator("#readerDialog")
+        .locator("#readerDialog > .reader-main")
         .evaluate((e) =>
           e
             .getAnimations()
@@ -1472,7 +1641,7 @@ async function animationChecks(browser, { musicOnly = false } = {}) {
               a.effect.getKeyframes().some((frame) => "opacity" in frame),
             ),
         ),
-      "Fullscreen return runs the collapse animation",
+      "Returning to the calendar runs the collapse animation",
     );
     await page.waitForFunction(
       () => document.querySelector("#readerDialog").hidden,
@@ -1487,12 +1656,9 @@ async function animationChecks(browser, { musicOnly = false } = {}) {
     await page.waitForFunction(
       () => document.querySelector("#readerDialog").dataset.state === "open",
     );
-    await page.locator("#readerFullscreen").click();
-    await page.waitForFunction(() => !!document.fullscreenElement);
     await page.locator("#readerMinimize").click();
     await page.waitForFunction(
       () =>
-        !document.fullscreenElement &&
         document.querySelector("#readerDialog").hidden &&
         !document.querySelector("#readerPanel").hidden &&
         document
@@ -1548,6 +1714,7 @@ async function offlineMusicEntryChecks(browser) {
       () => document.documentElement.dataset.appState === "ready",
     );
     await page.locator("#musicOpen").click();
+    await page.locator("#musicMiniExpand").click();
     await page.waitForFunction(
       () => document.querySelector("#musicDialog")?.dataset.state === "open",
     );
@@ -1611,6 +1778,7 @@ async function internalMotionChecks(browser) {
       () => document.documentElement.dataset.appState === "ready",
     );
     await page.locator("#musicOpen").click();
+    await page.locator("#musicMiniExpand").click();
     await page.waitForFunction(
       () => document.querySelector("#musicDialog")?.dataset.state === "open",
     );
@@ -1673,9 +1841,7 @@ async function internalMotionChecks(browser) {
     assert.equal(await page.locator(".music-menu-leaving").count(), 1);
     await settle();
     assert.equal(await page.locator(".music-menu-leaving").count(), 0);
-    await clearLog();
-    await page.locator("#musicLyricsToggle").click();
-    assert.equal(await logged("music-lyrics-pane"), true);
+    assert.equal(await page.locator(".music-lyrics-pane").isVisible(), true);
     await page
       .locator('.music-track-select[data-music-path$="/Alpha.wav"]')
       .first()
@@ -1701,7 +1867,11 @@ async function internalMotionChecks(browser) {
     await page.evaluate(() => {
       window.musicLyricScrolls = [];
     });
-    await page.locator(".music-lyric-line").nth(1).click();
+    await page.evaluate(() => {
+      const progress = document.querySelector("#musicDialog .music-progress");
+      progress.value = "5";
+      progress.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     await settle();
     assert.equal(
       await page.evaluate(() => window.musicLyricScrolls.includes("smooth")),
@@ -1711,6 +1881,8 @@ async function internalMotionChecks(browser) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator(".music-mobile-tabs button").first().click();
     await page.locator(".music-mobile-tabs button").last().click();
+    assert.equal(await page.locator(".music-now").isVisible(), true);
+    assert.equal(await page.locator(".music-lyrics-pane").isVisible(), true);
     await page.locator(".music-mobile-tabs button").first().click();
     await settle();
     assert.equal(await page.locator(".music-library").isVisible(), true);
@@ -1911,35 +2083,33 @@ async function browserChecks() {
       const entry = page.locator("#musicOpen");
       await entry.evaluate((element) => element.blur());
       await page.mouse.move(0, 0);
-      assert.equal(
-        await entry.evaluate(
-          (element) => getComputedStyle(element, "::before").opacity,
-        ),
-        "0",
+      const restingBackground = await entry.evaluate(
+        (element) => getComputedStyle(element).backgroundColor,
       );
       assert.equal(await entry.locator("svg").count(), 1);
       await entry.hover();
-      assert.equal(
-        await entry.evaluate(
-          (element) => getComputedStyle(element, "::before").opacity,
-        ),
-        "0.45",
+      await page.waitForFunction(
+        (color) =>
+          getComputedStyle(document.getElementById("musicOpen"))
+            .backgroundColor !== color,
+        restingBackground,
       );
       await page.mouse.move(0, 0);
-      assert.equal(
-        await entry.evaluate(
-          (element) => getComputedStyle(element, "::before").opacity,
-        ),
-        "0",
+      await page.waitForFunction(
+        (color) =>
+          getComputedStyle(document.getElementById("musicOpen"))
+            .backgroundColor === color,
+        restingBackground,
       );
       assert.equal(
         await entry.getAttribute("aria-selected"),
-        null,
-        "The player remains a dialog action rather than a selected tab",
+        "false",
+        "The music tab is inactive outside its compact panel",
       );
     }
     await checkEntryHover();
     await page.locator("#musicOpen").click();
+    await page.locator("#musicMiniExpand").click();
     await page.waitForFunction(
       () => document.querySelector("#musicDialog")?.dataset.state === "open",
     );
@@ -2015,7 +2185,7 @@ async function browserChecks() {
     await page.waitForFunction(
       () => document.querySelectorAll(".music-lyric-line").length === 4,
     );
-    await page.locator("#musicLyricsToggle").click();
+    assert.equal(await page.locator(".music-lyrics-pane").isVisible(), true);
     await page.locator(".music-settings > summary").focus();
     await page.keyboard.press("Space");
     assert.equal(
@@ -2075,7 +2245,7 @@ async function browserChecks() {
     await page.waitForFunction(
       () => document.querySelectorAll(".music-track").length === 1,
     );
-    await page.locator("#musicFavorites").click();
+    await page.locator("#musicAllSongs").click();
     await page.locator(".music-search").fill("nested");
     await page.waitForFunction(
       () => document.querySelectorAll(".music-track").length === 1,
@@ -2306,7 +2476,7 @@ async function browserChecks() {
       await page.screenshot({
         path: path.join(output, `player-${viewport.width}.png`),
       });
-      if (viewport.width < 700) {
+      if (viewport.width < 760) {
         await page.locator(".music-mobile-tabs button").last().click();
         assert.equal(
           await page.locator(".music-lyrics-pane").isVisible(),
@@ -2328,6 +2498,7 @@ async function browserChecks() {
     );
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.locator("#musicOpen").click();
+    await page.locator("#musicMiniExpand").click();
     await page.waitForFunction(
       () => document.querySelector("#musicDialog").dataset.state === "opening",
     );
@@ -2344,6 +2515,7 @@ async function browserChecks() {
       false,
     );
     await page.locator("#musicOpen").click();
+    await page.locator("#musicMiniExpand").click();
     await page.waitForFunction(
       () => document.querySelector("#musicDialog").dataset.state === "open",
     );

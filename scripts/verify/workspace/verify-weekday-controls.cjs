@@ -27,10 +27,12 @@ const end = source.indexOf("  let agendaDrag =", start);
 assert.ok(start > 0 && end > start);
 const setup =
   source.slice(start, end) +
+  "\nlet monthCardLayout;\n" +
   [
     "paintWorkdaySwitchHidden",
     "finishWorkdaySwitchMotion",
     "showWorkdaySwitch",
+    "monthCardsKey",
     "applyWeekLayout",
   ]
     .map((name) => {
@@ -137,6 +139,7 @@ const context = vm.createContext({
     return button;
   },
   WorkTimeApp: {
+    i18n: { language: "zh-CN" },
     ui: {
       native,
       workspaceViews: {

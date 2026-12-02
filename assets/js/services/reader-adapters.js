@@ -173,7 +173,7 @@ WorkTimeApp.services.readerAdapters = (() => {
         ),
         height = Math.max(120, iframe.clientHeight - gap * 2);
       const columns = s.spread === "double" && width > 620 ? 2 : 1;
-      style.textContent = `*{box-sizing:border-box}html{background:${bg};color:${fg};height:100%;overflow:${s.flow === "scroll" ? "auto" : "hidden"}}body{margin:0;padding:${gap}px;font:${s.fontSize || 20}px/${s.lineHeight || 1.8} ${fonts[s.font] || fonts.serif}}main{white-space:pre-wrap;overflow-wrap:anywhere;width:${width}px;max-width:100%;margin:auto;tab-size:4;${s.flow === "scroll" ? "" : `height:${height}px;overflow:hidden;column-width:${(width - gap * (columns - 1)) / columns}px;column-gap:${gap}px;column-fill:auto;`}}p{margin:0 0 ${s.paragraph ?? 12}px;white-space:pre-wrap}span,mark{white-space:pre-wrap}main{line-height:${s.lineHeight || 1.8};word-spacing:normal}`;
+      style.textContent = `:where(:focus){outline:none}*{box-sizing:border-box}html{background:${bg};color:${fg};height:100%;overflow:${s.flow === "scroll" ? "auto" : "hidden"}}body{margin:0;padding:${gap}px;font:${s.fontSize || 20}px/${s.lineHeight || 1.8} ${fonts[s.font] || fonts.serif}}main{white-space:pre-wrap;overflow-wrap:anywhere;width:${width}px;max-width:100%;margin:auto;tab-size:4;${s.flow === "scroll" ? "" : `height:${height}px;overflow:hidden;column-width:${(width - gap * (columns - 1)) / columns}px;column-gap:${gap}px;column-fill:auto;`}}p{margin:0 0 ${s.paragraph ?? 12}px;white-space:pre-wrap}span,mark{white-space:pre-wrap}main{line-height:${s.lineHeight || 1.8};word-spacing:normal}`;
     }
     function locate() {
       const range = rangeAt(

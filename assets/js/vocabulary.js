@@ -21,7 +21,7 @@ WorkTimeApp.ui.vocabulary = (() => {
   }
   const loader = {
     refresh() {
-      const panel = document.getElementById("vocabularyPanel");
+      const panel = WorkTimeApp.ui.sidebarApps?.forApp("vocabulary").panel;
       if (!panel || panel.hidden || !styleReady || loading) return;
       panel.replaceChildren();
       const heading = document.createElement("h2");
@@ -32,10 +32,10 @@ WorkTimeApp.ui.vocabulary = (() => {
       button.onclick = () => loader.open();
       panel.append(heading, button);
     },
-    async open() {
+    async open(options) {
       if (disposed || loading) return;
       loading = true;
-      const panel = document.getElementById("vocabularyPanel");
+      const panel = WorkTimeApp.ui.sidebarApps?.forApp("vocabulary").panel;
       const entry = document.getElementById("vocabularyOpen");
       entry?.setAttribute("aria-busy", "true");
       try {
@@ -47,7 +47,7 @@ WorkTimeApp.ui.vocabulary = (() => {
           (WorkTimeApp.ui.dateInfo.isActive("tools") ||
             WorkTimeApp.ui.dateInfo.isActive("vocabulary"))
         )
-          await WorkTimeApp.ui.vocabulary.open();
+          await WorkTimeApp.ui.vocabulary.open(options);
       } catch {
         if (disposed) return;
         if (entry) {

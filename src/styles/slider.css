@@ -1,6 +1,12 @@
 /* Shared music and reading sliders: slim visible rail, generous hit area. */
 body
-  :is(#musicDialog, #musicPanel, #readerDialog, #readerPanel)
+  :is(
+    #musicDialog,
+    #musicPanel,
+    #readerDialog,
+    #readerPanel,
+    #readerSidebarPanel
+  )
   input.media-range[type="range"] {
   --range-rail: color-mix(in srgb, var(--ui-accent) 15%, var(--ui-surface));
   appearance: none;
@@ -80,6 +86,6 @@ body input.media-range:disabled {
   cursor: default;
 }
 body #readerDialog input.media-range,
-body #readerPanel input.media-range {
+body :is(#readerPanel, #readerSidebarPanel) input.media-range {
   width: 100%;
 }

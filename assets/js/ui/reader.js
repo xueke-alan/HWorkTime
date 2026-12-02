@@ -1,7 +1,61 @@
 "use strict";
+
+WorkTimeApp.ui.readerShelfState = function (snap, category, group, search) {
+  const books = Object.values(snap.state.books);
+  const query = search.trim().toLocaleLowerCase();
+  const matchesCategory = (book, key) =>
+    key === "all" ||
+    (key === "recent" && book.lastRead > 0) ||
+    (key === "favorites" && book.favorite) ||
+    book.status === key;
+  const results = books.filter(
+    (book) =>
+      (!query ||
+        (book.title + " " + book.author).toLocaleLowerCase().includes(query)) &&
+      matchesCategory(book, category) &&
+      (!group || book.group === group),
+  );
+  const byRecent = (a, b) => (b.lastRead || 0) - (a.lastRead || 0);
+  const sort = snap.settings.sort;
+  results.sort((a, b) =>
+    sort === "name"
+      ? a.title.localeCompare(b.title)
+      : sort === "author"
+        ? a.author.localeCompare(b.author)
+        : sort === "progress"
+          ? b.progress - a.progress
+          : byRecent(a, b),
+  );
+  const resume =
+    category === "all" && !group && !query
+      ? books
+          .filter(
+            (book) =>
+              book.lastRead > 0 &&
+              book.status === "reading" &&
+              snap.entries.has(book.id),
+          )
+          .sort(byRecent)[0]
+      : undefined;
+  return {
+    results,
+    resume,
+    empty: results.length
+      ? ""
+      : !books.length
+        ? "library"
+        : query
+          ? "search"
+          : "category",
+    countCategory: (key) =>
+      books.filter((book) => matchesCategory(book, key)).length,
+  };
+};
+
 /** Local library and reading desk, sharing the calendar workspace transition. */
 WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
   const enabled = () => location.hash === "#dev";
+  const runtime = WorkTimeApp.services.runtimeFolder;
   const t = (key, n) => {
     if (key === "choose")
       return WorkTimeApp.ui.runtimeFolderText("importFiles");
@@ -10,17 +64,11 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     if (["folder", "manage"].includes(key))
       return WorkTimeApp.ui.runtimeFolderText("folderLabel");
     if (["accessHint", "chooseHint"].includes(key))
-      return WorkTimeApp.services.runtimeFolder.state.status !== "available"
+      return runtime.state.status !== "available"
         ? ""
         : WorkTimeApp.ui.runtimeFolderText(
             key === "chooseHint" ? "emptyLibrary" : "mediaUnavailable",
           );
-    if (["emptyText", "empty", "emptyFolder", "folderHint"].includes(key))
-      return (
-        WorkTimeApp.ui.runtimeFolderText("location", { name: "ebooks/" }) +
-        " · " +
-        WorkTimeApp.ui.runtimeFolderText("importFiles")
-      );
     return WorkTimeApp.ui.readerText(key, n);
   };
   function updateRange(input) {
@@ -46,9 +94,6 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     exit: "chevron-left",
     sidebar: "right-panel-close",
     shelf: "library-books",
-    fullscreen: "expand-content",
-    minimize: "horizontal-rule",
-    expand: "expand-content",
     all: "apps",
     recent: "history",
     favorites: "heart",
@@ -83,17 +128,39 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     highlight: "highlighter",
     copy: "copy",
     more: "more-horiz",
+    covers: "apps",
+    list: "list-details",
+    clearSearch: "close",
+    showAll: "apps",
+    connectFolder: "link",
+    closeSidebar: "close",
+    closeSettings: "close",
+    expand: "window-maximize",
+    openReaderSidebar: "arrow-bar-to-up",
+    openLibrary: "library-books",
   };
-  function button(parent, key, action, id) {
-    const e = node("button", "reader-button", parent);
-    if (readerIcons[key]) {
-      const glyph = node("span", "reader-glyph", e);
-      glyph.innerHTML =
-        '<svg fill="currentColor" aria-hidden="true"><use href="#icon-' +
-        readerIcons[key] +
-        '"/></svg>';
+  function icon(parent, name) {
+    const glyph = node("span", "reader-glyph", parent);
+    glyph.innerHTML =
+      '<svg fill="currentColor" aria-hidden="true"><use href="#icon-' +
+      name +
+      '"/></svg>';
+    return glyph;
+  }
+  function button(parent, key, action, id, { mode = false } = {}) {
+    const e = node(
+      "button",
+      mode ? "reader-mode-button" : "reader-button",
+      parent,
+    );
+    if (mode) {
+      e.innerHTML = WorkTimeApp.ui
+        .createElements(document)
+        .icon(readerIcons[key]);
+    } else {
+      if (readerIcons[key]) icon(e, readerIcons[key]);
+      label(node("span", "reader-button-label", e), key);
     }
-    label(node("span", "reader-button-label", e), key);
     const accessible = () => {
       e.dataset.hintText = e.ariaLabel = t(key);
     };
@@ -105,7 +172,7 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     if (id) e.id = id;
     e.addEventListener("click", () => {
       controller.activity();
-      void action();
+      void action?.();
     });
     return e;
   }
@@ -143,22 +210,23 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
-  const shell = node("section", "game-shell reader-dialog");
+  const shell = node("section", "reader-dialog");
   shell.id = "readerDialog";
   shell.hidden = true;
   shell.tabIndex = -1;
-  shell.setAttribute("role", "dialog");
-  shell.setAttribute("aria-modal", "true");
-  shell.setAttribute("aria-labelledby", "readerTitle");
-  const surface = node("div", "game-surface", shell);
-  surface.ariaHidden = "true";
-  const header = node("header", "reader-header workspace-toolbar", shell);
-  const toolbarView = mountToolbar(header, (action) => {
-    controller.activity();
-    if (action === "exit") close();
-    if (action === "shelf") returnToShelf();
-    if (action === "sidebar") setSidebar(!sidebarVisible());
-  });
+  const header = node("div", "reader-header workspace-toolbar");
+  const minimizeHost = node("span", "hw-btn-mount");
+  const toolbarView = mountToolbar(
+    header,
+    (action) => {
+      controller.activity();
+      if (action === "exit") close();
+      if (action === "shelf") returnToShelf();
+      if (action === "sidebar") setSidebar(!sidebarVisible());
+      if (action === "minimize") void minimize();
+    },
+    minimizeHost,
+  );
   const sidebarToggle = header.querySelector("#readerSidebarToggle");
   const bookActions = node("details", "reader-book-actions", header);
   const bookActionsSummary = label(
@@ -185,29 +253,9 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
       });
   });
   button(bookActionsMenu, "exportNotes", exportNotes);
-  const minimizeButton = button(header, "minimize", minimize, "readerMinimize");
-  minimizeButton.classList.add("reader-icon-button");
-  button(
-    header,
-    "fullscreen",
-    async () => {
-      try {
-        if (document.fullscreenElement === shell)
-          await document.exitFullscreen();
-        else if (shell.requestFullscreen) await shell.requestFullscreen();
-        else throw Error();
-      } catch {
-        localStatus = t("fullscreenFailed");
-        render();
-      }
-    },
-    "readerFullscreen",
-  ).classList.add("reader-icon-button");
+  header.append(minimizeHost);
   for (const control of header.querySelectorAll(":scope > button"))
     control.classList.add("ui-button", "icon-only", "workspace-toolbar-action");
-  minimizeButton.replaceChildren(
-    WorkTimeApp.games.createIcon("horizontal-rule"),
-  );
   bookActionsSummary.classList.add("workspace-toolbar-action");
   const main = node("div", "reader-main", shell);
   const notices = node("div", "reader-notices", main);
@@ -219,8 +267,8 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
   const library = node("section", "reader-library", main);
   const librarySidebar = node("aside", "reader-library-sidebar", library);
   librarySidebar.id = "readerLibrarySidebar";
-  label(node("h3", "reader-sidebar-brand", librarySidebar), "shelf");
-  button(librarySidebar, "cancel", () => setSidebar(false)).classList.add(
+  label(node("h3", "reader-sidebar-brand", librarySidebar), "libraryFilters");
+  button(librarySidebar, "closeSidebar", () => setSidebar(false)).classList.add(
     "reader-icon-button",
     "reader-drawer-close",
   );
@@ -286,7 +334,7 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     sourceBar,
     "refresh",
     async () => {
-      if (!(await controller.refresh())) await choose();
+      if (!(await controller.refresh())) void importer.requestAccess();
     },
     "readerRefresh",
   );
@@ -314,23 +362,45 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
   const libraryMain = node("div", "reader-library-main", library);
   const libraryHeader = node("div", "reader-library-header", libraryMain);
   const libraryIntro = node("div", "", libraryHeader);
-  label(node("p", "reader-eyebrow", libraryIntro), "title");
   const categoryTitle = node("h3", "", libraryIntro),
     bookCount = node("p", "reader-book-count", libraryIntro);
+  categoryTitle.tabIndex = -1;
+  bookCount.setAttribute("role", "status");
+  const headerActions = node("div", "reader-library-actions", libraryHeader);
+  const libraryImport = button(
+    headerActions,
+    "choose",
+    choose,
+    "readerLibraryImport",
+  );
+  const libraryConnect = button(headerActions, "connectFolder", () =>
+    importer.requestAccess(),
+  );
+  libraryConnect.classList.add("reader-connect-action");
+  const statsBack = button(headerActions, "showAll", () => {
+    selectCategory("all");
+    categoryTitle.focus({ preventScroll: true });
+  });
+  const resumeCard = node("section", "reader-resume", libraryMain);
+  const resumeMark = icon(resumeCard, "menu-book");
+  const resumeInfo = node("div", "reader-resume-info", resumeCard);
+  label(node("h4", "", resumeInfo), "resumeTitle");
+  const resumeTitle = node("p", "reader-resume-title", resumeInfo);
+  const resumeMeter = node("progress", "", resumeInfo);
+  resumeMeter.max = 1;
+  bindings.push(() => (resumeMeter.ariaLabel = t("progress")));
+  const resumePercent = node("span", "reader-resume-percent", resumeCard);
+  let resumeBookId;
   const continueButton = button(
-    libraryHeader,
+    resumeCard,
     "continue",
-    () => {
-      const snap = controller.snapshot();
-      const book = Object.values(snap.state.books)
-        .filter((b) => snap.entries.has(b.id))
-        .sort((a, b) => (b.lastRead || 0) - (a.lastRead || 0))[0];
-      if (book) return open(book.id);
-    },
+    () => resumeBookId && open(resumeBookId, continueButton),
     "readerContinue",
   );
+  resumeMark.setAttribute("aria-hidden", "true");
   const filters = node("div", "reader-filters", libraryMain);
   const shelfQuery = field(filters, "searchBooks", "search");
+  icon(shelfQuery.parentElement, "search");
   shelfQuery.id = "readerBookSearch";
   shelfQuery.placeholder = t("searchBooks");
   bindings.push(() => (shelfQuery.placeholder = t("searchBooks")));
@@ -345,25 +415,46 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     ["recent", "name", "author", "progress"].map((x) => [x, x]),
     (value) => controller.settings({ sort: value }),
   );
-  const view = select(
-    filters,
-    "view",
-    [
-      ["covers", "covers"],
-      ["list", "list"],
-    ],
-    (value) => controller.settings({ view: value }),
-  );
+  const views = node("div", "reader-shelf-views", filters);
+  views.setAttribute("role", "group");
+  bindings.push(() => (views.ariaLabel = t("view")));
+  const viewButtons = ["covers", "list"].map((view) => {
+    const control = button(views, view, () => controller.settings({ view }));
+    control.classList.add("reader-icon-button");
+    return [view, control];
+  });
   const libraryScroll = node("div", "reader-library-content", libraryMain);
+  libraryScroll.append(resumeCard);
   const shelf = node("div", "reader-books", libraryScroll);
   const shelfView = toolbarView.mountShelf(shelf);
   shelf.id = "readerBooks";
-  const emptyAction = button(
-    libraryScroll,
+  const emptyState = node("section", "reader-shelf-empty", libraryScroll);
+  const emptyIcon = icon(emptyState, "library-books");
+  const emptyTitle = node("h4", "", emptyState);
+  const emptyMessage = node("p", "", emptyState);
+  const emptyActions = node("div", "reader-empty-actions", emptyState);
+  const emptyChoose = button(
+    emptyActions,
     "choose",
     choose,
     "readerEmptyChoose",
   );
+  const emptyFolder = button(emptyActions, "importFolder", () =>
+    importer.open(true),
+  );
+  const emptyConnect = button(emptyActions, "connectFolder", () =>
+    importer.requestAccess(),
+  );
+  emptyConnect.classList.add("reader-connect-action");
+  const clearQuery = button(emptyActions, "clearSearch", () => {
+    shelfQuery.value = "";
+    shelfQuery.oninput();
+    shelfQuery.focus({ preventScroll: true });
+  });
+  const showAll = button(emptyActions, "showAll", () => {
+    selectCategory("all");
+    categoryTitle.focus({ preventScroll: true });
+  });
   const standalonePanel = node(
     "section",
     "reader-standalone-panel",
@@ -389,12 +480,19 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
   }
   const panelHeader = node("div", "reader-panel-header", panel),
     panelTitle = node("h3", "", panelHeader);
-  button(panelHeader, "cancel", () => setSidebar(false)).classList.add(
+  panelTitle.id = "readerPanelTitle";
+  panel.setAttribute("aria-labelledby", panelTitle.id);
+  button(panelHeader, "closeSidebar", () => setSidebar(false)).classList.add(
     "reader-icon-button",
   );
   const panelContent = node("div", "reader-panel-content", panel);
   panelContent.id = "readerPanelContent";
   const readingMain = node("div", "reader-reading-main", body);
+  const openingNotice = label(
+    node("p", "reader-opening-notice", readingMain),
+    "opening",
+  );
+  openingNotice.setAttribute("role", "status");
   const viewport = node("div", "reader-viewport", readingMain);
   viewport.id = "readerViewport";
   viewport.tabIndex = 0;
@@ -429,12 +527,13 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
   const navigation = node("div", "reader-navigation", readingMain);
   const backButton = button(navigation, "back", () => controller.back());
   backButton.classList.add("reader-icon-button");
-  button(
+  const previousPage = button(
     navigation,
     "previous",
     () => controller.next(-1),
     "readerPrevious",
-  ).classList.add("reader-icon-button");
+  );
+  previousPage.classList.add("reader-icon-button");
   const progress = field(navigation, "progress", "range");
   progress.min = "0";
   progress.max = "1000";
@@ -443,24 +542,40 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
   progress.oninput = () => updateRange(progress);
   progress.onchange = () => controller.go(Number(progress.value) / 1000);
   const percent = node("output", "reader-percent", navigation);
-  button(
+  const nextPage = button(
     navigation,
     "next",
     () => controller.next(1),
     "readerNext",
-  ).classList.add("reader-icon-button");
+  );
+  nextPage.classList.add("reader-icon-button");
   const pageInput = field(navigation, "page", "number");
   pageInput.min = "1";
-  pageInput.onchange = () => controller.go({ page: Number(pageInput.value) });
+  pageInput.required = true;
+  const pageTotal = node("span", "reader-page-total", pageInput.parentElement);
+  pageTotal.id = "readerPageTotal";
+  pageInput.setAttribute("aria-describedby", pageTotal.id);
+  pageInput.onchange = () => {
+    if (pageInput.checkValidity())
+      void controller.go({ page: Number(pageInput.value) });
+    else pageInput.value = controller.snapshot().adapter?.position().page || 1;
+  };
   const drawerBackdrop = node("button", "reader-drawer-backdrop", main);
   drawerBackdrop.type = "button";
   drawerBackdrop.tabIndex = -1;
   drawerBackdrop.ariaLabel = t("cancel");
   drawerBackdrop.onclick = () => setSidebar(false);
-  const miniHost = document.getElementById("readerPanel");
-  const mini = node("div", "reader-mini", miniHost);
+  const sidebarApp = WorkTimeApp.ui.sidebarApps.forApp("reader");
+  const { mini: miniPanel, panel: sidebarPanel } = sidebarApp;
+  const sidebarHeading = node(
+    "div",
+    "reader-sidebar-heading-source",
+    sidebarPanel,
+  );
+  toolbarView.mountSidebarHeading(sidebarHeading);
+  const mini = node("div", "reader-mini", miniPanel);
+  const sidebar = node("div", "reader-mini", sidebarPanel);
   const miniHeader = node("header", "reader-mini-header", mini);
-  const miniTitle = node("h3", "reader-mini-title", miniHeader);
   const miniSettingsToggle = button(
     miniHeader,
     "settings",
@@ -470,9 +585,19 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
   miniSettingsToggle.classList.add("reader-icon-button");
   miniSettingsToggle.setAttribute("aria-expanded", "false");
   miniSettingsToggle.setAttribute("aria-controls", "readerMiniSettings");
-  button(miniHeader, "expand", expand, "readerMiniExpand").classList.add(
-    "reader-icon-button",
+  const miniSidebar = button(
+    miniHeader,
+    "openReaderSidebar",
+    undefined,
+    "readerMiniSidebar",
+    { mode: true },
   );
+  miniSidebar.dataset.sidebarAppExpand = "reader";
+  miniSidebar.setAttribute("aria-controls", sidebarPanel.id);
+  const miniExpand = button(miniHeader, "expand", expand, "readerMiniExpand", {
+    mode: true,
+  });
+  miniExpand.setAttribute("aria-controls", shell.id);
   const miniSettings = node("section", "reader-mini-settings", mini);
   miniSettings.id = "readerMiniSettings";
   miniSettings.hidden = true;
@@ -488,7 +613,7 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
   );
   miniSettingsTitle.id = "readerMiniSettingsTitle";
   miniSettings.setAttribute("aria-labelledby", miniSettingsTitle.id);
-  button(miniSettingsHeader, "cancel", () =>
+  button(miniSettingsHeader, "closeSettings", () =>
     setMiniSettings(false, true),
   ).classList.add("reader-icon-button");
   const miniSettingsFields = node(
@@ -534,26 +659,41 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     void controller.settings({ [key]: value });
   }
   function setMiniSettings(open, restoreFocus = false) {
+    const viewport = compactViewport();
     miniSettings.hidden = !open;
-    mini.classList.toggle("is-settings-open", open);
-    miniViewport.inert = open;
-    miniViewport.setAttribute("aria-hidden", String(open));
+    compactRoot().classList.toggle("is-settings-open", open);
+    viewport.inert = open;
+    viewport.setAttribute("aria-hidden", String(open));
     miniSettingsToggle.setAttribute("aria-expanded", String(open));
     renderMini(controller.snapshot());
     if (open) {
-      miniSettings
-        .querySelector("input:not(:disabled),select:not(:disabled)")
-        ?.focus({ preventScroll: true });
+      const firstField = miniFontSize.disabled
+        ? document.getElementById(miniFlow.id + "Trigger")
+        : miniFontSize;
+      (firstField || miniSettings.querySelector("button")).focus({
+        preventScroll: true,
+      });
     } else if (restoreFocus) miniSettingsToggle.focus({ preventScroll: true });
   }
-  const miniViewport = node(
-    "div",
-    "reader-viewport reader-mini-viewport",
-    mini,
+  function createCompactViewport(host, id) {
+    const viewport = node("div", "reader-viewport reader-mini-viewport", host);
+    viewport.id = id;
+    viewport.tabIndex = 0;
+    return viewport;
+  }
+  const miniViewport = createCompactViewport(mini, "readerMiniViewport");
+  const sidebarViewport = createCompactViewport(
+    sidebar,
+    "readerSidebarViewport",
   );
-  miniViewport.id = "readerMiniViewport";
-  miniViewport.tabIndex = 0;
-  const miniEmpty = label(node("p", "reader-mini-empty", mini), "miniEmpty");
+  const miniEmpty = node("div", "reader-mini-empty", mini);
+  icon(miniEmpty, "library-books");
+  label(node("h3", "", miniEmpty), "miniIdleTitle");
+  label(node("p", "", miniEmpty), "miniEmpty");
+  button(miniEmpty, "openLibrary", expand).setAttribute(
+    "aria-controls",
+    shell.id,
+  );
   const miniNavigation = node("div", "reader-mini-navigation", mini);
   const miniPrevious = button(
     miniNavigation,
@@ -581,6 +721,26 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
   miniNext.classList.add("reader-icon-button");
   const miniStatus = node("p", "reader-mini-status", mini);
   miniStatus.setAttribute("role", "status");
+  function compactRoot() {
+    return miniHeader.parentElement;
+  }
+  function compactPanel() {
+    return sidebarApp.mode === "sidebar" ? sidebarPanel : miniPanel;
+  }
+  function compactViewport() {
+    return sidebarApp.mode === "sidebar" ? sidebarViewport : miniViewport;
+  }
+  function moveCompactControls(root) {
+    if (compactRoot() === root) return;
+    if (!miniSettings.hidden) setMiniSettings(false);
+    root.append(
+      miniHeader,
+      miniSettings,
+      miniEmpty,
+      miniNavigation,
+      miniStatus,
+    );
+  }
   const importer = WorkTimeApp.ui.createRuntimeImport({
     host: shell,
     statusHost: notices,
@@ -603,7 +763,9 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
       render();
     }
   };
-  document.querySelector(".workspace").append(shell);
+  const workspace = document.querySelector(".workspace");
+  const leftPanel = workspace.querySelector(":scope > .work-main");
+  leftPanel.querySelector(".panel-content-viewport").append(shell);
   let panelName = "",
     panelSignature = "",
     shelfSignature = "",
@@ -622,7 +784,12 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
   const presentationReady = WorkTimeApp.services.readerStorage
     .readPresentation()
     .then((value) => {
-      presentation = value === "mini" || value === "full" ? "mini" : "full";
+      presentation =
+        value === "sidebar"
+          ? value
+          : value === "mini" || value === "full"
+            ? "mini"
+            : "full";
     })
     .catch(() => {
       presentationIssue = true;
@@ -638,13 +805,17 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
         render();
       });
   }
-  function miniVisible() {
-    const rect = miniViewport.getBoundingClientRect();
+  function compactVisible() {
+    const panel = compactPanel();
+    if (
+      panel.hidden ||
+      !shell.hidden ||
+      !miniSettings.hidden ||
+      panel.closest("[inert]")
+    )
+      return false;
+    const rect = compactViewport().getBoundingClientRect();
     return (
-      presentation === "mini" &&
-      shell.hidden &&
-      !miniHost.hidden &&
-      !miniHost.closest("[inert]") &&
       !document.querySelector("dialog:modal") &&
       rect.width > 0 &&
       rect.height > 0 &&
@@ -660,7 +831,7 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
         !mounting &&
         !document.hidden &&
         ((shell.dataset.state === "open" && presentation === "full") ||
-          miniVisible()),
+          compactVisible()),
     );
   }
   function renderEntry() {
@@ -668,24 +839,23 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     if (!entry) return;
     delete entry.dataset.hint;
     entry.dataset.hintText = entry.ariaLabel = t("title");
-    if (presentation === "mini") {
-      entry.setAttribute("role", "tab");
-      entry.removeAttribute("aria-haspopup");
-      entry.setAttribute("aria-controls", "readerPanel");
-      entry.setAttribute("aria-selected", String(!miniHost.hidden));
-      entry.tabIndex = 0;
-      if (!document.querySelector(".agenda-mode"))
-        entry.removeAttribute("aria-expanded");
-    } else {
-      entry.removeAttribute("role");
-      entry.removeAttribute("aria-selected");
-      entry.setAttribute("aria-haspopup", "dialog");
-      entry.setAttribute("aria-controls", "readerDialog");
-      entry.setAttribute("aria-expanded", String(expansion.isOpen));
-    }
+    if (presentation === "full") entry.setAttribute("aria-haspopup", "dialog");
+    else entry.removeAttribute("aria-haspopup");
+    entry.setAttribute(
+      "aria-controls",
+      { mini: miniPanel.id, sidebar: sidebarPanel.id, full: shell.id }[
+        presentation
+      ],
+    );
+    entry.setAttribute(
+      "aria-expanded",
+      String(!compactPanel().hidden || expansion.isOpen),
+    );
   }
   function renderMini(snap) {
-    if (miniHost.hidden && !miniSettings.hidden) setMiniSettings(false);
+    const viewport = compactViewport();
+    if ((compactPanel().hidden || !snap.current) && !miniSettings.hidden)
+      setMiniSettings(false);
     for (const [input, key] of [
       [miniFontSize, "fontSize"],
       [miniFont, "font"],
@@ -702,116 +872,171 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
           !!snap.adapter &&
           !snap.adapter.capabilities.reflow);
     }
-    miniViewport.setAttribute("aria-busy", String(mounting || snap.loading));
-    const recent =
-      snap.current ||
-      Object.values(snap.state.books).sort(
-        (a, b) => (b.lastRead || 0) - (a.lastRead || 0),
-      )[0];
-    miniTitle.textContent = recent?.title || t("title");
-    miniTitle.dataset.hintText = miniTitle.textContent;
-    miniEmpty.hidden =
-      !miniSettings.hidden || !!snap.current || snap.loading || mounting;
-    miniViewport.hidden = !snap.current && !snap.loading && !mounting;
-    const disabled = !snap.current || !snap.adapter || snap.loading || mounting;
+    viewport.setAttribute("aria-busy", String(mounting || snap.loading));
+    const book = snap.current;
+    const busy = snap.loading || mounting;
+    const hasBook = !!book || busy;
+    miniExpand.disabled = busy;
+
+    miniSidebar.disabled = miniExpand.disabled;
+    miniSettingsToggle.hidden = !hasBook;
+    miniSettingsToggle.disabled = busy || !snap.adapter;
+    miniEmpty.hidden = hasBook;
+    viewport.hidden = !hasBook;
+    miniNavigation.hidden = !book || !miniSettings.hidden;
+    const disabled = !book || !snap.adapter || busy;
     for (const element of [miniPrevious, miniNext, miniProgress])
       element.disabled = disabled;
     if (document.activeElement !== miniProgress)
-      miniProgress.value = Math.round((recent?.progress || 0) * 1000);
+      miniProgress.value = Math.round((book?.progress || 0) * 1000);
     updateRange(miniProgress);
-    miniPercent.textContent = Math.round((recent?.progress || 0) * 100) + "%";
+    miniPercent.textContent = Math.round((book?.progress || 0) * 100) + "%";
+    const unavailable =
+      snap.state.resumeBookId &&
+      !snap.scanning &&
+      !snap.entries.has(snap.state.resumeBookId);
     miniStatus.textContent =
       snap.storageIssue || presentationIssue
         ? t("storageIssue")
-        : mounting || snap.loading
-          ? t("opening")
-          : snap.message && snap.message !== "chooseHint" && snap.current
-            ? t(snap.message)
+        : !busy &&
+            (["openFailed", "drm"].includes(snap.message) ||
+              (book && snap.message))
+          ? t(snap.message)
+          : !hasBook && unavailable
+            ? t("miniUnavailable")
             : "";
     miniStatus.hidden = !miniStatus.textContent;
     const [bg, fg] = WorkTimeApp.services.readerAdapters.colors(snap.settings);
-    miniViewport.style.backgroundColor = bg;
-    miniViewport.style.color = fg;
-    miniViewport.ariaLabel = t("title");
+    viewport.style.backgroundColor = bg;
+    viewport.style.color = fg;
+    viewport.ariaLabel = book?.title || t("title");
     syncActivity();
   }
-  async function activateMini(revision, focus = true) {
+  sidebarApp.attach({
+    valid: enabled,
+    ready: waitForBook,
+    reparent(parent) {
+      return controller.reparentViewport(sidebarPanel, parent, sidebarViewport);
+    },
+    before(mode) {
+      rememberPresentation(mode);
+      mounting = !!controller.snapshot().current;
+      moveCompactControls(mode === "sidebar" ? sidebar : mini);
+    },
+    async mount(mode, valid) {
+      render();
+      try {
+        await controller.remount(compactViewport(), { mini: true });
+      } finally {
+        if (valid()) {
+          mounting = false;
+          render();
+        }
+      }
+    },
+    focusTarget: () =>
+      controller.snapshot().current ? compactViewport() : miniExpand,
+  });
+  function activateCompact(revision, options) {
+    if (revision !== presentationRevision || presentation === "full") return;
+    return sidebarApp.open(presentation, options);
+  }
+  function waitForBook() {
+    if (!controller.snapshot().loading) return;
+    return new Promise((resolve) => {
+      const unsubscribe = controller.subscribe(() => {
+        if (controller.snapshot().loading) return;
+        unsubscribe();
+        resolve();
+      });
+    });
+  }
+  function minimize({ focus = true } = {}) {
+    if (!enabled()) return;
+    if (sidebarApp.activeMode === "sidebar")
+      return sidebarApp.open("mini", { focus });
+    return minimizeFull();
+  }
+  async function minimizeFull() {
     if (
-      !enabled() ||
-      revision !== presentationRevision ||
-      presentation !== "mini"
+      shell.dataset.state !== "open" ||
+      controller.snapshot().loading ||
+      mounting
     )
       return;
-    mounting = !!controller.snapshot().current;
-    WorkTimeApp.ui.dateInfo.showReaderPanel();
-    render();
-    await controller.remount(miniViewport, { mini: true });
-    if (!enabled() || revision !== presentationRevision) return;
-    mounting = false;
-    render();
-    const bounds = miniHost.getBoundingClientRect();
-    if (!miniHost.hidden && (bounds.top >= innerHeight || bounds.bottom <= 0))
-      miniHost.scrollIntoView({ block: "nearest", behavior: "instant" });
-    if (
-      focus &&
-      !miniHost.hidden &&
-      !miniHost.closest("[inert]") &&
-      miniHost.getClientRects().length
-    )
-      (controller.snapshot().current
-        ? miniViewport
-        : document.getElementById("readerMiniExpand")
-      ).focus({ preventScroll: true });
-  }
-  async function minimize() {
-    if (controller.snapshot().loading || mounting) return;
     const revision = ++presentationRevision;
     pendingMini = revision;
     rememberPresentation("mini");
-    const closed = await close();
+    closeFull();
     if (!enabled() || revision !== presentationRevision) return;
-    if (!closed) {
-      pendingMini = null;
-      rememberPresentation("full");
-      render();
-      return;
-    }
     if (!expansion.isOpen && pendingMini === revision) {
       pendingMini = null;
-      await activateMini(revision);
+      await activateCompact(revision, { instant: true });
     }
   }
   async function expand() {
-    if (!enabled()) return;
+    if (!enabled() || (expansion.isOpen && shell.dataset.state !== "closing"))
+      return;
+    sidebarApp.cancel();
     const revision = ++presentationRevision;
     pendingMini = null;
-    ++closeRevision;
-    await presentationReady;
-    await WorkTimeApp.services.assets.style("assets/css/reader.css");
-    await controller.ready;
-    if (!enabled() || revision !== presentationRevision) return;
-    desktopSidebar = controller.snapshot().settings.sidebarOpen !== false;
-    mounting = !!controller.snapshot().current;
-    expansion.open();
-    if (!expansion.isOpen) {
-      mounting = false;
+    const current = () => enabled() && revision === presentationRevision;
+    let opening;
+    let remount;
+    const reportFailure = (error) => {
+      if (!current()) return;
+      localStatus = t("loadFailed");
       render();
-      return;
+      const entry = document.getElementById("readerOpen");
+      entry?.setAttribute("data-hint-text", localStatus);
+      const status = entry?.querySelector('[role="status"]');
+      if (status) status.textContent = localStatus;
+      console.error(error);
+    };
+    const mountReader = () => {
+      if (!current()) return;
+      const snap = controller.snapshot();
+      desktopSidebar = snap.settings.sidebarOpen !== false;
+      mounting = !!snap.current;
+      rememberPresentation("full");
+      sidebarApp.close({ instant: true, focus: false });
+      render();
+      // The book needs a measurable viewport before its renderer can move.
+      remount = controller
+        .remount(viewport, { mini: false })
+        .catch(reportFailure)
+        .finally(() => {
+          if (!current()) return;
+          mounting = false;
+          render();
+        });
+    };
+    const enter = () => {
+      if (!current()) return;
+      opening = expansion
+        .open(() => mountReader)
+        .then(() => remount)
+        .catch(reportFailure);
+      return opening;
+    };
+    try {
+      await presentationReady;
+      await WorkTimeApp.services.assets.style("assets/css/reader.css");
+      await controller.ready;
+      if (!current()) return;
+      const navigation = WorkTimeApp.ui.workspaceSettingsNavigation;
+      if (navigation) navigation.requestSettingsLeave(enter);
+      else enter();
+      await opening;
+    } catch (error) {
+      reportFailure(error);
     }
-    rememberPresentation("full");
-    WorkTimeApp.ui.dateInfo.rememberMedia("reader");
-    WorkTimeApp.ui.dateInfo.hideReaderPanel();
-    render();
-    await controller.remount(viewport, { mini: false });
-    if (!enabled() || revision !== presentationRevision) return;
-    mounting = false;
-    render();
   }
   let desktopSidebar = true,
     drawerOpen = false,
     shelfScroll = 0,
-    groupSignature = "",
-    closeRevision = 0;
+    shelfOpener = null,
+    groupSignature = "";
   const mobile = matchMedia("(max-width: 700px)");
   const narrow = () => mobile.matches;
   const isReading = () => {
@@ -821,15 +1046,18 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
   const sidebarVisible = () =>
     narrow() ? drawerOpen : isReading() ? desktopSidebar : true;
   function setSidebar(value) {
+    const wasOpen = sidebarVisible();
+    const active = isReading() ? panel : librarySidebar;
+    const restoreFocus =
+      !value &&
+      ((narrow() && wasOpen) || active.contains(document.activeElement));
     if (narrow()) drawerOpen = value;
     else {
       desktopSidebar = value;
       void controller.settings({ sidebarOpen: value });
     }
-    const active = isReading() ? panel : librarySidebar;
-    if (!value && active.contains(document.activeElement))
-      sidebarToggle.focus({ preventScroll: true });
     render();
+    if (restoreFocus) sidebarToggle.focus({ preventScroll: true });
     if (value && narrow())
       (
         active.querySelector('[aria-pressed="true"]') ||
@@ -853,7 +1081,18 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     panelSignature = "";
     await controller.closeBook({ forget: true });
     libraryScroll.scrollTop = shelfScroll;
-    requestAnimationFrame(() => (libraryScroll.scrollTop = shelfScroll));
+    restoreShelfFocus();
+  }
+  function restoreShelfFocus() {
+    const target =
+      shelfOpener?.isConnected &&
+      !shelfOpener.closest("[hidden]") &&
+      !shelfOpener.disabled
+        ? shelfOpener
+        : filters.hidden
+          ? categoryTitle
+          : shelfQuery;
+    target.focus({ preventScroll: true });
   }
   async function navigate(location) {
     await controller.go(location);
@@ -862,40 +1101,37 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
       viewport.focus({ preventScroll: true });
     }
   }
-  async function close() {
-    const revision = ++closeRevision;
+  function closeCompact() {
+    if (compactPanel().hidden) return;
+    ++presentationRevision;
+    pendingMini = null;
+    mounting = false;
+    dialogPending?.(null);
+    sidebarApp.close();
     void controller.flush();
-    if (document.fullscreenElement === shell) {
-      try {
-        await document.exitFullscreen();
-        await new Promise((resolve) => {
-          let previous = "",
-            stable = 0,
-            frames = 0;
-          function frame() {
-            const r = shell.getBoundingClientRect(),
-              current = [r.x, r.y, r.width, r.height].join(":");
-            stable = current === previous ? stable + 1 : 0;
-            previous = current;
-            if (++frames >= 12 || stable >= 2) resolve();
-            else requestAnimationFrame(frame);
-          }
-          requestAnimationFrame(frame);
-        });
-      } catch {
-        localStatus = t("fullscreenFailed");
-        render();
-        return false;
-      }
-    }
-    if (revision === closeRevision) expansion.close();
-    return revision === closeRevision;
+    if (shell.dataset.state === "opening") closeFull();
+  }
+  function close() {
+    if (!compactPanel().hidden) return closeCompact();
+    ++presentationRevision;
+    pendingMini = null;
+    mounting = false;
+    sidebarApp.close({ instant: true, focus: false });
+    closeFull();
+  }
+  function closeFull() {
+    void controller.flush();
+    void expansion.close();
   }
   let dialogPending = null;
   async function ask(key, initial = "", type = "text") {
     if (dialogPending) dialogPending(null);
     return new Promise((resolve) => {
-      const modal = node("dialog", "reader-prompt", shell),
+      const modal = node(
+          "dialog",
+          "reader-prompt",
+          compactPanel().hidden ? shell : compactRoot(),
+        ),
         form = node("form", "", modal);
       form.method = "dialog";
       const heading = node("h3", "", form, t(key));
@@ -935,9 +1171,10 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     localStatus = "";
     importer.open();
   }
-  async function open(id) {
+  async function open(id, trigger) {
     thumbnailObserver?.disconnect();
     shelfScroll = libraryScroll.scrollTop;
+    shelfOpener = trigger;
     panelName = "toc";
     panelSignature = "";
     desktopSidebar = controller.snapshot().settings.sidebarOpen !== false;
@@ -945,9 +1182,11 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     localStatus = "";
     desk.hidden = false;
     library.hidden = true;
-    await controller.open(id, viewport, password);
+    const opened = await controller.open(id, viewport, password);
     render();
-    viewport.focus({ preventScroll: true });
+    if (opened && controller.snapshot().current?.id === id)
+      viewport.focus({ preventScroll: true });
+    else if (!library.hidden) restoreShelfFocus();
   }
   function chapter(direction) {
     const snap = controller.snapshot(),
@@ -999,16 +1238,10 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     }
     render();
   }
-  function renderNavigation(snap) {
+  function renderNavigation(snap, model) {
     const books = Object.values(snap.state.books);
     for (const [key, { b, count }] of categoryButtons) {
-      count.textContent = books.filter(
-        (book) =>
-          key === "all" ||
-          (key === "recent" && book.lastRead) ||
-          (key === "favorites" && book.favorite) ||
-          book.status === key,
-      ).length;
+      count.textContent = model.countCategory(key);
       b.setAttribute(
         "aria-pressed",
         String(
@@ -1022,7 +1255,6 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     const signature = JSON.stringify([
       snap.state.groups,
       books.map((b) => b.group),
-      groupFilter.value,
       WorkTimeApp.i18n.language,
     ]);
     if (groupSignature !== signature) {
@@ -1035,7 +1267,6 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
         b.querySelector(".reader-button-label").textContent = group;
         b.dataset.hintText = b.ariaLabel = group;
         b.classList.add("reader-nav-button");
-        b.setAttribute("aria-pressed", String(groupFilter.value === group));
         node(
           "span",
           "reader-nav-count",
@@ -1044,6 +1275,11 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
         );
       }
     }
+    for (const item of groupNav.querySelectorAll("button"))
+      item.setAttribute(
+        "aria-pressed",
+        String(panelName !== "stats" && item.ariaLabel === groupFilter.value),
+      );
     removeGroup.hidden = !groupFilter.value;
     categoryTitle.textContent =
       panelName === "stats"
@@ -1051,15 +1287,28 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
         : groupFilter.value ||
           t(filter.value === "all" ? "shelf" : filter.value);
     standalonePanel.hidden = panelName !== "stats";
-    shelf.hidden = filters.hidden = panelName === "stats";
-    emptyAction.hidden = panelName === "stats" || books.length > 0;
   }
   function renderShelf(snap) {
+    if (groupFilter.value && !snap.state.groups.includes(groupFilter.value))
+      groupFilter.value = "";
+    const folder = runtime.state;
+    const stats = panelName === "stats";
+    const hasBooks = Object.keys(snap.state.books).length > 0;
+    const hasAccess = folder.status === "available";
+    const canConnect = folder.supported && !hasAccess;
+    libraryImport.hidden = stats || !hasBooks || !hasAccess;
+    libraryConnect.hidden = stats || !hasBooks || !canConnect;
+    emptyConnect.disabled = libraryConnect.disabled =
+      folder.busy || importer.isImporting;
+    statsBack.hidden = !stats;
+    bookCount.hidden = stats;
+    filters.hidden = stats || !hasBooks;
     const signature = JSON.stringify([
       Object.values(snap.state.books).map((b) => [
         b.id,
         b.title,
         b.author,
+        b.format,
         b.progress,
         b.favorite,
         b.group,
@@ -1067,88 +1316,125 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
         b.lastRead,
       ]),
       snap.state.groups,
-      snap.entries.size,
-      [...snap.covers.keys()],
+      [...snap.entries.keys()],
+      [...snap.covers],
       shelfQuery.value,
       filter.value,
       groupFilter.value,
       snap.settings.view,
       snap.settings.sort,
       WorkTimeApp.i18n.language,
+      stats,
+      hasAccess,
+      canConnect,
+      snap.scanning,
     ]);
     if (signature === shelfSignature) return;
     const active = document.activeElement,
-      focusedBook = active?.closest(".reader-book"),
+      focusedBook = active?.closest(".reader-book,.reader-card-editor"),
       focusedId = focusedBook?.dataset.bookId;
     shelfSignature = signature;
     shelf.dataset.view = snap.settings.view;
-
-    const query = shelfQuery.value.trim().toLocaleLowerCase();
-    const books = Object.values(snap.state.books).filter(
-      (b) =>
-        (!query ||
-          (b.title + " " + b.author).toLocaleLowerCase().includes(query)) &&
-        (filter.value === "all" ||
-          (filter.value === "recent" && b.lastRead) ||
-          (filter.value === "favorites" && b.favorite) ||
-          b.status === filter.value) &&
-        (!groupFilter.value || b.group === groupFilter.value),
+    const model = WorkTimeApp.ui.readerShelfState(
+      snap,
+      filter.value,
+      groupFilter.value,
+      shelfQuery.value,
     );
-    books.sort((a, b) =>
-      snap.settings.sort === "name"
-        ? a.title.localeCompare(b.title)
-        : snap.settings.sort === "author"
-          ? a.author.localeCompare(b.author)
-          : snap.settings.sort === "progress"
-            ? b.progress - a.progress
-            : (b.lastRead || 0) - (a.lastRead || 0),
-    );
-    bookCount.textContent = t("bookCount").replace("{n}", books.length);
+    const { results, resume, empty } = model;
+    renderNavigation(snap, model);
+    for (const [value, control] of viewButtons)
+      control.setAttribute(
+        "aria-pressed",
+        String(value === snap.settings.view),
+      );
+    const count = t("bookCount").replace("{n}", results.length);
+    if (bookCount.textContent !== count) bookCount.textContent = count;
+    resumeCard.hidden = stats || !resume;
+    resumeBookId = resume?.id;
+    if (resume) {
+      resumeTitle.textContent = resume.title;
+      resumeMeter.value = resume.progress || 0;
+      resumePercent.textContent = Math.round(resumeMeter.value * 100) + "%";
+      continueButton.ariaLabel = t("continue") + " · " + resume.title;
+    }
+    shelf.hidden = stats || !!empty;
+    emptyState.hidden = stats || !empty;
+    if (!emptyState.hidden) {
+      const isLibrary = empty === "library";
+      const isSearch = empty === "search";
+      const scanning = isLibrary && snap.scanning;
+      emptyIcon
+        .querySelector("use")
+        .setAttribute(
+          "href",
+          isSearch ? "#icon-search" : "#icon-library-books",
+        );
+      emptyTitle.textContent = t(
+        scanning
+          ? "scanning"
+          : isLibrary
+            ? "emptyShelf"
+            : isSearch
+              ? "noResults"
+              : "emptyCategory",
+      );
+      emptyMessage.textContent = t(
+        scanning
+          ? "scanShelfHint"
+          : isLibrary
+            ? "emptyShelfHint"
+            : isSearch
+              ? "searchEmptyHint"
+              : "categoryEmptyHint",
+      );
+      emptyChoose.hidden = emptyFolder.hidden =
+        !isLibrary || scanning || !hasAccess;
+      emptyConnect.hidden = !isLibrary || scanning || !canConnect;
+      clearQuery.hidden = !isSearch;
+      showAll.hidden = empty !== "category";
+    }
     shelfView.render({
-      books: books.map((book) => ({
+      books: results.map((book) => ({
         ...book,
         cover: snap.covers.get(book.id),
         available: snap.entries.has(book.id),
       })),
       groups: snap.state.groups,
-      empty: Object.keys(snap.state.books).length ? "noResults" : "chooseHint",
       text: t,
       open,
       update: (id, changes) => controller.updateBook(id, changes),
     });
-    if (focusedId && !books.some((book) => book.id === focusedId))
+    if (focusedId && !results.some((book) => book.id === focusedId))
       shelfQuery.focus({ preventScroll: true });
   }
   function settingUI(snap, parent) {
     const s = snap.settings,
       reflow = snap.adapter?.capabilities.reflow;
-    const set = (key, options) => {
-      const e = select(parent, key, options, (value) =>
+    const section = (key) => {
+      const group = node("section", "reader-settings-group", parent);
+      node("h4", "", group, t(key));
+      return node("div", "reader-settings-fields", group);
+    };
+    const set = (host, key, options) => {
+      const e = select(host, key, options, (value) =>
         controller.settings({ [key]: value }),
       );
       e.value = s[key];
       return e;
     };
-    set("flow", [
+    const layoutSettings = section("readingLayout");
+    set(layoutSettings, "flow", [
       ["pages", "pages"],
       ["scroll", "scroll"],
     ]);
-    set(
-      "theme",
-      ["light", "sepia", "dark", "custom"].map((x) => [x, x]),
-    );
-    for (const key of ["background", "foreground"]) {
-      const e = field(parent, key, "color");
-      e.value = /^#[a-f\d]{6}$/i.test(s[key]) ? s[key] : "#ffffff";
-      e.onchange = () =>
-        controller.settings({ [key]: e.value, theme: "custom" });
-    }
     if (reflow) {
       set(
+        layoutSettings,
         "font",
         ["serif", "sans", "mono"].map((x) => [x, x]),
       );
-      set("spread", [
+      set(layoutSettings, "spread", [
         ["single", "single"],
         ["double", "double"],
       ]);
@@ -1159,7 +1445,7 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
         ["margin", 8, 100, 4],
         ["width", 360, 1400, 40],
       ]) {
-        const e = field(parent, key, "number");
+        const e = field(layoutSettings, key, "number");
         e.min = min;
         e.max = max;
         e.step = step;
@@ -1170,9 +1456,23 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
         };
       }
     }
+    const appearanceSettings = section("appearance");
+    const theme = set(
+      appearanceSettings,
+      "theme",
+      ["light", "sepia", "dark", "custom"].map((x) => [x, x]),
+    );
+    for (const key of ["background", "foreground"]) {
+      const e = field(appearanceSettings, key, "color");
+      e.value = /^#[a-f\d]{6}$/i.test(s[key]) ? s[key] : "#ffffff";
+      e.onchange = () => {
+        theme.value = "custom";
+        void controller.settings({ [key]: e.value, theme: "custom" });
+      };
+    }
     if (snap.adapter?.capabilities.encoding) {
       const e = select(
-        parent,
+        section("formatSettings"),
         "encoding",
         [
           ["auto", "auto"],
@@ -1186,7 +1486,8 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
       e.value = snap.current.encoding || "auto";
     }
     if (snap.adapter?.capabilities.pdf) {
-      set("zoom", [
+      const formatSettings = section("formatSettings");
+      set(formatSettings, "zoom", [
         ["width", "fitWidth"],
         ["page", "fitPage"],
         ["0.5", "=50%"],
@@ -1195,7 +1496,7 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
         ["2", "=200%"],
         ["3", "=300%"],
       ]);
-      button(parent, "rotate", () =>
+      button(formatSettings, "rotate", () =>
         controller.settings({
           rotation: (controller.snapshot().settings.rotation + 90) % 360,
         }),
@@ -1223,13 +1524,20 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
       streak++;
       day.setDate(day.getDate() - 1);
     }
-    node("h3", "", parent, t("stats"));
-    node(
-      "p",
-      "reader-stat-total",
-      parent,
-      `${Math.floor(seconds / 60)} ${t("minutes")} · ${streak} ${t("days")} · ${Object.values(state.books).filter((b) => b.status === "finished").length} ${t("finished")}`,
-    );
+    const summary = node("dl", "reader-stat-totals", parent);
+    for (const [key, value] of [
+      ["minutes", Math.floor(seconds / 60)],
+      ["days", streak],
+      [
+        "finished",
+        Object.values(state.books).filter((b) => b.status === "finished")
+          .length,
+      ],
+    ]) {
+      const metric = node("div", "", summary);
+      node("dt", "", metric, t(key));
+      node("dd", "", metric, value.toLocaleString(WorkTimeApp.i18n.language));
+    }
     for (const [date, value] of entries)
       node(
         "p",
@@ -1250,7 +1558,13 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
       snap.current?.id,
       snap.current?.annotations,
       snap.current?.bookmarks,
-      panelName === "stats" ? snap.state.daily : null,
+      panelName === "stats"
+        ? [
+            snap.state.daily,
+            Object.values(snap.state.books).map((b) => b.status),
+          ]
+        : null,
+      !!snap.adapter,
       WorkTimeApp.i18n.language,
     ]);
     if (signature === panelSignature) return;
@@ -1263,7 +1577,8 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
       stats(parent, snap.state);
       return;
     }
-    if (!snap.current) return;
+    if (!snap.current || !snap.adapter) return;
+    panelContent.dataset.panel = panelName;
     if (panelName === "settings") settingUI(snap, parent);
     if (panelName === "toc") {
       const chapterNav = node("div", "reader-chapter-nav", parent);
@@ -1406,10 +1721,12 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
       reading = !!snap.current || snap.loading;
     renderEntry();
     renderMini(snap);
-    minimizeButton.disabled = snap.loading || mounting;
     library.hidden = reading;
     desk.hidden = !reading;
     bookActions.hidden = !snap.current;
+    viewport.setAttribute("aria-busy", String(snap.loading || mounting));
+    openingNotice.hidden =
+      !mounting || presentation !== "full" || shell.dataset.state === "closing";
     const visible = sidebarVisible();
     shell.dataset.sidebar = String(visible);
     librarySidebar.hidden = !visible;
@@ -1420,6 +1737,7 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
       visible,
       reading ? panel.id : librarySidebar.id,
       snap.current?.title || "",
+      snap.loading || mounting,
     );
     drawerBackdrop.hidden = !narrow() || !visible;
     libraryMain.inert = !reading && narrow() && visible;
@@ -1429,7 +1747,10 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     status.textContent =
       localStatus ||
       (snap.message &&
-      !(snap.message === "chooseHint" && !Object.keys(snap.state.books).length)
+      !(
+        ["chooseHint", "empty"].includes(snap.message) &&
+        !Object.keys(snap.state.books).length
+      )
         ? t(snap.message) +
           (snap.scanning ? ` ${snap.count}/${snap.total}` : "")
         : "");
@@ -1437,20 +1758,17 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     notices.hidden =
       !status.textContent &&
       !snap.storageIssue &&
+      !presentationIssue &&
       !snap.scanning &&
       !importer.hasFeedback;
     warning.hidden = !snap.storageIssue && !presentationIssue;
     cancelScan.hidden = !snap.scanning;
 
-    continueButton.disabled = !snap.entries.size;
-    directory.textContent = snap.state.directory || "EPUB · TXT · PDF";
+    directory.textContent =
+      snap.state.directory ||
+      WorkTimeApp.ui.runtimeFolderText("location", { name: "ebooks/" });
     sort.value = snap.settings.sort;
-    view.value = snap.settings.view;
-    if (!reading) {
-      renderNavigation(snap);
-      renderShelf(snap);
-    }
-    bookCount.hidden = panelName === "stats";
+    if (!reading) renderShelf(snap);
     backButton.disabled = !snap.canBack;
     addBookmark.disabled = !snap.current;
     markFinished.setAttribute(
@@ -1459,7 +1777,8 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     );
     selectionBar.hidden = !snap.selection || !snap.current;
     selectedText.textContent = snap.selection?.text.slice(0, 80) || "";
-    progress.disabled = !snap.current;
+    progress.disabled = !snap.current || snap.loading || mounting;
+    previousPage.disabled = nextPage.disabled = progress.disabled;
     if (document.activeElement !== progress)
       progress.value = Math.round((snap.current?.progress || 0) * 1000);
     updateRange(progress);
@@ -1467,6 +1786,7 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     pageInput.parentElement.hidden = !snap.adapter?.capabilities.pdf;
     if (snap.adapter?.capabilities.pdf) {
       pageInput.max = snap.adapter.total;
+      pageTotal.textContent = "/ " + snap.adapter.total;
       if (document.activeElement !== pageInput)
         pageInput.value = snap.adapter.position().page;
     }
@@ -1477,45 +1797,64 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     viewport.style.color = fg;
     renderPanel(snap);
   }
-  const expansion = WorkTimeApp.ui.createWorkspaceExpansion({
+  const expansion = WorkTimeApp.ui.createWorkspacePageTransition({
+    document,
+    window,
+    workspace,
+    panel: leftPanel,
     shell,
-    header,
-    content: main,
-    returnFocus: () => document.getElementById("readerOpen"),
-    onChange() {
-      // Prepare the revealed sidebar before the closing animation fades it in.
-      // Keep the book in the full workspace until that animation has finished.
-      if (shell.dataset.state === "closing" && pendingMini !== null) {
-        mounting = !!controller.snapshot().current;
-        WorkTimeApp.ui.dateInfo.showReaderPanel();
+    toolbar: header,
+    viewport: main,
+    titleId: "readerTitle",
+    closeSettings: (options) =>
+      WorkTimeApp.ui.workspaceSettingsNavigation?.closeSettings(options),
+    returnFocus: () =>
+      compactPanel().hidden
+        ? document.getElementById("readerOpen")
+        : miniExpand,
+    onEscape: close,
+    onFadeOut() {
+      if (pendingMini !== null && enabled()) {
+        void activateCompact(pendingMini, { instant: true, focus: false });
       }
-      if (!expansion.isOpen && pendingMini !== null) {
-        const revision = pendingMini;
-        pendingMini = null;
-        void activateMini(revision);
-      }
-      if (shell.dataset.state === "closing" || !expansion.isOpen) {
+    },
+    onChange(state) {
+      if (state === "closing") {
+        if (pendingMini !== null) mounting = !!controller.snapshot().current;
         thumbnailObserver?.disconnect();
         ++thumbnailToken;
         ++searchToken;
         controller.cancelSearch();
         if (panelName === "thumbnails") panelSignature = "";
       }
+      if (state === "closed") {
+        mounting = false;
+        const revision = pendingMini;
+        pendingMini = null;
+        if (revision !== null)
+          void activateCompact(revision, { instant: true });
+      }
       render();
     },
   });
+  header.addEventListener("pointerdown", () => controller.activity());
   shell.addEventListener("pointerdown", () => controller.activity());
   shell.addEventListener("readeractivity", () => controller.activity());
   shell.addEventListener("wheel", () => controller.activity(), {
     passive: true,
   });
-  for (const name of ["pointerdown", "readeractivity", "wheel"])
-    mini.addEventListener(name, () => controller.activity(), { passive: true });
-  mini.addEventListener("keydown", (event) => {
+  function onCompactKeydown(event) {
     controller.activity();
-    if (event.key === "Escape" && !miniSettings.hidden) {
+    if (
+      event.defaultPrevented ||
+      event.target.closest("dialog") ||
+      event.target.closest('[role="combobox"][aria-expanded="true"]')
+    )
+      return;
+    if (event.key === "Escape") {
       event.preventDefault();
-      setMiniSettings(false, true);
+      if (!miniSettings.hidden) setMiniSettings(false, true);
+      else closeCompact();
       return;
     }
     if (
@@ -1535,16 +1874,35 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
       event.preventDefault();
       void controller.next(-1);
     }
-  });
-  shell.addEventListener("keydown", (e) => {
+  }
+  for (const root of [mini, sidebar]) {
+    for (const name of ["pointerdown", "readeractivity", "wheel"])
+      root.addEventListener(name, () => controller.activity(), {
+        passive: true,
+      });
+    root.addEventListener("keydown", onCompactKeydown);
+  }
+  function onWorkspaceKeydown(e) {
     controller.activity();
-    if (e.target.closest?.("dialog")) return;
+    if (
+      e.defaultPrevented ||
+      e.target.closest?.("dialog") ||
+      (e.key === "Escape" &&
+        e.target.closest?.('[role="combobox"][aria-expanded="true"]'))
+    )
+      return;
     if (narrow() && drawerOpen && e.key === "Tab") {
       const aside = isReading() ? panel : librarySidebar;
       const focusable = [
-        ...aside.querySelectorAll("button,summary,input,select,textarea"),
+        ...aside.querySelectorAll(
+          "button,summary,input,select,textarea,[role=combobox]",
+        ),
       ].filter(
-        (element) => !element.disabled && element.getClientRects().length,
+        (element) =>
+          !element.disabled &&
+          element.getAttribute("aria-disabled") !== "true" &&
+          element.tabIndex >= 0 &&
+          element.getClientRects().length,
       );
       const at = focusable.indexOf(document.activeElement);
       if (e.shiftKey ? at <= 0 : at < 0 || at === focusable.length - 1) {
@@ -1564,9 +1922,16 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     }
     if (e.key === "Escape") {
       e.preventDefault();
-      const details = [...shell.querySelectorAll("details[open]")];
+      const details = [
+        ...header.querySelectorAll("details[open]"),
+        ...shell.querySelectorAll("details[open]"),
+      ];
       if (details.length) {
+        const focused = details.find((element) =>
+          element.contains(document.activeElement),
+        );
         details.forEach((d) => (d.open = false));
+        focused?.querySelector("summary")?.focus({ preventScroll: true });
         return;
       }
       if (narrow() && drawerOpen) setSidebar(false);
@@ -1590,7 +1955,9 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
       e.preventDefault();
       void controller.next(-1);
     }
-  });
+  }
+  shell.addEventListener("keydown", onWorkspaceKeydown);
+  header.addEventListener("keydown", onWorkspaceKeydown);
   let resizeTimer;
   const observer = new ResizeObserver(() => {
     clearTimeout(resizeTimer);
@@ -1599,7 +1966,7 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
       if (
         !mounting &&
         snap.adapter &&
-        ((presentation === "full" && expansion.isOpen) || miniVisible())
+        ((presentation === "full" && expansion.isOpen) || compactVisible())
       )
         void controller.resize();
       syncActivity();
@@ -1607,23 +1974,18 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
   });
   observer.observe(viewport);
   observer.observe(miniViewport);
+  observer.observe(sidebarViewport);
   const visibility = new IntersectionObserver(() => syncActivity());
   visibility.observe(miniViewport);
-  const covered = new MutationObserver(() => syncActivity());
-  covered.observe(miniHost.closest(".editor"), {
-    attributes: true,
-    attributeFilter: ["inert", "class"],
-  });
+  visibility.observe(sidebarViewport);
   document.addEventListener("focusin", () => syncActivity());
   mobile.addEventListener("change", () => {
     drawerOpen = false;
     render();
   });
   document.addEventListener("pointerdown", (event) => {
-    for (const detail of shell.querySelectorAll(
-      ".reader-card-more[open],.reader-book-actions[open]",
-    ))
-      if (!detail.contains(event.target)) detail.open = false;
+    if (bookActions.open && !bookActions.contains(event.target))
+      bookActions.open = false;
   });
   document.addEventListener("visibilitychange", () => {
     syncActivity();
@@ -1632,31 +1994,31 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
   window.addEventListener("pagehide", () => void controller.flush());
   registerBindings = false;
   controller.subscribe(render);
+  runtime.subscribe(render);
   return {
     get isMini() {
-      return presentation === "mini";
+      return sidebarApp.activeMode === "mini";
     },
-    async open({ mini: compact = false, restore = false } = {}) {
+    get isSidebar() {
+      return sidebarApp.activeMode === "sidebar";
+    },
+    async open({ mini: compact = false } = {}) {
       const request = presentationRevision;
       if (!enabled()) return;
       await presentationReady;
       await WorkTimeApp.services.assets.style("assets/css/reader.css");
       await controller.ready;
       if (!enabled() || request !== presentationRevision) return;
-      if (restore && !WorkTimeApp.ui.dateInfo.isActive("reader")) return;
       if (compact) rememberPresentation("mini");
       this.refresh();
-      if (presentation === "mini") {
+      if (presentation !== "full") {
         if (expansion.isOpen) await minimize();
         else {
           const revision = ++presentationRevision;
-          await activateMini(revision, !restore);
-          if (resumePending && revision === presentationRevision) {
+          const opened = await activateCompact(revision);
+          if (opened && resumePending && revision === presentationRevision) {
             await controller.libraryReady;
-            if (
-              revision !== presentationRevision ||
-              (restore && !WorkTimeApp.ui.dateInfo.isActive("reader"))
-            )
+            if (revision !== presentationRevision || compactPanel().hidden)
               return;
             const snap = controller.snapshot();
             const id =
@@ -1668,7 +2030,7 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
             if (!snap.current && id && snap.entries.has(id)) {
               resumePending = !(await controller.open(
                 id,
-                miniViewport,
+                compactViewport(),
                 password,
               ));
             } else if (snap.current || !id) resumePending = false;
@@ -1682,17 +2044,19 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
       mounting = false;
       controller.setActive(false);
       controller.cancelSearch();
-      if (expansion.isOpen) void close();
+      closeCompact();
+      if (expansion.isOpen) closeFull();
     },
     close,
     minimize,
     expand,
+    expandSidebar: (options) => sidebarApp.open("sidebar", options),
     refresh() {
       libraryNav.ariaLabel = t("shelf");
       groupNav.ariaLabel = t("groups");
       toolbar.ariaLabel = t("title");
       selectionBar.ariaLabel = t("notes");
-      drawerBackdrop.ariaLabel = t("cancel");
+      drawerBackdrop.ariaLabel = t("closeSidebar");
       viewport.ariaLabel = t("title");
       if (lastLanguage !== WorkTimeApp.i18n.language) {
         lastLanguage = WorkTimeApp.i18n.language;

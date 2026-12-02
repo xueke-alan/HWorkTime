@@ -26,6 +26,12 @@ html:not(.app-loading) body #calendar > .day:where(.selected, .batchselected) {
   }
 }
 
+html:not(.app-loading) body #calendar[data-batch-calendar-motion] > .day {
+  transition-duration: var(--calendar-batch-duration);
+  transition-timing-function: var(--calendar-batch-ease, var(--motion-ease));
+  transition-delay: 0s;
+}
+
 html:not(.app-loading) body .year-month .year-day {
   transition: border-color 180ms var(--motion-ease), box-shadow 180ms var(--motion-ease);
 }

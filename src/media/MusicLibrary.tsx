@@ -1,7 +1,6 @@
-import List from "antd/es/list";
-import Empty from "antd/es/empty";
 import Button from "antd/es/button";
-import { HeartIcon } from "../tabler-icons";
+import Dropdown from "antd/es/dropdown";
+import { HeartIcon, MoreIcon, PauseIcon, PlayIcon } from "../tabler-icons";
 import { mountView } from "../mount-view";
 import { useLanguage } from "../ApplicationTheme";
 
@@ -11,11 +10,19 @@ interface Track {
   artist?: string;
   album?: string;
   error?: string;
+  missing?: boolean;
 }
 interface TrackListProps {
   tracks: Track[];
   current?: string;
-  noResults: boolean;
+  paused: boolean;
+  canPlay: boolean;
+  emptyState?: "noResults" | "emptyFavorites" | "playlistEmpty";
+  memberKey: (track: Track) => string;
+  inLater: (track: Track) => boolean;
+  toggleLater?: (track: Track) => void;
+  addToPlaylist?: (track: Track) => void;
+  removeFromPlaylist?: (track: Track) => void;
   favorite: (track: Track) => boolean;
   play: (track: Track) => void;
   toggle: (track: Track, icon: Element | null) => void;
@@ -25,7 +32,14 @@ interface TrackListProps {
 function TrackList({
   tracks,
   current,
-  noResults,
+  paused,
+  canPlay,
+  emptyState,
+  memberKey,
+  inLater,
+  toggleLater,
+  addToPlaylist,
+  removeFromPlaylist,
   favorite,
   play,
   toggle,
@@ -34,26 +48,51 @@ function TrackList({
 }: TrackListProps) {
   useLanguage();
   return (
-    <List split={false}>
-      {tracks.map((track, index) => {
-        const selected = track.path === current;
-        const starred = favorite(track);
+    <>
+      {tracks.map((track) => {
+        const selected = !track.missing && track.path === current;
+        const starred = !track.missing && favorite(track);
         const favoriteLabel = text(starred ? "unfavorite" : "favorite");
+        const playing = selected && !paused && !track.error;
+        const status =
+          track.error || (selected ? (playing ? "nowPlaying" : "paused") : "");
+        const later = inLater(track);
+        const laterLabel = text(later ? "listenLaterRemove" : "listenLaterAdd");
+        const items = [];
+        if (addToPlaylist && !track.missing)
+          items.push({ key: "add", label: text("playlistAdd") });
+        if (removeFromPlaylist)
+          items.push({ key: "remove", label: text("playlistRemoveTrack") });
         return (
-          <List.Item
-            key={track.path}
-            className={"music-track" + (selected ? " is-current" : "")}
-            role="listitem"
+          <li
+            key={memberKey(track)}
+            data-music-row-key={memberKey(track)}
+            className={
+              "music-track" +
+              (selected ? " is-current" : "") +
+              (playing ? " is-playing" : "")
+            }
           >
             <Button
               className="music-track-select"
               data-music-path={track.path}
-              aria-current={selected}
+              aria-current={selected || undefined}
+              disabled={!canPlay || track.missing}
               data-hint-text={track.path}
               onClick={() => play(track)}
             >
-              <span className="music-track-number" aria-hidden="true">
-                {index + 1}
+              <span className="music-track-icon" aria-hidden="true">
+                {playing ? (
+                  <span className="music-track-meter">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                ) : selected && !track.error ? (
+                  <PauseIcon />
+                ) : (
+                  <PlayIcon />
+                )}
               </span>
               <span className="music-track-identity">
                 <strong>{track.title}</strong>
@@ -61,57 +100,118 @@ function TrackList({
                   {[track.artist, track.album].filter(Boolean).join(" · ") ||
                     track.path}
                 </span>
-                {track.error && (
-                  <span className="music-track-error">{text(track.error)}</span>
+                {status && (
+                  <span
+                    className={
+                      track.error ? "music-track-error" : "music-track-state"
+                    }
+                  >
+                    {text(status)}
+                  </span>
                 )}
               </span>
-              <span className="music-track-album">{track.album || "—"}</span>
             </Button>
-            <Button
-              className="music-button music-favorite music-track-favorite"
-              data-music-glyph="heart"
-              data-music-favorite={track.path}
-              aria-pressed={starred}
-              aria-label={favoriteLabel}
-              data-hint-text={favoriteLabel}
-              onClick={(event) =>
-                toggle(track, event.currentTarget.querySelector(".music-glyph"))
-              }
-            >
-              <span className="music-glyph" aria-hidden="true">
-                <HeartIcon />
-              </span>
-            </Button>
-          </List.Item>
+            {!track.missing && (
+              <Button
+                className="music-button music-favorite music-track-favorite"
+                data-music-glyph="heart"
+                data-music-favorite={track.path}
+                aria-pressed={starred}
+                aria-label={`${favoriteLabel} · ${track.title}`}
+                data-hint-text={favoriteLabel}
+                onClick={(event) =>
+                  toggle(
+                    track,
+                    event.currentTarget.querySelector(".music-glyph"),
+                  )
+                }
+              >
+                <span className="music-glyph" aria-hidden="true">
+                  <HeartIcon />
+                </span>
+              </Button>
+            )}
+            {(!track.missing || later) && (
+              <Button
+                className="music-button music-track-later"
+                disabled={!toggleLater}
+                aria-pressed={later}
+                aria-label={`${laterLabel} · ${track.title}`}
+                data-hint-text={laterLabel}
+                onClick={() => toggleLater?.(track)}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#icon-clock" />
+                </svg>
+              </Button>
+            )}
+            {items.length > 0 && (
+              <Dropdown
+                trigger={["click"]}
+                menu={{
+                  items,
+                  onClick: ({ key }) =>
+                    key === "add"
+                      ? addToPlaylist?.(track)
+                      : removeFromPlaylist?.(track),
+                }}
+                getPopupContainer={(trigger) =>
+                  trigger.closest<HTMLElement>(".music-dialog") || document.body
+                }
+              >
+                <Button
+                  className="music-button music-track-more"
+                  aria-label={`${text("playlistTrackActions")} · ${track.title}`}
+                  data-hint-text={text("playlistTrackActions")}
+                >
+                  <MoreIcon aria-hidden="true" />
+                </Button>
+              </Dropdown>
+            )}
+          </li>
         );
       })}
-      {noResults && (
-        <div className="music-empty">
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={text("noResults")}
-          />
-          <Button className="music-button" onClick={clear}>
-            {text("clearSearch")}
+      {emptyState && (
+        <li className="music-empty">
+          <p>{text(emptyState)}</p>
+          <Button
+            className="music-button"
+            data-music-empty-action
+            onClick={clear}
+          >
+            {text(emptyState === "noResults" ? "clearSearch" : "allSongs")}
           </Button>
-        </div>
+        </li>
       )}
-    </List>
+    </>
   );
 }
 interface LyricsProps {
   lines?: { time: number; text: string }[];
   plain?: string;
   active: number;
+  waiting: boolean;
+  canSeek: boolean;
   seek: (time: number) => void;
   text: (key: string) => string;
 }
-function Lyrics({ lines, plain, active, seek, text }: LyricsProps) {
+function Lyrics({
+  lines,
+  plain,
+  active,
+  waiting,
+  canSeek,
+  seek,
+  text,
+}: LyricsProps) {
   useLanguage();
+  if (waiting) return <p className="music-plain-lyrics">{text("loading")}</p>;
   if (!lines?.length)
     return (
       <>
-        <p className="music-plain-lyrics">{plain || text("noLyrics")}</p>
+        <p className={"music-plain-lyrics" + (plain ? " has-text" : "")}>
+          {plain || text("noLyrics")}
+        </p>
         {!plain && <p className="music-lyric-hint">{text("lyricHint")}</p>}
       </>
     );
@@ -120,6 +220,7 @@ function Lyrics({ lines, plain, active, seek, text }: LyricsProps) {
       key={index}
       className={"music-lyric-line" + (active === index ? " is-current" : "")}
       aria-current={active === index ? true : undefined}
+      disabled={!canSeek}
       onClick={() => seek(line.time)}
     >
       {line.text || "♪"}

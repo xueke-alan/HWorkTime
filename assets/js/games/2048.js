@@ -15,8 +15,13 @@ WorkTimeApp.games.register({
       best = 0,
       aiBest = 0,
       playerSave = null,
-      saveFailed = false;
+      saveFailed = false,
+      elapsed = null,
+      savedElapsed = null,
+      runningSince = null,
+      clockTimer = null;
     let paused = false,
+      awaitingResume = false,
       demonstrating = false,
       aiTimer = null,
       aiSteps = 0,
@@ -31,7 +36,11 @@ WorkTimeApp.games.register({
       animations = [];
     try {
       const saved = rules.restore(JSON.parse(gameStorage.getItem(key)));
-      if (saved) ({ state, previous, best, aiBest } = saved);
+      if (saved) {
+        ({ state, previous, best, aiBest, elapsed } = saved);
+        awaitingResume = true;
+      }
+      savedElapsed = elapsed;
       if (saved?.aiDemo) {
         playerSave = { state, previous, best };
         state = saved.aiDemo.state;
@@ -43,6 +52,13 @@ WorkTimeApp.games.register({
       saveFailed = true;
     }
     state ||= rules.create();
+    awaitingResume &&= canResume();
+    function canResume() {
+      return !rules.won(state) && !rules.lost(state.board);
+    }
+    function blocked() {
+      return paused || awaitingResume || disposed || signal.aborted;
+    }
     function node(tag, className, parent) {
       const element = WorkTimeApp.ui.native.createElement(tag);
       element.className = className;
@@ -52,6 +68,13 @@ WorkTimeApp.games.register({
     const root = node("section", "game-2048 game-session", container);
     const header = node("div", "puzzle-header game-hud", root);
     const scores = node("div", "puzzle-scores", header);
+    const timeBox = node("div", "game-stat puzzle-time", scores);
+    const timeLabel = node("span", "", timeBox);
+    timeLabel.id = "puzzle-time-label";
+    const timeValue = node("strong", "", timeBox);
+    timeValue.dataset.puzzleTime = "";
+    timeValue.setAttribute("role", "timer");
+    timeValue.setAttribute("aria-labelledby", timeLabel.id);
     const scoreBox = node("div", "game-stat", scores);
     const scoreLabel = node("span", "", scoreBox);
     const score = node("strong", "", scoreBox);
@@ -72,7 +95,7 @@ WorkTimeApp.games.register({
       element.addEventListener(
         "click",
         () => {
-          if (!paused && !disposed && !signal.aborted) callback();
+          if (!blocked()) callback();
         },
         { signal },
       );
@@ -146,7 +169,10 @@ WorkTimeApp.games.register({
               };
             demonstrating = true;
             aiSteps = 0;
-          } else demonstrating = false;
+          } else {
+            demonstrating = false;
+            elapsed = null;
+          }
           state = rules.create();
           previous = null;
           playerSave = demonstrating ? playerSave : null;
@@ -184,7 +210,6 @@ WorkTimeApp.games.register({
       }),
     });
     const board = node("div", "puzzle-board", root);
-    board.tabIndex = 0;
     WorkTimeApp.ui.native.setGroup(board);
     const grid = node("div", "puzzle-grid", board);
     grid.setAttribute("role", "table");
@@ -202,15 +227,22 @@ WorkTimeApp.games.register({
     const overlay = node("div", "puzzle-overlay", board);
     board.append(confirmation);
     const resultView = WorkTimeApp.ui.mountGameResult(overlay, signal);
+    function resumePlay() {
+      if (!awaitingResume || paused || disposed || signal.aborted) return;
+      awaitingResume = false;
+      render();
+      (confirming ? cancel : board).focus({ preventScroll: true });
+      scheduleAI();
+    }
     function continueGame() {
-      if (confirming || paused || disposed || signal.aborted) return;
+      if (confirming || blocked()) return;
       state.continued = true;
       save();
       render();
       board.focus();
     }
     function retryGame() {
-      if (confirming || paused || disposed || signal.aborted) return;
+      if (confirming || blocked()) return;
       confirmationAction = "restart";
       confirming = true;
       render();
@@ -223,7 +255,43 @@ WorkTimeApp.games.register({
     aiNotice.setAttribute("role", "status");
     const warning = node("p", "puzzle-save-warning", notice);
     warning.setAttribute("role", "status");
+    function currentElapsed() {
+      return runningSince === null
+        ? elapsed
+        : elapsed + Math.floor(performance.now() - runningSince);
+    }
+    function paintTime() {
+      const seconds = Math.floor((currentElapsed() ?? 0) / 1000);
+      const minutes = String(Math.floor(seconds / 60)).padStart(2, "0");
+      const text = minutes + ":" + String(seconds % 60).padStart(2, "0");
+      if (timeValue.textContent === text) return;
+      timeValue.textContent = text;
+      timeValue.style.setProperty("--puzzle-time-length", text.length);
+    }
+    function syncClock() {
+      const running =
+        elapsed !== null &&
+        !demonstrating &&
+        !confirming &&
+        !blocked() &&
+        !document.hidden &&
+        canResume();
+      if (running && runningSince === null) {
+        runningSince = performance.now();
+        clockTimer = setInterval(paintTime, 250);
+      } else if (!running && runningSince !== null) {
+        elapsed = currentElapsed();
+        runningSince = null;
+        clearInterval(clockTimer);
+        clockTimer = null;
+      }
+      paintTime();
+    }
+    function saveClock() {
+      if (currentElapsed() !== savedElapsed) save();
+    }
     function save() {
+      const time = currentElapsed();
       try {
         gameStorage.setItem(
           key,
@@ -231,13 +299,16 @@ WorkTimeApp.games.register({
             version: 1,
             ...(demonstrating ? playerSave : { state, best, previous }),
             aiBest,
+            elapsed: time,
             aiDemo: demonstrating ? { state, steps: aiSteps } : null,
           }),
         );
+        savedElapsed = time;
         saveFailed = false;
       } catch {
         saveFailed = true;
       }
+      warning.hidden = !saveFailed;
     }
     function paintTile(element, value) {
       element.textContent = value || "";
@@ -246,6 +317,10 @@ WorkTimeApp.games.register({
       element.classList.toggle("puzzle-long-number", value >= 16384);
     }
     function render() {
+      const inputBlocked = blocked();
+      timeBox.hidden = demonstrating;
+      timeLabel.textContent = t("time");
+      syncClock();
       scoreLabel.textContent = t("score");
       bestLabel.textContent = t("best");
       aiBestBox.hidden = !demonstrating;
@@ -271,8 +346,8 @@ WorkTimeApp.games.register({
       ai.dataset.hintText = t(demonstrating ? "aiStop" : "ai");
       ai.setAttribute("aria-label", t(demonstrating ? "aiStop" : "ai"));
       ai.setAttribute("aria-pressed", String(demonstrating));
-      ai.disabled = confirming;
-      aiNotice.hidden = !demonstrating;
+      ai.disabled = inputBlocked || confirming;
+      aiNotice.hidden = !demonstrating || awaitingResume;
       aiNotice.textContent = t(
         rules.lost(state.board) ? "aiFinished" : "aiRunning",
       );
@@ -291,13 +366,15 @@ WorkTimeApp.games.register({
         );
         confirmation.setAttribute("aria-describedby", confirmText.id);
       } else confirmation.removeAttribute("aria-describedby");
-      confirmation.hidden = !confirming;
-      paintRestartCover(confirming);
-      undo.disabled = demonstrating || !previous || confirming;
-      restart.disabled = confirming;
+      const showingConfirmation = confirming && !awaitingResume;
+      confirmation.hidden = !showingConfirmation;
+      paintRestartCover(showingConfirmation);
+      undo.disabled = inputBlocked || demonstrating || !previous || confirming;
+      restart.disabled = inputBlocked || confirming;
+      board.tabIndex = inputBlocked ? -1 : 0;
       board.setAttribute("aria-label", t("board"));
       grid.setAttribute("aria-label", t("board"));
-      grid.inert = confirming;
+      grid.inert = inputBlocked || confirming;
       cells.forEach((cell, index) => {
         paintTile(cell, state.board[index]);
         cell.setAttribute(
@@ -307,9 +384,18 @@ WorkTimeApp.games.register({
       });
       const won = rules.won(state),
         lost = rules.lost(state.board);
-      overlay.hidden = demonstrating || moving || confirming || (!won && !lost);
-      overlay.dataset.result = won ? "won" : "lost";
-      if (!overlay.hidden) {
+      overlay.hidden =
+        !awaitingResume &&
+        (demonstrating || moving || confirming || (!won && !lost));
+      overlay.dataset.result = awaitingResume ? "paused" : won ? "won" : "lost";
+      const pauseLabel = WorkTimeApp.i18n.t("games.pauseOverlay");
+      if (awaitingResume) {
+        resultView.update({
+          game: "puzzle",
+          title: pauseLabel,
+          actions: [{ id: "resume", label: t("resume"), run: resumePlay }],
+        });
+      } else if (!overlay.hidden) {
         const actions = won
           ? [{ id: "continue", label: t("continue"), run: continueGame }]
           : [];
@@ -322,7 +408,9 @@ WorkTimeApp.games.register({
         });
       }
       status.textContent =
-        t(won ? "won" : lost ? "lost" : "playing") +
+        (awaitingResume
+          ? pauseLabel
+          : t(won ? "won" : lost ? "lost" : "playing")) +
         " · " +
         t("score") +
         " " +
@@ -416,9 +504,7 @@ WorkTimeApp.games.register({
     function scheduleAI(delay = aiInterval()) {
       if (
         !demonstrating ||
-        paused ||
-        disposed ||
-        signal.aborted ||
+        blocked() ||
         confirming ||
         aiTimer !== null ||
         aiRunning ||
@@ -428,7 +514,7 @@ WorkTimeApp.games.register({
       const token = aiRevision;
       aiTimer = setTimeout(async () => {
         aiTimer = null;
-        if (paused || disposed || signal.aborted || confirming) return;
+        if (blocked() || confirming) return;
         aiRunning = true;
         const started = performance.now();
         const interval = aiInterval();
@@ -440,7 +526,7 @@ WorkTimeApp.games.register({
       }, delay);
     }
     function play(direction, automatic = false, duration = 230) {
-      if (paused || disposed || signal.aborted || confirming) return;
+      if (blocked() || confirming) return;
       if (demonstrating && !automatic) return;
       const result = rules.turn(state, direction);
       if (!result) return;
@@ -455,6 +541,8 @@ WorkTimeApp.games.register({
       } else {
         previous = result.previous;
         best = Math.max(best, state.score);
+        elapsed ??= 0;
+        syncClock();
       }
       save();
       return animateTurn(result, duration);
@@ -474,6 +562,7 @@ WorkTimeApp.games.register({
       "keydown",
       (event) => {
         if (
+          blocked() ||
           event.altKey ||
           event.ctrlKey ||
           event.metaKey ||
@@ -498,7 +587,7 @@ WorkTimeApp.games.register({
           !event.isPrimary ||
           event.button !== 0 ||
           event.target.closest("button") ||
-          paused ||
+          blocked() ||
           demonstrating ||
           confirming ||
           rules.won(state) ||
@@ -540,6 +629,7 @@ WorkTimeApp.games.register({
     board.addEventListener("pointercancel", clearPointer, { signal });
     board.addEventListener("lostpointercapture", clearPointer, { signal });
     document.addEventListener("worktime:languagechange", render, { signal });
+    window.addEventListener("pagehide", saveClock, { signal });
     signal.addEventListener(
       "abort",
       () => {
@@ -547,6 +637,8 @@ WorkTimeApp.games.register({
         stopAI();
         clearPointer();
         stopMotion();
+        syncClock();
+        saveClock();
       },
       { once: true },
     );
@@ -564,10 +656,12 @@ WorkTimeApp.games.register({
       },
       pause() {
         paused = true;
+        awaitingResume = canResume();
         stopAI();
         clearPointer();
         stopMotion();
         render();
+        saveClock();
       },
       resume() {
         paused = false;
@@ -579,6 +673,8 @@ WorkTimeApp.games.register({
         stopAI();
         clearPointer();
         stopMotion();
+        syncClock();
+        saveClock();
         root.remove();
       },
     };

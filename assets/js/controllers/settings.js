@@ -1,5 +1,5 @@
 "use strict";
-/** The work tab shows today's saved schedule alongside a separate edit draft. */
+/** The work tab loads the calendar selection and keeps unsaved edits in the form. */
 WorkTimeApp.ui.secondary.settings = function ({
   core: C,
   element: $,
@@ -11,6 +11,7 @@ WorkTimeApp.ui.secondary.settings = function ({
   const events = WorkTimeApp.ui.createEventScope();
   const { fieldErrors, workspaceViews } = WorkTimeApp.ui;
   const t = WorkTimeApp.i18n.t;
+  const durationInput = $("scheduleWorkDuration");
   const scheduleError = $("settingsError");
   const overtimeError = $("overtimeRequirementsError");
   let originalDraft = "",
@@ -36,30 +37,19 @@ WorkTimeApp.ui.secondary.settings = function ({
   function clockTime(minutes) {
     return C.pad(Math.floor(minutes / 60)) + ":" + C.pad(minutes % 60);
   }
-  function renderCurrentSchedule() {
-    const today = clock.today();
-    const schedule = C.scheduleForDate(model.state, today);
-    const work = schedule.workStart + "–" + schedule.workEnd;
-    const breaks = schedule.breaks
-      .map(({ start, end }) => clockTime(start) + "–" + clockTime(end))
-      .join(" · ");
-    $("currentScheduleTitle").textContent = t("settings.currentSchedule", {
-      date: today.replaceAll("-", "/"),
-    });
-    $("currentScheduleWork").textContent = work;
-    $("currentScheduleBreaks").textContent =
-      breaks || t("settings.noBreakHours");
-    return schedule;
+  function showScheduleDuration(schedule) {
+    workspaceViews.setNumericValue(
+      durationInput,
+      schedule ? schedule.standardMinutes / 60 : null,
+    );
   }
-  function loadSchedule(todaySchedule, force = false) {
-    const date = model.calendarSelected;
-    const dateInput = $("scheduleRangeDate");
-    if (dateInput.value !== (date ?? ""))
-      workspaceViews.setDateValue(dateInput, date ?? "");
+  function loadSchedule(force = false) {
     if (savingSchedule || (!force && hasScheduleDraft())) return;
-    const schedule = date
-      ? C.scheduleForDate(model.state, date)
-      : todaySchedule;
+    const schedule = C.scheduleForDate(
+      model.state,
+      model.calendarSelected || clock.today(),
+    );
+    if (!editingSchedule) showScheduleDuration(schedule);
     const values = [schedule.workStart, schedule.workEnd];
     for (let i = 0; i < 2; i++) {
       const rest = schedule.breaks[i];
@@ -77,7 +67,7 @@ WorkTimeApp.ui.secondary.settings = function ({
     fieldErrors.clear(scheduleError);
   }
   function refreshSettings(renderPreview = true) {
-    loadSchedule(renderCurrentSchedule());
+    loadSchedule();
     syncScheduleControls();
     if (!savingSchedule) updateSchedulePreview(renderPreview);
     const requirements = model.state.overtimeRequirements;
@@ -116,10 +106,11 @@ WorkTimeApp.ui.secondary.settings = function ({
   }
   function updateSchedulePreview(render, reportErrors = false) {
     if (!editingSchedule) return;
+    let schedule = null;
     let preview = { schedule: null, start: null, end: null };
     try {
-      if (model.calendarSelected)
-        preview = { schedule: readSchedule(), ...readRange() };
+      schedule = readSchedule();
+      if (model.calendarSelected) preview = { schedule, ...readRange() };
       if (reportErrors) fieldErrors.clear(scheduleError);
     } catch (error) {
       if (reportErrors)
@@ -128,6 +119,7 @@ WorkTimeApp.ui.secondary.settings = function ({
           message: error.userMessage || error.message,
         });
     }
+    showScheduleDuration(schedule);
     if (JSON.stringify(model.schedulePreview) === JSON.stringify(preview))
       return;
     model.schedulePreview = preview;
@@ -146,7 +138,9 @@ WorkTimeApp.ui.secondary.settings = function ({
       .querySelector("use")
       .setAttribute("href", editingSchedule ? "#icon-close" : "#icon-edit");
     const locked = !editingSchedule || savingSchedule;
+    $("scheduleWorkHoursFields").disabled = locked;
     $("scheduleEditFields").disabled = locked;
+    $("scheduleApplyFields").disabled = locked;
     workspaceViews.scheduleRangeChoice.disabled = locked;
     const cannotApply = locked || !model.calendarSelected;
     $("scheduleConfirm").disabled = cannotApply;
@@ -159,7 +153,7 @@ WorkTimeApp.ui.secondary.settings = function ({
   function endScheduleEdit(render = true, focus = false) {
     editingSchedule = false;
     model.schedulePreview = null;
-    loadSchedule(renderCurrentSchedule(), true);
+    loadSchedule(true);
     resetRange();
     syncScheduleControls();
     if (render) actions.renderSchedulePreview();
@@ -188,7 +182,7 @@ WorkTimeApp.ui.secondary.settings = function ({
       $("settingsDialog").hidden
     )
       return;
-    loadSchedule(renderCurrentSchedule(), true);
+    loadSchedule(true);
     resetRange();
     editingSchedule = true;
     syncScheduleControls();
@@ -264,7 +258,9 @@ WorkTimeApp.ui.secondary.settings = function ({
   function guardSettingsClose(event) {
     if (!savingSchedule && !hasScheduleDraft()) return;
     event.preventDefault();
-    requestSettingsLeave(() => actions.closeSettings());
+    requestSettingsLeave(
+      event.detail?.resume ?? (() => actions.closeSettings()),
+    );
   }
   let resumingNavigation = false;
   function guardNavigation(event) {
@@ -276,12 +272,15 @@ WorkTimeApp.ui.secondary.settings = function ({
       )
     )
       return;
-    const target =
-      event.target.closest(
-        "#agendaMode, #batchToggle, #restore, #analysisToggle, .notification-tab, .tool-card, .vocabulary-mini-expand",
-      ) ||
-      (editingSchedule && event.target.closest("#monthTitle"));
+    const target = event.target.closest(
+      "#agendaMode, #batchToggle, #restore, #analysisToggle, .notification-tab, .tool-card, [data-sidebar-app-expand]",
+    );
     if (!target) return;
+    if (
+      event.target.closest(".agenda-sidebar .sidebar-functions") &&
+      target.matches(".notification-tab, .tool-card, [data-sidebar-app-expand]")
+    )
+      return;
     event.preventDefault();
     event.stopImmediatePropagation();
     const shiftKey = event.shiftKey;
@@ -295,14 +294,22 @@ WorkTimeApp.ui.secondary.settings = function ({
         resumingNavigation = false;
       }
     };
-    if (target.matches(".vocabulary-mini-expand"))
+    if (target.matches("[data-sidebar-app-expand]"))
+      requestSettingsLeave(() =>
+        actions.closeSettings({
+          focus: false,
+          after: () =>
+            WorkTimeApp.ui.sidebarApps.expandFromSettings(
+              target.dataset.sidebarAppExpand,
+            ),
+        }),
+      );
+    else if (target.matches(".notification-tab, #musicToolOpen"))
       requestSettingsLeave(() => {
-        actions.closeSettings({ animate: false });
-        WorkTimeApp.ui.vocabulary.open({ fromSettings: true });
+        actions.closeSettings({ focus: false });
+        resume();
       });
-    else if (
-      target.matches("#agendaMode, #batchToggle, #analysisToggle, #monthTitle")
-    )
+    else if (target.matches("#agendaMode, #batchToggle, #analysisToggle"))
       requestSettingsLeave(resume);
     else requestSettingsExit(resume);
   }
@@ -379,10 +386,7 @@ WorkTimeApp.ui.secondary.settings = function ({
     bound = true;
     originalDraft = JSON.stringify(draftValues());
     syncScheduleControls();
-    events.listen(document, "worktime:languagechange", () => {
-      renderCurrentSchedule();
-      syncScheduleControls();
-    });
+    events.listen(document, "worktime:languagechange", syncScheduleControls);
     events.listen($("settingsPane"), "settings-open", () => {
       loadedRequirements = null;
       resetRange();

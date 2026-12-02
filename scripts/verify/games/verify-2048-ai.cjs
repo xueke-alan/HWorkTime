@@ -120,11 +120,14 @@ async function verifyPacing(page) {
           const pausedTimers = timers.size;
           now += 5000;
           instance.resume();
+          const waitingTimers = timers.size;
+          click("resume");
           const resumeDelay = nextDelay();
           // Interrupt an active turn and resume before its promise settles.
           await advance();
           instance.pause();
           instance.resume();
+          click("resume");
           await flush();
           const resumedTimers = timers.size;
           click("restart");
@@ -147,6 +150,7 @@ async function verifyPacing(page) {
             overlaps,
             durations,
             pausedTimers,
+            waitingTimers,
             resumeDelay,
             resumedTimers,
             confirmationTimers,
@@ -183,6 +187,7 @@ async function verifyPacing(page) {
       "each turn waits for the previous animation",
     );
     assert.equal(result.pausedTimers, 0);
+    assert.equal(result.waitingTimers, 0);
     assert.equal(result.resumeDelay, 100);
     assert.equal(
       result.resumedTimers,
@@ -275,6 +280,7 @@ async function verify() {
         );
         delete value.aiBest;
         delete value.aiDemo;
+        delete value.elapsed;
         return value;
       });
     await page.evaluate(() => {
@@ -297,6 +303,7 @@ async function verify() {
       () => document.querySelector("#gameShell").dataset.state === "open",
     );
     const action = (name) => page.locator(`[data-puzzle-action="${name}"]`);
+    await action("resume").click();
     await page.keyboard.press("ArrowLeft");
     await action("continue").waitFor({ state: "visible" });
     await action("continue").click();
@@ -450,6 +457,7 @@ async function verify() {
         ),
       ) >= Number(aiRecord),
     );
+    await action("resume").click();
     await action("restart").click();
     await action("confirm").click();
     await page.evaluate(() => {

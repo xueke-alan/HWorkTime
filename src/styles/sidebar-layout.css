@@ -26,8 +26,11 @@ body
   .sidebar-header
   > :is([data-sidebar-heading], [data-sidebar-heading-outgoing]) {
   display: flex;
+  flex: none;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
+  gap: 10px;
   box-sizing: border-box;
   width: 100%;
   height: 100%;
@@ -59,7 +62,7 @@ body
 body
   .editor
   .sidebar-header
-  :is(.editor-date, h2, .calendar-today-number, .calendar-today-weekday) {
+  :is(.editor-date, h2, p, .calendar-today-number, .calendar-today-weekday) {
   margin: 0;
   font: inherit;
   line-height: 1.3;
@@ -75,15 +78,10 @@ body .editor > header.sidebar-header > [data-sidebar-heading-outgoing] {
   inset: 0;
   pointer-events: none;
 }
-body .editor .sidebar-header .editor-day-header > .editor-date {
-  font-size: 28px;
-}
-html:is(:lang(zh), :lang(ja), :lang(ko))
-  body
-  .editor
-  .sidebar-header
-  .calendar-today-weekday {
-  font-size: 24px;
+body .editor .sidebar-header .attendance-heading-date {
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 body .editor .sidebar-header .attendance-heading-date .calendar-today-date {
   gap: var(--year-month-gap);
@@ -253,10 +251,6 @@ body .editor .sidebar-functions > .date-info-area {
 body .editor .date-info-area > :is(#editorInfo, #dateInfoPanel, .tools-panel) {
   padding-inline: 15px;
 }
-/* The vocabulary drawer owns its reading gutters and full-width separators. */
-body .editor.is-vocabulary-open .date-info-area > #toolsPanel {
-  padding-inline: 0;
-}
 body .editor .date-context-header {
   padding: 12px 15px;
   flex-wrap: wrap;
@@ -275,6 +269,10 @@ body .editor .date-context-switch {
   min-width: 0;
   max-width: 100%;
   margin-inline-start: auto;
+}
+body .editor .date-context-segmented.ant-segmented {
+  border: 0;
+  box-shadow: none;
 }
 body .editor .date-context-segmented .ant-segmented-item-label {
   font-size: 14px;
@@ -340,6 +338,7 @@ body .editor .function-tabs .notification-tab {
   box-sizing: border-box;
   color: var(--muted);
   background: transparent;
+  border-radius: 0;
   margin: 0;
   line-height: 1;
 }
@@ -389,31 +388,117 @@ body .editor .function-tabs.date-info-tabs {
   width: var(--sidebar-tab-width);
   margin-inline-start: auto;
 }
-body
-  .editor.is-vocabulary-open:not(.is-page-settings-open):not(
-    .is-overtime-application-open
-  ):not(.is-vocabulary-expanding)
-  > .sidebar-content {
-  display: none;
+body .editor :is([data-sidebar-app], [data-sidebar-app-mini]) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow: hidden;
 }
+body .editor .sidebar-app-padded {
+  padding: 12px 15px;
+}
+body .editor [data-sidebar-app-mini][hidden],
+body .editor [data-sidebar-app] [data-sidebar-app-expand] {
+  display: none !important;
+}
+/* Mini tools expand into the same content slot and leave the function tabs accessible. */
 body
-  .editor.is-vocabulary-open:not(.is-page-settings-open):not(
+  .editor:has(
+    > .sidebar-content
+      > [data-sidebar-app]:not(
+        [hidden],
+        .sidebar-app-measuring,
+        .sidebar-app-moving
+      )
+  ):not(
+    .is-settings-open,
+    .is-page-settings-open,
     .is-overtime-application-open
   )
   > .sidebar-functions {
-  flex: 1;
-}
-body .agenda-mode .editor > .sidebar-functions {
-  flex: 0 0 auto;
-  overflow: visible;
+  flex: 0 0 var(--sidebar-tabs-height, 32px);
 }
 body
-  .agenda-mode
-  .editor:is(.is-settings-open, .is-page-settings-open)
-  > .sidebar-functions {
-  flex-basis: calc(
-    var(--sidebar-info-height) + var(--sidebar-tabs-height, 32px)
-  );
+  .editor:has(
+    > .sidebar-content
+      > [data-sidebar-app]:not(
+        [hidden],
+        .sidebar-app-measuring,
+        .sidebar-app-moving
+      )
+  ):not(
+    .is-settings-open,
+    .is-page-settings-open,
+    .is-overtime-application-open
+  )
+  > .sidebar-functions
+  > .date-info-area,
+body
+  .editor:has(
+    > .sidebar-content
+      > [data-sidebar-app]:not(
+        [hidden],
+        .sidebar-app-background,
+        .sidebar-app-collapsing
+      )
+  ):not(
+    .is-settings-open,
+    .is-page-settings-open,
+    .is-overtime-application-open
+  )
+  > .sidebar-content
+  > :not([data-sidebar-app], [data-sidebar-app-preview]),
+body
+  .editor:has(
+    > .sidebar-content
+      > [data-sidebar-app]:not([hidden], .sidebar-app-collapsing)
+  ):not(
+    .is-settings-open,
+    .is-page-settings-open,
+    .is-overtime-application-open
+  )
+  > .sidebar-header
+  > [data-sidebar-heading]:not(.sidebar-app-heading),
+body
+  .editor:has(> .sidebar-content > .sidebar-app-collapsing)
+  > .sidebar-header
+  > .sidebar-app-heading,
+body
+  .editor:not(.agenda-sidebar):is(
+    .is-settings-open,
+    .is-page-settings-open,
+    .is-overtime-application-open
+  )
+  > .sidebar-content
+  > [data-sidebar-app]:not(.sidebar-app-settings),
+body .editor [data-sidebar-app][hidden] {
+  display: none !important;
+}
+body .editor .sidebar-app-moving,
+body .editor [data-sidebar-app-preview] {
+  position: absolute;
+  box-sizing: border-box;
+  inset: 0 0 auto;
+  z-index: 1;
+  background: var(--theme-surface-paper, var(--paper));
+}
+body .editor [data-sidebar-app-preview] {
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+body .editor > .sidebar-content:has(> .sidebar-app-moving) {
+  overflow: visible;
+}
+body .editor .sidebar-app-settings {
+  pointer-events: none;
+}
+body .editor.agenda-sidebar > .sidebar-functions {
+  flex: 0 0 auto;
+  overflow: visible;
 }
 @media (max-width: 1150px) {
   body .workspace > .editor {

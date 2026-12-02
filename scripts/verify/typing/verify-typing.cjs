@@ -50,6 +50,68 @@ function unit() {
     all.push(...list);
   }
   assert.equal(new Set(all.map((l) => l.text)).size, 600);
+  for (const chapter of context.WorkTimeApp.data.typingCatalog.en) {
+    const last = chapter.first + chapter.count - 1;
+    assert(E.canOpenLesson(last, chapter.first, chapter));
+    assert(!E.canOpenLesson(last - 1, chapter.first, chapter));
+    assert(!E.canOpenLesson(last, chapter.first - 1, chapter));
+  }
+  for (const lesson of all.filter((l) => l.type === "checkpoint")) {
+    assert(lesson.focus);
+    for (const key of lesson.focus)
+      assert(lesson.text.includes(key), lesson.id);
+  }
+  assert(all[500].text.length < all[499].text.length);
+  assert(all.slice(550).every((l) => l.text.includes("\n")));
+  const focused = E.create({ text: "a".repeat(30) + "g" });
+  focused.focus = "g";
+  E.input(focused, "a".repeat(30) + "x");
+  E.input(focused, focused.text);
+  const scores = E.metrics(focused);
+  assert(scores.accuracy >= 95);
+  assert.equal(scores.focusAccuracy, 50);
+  assert.equal(E.stars(60, scores.accuracy, 30, scores.focusAccuracy), 0);
+  assert.equal(E.stars(60, 99, 30, 95), 5);
+  const chars = E.characters("abcd\nefgh\nxy");
+  const lines = E.textLines(chars, 4, () => 1);
+  assert.deepEqual(Array.from(lines), [0, 4, 5, 9, 10]);
+  const pageAt = (cursor, height = 2, starts = lines) =>
+    JSON.parse(
+      JSON.stringify(E.textPage(starts, chars.length, cursor, height)),
+    );
+  assert.deepEqual(pageAt(4), {
+    page: 1,
+    total: 3,
+    lines: [
+      [0, 4],
+      [4, 5],
+    ],
+  });
+  assert.deepEqual(pageAt(5), {
+    page: 2,
+    total: 3,
+    lines: [
+      [5, 9],
+      [9, 10],
+    ],
+  });
+  assert.equal(pageAt(4).page, 1, "Backspace returns to the previous page");
+  assert.equal(
+    pageAt(chars.length).page,
+    3,
+    "Replay at the end stays on the final page",
+  );
+  assert.deepEqual(
+    pageAt(
+      5,
+      2,
+      E.textLines(chars, 10, () => 1),
+    ).lines,
+    [
+      [0, 5],
+      [5, 10],
+    ],
+  );
   let state = E.create({ text: "abcde", goal: 1 });
   E.input(state, "abxde");
   state.elapsed = 60000;
@@ -158,6 +220,36 @@ async function browser() {
       0,
       "Tutor stays lazy",
     );
+    // Simulate a text and unfinished draft saved by the earlier version.
+    await page.evaluate(async () => {
+      const storage = WorkTimeApp.services.typingStorage;
+      const saved = storage.read();
+      const article = {
+        id: "old-text",
+        title: "测试文章",
+        text: "春天来了。",
+        language: "en",
+      };
+      saved.articles.push(article);
+      saved.draft = {
+        text: article.text,
+        articleTitle: article.title,
+        language: "en",
+        goal: 1,
+        mode: "custom",
+        limit: 0,
+        lessonId: null,
+        input: "",
+        elapsed: 0,
+        attempts: 0,
+        correct: 0,
+        errors: {},
+        events: [],
+        started: false,
+        finished: false,
+      };
+      await storage.save(saved);
+    });
     await page.locator("#date-tab-tools").click();
     if (!(await page.locator("#typingOpen").isVisible()))
       await page.locator("#date-tab-tools").click();
@@ -180,33 +272,15 @@ async function browser() {
     assert.equal(await page.locator(".typing-lesson").count(), 50);
     assert.equal(
       await page.locator(".typing-lesson:not(:disabled)").count(),
-      1,
+      2,
     );
     if (process.argv.includes("--screenshot"))
       await page.screenshot({ path: path.join(root, "typing-preview.png") });
-    await page.locator(".typing-lesson").first().click();
-    await page.locator("#typingInput").pressSequentially("x", { delay: 30 });
-    assert.equal(await page.locator(".typing-text .is-error").count(), 1);
-    await page.locator("#typingInput").press("Backspace");
-    await page.locator("#typingInput").pressSequentially("as", { delay: 30 });
-    await page.locator(".typing-session-header .typing-button").first().click();
-    assert(await page.locator("#typingInput").isDisabled());
-    const before = await page.evaluate(
-      () => WorkTimeApp.services.typingStorage.read().draft.elapsed,
+    assert.equal(
+      await page.locator(".typing-page-switcher").getByRole("radio").count(),
+      2,
     );
-    await page.waitForTimeout(300);
-    const after = await page.evaluate(
-      () => WorkTimeApp.services.typingStorage.read().draft.elapsed,
-    );
-    assert.equal(before, after, "Paused timer does not advance");
-    await page.locator(".typing-pause .typing-button").click();
-    assert(await page.locator("#typingInput").isEnabled());
-    // Commit a real Chinese composition sequence: preview is not scored; final input is scored once.
-    await page.locator(".typing-navigation .typing-button").nth(1).click();
-    await page.locator(".typing-custom-form input").fill("测试文章");
-    await page.locator(".typing-custom-form textarea").fill("春天来了。");
-    await page.locator('.typing-custom-form button[type="submit"]').click();
-    await page.locator(".typing-article-row button").first().click();
+    await page.locator(".typing-task .is-primary").click();
     await page.locator("#typingInput").evaluate((input) => {
       input.focus();
       input.dispatchEvent(
@@ -260,7 +334,11 @@ async function browser() {
       .locator(".typing-replay-slider")
       .fill(String(stored.attempts.at(-1).elapsed));
     assert.equal(await page.locator(".typing-text .is-correct").count(), 5);
-    await page.locator(".typing-navigation .typing-button").nth(3).click();
+    await page
+      .locator(".typing-page-switcher .ant-segmented-item")
+      .nth(1)
+      .click();
+    await page.locator('[data-typing-panel="historyPanel"]').click();
     assert(await page.locator(".typing-history-row").count());
     for (const lang of ["en", "zh-TW", "zh-HK", "ja", "ko", "zh-CN"]) {
       await page.evaluate(async (language) => {
@@ -271,7 +349,10 @@ async function browser() {
         lang + " translated",
       );
     }
-    await page.locator(".typing-navigation .typing-button").first().click();
+    await page
+      .locator(".typing-page-switcher .ant-segmented-item")
+      .first()
+      .click();
     await page.locator(".typing-lesson").first().click();
     async function finishText() {
       await page.locator("#typingInput").evaluate((input) => {
@@ -282,7 +363,7 @@ async function browser() {
       });
       await page.waitForTimeout(70);
       await page.locator("#typingInput").evaluate((input) => {
-        input.value = document.querySelector(".typing-text").textContent;
+        input.value = WorkTimeApp.data.typingLessons.en[0][0].text;
         input.dispatchEvent(new InputEvent("input", { bubbles: true }));
       });
       await page.locator(".typing-result").waitFor();
@@ -291,7 +372,7 @@ async function browser() {
     await page.waitForFunction(
       () => WorkTimeApp.services.typingStorage.read().unlocked.en === 2,
     );
-    await page.locator(".typing-navigation .typing-button").first().click();
+    await page.locator(".typing-result .typing-actions button").last().click();
     assert.equal(
       await page.locator(".typing-placement").count(),
       0,
@@ -368,14 +449,23 @@ async function browser() {
       rollback: true,
       rejected: true,
     });
-    await page.locator(".typing-navigation .typing-button").nth(2).click();
-    await page.locator('[data-challenge="words-easy"]').click();
-    await page.locator("#typingInput").waitFor();
-    assert(await page.locator(".typing-word-cloud").isVisible());
-    await page.locator(".typing-navigation .typing-button").nth(2).click();
-    await page.locator('[data-challenge="race-normal"]').click();
-    assert.equal(await page.locator(".typing-race progress").count(), 2);
-    await page.locator("#typingInput").pressSequentially("A");
+    await page.locator(".typing-lesson:not(:disabled)").first().click();
+    await page.locator("#typingInput").pressSequentially("x", { delay: 30 });
+    assert.equal(await page.locator(".typing-text .is-error").count(), 1);
+    await page.locator("#typingInput").press("Backspace");
+    await page.locator("#typingInput").pressSequentially("as", { delay: 30 });
+    await page.locator(".typing-session-header .typing-button").first().click();
+    assert(await page.locator("#typingInput").isDisabled());
+    const before = await page.evaluate(
+      () => WorkTimeApp.services.typingStorage.read().draft.elapsed,
+    );
+    await page.waitForTimeout(300);
+    const after = await page.evaluate(
+      () => WorkTimeApp.services.typingStorage.read().draft.elapsed,
+    );
+    assert.equal(before, after, "Paused timer does not advance");
+    await page.locator(".typing-pause .typing-button").click();
+    assert(await page.locator("#typingInput").isEnabled());
     await page.locator("#typingExitButton").click();
     await page.locator("#typingDialog").waitFor({ state: "hidden" });
     const saved = await page.evaluate(() =>
@@ -398,7 +488,10 @@ async function browser() {
     assert.equal(reloaded.attempts.length, 2);
     assert(reloaded.draft);
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.locator(".typing-navigation .typing-button").first().click();
+    await page
+      .locator(".typing-page-switcher .ant-segmented-item")
+      .first()
+      .click();
     await page.waitForTimeout(250);
     assert(
       await page
@@ -417,8 +510,10 @@ async function browser() {
         persisted: false,
       });
     });
-    await page.locator(".typing-daily input").fill("11");
-    await page.locator(".typing-daily input").blur();
+    await page.locator(".typing-goal").click();
+    await page.locator(".typing-daily-editor input").fill("11");
+    await page.locator(".typing-daily-editor input").blur();
+    await page.locator(".typing-daily-editor button").click();
     await page.locator(".typing-notice button").waitFor();
     await page.evaluate(() => {
       WorkTimeApp.services.typingStorage.save = globalThis.typingOriginalSave;
@@ -429,12 +524,7 @@ async function browser() {
       () =>
         WorkTimeApp.services.typingStorage.read().settings.dailyMinutes === 11,
     );
-    await page.clock.install({ time: new Date() });
-    await page.locator(".typing-navigation .typing-button").nth(1).click();
-    await page
-      .locator(".typing-two-columns .typing-actions button")
-      .first()
-      .click();
+    await page.locator(".typing-task .is-primary").click();
     await page.locator("#typingInput").evaluate((input) => {
       const pasted = new Event("paste", { bubbles: true, cancelable: true });
       if (input.dispatchEvent(pasted)) throw Error("Paste was not blocked");
@@ -451,33 +541,10 @@ async function browser() {
         .textContent.slice(0, 5);
       input.dispatchEvent(new InputEvent("input", { bubbles: true }));
     });
-    await page.clock.fastForward(61000);
-    await page.locator(".typing-result").waitFor();
-    assert.equal(
-      await page.evaluate(
-        () => WorkTimeApp.services.typingStorage.read().attempts.at(-1).elapsed,
-      ),
-      60000,
-    );
-    await page.locator(".typing-navigation .typing-button").nth(2).click();
-    await page.locator('[data-challenge="words-easy"]').click();
-    await page.locator("#typingInput").evaluate((input) => {
-      const text = document.querySelector(".typing-text").textContent;
-      input.value = text.slice(0, text.indexOf(" ") + 1);
-      input.dispatchEvent(new InputEvent("input", { bubbles: true }));
-    });
-    await page.clock.fastForward(61000);
-    await page.locator(".typing-result").waitFor();
-    assert.equal(
-      await page.evaluate(
-        () => WorkTimeApp.services.typingStorage.read().attempts.at(-1).points,
-      ),
-      1,
-    );
     assert.deepEqual(errors, []);
     await context.close();
     console.log(
-      "Typing browser: lazy load, input correction, pause/resume, Chinese composition, replay, history, six locales, games, course unlocks, calendar return toolbar, full backup roundtrip, legacy backup preservation, atomic rollback, persistence, and mobile verified.",
+      "Typing browser: lazy load, input correction, pause/resume, Chinese composition, replay, history, six locales, course unlocks, calendar return toolbar, full backup roundtrip, legacy backup preservation, atomic rollback, persistence, and mobile verified.",
     );
   } finally {
     await browser.close();

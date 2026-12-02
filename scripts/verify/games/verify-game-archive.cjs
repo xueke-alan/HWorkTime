@@ -300,6 +300,7 @@ async function unit() {
       state: { ...G.rules2048.create(() => 0), score: 4 },
       previous: null,
       best: 100,
+      elapsed: 12345,
     },
     "game-minesweeper": {
       version: 1,
@@ -374,6 +375,7 @@ async function unit() {
   );
   const packed = owner.snapshot();
   assert.equal(Object.keys(packed.games).length, 10);
+  assert.equal(packed.games["game-2048"].elapsed, 12345);
   assert.deepEqual(copy(S.validate(packed)), copy(packed));
   const { ["game-xiangqi"]: savedXiangqi, ...legacy } = packed.games;
   assert.deepEqual(copy(savedXiangqi), xiangqi);
@@ -738,9 +740,13 @@ async function ui() {
     await launch();
     assert.equal(await score.textContent(), "4");
     assert.equal(await best.textContent(), "4");
-    assert.deepEqual(await saved(), original);
+    const { elapsed: originalElapsed, ...originalProgress } = original;
+    const { elapsed: reloadedElapsed, ...reloadedProgress } = await saved();
+    assert.deepEqual(reloadedProgress, originalProgress);
+    assert.ok(reloadedElapsed >= originalElapsed);
     await page.locator("#gameExitButton").click();
     await page.locator("#gameShell").waitFor({ state: "hidden" });
+    const persisted = await saved();
 
     const restore = page.locator("#restoreDialog");
     const workBackup = await page.evaluate(() =>
@@ -777,7 +783,7 @@ async function ui() {
       })
       .waitFor({ state: "attached" });
     assert.equal(await page.locator("#restoreDialog").isVisible(), false);
-    assert.deepEqual(await saved(), original);
+    assert.deepEqual(await saved(), persisted);
 
     await page.evaluate((key) => localStorage.removeItem(key), key);
     await importBackupFile(page, backup);
@@ -788,6 +794,7 @@ async function ui() {
     assert.deepEqual(restored.state, original.state);
     assert.deepEqual(restored.previous, original.previous);
     assert.equal(restored.best, original.best);
+    assert.equal(restored.elapsed, persisted.elapsed);
     await launch();
     assert.equal(await score.textContent(), "4");
     assert.equal(await best.textContent(), "4");

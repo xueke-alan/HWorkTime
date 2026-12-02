@@ -265,6 +265,12 @@ async function main() {
   field.handle().selectAll();
   assert.equal(input.selected, true);
   assert.equal(field.handle().getInput(), input);
+  const hours = mount({ defaultValue: "1.00", precision: 2, unit: "h" });
+  hours.edit("1.2");
+  assert.equal(hours.input.value, "1.2");
+  event(hours.input, "blur");
+  assert.equal(hours.input.value, "1.20");
+  hours.dispose();
   const reset = mount({ defaultValue: 2, emptyValue: 0 });
   reset.edit("3.5");
   reset.input.form.dispatchEvent(new Event("reset"));

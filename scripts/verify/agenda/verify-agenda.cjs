@@ -1,5 +1,8 @@
 "use strict";
-const { toggleAgenda } = require("../../lib/workspace-menu-test-helpers.cjs");
+const {
+  deleteAgendaFromMenu,
+  toggleAgenda,
+} = require("../../lib/workspace-menu-test-helpers.cjs");
 const {
   downloadBackup,
   importBackupFile,
@@ -537,7 +540,7 @@ async function verify() {
     await page.locator("#agendaSave").click();
     assert.ok(await page.locator("#agendaError").textContent());
     assert.equal(await page.locator("#agendaList .agenda-item").count(), 3);
-    // Dismissing discard/delete confirmation preserves data and form values.
+    // Dismissing the discard confirmation preserves form values.
     acceptDialogs = false;
     if (
       await page
@@ -587,7 +590,12 @@ async function verify() {
     acceptDialogs = true;
     await page.locator("#agendaCancel").click();
     acceptDialogs = false;
-    await page.locator("#agendaList [data-agenda-delete]").first().click();
+    const firstItem = page.locator("#agendaList [data-agenda-more]").first();
+    await deleteAgendaFromMenu(page, firstItem);
+    await page.locator("#agendaUndoDelete").waitFor({ state: "visible" });
+    assert.equal(await page.locator("#agendaList .agenda-item").count(), 2);
+    await page.locator("#agendaUndoDelete").click();
+    await page.locator("#agendaUndoDelete").waitFor({ state: "hidden" });
     assert.equal(await page.locator("#agendaList .agenda-item").count(), 3);
     acceptDialogs = true;
     await page.locator("#todayButton").click();
@@ -709,7 +717,10 @@ async function verify() {
       () => document.querySelector("#agendaTitle").value === "",
     );
     assert.equal(await page.locator("#agendaList .agenda-item").count(), 4);
-    await page.locator("#agendaList [data-agenda-delete]").last().click();
+    await deleteAgendaFromMenu(
+      page,
+      page.locator("#agendaList [data-agenda-more]").last(),
+    );
     await page.waitForFunction(
       () => document.querySelectorAll("#agendaList .agenda-item").length === 3,
     );
@@ -957,7 +968,10 @@ async function verify() {
     await page.evaluate(() => {
       window.agendaAnimations = [];
     });
-    await page.locator("#agendaList [data-agenda-delete]").click();
+    await deleteAgendaFromMenu(
+      page,
+      page.locator("#agendaList [data-agenda-more]"),
+    );
     await page.waitForFunction(
       () => !document.querySelector("#agendaList .agenda-item"),
     );

@@ -7,7 +7,13 @@ WorkTimeApp.ui.typing = (() => {
   const events = WorkTimeApp.ui.createEventScope();
   let data = store.read(),
     page = "courses",
-    chapter = 0,
+    chapter = Math.floor((data.unlocked.en - 1) / 50),
+    courseScrollTop = null,
+    courseFocus = "",
+    restoreCourseFocus = false,
+    historyPage = 0,
+    statisticsPanel = "overview",
+    panelObservers = [],
     session = null,
     paused = false,
     composing = false,
@@ -22,6 +28,7 @@ WorkTimeApp.ui.typing = (() => {
     frame = null,
     stamp = 0,
     replayState = null,
+    openRevision = 0,
     loadToken = 0;
   let textArea = null,
     textView = null,
@@ -31,42 +38,48 @@ WorkTimeApp.ui.typing = (() => {
     progressView = null;
   const loads = new Map();
   const workspace = document.querySelector(".workspace");
-  const shell = node("section", "typing-dialog game-shell");
+  const panel = workspace.querySelector(":scope > .work-main");
+  const shell = node("section", "typing-dialog");
   shell.id = "typingDialog";
   shell.hidden = true;
   shell.tabIndex = -1;
-  shell.setAttribute("role", "dialog");
-  shell.setAttribute("aria-modal", "true");
-  shell.setAttribute("aria-labelledby", "typingTitle");
-  const view = WorkTimeApp.ui.mountTyping(shell, navigate, () => {
-    pause();
-    expansion.close();
-  });
-  const toolbar = shell.querySelector(".typing-toolbar");
+  const toolbar = node("div", "typing-toolbar workspace-toolbar");
+  toolbar.dataset.ui = "toolbar";
+  const view = WorkTimeApp.ui.mountTyping(shell, toolbar, navigate, close);
   const body = shell.querySelector(".typing-main");
-  const sectionBar = body.querySelector(".typing-section-bar");
+
   const content = body.querySelector(".typing-content");
   const status = body.querySelector(".typing-notice");
-  workspace.append(shell);
-  const expansion = WorkTimeApp.ui.createWorkspaceExpansion({
+  panel.querySelector(".panel-content-viewport").append(shell);
+  const expansion = WorkTimeApp.ui.createWorkspacePageTransition({
+    document,
+    window,
+    workspace,
+    panel,
     shell,
-    header: toolbar,
-    content: body,
-    returnFocus: () =>
-      document.getElementById(
-        WorkTimeApp.ui.dateInfo.isDevelopmentEnabled()
-          ? "typingOpen"
-          : "date-tab-tools",
-      ),
-    onChange() {
-      if (
-        shell.dataset.state === "closing" ||
-        shell.dataset.state === "closed"
-      ) {
+    toolbar,
+    viewport: body,
+    titleId: "typingTitle",
+    closeSettings: (options) =>
+      WorkTimeApp.ui.workspaceSettingsNavigation?.closeSettings(options),
+    returnFocus() {
+      const dateInfo = WorkTimeApp.ui.dateInfo;
+      if (dateInfo.isDevelopmentEnabled()) {
+        if (dateInfo.isActive("tools"))
+          return document.getElementById("typingOpen");
+        dateInfo.showToolsPanel("typing");
+      }
+      return document.getElementById("date-tab-tools");
+    },
+    onChange(state) {
+      if (state === "open") {
+        stamp = performance.now();
+        tick();
+      } else if (state === "closing") {
+        ++loadToken;
         clearTimeout(frame);
         pause();
-        if (shell.dataset.state === "closed")
-          WorkTimeApp.ui.dateInfo.showToolsPanel();
+        if (replayState) replayState.playing = false;
       }
     },
   });
@@ -224,18 +237,20 @@ WorkTimeApp.ui.typing = (() => {
     replayState = null;
   }
   function navigate(next) {
+    if (next !== "courses" && next !== "statistics") return;
     ++loadToken;
     pause();
     session = null;
     result = null;
     stopReplay();
+    restoreCourseFocus = next === "courses" && Boolean(courseFocus);
     page = next;
     render();
   }
   function render() {
     if (disposed) return;
     view.setPage(page);
-    body.insertBefore(sectionBar, status);
+
     view.practice.reset();
     content.replaceChildren();
     content.dataset.view = replayState
@@ -245,7 +260,8 @@ WorkTimeApp.ui.typing = (() => {
         : session
           ? "session"
           : page;
-    content.scrollTop = 0;
+    panelObservers.forEach((observer) => observer.disconnect());
+    panelObservers = [];
     textArea =
       textView =
       liveStats =
@@ -257,150 +273,291 @@ WorkTimeApp.ui.typing = (() => {
     else if (result) renderResult();
     else if (session) renderSession();
     else if (page === "courses") renderCourses();
-    else if (page === "practice") renderPractice();
-    else if (page === "challenges") renderChallenges();
     else renderStatistics();
     updateStatus();
+  }
+  function observeSize(element, update, dialog) {
+    update();
+    if (!window.ResizeObserver) return;
+    const observer = new window.ResizeObserver(update);
+    observer.observe(element);
+    panelObservers.push(observer);
+    dialog?.addEventListener(
+      "close",
+      () => {
+        observer.disconnect();
+        panelObservers = panelObservers.filter((item) => item !== observer);
+      },
+      { once: true },
+    );
+  }
+  function panelChoices(parent, keys, selected, select, title, className = "") {
+    const controls = node("nav", "typing-panel-choices " + className, parent);
+    controls.setAttribute("aria-label", t(title));
+    const actions = keys.map((key) => {
+      const action = button(key, () => choose(key), controls);
+      action.dataset.typingPanel = key;
+      return action;
+    });
+    function choose(key) {
+      actions.forEach((action, index) =>
+        action.setAttribute("aria-pressed", String(keys[index] === key)),
+      );
+      select(key);
+    }
+    choose(selected);
+    return controls;
+  }
+  function panelDialog(title, className = "") {
+    const dialog = node("dialog", "typing-panel-dialog " + className, shell);
+    dialog.setAttribute("aria-label", t(title));
+    node("h3", "", dialog, t(title));
+    dialog.onclose = () => dialog.remove();
+    return dialog;
   }
   function metric(parent, name, value) {
     const item = node("div", "typing-metric", parent);
     node("span", "typing-muted", item, t(name));
     return node("strong", "", item, value);
   }
+  function exerciseName(row) {
+    return row.lessonId
+      ? t("lesson", { n: Number(row.lessonId.slice(3)) })
+      : row.articleTitle || t(row.mode);
+  }
   function renderCourses() {
-    const summary = card(content, "typing-hero");
-    const overview = node("div", "typing-hero-body", summary);
-    const intro = node("div", "", overview);
-    const action = node("div", "typing-actions", intro);
-    button(
-      "continue",
-      () => openNumber(data.unlocked[language()]),
-      action,
+    const lang = language(),
+      unlocked = data.unlocked[lang];
+    const currentChapter = Math.floor((unlocked - 1) / 50);
+    const draft = data.draft?.language === lang ? data.draft : null;
+    const taskChapter = draft?.lessonId
+      ? Math.floor((Number(draft.lessonId.slice(3)) - 1) / 50)
+      : currentChapter;
+    const hero = card(content, "typing-task");
+    const intro = node("div", "", hero);
+    node(
+      "p",
+      "typing-eyebrow",
+      intro,
+      draft ? t("resume") : t("currentLesson"),
+    );
+    node(
+      "h3",
+      "",
+      intro,
+      draft && !draft.lessonId
+        ? exerciseName(draft)
+        : t(rows()[taskChapter].key),
+    );
+    const primary = button(
+      draft ? "resume" : "start",
+      () => {
+        courseFocus = "current";
+        if (draft) resumeDraft();
+        else openNumber(unlocked);
+      },
+      hero,
       true,
     );
-    if (data.draft?.language === "en") button("resume", resumeDraft, action);
-    const summaryMetrics = node("div", "typing-summary", overview),
-      total = totals();
-    metric(summaryMetrics, "completed", `${total.passed} / 600`);
-    metric(summaryMetrics, "stars", String(total.stars));
-    metric(summaryMetrics, "streak", t("days", { n: total.streak }));
-    const daily = card(overview, "typing-daily");
-    const minutes = node("input");
-    minutes.type = "number";
-    minutes.min = "1";
-    minutes.max = "120";
-    minutes.value = String(data.settings.dailyMinutes);
-    minutes.onchange = () => {
-      data.settings.dailyMinutes = Math.min(
-        120,
-        Math.max(1, Math.round(Number(minutes.value) || 10)),
+    primary.dataset.courseFocus = "current";
+    if (draft?.lessonId) primary.textContent += " · " + exerciseName(draft);
+    if (!draft)
+      primary.textContent = t(
+        unlocked === 1 && !data.lessons["en-001"]
+          ? "startLesson"
+          : "continueLesson",
+        { n: unlocked },
       );
-      minutes.value = String(data.settings.dailyMinutes);
-      dailyProgress.max = data.settings.dailyMinutes * 60000;
-      scheduleSave();
-    };
-    label(t("daily"), minutes, daily);
-    const dailyProgress = node("progress", "", daily);
-    dailyProgress.max = data.settings.dailyMinutes * 60000;
-    dailyProgress.value = data.daily[dayKey()] || 0;
-    dailyProgress.setAttribute("aria-label", t("daily"));
-    node(
-      "span",
-      "typing-muted",
-      daily,
-      `${duration(data.daily[dayKey()] || 0)} / ${data.settings.dailyMinutes}:00`,
+    const dailyText = () =>
+      t("daily") +
+      " · " +
+      duration(data.daily[dayKey()] || 0) +
+      " / " +
+      data.settings.dailyMinutes +
+      ":00";
+    const daily = button(
+      "daily",
+      () => {
+        const dialog = panelDialog("daily", "typing-daily-editor");
+        const minutes = node("input");
+        minutes.type = "number";
+        minutes.min = "1";
+        minutes.max = "120";
+        minutes.value = String(data.settings.dailyMinutes);
+        label(t("daily"), minutes, dialog);
+        minutes.onchange = () => {
+          data.settings.dailyMinutes = Math.min(
+            120,
+            Math.max(1, Math.round(Number(minutes.value) || 10)),
+          );
+          minutes.value = String(data.settings.dailyMinutes);
+          daily.textContent = dailyText();
+          scheduleSave();
+        };
+        button("back", () => dialog.close(), dialog);
+        dialog.showModal();
+      },
+      hero,
     );
-    overview.append(sectionBar);
-    const layout = node("div", "typing-course-layout", content),
-      sidebar = node("aside", "typing-course-sidebar", layout),
-      chapters = node("nav", "typing-chapters", sidebar),
-      list = card(layout, "typing-lessons-card");
-    for (let index = 0; index < rows().length; index++) {
-      const item = node("button", "typing-chapter", chapters);
-      item.type = "button";
-      item.setAttribute("aria-current", chapter === index ? "true" : "false");
-      item.dataset.hintText = t(rows()[index].key);
-      node(
-        "span",
-        "typing-chapter-number",
-        item,
-        String(index + 1).padStart(2, "0"),
-      );
-      const caption = node("span", "", item);
-      node("strong", "", caption, t(rows()[index].key));
-      const first = rows()[index].first,
-        count = rows()[index].count;
-      const done = Object.keys(data.lessons).filter(
-        (id) =>
-          id.startsWith(language() + "-") &&
-          Number(id.slice(3)) >= first &&
-          Number(id.slice(3)) < first + count &&
-          data.lessons[id].stars > 0,
-      ).length;
-      node("small", "typing-muted", caption, `${done} / ${count}`);
-      item.onclick = () => {
-        chapter = index;
-        render();
-      };
+    daily.classList.add("typing-goal");
+    daily.textContent = dailyText();
+    const layout = node("div", "typing-course-layout", content);
+    const sidebar = node("aside", "typing-course-sidebar", layout);
+    const picker = node("select", "typing-chapter-picker", sidebar);
+    picker.setAttribute("aria-label", t("chapters"));
+    const nav = node("nav", "typing-chapters", sidebar);
+    nav.setAttribute("aria-label", t("chapters"));
+    const selectChapter = (index) => {
+      if (chapter === index) return;
+      chapter = index;
+      courseScrollTop = null;
+      courseFocus = "";
+      render();
+      const picker = content.querySelector(".typing-chapter-picker");
+      (picker.offsetWidth
+        ? picker
+        : content.querySelector('.typing-chapter[aria-current="true"]')
+      ).focus();
+    };
+    picker.onchange = () => selectChapter(Number(picker.value));
+    function passed(first, count) {
+      let total = 0;
+      for (let i = first; i < first + count; i++)
+        if (data.lessons["en-" + String(i).padStart(3, "0")]?.stars) total++;
+      return total;
     }
-    node("h3", "", list, t(rows()[chapter].key));
+    rows().forEach((row, index) => {
+      const title = t(row.key),
+        num = String(index + 1).padStart(2, "0");
+      const opt = node("option", "", picker, num + " · " + title);
+      opt.value = String(index);
+      opt.selected = index === chapter;
+      const item = node("button", "typing-chapter", nav);
+      item.type = "button";
+      item.setAttribute("aria-current", String(index === chapter));
+      const cardHeader = node("span", "typing-chapter-meta", item);
+      node("span", "typing-chapter-number", cardHeader, num);
+      if (index === currentChapter)
+        node("small", "typing-current-mark", cardHeader, t("current"));
+      node("span", "typing-chapter-title", item, title);
+      item.onclick = () => selectChapter(index);
+    });
+    const row = rows()[chapter],
+      list = card(layout, "typing-lessons-card");
+    const head = node("header", "typing-course-head", list),
+      titles = node("div", "", head);
+    node("p", "typing-eyebrow", titles, t("chapter", { n: chapter + 1 }));
+    node("h3", "", titles, t(row.key));
     node(
       "p",
       "typing-muted",
-      list,
-      `${rows()[chapter].low}–${rows()[chapter].high} ${unit()} · ${t("accuracy")} ≥ 95%`,
+      titles,
+      row.low +
+        "–" +
+        row.high +
+        " " +
+        unit() +
+        " · " +
+        t("accuracy") +
+        " ≥ 95% · " +
+        t("completed") +
+        " " +
+        passed(row.first, row.count) +
+        "/" +
+        row.count,
     );
-    const grid = node("div", "typing-lesson-grid", list),
-      token = ++loadToken,
-      lang = language(),
-      index = chapter;
-    grid.style.setProperty("--lesson-rows", lang === "en" ? "5" : "2");
-    grid.setAttribute("aria-busy", "true");
-    node("p", "typing-muted", grid, t("loading"));
-    lessons(lang, index)
+    const available = row.first <= unlocked;
+    if (!available)
+      node("p", "typing-muted", list, t("unlockAfter", { n: chapter }));
+    const lessonList = node("div", "typing-lesson-list", list),
+      token = ++loadToken;
+    lessonList.tabIndex = 0;
+    lessonList.setAttribute("role", "region");
+    lessonList.setAttribute("aria-label", t(row.key));
+    lessonList.setAttribute("aria-busy", "true");
+    node("p", "typing-muted", lessonList, t("loading"));
+    lessons(lang, chapter)
       .then((items) => {
-        if (token !== loadToken || disposed || !grid.isConnected) return;
-        grid.replaceChildren();
-        grid.removeAttribute("aria-busy");
-        for (const lesson of items) {
-          const record = data.lessons[lesson.id],
-            locked = lesson.number > data.unlocked[lang];
-          const entry = node(
-            "button",
-            "typing-lesson" +
-              (record?.stars ? " is-complete" : "") +
-              (locked ? " is-locked" : ""),
-            grid,
+        if (token !== loadToken || disposed || !lessonList.isConnected) return;
+        lessonList.replaceChildren();
+        lessonList.removeAttribute("aria-busy");
+        if (available) {
+          const exam = button(
+            "chapterExam",
+            () => {
+              courseFocus = "exam";
+              startLesson(items.at(-1));
+            },
+            head,
           );
+          exam.dataset.courseFocus = "exam";
+        }
+        let currentEntry;
+        for (const lesson of items) {
+          const stars = data.lessons[lesson.id]?.stars || 0;
+          const locked = !E.canOpenLesson(lesson.number, unlocked, row);
+          const entry = node("button", "typing-lesson", lessonList);
           entry.type = "button";
           entry.disabled = locked;
-          entry.setAttribute(
-            "aria-label",
-            `${t("lesson", { n: lesson.number })} · ${lesson.goal} ${unit(lang)} · ${record?.stars || 0}/5`,
-          );
-          if (locked) entry.dataset.hintText = t("locked");
-          node("strong", "", entry, String(lesson.number).padStart(2, "0"));
+          entry.dataset.courseFocus = lesson.id;
+          if (lesson.number === unlocked) currentEntry = entry;
           node(
-            "small",
-            "typing-muted",
+            "span",
+            "typing-row-num",
+            entry,
+            String(lesson.number).padStart(2, "0"),
+          );
+          node(
+            "strong",
+            "",
             entry,
             t(lesson.type === "words" ? "textDrill" : lesson.type),
           );
+          node("span", "typing-muted", entry, lesson.goal + " " + unit());
           node(
             "span",
-            "typing-stars",
+            stars ? "typing-stars" : "typing-row-state",
             entry,
-            "★".repeat(record?.stars || 0) +
-              "☆".repeat(5 - (record?.stars || 0)),
+            stars
+              ? "★".repeat(stars)
+              : t(
+                  locked
+                    ? "unavailable"
+                    : lesson.number === unlocked
+                      ? "current"
+                      : "available",
+                ),
           );
-          entry.onclick = () => startLesson(lesson);
+          entry.onclick = () => {
+            courseFocus = lesson.id;
+            startLesson(lesson);
+          };
+        }
+        if (courseScrollTop !== null) lessonList.scrollTop = courseScrollTop;
+        else if (currentEntry) lessonList.scrollTop = currentEntry.offsetTop;
+        lessonList.onscroll = () => {
+          if (lessonList.isConnected) courseScrollTop = lessonList.scrollTop;
+        };
+        if (restoreCourseFocus) {
+          restoreCourseFocus = false;
+          const target = content.querySelector(
+            '[data-course-focus="' + courseFocus + '"]',
+          );
+          if (target?.parentElement === lessonList) {
+            const start = target.offsetTop;
+            const end = start + target.offsetHeight;
+            if (start < lessonList.scrollTop) lessonList.scrollTop = start;
+            else if (end > lessonList.scrollTop + lessonList.clientHeight)
+              lessonList.scrollTop = end - lessonList.clientHeight;
+          }
+          target?.focus({ preventScroll: true });
         }
       })
       .catch(() => {
         if (token === loadToken) {
-          grid.replaceChildren();
-          grid.removeAttribute("aria-busy");
-          button("loadFailed", () => render(), grid);
+          lessonList.replaceChildren();
+          lessonList.removeAttribute("aria-busy");
+          button("loadFailed", render, lessonList);
         }
       });
   }
@@ -413,7 +570,7 @@ WorkTimeApp.ui.typing = (() => {
       if (!disposed && token === loadToken)
         startLesson(items.find((l) => l.number === number));
     } catch {
-      notice(t("loadFailed"));
+      if (token === loadToken && !disposed) notice(t("loadFailed"));
     }
   }
   function startLesson(lesson) {
@@ -423,9 +580,52 @@ WorkTimeApp.ui.typing = (() => {
       goal: lesson.goal,
       mode: "lesson",
       lessonId: lesson.id,
+      focus: lesson.focus,
     });
   }
-  function begin(options) {
+  function begin(options, replace = false) {
+    if (data.draft?.language === "en" && !replace) {
+      if (options.lessonId && options.lessonId === data.draft.lessonId)
+        return resumeDraft();
+      const dialog = node("dialog", "typing-draft-choice", shell);
+      dialog.setAttribute("aria-labelledby", "typingDraftTitle");
+      node(
+        "h3",
+        "",
+        dialog,
+        t("resume") + " · " + exerciseName(data.draft),
+      ).id = "typingDraftTitle";
+      node("p", "typing-muted", dialog, t("replaceDraft"));
+      const actions = node("div", "typing-actions", dialog);
+      button(
+        "resume",
+        () => {
+          dialog.close();
+          resumeDraft();
+        },
+        actions,
+        true,
+      );
+      button(
+        "replace",
+        () => {
+          dialog.close();
+          begin(options, true);
+        },
+        actions,
+      );
+      button("back", () => dialog.close(), actions);
+      dialog.onclose = () => dialog.remove();
+      dialog.showModal();
+      return;
+    }
+    if (options.lessonId && courseFocus !== "current") {
+      const n = Number(options.lessonId.slice(3));
+      const lessonChapter = Math.floor((n - 1) / 50);
+      if (chapter !== lessonChapter) courseScrollTop = null;
+      chapter = lessonChapter;
+      if (courseFocus !== "exam") courseFocus = options.lessonId;
+    }
     ++loadToken;
     pause();
     stopReplay();
@@ -438,7 +638,10 @@ WorkTimeApp.ui.typing = (() => {
     data.draft = structuredClone(session);
     scheduleSave();
     render();
-    requestAnimationFrame(() => textArea?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => {
+      if (shell.dataset.state === "open")
+        textArea?.focus({ preventScroll: true });
+    });
   }
   function resumeDraft() {
     if (!data.draft || data.draft.language !== "en") return;
@@ -451,8 +654,9 @@ WorkTimeApp.ui.typing = (() => {
     data.settings.language = session.language;
     session.finished = false;
     result = null;
-    paused = true;
+    unpause();
     render();
+    textArea?.focus();
   }
   function options(parent) {
     const controls = node("div", "typing-options", parent);
@@ -472,22 +676,8 @@ WorkTimeApp.ui.typing = (() => {
     }
   }
   function renderSession() {
-    const rail = node("aside", "typing-session-rail", content);
-    const bar = node("div", "typing-session-header", rail);
-    const names = session.lessonId
-      ? t("lesson", { n: Number(session.lessonId.slice(3)) })
-      : t(
-          session.mode === "test"
-            ? "test"
-            : session.mode === "placement"
-              ? "placement"
-              : session.mode === "custom"
-                ? "custom"
-                : session.mode === "weak"
-                  ? "weak"
-                  : session.mode,
-        );
-    node("h3", "", bar, names);
+    const bar = node("div", "typing-session-header", content);
+    node("h3", "", bar, exerciseName(session));
     const controls = node("div", "typing-actions", bar);
     button(
       paused ? "continue" : "pause",
@@ -507,9 +697,26 @@ WorkTimeApp.ui.typing = (() => {
       },
       controls,
     );
+    const layout = node("div", "typing-session-body", content);
+    const writingCard = card(layout, "typing-writing");
+    const rail = node("aside", "typing-session-rail", layout);
+    rail.setAttribute("aria-label", t("statistics"));
     liveStats = node("div", "typing-session-stats", rail);
-    options(rail);
-    const writingCard = card(content, "typing-writing");
+    const settings = button(
+      "trainingSettings",
+      () => {
+        if (!paused) {
+          pause();
+          textArea.disabled = true;
+          controls.querySelector("button").textContent = t("continue");
+        }
+        const dialog = panelDialog("trainingSettings");
+        options(dialog);
+        button("back", () => dialog.close(), dialog);
+        dialog.showModal();
+      },
+      controls,
+    );
     writingCard.dataset.language = session.language;
     const writingArea = node("div", "typing-writing-area", writingCard);
     const guidance = node("aside", "typing-guidance", writingCard);
@@ -519,6 +726,8 @@ WorkTimeApp.ui.typing = (() => {
       writingArea,
       t(session.language === "zh" ? "hintZh" : "hintEn"),
     );
+    if (session.focus)
+      node("p", "typing-muted", writingArea, t("focusKeys") + " · ≥ 95%");
     if (session.mode === "race") {
       progressView = node("div", "typing-race", writingArea);
       for (const name of ["you", "opponent"]) {
@@ -536,6 +745,7 @@ WorkTimeApp.ui.typing = (() => {
       writingArea,
     );
     textView.setAttribute("aria-label", t("input"));
+    node("div", "typing-text-page typing-muted", writingArea);
     if (
       session.language === "en" &&
       session.mode === "lesson" &&
@@ -612,7 +822,13 @@ WorkTimeApp.ui.typing = (() => {
       if (!composing && !event.isComposing) acceptInput();
     };
     const inputElement = textArea;
-    textArea.onblur = () => {
+    textArea.onblur = (event) => {
+      if (event.relatedTarget === settings) {
+        pause();
+        inputElement.disabled = true;
+        controls.querySelector("button").textContent = t("continue");
+        return;
+      }
       setTimeout(() => {
         if (
           !disposed &&
@@ -642,7 +858,7 @@ WorkTimeApp.ui.typing = (() => {
     }
     keyboard = node("div", "typing-keyboard", guidance);
     fingerView = node("div", "typing-finger-guide", guidance);
-    updateLive();
+    observeSize(textView, updateLive);
   }
   function positionInput() {
     if (!textArea || !textView) return;
@@ -719,42 +935,72 @@ WorkTimeApp.ui.typing = (() => {
       oscillator.stop(audio.currentTime + 0.04);
     } catch {}
   }
-  function paintText(target, typed, host, words = false) {
+  const textLayouts = new WeakMap();
+  let textMeasure;
+  function paintText(target, typed, host) {
     if (!host) return;
-    const layoutWidth = String(host.clientWidth);
-    if (host.dataset.value === typed && host.dataset.width === layoutWidth)
-      return;
-    host.dataset.value = typed;
-    host.dataset.width = layoutWidth;
-    const chars = E.characters(target),
-      input = E.characters(typed),
-      cards = host.classList.contains("typing-character-cards"),
-      offset = cards
-        ? 0
-        : words
-          ? Math.max(0, typed.lastIndexOf(" ") + 1)
-          : Math.max(0, input.length - 160);
-    const end = cards
-      ? chars.length
-      : words
-        ? Math.min(chars.length, offset + 240)
-        : Math.min(chars.length, Math.max(600, input.length + 400));
-    view.practice.text(host, {
-      chars,
-      input,
-      offset,
-      end,
-      cards,
-      width: Number(layoutWidth),
-    });
-    const cursor = host.querySelector(".is-cursor");
-    if (
-      cursor &&
-      cursor.offsetTop - host.offsetTop >
-        host.scrollTop + host.clientHeight - 45
-    )
-      host.scrollTop =
-        cursor.offsetTop - host.offsetTop - host.clientHeight + 60;
+    const width = host.clientWidth || 640;
+    const height = host.clientHeight || 140;
+    const style = window.getComputedStyle?.(host);
+    const font = style
+      ? style.fontSize + " " + style.fontFamily
+      : "20px monospace";
+    const letterSpacing = parseFloat(style?.letterSpacing) || 0;
+    const lineHeight = parseFloat(style?.lineHeight) || 32;
+    const cards = host.classList.contains("typing-character-cards");
+    const layout = [
+      width,
+      height,
+      font,
+      letterSpacing,
+      lineHeight,
+      document.fonts?.status,
+    ].join("|");
+    let cache = textLayouts.get(host);
+    if (cache?.target !== target || cache.layout !== layout) {
+      const chars = E.characters(target);
+      if (!textMeasure && document.createElement)
+        textMeasure = document.createElement("canvas").getContext("2d");
+      if (textMeasure) textMeasure.font = font;
+      const widths = new Map();
+      const measure = (char) => {
+        if (!widths.has(char)) {
+          const displayed = char === "\n" ? "↵" : char;
+          widths.set(
+            char,
+            (textMeasure?.measureText(displayed).width ?? 12) + letterSpacing,
+          );
+        }
+        return widths.get(char);
+      };
+      const starts = cards
+        ? Array.from(
+            {
+              length: Math.max(
+                1,
+                Math.ceil(chars.length / Math.max(1, Math.floor(width / 58))),
+              ),
+            },
+            (_, index) => index * Math.max(1, Math.floor(width / 58)),
+          )
+        : E.textLines(chars, Math.max(12, width - 2), measure);
+      cache = { target, layout, chars, starts };
+      textLayouts.set(host, cache);
+    }
+    if (cache.typed === typed) return;
+    cache.typed = typed;
+    const input = E.characters(typed);
+    const { page, total, lines } = E.textPage(
+      cache.starts,
+      cache.chars.length,
+      input.length,
+      cards ? 1 : Math.max(1, Math.floor(height / lineHeight)),
+    );
+    view.practice.text(host, { chars: cache.chars, input, lines, cards });
+    const indicator = host.parentElement.querySelector(".typing-text-page");
+    if (indicator)
+      indicator.textContent =
+        total > 1 ? t("pageCount", { current: page, total }) : "";
   }
   function updateLive() {
     if (!session || session.finished || !liveStats) return;
@@ -778,7 +1024,7 @@ WorkTimeApp.ui.typing = (() => {
     if (session.mode === "words")
       measures.push({ label: t("points"), value: String(wordPoints(session)) });
     view.practice.metrics(liveStats, measures);
-    paintText(session.text, session.input, textView, session.mode === "words");
+    paintText(session.text, session.input, textView);
     positionInput();
     if (progressView) {
       const bars = progressView.querySelectorAll("progress");
@@ -834,6 +1080,7 @@ WorkTimeApp.ui.typing = (() => {
         const path = document.createElementNS(ns, "path");
         path.setAttribute("d", d);
         path.dataset.finger = String(i);
+        path.dataset.outline = d;
         path.classList.add("typing-hand-finger");
         svg.append(path);
       });
@@ -841,6 +1088,7 @@ WorkTimeApp.ui.typing = (() => {
     }
     for (const finger of fingerView.querySelectorAll("[data-finger]")) {
       const index = Number(finger.dataset.finger);
+      let trace = finger.dataset.outline;
       finger.classList.toggle(
         "is-next",
         hint?.finger === index ||
@@ -854,25 +1102,21 @@ WorkTimeApp.ui.typing = (() => {
         );
         if (cap) {
           const svg = finger.ownerSVGElement;
-          const bounds = svg.getBoundingClientRect();
-          const keyBounds = cap.getBoundingClientRect();
-          if (bounds.width && bounds.height) {
-            const x =
-              ((keyBounds.left + keyBounds.width / 2 - bounds.left) * 800) /
-              bounds.width;
-            const y =
-              ((keyBounds.top + keyBounds.height / 2 - bounds.top) * 360) /
-              bounds.height;
+          const matrix = svg.getScreenCTM();
+          if (matrix) {
+            const keyBounds = cap.getBoundingClientRect();
+            const point = svg.createSVGPoint();
+            point.x = keyBounds.left + keyBounds.width / 2;
+            point.y = keyBounds.top + keyBounds.height / 2;
+            const { x, y } = point.matrixTransform(matrix.inverse());
             const baseX = [151, 183, 211, 240, 278, 522, 560, 589, 617, 649][
               index
             ];
-            finger.setAttribute(
-              "d",
-              `M${baseX} 290 Q${baseX} ${y + 80} ${x} ${y}`,
-            );
+            trace = `M${baseX} 290 Q${baseX} ${y + 80} ${x} ${y}`;
           }
         }
       }
+      if (finger.getAttribute("d") !== trace) finger.setAttribute("d", trace);
     }
     fingerView.querySelector("p").textContent = hint
       ? `${t("finger" + hint.finger)}${hint.shift ? " · " + t("shift" + hint.shiftHand) : ""}`
@@ -893,6 +1137,9 @@ WorkTimeApp.ui.typing = (() => {
     }
     return points;
   }
+  function displayKey(key) {
+    return key === " " ? "␣" : key === "\n" ? "↵" : key;
+  }
   function finish() {
     if (!session || session.finished) return;
     tickTime();
@@ -900,7 +1147,7 @@ WorkTimeApp.ui.typing = (() => {
     session.finished = true;
     paused = true;
     const m = E.metrics(session),
-      stars = E.stars(m.speed, m.accuracy, session.goal);
+      stars = E.stars(m.speed, m.accuracy, session.goal, m.focusAccuracy);
     const attempt = {
       ...structuredClone(session),
       ...m,
@@ -956,32 +1203,70 @@ WorkTimeApp.ui.typing = (() => {
   }
   function renderResult() {
     const panel = card(content, "typing-result");
-    node("p", "typing-eyebrow", panel, t(result.language));
-    node("h3", "", panel, t(result.stars ? "passed" : "notPassed"));
-    node(
-      "div",
-      "typing-result-stars",
-      panel,
-      "★".repeat(result.stars) + "☆".repeat(5 - result.stars),
-    );
-    const metrics = node("div", "typing-session-stats", panel);
-    metric(
-      metrics,
-      "speed",
-      `${result.speed.toFixed(1)} ${unit(result.language)}`,
-    );
-    metric(metrics, "accuracy", `${result.accuracy.toFixed(1)}%`);
-    metric(metrics, "time", duration(result.elapsed));
-    if (result.mode === "words")
-      metric(metrics, "points", String(result.points));
-    if (result.mode === "race")
+    node("p", "typing-eyebrow", panel, exerciseName(result));
+    const game = ["words", "race"].includes(result.mode);
+    const headline =
+      result.mode === "words"
+        ? t("points") + " · " + result.points
+        : result.mode === "race"
+          ? t(
+              result.speed >= result.goal && result.progress >= 1
+                ? "raceWon"
+                : "raceLost",
+            )
+          : t(result.stars ? "passed" : "notPassed");
+    node("h3", "", panel, headline);
+    if (!game && result.stars)
+      node("p", "typing-result-stars", panel, "★".repeat(result.stars));
+    if (!game && !result.stars) {
+      const gaps = [];
+      if (result.speed < result.goal) gaps.push(t("speed"));
+      if (result.accuracy < 95) gaps.push(t("accuracy"));
+      if (result.focusAccuracy < 95) gaps.push(t("focusKeys"));
       node(
         "p",
         "typing-muted",
         panel,
-        `${t(result.speed >= result.goal && result.progress >= 1 ? "you" : "opponent")} · ${t("passed")}`,
+        t("belowGoal") + " · " + gaps.join(" / "),
       );
-    node("p", "typing-muted", panel, t("rule"));
+    }
+    const metrics = node("div", "typing-session-stats", panel);
+    metric(
+      metrics,
+      "speed",
+      `${result.speed.toFixed(1)} / ${result.goal} ${unit(result.language)}`,
+    );
+    metric(metrics, "accuracy", `${result.accuracy.toFixed(1)}% / 95%`);
+    metric(metrics, "time", duration(result.elapsed));
+    if (result.focus) {
+      const missed = [...result.focus].filter((key) => result.errors[key]);
+      node(
+        "p",
+        "typing-muted",
+        panel,
+        t("focusKeys") + " · " + result.focusAccuracy.toFixed(1) + "% / 95%",
+      );
+      if (missed.length)
+        button(
+          "wrongChars",
+          () => {
+            const details = panelDialog("wrongChars");
+            const list = node("div", "typing-data-list", details);
+            const back = button("back", () => details.close(), details);
+            details.showModal();
+            paginate(missed, details, list, 38, (key) => {
+              node(
+                "p",
+                "typing-data-row",
+                list,
+                displayKey(key) + " ×" + result.errors[key],
+              );
+            });
+            details.append(back);
+          },
+          panel,
+        );
+    }
     const actions = node("div", "typing-actions", panel);
     button(
       "retry",
@@ -994,42 +1279,48 @@ WorkTimeApp.ui.typing = (() => {
           limit: result.limit,
           lessonId: result.lessonId,
           difficulty: result.difficulty,
+          focus: result.focus,
+          articleTitle: result.articleTitle,
         }),
       actions,
+      !result.stars || result.mode !== "lesson",
     );
-    if (
-      result.mode === "lesson" &&
-      result.stars &&
-      Number(result.lessonId.slice(3)) < (result.language === "en" ? 600 : 100)
-    )
-      button(
-        "next",
-        () => openNumber(Number(result.lessonId.slice(3)) + 1),
+    const n = Number(result.lessonId?.slice(3));
+    const final = result.mode === "lesson" && result.stars && n === 600;
+    if (result.mode === "lesson" && result.stars && !final) {
+      const next = button(
+        n % 50 === 0 ? "nextChapter" : "next",
+        () => {
+          courseFocus = "";
+          openNumber(n + 1);
+        },
         actions,
         true,
       );
-    button("replay", () => openReplay(result), actions);
-    button("courses", () => navigate("courses"), actions);
-  }
-  async function practiceText(callback, size = 0) {
-    const lang = language(),
-      token = ++loadToken;
-    try {
-      const list = await lessons(lang, lang === "en" ? 10 : 3);
-      if (token !== loadToken || disposed) return;
-      let text = list.map((l) => l.text).join(lang === "en" ? " " : "");
-      if (size)
-        text = E.characters(text.repeat(Math.ceil(size / text.length)))
-          .slice(0, size)
-          .join("");
-      callback(text, lang);
-    } catch {
-      notice(t("loadFailed"));
+      actions.prepend(next);
     }
+    button("replay", () => openReplay(result), actions);
+    const destination = result.mode === "lesson" ? "courses" : page;
+    const back = button(
+      destination,
+      () => navigate(destination),
+      actions,
+      Boolean(final),
+    );
+    if (final) actions.prepend(back);
   }
-  function paginate(items, parent, list, pageSize, draw, emptyKey = "empty") {
-    let current = 0;
-    const total = Math.max(1, Math.ceil(items.length / pageSize));
+  function paginate(
+    items,
+    parent,
+    list,
+    rowHeight,
+    draw,
+    { offset = 0, remember = () => {} } = {},
+  ) {
+    parent.classList.add("typing-paged-panel");
+    let current = 0,
+      total = 1,
+      pageSize = 0;
     const controls = node("div", "typing-pagination", parent);
     const previous = button("previousPage", () => show(current - 1), controls);
     const count = node("span", "typing-muted", controls);
@@ -1037,219 +1328,52 @@ WorkTimeApp.ui.typing = (() => {
     const next = button("nextPage", () => show(current + 1), controls);
     function show(index) {
       current = Math.min(total - 1, Math.max(0, index));
+      remember(current * pageSize);
       list.replaceChildren();
       for (const item of items.slice(
         current * pageSize,
         (current + 1) * pageSize,
       ))
         draw(item);
-      if (!items.length)
-        node("p", "typing-muted typing-empty", list, t(emptyKey));
+      if (!items.length) node("p", "typing-muted", list, t("empty"));
       previous.disabled = current === 0;
       next.disabled = current >= total - 1;
       count.textContent = t("pageCount", { current: current + 1, total });
-      controls.hidden = items.length <= pageSize;
-      list.scrollTop = 0;
+      controls.style.visibility = total === 1 ? "hidden" : "";
     }
-    show(0);
+    observeSize(
+      list,
+      () => {
+        if (!list.clientHeight && pageSize) return;
+        const size = Math.max(
+          1,
+          Math.min(12, Math.floor((list.clientHeight || 240) / rowHeight)),
+        );
+        if (size === pageSize) return;
+        const anchor = pageSize ? current * pageSize : offset;
+        pageSize = size;
+        total = Math.max(1, Math.ceil(items.length / pageSize));
+        show(Math.floor(anchor / pageSize));
+      },
+      parent.classList.contains("typing-panel-dialog") ? parent : null,
+    );
   }
-  function renderPractice() {
-    if (data.draft?.language === "en") button("resume", resumeDraft, content);
-    const grid = node("div", "typing-two-columns", content),
-      test = card(grid);
-    node("h3", "", test, t("test"));
-    const testActions = node("div", "typing-actions", test);
-    for (const minutes of [1, 3, 5]) {
-      const item = button(
-        "test",
-        () =>
-          practiceText(
-            (text, lang) =>
-              begin({
-                text,
-                language: lang,
-                goal: lang === "en" ? 35 : 50,
-                mode: "test",
-                limit: minutes * 60000,
-              }),
-            18000,
-          ),
-        testActions,
-      );
-      item.textContent = t("minutes", { n: minutes });
-    }
-    const weak = card(grid);
-    node("h3", "", weak, t("weak"));
-    const weakKeys = Object.entries(data.weak[language()])
+  function weakKeys() {
+    return Object.entries(data.weak[language()])
       .sort((a, b) => b[1] - a[1])
       .slice(0, 12)
       .map(([key]) => key);
-    node(
-      "p",
-      "typing-muted",
-      weak,
-      weakKeys.length ? weakKeys.join(" · ") : t("weakEmpty"),
-    );
-    const weakStart = button(
-      "start",
-      () => {
-        const text = Array.from({ length: 10 }, (_, i) =>
-          weakKeys
-            .slice(i % weakKeys.length)
-            .concat(weakKeys.slice(0, i % weakKeys.length))
-            .join(language() === "en" ? " " : ""),
-        ).join(language() === "en" ? " " : "，");
-        begin({
-          text,
-          language: language(),
-          goal: language() === "en" ? 20 : 30,
-          mode: "weak",
-        });
-      },
-      weak,
-      true,
-    );
-    weakStart.disabled = !weakKeys.length;
-    const custom = card(content, "typing-custom-card");
-    node("h3", "", custom, t("custom"));
-    const customLayout = node("div", "typing-custom-layout", custom);
-    const form = node("form", "typing-custom-form", customLayout),
-      name = node("input");
-    name.required = true;
-    name.maxLength = 100;
-    label(t("articleTitle"), name, form);
-    const article = node("textarea");
-    article.required = true;
-    article.maxLength = 10000;
-    article.rows = 5;
-    label(t("articleText"), article, form);
-    const submit = button("save", () => {}, form, true);
-    submit.type = "submit";
-    form.onsubmit = (event) => {
-      event.preventDefault();
-      if (data.articles.length >= 100) {
-        notice(t("limitArticles"));
-        return;
-      }
-      const text = article.value
-        .normalize("NFC")
-        .replace(/\r\n?/g, "\n")
-        .replace(/\t/g, "    ")
-        .trim();
-      if (!text || !name.value.trim()) return;
-      data.articles.push({
-        id: crypto.randomUUID(),
-        title: name.value.trim(),
-        text,
-        language: language(),
-      });
-      scheduleSave();
-      render();
-    };
-    const library = node("section", "typing-article-library", customLayout);
-    node("h4", "", library, t("savedArticles"));
-    const articleList = node("div", "typing-article-list", library);
-    const items = data.articles.filter((a) => a.language === language());
-    paginate(
-      items,
-      library,
-      articleList,
-      6,
-      (row) => {
-        const line = node("div", "typing-article-row", articleList);
-        node("strong", "", line, row.title);
-        button(
-          "start",
-          () =>
-            begin({
-              text: row.text,
-              language: row.language,
-              goal: row.language === "en" ? 30 : 40,
-              mode: "custom",
-            }),
-          line,
-        );
-        button(
-          "delete",
-          () => {
-            data.articles = data.articles.filter((a) => a.id !== row.id);
-            scheduleSave();
-            render();
-          },
-          line,
-        );
-      },
-      "noArticles",
-    );
   }
-  function renderChallenges() {
-    const grid = node("div", "typing-two-columns", content);
-    for (const mode of ["words", "race"]) {
-      const panel = card(grid, "typing-challenge-card");
-      node(
-        "div",
-        "typing-challenge-symbol",
-        panel,
-        mode === "words" ? "Aa" : "➜",
-      );
-      node("h3", "", panel, t(mode));
-      node("p", "typing-muted", panel, t(mode + "Info"));
-      for (const [index, difficulty] of ["easy", "normal", "hard"].entries()) {
-        const line = node("div", "typing-challenge-row", panel),
-          action = button(
-            difficulty,
-            () => {
-              practiceText((text, lang) => {
-                if (mode === "words")
-                  text =
-                    lang === "en"
-                      ? text
-                          .toLowerCase()
-                          .replace(/[^a-z ]/g, "")
-                          .split(/\s+/)
-                          .filter((w) => w.length <= [4, 7, 20][index])
-                          .join(" ")
-                      : text
-                          .split(/[，。！？；]/)
-                          .filter((w) => w.length < [13, 22, 60][index])
-                          .join(" ");
-                const goal = (lang === "en" ? [20, 40, 60] : [25, 50, 80])[
-                  index
-                ];
-                if (mode === "race")
-                  text = E.characters(text)
-                    .slice(
-                      0,
-                      lang === "en"
-                        ? [160, 240, 320][index]
-                        : [40, 65, 90][index],
-                    )
-                    .join("");
-                if (!text) return;
-                begin({
-                  text,
-                  language: lang,
-                  goal,
-                  mode,
-                  difficulty,
-                  limit:
-                    mode === "words"
-                      ? 60000
-                      : Math.ceil((E.count(text, lang) / goal) * 60000),
-                });
-              });
-            },
-            line,
-          );
-        action.dataset.challenge = mode + "-" + difficulty;
-        node(
-          "small",
-          "typing-muted",
-          line,
-          `${t("best")}: ${(data.best[`${language()}-${mode}-${difficulty}`] || 0).toFixed(mode === "words" ? 0 : 1)}${mode === "race" ? " " + unit() : ""}`,
-        );
-      }
-    }
+  function startWeak() {
+    const keys = weakKeys();
+    if (!keys.length) return;
+    const text = Array.from({ length: 10 }, (_, i) =>
+      keys
+        .slice(i % keys.length)
+        .concat(keys.slice(0, i % keys.length))
+        .join(" "),
+    ).join(" ");
+    begin({ text, language: language(), goal: 20, mode: "weak" });
   }
   function chart(parent, attempts) {
     const panel = card(parent, "typing-trend-card");
@@ -1289,22 +1413,40 @@ WorkTimeApp.ui.typing = (() => {
       panel,
       `${t("speed")} 0–${Math.ceil(maxSpeed)} ${unit()} · ${t("accuracy")} 0–100%`,
     );
-    const accessible = node("details", "typing-chart-details", panel);
-    node("summary", "typing-muted", accessible, t("statistics"));
-    for (const attempt of recent)
-      node(
-        "p",
-        "typing-muted",
-        accessible,
-        `${attempt.date} · ${attempt.speed.toFixed(1)} ${unit()} · ${attempt.accuracy.toFixed(1)}%`,
-      );
+    button(
+      "trendDetails",
+      () => {
+        const details = panelDialog("trendDetails");
+        const list = node("div", "typing-data-list", details);
+        const back = button("back", () => details.close(), details);
+        details.showModal();
+        paginate(recent.slice().reverse(), details, list, 38, (attempt) => {
+          node(
+            "p",
+            "typing-data-row",
+            list,
+            `${attempt.date} · ${attempt.speed.toFixed(1)} ${unit()} · ${attempt.accuracy.toFixed(1)}%`,
+          );
+        });
+        details.append(back);
+      },
+      panel,
+    );
   }
   function renderStatistics() {
+    const choices = node("div", "", content);
+    const slot = node("div", "typing-panel-slot", content);
+    const panels = {};
+    const overview = (panels.overview = card(
+      slot,
+      "typing-statistics-overview",
+    ));
+    node("h3", "", overview, t("overview"));
     const totalsData = totals(),
       summary = node(
         "div",
         "typing-session-stats typing-statistics-summary",
-        content,
+        overview,
       );
     metric(summary, "completed", String(totalsData.passed));
     metric(summary, "stars", String(totalsData.stars));
@@ -1314,7 +1456,7 @@ WorkTimeApp.ui.typing = (() => {
       "time",
       duration(Object.values(data.daily).reduce((a, b) => a + b, 0)),
     );
-    const badges = card(content, "typing-badges");
+    const badges = node("div", "typing-badges", overview);
     for (const [key, earned] of [
       ["badge1", data.attempts.length > 0],
       ["badge10", totalsData.passed >= 10],
@@ -1328,8 +1470,13 @@ WorkTimeApp.ui.typing = (() => {
         `${earned ? "✦" : "◇"} ${t(key)}`,
       );
     const attempts = data.attempts.filter((a) => a.language === language());
-    chart(content, attempts);
-    const daily = card(content, "typing-activity-card");
+    const trend = (panels.trendPanel = node("div", "typing-trend-panel", slot));
+    chart(trend, attempts);
+    const activity = (panels.activityPanel = card(
+      slot,
+      "typing-activity-panel",
+    ));
+    const daily = node("section", "typing-activity-card", activity);
     node("h3", "", daily, t("time"));
     const calendar = node("div", "typing-activity", daily);
     for (let i = 27; i >= 0; i--) {
@@ -1341,7 +1488,7 @@ WorkTimeApp.ui.typing = (() => {
       square.dataset.hintText = `${key} · ${duration(ms)}`;
       if (ms > 0) square.className = "is-active";
     }
-    const weak = card(content, "typing-weak-card");
+    const weak = (panels.heatmapPanel = card(slot, "typing-weak-card"));
     node("h3", "", weak, t(language() === "en" ? "heatmap" : "wrongChars"));
     if (language() === "en")
       renderKeyboard(node("div", "typing-keyboard", weak), null, data.weak.en);
@@ -1353,51 +1500,77 @@ WorkTimeApp.ui.typing = (() => {
         node("span", "typing-error-chip", weak, `${key} · ${n}`);
       if (!chars.length) node("p", "typing-muted", weak, t("empty"));
     }
-    const history = card(content, "typing-history-card");
+    if (weakKeys().length) button("weak", startWeak, weak);
+    const history = (panels.historyPanel = card(slot, "typing-history-card"));
     node("h3", "", history, t("history"));
     const list = node("div", "typing-history", history);
     const recent = attempts.slice().reverse();
-    paginate(recent, history, list, 6, (row) => {
-      const line = node("div", "typing-history-row", list);
-      node("span", "typing-muted", line, row.date);
-      node(
-        "strong",
-        "",
-        line,
-        row.lessonId
-          ? t("lesson", { n: Number(row.lessonId.slice(3)) })
-          : t(
-              row.mode === "test"
-                ? "test"
-                : row.mode === "placement"
-                  ? "placement"
-                  : row.mode === "custom"
-                    ? "custom"
-                    : row.mode === "weak"
-                      ? "weak"
-                      : row.mode,
-            ),
-      );
-      node(
-        "span",
-        "",
-        line,
-        `${row.speed.toFixed(1)} ${unit()} · ${row.accuracy.toFixed(1)}% · ${duration(row.elapsed)}`,
-      );
-      if (row.events) button("replay", () => openReplay(row), line);
-    });
+    paginate(
+      recent,
+      history,
+      list,
+      66,
+      (row) => {
+        const line = node("div", "typing-history-row", list);
+        node("span", "typing-muted", line, row.date);
+        node(
+          "strong",
+          "",
+          line,
+          row.lessonId
+            ? t("lesson", { n: Number(row.lessonId.slice(3)) })
+            : t(
+                row.mode === "test"
+                  ? "test"
+                  : row.mode === "placement"
+                    ? "placement"
+                    : row.mode === "custom"
+                      ? "custom"
+                      : row.mode === "weak"
+                        ? "weak"
+                        : row.mode,
+              ),
+        );
+        node(
+          "span",
+          "",
+          line,
+          `${row.speed.toFixed(1)} ${unit()} · ${row.accuracy.toFixed(1)}% · ${duration(row.elapsed)}`,
+        );
+        if (row.events) button("replay", () => openReplay(row), line);
+      },
+      {
+        offset: historyPage,
+        remember: (value) => {
+          historyPage = value;
+        },
+      },
+    );
+    panelChoices(
+      choices,
+      Object.keys(panels),
+      statisticsPanel,
+      (key) => {
+        statisticsPanel = key;
+        for (const [name, panel] of Object.entries(panels))
+          panel.hidden = key !== name;
+      },
+      "statistics",
+    );
+    activity.append(badges);
   }
   function openReplay(attempt) {
     pause();
     session = null;
-    result = null;
     replayState = { attempt, time: 0, speed: 1, playing: false };
     render();
   }
   function renderReplay() {
     const panel = card(content, "typing-replay");
-    node("h3", "", panel, t("replay"));
+    node("p", "typing-eyebrow", panel, t("replay"));
+    node("h3", "", panel, exerciseName(replayState.attempt));
     textView = node("div", "typing-text", panel);
+    node("div", "typing-text-page typing-muted", panel);
     const controls = node("div", "typing-actions", panel);
     const play = button(
       "continue",
@@ -1439,7 +1612,7 @@ WorkTimeApp.ui.typing = (() => {
       },
       controls,
     );
-    updateReplay();
+    observeSize(textView, updateReplay);
   }
   function updateReplay() {
     if (!replayState) return;
@@ -1454,10 +1627,10 @@ WorkTimeApp.ui.typing = (() => {
     }
   }
   function tick() {
-    if (disposed || !expansion.isOpen) return;
+    if (disposed || shell.dataset.state !== "open") return;
     const now = performance.now(),
       delta = Math.max(0, now - stamp);
-    if (replayState?.playing && !document.hidden && expansion.isOpen) {
+    if (replayState?.playing && !document.hidden) {
       replayState.time = Math.min(
         replayState.attempt.elapsed,
         replayState.time + delta * replayState.speed,
@@ -1483,7 +1656,7 @@ WorkTimeApp.ui.typing = (() => {
     pause();
   });
   events.listen(window, "resize", () => {
-    if (session && expansion.isOpen) updateLive();
+    if (session && shell.dataset.state === "open") updateLive();
   });
   events.listen(window, "beforeunload", (event) => {
     if (saveIssue || writing || saveTimer) {
@@ -1505,36 +1678,59 @@ WorkTimeApp.ui.typing = (() => {
     result = null;
     stopReplay();
     data = store.read();
+    chapter = Math.floor((data.unlocked.en - 1) / 50);
+    courseScrollTop = null;
+    courseFocus = "";
+    historyPage = 0;
     data.settings.language = "en";
     saveIssue = false;
     render();
   });
-  stamp = performance.now();
-  tick();
   function refresh() {}
   async function open() {
-    if (disposed || !WorkTimeApp.ui.dateInfo.isDevelopmentEnabled()) return;
-    WorkTimeApp.ui.dateInfo.showToolsPanel();
-    render();
-    expansion.open();
-    clearTimeout(frame);
-    stamp = performance.now();
-    tick();
+    const dateInfo = WorkTimeApp.ui.dateInfo;
+    if (
+      disposed ||
+      !dateInfo.isDevelopmentEnabled() ||
+      (expansion.isOpen && shell.dataset.state !== "closing")
+    )
+      return;
+    if (!dateInfo.isActive("tools")) dateInfo.showToolsPanel();
+    const revision = ++openRevision;
+    const current = () =>
+      !disposed && revision === openRevision && dateInfo.isDevelopmentEnabled();
+    const enter = () => {
+      if (!current()) return;
+      return expansion
+        .open(() => render)
+        .catch(() => {
+          if (!current()) return;
+          const entry = document.getElementById("typingOpen");
+          const status = entry?.querySelector('[role="status"]');
+          if (entry) entry.dataset.hintText = t("loadFailed");
+          if (status) status.textContent = t("loadFailed");
+        });
+    };
+    const navigation = WorkTimeApp.ui.workspaceSettingsNavigation;
+    if (navigation) await navigation.requestSettingsLeave(enter);
+    else await enter();
+  }
+  function close() {
+    ++openRevision;
+    return expansion.close();
   }
   return {
     hasDraft: () => !!(saveIssue || writing || saveTimer),
     open,
     refresh,
-    close() {
-      pause();
-      expansion.close();
-    },
+    close,
     dispose() {
       if (disposed) return;
       pause();
       disposed = true;
       clearTimeout(frame);
       clearTimeout(saveTimer);
+      panelObservers.forEach((observer) => observer.disconnect());
       events.dispose();
       unsubscribe();
       expansion.dispose();

@@ -1,15 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 144" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -52 160 104" preserveAspectRatio="none">
   <defs>
-    <linearGradient id="sky" x2="0%" y2="100%">
-      <stop stop-color="#f8f7ec"/>
-      <stop offset="1" stop-color="#dceae4"/>
+    <linearGradient id="hillside" x2="0%" y2="100%">
+      <stop stop-color="#adc7b8"/>
+      <stop offset="1" stop-color="#d0e0d6"/>
     </linearGradient>
   </defs>
-  <path d="M0 0h160v144H0Z" fill="url(#sky)"/>
-  <path d="M37 44c3-2 8-3 13-3 2-4 6-6 11-6s9 2 12 5c5 0 10 1 13 3-10 2-35 3-49 1Z" fill="#c9d9d4" opacity=".72"/>
-  <circle cx="102" cy="52" r="9" fill="#d2b373"/>
-  <path d="M0 113l29-13q3-1 6 0l21 8 32-16q4-2 8 0l64 23v29H0Z" fill="#acbfb7"/>
-  <path d="M18 105l11-5q3-1 6 0l13 5-9-1-4 3-5-3-5 2Z M72 100l16-8q4-2 8 0l20 7-10-1-6 4-8-4-6 4-6-2Z" fill="#f7fbfa"/>
-  <path d="M0 124c28-9 50-5 76-3 28 2 53-9 84 1v22H0Z" fill="#b2c8ad"/>
-  <path d="M0 135c26-8 55-6 81-1 28 5 51 1 79-5v15H0Z" fill="#99b594"/>
+  <path d="M20 58c2-3 6-4 10-4 2-5 7-8 12-8 6 0 10 4 12 8 5 0 9 1 12 4Z" transform="translate(0 -90)" fill="#d6e6dd"/>
+  <path d="M0 32 30 17l20 10L79 8l23 17 21-12 37 20v19H0Z" fill="#bfd4c9"/>
+  <path d="M66 17 79 8l13 10-7-2-5 4-6-4-5 3Z" fill="#edf3ee"/>
+  <path d="M0 38c24-9 41-9 63-3 22 6 39 6 61-2 12-4 23-5 36-3v22H0Z" fill="url(#hillside)"/>
 </svg>

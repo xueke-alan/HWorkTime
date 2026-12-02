@@ -122,16 +122,16 @@
   display: none !important;
 }
 #gameToolbar[hidden],
-#gameShell[hidden] {
+#gameShell[hidden],
+.workspace-page-toolbar[hidden] {
   display: none !important;
 }
 body .work-layout > .workspace.is-game-panel {
   grid-template-columns: minmax(0, 1fr);
 }
 body .work-layout > .workspace.is-game-panel > .editor,
-body .workspace.is-game-panel > .calendar-mascot-perch,
 body .workspace.is-game-panel .work-body > :not(.workspace-header, .workspace-content),
-body .workspace.is-game-panel .workspace-header > :not(#gameToolbar, .workspace-header-divider) {
+body .workspace.is-game-panel .workspace-header > :not(#gameToolbar, .workspace-page-toolbar, .workspace-header-divider) {
   display: none;
 }
 .workspace.is-game-panel .work-body {
@@ -166,6 +166,9 @@ body .workspace.is-game-panel .work-body > .workspace-content {
   min-height: 0;
 }
 .workspace.is-game-panel.is-game-transitioning :is(#gameToolbar, #gameShell) {
+  pointer-events: none;
+}
+.workspace.is-game-transitioning .workspace-page-toolbar {
   pointer-events: none;
 }
 @media (min-width: 851px) {
@@ -207,7 +210,7 @@ body .workspace.is-game-panel .work-body > .workspace-content {
 .game-shell-compact {
   position: fixed;
 }
-/* Games, music and reading share workspace navigation and toolbar controls. */
+/* Full-width apps share workspace navigation and toolbar controls. */
 body :is(.game-shell, .work-main) .workspace-toolbar {
   position: relative;
   display: flex;
@@ -235,6 +238,10 @@ body :is(.game-shell, .work-main) .workspace-toolbar h2 {
 body .work-main #gameToolbar {
   border-bottom: 0;
 }
+body .work-main .workspace-header > .workspace-page-toolbar {
+  padding: 0.375rem var(--workspace-inline-gutter);
+  border: 0;
+}
 body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-action {
   display: inline-flex;
   align-items: center;
@@ -252,7 +259,7 @@ body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-action {
   box-shadow: none;
   cursor: pointer;
 }
-body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-action:is(:hover, :active):not(:disabled) {
+body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-action:is(:hover, :active):not(:disabled):where(:not(.workspace-toolbar-icon-button)) {
   background: color-mix(in srgb, var(--ui-accent, var(--accent)) 5%, var(--ui-surface, var(--paper)));
 }
 /* Match the shared workspace toolbar icon size and theme color. */
@@ -262,28 +269,23 @@ body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-action :
   color: var(--toolbar-icon-color);
   shape-rendering: geometricPrecision;
 }
-/* The return-calendar action uses the same ink as its adjacent heading. */
-body :is(.game-shell, .work-main) .workspace-toolbar :is(#gameExitButton, #musicExitButton) {
-  color: var(--ink);
-}
-body :is(.game-shell, .work-main) .workspace-toolbar #gameExitButton {
+body :is(.game-shell, .work-main) .workspace-toolbar button.workspace-toolbar-action.workspace-toolbar-icon-button {
   --icon-button-width: calc(var(--control-height) * sqrt(2));
   border: 0;
-  outline: 0;
-  box-shadow: none;
+  color: var(--ink);
+  /* Fade the button surface without repainting the SVG stroke in each frame. */
+  transition: background-color var(--ui-motion, 150ms) ease-out;
 }
-body :is(.game-shell, .work-main) .workspace-toolbar #gameExitButton:is(:hover, :focus-visible, :active):not(:disabled) {
-  background: color-mix(in srgb, var(--ui-accent, var(--accent)) 10%, transparent);
-  color: var(--ui-accent, var(--accent));
+body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-icon-button:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--ui-accent, var(--accent)) 10%, transparent);
 }
-body :is(.game-shell, .work-main) .workspace-toolbar #gameExitButton:is(:focus-visible, :active):not(:disabled) {
-  background: color-mix(in srgb, var(--ui-accent, var(--accent)) 22%, transparent);
+body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-icon-button:is(:focus-visible, :active):not(:disabled) {
+  background-color: color-mix(in srgb, var(--ui-accent, var(--accent)) 22%, transparent);
 }
-/* Calendar Month has inset SVG artwork; enlarge its slot to match title ink. */
-body :is(.game-shell, .work-main) .workspace-toolbar :is(#gameExitButton, #musicExitButton) > .ui-icon {
-  width: 1.75rem;
-  height: 1.75rem;
+body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-icon-button > .hw-btn-leading {
   color: inherit;
+  pointer-events: none;
+  shape-rendering: geometricPrecision;
 }
 body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-action:disabled {
   opacity: 0.45;

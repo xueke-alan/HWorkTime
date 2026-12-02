@@ -1,58 +1,60 @@
-import Button from "antd/es/button";
-import { CalendarIcon } from "../tabler-icons";
 import { useLanguage } from "../ApplicationTheme";
+import { createPortal } from "react-dom";
 import { mountView } from "../mount-view";
+import ToolbarSegmented from "../workspace/ToolbarSegmented";
+import { WorkspaceReturnButton } from "../workspace/WorkspaceReturnButton";
 import { practiceViews } from "./PracticeViews";
 
-const pages = ["courses", "practice", "challenges", "statistics"];
+const pages = ["courses", "statistics"];
 function TypingWorkspace({
   current,
   navigate,
   close,
+  toolbar,
 }: {
   current: string;
   navigate: (page: string) => void;
   close: () => void;
+  toolbar: HTMLElement;
 }) {
   useLanguage();
   const { t } = WorkTimeApp.i18n;
   const exitLabel = t("workspace.returnCalendar");
+  const title = t("typing.title");
   return (
     <>
-      <div className="game-surface" aria-hidden="true" />
-      <header className="typing-toolbar workspace-toolbar" data-ui="toolbar">
-        <Button
-          id="typingExitButton"
-          data-hint-text={exitLabel}
-          aria-label={exitLabel}
-          onClick={close}
-          className="hw-button ui-button icon-only workspace-toolbar-action"
-          icon={<CalendarIcon aria-hidden="true" />}
-        />
-        <div className="typing-heading">
-          <h2 id="typingTitle">{t("typing.title")}</h2>
-        </div>
-      </header>
-      <div className="typing-main">
-        <div className="typing-section-bar">
-          <nav
-            className="typing-navigation"
-            aria-label={t("typing.title")}
-            data-ui="nav"
-          >
-            {pages.map((page) => (
-              <Button
-                key={page}
-                aria-current={current === page ? "page" : false}
-                onClick={() => navigate(page)}
-                className="hw-button typing-button"
-              >
-                {t("typing." + page)}
-              </Button>
-            ))}
+      {createPortal(
+        <>
+          <div className="typing-toolbar-start">
+            <WorkspaceReturnButton
+              id="typingExitButton"
+              hint={exitLabel}
+              label={exitLabel}
+              onClick={close}
+            />
+            <h2 id="typingTitle" title={title}>
+              {title}
+            </h2>
+          </div>
+          <nav className="typing-navigation" aria-label={title} data-ui="nav">
+            <ToolbarSegmented
+              className="typing-page-switcher"
+              compactOnNarrow
+              aria-label={title}
+              aria-controls="typingWorkspaceContent"
+              value={current}
+              options={pages.map((page) => ({
+                value: page,
+                label: t("typing." + page),
+              }))}
+              onChange={navigate}
+            />
           </nav>
-        </div>
-        <div className="typing-content" />
+        </>,
+        toolbar,
+      )}
+      <div className="typing-main">
+        <div id="typingWorkspaceContent" className="typing-content" />
         <div className="typing-notice" hidden data-ui="status" role="status" />
       </div>
     </>
@@ -60,13 +62,19 @@ function TypingWorkspace({
 }
 export function mountTyping(
   shell: HTMLElement,
+  toolbar: HTMLElement,
   navigate: (page: string) => void,
   close: () => void,
 ) {
   const view = mountView(shell);
   function setPage(page: string) {
     view.render(
-      <TypingWorkspace current={page} navigate={navigate} close={close} />,
+      <TypingWorkspace
+        current={page}
+        navigate={navigate}
+        close={close}
+        toolbar={toolbar}
+      />,
     );
   }
   setPage("courses");

@@ -90,7 +90,19 @@ async function verify() {
     "field",
   );
   const overtime = add(content, "overtimeApplication", "", 75, 420);
-  const overtimeRow = add(add(overtime, "", "overtime-form"), "", "field");
+  const overtimeForm = add(overtime, "", "overtime-form", 75, 420);
+  const overtimeContent = add(
+    overtimeForm,
+    "",
+    "overtime-form-content",
+    75,
+    340,
+  );
+  overtimeContent.style.overflowY = "auto";
+  const overtimeRow = add(overtimeContent, "", "field");
+  add(overtimeContent, "", "field", 425);
+  const overtimeFooter = add(overtimeForm, "", "overtime-form-footer", 415, 80);
+  const overtimeActions = add(overtimeFooter, "", "overtime-form-actions", 451);
   const agenda = add(content, "agendaEditor", "", 75, 420);
   const list = add(agenda, "agendaDayDetails", "", 75, 420);
   const listRow = add(add(list, "agendaList", ""), "", "agenda-item");
@@ -128,7 +140,18 @@ async function verify() {
     enteringRows,
     target = to.id,
   ) {
-    const handoff = motion.run(target, () => show(to));
+    const phases = [];
+    const openingBatch = target === "batchBar";
+    let linkedStart;
+    const handoff = motion.run(target, () => show(to), {
+      ready: (duration) => {
+        phases.push(duration);
+      },
+      onEnter: (duration, startTime) => {
+        phases.push(duration);
+        linkedStart = startTime;
+      },
+    });
     assert.equal(from.hidden, false);
     assert.equal(to.hidden, true);
     assert.equal(from.inert, true);
@@ -146,6 +169,9 @@ async function verify() {
       assert.equal(effect.options.easing, timing.easing);
     }
     const rowCount = leavingRows.filter((row) => row !== switcher).length;
+    assert.deepEqual(phases, [
+      timing.leave + f.app.ui.sidebarRowMotion.span(rowCount),
+    ]);
     assert.deepEqual(
       live().map(({ options }) => options.delay),
       leavingRows.map((row, i) =>
@@ -155,10 +181,32 @@ async function verify() {
             (rowCount - 1),
       ),
     );
+    if (openingBatch) {
+      live()
+        .slice(0, -1)
+        .forEach((effect) => effect.finish());
+      await Promise.resolve();
+      assert.equal(
+        to.hidden,
+        true,
+        "The batch editor waits for the final outgoing row",
+      );
+      f.document.timeline.currentTime += phases[0];
+    }
     await finishEffects();
     assert.equal(await handoff, true);
     assert.equal(from.hidden, true);
     assert.equal(from.inert, false);
+    assert.equal(
+      linkedStart,
+      openingBatch ? f.document.timeline.currentTime : undefined,
+    );
+    assert.equal(
+      phases[1],
+      Math.max(
+        ...live().map(({ options }) => options.duration + options.delay),
+      ),
+    );
     assert.deepEqual(
       live().map(({ element }) => element),
       enteringRows,
@@ -171,6 +219,7 @@ async function verify() {
       assert.equal(effect.keyframes[0].opacity, 0);
       assert.equal(effect.options.duration, timing.enter);
       assert.equal(effect.options.easing, timing.easing);
+      assert.equal(effect.startTime, linkedStart);
     }
     const tabsEffect = live().find(({ element }) => element === switcher);
     if (tabsEffect) assert.deepEqual(tabsEffect.options, live()[0].options);
@@ -214,8 +263,18 @@ async function verify() {
   await switchPage(analysis, general, [analysisRow], [generalRow, switcher]);
   await switchPage(general, schedule, [generalRow], [scheduleRow]);
   await switchPage(schedule, personal, [scheduleRow], [personalRow]);
-  await switchPage(personal, overtime, [personalRow, switcher], [overtimeRow]);
-  await switchPage(overtime, schedule, [overtimeRow], [scheduleRow, switcher]);
+  await switchPage(
+    personal,
+    overtime,
+    [personalRow, switcher],
+    [overtimeRow, overtimeActions],
+  );
+  await switchPage(
+    overtime,
+    schedule,
+    [overtimeRow, overtimeActions],
+    [scheduleRow, switcher],
+  );
   await switchPage(
     schedule,
     list,
@@ -264,11 +323,33 @@ async function verify() {
   assert.equal(await pending, true);
   assert.equal(live().length, 0);
   f.document.hidden = false;
-  editor.classList.add("is-vocabulary-open");
+  f.app.ui.sidebarApps = { visiblePanel: new f.Node("section") };
   observe();
   await motion.run(day.id, () => show(day));
   assert.equal(live().length, 0);
-  editor.classList.remove("is-vocabulary-open");
+  f.app.ui.sidebarApps.visiblePanel = undefined;
+  const agendaList = listRow.parentElement;
+  listRow.remove();
+  agendaList.rect.top = 105;
+  agendaList.clientHeight = 120;
+  agendaList.style.overflowY = "auto";
+  const scrolledRows = Array.from({ length: 120 }, (_, index) =>
+    add(agendaList, "", "agenda-item", 105 + (index - 60) * 24, 24),
+  );
+  show(list);
+  const geometryBefore = f.stats().geometryReads;
+  const scrolled = motion.run(day.id, () => show(day));
+  assert.deepEqual(
+    live().map(({ element }) => element),
+    scrolledRows.slice(60, 65),
+  );
+  assert(
+    f.stats().geometryReads - geometryBefore < 35,
+    "Long agenda lists measure just the viewport and its search boundaries",
+  );
+  await finishEffects();
+  assert.equal(await scrolled, true);
+  await finishEffects();
   const ready = Promise.withResolvers();
   const linked = motion.run(year.id, () => show(year), {
     ready: ready.promise,

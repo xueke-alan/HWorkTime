@@ -93,7 +93,7 @@ export default function DayActions() {
       >
         <NumberInput
           id="dayLeave"
-          style={{ fontSize: 16 }}
+          align="center"
           precision={1}
           step={0.5}
           min={0}

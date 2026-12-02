@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { type CSSProperties, useLayoutEffect, useRef } from "react";
 
 export function fitSplitWord(
   available: number,
@@ -51,10 +51,13 @@ export function SplitWord({
       const naturalClosed = closedWidth.getBoundingClientRect().width;
       const naturalSplit = splitWidth.getBoundingClientRect().width;
       if (available <= 0 || !naturalClosed || !naturalSplit) return;
+      const naturalGap = gapWidth.getBoundingClientRect().width;
       const size = (natural: number) =>
         fitSplitWord(available, natural, defaultSize, minimumSize);
       const closedSize = size(naturalClosed);
       const splitSize = size(naturalSplit);
+      // With room for both states, slide each segment around the word's center.
+      display.toggleAttribute("data-slide-segments", naturalSplit <= available);
       display.toggleAttribute(
         "data-single-line",
         Math.max(naturalClosed, naturalSplit) * minimumSize <=
@@ -64,9 +67,10 @@ export function SplitWord({
         display.style.setProperty(name, value + "px");
       setLength("--vocabulary-closed-size", closedSize);
       setLength("--vocabulary-split-size", splitSize);
+      setLength("--vocabulary-word-inset", (naturalSplit - naturalClosed) / 2);
       setLength(
         "--vocabulary-open-gap",
-        (gapWidth.getBoundingClientRect().width * splitSize) / defaultSize,
+        (naturalGap * splitSize) / defaultSize,
       );
       if (!display.hasAttribute("data-fitted")) {
         // Apply the starting measurements before enabling transitions.
@@ -87,15 +91,18 @@ export function SplitWord({
         {segments.map((text, index) => (
           <span
             className="vocabulary-split-segment"
+            style={
+              {
+                "--vocabulary-segment-offset": index - breaks.length / 2,
+              } as CSSProperties
+            }
             data-primary-stress={
               split && index === primaryStress ? "" : undefined
             }
             key={index}
           >
             {index > 0 && (
-              <span className="vocabulary-split-separator" aria-hidden="true">
-                <span className="vocabulary-split-dot" />
-              </span>
+              <span className="vocabulary-split-separator" aria-hidden="true" />
             )}
             {text}
           </span>

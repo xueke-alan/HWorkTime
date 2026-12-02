@@ -97,9 +97,12 @@ WorkTimeApp.ui.createWorkspace = function ({
       tabs.parentElement.style.setProperty("--sidebar-tabs-height", value);
     }
   }
+  let renderedStats;
   function render({
     animateEditorUpdate = false,
     animateCalendarContent = true,
+    reuseCalendarSurface = false,
+    deferEditor = false,
     revealImportDeletion = false,
     revealImportedDates,
     startPhase,
@@ -107,17 +110,37 @@ WorkTimeApp.ui.createWorkspace = function ({
   } = {}) {
     if (disposed) return;
     notifications.renderOAStaleNotice();
-    renderStats();
+    const stats = [
+      model.state,
+      model.revision,
+      model.month,
+      model.today,
+      model.storageFailed,
+      WorkTimeApp.i18n?.language,
+      Math.floor(Date.now() / 60000),
+    ];
+    if (
+      !reuseCalendarSurface ||
+      !renderedStats ||
+      stats.some((value, index) => value !== renderedStats[index])
+    ) {
+      renderStats();
+      renderedStats = stats;
+    }
     startPhase?.("calendarRefresh");
-    renderCalendar(false, {
+    const retainedMonth = renderCalendar(false, {
+      surfaceOnly: reuseCalendarSurface,
+      retainMonthSelection: reuseCalendarSurface,
       animateContent: animateCalendarContent,
       revealImportDeletion,
       revealImportedDates,
       startTiming: startCalendarTiming,
     });
     startPhase?.("workspaceRefresh");
-    renderEditor({ animateUpdate: animateEditorUpdate });
-    renderAgenda();
+    if (!deferEditor) renderEditor({ animateUpdate: animateEditorUpdate });
+    renderAgenda({
+      retainedMonth: reuseCalendarSurface && retainedMonth === true,
+    });
     notifications.updateNotificationEmptyState();
   }
   function leaveBatch() {

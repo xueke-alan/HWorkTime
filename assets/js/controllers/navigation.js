@@ -27,25 +27,27 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     yearDirection = 1,
     resettingBatch = false;
   let batchSweep = null,
-    suppressBatchClick = false,
-    batchCalendarTransition = 0;
+    suppressBatchClick = false;
 
   async function changeBatchSidebar(leaving, commit) {
-    const calendar = $("calendar");
-    const transition = ++batchCalendarTransition;
-    // The month can start fading while the right sidebar is still leaving.
-    calendar.dataset.batchEditingTarget = String(!leaving);
-    calendar.classList.toggle("is-batch-editing", !model.yearMode && !leaving);
+    let motion;
     try {
-      return await changeSidebar(leaving ? "dayEditor" : "batchBar", commit);
+      return await changeSidebar(
+        leaving ? "dayEditor" : "batchBar",
+        () => {
+          motion?.handoff();
+          commit();
+        },
+        {
+          ready(duration) {
+            motion = actions.startBatchCalendarMotion?.(!leaving, duration);
+          },
+          onEnter: (duration, startTime) => motion?.enter(duration, startTime),
+          waitForEnter: true,
+        },
+      );
     } finally {
-      if (transition === batchCalendarTransition) {
-        delete calendar.dataset.batchEditingTarget;
-        calendar.classList.toggle(
-          "is-batch-editing",
-          !model.yearMode && model.batchMode,
-        );
-      }
+      motion?.finish();
     }
   }
 
@@ -1087,7 +1089,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       WorkTimeApp.ui.motion.stop(element);
       previousBounds = element.getBoundingClientRect();
       if (horizontal) oldTop = element.offsetTop;
-      else
+      else if (element.classList.contains("agenda-week-view"))
         for (const card of element.querySelectorAll(daySelector)) {
           const rect = card.getBoundingClientRect();
           if (rect.height)
@@ -1127,11 +1129,12 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       copy.inert = true;
       copy.setAttribute("aria-hidden", "true");
     }
-    if (enabled && horizontal) element.dataset.calendarTravel = "horizontal";
+    if (enabled)
+      element.dataset.calendarTravel = horizontal ? "horizontal" : "vertical";
     try {
       update();
     } finally {
-      if (enabled && horizontal) delete element.dataset.calendarTravel;
+      if (enabled) delete element.dataset.calendarTravel;
     }
     if (!enabled || !copy) {
       onComplete();
@@ -1186,21 +1189,24 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         onComplete();
         return;
       }
-      const nextDays = [...element.querySelectorAll(daySelector)].filter(
-        (card) => card.getBoundingClientRect().height > 0,
-      );
-      const sharedOffsets = nextDays.flatMap((card) => {
-        const previous = previousDays.get(
-          card.dataset.date || card.dataset.previewDate,
-        );
-        return previous
-          ? [previous.top - (card.getBoundingClientRect().top - bounds.top)]
-          : [];
-      });
+      const week = element.classList.contains("agenda-week-view");
+      const nextDates = new Set();
+      const sharedOffsets = [];
+      if (week) {
+        for (const card of element.querySelectorAll(daySelector)) {
+          const rect = card.getBoundingClientRect();
+          if (!rect.height) continue;
+          const date = card.dataset.date || card.dataset.previewDate;
+          nextDates.add(date);
+          const previous = previousDays.get(date);
+          if (previous)
+            sharedOffsets.push(previous.top - (rect.top - bounds.top));
+        }
+      }
       const sharedOffset = sharedOffsets[0];
       const partial =
-        element.classList.contains("agenda-week-view") &&
-        previousDays.size === nextDays.length &&
+        week &&
+        previousDays.size === nextDates.size &&
         Math.abs(previousBounds.height - bounds.height) < 1 &&
         Math.sign(sharedOffset) === direction &&
         Math.abs(sharedOffset) <
@@ -1234,9 +1240,6 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         opacity: "1",
       });
       if (partial) {
-        const nextDates = new Set(
-          nextDays.map((card) => card.dataset.date || card.dataset.previewDate),
-        );
         const leaving = [...previousDays]
           .filter(([date]) => !nextDates.has(date))
           .map(([, rect]) => rect);
@@ -1246,9 +1249,9 @@ WorkTimeApp.ui.createNavigationController = function (options) {
             : `inset(${Math.min(...leaving.map((rect) => rect.top))}px 0 0 0)`;
       }
       const pageTravel =
-        !element.classList.contains("agenda-week-view") ||
+        !week ||
         (!partial &&
-          (nextDays.length > 7 ||
+          (nextDates.size > 7 ||
             element.classList.contains("agenda-dual-card-view")));
       timing = {
         duration: pageTravel
@@ -1419,7 +1422,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
   }
 
   function stepCalendar(direction) {
-    if (model.batchMode) return;
+    if (model.batchMode || model.schedulePreview) return;
     stopTodayAttention();
     if (!model.yearMode) {
       const month = C.localDate(model.month + "-01");
@@ -1440,13 +1443,8 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     const direction = v === model.month ? 0 : v > model.month ? 1 : -1;
     animateMonth(direction, () => {
       model.month = v;
-      retainCalendarSelection(
-        null,
-        model.month === model.today.slice(0, 7)
-          ? model.today
-          : model.month + "-01",
-      );
-      if (direction && !selectToday) model.calendarSelected = null;
+      model.selected = selectToday ? model.today : v + "-01";
+      model.calendarSelected = selectToday ? model.selected : null;
       model.batchDays.clear();
       model.batchAnchor = null;
       if (!$("settingsPane").hidden) actions.refreshSettings(false);
@@ -1907,38 +1905,48 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       return switchSourcePriority(date, true);
     });
     events.handler($("calendar"), "onclick", async (e) => {
-      if (resettingBatch) return;
+      if (resettingBatch || e.currentTarget?.inert) return;
       const applicationButton = e.target.closest("[data-overtime-application]");
       if (applicationButton) {
-        if (model.batchMode) return;
         const date = applicationButton.dataset.overtimeApplication;
-        const day = model.state.days[date] || {};
-        if (
-          date < model.today ||
-          !day.plannedOvertime ||
-          C.calendarInfo(date, day).work
-        )
-          return;
+        const valid = () => {
+          const day = model.state.days[date];
+          return (
+            !model.batchMode &&
+            !model.yearMode &&
+            !model.analysisMode &&
+            date >= model.today &&
+            !!day?.plannedOvertime &&
+            !C.calendarInfo(date, day).work
+          );
+        };
+        if (!valid()) return;
         e.preventDefault();
-        actions.requestSettingsExit(() =>
-          changeSidebar("overtimeApplication", () => {
-            if (!model.state.days[date]?.plannedOvertime || date < model.today)
-              return;
-            model.selected = model.calendarSelected = date;
-            actions.renderCalendar();
-            actions.renderEditor();
-            WorkTimeApp.ui.overtimeApplication.open({
+        actions.requestSettingsExit(async () => {
+          let calendarUpdated = false;
+          const opened = await WorkTimeApp.ui.overtimeApplication.open(
+            {
               date,
-              defaultsForDate: (date) =>
-                C.overtimeApplicationDefaults(model.state, date),
+              defaults: C.overtimeApplicationDefaults(model.state, date),
               duration: (date, start, end, nextDay) =>
                 C.duration(
                   { start, end, nextDay },
                   C.scheduleForDate(model.state, date),
                 ),
-            });
-          }),
-        );
+            },
+            {
+              selectCalendar() {
+                calendarUpdated = true;
+                model.selected = model.calendarSelected = date;
+                actions.renderCalendar();
+              },
+              renderEditor: () => actions.renderEditor(),
+              valid,
+            },
+          );
+          if (opened === false && calendarUpdated && model.selected === date)
+            actions.renderEditor();
+        });
         return;
       }
       const source = e.target.closest("[data-source-date]");
@@ -1990,7 +1998,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       }
     });
     events.handler($("monthTitle"), "onclick", () => {
-      if (resettingBatch || model.batchMode) return;
+      if (resettingBatch || model.batchMode || model.schedulePreview) return;
       const target = !(
         attendanceRequest?.targetYearMode ??
         attendanceTransition?.targetYearMode ??
@@ -2081,7 +2089,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     events.handler($("prevMonth"), "onclick", () => stepCalendar(-1));
     events.handler($("nextMonth"), "onclick", () => stepCalendar(1));
     events.handler($("todayButton"), "onclick", () => {
-      if (model.batchMode) return;
+      if (model.batchMode || model.schedulePreview) return;
       if (model.yearMode) {
         model.today = clock.today();
         const month = model.today.slice(0, 7);
@@ -2089,7 +2097,6 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         return;
       }
       model.today = clock.today();
-      model.selected = model.calendarSelected = model.today;
       navigateMonth(model.today.slice(0, 7), true);
       if (!model.analysisMode) highlightToday();
     });

@@ -55,6 +55,11 @@ WorkTimeApp.services.typingEngine = (() => {
     // Editing an earlier character must not count the unchanged tail again.
     for (let i = prefix; i < after.length - suffix; i++) {
       state.attempts++;
+      if (state.focus?.includes(target[i])) {
+        state.focusAttempts = (state.focusAttempts || 0) + 1;
+        if (after[i] === target[i])
+          state.focusCorrect = (state.focusCorrect || 0) + 1;
+      }
       if (after[i] === target[i]) state.correct++;
       else if (target[i])
         state.errors[target[i]] = (state.errors[target[i]] || 0) + 1;
@@ -82,12 +87,26 @@ WorkTimeApp.services.typingEngine = (() => {
           ? (count(correctText, state.language) * 60000) / state.elapsed
           : 0,
       accuracy: state.attempts ? (state.correct / state.attempts) * 100 : 100,
+      ...(state.focus
+        ? {
+            focusAccuracy: state.focusAttempts
+              ? (100 * (state.focusCorrect || 0)) / state.focusAttempts
+              : 100,
+          }
+        : {}),
       progress: target.length ? typed.length / target.length : 0,
       units: count(correctText, state.language),
     };
   }
-  function stars(speed, accuracy, goal) {
-    if (accuracy < 95 || speed < goal) return 0;
+  function canOpenLesson(number, unlocked, chapter) {
+    return (
+      number <= unlocked ||
+      (chapter.first <= unlocked &&
+        number === chapter.first + chapter.count - 1)
+    );
+  }
+  function stars(speed, accuracy, goal, focusAccuracy = 100) {
+    if (accuracy < 95 || focusAccuracy < 95 || speed < goal) return 0;
     let result = 1;
     [
       [1.1, 96],
@@ -153,16 +172,51 @@ WorkTimeApp.services.typingEngine = (() => {
       shiftHand: (fingers[key] ?? 9) < 5 ? "right" : "left",
     };
   }
+  function textLines(chars, width, measure) {
+    const starts = [0];
+    let used = 0;
+    chars.forEach((char, index) => {
+      const size = measure(char);
+      if (used && used + size > width) {
+        starts.push(index);
+        used = 0;
+      }
+      used += size;
+      if (char === "\n" && index + 1 < chars.length) {
+        starts.push(index + 1);
+        used = 0;
+      }
+    });
+    return starts;
+  }
+  function textPage(starts, length, cursor, rows) {
+    let low = 0,
+      high = starts.length;
+    while (low + 1 < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (starts[middle] <= cursor) low = middle;
+      else high = middle;
+    }
+    const page = Math.floor(low / rows);
+    const first = page * rows;
+    const lines = starts
+      .slice(first, first + rows)
+      .map((start, i) => [start, starts[first + i + 1] ?? length]);
+    return { page: page + 1, total: Math.ceil(starts.length / rows), lines };
+  }
   return {
     create,
     input,
     metrics,
     stars,
+    canOpenLesson,
     complete,
     replay,
     characters,
     count,
     keyHint,
+    textLines,
+    textPage,
     rows,
   };
 })();

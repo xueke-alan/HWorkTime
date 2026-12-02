@@ -1,8 +1,8 @@
 import Button from "antd/es/button";
-import { CalendarIcon } from "../tabler-icons";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { mountView } from "../mount-view";
 import { useLanguage } from "../ApplicationTheme";
+import { WorkspaceReturnButton } from "../workspace/WorkspaceReturnButton";
 import { bindScroll } from "./menu-scroll";
 export interface MenuEntry {
   id: string;
@@ -192,30 +192,27 @@ export function renderGameMenu(
     render();
   }
   render();
-  return { select, refreshProgress: render, dispose: view.dispose };
+  return { refreshProgress: render, dispose: view.dispose };
 }
-function SessionToolbar({ title, exit }: { title: string; exit: () => void }) {
+function SessionToolbar({ title, exit }: { title?: string; exit: () => void }) {
   useLanguage();
   const { t } = WorkTimeApp.i18n;
   return (
     <>
-      <Button
+      <WorkspaceReturnButton
         id="gameExitButton"
-        aria-label={t("workspace.returnCalendar")}
+        label={t("workspace.returnCalendar")}
         onClick={exit}
-        className="hw-button ui-button icon-only workspace-toolbar-action"
-      >
-        <CalendarIcon className="ui-icon" aria-hidden="true" />
-      </Button>
-      <h2 id="gameTitle">{t(title)}</h2>
+      />
+      <h2 id="gameTitle">{title && t(title)}</h2>
     </>
   );
 }
 export function mountGameToolbar(host: HTMLElement, exit: () => void) {
   const view = mountView(host);
-  function show(title: string) {
+  function show(title?: string) {
     view.render(<SessionToolbar title={title} exit={exit} />);
   }
-  show("games.menu");
+  show();
   return { show, dispose: view.dispose };
 }

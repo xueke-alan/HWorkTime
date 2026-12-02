@@ -1,11 +1,9 @@
-import Card from "antd/es/card";
-import Empty from "antd/es/empty";
-import Button from "antd/es/button";
-import Select from "antd/es/select";
+import Popover from "antd/es/popover";
+import { useId, useRef, useState, type CSSProperties } from "react";
 import { HeartIcon } from "../tabler-icons";
-import type { CSSProperties } from "react";
 import { mountView } from "../mount-view";
 import { useLanguage } from "../ApplicationTheme";
+
 interface ShelfBook {
   id: string;
   title: string;
@@ -18,132 +16,195 @@ interface ShelfBook {
   cover?: string;
   available: boolean;
 }
+
 interface Props {
   books: ShelfBook[];
   groups: string[];
-  empty: string;
   text: (key: string) => string;
-  open: (id: string) => void;
+  open: (id: string, trigger: HTMLButtonElement) => void;
   update: (
     id: string,
     change: Partial<Pick<ShelfBook, "favorite" | "group" | "status">>,
   ) => void;
 }
-function Shelf({ books, groups, empty, text, open, update }: Props) {
-  useLanguage();
-  if (!books.length)
-    return (
-      <Empty
-        className="reader-empty"
-        image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description={text(empty)}
-      />
-    );
-  return books.map((book) => (
-    <Card
-      size="small"
+
+type BookProps = Pick<Props, "groups" | "text" | "open" | "update"> & {
+  book: ShelfBook;
+  editing: boolean;
+  setEditing: (open: boolean) => void;
+};
+
+function BookCard({
+  book,
+  groups,
+  text,
+  open,
+  update,
+  editing,
+  setEditing,
+}: BookProps) {
+  const statusId = useId();
+  const menuId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const firstField = useRef<HTMLSelectElement>(null);
+  const [failedCover, setFailedCover] = useState("");
+  const format = book.format.toUpperCase();
+  const progress = book.progress || 0;
+  const hue = (parseInt(book.id.slice(0, 4), 16) || 0) % 360;
+  const closeOnEscape = (event: React.KeyboardEvent) => {
+    if (event.key !== "Escape" || !editing || event.defaultPrevented) return;
+    event.stopPropagation();
+    setEditing(false);
+    trigger.current?.focus({ preventScroll: true });
+  };
+
+  return (
+    <article
       className="reader-book"
-      key={book.id}
       data-book-id={book.id}
+      data-available={book.available}
     >
-      <Button
-        htmlType="button"
+      <button
+        type="button"
         className="reader-book-open"
         disabled={!book.available}
         aria-label={book.title}
-        onClick={() => open(book.id)}
+        aria-describedby={statusId}
+        onClick={(event) => open(book.id, event.currentTarget)}
       >
-        <div
+        <span
           className="reader-cover"
-          style={
-            {
-              "--book-hue": parseInt(book.id.slice(0, 4), 16) % 360,
-            } as CSSProperties
-          }
+          style={{ "--book-hue": hue } as CSSProperties}
         >
-          {book.cover ? (
-            <img src={book.cover} alt={book.title} loading="lazy" />
+          {book.cover && failedCover !== book.cover ? (
+            <img
+              src={book.cover}
+              alt=""
+              loading="lazy"
+              onError={() => setFailedCover(book.cover!)}
+            />
           ) : (
             <>
-              <span className="reader-cover-format">
-                {book.format.toUpperCase()}
-              </span>
+              <span className="reader-cover-format">{format}</span>
               <strong>{book.title}</strong>
-              <span className="reader-cover-author">{book.author}</span>
             </>
           )}
-        </div>
-        <div className="reader-book-info">
-          <h4>{book.title}</h4>
-          <p>{book.author || book.format.toUpperCase()}</p>
-          <progress
-            max={1}
-            value={book.progress || 0}
-            aria-label={text("progress")}
-          />
-          <small>
-            {text(book.status)} · {Math.round((book.progress || 0) * 100)}%
-            {!book.available && " · " + text("unavailable")}
-          </small>
-        </div>
-      </Button>
+        </span>
+        <span className="reader-book-info">
+          <strong className="reader-book-name" title={book.title}>
+            {book.title}
+          </strong>
+          <span className="reader-book-author">{book.author || format}</span>
+          <span id={statusId} className="reader-book-state">
+            <span>{text(book.available ? book.status : "unavailable")}</span>
+            <span>{Math.round(progress * 100)}%</span>
+          </span>
+          <progress max={1} value={progress} aria-label={text("progress")} />
+        </span>
+      </button>
       <div className="reader-book-tools">
-        <Button
-          className="reader-button reader-heart"
-          aria-label={text("favorite")}
-          aria-pressed={!!book.favorite}
+        <button
+          type="button"
+          className="reader-button reader-icon-button reader-heart"
+          aria-label={text("favorite") + " · " + book.title}
+          data-hint-text={text("favorite")}
+          aria-pressed={book.favorite}
           onClick={() => update(book.id, { favorite: !book.favorite })}
         >
-          <HeartIcon aria-hidden="true" />
-        </Button>
-        <details className="reader-card-more">
-          <summary
-            className="reader-more"
-            aria-label={text("more")}
+          <HeartIcon className="reader-action-icon" aria-hidden="true" />
+        </button>
+        <Popover
+          trigger="click"
+          placement="bottomRight"
+          open={editing}
+          onOpenChange={setEditing}
+          afterOpenChange={(open) => {
+            if (open && editing && document.activeElement === trigger.current)
+              firstField.current?.focus({ preventScroll: true });
+          }}
+          getPopupContainer={(button) =>
+            button.closest<HTMLElement>(".reader-main")!
+          }
+          content={
+            <div
+              className="reader-card-editor"
+              id={menuId}
+              data-book-id={book.id}
+              onKeyDown={closeOnEscape}
+            >
+              <label className="reader-field">
+                <span>{text("groups")}</span>
+                <select
+                  ref={firstField}
+                  value={book.group || ""}
+                  onChange={(event) =>
+                    update(book.id, { group: event.target.value })
+                  }
+                >
+                  <option value="">{text("ungrouped")}</option>
+                  {groups.map((group) => (
+                    <option key={group} value={group}>
+                      {group}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="reader-field">
+                <span>{text("readingStatus")}</span>
+                <select
+                  value={book.status}
+                  onChange={(event) =>
+                    update(book.id, { status: event.target.value })
+                  }
+                >
+                  {["unread", "reading", "finished"].map((status) => (
+                    <option key={status} value={status}>
+                      {text(status)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          }
+        >
+          <button
+            ref={trigger}
+            type="button"
+            className="reader-button reader-icon-button reader-book-options"
+            aria-label={text("more") + " · " + book.title}
             data-hint-text={text("more")}
+            aria-expanded={editing}
+            aria-controls={editing ? menuId : undefined}
+            onKeyDown={closeOnEscape}
           >
-            {text("more")}
-          </summary>
-          <div className="reader-menu">
-            <label className="reader-field">
-              <span>{text("groups")}</span>
-              <Select
-                aria-label={text("groups")}
-                virtual={false}
-                value={book.group || ""}
-                options={[
-                  { value: "", label: text("ungrouped"), title: "" },
-                  ...groups.map((value) => ({
-                    value,
-                    label: value,
-                    title: "",
-                  })),
-                ]}
-                getPopupContainer={(node) => node.parentElement!}
-                onChange={(group) => update(book.id, { group })}
-              />
-            </label>
-            <label className="reader-field">
-              <span>{text("progress")}</span>
-              <Select
-                aria-label={text("progress")}
-                virtual={false}
-                value={book.status}
-                options={["unread", "reading", "finished"].map((value) => ({
-                  value,
-                  label: text(value),
-                  title: "",
-                }))}
-                getPopupContainer={(node) => node.parentElement!}
-                onChange={(status) => update(book.id, { status })}
-              />
-            </label>
-          </div>
-        </details>
+            <svg className="reader-action-icon" aria-hidden="true">
+              <use href="#icon-more-horiz" />
+            </svg>
+          </button>
+        </Popover>
       </div>
-    </Card>
+    </article>
+  );
+}
+
+function Shelf({ books, ...props }: Props) {
+  useLanguage();
+  const [editing, setEditing] = useState<string | null>(null);
+  return books.map((book) => (
+    <BookCard
+      key={book.id}
+      {...props}
+      book={book}
+      editing={editing === book.id}
+      setEditing={(open) =>
+        setEditing((current) =>
+          open ? book.id : current === book.id ? null : current,
+        )
+      }
+    />
   ));
 }
+
 export function mountReaderShelf(host: HTMLElement) {
   const view = mountView(host);
   return {

@@ -69,18 +69,16 @@ const analyze = (input = state) =>
 const counts = (input) =>
   Array.from(analyze(input).departureDistribution, (item) => item.count);
 const before = JSON.stringify(state);
-assert.deepEqual(counts(state), [2, 2, 2, 3]);
+assert.deepEqual(counts(state), [4, 2, 2, 3]);
 assert.equal(analyze().count, 11);
 assert.equal(JSON.stringify(state), before);
 
 const changed = domain.state.cloneState(state);
 changed.settings.workEnd = "18:00";
-assert.deepEqual(counts(changed), [1, 2, 2, 3]);
-changed.scheduleRanges[0].schedule.workEnd = "17:00";
-assert.deepEqual(counts(changed), [2, 2, 2, 3]);
+assert.deepEqual(counts(changed), [4, 2, 2, 3]);
 changed.settings.workEnd = "21:30";
 changed.scheduleRanges = [];
-assert.deepEqual(counts(changed), [0, 2, 2, 3]);
+assert.deepEqual(counts(changed), [4, 2, 2, 3]);
 assert.deepEqual(counts(domain.state.defaultState()), [0, 0, 0, 0]);
 console.log(
   "Departure distribution verified: four exclusive intervals, exact boundaries, per-date schedule changes, next-day departures, early departures, empty data and excluded records.",

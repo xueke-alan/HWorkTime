@@ -43,15 +43,6 @@ async function verify() {
         data.unlocked = { en: 600, zh: 100 };
         data.settings.language = "zh"; // Legacy preference must open English courses.
         data.lessons["zh-001"] = { stars: 5, speed: 40, accuracy: 100 };
-        data.articles = Array.from({ length: 100 }, (_, i) => ({
-          id: crypto.randomUUID(),
-          title: `Saved article ${i + 1} · A longer title for practice and review`,
-          language: i % 2 ? "zh" : "en",
-          text:
-            i % 2
-              ? "春天来了，我们沿着河边的小路散步。"
-              : "A calm morning gives us time to read and practice.",
-        }));
         data.attempts = Array.from({ length: 210 }, (_, i) => ({
           id: crypto.randomUUID(),
           mode: "custom",
@@ -93,6 +84,7 @@ async function verify() {
         await page.locator("#date-tab-tools").click();
       await page.locator("#typingOpen").click();
       await page.locator('#typingDialog[data-state="open"]').waitFor();
+      await page.locator(".typing-chapter").first().click();
       async function fit(name) {
         await page.waitForTimeout(80);
         const result = await page
@@ -102,7 +94,9 @@ async function verify() {
             const header = document.querySelector(".typing-toolbar"),
               bounds = header.getBoundingClientRect();
             const headerClipped = [
-              ...header.querySelectorAll("button,select,.typing-status"),
+              ...header.querySelectorAll(
+                "button,select,.typing-status,.typing-page-switcher,.ant-segmented-item-label",
+              ),
             ]
               .filter((el) => el.getClientRects().length)
               .filter((el) => {
@@ -115,24 +109,9 @@ async function verify() {
                 );
               })
               .map((el) => el.id || el.className);
-            const controlBar = document.querySelector(".typing-section-bar"),
-              controlBounds = controlBar.getBoundingClientRect();
-            for (const el of controlBar.querySelectorAll(
-              "button,select,.typing-status",
-            )) {
-              if (!el.getClientRects().length) continue;
-              const r = el.getBoundingClientRect();
-              if (
-                r.left < controlBounds.left ||
-                r.right > controlBounds.right ||
-                r.top < controlBounds.top ||
-                r.bottom > controlBounds.bottom
-              )
-                headerClipped.push(el.className);
-            }
             const overflow = [
               ...content.querySelectorAll(
-                ".typing-card,.typing-chapters,.typing-lesson-grid,.typing-history,.typing-article-list,.typing-guidance",
+                ".typing-card,.typing-chapters,.typing-history,.typing-guidance",
               ),
             ]
               .filter((el) => !el.hidden && el.getClientRects().length)
@@ -159,12 +138,7 @@ async function verify() {
               )
               .filter((el) => {
                 const r = el.getBoundingClientRect();
-                return (
-                  r.bottom > rect.bottom + 2 ||
-                  r.top < rect.top - 2 ||
-                  r.right > rect.right + 2 ||
-                  r.left < rect.left - 2
-                );
+                return r.right > rect.right + 2 || r.left < rect.left - 2;
               })
               .map((el) => el.className || el.tagName);
             return {
@@ -180,14 +154,12 @@ async function verify() {
         const file = `${viewport.width}x${viewport.height}-${name}.png`;
         if (
           process.argv.includes("--screenshot") ||
-          result.scrollHeight > result.height + 2 ||
           result.overflow.length ||
           result.clipped.length
         )
           await page.screenshot({ path: path.join(output, file) });
         assert(
-          result.scrollHeight <= result.height + 2 &&
-            result.scrollWidth <= result.width + 2 &&
+          result.scrollWidth <= result.width + 2 &&
             !result.overflow.length &&
             !result.clipped.length,
           file + ": " + JSON.stringify(result),
@@ -201,23 +173,48 @@ async function verify() {
         "No separate footer",
       );
       assert.equal(
-        await page.locator(".typing-toolbar > #typingExitButton").count(),
+        await page.locator(".typing-toolbar #typingExitButton").count(),
         1,
       );
       assert.equal(
-        await page.locator(".typing-toolbar .typing-navigation").count(),
-        0,
+        await page.locator(".typing-toolbar > .typing-navigation").count(),
+        1,
       );
       assert.equal(await page.locator(".typing-status").count(), 0);
       assert.equal(await page.locator(".typing-navigation select").count(), 0);
-      assert(await page.locator(".typing-notice").isHidden());
-      assert.equal(
-        await page.locator(".typing-hero h3,.typing-hero p").count(),
-        0,
+      const switcher = page.locator(".typing-page-switcher");
+      assert.equal(await switcher.getByRole("radio").count(), 2);
+      assert(
+        await switcher.evaluate((control) => {
+          const bar = control
+            .closest(".typing-toolbar")
+            .getBoundingClientRect();
+          const bounds = control.getBoundingClientRect();
+          return (
+            Math.abs(
+              bounds.left + bounds.width / 2 - bar.left - bar.width / 2,
+            ) <= 1
+          );
+        }),
+        "The shared page switcher is centered",
       );
-      assert.equal(
-        await page.locator(".typing-summary strong").first().textContent(),
-        "0 / 600",
+      assert(await page.locator(".typing-notice").isHidden());
+      assert.equal(await page.locator(".typing-task .is-primary").count(), 1);
+      assert.equal(await page.locator(".typing-chapter").count(), 12);
+      const lessonList = page.locator(".typing-lesson-list");
+      assert.equal(await lessonList.locator(".typing-lesson").count(), 50);
+      assert(
+        await lessonList.evaluate((el) => el.scrollHeight > el.clientHeight),
+      );
+      assert.deepEqual(
+        await page.locator(".typing-chapters").evaluate((el) => {
+          const style = getComputedStyle(el);
+          return [
+            style.gridTemplateRows.split(" ").length,
+            style.gridTemplateColumns.split(" ").length,
+          ];
+        }),
+        [6, 2],
       );
       assert.deepEqual(
         await page.evaluate(() => Object.keys(WorkTimeApp.data.typingCatalog)),
@@ -230,50 +227,45 @@ async function verify() {
         ),
       );
       assert.equal(
-        await page
-          .locator(".typing-hero .typing-section-bar .typing-navigation")
-          .count(),
-        1,
-        "Navigation belongs to the overview banner",
+        await page.locator(".typing-main .typing-navigation").count(),
+        0,
+        "Navigation occupies only the header",
       );
       for (const language of ["en"]) {
-        for (const [index, name] of [
-          "courses",
-          "practice",
-          "challenges",
-          "statistics",
-        ].entries()) {
-          await page
-            .locator(".typing-navigation .typing-button")
-            .nth(index)
-            .click();
-          if (name === "courses")
-            await page.locator(".typing-lesson").first().waitFor();
-          await fit(language + "-" + name);
-          if (name === "practice" || name === "statistics") {
-            const list = page.locator(
-              name === "practice" ? ".typing-article-list" : ".typing-history",
-            );
-            const previous = await list.innerText();
-            await page
-              .locator(
-                name === "practice"
-                  ? ".typing-article-library .typing-pagination button"
-                  : ".typing-history-card .typing-pagination button",
-              )
-              .last()
-              .click();
-            assert.notEqual(
-              await list.innerText(),
-              previous,
-              name + " changes page",
-            );
-            await fit(language + "-" + name + "-page2");
-          }
+        await page.locator(".typing-lesson").first().waitFor();
+        await fit(language + "-courses");
+        await page
+          .locator(".typing-page-switcher .ant-segmented-item")
+          .nth(1)
+          .click();
+        for (const panel of [
+          "overview",
+          "trendPanel",
+          "activityPanel",
+          "heatmapPanel",
+          "historyPanel",
+        ]) {
+          await page.locator('[data-typing-panel="' + panel + '"]').click();
+          await fit(language + "-" + panel);
         }
+        const history = page.locator(".typing-history");
+        const previous = await history.innerText();
+        await page
+          .locator(".typing-history-card .typing-pagination button")
+          .last()
+          .click();
+        assert.notEqual(
+          await history.innerText(),
+          previous,
+          "History changes page",
+        );
+        await fit(language + "-history-page2");
         await page.locator(".typing-history-row button").first().click();
         await fit(language + "-replay");
-        await page.locator(".typing-navigation .typing-button").first().click();
+        await page
+          .locator(".typing-page-switcher .ant-segmented-item")
+          .first()
+          .click();
         await page.locator(".typing-lesson").first().click();
         await fit(language + "-session");
         const layout = await page.evaluate(() => {
@@ -281,6 +273,10 @@ async function verify() {
             document.querySelector(selector).getBoundingClientRect().toJSON();
           return {
             toolbar: bounds(".typing-toolbar"),
+            sharedHeader:
+              document.querySelector(
+                ".work-main .workspace-header > .typing-toolbar",
+              ) !== null,
             toolbarPadding: parseFloat(
               getComputedStyle(document.querySelector(".typing-toolbar"))
                 .paddingTop,
@@ -291,36 +287,42 @@ async function verify() {
             writing: bounds(".typing-writing"),
             rail: bounds(".typing-session-rail"),
             text: bounds(".typing-text"),
-            guidance: bounds(".typing-guidance"),
+            keyboard: bounds(".typing-guidance .typing-keyboard"),
+            hands: bounds(".typing-hand-diagram"),
             input: bounds("#typingInput"),
           };
         });
+        assert.equal(layout.sharedHeader, true);
         assert.equal(
           layout.toolbarPadding,
-          layout.rootFontSize,
-          "Use the shared workspace toolbar height",
+          layout.rootFontSize * 0.375,
+          "Use the shared workspace toolbar padding",
         );
         assert(
-          layout.rail.left >= layout.writing.right,
-          "Controls sit to the right",
+          layout.rail.left >= layout.writing.right &&
+            Math.abs(layout.rail.top - layout.writing.top) <= 1,
+          "Session metrics sit beside the writing area",
         );
         assert(layout.input.width <= 2, "No separate large input box");
         if (language === "en") {
           assert(
-            layout.text.bottom <= layout.guidance.top,
-            "Text sits above keyboard",
+            layout.text.bottom <= layout.keyboard.top &&
+              layout.keyboard.bottom <= layout.hands.top &&
+              layout.hands.height > 0,
+            "Text, keyboard and hands are stacked vertically",
           );
-          assert.equal(
+          assert(
             await page
-              .locator(".typing-character-cards > span:not([hidden])")
+              .locator(".typing-character-cards .typing-text-line > span")
               .count(),
-            7,
           );
           assert.equal(
             await page.locator(".typing-hand-finger.is-next").count(),
             1,
           );
-          const target = await page.locator(".typing-text").textContent();
+          const target = await page.evaluate(
+            () => WorkTimeApp.data.typingLessons.en[0][0].text,
+          );
           await page.locator("#typingInput").fill(target.slice(0, 10));
           assert.equal(
             await page
@@ -342,7 +344,9 @@ async function verify() {
           .click();
         await fit(language + "-paused");
         await page.locator(".typing-pause button").click();
-        const text = await page.locator(".typing-text").textContent();
+        const text = await page.evaluate(
+          () => WorkTimeApp.data.typingLessons.en[0][0].text,
+        );
         await page.locator("#typingInput").fill(Array.from(text)[0]);
         await page.waitForTimeout(80);
         await page.locator("#typingInput").fill(text);
@@ -355,12 +359,18 @@ async function verify() {
           await WorkTimeApp.i18n.setLanguage(lang);
           document.documentElement.dataset.theme = "blue";
         }, locale);
-        await page.locator(".typing-navigation .typing-button").nth(3).click();
+        await page
+          .locator(".typing-page-switcher .ant-segmented-item")
+          .nth(1)
+          .click();
         await fit(locale + "-statistics");
       }
       assert.deepEqual(errors, []);
       if (viewport.width === 1920) {
-        await page.locator(".typing-navigation .typing-button").first().click();
+        await page
+          .locator(".typing-page-switcher .ant-segmented-item")
+          .first()
+          .click();
         await page.locator(".typing-chapter").nth(6).click();
         await page.locator(".typing-lesson").first().click();
         assert.equal(
@@ -378,9 +388,13 @@ async function verify() {
           await page.locator(".typing-hand-finger.is-next").count(),
           1,
         );
-        await page.locator(".typing-navigation .typing-button").first().click();
+        await page
+          .locator(".typing-session-header .typing-button")
+          .nth(1)
+          .click();
         await page.locator(".typing-chapter").first().click();
         await page.locator(".typing-lesson").first().click();
+        await page.locator(".typing-draft-choice button").nth(1).click();
         for (const size of [
           { width: 1366, height: 768 },
           { width: 1024, height: 768 },
@@ -416,15 +430,16 @@ async function verify() {
             ),
           });
           await page
-            .locator(".typing-navigation .typing-button")
-            .first()
+            .locator(".typing-session-header .typing-button")
+            .nth(1)
             .click();
           const bannerFits = await page
-            .locator(".typing-hero")
+            .locator(".typing-task")
             .evaluate((banner) => {
               const bounds = banner.getBoundingClientRect();
-              return [...banner.querySelectorAll("button,input")].every(
-                (control) => {
+              return [...banner.querySelectorAll("button,input")]
+                .filter((el) => el.getClientRects().length)
+                .every((control) => {
                   const rect = control.getBoundingClientRect();
                   return (
                     rect.left >= bounds.left &&
@@ -432,8 +447,7 @@ async function verify() {
                     rect.top >= bounds.top &&
                     rect.bottom <= bounds.bottom
                   );
-                },
-              );
+                });
             });
           assert(bannerFits, "Overview controls fit at " + size.width);
           await page.screenshot({

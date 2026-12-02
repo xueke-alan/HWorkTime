@@ -64,8 +64,7 @@ function harness({ reducedMotion = false, width = 1440 } = {}) {
       '.summary-sidebar #cards[data-left-place="center"]': overview,
     })[selector];
   overview.querySelectorAll = () => cards;
-  const mascot = make(),
-    shell = make(),
+  const shell = make(),
     surface = make(),
     appFooter = make(),
     header = make(),
@@ -78,7 +77,6 @@ function harness({ reducedMotion = false, width = 1440 } = {}) {
     querySelector(query) {
       if (query.includes(".work-main")) return left;
       if (query.includes(".editor")) return right;
-      if (query.includes(".calendar-mascot-perch")) return mascot;
       return null;
     },
     querySelectorAll: () => [shell],
@@ -241,7 +239,6 @@ function harness({ reducedMotion = false, width = 1440 } = {}) {
     calendarHeader,
     calendarContent,
     rows: [brand, actions, ...cards],
-    mascot,
     shell,
     surface,
     appFooter,
@@ -295,7 +292,6 @@ async function verify() {
     calendarHeader,
     calendarContent,
     rows,
-    mascot,
     shell,
     header,
     content,
@@ -313,10 +309,10 @@ async function verify() {
   assert.equal(work.measurements, 2, "Measure workspace and left panel once");
   assert.equal(
     tracks.length,
-    4 + rows.length,
+    3 + rows.length,
     "The workspace layout finishes before swapping content",
   );
-  const [side, surface, divider, decoration, ...summary] = tracks;
+  const [side, surface, divider, ...summary] = tracks;
   assert.equal(side.element, right);
   assert.equal(side.to.transform, "translateX(88px) scale(0.88)");
   assert.equal(side.to.opacity, "0");
@@ -337,7 +333,6 @@ async function verify() {
     [divider.options.delay, divider.options.duration],
     [48, 352],
   );
-  assert.equal(decoration.element, mascot);
   summary.forEach((track, index) => {
     assert.equal(track.element, rows[index]);
     assert.equal(track.from.opacity, "1");
@@ -423,15 +418,15 @@ async function verify() {
   const closing = tracks.slice(closeLayoutAt);
   assert.equal(closing.length, layoutCount);
   assert.deepEqual(
-    closing.slice(0, 4).map(({ options }) => options.delay),
-    [90, 0, 0, 0],
+    closing.slice(0, 3).map(({ options }) => options.delay),
+    [90, 0, 0],
   );
   assert.deepEqual(
-    closing.slice(0, 4).map(({ options }) => options.duration),
-    [310, 352, 352, 352],
+    closing.slice(0, 3).map(({ options }) => options.duration),
+    [310, 352, 352],
   );
   assert.deepEqual(
-    closing.slice(4).map(({ element }) => element),
+    closing.slice(3).map(({ element }) => element),
     rows.toReversed(),
   );
   assert.equal(
@@ -620,6 +615,14 @@ async function verify() {
     css,
     /\.workspace\.has-expansion-backdrop>\.work-main\{[^}]*transition-property:color/,
   );
+  assert.match(
+    css,
+    /\.workspace-page-toolbar\[hidden\]\{display:none!important/,
+  );
+  assert.match(
+    css,
+    /\.workspace-header>\.workspace-page-toolbar\{[^}]*--workspace-inline-gutter/,
+  );
   const layers = [
     "\\.workspace\\.has-expansion-backdrop>\\.editor",
     "\\.workspace-expansion-backdrop",
@@ -666,32 +669,46 @@ async function verify() {
       path.join(root, site + "assets/js/ui/" + app + "-runtime.min.js"),
       "utf8",
     );
-    assert.match(
-      runtime,
-      app === "games-panel" || app === "music"
-        ? /\.createWorkspacePageTransition\(/
-        : /\.createWorkspaceExpansion\(/,
-      app,
-    );
+    assert.match(runtime, /\.createWorkspacePageTransition\(/, app);
     assert.doesNotMatch(
       runtime,
       /(?:createWorkspaceExpansion|createWorkspacePageTransition)=function/,
       app,
     );
-    if (app === "music") {
+    if (app !== "games-panel") {
       assert.match(
         runtime,
         /\.querySelector\("\.panel-content-viewport"\)\.append\(/,
       );
-      assert.doesNotMatch(runtime, /\.createSiteFooter\(/);
       const style = fs.readFileSync(
-        path.join(root, site + "assets/css/music.css"),
+        path.join(root, site + "assets/css/" + app + ".css"),
         "utf8",
       );
       assert.doesNotMatch(
         style,
         /calendar-footer[^{}]*\{[^}]*visibility:\s*hidden/,
       );
+      assert.doesNotMatch(
+        style,
+        /\.work-body:has\([^{}]+\)\s*>\s*\.workspace-header/,
+      );
+      if (app === "reader") {
+        assert.doesNotMatch(
+          runtime,
+          /readerFullscreen|requestFullscreen|exitFullscreen/,
+        );
+        assert.doesNotMatch(style, /:fullscreen/);
+        assert.match(
+          style,
+          /\.reader-dialog\[hidden\][^{}]*\{[^}]*display:\s*none/,
+        );
+      }
+      if (app === "typing")
+        assert.doesNotMatch(
+          style,
+          /(?:\.typing-dialog|\.typing-toolbar)\s*\{[^}]*background/,
+        );
+      assert.doesNotMatch(runtime, /\.createSiteFooter\(/);
     }
   }
   console.log(

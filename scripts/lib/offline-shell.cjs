@@ -33,7 +33,6 @@ function offlineShell(root, { published = false, version, fileModules } = {}) {
     "index.html",
     "manifest.webmanifest",
     "assets/icons/hworktime-wordmark.svg",
-    "assets/images/calendar-cat.png",
   ]);
   for (const page of ["index.html", "tools/convert-backup.html"]) {
     entries.add(page);

@@ -47,12 +47,13 @@ export default function WorkspaceMenubar() {
     const bar = header.current!;
     const months = bar.querySelector<HTMLElement>(".month-controls")!;
     const views = viewControl.current!;
+    const workspace = bar.closest<HTMLElement>(".workspace");
     const size = new ResizeObserver((entries) => {
+      if (workspace?.classList.contains("is-game-panel")) return;
       const entry = entries.find((entry) => entry.target === bar);
       if (entry) {
-        const editor = bar
-          .closest<HTMLElement>(".workspace")
-          ?.querySelector<HTMLElement>(":scope > .editor");
+        const editor =
+          workspace?.querySelector<HTMLElement>(":scope > .editor");
         const height = entry.borderBoxSize[0].blockSize + "px";
         // This inherited token reaches thousands of calendar descendants.
         // Rewriting the same value invalidates their styles on every resize.

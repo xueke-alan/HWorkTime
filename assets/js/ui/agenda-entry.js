@@ -1,6 +1,5 @@
 "use strict";
-// Attendance owns the first screen. Mount the agenda before the first command
-// that shares its toolbar, or immediately when restoring an agenda/analysis view.
+// Prepare the optional agenda before its first interaction in development mode.
 WorkTimeApp.ui.createAgendaEntry = function (options) {
   const { model, document, window, element: $, actions } = options;
   const { isDevelopmentEnabled } = WorkTimeApp;
@@ -33,6 +32,7 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
   const toolbarStyles = new WeakMap();
   let toolbarShown = null,
     toolbarWanted = null,
+    toolbarHandoff = null,
     toolbarTask = null,
     toolbarAnimation = null,
     toolbarDividerAnimation = null,
@@ -103,9 +103,21 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
     if (toolbarRegion.hidden !== !control) toolbarRegion.hidden = !control;
     restoreToolbarStyle(toolbarDivider);
   }
-  function renderContextToolbar(control) {
+  function finishContextToolbar(control) {
+    toolbarSequence++;
+    toolbarAnimation?.cancel();
+    toolbarDividerAnimation?.cancel();
+    toolbarAnimation = toolbarDividerAnimation = null;
+    toolbarTask = toolbarHandoff = null;
+    delete toolbarSlot.dataset.transitioning;
+    toolbarWanted = toolbarShown =
+      control?.closest("[data-workspace-function]") || null;
+    paintToolbarControl(toolbarShown);
+  }
+  function renderContextToolbar(control, handoff) {
     if (scope.signal.aborted) return Promise.resolve();
     control = control?.closest("[data-workspace-function]") || null;
+    if (control !== toolbarWanted || handoff) toolbarHandoff = handoff;
     toolbarWanted = control;
     if (!toolbarStarted) {
       toolbarStarted = true;
@@ -130,14 +142,15 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
       const timing = WorkTimeApp.ui.motion.calendar;
       while (valid() && toolbarShown !== toolbarWanted) {
         const outgoing = toolbarShown,
-          incoming = toolbarWanted;
+          incoming = toolbarWanted,
+          arrival = toolbarHandoff;
         const animated = !document.hidden;
         if (outgoing) {
           if (outgoing.contains(document.activeElement))
             WorkTimeApp.ui.workspaceViews.focusMenu();
           outgoing.inert = true;
         }
-        if (animated && WorkTimeApp.ui.motion.afterCalendarPaint)
+        if (animated && !arrival && WorkTimeApp.ui.motion.afterCalendarPaint)
           await WorkTimeApp.ui.motion.afterCalendarPaint();
         if (!valid()) return;
         if (animated && outgoing) {
@@ -166,6 +179,16 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
                 )
               : Promise.resolve(),
           ]);
+        }
+        if (arrival) {
+          const committed = await arrival;
+          if (!valid()) return;
+          if (toolbarHandoff === arrival) toolbarHandoff = null;
+          if (!committed || toolbarWanted !== incoming) {
+            if (toolbarWanted === incoming) toolbarWanted = outgoing;
+            paintToolbarControl(outgoing);
+            continue;
+          }
         }
         if (!valid()) return;
         // The exiting fill may now be released, but its base opacity is zero.
@@ -401,13 +424,21 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
   let controller, loading, requested;
   let selection = Promise.resolve();
   const viewSelectionDelay = 150;
-  function selectWorkspaceView(view) {
+  const loadAgendaScript = () =>
+    WorkTimeApp.services.assets.script("assets/js/ui/agenda-feature.min.js", {
+      validate: () => typeof WorkTimeApp.ui.createAgenda === "function",
+    });
+  const loadAgendaStyle = () =>
+    WorkTimeApp.services.assets.style("assets/css/agenda-details.css");
+  const prepareAgenda = () =>
+    Promise.all([loadAgendaScript(), loadAgendaStyle()]);
+  function selectWorkspaceView(view, { immediate = false } = {}) {
     if (view === "agenda" && !isDevelopmentEnabled()) return Promise.resolve();
     if (model.schedulePreview) {
       if (view === "calendar") return Promise.resolve();
       let transition;
       actions.requestSettingsExit(() => {
-        transition = selectWorkspaceView(view);
+        transition = selectWorkspaceView(view, { immediate });
       });
       return transition ?? Promise.resolve();
     }
@@ -421,11 +452,21 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
     selection = selection
       .then(async () => {
         if (!isCurrent()) return;
-        const remaining = startsAt - window.performance.now();
-        if (remaining > 0)
-          await new Promise((resolve) => window.setTimeout(resolve, remaining));
+        if (view === "agenda" && !controller) await prepareAgenda();
         if (!isCurrent()) return;
-        await load();
+        if (
+          !immediate &&
+          view !== "agenda" &&
+          !controller?.isMonthModeSwitch(view)
+        ) {
+          const remaining = startsAt - window.performance.now();
+          if (remaining > 0)
+            await new Promise((resolve) =>
+              window.setTimeout(resolve, remaining),
+            );
+        }
+        if (!isCurrent()) return;
+        if (!controller) await load();
         if (isCurrent()) await controller.selectView(view);
       })
       .catch((error) => {
@@ -435,8 +476,7 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
   }
   const load = () => {
     if (!loading)
-      loading = WorkTimeApp.services.assets
-        .script("assets/js/ui/agenda-feature.min.js")
+      loading = loadAgendaScript()
         .then(() => {
           if (scope.signal.aborted) return;
           WorkTimeApp.ui.native.destroyButton(trigger);
@@ -446,6 +486,8 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
             yearViewToggle,
             renderYearDisplay,
             renderContextToolbar,
+            finishContextToolbar,
+            loadAgendaStyle,
           });
           controller.bind();
         })
@@ -455,6 +497,14 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
         });
     return loading;
   };
+  async function warmAgenda() {
+    // A failed optional request leaves attendance usable and can be retried.
+    const ready = await prepareAgenda().then(
+      () => true,
+      () => false,
+    );
+    if (ready && !scope.signal.aborted && isDevelopmentEnabled()) await load();
+  }
   function renderToolbar() {
     if (!model.yearMode) stopYearModeMotion();
     let transition;
@@ -479,8 +529,8 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
     $("todayButton").setAttribute("aria-label", WorkTimeApp.i18n.t(todayHint));
     return transition;
   }
-  function render() {
-    if (controller) controller.render();
+  function render(options) {
+    if (controller) controller.render(options);
     else renderToolbar();
   }
   async function bind() {
@@ -501,6 +551,7 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
       "hashchange",
       () => {
         trigger.hidden = !isDevelopmentEnabled();
+        if (!trigger.hidden) void warmAgenda().catch(console.error);
       },
       { signal: scope.signal },
     );
@@ -508,8 +559,6 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
     try {
       saved = JSON.parse(window.localStorage.getItem("worktime.calendarView"));
     } catch {}
-    if (saved?.analysis || (saved?.mode === "agenda" && isDevelopmentEnabled()))
-      return load();
     render();
     document.addEventListener(
       "click",
@@ -519,6 +568,10 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
         if (command.id === "agendaMode" && !isDevelopmentEnabled()) return;
         event.preventDefault();
         event.stopImmediatePropagation();
+        if (command.id === "agendaMode") {
+          void selectWorkspaceView("agenda", { immediate: true });
+          return;
+        }
         const request = (requested = {});
         void load()
           .then(() => {
@@ -532,6 +585,8 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
       },
       { capture: true, signal: scope.signal },
     );
+    if (isDevelopmentEnabled()) await warmAgenda();
+    if (!controller && !scope.signal.aborted && saved?.analysis) return load();
   }
   return {
     bind,

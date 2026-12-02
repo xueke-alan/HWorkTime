@@ -5,6 +5,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
 const { chromium } = require("playwright");
+const { launchGame } = require("../../lib/game-test-helpers.cjs");
 
 const languages = ["zh-CN", "en", "zh-TW", "zh-HK", "ja", "ko"];
 
@@ -226,37 +227,20 @@ async function checkLayout(menu, context) {
       await page.locator(".game-2048").waitFor();
       await page.locator('#gameShell[data-state="open"]').waitFor();
       await page.keyboard.press("Escape");
-      const shellEntries = shell.locator(".game-menu-entry");
-      const snake = shell.locator('[data-game="game-snake"]');
-      await shellEntries.first().waitFor();
-      assert.equal(
-        await shellEntries
-          .first()
-          .evaluate((el) => el === document.activeElement),
-        true,
-      );
-      await snake.click();
-      assert.equal(await snake.getAttribute("aria-pressed"), "true");
-      for (const language of languages) {
-        await page.evaluate((id) => WorkTimeApp.i18n.setLanguage(id), language);
-        await checkLayout(shell, { viewport, language, menu: "expanded" });
-        assert.equal(await snake.getAttribute("aria-pressed"), "true");
-      }
+      assert.equal(await shell.getAttribute("data-state"), "open");
+      assert.ok(await page.locator(".game-2048").isVisible());
+      assert.equal(await shell.locator(".game-library").count(), 0);
       assert.ok(gameRequests.every((url) => !url.endsWith("/snake.js")));
+      await page.evaluate(() => WorkTimeApp.i18n.setLanguage("ko"));
       const nameOrder = await entries.evaluateAll((buttons) =>
         buttons.map((button) => button.dataset.game),
       );
-      await shell.locator(".game-menu-play").click();
+      await launchGame(page, "game-snake");
       await page.locator(".game-snake").waitFor();
-      await page.keyboard.press("Escape");
-      await snake.waitFor();
-      assert.deepEqual(
-        await shellEntries.evaluateAll((buttons) =>
-          buttons.map((button) => button.dataset.game),
-        ),
-        nameOrder,
-        "Playing a game leaves the expanded menu in name order",
-      );
+      await page.locator("#gameExitButton").click();
+      await page.locator('#gameShell[data-state="closed"]').waitFor({
+        state: "attached",
+      });
       assert.deepEqual(
         await entries.evaluateAll((buttons) =>
           buttons.map((button) => button.dataset.game),
@@ -264,16 +248,6 @@ async function checkLayout(menu, context) {
         nameOrder,
         "Playing a game leaves the sidebar in name order",
       );
-      assert.equal(await snake.getAttribute("aria-pressed"), "true");
-      assert.equal(
-        await snake.evaluate((el) => el === document.activeElement),
-        true,
-      );
-      await shell.screenshot({
-        path: path.join(output, `${viewport.width}-expanded.png`),
-      });
-      await page.keyboard.press("Escape");
-      await shell.waitFor({ state: "hidden" });
       assert.equal(
         await sidebar
           .locator('[data-game="game-snake"]')
@@ -305,7 +279,7 @@ async function checkLayout(menu, context) {
       await checkNameOrder(sidebar);
       assert.deepEqual(errors, []);
       console.log(
-        `${viewport.width}px: six languages, split layout, scrolling, keyboard, and both launch surfaces passed.`,
+        `${viewport.width}px: six languages, split layout, scrolling, keyboard, and sidebar launch passed.`,
       );
       await page.close();
     }

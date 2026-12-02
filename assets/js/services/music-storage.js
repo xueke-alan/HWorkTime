@@ -56,10 +56,33 @@ WorkTimeApp.services.musicStorage = (() => {
         reject(tx.error || Error("Storage unavailable"));
     });
   }
+  async function updateCollections(update) {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("settings", "readwrite");
+      const store = tx.objectStore("settings");
+      const request = store.get("collections");
+      let result;
+      request.onsuccess = () => {
+        try {
+          result = update(request.result);
+          if (result.changed) store.put(result.value, "collections");
+        } catch (error) {
+          reject(error);
+          tx.abort();
+        }
+      };
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = tx.onerror = () =>
+        reject(tx.error || Error("Storage unavailable"));
+    });
+  }
   return {
     read,
     write,
     readPresentation: () => read("presentation"),
     writePresentation: (value) => write(value, "presentation"),
+    readCollections: () => read("collections"),
+    updateCollections,
   };
 })();

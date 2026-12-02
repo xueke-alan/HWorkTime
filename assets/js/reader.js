@@ -61,11 +61,17 @@ WorkTimeApp.ui.reader = (() => {
     get isMini() {
       return workspace?.isMini ?? false;
     },
+    get isSidebar() {
+      return workspace?.isSidebar ?? false;
+    },
     expand() {
       if (enabled()) return workspace?.expand();
     },
-    minimize() {
-      if (enabled()) return workspace?.minimize();
+    expandSidebar(options) {
+      if (enabled()) return workspace?.expandSidebar(options);
+    },
+    minimize(options) {
+      if (enabled()) return workspace?.minimize(options);
     },
   };
 })();

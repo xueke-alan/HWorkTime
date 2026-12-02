@@ -16,8 +16,7 @@ WorkTimeApp.ui.createWorkspaceExpansion = function ({
   const calendarFooter = left.querySelector(":scope > .calendar-footer");
   const surface = shell.querySelector(":scope > .game-surface");
   const footer = shell.querySelector(":scope > .workspace-footer");
-  const mascot = workspace.querySelector(":scope > .calendar-mascot-perch");
-  const background = [left, right, mascot].filter(Boolean);
+  const background = [left, right];
   const compat = WorkTimeApp.ui.animationCompat;
   const timing = compat.workspaceMotion;
   let state = "closed",
@@ -145,9 +144,6 @@ WorkTimeApp.ui.createWorkspaceExpansion = function ({
       { transform: "scaleX(1)" },
     );
     const rowTracks = rows.map((element) => fadeTrack(element));
-    const mascotTrack = mascot?.getClientRects().length
-      ? fadeTrack(mascot)
-      : null;
     // Extend the divider independently so the live header never rescales.
     const divider = document.createElement("div");
     divider.className = "workspace-expansion-divider";
@@ -192,16 +188,11 @@ WorkTimeApp.ui.createWorkspaceExpansion = function ({
       backgroundTrack,
       dividerTrack,
       rowTracks,
-      mascotTrack,
       footerHeight,
       exchange,
-      tracks: [
-        backgroundTrack,
-        dividerTrack,
-        ...rowTracks,
-        mascotTrack,
-        ...exchange,
-      ].filter(Boolean),
+      tracks: [backgroundTrack, dividerTrack, ...rowTracks, ...exchange].filter(
+        Boolean,
+      ),
     };
   }
   function stopMotion() {
@@ -329,9 +320,8 @@ WorkTimeApp.ui.createWorkspaceExpansion = function ({
         animations.push(play(track, opening, time, delay, easing, startTime));
       };
       if (geometry) {
-        const { backgroundTrack, dividerTrack, rowTracks, mascotTrack } =
-          geometry;
-        for (const track of [backgroundTrack, dividerTrack, mascotTrack])
+        const { backgroundTrack, dividerTrack, rowTracks } = geometry;
+        for (const track of [backgroundTrack, dividerTrack])
           if (track)
             animateTrack(track, timings.expand, expandAt, timing.expandEase);
         const rows = opening ? rowTracks : [...rowTracks].reverse();
@@ -511,6 +501,7 @@ WorkTimeApp.ui.createWorkspacePageTransition = function ({
   titleId,
   closeSettings,
   returnFocus,
+  onEscape,
   onChange,
   onFadeOut = () => {},
 }) {
@@ -535,7 +526,12 @@ WorkTimeApp.ui.createWorkspacePageTransition = function ({
   const calendarContent = content.querySelector("#panelContent");
   const sidebar = workspace.querySelector(":scope > .editor");
   const pageLayers = [toolbar, viewport];
-  const paintLayers = shell ? [shell] : pageLayers;
+  const paintLayers = shell ? [toolbar, shell] : pageLayers;
+  if (shell) {
+    toolbar.classList.add("workspace-page-toolbar");
+    toolbar.hidden = true;
+    header.append(toolbar);
+  }
   const stateHost = shell ?? viewport;
   const attributes = ["tabindex", "role", "aria-modal", "aria-labelledby"];
   let state = "closed";
@@ -571,6 +567,7 @@ WorkTimeApp.ui.createWorkspacePageTransition = function ({
     workspace.classList.toggle("is-game-panel", show);
     for (const layer of paintLayers) layer.hidden = !show && !pinnedPage;
     if (show) {
+      if (shell) for (const layer of paintLayers) layer.inert = false;
       panel.setAttribute("role", "dialog");
       panel.setAttribute("aria-modal", "true");
       panel.setAttribute("aria-labelledby", titleId);
@@ -1109,15 +1106,12 @@ WorkTimeApp.ui.createWorkspacePageTransition = function ({
   }
   const unlistenCompact = compat.listen(compact, alignCompactPanel);
   function keydown(event) {
+    if (event.defaultPrevented || (shell && event.target?.closest?.("dialog")))
+      return;
     restrictTab(event);
-    if (
-      shell &&
-      state !== "closed" &&
-      event.key === "Escape" &&
-      !event.defaultPrevented
-    ) {
+    if (shell && state !== "closed" && event.key === "Escape") {
       event.preventDefault();
-      void transition.close();
+      void (onEscape ?? transition.close)();
     }
   }
   panel.addEventListener("keydown", keydown);
@@ -1154,9 +1148,7 @@ WorkTimeApp.ui.createWorkspacePageTransition = function ({
         ...[...body.children].filter(
           (element) => element !== header && element !== content,
         ),
-        ...workspace.querySelectorAll(
-          ":scope > :is(.editor, .calendar-mascot-perch)",
-        ),
+        ...workspace.querySelectorAll(":scope > .editor"),
         content,
         ...panel.querySelectorAll(
           ".calendar-footer > :is(.calendar-foot, #yearLegend)",
@@ -1243,6 +1235,10 @@ WorkTimeApp.ui.createWorkspacePageTransition = function ({
       workspace.classList.add("is-game-transitioning");
       setState("closing");
       if (displayed) {
+        if (shell) {
+          panel.focus({ preventScroll: true });
+          for (const layer of paintLayers) layer.inert = true;
+        }
         const fading = fadePage(false, sampled);
         let home;
         if (motionWidth() && canAnimate()) {
@@ -1291,6 +1287,7 @@ WorkTimeApp.ui.createWorkspacePageTransition = function ({
       restore(false);
       unlistenCompact();
       panel.removeEventListener("keydown", keydown);
+      if (shell) toolbar.remove();
       document.removeEventListener("focusin", focusin);
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("resize", resize);

@@ -1,6 +1,7 @@
 "use strict";
 const {
   cycleAgendaView,
+  deleteAgendaFromMenu,
   toggleAgenda,
 } = require("../../lib/workspace-menu-test-helpers.cjs");
 const assert = require("node:assert/strict");
@@ -486,7 +487,10 @@ const setScheduleRange = require("../../lib/agenda-test-range.cjs");
     );
     assert.equal(await page.locator("#agendaEnd").inputValue(), "23:59");
     await page.locator("#agendaCancel").click();
-    await page.locator(`[data-agenda-delete="${lateId}"]`).click();
+    await deleteAgendaFromMenu(
+      page,
+      page.locator(`[data-agenda-more="${lateId}"]`),
+    );
     for (const width of [1480, 2000, 520]) {
       await page.setViewportSize({ width, height: 1000 });
       const clipping = await event.evaluate(async (node) => {

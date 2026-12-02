@@ -211,21 +211,17 @@ const WorkTimeDomainStatistics = (() => {
         : null,
       maximumOvertime,
       departureDistribution: [
-        { key: "departureScheduled", start: null, end: 1230 },
+        { key: "departureBefore2030", start: null, end: 1230 },
         { key: "departure2030", start: 1230, end: 1260 },
         { key: "departure2100", start: 1260, end: 1320 },
         { key: "departure2200", start: 1320, end: null },
       ].map((interval) => ({
         ...interval,
-        count: days.filter((day) => {
-          const start =
-            interval.start ?? timeMin(scheduleForDate(state, day.date).workEnd);
-          return (
-            start !== null &&
-            day.end >= start &&
-            (interval.end === null || day.end < interval.end)
-          );
-        }).length,
+        count: days.filter(
+          (day) =>
+            (interval.start === null || day.end >= interval.start) &&
+            (interval.end === null || day.end < interval.end),
+        ).length,
       })),
       medianStart: median("start"),
       medianEnd: median("end"),
@@ -573,6 +569,7 @@ const WorkTimeDomainStatistics = (() => {
       workEnd,
       overtimeDays,
       averageMinutes: averageMinutes ?? null,
+      averageSourceDate: averageMinutes == null ? null : reference,
     };
   }
   /** @param {WorkStateData} state */

@@ -2,7 +2,7 @@ import Button from "antd/es/button";
 import Input from "antd/es/input";
 import Select from "antd/es/select";
 import ToolbarSegmented from "../workspace/ToolbarSegmented";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftIcon, MagnifyingGlassIcon } from "../tabler-icons";
 
 const t = (key: string) => WorkTimeApp.i18n.t("vocabulary." + key);
@@ -18,7 +18,7 @@ export interface BooksProps {
   entries: Entry[];
   disabled: boolean;
   initialQuery: string;
-  initialLimit: number;
+  initialScroll: number;
   summaries: Record<string, string>;
   distribution: Record<string, number>;
   counts: Record<string, string>;
@@ -27,7 +27,7 @@ export interface BooksProps {
   mode: string;
   random: boolean;
   update: (key: string, value: number | string) => void | Promise<unknown>;
-  remember: (query: string, limit: number) => void;
+  remember: (query: string) => void;
   hasAudio: (entry: Entry) => boolean;
   play: Play;
   openWord: (entry: Entry, scroll: number) => void;
@@ -189,18 +189,36 @@ function Overview({ p }: { p: BooksProps }) {
     </>
   );
 }
+const rowHeight = 44;
+const overscan = 6;
+
+function visibleRows(scrollTop: number, height: number) {
+  return {
+    start: Math.max(0, Math.floor(scrollTop / rowHeight) - overscan),
+    end: Math.ceil((scrollTop + height) / rowHeight) + overscan,
+  };
+}
+
 function WordRow({
   entry,
   p,
   open,
+  position,
+  total,
 }: {
   entry: Entry;
   p: BooksProps;
   open: () => void;
+  position: number;
+  total: number;
 }) {
   return (
     <div
       className="vocabulary-row"
+      role="listitem"
+      aria-posinset={position}
+      aria-setsize={total}
+      style={{ height: rowHeight }}
       onClick={(e) => {
         if (
           !p.disabled &&
@@ -210,40 +228,52 @@ function WordRow({
           open();
       }}
     >
-      <div>
-        <div className="vocabulary-list-heading">
-          <Button
-            type="text"
-            className="vocabulary-word-open"
-            data-word={entry.id}
-            disabled={p.disabled}
-            onClick={open}
-          >
-            <strong>{entry.word}</strong>
-          </Button>
-          <div className="vocabulary-list-pronunciation">
-            <Button
-              type="text"
-              className="vocabulary-list-play"
-              aria-label={t("play") + ": " + entry.word}
-              disabled={p.disabled || !p.hasAudio(entry)}
-              onClick={() => p.play(entry)}
-            >
-              <svg className="ui-icon" aria-hidden="true">
-                <use href="#icon-text-to-speech" />
-              </svg>
-            </Button>
-          </div>
-        </div>
-      </div>
+      <Button
+        type="text"
+        className="vocabulary-word-open"
+        data-word={entry.id}
+        title={entry.word}
+        disabled={p.disabled}
+        onClick={open}
+      >
+        <strong>{entry.word}</strong>
+      </Button>
+      <Button
+        type="text"
+        className="vocabulary-list-play"
+        aria-label={t("play") + ": " + entry.word}
+        disabled={p.disabled || !p.hasAudio(entry)}
+        onClick={() => p.play(entry)}
+      >
+        <svg className="ui-icon" aria-hidden="true">
+          <use href="#icon-text-to-speech" />
+        </svg>
+      </Button>
     </div>
   );
 }
 export function Books(p: BooksProps) {
   const [query, setQuery] = useState(p.initialQuery);
-  const [limit, setLimit] = useState(p.initialLimit);
+  const [range, setRange] = useState(() => visibleRows(p.initialScroll, 0));
   const results = useRef<HTMLDivElement>(null);
-  const global = p.book === null;
+  const measure = useCallback((list: HTMLDivElement) => {
+    const next = visibleRows(list.scrollTop, list.clientHeight);
+    setRange((previous) =>
+      previous.start === next.start && previous.end === next.end
+        ? previous
+        : next,
+    );
+  }, []);
+  useLayoutEffect(() => {
+    const list = results.current!;
+    list.scrollTop = p.initialScroll;
+    measure(list);
+    const observer = new ResizeObserver(() => measure(list));
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [p.initialScroll, measure]);
+  const book = p.book;
+  const global = book === null;
   const needle = query.trim().toLowerCase();
   const hidden = global && !needle;
   const matching = useMemo(
@@ -252,84 +282,90 @@ export function Books(p: BooksProps) {
         ? []
         : p.entries.filter(
             (e) =>
-              (p.book === null || e.books.includes(p.book)) &&
+              (book === null || e.books.includes(book)) &&
               (!needle || e.word.toLowerCase().includes(needle)),
           ),
-    [hidden, needle, p.entries, p.book],
+    [hidden, needle, p.entries, book],
   );
+  const start = Math.min(range.start, matching.length);
+  const end = Math.min(range.end, matching.length);
   return (
     <>
-      {p.book && (
-        <div className="vocabulary-book-heading">
-          <Button
-            type="text"
-            className="vocabulary-book-back"
-            aria-label={t("backToSelection")}
-            disabled={p.disabled}
-            onClick={p.back}
-            icon={<ArrowLeftIcon />}
-          />
-          <div className="vocabulary-book-title">
-            <h3>{t(p.book)}</h3>
-            <p className="vocabulary-muted">{p.summaries[p.book]}</p>
-          </div>
-          <Button
-            className="vocabulary-use-book"
-            disabled={p.disabled}
-            data-action="use-book"
-            onClick={() => p.useBook(p.book!)}
-          >
-            {t(p.book === p.current ? "currentBook" : "useBook")}
-          </Button>
-        </div>
-      )}
-      <section
-        className={
-          "vocabulary-library" + (global ? " vocabulary-global-search" : "")
-        }
-      >
-        <div className="vocabulary-search-field">
-          <MagnifyingGlassIcon className="ui-icon" aria-hidden="true" />
-          <Input
-            type="search"
-            value={query}
-            aria-label={t("search")}
-            placeholder={t("search")}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setLimit(40);
-              p.remember(e.target.value, 40);
-              if (results.current) results.current.scrollTop = 0;
-            }}
-          />
-        </div>
-        <div className="vocabulary-list" hidden={!!hidden} ref={results}>
-          {matching.slice(0, limit).map((entry) => (
-            <WordRow
-              key={entry.id}
-              {...{ entry, p }}
-              open={() =>
-                p.openWord(
-                  entry,
-                  (global
-                    ? results.current?.closest(".vocabulary-page")
-                    : results.current
-                  )?.scrollTop || 0,
-                )
-              }
-            />
-          ))}
-          {!matching.length && !hidden && <p>{t("empty")}</p>}
-          {matching.length > limit && (
+      <section className="vocabulary-library">
+        <Input
+          className="vocabulary-search-field"
+          prefix={
+            <MagnifyingGlassIcon className="ui-icon" aria-hidden="true" />
+          }
+          type="search"
+          value={query}
+          aria-label={t("search")}
+          placeholder={t("search")}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            p.remember(e.target.value);
+            const list = results.current!;
+            list.scrollTop = 0;
+            measure(list);
+          }}
+        />
+        {book && (
+          <div className="vocabulary-book-heading">
             <Button
+              type="text"
+              className="vocabulary-book-back"
+              aria-label={t("backToSelection")}
               disabled={p.disabled}
-              onClick={() => {
-                setLimit(limit + 40);
-                p.remember(query, limit + 40);
+              onClick={p.back}
+              icon={<ArrowLeftIcon />}
+            />
+            <div className="vocabulary-book-title">
+              <h3>{t(book)}</h3>
+              <p className="vocabulary-muted">{p.summaries[book]}</p>
+            </div>
+            {book === p.current ? (
+              <span className="vocabulary-book-status">{t("currentBook")}</span>
+            ) : (
+              <Button
+                className="vocabulary-use-book"
+                disabled={p.disabled}
+                data-action="use-book"
+                onClick={() => p.useBook(book)}
+              >
+                {t("useBook")}
+              </Button>
+            )}
+          </div>
+        )}
+        <div
+          className="vocabulary-list"
+          hidden={hidden}
+          ref={results}
+          onScroll={(event) => measure(event.currentTarget)}
+          tabIndex={matching.length ? 0 : undefined}
+          role="region"
+          aria-label={t("navWords")}
+        >
+          {matching.length ? (
+            <div
+              role="list"
+              style={{
+                paddingTop: start * rowHeight,
+                paddingBottom: (matching.length - end) * rowHeight,
               }}
             >
-              {t("more")}
-            </Button>
+              {matching.slice(start, end).map((entry, index) => (
+                <WordRow
+                  key={entry.id}
+                  {...{ entry, p }}
+                  position={start + index + 1}
+                  total={matching.length}
+                  open={() => p.openWord(entry, results.current!.scrollTop)}
+                />
+              ))}
+            </div>
+          ) : (
+            !hidden && <p>{t("empty")}</p>
           )}
         </div>
       </section>

@@ -21,6 +21,7 @@ async function verify() {
     locale: "zh-CN",
     reducedMotion: "reduce",
   });
+  const expandedDrawer = page.locator(".agenda-auxiliary-open .date-info-area");
   const errors = [];
   let accept = true;
   page.on("pageerror", (error) => errors.push(error.message));
@@ -128,7 +129,8 @@ async function verify() {
     assert.equal(await page.locator("#agendaSummary #agendaList").count(), 0);
     assert.equal(await page.locator("#agendaMemo").isVisible(), true);
     assert.equal(await page.locator("#batchToggle").isVisible(), false);
-    assert.equal(await page.locator(".date-info-area").isVisible(), false);
+    assert.equal(await expandedDrawer.isVisible(), false);
+    assert.equal(await page.locator("#agendaDrawerGrip").isVisible(), true);
     const today = await page.evaluate(() =>
       WorkTimeApp.domain.time.businessDate(new Date()),
     );
@@ -239,20 +241,37 @@ async function verify() {
     assert.equal(await page.locator("#agendaEditor").isVisible(), true);
     assert.equal(await page.locator("#agendaTitle").isVisible(), true);
     const grip = page.locator("#agendaDrawerGrip");
-    await page.emulateMedia({ reducedMotion: "no-preference" });
-    await grip.hover();
-    await page.waitForFunction(() => {
-      const grip = document.querySelector("#agendaDrawerGrip");
-      const left = getComputedStyle(grip, "::before"),
-        right = getComputedStyle(grip, "::after");
-      return (
-        left.transitionDuration === "0.22s" &&
-        new DOMMatrix(left.transform).b > 0.3 &&
-        new DOMMatrix(right.transform).b < -0.3
-      );
-    });
-    await grip.click();
-    await page.locator(".date-info-area").waitFor({ state: "hidden" });
+    const separator = () =>
+      grip.locator(".ui-icon").evaluate((element) => {
+        const { width, height, transform } = getComputedStyle(element);
+        return {
+          width,
+          height,
+          transform,
+          href: element.querySelector("use").getAttribute("href"),
+        };
+      });
+    const line = {
+      width: "32px",
+      height: "32px",
+      transform: "none",
+      href: "#icon-separator",
+    };
+    assert.deepEqual(await separator(), line);
+    const iconColor = () =>
+      grip
+        .locator(".ui-icon")
+        .evaluate((element) => getComputedStyle(element).color);
+    const restingColor = await iconColor();
+    const edge = { x: 12, y: 13 };
+    await grip.hover({ position: edge });
+    assert.deepEqual(await separator(), line);
+    assert.notEqual(await iconColor(), restingColor);
+    await grip.click({ position: edge });
+    await expandedDrawer.waitFor({ state: "hidden" });
+    assert.equal(await grip.isVisible(), true);
+    assert.equal(await grip.getAttribute("aria-expanded"), "false");
+    assert.deepEqual(await separator(), line);
     assert.equal(
       await page
         .locator("#date-tab-notifications")
@@ -266,19 +285,19 @@ async function verify() {
       true,
     );
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.locator("#date-tab-notifications").click();
+    await grip.click();
+    assert.equal(await grip.getAttribute("aria-expanded"), "true");
     await grip.focus();
     await page.keyboard.press("Enter");
-    assert.equal(await page.locator(".date-info-area").isVisible(), false);
+    await expandedDrawer.waitFor({ state: "hidden" });
     await page.locator("#date-tab-notifications").click();
     await page.locator("#date-tab-notifications").click();
-    assert.equal(await page.locator(".date-info-area").isVisible(), false);
-    await page.locator("#date-tab-notifications").click();
+    assert.equal(await grip.getAttribute("aria-expanded"), "true");
     await page.locator("#date-tab-history").click();
-    assert.equal(await page.locator(".date-info-area").isVisible(), true);
+    assert.equal(await expandedDrawer.isVisible(), true);
     await page.keyboard.press("Escape");
     assert.equal(
-      await page.locator(".date-info-area").isVisible(),
+      await expandedDrawer.isVisible(),
       true,
       "Escape outside the drawer must not dismiss it",
     );
@@ -287,7 +306,7 @@ async function verify() {
       0,
     );
     await page.locator("#agendaDate").click();
-    assert.equal(await page.locator(".date-info-area").isVisible(), false);
+    await expandedDrawer.waitFor({ state: "hidden" });
     assert.equal(
       await page.locator("#agendaTitle").inputValue(),
       "辅助面板保留草稿",
@@ -363,8 +382,9 @@ async function verify() {
             : 260;
         return {
           height: area.getBoundingClientRect().height,
-          expected: originalHeight + 20,
-          gripWidth: grip.width,
+          expected: originalHeight + 26 + 1,
+          gripWidth: parseFloat(grip.width),
+          drawerWidth: area.clientWidth,
           gripHeight: grip.height,
           marginTop: grip.marginTop,
           marginBottom: grip.marginBottom,
@@ -372,10 +392,10 @@ async function verify() {
       });
       assert.ok(
         Math.abs(drawerSize.height - drawerSize.expected) < 2,
-        `Original information height plus 20px grip strip at ${width}`,
+        `Original information height plus the grip strip and border at ${width}`,
       );
-      assert.equal(drawerSize.gripWidth, "64px");
-      assert.equal(drawerSize.gripHeight, "20px");
+      assert.ok(Math.abs(drawerSize.gripWidth - drawerSize.drawerWidth) < 1);
+      assert.equal(drawerSize.gripHeight, "26px");
       assert.equal(drawerSize.marginTop, "0px");
       assert.equal(drawerSize.marginBottom, "0px");
       await page.screenshot({
@@ -384,14 +404,14 @@ async function verify() {
       });
       await page
         .locator(".date-info-area")
-        .click({ position: { x: 10, y: 10 } });
-      assert.equal(await page.locator(".date-info-area").isVisible(), true);
+        .click({ position: { x: 10, y: 34 } });
+      assert.equal(await expandedDrawer.isVisible(), true);
       await page.locator("#agendaDate").click();
-      assert.equal(await page.locator(".date-info-area").isVisible(), false);
+      await expandedDrawer.waitFor({ state: "hidden" });
       await page.locator("#date-tab-notifications").click();
       await page.locator(".date-info-area").focus();
       await page.keyboard.press("Escape");
-      assert.equal(await page.locator(".date-info-area").isVisible(), false);
+      await expandedDrawer.waitFor({ state: "hidden" });
       if (width <= 1150) {
         await page.locator("#agendaOverviewOpen").click();
         assert.equal(await page.locator("#agendaMemo").isVisible(), true);
@@ -460,7 +480,7 @@ async function verify() {
     assert.equal(
       interrupted.closingVisible,
       true,
-      "Closing also animates before hiding the drawer",
+      "Closing animates before settling on the visible grip",
     );
     assert.ok(
       interrupted.delta < 2,
@@ -470,7 +490,7 @@ async function verify() {
       () => !document.querySelector(".date-info-area").getAnimations().length,
     );
     await page.locator("#date-tab-notifications").click();
-    await page.locator(".date-info-area").waitFor({ state: "hidden" });
+    await expandedDrawer.waitFor({ state: "hidden" });
     assert.equal(await page.locator(".agenda-footer-progress").count(), 0);
     for (let mode = 0; mode < 2; mode++) {
       const monthModeStable = await page.evaluate(async () => {

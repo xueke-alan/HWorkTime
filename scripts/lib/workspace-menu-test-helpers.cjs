@@ -37,8 +37,13 @@ async function selectAgendaStatus(page, status) {
   await page.locator("#agendaItemStatus").click();
   await page.getByRole("option", { name, exact: true }).click();
 }
+async function deleteAgendaFromMenu(page, trigger) {
+  await trigger.click();
+  await page.locator("#agendaItemMenu [data-agenda-delete]").click();
+}
 module.exports = {
   cycleAgendaView,
+  deleteAgendaFromMenu,
   selectWorkspaceCommand,
   toggleAgenda,
   selectAgendaStatus,

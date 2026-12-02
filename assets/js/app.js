@@ -328,7 +328,7 @@ WorkTimeApp.services.bootstrap.run(
       renderCalendar,
       renderEditor,
       refreshSettings: () => actions.refreshSettings(),
-      renderAgenda: () => agenda?.render(),
+      renderAgenda: (options) => agenda?.render(options),
       onDateChanged: () => {
         void saveSession.commit(stateOwner.retry());
         const day = model.state.days[model.selected] || {};
@@ -474,12 +474,14 @@ WorkTimeApp.services.bootstrap.run(
       open,
       closeSettings: sidebarPanels.closeSettings,
       closeImport: sidebarPanels.closeImport,
+      showAgendaSidebar: sidebarPanels.showAgendaSidebar,
       finishSidebarNavigation: sidebarPanels.finishNavigationMotion,
       toast,
       previewDay,
       formDay,
       renderStats,
       renderCalendar,
+      startBatchCalendarMotion: calendarUI.startBatchCalendarMotion,
       fadeImportDeletion: calendarUI.fadeImportDeletion,
       renderSchedulePreview: calendarUI.renderSchedulePreview,
       showScheduleMonth() {

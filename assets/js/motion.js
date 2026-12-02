@@ -173,7 +173,7 @@
     copy.remove();
     animation.cancel();
   }
-  function leaveEditorTitle(header, group, durationScale) {
+  function leaveEditorTitle(header, group, rowMotion) {
     clearOutgoingEditorTitle();
     const painted = running.get(group)?.animation && getComputedStyle(group);
     // A portal can hide or unmount before the title change is observed.
@@ -191,22 +191,29 @@
     copy.removeAttribute("data-sidebar-heading");
     copy.setAttribute("data-sidebar-heading-outgoing", "");
     header.append(copy);
-    const animation = WorkTimeApp.ui.animationCompat.animate(
+    const departure = {
+      opacity: painted?.opacity || sidebarTitle.enterTo.opacity,
+      translate: painted?.translate || sidebarTitle.enterTo.translate,
+    };
+    const animation = rowMotion
+      ? rowMotion.play(
+          { element: copy, opacity: departure.opacity },
+          { entering: false, direction: -1, distance: 6, departure },
+        )
+      : WorkTimeApp.ui.animationCompat.animate(
+          copy,
+          [departure, sidebarTitle.leaveTo],
+          {
+            duration: sidebarTitle.leaveDuration,
+            easing: sidebarTitle.easing,
+            fill: "both",
+          },
+        );
+    outgoingEditorTitle = {
       copy,
-      [
-        {
-          opacity: painted?.opacity || sidebarTitle.enterTo.opacity,
-          translate: painted?.translate || sidebarTitle.enterTo.translate,
-        },
-        sidebarTitle.leaveTo,
-      ],
-      {
-        duration: sidebarTitle.leaveDuration * durationScale,
-        easing: sidebarTitle.easing,
-        fill: "both",
-      },
-    );
-    outgoingEditorTitle = { copy, animation };
+      animation,
+      rowMotion,
+    };
     void animation.finished.then(() => {
       if (outgoingEditorTitle?.copy === copy) clearOutgoingEditorTitle();
     });
@@ -228,12 +235,12 @@
     const previous = editorHeading;
     const previousText = editorHeadingText;
     const switchedPage = group !== previousGroup;
-    const durationScale =
+    const rowMotion =
       switchedPage &&
-      (group?.matches(".vocabulary-header") ||
-        previousGroup?.matches(".vocabulary-header"))
-        ? 1.5
-        : 1;
+      (group?.matches(".sidebar-app-heading") ||
+        previousGroup?.matches(".sidebar-app-heading") ||
+        (!previousGroup && outgoingEditorTitle?.rowMotion)) &&
+      WorkTimeApp.ui.sidebarRowMotion;
     const animate =
       hasShownEditorHeading &&
       !editorTitleHeld &&
@@ -242,7 +249,7 @@
       !WorkTimeApp.i18n.changing;
     if (switchedPage) {
       if (previousGroup && animate && header.getClientRects().length)
-        leaveEditorTitle(header, previousGroup, durationScale);
+        leaveEditorTitle(header, previousGroup, rowMotion);
       stop(previousGroup);
       stop(previous);
       editorHeadingGroup = group;
@@ -286,7 +293,7 @@
       for (const content of editorContent(parent)) play(content, name);
     }
     play(target, switchedPage ? "motion-sidebar-title" : "motion-title", 0, {
-      durationScale,
+      rowMotion,
     });
     return group;
   }
@@ -303,6 +310,14 @@
     stop(editorHeading);
     return {
       sync: syncEditorTitle,
+      leave(group) {
+        if (group && !WorkTimeApp.i18n.changing)
+          leaveEditorTitle(
+            group.parentElement,
+            group,
+            WorkTimeApp.ui.sidebarRowMotion,
+          );
+      },
       release() {
         editorTitleHeld = false;
       },
@@ -418,7 +433,7 @@
     element,
     name = "motion-content",
     delay = 0,
-    { durationScale = 1 } = {},
+    { rowMotion } = {},
   ) {
     if (!element || disposed || document.hidden) return;
     const titleMotion =
@@ -475,25 +490,25 @@
             start || { opacity: 0.4, transform },
             { opacity: 1, transform: "none" },
           ];
-      const animation = WorkTimeApp.ui.animationCompat.animate(
-        element,
-        frames,
-        {
-          duration: name.startsWith("motion-calendar")
-            ? calendar.navigationDuration
-            : name === "motion-card-content"
-              ? calendar.contentDuration
-              : titleMotion
-                ? titleMotion.duration * durationScale
-                : 240,
-          easing:
-            name.startsWith("motion-calendar") || name === "motion-card-content"
-              ? calendar.easing
-              : (titleMotion?.easing ?? "cubic-bezier(0.2, 0.65, 0.3, 1)"),
-          delay,
-          fill: "backwards",
-        },
-      );
+      const animation = rowMotion
+        ? rowMotion.play(
+            { element, opacity: getComputedStyle(element).opacity },
+            { entering: true, direction: -1, distance: 6, delay },
+          )
+        : WorkTimeApp.ui.animationCompat.animate(element, frames, {
+            duration: name.startsWith("motion-calendar")
+              ? calendar.navigationDuration
+              : name === "motion-card-content"
+                ? calendar.contentDuration
+                : (titleMotion?.duration ?? 240),
+            easing:
+              name.startsWith("motion-calendar") ||
+              name === "motion-card-content"
+                ? calendar.easing
+                : (titleMotion?.easing ?? "cubic-bezier(0.2, 0.65, 0.3, 1)"),
+            delay,
+            fill: "backwards",
+          });
       const entry = { name, animation };
       running.set(element, entry);
       animation.finished.then(() => {

@@ -54,7 +54,12 @@ async function verify() {
     class: "editor-date",
   });
   const overtime = addHeading("overtime-application-header", "h2", "Overtime");
-  const vocabulary = addHeading("vocabulary-header", "h2", "Vocabulary");
+  const settings = addHeading("settings-header", "h2", "Settings");
+  const vocabulary = addHeading(
+    "vocabulary-header sidebar-app-heading",
+    "h2",
+    "Vocabulary",
+  );
   day.group.hidden = false;
   f.document.documentElement = new f.Node("html", { class: "app-loading" });
   f.window.matchMedia = () => ({ matches: true });
@@ -200,30 +205,42 @@ async function verify() {
   assert.equal(f.app.ui.motion.syncEditorTitle(), vocabulary.group);
   header.removeEventListener("worktime:sync-sidebar-headings", syncVocabulary);
   const [vocabularyExit, vocabularyEntry] = f.effects.slice(-2);
+  const rowTiming = f.app.ui.sidebarRowMotion.timing;
   assert.deepEqual(vocabularyExit.keyframes, firstExit.keyframes);
   assert.deepEqual(
     { ...vocabularyExit.options },
     {
-      ...firstExit.options,
-      duration: 180,
+      duration: rowTiming.leave,
+      delay: 0,
+      easing: rowTiming.easing,
+      fill: "both",
     },
   );
   assert.equal(vocabularyEntry.element, vocabulary.group);
-  assert.deepEqual(vocabularyEntry.keyframes, firstEntry.keyframes);
+  assert.deepEqual(vocabularyEntry.keyframes[0], firstEntry.keyframes[0]);
+  assert.equal(vocabularyEntry.keyframes[1].translate, "0px 0px");
+  assert.equal(Number(vocabularyEntry.keyframes[1].opacity), 1);
   assert.deepEqual(
     { ...vocabularyEntry.options },
     {
-      ...firstEntry.options,
-      duration: 270,
+      ...vocabularyExit.options,
+      duration: rowTiming.enter,
+      delay: 0,
     },
   );
   switchHeading(vocabulary, day);
   const [returnExit, returnEntry] = f.effects.slice(-2);
   assert.deepEqual(returnExit.options, vocabularyExit.options);
   assert.equal(returnEntry.element, day.group);
-  assert.deepEqual(returnEntry.keyframes, firstEntry.keyframes);
+  assert.deepEqual(returnEntry.keyframes, vocabularyEntry.keyframes);
   assert.deepEqual(returnEntry.options, vocabularyEntry.options);
-  switchHeading(day, agenda);
+  switchHeading(day, settings);
+  switchHeading(settings, vocabulary);
+  const [settingsExit, fromSettings] = f.effects.slice(-2);
+  assert.ok(settingsExit.element.classList.contains("settings-header"));
+  assert.deepEqual(settingsExit.options, vocabularyExit.options);
+  assert.equal(fromSettings.element, vocabulary.group);
+  assert.deepEqual(fromSettings.options, vocabularyEntry.options);
   f.app.ui.motion.dispose();
   assert.equal(refresh, null);
   assert.deepEqual(outgoing(), []);
@@ -243,6 +260,9 @@ async function verifyCoordinatedTransition() {
   const editor = add(f.workspace, "aside", { class: "editor" });
   const header = add(editor, "header", { id: "sidebarHeader" });
   const content = add(editor, "div", { id: "sidebarContent" });
+  const reader = add(content, "section", { id: "readerSidebarPanel" });
+  const functions = add(editor, "footer", { id: "sidebarFunctions" });
+  const vocabulary = add(functions, "section", { id: "vocabularyPanel" });
   const day = add(content, "section", { id: "dayEditor" });
   const dayRows = Array.from({ length: 3 }, () =>
     add(day, "div", { class: "day-data-section" }),
@@ -256,20 +276,38 @@ async function verifyCoordinatedTransition() {
   const scheduleBody = add(schedule, "div", {
     class: "work-schedule-settings",
   });
-  const scheduleRow = add(scheduleBody, "section");
+  const scheduleRow = add(scheduleBody, "h3", {
+    id: "scheduleWorkHoursTitle",
+  });
   const dayHeading = add(header, "div", { "data-sidebar-heading": "" });
   const settingsHeading = add(header, "div", { "data-sidebar-heading": "" });
+  const vocabularyHeading = add(header, "div", {
+    class: "vocabulary-header",
+    "data-sidebar-heading": "",
+  });
+  const readerHeading = add(header, "div", {
+    class: "reader-sidebar-heading",
+    "data-sidebar-heading": "",
+  });
+  for (const tool of [reader, vocabulary])
+    tool.setAttribute("data-sidebar-app", tool.id);
   let activePage;
   const show = (page) => {
     activePage = page;
+    f.app.ui.sidebarApps = {
+      visiblePanel: [reader, vocabulary].includes(page) ? page : undefined,
+    };
+    reader.hidden = page !== reader;
     day.hidden = page !== day;
-    settings.hidden = page === day;
+    settings.hidden = !settings.contains(page);
     general.hidden = page !== general;
     schedule.hidden = page !== schedule;
   };
   const syncPortals = () => {
     dayHeading.hidden = activePage !== day;
-    settingsHeading.hidden = activePage === day;
+    settingsHeading.hidden = settings.hidden;
+    vocabularyHeading.hidden = activePage !== vocabulary;
+    readerHeading.hidden = activePage !== reader;
   };
   show(day);
   syncPortals();
@@ -278,7 +316,11 @@ async function verifyCoordinatedTransition() {
   f.document.documentElement = new f.Node("html");
   f.document.defaultView = f.window;
   f.window.getComputedStyle = f.context.getComputedStyle;
+  let editorChanged;
   f.window.MutationObserver = class {
+    constructor(callback) {
+      editorChanged = callback;
+    }
     observe() {}
     disconnect() {}
   };
@@ -426,11 +468,164 @@ async function verifyCoordinatedTransition() {
   assert.equal(settingsHeading.hidden, false);
   refresh();
   assert.deepEqual(live(), []);
+  assert.equal(f.stats().cloned, 0);
+
+  show(vocabulary);
+  syncPortals();
+  refresh();
+  await finishEffects();
+  const clonesBeforeSettings = f.stats().cloned;
+  const beforeSettings = f.effects.length;
+  let drawerStarted = false;
+  const fromVocabulary = motion.run(general.id, () => {
+    const [exit] = live();
+    assert.ok(
+      exit?.element.hasAttribute("data-sidebar-heading-outgoing"),
+      "The vocabulary drawer starts while its title is still leaving",
+    );
+    drawerStarted = true;
+    show(general);
+  });
+  assert.equal(drawerStarted, true, "Settings starts the drawer immediately");
+  const [vocabularyExit, , settingsEntry] = live();
+  assert.notEqual(vocabularyExit.element, vocabularyHeading);
+  assert.ok(vocabularyExit.element.classList.contains("vocabulary-header"));
+  assert.equal(vocabularyExit.element.inert, true);
+  assert.deepEqual(vocabularyExit.options, titleExit.options);
+  const exitFrames = structuredClone(vocabularyExit.keyframes);
+  exitFrames[0].opacity = String(exitFrames[0].opacity);
+  assert.deepEqual(exitFrames, structuredClone(titleExit.keyframes));
+  assert.equal(settings.hidden, false);
+  assert.equal(await fromVocabulary, true);
+  assert.equal(vocabulary.inert, false);
+  assert.equal(vocabularyHeading.hidden, true);
+  assert.equal(dayHeading.hidden, true);
+  assert.equal(settingsHeading.hidden, false);
+  assert.deepEqual(
+    f.effects.slice(beforeSettings).map(({ element }) => element),
+    [vocabularyExit.element, generalRow, settingsHeading, settingsTabs],
+  );
+  assert.deepEqual(settingsEntry.options, titleEntry.options);
+  assert.deepEqual(settingsEntry.keyframes, titleEntry.keyframes);
+  editorChanged();
+  await finishEffects();
+  assert.deepEqual(
+    header.querySelectorAll("[data-sidebar-heading-outgoing]"),
+    [],
+  );
+
+  const beforeReturn = f.effects.length;
+  const closeVocabularySettings = motion.run("settings-closed", () =>
+    show(day),
+  );
+  const [, titleLeave, tabsLeave] = live();
+  assert.deepEqual(
+    live().map(({ element }) => element),
+    [generalRow, settingsHeading, settingsTabs],
+  );
+  assert.deepEqual(titleLeave.options, titleExit.options);
+  assert.deepEqual(tabsLeave.keyframes, titleExit.keyframes);
+  assert.equal(vocabularyHeading.hidden, true);
+  await finishEffects();
+  assert.equal(await closeVocabularySettings, true);
+  assert.equal(settingsHeading.hidden, true);
+  assert.equal(vocabularyHeading.hidden, true);
+  assert.equal(dayHeading.hidden, false);
+  const dateEntry = live().at(-1);
+  assert.equal(dateEntry.element, dayHeading);
+  assert.deepEqual(dateEntry.options, titleEntry.options);
+  assert.deepEqual(dateEntry.keyframes, titleEntry.keyframes);
+  editorChanged();
+  refresh();
+  assert.deepEqual(
+    live().map(({ element }) => element),
+    [...dayRows, dayHeading],
+  );
+  assert.deepEqual(
+    f.effects.slice(beforeReturn).map(({ element }) => element),
+    [generalRow, settingsHeading, settingsTabs, ...dayRows, dayHeading],
+  );
+  await finishEffects();
+
   assert.equal(
     f.stats().cloned,
-    0,
-    "Coordinated title tracks use the real heading",
+    clonesBeforeSettings + 1,
+    "Only the vocabulary collapse creates an outgoing title copy",
   );
+
+  show(reader);
+  syncPortals();
+  refresh();
+  await finishEffects();
+  const beforeReaderSettings = f.effects.length;
+  const readerSettings = motion.run(general.id, () => {
+    assert.ok(live()[0]?.element.hasAttribute("data-sidebar-heading-outgoing"));
+    show(general);
+  });
+  assert.equal(
+    activePage,
+    general,
+    "Settings opens during the reader collapse",
+  );
+  const [readerExit, , readerSettingsEntry] = live();
+  assert.notEqual(readerExit.element, readerHeading);
+  assert.deepEqual(readerExit.options, vocabularyExit.options);
+  assert.deepEqual(readerExit.keyframes, vocabularyExit.keyframes);
+  assert.deepEqual(readerSettingsEntry.options, settingsEntry.options);
+  assert.deepEqual(readerSettingsEntry.keyframes, settingsEntry.keyframes);
+  assert.deepEqual(
+    live().map(({ element }) => element),
+    [readerExit.element, generalRow, settingsHeading, settingsTabs],
+  );
+  assert.equal(await readerSettings, true);
+  await finishEffects();
+  const closeReaderSettings = motion.run("settings-closed", () => show(day));
+  await finishEffects();
+  assert.equal(await closeReaderSettings, true);
+  assert.equal(readerHeading.hidden, true);
+  assert.deepEqual(
+    live().map(({ element }) => element),
+    [...dayRows, dayHeading],
+  );
+  assert.deepEqual(live().at(-1).options, titleEntry.options);
+  assert.deepEqual(
+    f.effects.slice(beforeReaderSettings).map(({ element }) => element),
+    [
+      readerExit.element,
+      generalRow,
+      settingsHeading,
+      settingsTabs,
+      generalRow,
+      settingsHeading,
+      settingsTabs,
+      ...dayRows,
+      dayHeading,
+    ],
+  );
+  await finishEffects();
+  for (const [tool, toolHeading] of [
+    [vocabulary, vocabularyHeading],
+    [reader, readerHeading],
+  ]) {
+    await motion.run(general.id, () => show(general), { instant: true });
+    const expandFromSettings = motion.run("settings-closed", () => show(tool));
+    assert.equal(activePage, general);
+    assert.deepEqual(
+      live().map(({ element }) => element),
+      [generalRow, settingsHeading, settingsTabs],
+    );
+    await finishEffects();
+    assert.equal(await expandFromSettings, true);
+    assert.equal(dayHeading.hidden, true);
+    editorChanged();
+    refresh();
+    assert.deepEqual(
+      live().map(({ element }) => element),
+      [toolHeading],
+    );
+    assert.deepEqual(live()[0].options, titleEntry.options);
+    await finishEffects();
+  }
   motion.dispose();
   f.app.ui.motion.dispose();
   console.log("Sidebar title tracks share the first row's phases and timing.");

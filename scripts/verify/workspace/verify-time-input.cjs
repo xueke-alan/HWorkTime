@@ -1085,10 +1085,13 @@ async function verify() {
           ({
             "settings.breakOne": "休息时间 一",
             "settings.breakTwo": "休息时间 二",
+            "settings.editWorkScheduleTitle": "编辑工时排班时间",
+            "settings.workHours": "上下班时间段",
+            "settings.workDuration": "工作时长",
             "settings.scheduleDay": "仅该日",
-            "settings.scheduleTargetDate": "已选目标日期",
             "settings.scheduleEditMode": "编辑模式",
             "settings.confirmSchedule": "确认",
+            "copy.aa0a705310": "动态加班要求",
           })[key] || key,
       },
     },
@@ -1110,8 +1113,8 @@ async function verify() {
       "antd/es/button": button,
       "../ApplicationTheme": { useLanguage() {} },
       "../components/Btn": { default: require("./verify-btn.cjs").loadBtn() },
-      "../components/DateInput": load("src/components/DateInput.tsx", {
-        "./date-input-model": load("src/components/date-input-model.ts"),
+      "../components/NumberInput": load("src/components/NumberInput.tsx", {
+        "./number-input-model": load("src/components/number-input-model.ts"),
       }),
       "../components/Select": load("src/components/Select.tsx", {
         "./select-model": load("src/components/select-model.ts"),
@@ -1135,21 +1138,34 @@ async function verify() {
   const scheduleHtml = renderToStaticMarkup(
     React.createElement(settings.default),
   );
+  assert.doesNotMatch(
+    scheduleHtml,
+    /currentSchedule|scheduleRangeDate|editScheduleTitle|修改排班时间/,
+  );
+  assert.equal((scheduleHtml.match(/<h3\b/g) ?? []).length, 2);
   assert.match(scheduleHtml, /<fieldset id="scheduleEditFields" disabled=""/);
   assert.match(
     scheduleHtml,
-    /id="currentScheduleTitle".*id="settingsForm".*id="scheduleConfirm".*<\/form><hr class="settings-content-divider"\/?><form id="overtimeRequirementsForm"/,
+    /id="settingsForm".*id="scheduleConfirm".*<\/form><hr class="settings-content-divider"\/?><form id="overtimeRequirementsForm"/,
   );
   assert.match(
     scheduleHtml,
-    /class="schedule-work-header".*id="editScheduleTitle".*上下班时间.*id="scheduleEditToggle".*id="scheduleEditToggleLabel"[^>]*>编辑<\/span>.*<fieldset id="scheduleEditFields"/,
+    /id="settingsForm" aria-labelledby="scheduleWorkHoursTitle"[^>]*><h3 id="scheduleWorkHoursTitle"><svg width="20" height="20"[^>]*aria-hidden="true"[^>]*><use href="#icon-clock-edit"><\/use><\/svg><span>编辑工时排班时间<\/span><\/h3>/,
+  );
+  assert.match(
+    scheduleHtml,
+    /class="schedule-work-header"><fieldset id="scheduleWorkHoursFields" disabled=""><span id="scheduleWorkHoursLabel" class="label">上下班时间段<\/span><div[^>]*role="group" aria-labelledby="scheduleWorkHoursLabel".*id="standardStart".*id="standardEnd".*<\/fieldset><button[^>]*id="scheduleEditToggle".*id="scheduleEditToggleLabel"[^>]*>编辑<\/span>/,
+  );
+  assert.match(
+    scheduleHtml,
+    /<h3 id="overtimeRequirementsTitle"><svg width="20" height="20"[^>]*aria-hidden="true"[^>]*><use href="#icon-adjustments-plus"><\/use><\/svg><span>动态加班要求<\/span><\/h3>/,
   );
   assert.match(
     scheduleHtml,
     /<button(?=[^>]*id="scheduleEditToggle")[^>]*class="[^"]*\bant-btn-lg\b/,
   );
   const clocks = scheduleHtml.slice(
-    scheduleHtml.indexOf('id="scheduleEditFields"'),
+    scheduleHtml.indexOf('id="scheduleWorkHoursFields"'),
     scheduleHtml.indexOf('class="schedule-apply-row"'),
   );
   assert.match(
@@ -1158,11 +1174,11 @@ async function verify() {
   );
   assert.equal((clocks.match(/time-range-same-day/g) ?? []).length, 3);
   assert.equal((clocks.match(/<input /g) ?? []).length, 6);
-  assert.doesNotMatch(clocks, /<button /);
+  assert.equal((clocks.match(/<button /g) ?? []).length, 1);
   assert.doesNotMatch(clocks, /nextday-control/);
   assert.match(
     scheduleHtml,
-    /<label [^>]*for="scheduleRangeDate">已选目标日期<\/label>/,
+    /<fieldset id="scheduleApplyFields" disabled=""><div class="schedule-apply-row"><label class="label" for="scheduleWorkDuration">工作时长<\/label><label[^>]*for="scheduleRangeChoice">编辑模式<\/label>.*<input(?=[^>]*id="scheduleWorkDuration")(?=[^>]*readOnly="")(?=[^>]*tabindex="-1")[^>]*\/?>.*class="number-input-unit"[^>]*>h<\/span>/i,
   );
   assert.match(
     scheduleHtml,
@@ -1170,11 +1186,7 @@ async function verify() {
   );
   assert.match(
     scheduleHtml,
-    /<input(?=[^>]*id="scheduleRangeDate")[^>]*readonly=""/i,
-  );
-  assert.match(
-    scheduleHtml,
-    /<button id="scheduleRangeChoice" role="combobox"[^>]*aria-labelledby="scheduleRangeChoiceLabel"[^>]*>.*?仅该日.*?<\/button>/,
+    /class="schedule-apply-row">.*<button id="scheduleRangeChoice" role="combobox"[^>]*aria-labelledby="scheduleRangeChoiceLabel"[^>]*>.*?仅该日.*?<\/button>.*?<button[^>]*id="scheduleConfirm"/,
   );
   assert.match(
     scheduleHtml,

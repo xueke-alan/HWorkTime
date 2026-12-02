@@ -3,7 +3,6 @@ interface Preferences {
   pageTheme?: string;
   weatherDays?: number;
   language?: string;
-  showCalendarMascot?: boolean;
 }
 interface SaveResult {
   persisted: boolean;
@@ -55,6 +54,7 @@ declare global {
               | PromiseLike<unknown>
               | ((leaveDuration: number) => PromiseLike<unknown> | void);
             valid?: () => boolean;
+            waitForEnter?: boolean;
           },
         ): Promise<boolean>;
       };
@@ -148,7 +148,6 @@ declare global {
       preferences: {
         page: {
           state: Preferences;
-          saveCalendarMascot(show: boolean): Promise<SaveResult>;
           saveLanguage(locale: string): Promise<SaveResult>;
           saveTheme(theme: string): Promise<SaveResult>;
           saveWeatherDays(days: number): Promise<SaveResult>;

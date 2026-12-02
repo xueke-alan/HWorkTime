@@ -1,6 +1,7 @@
 "use strict";
 const {
   cycleAgendaView,
+  deleteAgendaFromMenu,
   toggleAgenda,
   selectAgendaStatus,
 } = require("../../lib/workspace-menu-test-helpers.cjs");
@@ -935,7 +936,10 @@ async function verifyBrowser() {
     const crossId = await event("跨午夜")
       .first()
       .getAttribute("data-agenda-edit");
-    await page.locator(`[data-agenda-delete="${crossId}"]`).click();
+    await deleteAgendaFromMenu(
+      page,
+      page.locator(`[data-agenda-more="${crossId}"]`),
+    );
     await page.waitForFunction(
       (id) =>
         !document.querySelector(`.agenda-timetable [data-agenda-edit="${id}"]`),

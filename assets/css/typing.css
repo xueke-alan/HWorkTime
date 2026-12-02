@@ -1,21 +1,15 @@
 /* Uses shared site surfaces and typography; the keyboard is an instructional diagram. */
-.typing-dialog { color: var(--ui-text, var(--ink)); background: transparent; border: 0; padding: 1px; overflow: hidden; border-radius: var(--ui-radius); }
+.typing-dialog { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; color: var(--ui-text, var(--ink)); overflow: clip; }
 .typing-dialog *, .typing-dialog *::before, .typing-dialog *::after { box-sizing: border-box; }
-.typing-dialog [hidden] { display: none !important; }
+.typing-dialog[hidden], .typing-dialog [hidden] { display: none !important; }
+#typingDialog:is([data-state="opening"], [data-state="closing"]) { pointer-events: none; }
 .typing-dialog :is(button,input,select,textarea) { font: inherit; }
 .typing-dialog button { cursor: pointer; }
 .typing-dialog button:disabled { cursor: default; opacity: .48; }
-.typing-dialog .game-surface { background: var(--bg); }
-.typing-heading { min-width: 0; }
-.typing-heading h2 { margin: 0; }
 .typing-dialog h3 { margin: 0 0 12px; font-size: 1.12rem; font-weight: 600; line-height: 1.5; }
 .typing-dialog p { line-height: 1.7; }
 .typing-main { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; position: relative; }
-.typing-navigation { display: flex; align-items: center; gap: 6px; padding: 12px 28px; border-bottom: 1px solid var(--line); background: var(--paper); flex: none; }
-.typing-navigation .typing-button { border-color: transparent; box-shadow: none; background: transparent; color: var(--ui-muted, var(--muted)); }
-.typing-navigation .typing-button[aria-current="page"] { background: var(--ui-highlight, var(--accent-light)); color: var(--ui-accent, var(--accent)); }
-.typing-navigation .typing-select { margin-left: auto; }
-.typing-content { flex: 1; min-height: 0; overflow: auto; padding: 26px 28px; display: flex; flex-direction: column; gap: 20px; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.typing-content { flex: 1; min-height: 0; overflow: clip; padding: 26px 28px; display: flex; flex-direction: column; gap: 20px; }
 .typing-card { background: var(--ui-surface, var(--paper)); border: var(--ui-stroke) solid var(--line); border-radius: var(--ui-radius); padding: 22px; box-shadow: var(--shadow); min-width: 0; flex: none; }
 .typing-muted { color: var(--muted); font-size: var(--text-small); }
 .typing-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--control-height); padding: 8px 15px; color: var(--ui-text, var(--ink)); background: var(--ui-surface, var(--paper)); border: var(--ui-stroke) solid var(--ui-border, var(--control-border)); border-radius: var(--ui-button-radius); box-shadow: var(--control-shadow); line-height: 1.35; font-size: var(--ui-font-size, var(--text-small)); }
@@ -25,39 +19,18 @@
 .typing-select, .typing-field :is(input,textarea), .typing-dialog select { min-height: var(--control-height); border: var(--ui-stroke) solid var(--ui-border, var(--control-border)); color: var(--ui-text, var(--ink)); background: var(--ui-surface, var(--paper)); border-radius: var(--ui-radius); padding: 7px 10px; max-width: 100%; }
 .typing-dialog textarea { resize: vertical; }
 .typing-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.typing-hero { display: grid; grid-template-columns: minmax(0,1.5fr) minmax(0,1fr); align-items: center; gap: 24px; background: linear-gradient(115deg,var(--accent-light),var(--paper) 80%); padding: 30px; }
-.typing-hero h3 { font-size: clamp(1.25rem,2vw,1.8rem); max-width: 24em; }
 .typing-eyebrow { margin: 0 0 12px; color: var(--accent); font-size: .75rem; font-weight: 600; letter-spacing: .06em; }
-.typing-summary { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 18px; }
 .typing-metric { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .typing-metric strong { font-family: var(--font-numeric); font-size: 1.3rem; font-weight: 600; overflow-wrap: anywhere; }
-.typing-daily { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 15px 22px; }
-.typing-daily .typing-field { display: flex; align-items: center; gap: 12px; }
-.typing-daily input { width: 70px; }
 .typing-dialog progress { appearance: none; border: 0; height: 8px; border-radius: var(--ui-radius); background: var(--line); overflow: hidden; accent-color: var(--accent); }
 .typing-dialog progress::-webkit-progress-bar { background: var(--line); border-radius: var(--ui-radius); }
 .typing-dialog progress::-webkit-progress-value { background: var(--ui-accent, var(--accent)); border-radius: var(--ui-radius); }
-.typing-daily progress { flex: 1; min-width: 100px; }
-.typing-course-layout { display: grid; grid-template-columns: 220px minmax(0,1fr); gap: 20px; align-items: start; }
-.typing-chapters { display: flex; flex-direction: column; gap: 6px; }
-.typing-chapter { display: flex; align-items: center; gap: 14px; text-align: left; border: 1px solid transparent; color: var(--ink); background: transparent; padding: 12px; border-radius: var(--ui-radius); }
-.typing-chapter[aria-current="true"] { background: var(--paper); border-color: var(--line); box-shadow: var(--shadow); }
-.typing-chapter:hover { background: var(--paper); }
-.typing-chapter-number { display: grid; place-items: center; min-width: 32px; height: 32px; border-radius: var(--ui-radius); color: var(--accent); background: var(--accent-light); font-family: var(--font-numeric); font-size: .8rem; }
-.typing-chapter strong { font-size: var(--text-small); font-weight: 500; }
-.typing-chapter small { display: block; margin-top: 4px; }
-.typing-lesson-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(100px,1fr)); gap: 12px; }
-.typing-lesson { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; min-height: 105px; border: 1px solid var(--line); border-radius: var(--ui-radius); color: var(--ink); background: var(--paper); }
-.typing-lesson strong { font: 600 1.15rem var(--font-numeric); }
-.typing-lesson:not(:disabled):hover { border-color: var(--accent); background: var(--accent-light); }
-.typing-lesson.is-complete { background: color-mix(in srgb,var(--accent) 4%,var(--paper)); }
 .typing-stars { letter-spacing: 1px; font-size: .8rem; color: var(--accent); }
-.typing-lesson.is-locked { background: var(--bg); }
 .typing-session-header { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .typing-session-header h3 { margin: 0; }
 .typing-session-stats { display: grid; grid-template-columns: repeat(auto-fit,minmax(110px,1fr)); gap: 18px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--ui-radius); padding: 20px 24px; }
 .typing-writing { position: relative; }
-.typing-text { font-family: var(--font-numeric); font-size: clamp(1.15rem,1.7vw,1.45rem); line-height: 2; letter-spacing: .025em; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; min-height: 110px; overflow-y: auto; padding: 14px 8px; scrollbar-width: thin; }
+.typing-text { font-family: var(--font-numeric); font-size: clamp(1.15rem,1.7vw,1.45rem); line-height: 2; letter-spacing: .025em; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; min-height: 110px; overflow: clip; }
 .typing-text .is-correct { color: var(--accent); }
 .typing-text .is-error { color: var(--red); background: color-mix(in srgb,var(--red) 15%,var(--paper)); text-decoration: underline; }
 .typing-text .is-cursor { box-shadow: -2px 0 0 var(--accent); background: var(--accent-light); color: var(--ink); }
@@ -78,14 +51,7 @@
 .typing-check { display: inline-flex; align-items: center; gap: 7px; font-size: var(--text-small); color: var(--muted); }
 .typing-check input { accent-color: var(--accent); }
 .typing-status .typing-button { padding: 4px 10px; min-height: 25px; }
-.typing-two-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; }
 .typing-field { display: flex; flex-direction: column; gap: 8px; font-size: var(--ui-font-size, var(--text-small)); }
-.typing-custom-form { display: flex; flex-direction: column; gap: 16px; }
-.typing-custom-form .typing-button { align-self: start; }
-.typing-article-row { display: flex; align-items: center; gap: 10px; padding-top: 16px; margin-top: 16px; border-top: 1px solid var(--line); }
-.typing-article-row strong { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--text-small); }
-.typing-challenge-symbol { width: 56px; height: 56px; display: grid; place-items: center; border-radius: var(--ui-radius); background: var(--accent-light); color: var(--accent); font-size: 1.5rem; margin-bottom: 18px; font-family: var(--font-numeric); }
-.typing-challenge-row { display: flex; justify-content: space-between; gap: 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
 .typing-race { display: flex; flex-direction: column; gap: 14px; margin: 16px 0; }
 .typing-race label { display: flex; gap: 18px; align-items: center; font-size: var(--ui-font-size, var(--text-small)); }
 .typing-race label span { width: 85px; }
@@ -113,174 +79,12 @@
 .typing-replay-slider { width: 100%; margin: 24px 0; accent-color: var(--accent); }
 .typing-panel { padding: 20px; }
 .typing-course-sidebar { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.typing-custom-layout { min-width: 0; }
-.typing-article-library { margin-top: 22px; min-width: 0; }
-.typing-article-library h4 { margin: 0 0 12px; font-size: var(--text-small); font-weight: 600; }
-.typing-article-list { min-height: 0; }
 .typing-pagination { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-top: 14px; margin-top: auto; }
 .typing-pagination .typing-button { padding: 6px 12px; }
 .typing-pagination > span { text-align: center; }
 .typing-writing-area, .typing-guidance { min-width: 0; }
-.typing-chart-details { flex: none; }
 .typing-empty { margin: auto 0; padding: 18px 0; }
-/* Desktop layouts share a fixed workspace, with space allocated by task. */
-@media (min-width: 1280px) and (min-height: 800px) {
-  .typing-navigation { padding: 10px 24px; }
-  .typing-content { padding: 18px 24px; gap: 16px; overflow: hidden; scrollbar-gutter: auto; }
-  .typing-content > * { min-height: 0; }
-  .typing-card { padding: 18px; }
-  .typing-dialog h3 { margin-bottom: 10px; font-size: 1.05rem; }
-  .typing-content[data-view="courses"] { display: grid; grid-template-columns: minmax(0,1fr) 320px; grid-template-rows: auto minmax(0,1fr); }
-  .typing-hero { padding: 18px 22px; gap: 24px; grid-template-columns: minmax(0,1.3fr) minmax(280px,1fr); }
-  .typing-hero .typing-eyebrow { margin: 0 0 6px; }
-  .typing-hero h3 { margin: 0; font-size: 1.25rem; line-height: 1.4; }
-  .typing-hero .typing-muted { margin: 8px 0 12px; line-height: 1.5; }
-  .typing-summary { gap: 18px; padding-left: 24px; border-left: 1px solid var(--line); }
-  .typing-summary .typing-muted { margin: 0; }
-  .typing-daily { display: grid; grid-template-columns: 1fr auto; align-content: center; gap: 14px; padding: 18px; }
-  .typing-daily .typing-field { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; }
-  .typing-daily progress { width: 100%; min-width: 0; }
-  .typing-daily input { width: 64px; }
-  .typing-course-layout { grid-column: 1 / -1; grid-template-columns: 320px minmax(0,1fr); gap: 16px; align-items: stretch; min-height: 0; }
-  .typing-course-sidebar { display: grid; grid-template-rows: minmax(0,1fr); gap: 14px; min-height: 0; }
-  .typing-chapters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); grid-auto-rows: minmax(0,1fr); gap: 6px; min-height: 0; }
-  .typing-chapter { padding: 8px; gap: 8px; min-width: 0; min-height: 0; }
-  .typing-chapter > span:last-child { min-width: 0; }
-  .typing-chapter strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.4; }
-  .typing-chapter small { margin-top: 4px; font-size: .72rem; }
-  .typing-chapter-number { min-width: 28px; width: 28px; height: 28px; border-radius: var(--ui-radius); }
-  .typing-lessons-card { display: flex; flex-direction: column; min-height: 0; }
-  .typing-lessons-card > h3 { margin-bottom: 4px; }
-  .typing-lessons-card > p { margin: 0 0 14px; }
-  .typing-lesson-grid { flex: 1; min-height: 0; grid-template-columns: repeat(10,minmax(0,1fr)); grid-template-rows: repeat(var(--lesson-rows),minmax(0,1fr)); gap: 10px; max-height: calc(var(--lesson-rows)*130px + (var(--lesson-rows) - 1)*10px); }
-  .typing-lesson { min-width: 0; min-height: 0; gap: 7px; padding: 8px 4px; }
-  .typing-lesson small { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .75rem; }
-  .typing-lesson strong { font-size: 1.15rem; }
-  .typing-stars { font-size: .75rem; letter-spacing: 0; white-space: nowrap; }
-  .typing-content[data-view="practice"] { display: grid; grid-template-columns: minmax(260px,.6fr) minmax(0,1.4fr); grid-template-rows: minmax(0,1fr); }
-  .typing-content[data-view="practice"] > .typing-button { grid-column: 1 / -1; justify-self: start; }
-  .typing-content[data-view="practice"]:has(> .typing-button) { grid-template-rows: auto minmax(0,1fr); }
-  .typing-content[data-view="practice"] > .typing-two-columns { grid-template-columns: 1fr; grid-template-rows: minmax(0,.8fr) minmax(0,1fr); gap: 16px; min-height: 0; }
-  .typing-content[data-view="practice"] > .typing-two-columns > .typing-card { display: flex; flex-direction: column; justify-content: center; }
-  .typing-content[data-view="practice"] > .typing-two-columns .typing-button { align-self: start; }
-  .typing-custom-card { display: flex; flex-direction: column; }
-  .typing-custom-layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(240px,.9fr); gap: 24px; flex: 1; min-height: 0; }
-  .typing-custom-form { min-height: 0; }
-  .typing-custom-form .typing-field:nth-child(2) { flex: 1; min-height: 0; }
-  .typing-custom-form textarea { flex: 1; min-height: 120px; resize: none; }
-  .typing-article-library { display: flex; flex-direction: column; margin-top: 0; padding-left: 24px; border-left: 1px solid var(--line); min-height: 0; }
-  .typing-article-list { flex: 1; }
-  .typing-article-row { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 6px; margin: 0; padding: 12px 0; }
-  .typing-article-row strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .typing-article-row .typing-button { padding: 6px 9px; }
-  .typing-content[data-view="challenges"] > .typing-two-columns { flex: 1; min-height: 0; gap: 20px; }
-  .typing-challenge-card { display: flex; flex-direction: column; justify-content: center; padding: clamp(24px,3vw,64px); }
-  .typing-challenge-symbol { width: 72px; height: 72px; font-size: 1.8rem; margin-bottom: 24px; }
-  .typing-challenge-card h3 { font-size: 1.45rem; }
-  .typing-challenge-card > p { max-width: 34em; margin: 4px 0 28px; }
-  .typing-challenge-row { padding: 18px 0; }
-  .typing-content[data-view="result"] { justify-content: center; }
-  .typing-result { width: min(100%,1000px); align-self: center; padding: 36px; }
-  .typing-content[data-view="replay"] > .typing-replay { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-  .typing-replay > .typing-text { flex: 1; max-height: none; min-height: 0; margin: 12px 0 20px; }
-  .typing-content[data-view="statistics"] { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.1fr) minmax(390px,1.2fr); grid-template-rows: auto auto minmax(0,1.1fr) minmax(0,1fr); grid-template-areas: "summary summary summary" "badges badges badges" "trend trend history" "activity weakness history"; }
-  .typing-statistics-summary { grid-area: summary; }
-  .typing-badges { grid-area: badges; padding: 10px 16px; align-items: center; gap: 10px; }
-  .typing-badge { padding: 6px 14px; }
-  .typing-trend-card { grid-area: trend; position: relative; display: flex; flex-direction: column; }
-  .typing-trend-card > h3 { flex: none; }
-  .typing-chart { flex: 1; min-height: 0; max-height: none; }
-  .typing-chart-legend { flex: none; margin: 8px 0 0; }
-  .typing-chart-details { position: absolute; top: 18px; right: 18px; font-size: .75rem; }
-  .typing-chart-details > summary { cursor: pointer; color: var(--ui-accent, var(--accent)); }
-  .typing-chart-details[open] { z-index: 2; width: min(400px,95%); max-height: calc(100% - 36px); overflow: auto; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--ui-radius); background: var(--paper); box-shadow: var(--shadow); }
-  .typing-activity-card { grid-area: activity; display: flex; flex-direction: column; }
-  .typing-activity { flex: 1; grid-template-columns: repeat(7,minmax(0,1fr)); grid-template-rows: repeat(4,minmax(24px,1fr)); align-items: stretch; gap: 6px; min-height: 0; }
-  .typing-activity span { height: auto; }
-  .typing-weak-card { grid-area: weakness; display: flex; flex-direction: column; }
-  .typing-weak-card .typing-keyboard { margin: auto 0; gap: 4px; }
-  .typing-weak-card .typing-key { height: 28px; font-size: .7rem; }
-  .typing-weak-card .typing-key-row { gap: 3px; }
-  .typing-weak-card:has(.typing-error-chip) { display: block; }
-  .typing-error-chip { margin: 3px; padding: 5px 8px; font-size: var(--ui-font-size, .8rem); }
-  .typing-history-card { grid-area: history; display: flex; flex-direction: column; }
-  .typing-history { min-height: 0; flex: 1; display: flex; flex-direction: column; }
-  .typing-history-row { grid-template-columns: 86px minmax(0,1fr) auto; gap: 4px 8px; padding: 10px 0; flex: 1; min-height: 0; max-height: 100px; align-content: center; }
-  .typing-history-row > span:first-child { font-size: .72rem; }
-  .typing-history-row > strong { grid-column: 2; grid-row: 1; }
-  .typing-history-row > span:nth-child(3) { grid-column: 1 / 3; grid-row: 2; font-size: .75rem; }
-  .typing-history-row > button { grid-column: 3; grid-row: 1 / 3; padding: 6px 10px; }
-}
-@media (min-width: 1280px) and (min-height: 800px) and (max-height: 1000px) {
-  .typing-content { padding: 14px 20px; gap: 12px; }
-  .typing-hero { padding: 14px 18px; }
-  .typing-hero .typing-eyebrow { display: none; }
-  .typing-chapter { padding: 6px; }
-  .typing-chapter small { margin-top: 2px; }
-  .typing-history-row { grid-template-columns: 76px minmax(0,1fr) auto; padding: 8px 0; }
-  .typing-history-row > strong { grid-row: 1; grid-column: 2; }
-  .typing-history-row > span:nth-child(3) { grid-row: 2; grid-column: 1 / 3; }
-  .typing-history-row > button { grid-column: 3; grid-row: 1 / 3; }
-}
-@media (max-width: 850px) {
-  .typing-dialog { border-radius: 0; }
-  .typing-navigation { padding: 10px 12px; gap: 2px; flex-wrap: wrap; }
-  .typing-navigation .typing-button { padding: 8px 10px; }
-  .typing-navigation .typing-select { margin-left: 4px; max-width: 110px; }
-  .typing-content { padding: 16px; gap: 14px; }
-  .typing-card { padding: 18px; }
-  .typing-hero { grid-template-columns: 1fr; gap: 22px; }
-  .typing-course-layout { grid-template-columns: 1fr; }
-  .typing-chapters { flex-direction: row; overflow-x: auto; padding-bottom: 6px; }
-  .typing-chapter { flex: none; min-width: 150px; }
-  .typing-two-columns { grid-template-columns: 1fr; }
-  .typing-lesson-grid { grid-template-columns: repeat(auto-fill,minmax(85px,1fr)); gap: 9px; }
-  .typing-session-stats { padding: 15px; gap: 12px; grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .typing-metric strong { font-size: 1.15rem; }
-  .typing-keyboard { gap: 4px; }
-  .typing-key-row { gap: 3px; }
-  .typing-key { height: 30px; font-size: .7rem; }
-  .typing-history-row { grid-template-columns: 90px 1fr auto; gap: 8px; }
-  .typing-history-row > span:nth-child(3) { grid-row: 2; grid-column: 1 / -1; }
-  .typing-pause { align-items: start; flex-direction: column; }
-  .typing-result { padding: 24px 18px; }
-}
-
-/* Use the shared workspace toolbar spacing and title size. */
-body .typing-dialog .typing-toolbar { background: var(--ui-surface, var(--paper)); }
-body .typing-dialog .typing-toolbar #typingExitButton { color: var(--ink); }
-.typing-section-bar { display: flex; align-items: center; min-width: 0; flex: none; margin: 16px 24px 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--ui-radius); background: var(--paper); }
-.typing-dialog .typing-navigation { flex: 1; padding: 0; border: 0; background: transparent; min-width: 0; }
-.typing-navigation .typing-button { padding: 7px 12px; min-height: 36px; }
-.typing-notice { display: flex; align-items: center; gap: 12px; margin: 12px 24px 0; padding: 10px 14px; color: var(--red); border: var(--ui-stroke) solid var(--line); border-radius: var(--ui-radius); background: var(--ui-surface, var(--paper)); font-size: var(--ui-font-size, var(--text-small)); }
-.typing-content[data-view="courses"] { grid-template-columns: minmax(0,1fr); }
-.typing-dialog .typing-hero { display: block; padding: 14px 20px; background: var(--paper); box-shadow: none; }
-.typing-hero-body { display: grid; grid-template-columns: auto minmax(260px,1fr) minmax(240px,.9fr) auto; gap: 24px; align-items: center; }
-.typing-hero .typing-eyebrow { display: none; }
-.typing-hero h3 { font-size: 1rem; margin: 0; }
-.typing-hero .typing-muted { margin: 4px 0 8px; line-height: 1.45; font-size: .75rem; }
-.typing-hero .typing-actions { gap: 8px; flex-direction: column; align-items: stretch; }
-.typing-hero .typing-section-bar { margin: 0; padding: 0 0 0 20px; border: 0; border-left: 1px solid var(--line); border-radius: 0; }
-.typing-hero .typing-navigation { display: grid; grid-template-columns: repeat(2,minmax(80px,1fr)); gap: 6px; }
-.typing-hero .typing-button { padding: 6px 12px; min-height: 34px; }
-.typing-hero .typing-summary { gap: 14px; padding-left: 20px; border-left: 1px solid var(--line); }
-.typing-hero .typing-metric { gap: 4px; }
-.typing-hero .typing-metric strong { font-size: 1.1rem; }
-.typing-hero .typing-daily { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; padding: 0 0 0 20px; border: 0; border-left: 1px solid var(--line); border-radius: 0; box-shadow: none; }
-.typing-hero .typing-daily .typing-field { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; }
-.typing-hero .typing-daily input { width: 58px; min-height: 32px; padding: 4px 8px; }
-.typing-hero .typing-daily progress { width: 100%; min-width: 0; }
-.typing-hero .typing-daily .typing-muted { margin: 0; }
-/* Training content is always above the keyboard, independent of viewport. */
-.typing-content[data-view="session"] { display: grid; grid-template-columns: minmax(0,1fr) 220px; grid-template-rows: minmax(0,1fr); gap: 20px; }
-.typing-session-rail { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; gap: 22px; padding: 20px 16px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--ui-radius); min-width: 0; }
-.typing-session-header { display: contents; }
-.typing-session-header h3 { margin: 0; }
-.typing-session-header .typing-actions { order: 2; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.typing-session-rail .typing-session-stats { order: 1; display: flex; flex-direction: column; gap: 20px; padding: 0; border: 0; background: transparent; }
-.typing-session-rail .typing-metric { gap: 4px; }
-.typing-session-rail .typing-options { order: 3; margin-top: auto; display: flex; flex-direction: column; gap: 14px; align-items: start; }
-.typing-writing { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px; min-height: 0; box-shadow: none; }
+.typing-writing { display:flex; flex-direction:column; align-items:center; gap:clamp(6px,1.5cqh,14px); min-height:0; }
 .typing-writing-area { position: relative; width: min(100%,1000px); flex: 1; min-height: 180px; display: flex; flex-direction: column; justify-content: center; }
 .typing-writing-area > p { text-align: center; margin: 0 0 16px; flex: none; }
 .typing-writing-area > .typing-text { max-height: 260px; min-height: 120px; padding: 16px 12px; cursor: text; }
@@ -288,60 +92,185 @@ body .typing-dialog .typing-toolbar #typingExitButton { color: var(--ink); }
 .typing-writing-area > .typing-input { position: absolute; width: 2px; height: 24px; min-height: 0; max-height: none; opacity: .01; padding: 0; margin: 0; border: 0; resize: none; overflow: hidden; font-size: var(--ui-font-size, 16px) !important; pointer-events: none; }
 .typing-writing-area > .typing-input:focus-visible { outline: 0; }
 .typing-composition { position: absolute; z-index: 3; padding: 2px 8px; border-bottom: 2px solid var(--accent); background: var(--paper); color: var(--ink); pointer-events: none; }
-.typing-text.typing-character-cards { display: flex; align-items: center; justify-content: center; gap: 14px; overflow: hidden; white-space: pre; min-height: 140px; }
-.typing-character-cards > span { position: relative; display: grid; place-items: center; flex: 0 1 78px; height: 86px; border: 1px solid var(--control-border); border-radius: var(--ui-radius); background: var(--paper); font-size: 2rem; line-height: 1; letter-spacing: 0; }
+
 .typing-character-cards > .is-cursor { box-shadow: none; background: var(--accent-light); border-color: var(--accent); }
 .typing-character-cards > .is-cursor::after { content: ""; position: absolute; bottom: -10px; left: 0; right: 0; height: 3px; background: var(--accent); }
 .typing-character-cards > .is-space { font-size: 0; }
 .typing-character-cards > .is-space::before { content: "␣"; font-size: 1.6rem; }
-.typing-guidance { position: relative; flex: none; width: min(100%,800px); padding: 0 0 32px; min-height: 330px; }
-.typing-guidance .typing-keyboard { width: 100%; margin: 0 auto; padding: 14px; border: 1px solid var(--line); border-radius: var(--ui-radius); background: var(--bg); }
-.typing-guidance .typing-key { max-width: none; height: 42px; }
+.typing-guidance { position:relative; display:flex; flex:none; flex-direction:column; align-items:center; gap:clamp(4px,1.3cqh,12px); width:100%; }
+.typing-guidance .typing-keyboard { width:min(100%,440px); margin:0; padding:4px; gap:3px; border:1px solid var(--line); border-radius:var(--ui-radius); background:var(--bg); }
+.typing-guidance .typing-key { max-width:none; height:clamp(14px,4cqh,28px); }
 .typing-guidance .typing-space { max-width: 300px; }
 .typing-guidance .typing-shift { max-width: 100px; }
-.typing-hand-diagram { display: block; width: 100%; height: auto; max-height: 360px; overflow: visible; pointer-events: none; }
-.typing-finger-guide { pointer-events: none; }
-.typing-guidance:has(.typing-keyboard:not([hidden])) .typing-finger-guide { margin-top: -235px; }
+.typing-hand-diagram { display:block; width:100%; height:auto; max-height:min(21cqh,128px); overflow:visible; pointer-events:none; }
+.typing-finger-guide { width:min(100%,380px); pointer-events:none; }
 .typing-hand-outline { fill: color-mix(in srgb,var(--paper) 30%,transparent); stroke: color-mix(in srgb,var(--ink) 45%,transparent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .typing-hand-finger { fill: none; stroke: var(--accent); stroke-width: 9; stroke-linecap: round; opacity: 0; }
 .typing-hand-finger.is-next { opacity: .8; }
 .typing-finger-guide p { margin: 4px 0 0; }
 .typing-pause { position: absolute; inset: 0; z-index: 4; margin: 0; justify-content: center; background: color-mix(in srgb,var(--paper) 94%,transparent); }
-@media (max-width: 1099px) {
-  .typing-hero-body { grid-template-columns: 1fr 1fr; gap: 16px; }
-  .typing-hero .typing-section-bar { grid-column: 2; grid-row: 2; }
-  .typing-hero .typing-daily { grid-column: 1; border-left: 0; border-top: 1px solid var(--line); padding: 12px 0 0; }
-  .typing-content[data-view="session"] { display: flex; flex-direction: column; }
-  .typing-session-rail { flex: none; display: grid; grid-template-columns: 1fr; gap: 12px; padding: 12px; }
-  .typing-session-header { display: flex; flex-direction: row; align-items: center; }
-  .typing-session-rail .typing-session-stats { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
-  .typing-session-rail .typing-options { flex-direction: row; flex-wrap: wrap; margin: 0; padding-top: 10px; }
-  .typing-writing { flex: none; min-height: 560px; }
+
+body .workspace-header > .typing-toolbar { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); gap:clamp(6px,2vw,20px); container:typing-toolbar / inline-size; }
+.typing-toolbar-start { display:flex; align-items:center; gap:clamp(6px,2cqi,20px); min-width:0; }
+.typing-toolbar-start h2 { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.typing-navigation { display:flex; align-items:center; justify-content:center; }
+@container typing-toolbar (max-width: 360px) {
+  body .typing-toolbar .typing-toolbar-start h2 { font-size:.875rem; }
+  .typing-page-switcher .ant-segmented-item .ant-segmented-item-label { font-size: .75rem; }
 }
-@media (max-width: 850px) {
-  .typing-section-bar { flex-basis: 100%; margin: 0; gap: 8px; }
-  .typing-dialog .typing-navigation { flex-wrap: wrap; gap: 2px; }
-  .typing-navigation .typing-button { padding: 6px 8px; font-size: var(--ui-font-size, .8rem); }
-  .typing-hero-body { grid-template-columns: 1fr; }
-  .typing-hero .typing-summary { border: 0; padding: 0; }
-  .typing-hero .typing-section-bar { grid-column: 1; grid-row: auto; border-left: 0; padding: 10px 0 0; border-top: 1px solid var(--line); }
-  .typing-hero .typing-navigation { grid-template-columns: repeat(4,minmax(0,1fr)); }
-  .typing-hero .typing-actions { flex-direction: row; }
-  .typing-writing { padding: 12px; min-height: 460px; gap: 8px; }
-  .typing-character-cards > span { height: 64px; font-size: 1.5rem; }
-  .typing-text.typing-character-cards { gap: 10px; padding: 12px 4px; }
-  .typing-guidance { min-height: 0; padding-bottom: 12px; }
-  .typing-guidance .typing-keyboard { padding: 7px; gap: 4px; }
-  .typing-guidance .typing-key { height: clamp(24px,5vw,38px); font-size: .65rem; }
-  .typing-guidance:has(.typing-keyboard:not([hidden])) .typing-finger-guide { margin-top: -30%; }
-  .typing-session-rail .typing-metric strong { font-size: .95rem; }
+.typing-content { padding:24px max(20px,calc((100% - 1112px)/2)); gap:20px; }
+.typing-card { box-shadow:none; }
+.typing-task { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:12px 24px; border-inline-start:4px solid var(--accent); padding:20px 24px; }
+.typing-task h3,.typing-course-head h3 { font-size:clamp(1.25rem,2vw,1.6rem); margin:0; }
+.typing-task .typing-eyebrow,.typing-course-head .typing-eyebrow { margin:0 0 3px; }
+.typing-goal { grid-column:1/-1; border-top:1px solid var(--line); padding-top:10px; color:var(--muted); font-size:var(--text-small); }
+.typing-goal input { max-width:6em; }
+.typing-goal label { flex-direction:row; align-items:center; margin-top:8px; }
+.typing-dialog summary { cursor:pointer; }
+.typing-dialog :is(button,select,input,summary):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.typing-course-layout { display:grid; grid-template-columns:clamp(260px,30%,348px) minmax(0,1fr); align-items:stretch; gap:20px; }
+.typing-chapters { display:grid; grid-auto-flow:column; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:repeat(6,minmax(0,1fr)); block-size:min(100%,510px); gap:8px; }
+.typing-chapter-picker { display:none; }
+.typing-chapter { display:flex; flex-direction:column; align-items:stretch; justify-content:center; min-width:0; gap:3px; text-align:start; padding:5px 10px; background:var(--paper); color:var(--ink); border:1px solid var(--line); border-radius:var(--ui-radius); }
+.typing-chapter:hover { background:var(--control-hover); }
+.typing-chapter-meta { display:flex; align-items:center; justify-content:space-between; gap:4px; font-size:var(--text-small); line-height:1.1; }
+.typing-chapter-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+.typing-chapter[aria-current="true"] { border-color:var(--accent); background:var(--accent-light); }
+.typing-chapter-number,.typing-row-num { font-family:var(--font-numeric); color:var(--muted); font-variant-numeric:tabular-nums; }
+.typing-current-mark { margin-inline-start:auto; font-size:.72rem; color:var(--accent); }
+.typing-course-head { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:14px; flex-wrap:wrap; }
+.typing-course-head p { margin:4px 0; }
+.typing-lesson { width:100%; display:grid; grid-template-columns:3ch minmax(0,1fr) auto minmax(5em,auto); gap:12px; align-items:center; text-align:start; color:var(--ink); background:transparent; border:0; border-radius:var(--ui-radius); padding:9px 12px; }
+.typing-lesson strong { font-size:var(--text-small); font-weight:500; }
+.typing-lesson:enabled { background:var(--bg); }
+.typing-lesson:enabled:hover { background:var(--accent-light); }
+.typing-dialog .typing-lesson:disabled { opacity:1; color:var(--muted); }
+.typing-row-state,.typing-stars { font-size:.78rem; text-align:end; }
+.typing-session-stats { padding:14px 18px; gap:12px; }
+.typing-session-rail .typing-metric { gap:2px; }
+.typing-content[data-view="session"] { padding-inline:max(20px,calc((100% - 1060px)/2)); }
+.typing-content:is([data-view="result"],[data-view="replay"]) { padding-inline:max(20px,calc((100% - 860px)/2)); }
+.typing-result { text-align:start; }
+.typing-result .typing-actions { justify-content:flex-start; margin-top:18px; }
+.typing-result-stars { font-size:1.2rem; margin:0 0 14px; }
+.typing-draft-choice { max-width:min(440px,94%); padding:24px; border:1px solid var(--line); border-radius:var(--ui-radius); color:var(--ink); background:var(--paper); }
+.typing-draft-choice::backdrop { background:color-mix(in srgb,var(--ink) 35%,transparent); }
+.typing-notice { flex:none; padding:8px 20px; background:var(--paper); color:var(--ink); }
+@media(max-width:740px) {
+  .typing-content { padding:14px; gap:14px; }
+  .typing-course-layout { grid-template-columns:1fr; gap:12px; }
+  .typing-chapters { display:none; }
+  .typing-chapter-picker { display:block; width:100%; }
+  .typing-card { padding:16px; }
+  .typing-task { gap:10px; }
+  .typing-course-head .typing-button { min-height:34px; }
+  .typing-lesson { grid-template-columns:3ch minmax(0,1fr) auto auto; gap:6px; padding-inline:4px; }
+  .typing-history-row { grid-template-columns:1fr auto; }
+  .typing-session-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .typing-content[data-view="session"], .typing-content:is([data-view="result"],[data-view="replay"]) { padding-inline:14px; }
+  .typing-character-cards > span { height:60px; }
+  .typing-activity { grid-template-columns:repeat(7,minmax(0,1fr)); }
 }
-@media (min-width: 1100px) and (max-height: 799px) {
-  .typing-content[data-view="session"] { grid-template-rows: auto; }
-  .typing-writing { min-height: 560px; padding: 18px; gap: 10px; }
-  .typing-writing-area { min-height: 130px; }
-  .typing-guidance { width: min(100%,640px); min-height: 0; padding-bottom: 12px; }
-  .typing-guidance .typing-keyboard { gap: 4px; }
-  .typing-guidance .typing-key { height: 32px; }
-  .typing-guidance:has(.typing-keyboard:not([hidden])) .typing-finger-guide { margin-top: -185px; }
+/* Fixed work area. Lists and practice text display a measured page within it. */
+.typing-content { container: typing-view / size; padding-block: clamp(8px, 2vh, 20px); gap: 12px; }
+.typing-content > .typing-button { align-self: start; }
+.typing-content .typing-card { padding: clamp(10px, 2.3cqh, 20px); }
+.typing-panel-slot, .typing-course-layout { flex: 1; min-height: 0; }
+.typing-panel-slot { display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); }
+.typing-panel-slot > * { grid-area: 1 / 1; min-height: 0; min-width: 0; }
+.typing-panel-choices { display: flex; gap: 6px; flex-wrap: wrap; }
+.typing-panel-choices .typing-button { min-height: 34px; padding: 5px 11px; }
+.typing-panel-choices .typing-button[aria-pressed="true"] { color: var(--accent); background: var(--accent-light); border-color: var(--accent); }
+.typing-task { grid-template-columns: minmax(0,1fr) auto auto; gap: 8px 12px; }
+.typing-task h3 { overflow-wrap: anywhere; }
+.typing-task .typing-goal { grid-column: auto; padding: 5px 10px; border: 1px solid var(--line); }
+.typing-course-sidebar { min-height: 0; }
+.typing-lessons-card { display: flex; flex-direction: column; min-height: 0; }
+.typing-course-head { margin-bottom: 6px; }
+.typing-course-head h3 { font-size: clamp(1rem,2vw,1.4rem); }
+.typing-lesson-list { position:relative; display:grid; gap:4px; align-content:start; flex:1; min-height:0; overflow:hidden auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
+.typing-lesson-list :focus-visible { outline-offset:-2px; }
+.typing-lesson { min-height: 34px; padding-block: 4px; }
+.typing-lesson strong { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.typing-pagination { padding-top: 8px; gap: 6px; }
+.typing-pagination .typing-select { min-width: 0; text-overflow: ellipsis; }
+.typing-panel-dialog { box-sizing: border-box; inline-size: min(92%, 640px); max-block-size: 90%; padding: clamp(12px,3vh,24px); margin: auto; border: 1px solid var(--line); border-radius: var(--ui-radius); background: var(--paper); color: var(--ink); overflow: clip; }
+.typing-panel-dialog::backdrop { background: color-mix(in srgb,var(--ink) 35%,transparent); }
+.typing-panel-dialog[open] { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.typing-panel-dialog > .typing-button { align-self: start; }
+.typing-panel-dialog.typing-paged-panel { block-size: min(75%,520px); }
+.typing-paged-panel { display: flex; flex-direction: column; min-height: 0; }
+.typing-history, .typing-data-list { flex: 1; min-height: 0; }
+.typing-history-row strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.typing-history-row .typing-button { min-height: 29px; padding: 4px 8px; }
+.typing-history-row { height: 66px; min-width: 0; padding-block: 2px; }
+.typing-data-row { height: 38px; margin: 0; align-content: center; border-bottom: 1px solid var(--line); }
+.typing-trend-panel { display: grid; }
+.typing-trend-card { display: flex; flex-direction: column; align-items: start; min-height: 0; }
+.typing-chart { flex: 1; min-height: 0; }
+.typing-statistics-summary { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px; }
+.typing-activity-card { margin-top: 12px; }
+.typing-badges { margin-top: 10px; gap: 4px; }
+.typing-badge { padding: 4px 8px; }
+.typing-content:is([data-view="session"],[data-view="replay"]) { gap: 8px; }
+.typing-session-header { flex-wrap: wrap; gap: 6px; }
+.typing-session-header h3 { overflow-wrap: anywhere; }
+/* Keep session metrics beside the writing card at every width. */
+.typing-session-body {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) clamp(88px,20cqw,188px);
+  grid-template-rows:minmax(0,1fr);
+  gap:clamp(8px,1.6cqw,16px);
+  flex:1;
+  min-height:0;
+}
+.typing-session-rail { min-width:0; }
+.typing-session-rail .typing-session-stats {
+  grid-template-columns:minmax(0,1fr);
+  padding:clamp(7px,1.6cqw,15px);
+  gap:clamp(6px,1.4cqh,12px);
+}
+.typing-session-rail .typing-metric + .typing-metric { border-block-start:1px solid var(--line); padding-block-start:clamp(6px,1.4cqh,12px); }
+.typing-session-rail .typing-metric strong { font-size:clamp(.8rem,2cqw,1.2rem); }
+.typing-writing-area { flex: 1; width: 100%; min-height: 0; justify-content: start; }
+.typing-writing-area > p { margin: 0 0 4px; }
+.typing-writing-area > .typing-text, .typing-replay > .typing-text { flex: 1; min-height: 0; max-height: none; padding: 0; line-height: 1.6; }
+.typing-text-line { white-space: pre; font-kerning: none; font-variant-ligatures: none; }
+.typing-text-page { min-height: 1.35em; text-align: end; }
+.typing-character-cards .typing-text-line { display: flex; justify-content: center; height: 100%; align-items: center; gap: 4px; }
+.typing-character-cards .typing-text-line > span { display: grid; place-items: center; flex: 0 0 54px; height: min(56px, 80%); border: 1px solid var(--line); border-radius: var(--ui-radius); font-size: 1.3em; }
+.typing-character-cards .is-cursor::after { content: none; }
+.typing-race { margin: 0 0 6px; gap: 4px; }
+.typing-race label { gap: 5px; }
+.typing-replay { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.typing-replay .typing-replay-slider { flex: none; margin: 6px 0; }
+.typing-result { flex: 1; min-height: 0; }
+.typing-result .typing-session-stats { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.typing-notice { position: absolute; inset: 4px 12px auto auto; z-index: 2; max-width: min(94%, 480px); border: 1px solid var(--line); border-radius: var(--ui-radius); }
+@container typing-view (max-width: 660px) or (max-height: 435px) {
+  .typing-course-layout { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); gap: 6px; }
+  .typing-chapters { display: none; }
+  .typing-chapter-picker { display: block; width: 100%; }
+  .typing-task { grid-template-columns: minmax(0,1fr) auto; }
+  .typing-task .typing-goal { justify-self: start; grid-column: 1/-1; min-height: 24px; }
+  .typing-finger-guide p { margin: 0; }
+}
+@container typing-view (max-height: 400px) {
+  .typing-writing-area > p { font-size: .72rem; line-height: 1.25; }
+  .typing-session-header .typing-button { min-height: 28px; padding-block: 3px; }
+  .typing-key-row { gap: 2px; }
+  .typing-activity span { height: 20px; }
+  .typing-activity { gap: 3px; }
+  .typing-card h3 { margin-bottom: 5px; }
+  .typing-course-head h3 { margin: 0; }
+  .typing-badge { font-size: .72rem; }
+  .typing-weak-card .typing-keyboard { margin-block: 5px; gap: 3px; }
+  .typing-weak-card .typing-key { height: 22px; }
+}
+@container typing-view (max-width: 420px) {
+  .typing-guidance .typing-key-row { gap:2px; padding-inline:0; }
+  .typing-guidance .typing-key { font-size:.65rem; }
+  .typing-session-rail .typing-muted { font-size:.72rem; }
+  .typing-panel-choices { gap: 4px; }
+  .typing-panel-choices .typing-button { padding-inline: 7px; }
 }

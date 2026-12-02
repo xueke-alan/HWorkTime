@@ -361,7 +361,11 @@ function fixture() {
       animationCompat: {
         preference: () => ({ matches: flags.reduced }),
         animate(field, frames, options) {
-          if ("opacity" in frames[0] && !options.pseudoElement)
+          if (
+            "opacity" in frames[0] &&
+            !options.pseudoElement &&
+            options.easing !== "linear"
+          )
             assert.equal(
               field.style.opacity,
               String(frames[0].opacity),
@@ -479,24 +483,71 @@ async function main() {
     new Date(Date.UTC(2026, 10, index + 1)).toISOString().slice(0, 10),
   );
   const scheduleTimes = (start) => [start + "–17:30", "12:00–13:30", "—"];
+  const schedulePreview = (times) => ({ times, signature: times.join("|") });
+  const selection = fixture();
+  const [from, to] = batchDates;
+  const sourceCard = card(from, true);
+  sourceCard.classList.add("selected");
+  sourceCard.setAttribute("aria-pressed", "true");
+  selection.render("focus first", [sourceCard, card(to, true)], {
+    animateContent: false,
+  });
+  const [oldDay, newDay] = selection.calendar.children;
+  const writes = selection.numberWrites.length;
+  assert(selection.renderer.updateMonthSelection(from, to));
+  assert(!oldDay.classList.contains("selected"));
+  assert(newDay.classList.contains("selected"));
+  assert.equal(
+    oldDay.querySelector(".day-select").getAttribute("aria-pressed"),
+    "false",
+  );
+  assert.equal(
+    newDay.querySelector(".day-select").getAttribute("aria-pressed"),
+    "true",
+  );
+  assert.equal(selection.numberWrites.length, writes);
   for (const reduced of [false, true]) {
     const preview = fixture();
     preview.flags.reduced = reduced;
-    preview.render(
-      "attendance",
-      batchDates.map((date) => card(date, true)),
-      {
-        animateContent: false,
-      },
-    );
+    const previewCards = batchDates.map((date) => card(date, true));
+    previewCards[0]
+      .querySelector(".daytime")
+      .append(new Element("span", "day-lunar", "十月廿三"));
+    previewCards[0]
+      .querySelector(".daytop")
+      .append(new Element("span", "date-markers", "Payday"));
+    tags(previewCards[0], ["Attendance"]);
+    previewCards[0]
+      .querySelector(".day-status-tags")
+      .append(new Element("div", "schedule-change-tag", "New hours"));
+    preview.render("attendance", previewCards, { animateContent: false });
     const header = preview.calendar.querySelector(".daytop");
     const attendance = preview.calendar.querySelector(".daytime");
+    const clocks = attendance.querySelector(".daytime-content");
+    const lunar = attendance.querySelector(".day-lunar");
     const before = preview.stats().styleReads;
     const writes = preview.numberWrites.length;
-    preview.renderer.updateSchedulePreview(() => scheduleTimes("08:00"));
+    preview.renderer.updateSchedulePreview(() =>
+      schedulePreview(scheduleTimes("08:00")),
+    );
+    const outgoing = preview.effects.slice();
+    assert.ok(outgoing.some(({ field }) => field === clocks));
+    assert.ok(outgoing.some(({ field }) => field.matches(".date-markers")));
+    assert.ok(
+      outgoing.every(
+        ({ field, frames }) =>
+          !field.matches(".schedule-change-tag") &&
+          !field.contains(lunar) &&
+          frames.at(-1).opacity === 0,
+      ),
+    );
+    assert.ok(!preview.calendar.classList.contains("is-schedule-preview"));
+    assert.equal(preview.calendar.querySelector(".day-schedule-preview"), null);
+    await settle(outgoing);
     assert.equal(preview.calendar.querySelector(".daytop"), header);
     assert.ok(preview.calendar.classList.contains("is-schedule-preview"));
     assert.equal(preview.calendar.querySelector(".daytime"), attendance);
+    assert.equal(preview.calendar.querySelector(".day-lunar"), lunar);
     assert.equal(preview.numberWrites.length - writes, batchDates.length * 3);
     assert.ok(
       preview.numberWrites
@@ -513,16 +564,19 @@ async function main() {
       3,
     );
     const moving = preview.effects.length;
-    assert.equal(moving, 42);
+    assert.equal(moving - outgoing.length, 42);
     assert.ok(
-      preview.effects.some(({ field }) =>
-        field.matches(".day-schedule-preview"),
-      ),
+      preview.effects
+        .slice(outgoing.length)
+        .every(
+          ({ field, frames }) =>
+            field.matches(".day-schedule-preview") && frames[0].opacity === 0,
+        ),
     );
     const body = preview.calendar.querySelector(".day-schedule-preview");
     const updatedTimes = ["08:30–17:30", "12:15–13:45", "17:30–18:00"];
     const initialWrites = preview.numberWrites.length;
-    preview.renderer.updateSchedulePreview(() => updatedTimes);
+    preview.renderer.updateSchedulePreview(() => schedulePreview(updatedTimes));
     assert.equal(preview.calendar.querySelector(".day-schedule-preview"), body);
     assert.deepEqual(
       body.children.map((field) => field.textContent),
@@ -535,19 +589,62 @@ async function main() {
         ({ options }) => options.motion && options.preserveText,
       ),
     );
-    preview.renderer.updateSchedulePreview(() => updatedTimes);
+    preview.renderer.updateSchedulePreview(() => schedulePreview(updatedTimes));
     assert.equal(
       preview.numberWrites.length,
       initialWrites + updatedWrites.length,
     );
     assert.equal(preview.effects.length, moving);
+    const hue = (node) => node.style["--schedule-shift-hue"];
+    const color = hue(body);
+    preview.renderer.updateSchedulePreview((date) =>
+      schedulePreview(
+        date === batchDates[0]
+          ? [updatedTimes[0], "12:30–13:45", updatedTimes[2]]
+          : updatedTimes,
+      ),
+    );
+    const [, sameShift, anotherSameShift] = preview.calendar.querySelectorAll(
+      ".day-schedule-preview",
+    );
+    assert.notEqual(
+      hue(body),
+      color,
+      "A different break changes the shift color",
+    );
+    assert.equal(hue(sameShift), color, "Unchanged shifts keep their color");
+    assert.equal(
+      hue(anotherSameShift),
+      color,
+      "Equal shifts share their color",
+    );
     preview.renderer.updateSchedulePreview(null);
+    assert.ok(preview.calendar.classList.contains("is-schedule-preview"));
+    const returning = preview.effects.slice(moving);
+    assert.equal(returning.length, 42);
+    assert.ok(
+      returning.every(
+        ({ field, frames }) =>
+          field.matches(".day-schedule-preview") && frames.at(-1).opacity === 0,
+      ),
+    );
+    const closeEffects = preview.effects.length;
+    await settle(returning);
     assert.equal(preview.calendar.querySelector(".daytop"), header);
     assert.equal(
       preview.calendar.classList.contains("is-schedule-preview"),
       false,
     );
     assert.equal(preview.calendar.querySelector(".daytime"), attendance);
+    assert.ok(
+      preview.effects
+        .slice(closeEffects)
+        .some(
+          ({ field, frames }) => field === clocks && frames[0].opacity === 0,
+        ),
+    );
+    assert.equal(preview.calendar.querySelector(".day-lunar"), lunar);
+    assert.ok(preview.effects.every(({ field }) => !field.contains(lunar)));
     assert.equal(preview.calendar.querySelector(".day-schedule-preview"), null);
     assert.equal(preview.stats().styleReads, before);
     await settle(preview.effects);
@@ -558,6 +655,32 @@ async function main() {
     );
     preview.renderer.dispose();
   }
+  const rapidPreview = fixture();
+  rapidPreview.render("attendance", [card(from, true)], {
+    animateContent: false,
+  });
+  rapidPreview.renderer.updateSchedulePreview(() =>
+    schedulePreview(scheduleTimes("08:00")),
+  );
+  const cancelled = rapidPreview.effects.slice();
+  rapidPreview.renderer.updateSchedulePreview(null);
+  await settle(cancelled);
+  assert.ok(cancelled.every(({ cancelled }) => cancelled));
+  assert.ok(!rapidPreview.calendar.classList.contains("is-schedule-preview"));
+  rapidPreview.renderer.updateSchedulePreview(() =>
+    schedulePreview(scheduleTimes("08:00")),
+  );
+  const pending = rapidPreview.effects.slice(cancelled.length);
+  rapidPreview.renderer.updateSchedulePreview(() =>
+    schedulePreview(scheduleTimes("09:00")),
+  );
+  await settle(pending);
+  assert.equal(
+    rapidPreview.calendar.querySelector(".day-schedule-preview").children[0]
+      .textContent,
+    "09:00–17:30",
+  );
+  rapidPreview.renderer.dispose();
   const batch = fixture();
   const month = fixture();
   const monthCards = (editedHours) =>
@@ -641,6 +764,47 @@ async function main() {
       }
       return node;
     });
+  const cancel = fixture();
+  cancel.calendar.classList.add("is-batch-editing");
+  cancel.render(
+    "before batch cancel",
+    batchCards(true, true, "flag-3-filled").slice(0, 1),
+    {
+      animateContent: false,
+    },
+  );
+  const edited = cancel.calendar.children[0];
+  const normal = batchCards(false).slice(0, 1);
+  const normalMarker = new Element("span", "date-markers");
+  normalMarker.append(new Element("svg"));
+  normal[0].querySelector(".daytop").append(normalMarker);
+  cancel.render("batch cancel", normal, {
+    animateContent: false,
+    batchMotion: { entering: false, duration: 330, easing: "linear" },
+  });
+  assert.equal(cancel.calendar.children[0], edited);
+  assert(!cancel.calendar.classList.contains("is-batch-editing"));
+  assert.equal(edited.querySelector(".batch-date-cutoff"), null);
+  assert(edited.querySelector(".date-markers"));
+  const fades = cancel.effects;
+  assert.equal(
+    fades.length,
+    8,
+    "The date marker, hours, average and badge crossfade",
+  );
+  assert(
+    fades.every(({ options }) => options.duration === 330 && !options.delay),
+  );
+  assert.equal(
+    edited.querySelectorAll(".calendar-day-content-outgoing").length,
+    4,
+  );
+  cancel.renderer.finishBatchFades();
+  assert.equal(
+    edited.querySelectorAll(".calendar-day-content-outgoing").length,
+    0,
+  );
+
   batch.render("month before batch", batchCards(false), {
     animateContent: false,
   });
@@ -755,6 +919,32 @@ async function main() {
         fs.readFileSync(path.join(root, "_site/assets/css/site.css"), "utf8"),
       ).nodes
     : rules;
+  const surfaceMotionStyles = process.argv.includes("--published")
+    ? sourceStyles
+    : require("postcss").parse(
+        fs.readFileSync(path.join(root, "assets/css/motion.css"), "utf8"),
+      ).nodes;
+  const batchSurface = surfaceMotionStyles.find((rule) =>
+    rule.selector
+      ?.split(",")
+      .some(
+        (selector) =>
+          selector.trim().replace(/\s*>\s*/g, ">") ===
+          "html:not(.app-loading) body #calendar[data-batch-calendar-motion]>.day",
+      ),
+  );
+  assert.ok(
+    batchSurface,
+    "Batch card timing must override the default #calendar card rule",
+  );
+  assert.ok(
+    batchSurface.nodes.some(
+      ({ prop, value }) =>
+        prop === "transition-duration" &&
+        value === "var(--calendar-batch-duration)",
+    ),
+    "The whole card opacity follows the sidebar exit duration",
+  );
   assert(
     sourceStyles.some(
       (rule) =>
@@ -891,10 +1081,20 @@ async function main() {
     artwork.effects.every((effect) => effect.cancelled),
     "Both artwork layers stop even when the calendar markup is unchanged",
   );
+  artwork.calendar.dataset.calendarTravel = "vertical";
+  artwork.render("vertical page travel", [holiday]);
+  assert.equal(
+    artwork.effects.length,
+    2,
+    "The vertical page animation owns the artwork change",
+  );
   artwork.renderer.dispose();
   const planned = fixture();
   function plannedCard(label, minutes) {
     const day = card("2026-11-30", false);
+    day
+      .querySelector(".daytime-content")
+      .append(new Element("span", "day-planned-label", "Planned overtime"));
     const button = new Element("button", "overtime-application-trigger");
     button.setAttribute("aria-label", label);
     button.setAttribute("data-average-minutes", minutes);
@@ -912,6 +1112,24 @@ async function main() {
   assert.equal(trigger.lastElementChild.textContent, "申请表");
   assert.equal(trigger.getAttribute("aria-label"), "申请表");
   assert.equal(trigger.getAttribute("data-average-minutes"), "150");
+  const beforePreview = planned.effects.length;
+  planned.renderer.updateSchedulePreview(() =>
+    schedulePreview(scheduleTimes("08:30")),
+  );
+  await settle(planned.effects.slice(beforePreview));
+  assert.ok(planned.calendar.classList.contains("is-schedule-preview"));
+  const beforeReturn = planned.effects.length;
+  planned.renderer.updateSchedulePreview(null);
+  await settle(planned.effects.slice(beforeReturn));
+  assert.equal(day.querySelector(triggerSelector), trigger);
+  const previewEffects = planned.effects.slice(beforePreview);
+  assert.ok(
+    previewEffects.some(({ field }) => field.matches(".daytime-content")),
+  );
+  assert.ok(
+    previewEffects.every(({ field }) => field !== trigger),
+    "Schedule preview must not reveal the hover-only application button",
+  );
   planned.render("removed overtime", [card("2026-11-30", false)], {
     animateContent: false,
   });

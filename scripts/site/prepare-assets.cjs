@@ -522,6 +522,7 @@ function prepareAssets({ check = false } = {}) {
         "typing",
         "vocabulary",
         "ui/countdown-focus",
+        "ui/sidebar-apps",
         "date-info-ui",
         "year-view",
         "summary-numbers",

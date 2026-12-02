@@ -1,10 +1,13 @@
+import { validateNumberDraft } from "../components/number-input-model";
+
 export interface ApplicationContext {
   date: string;
-  defaultsForDate(date: string): {
+  defaults: {
     workStart: string;
     workEnd: string;
     overtimeDays: number;
     averageMinutes: number | null;
+    averageSourceDate: string | null;
   };
   duration(date: string, start: string, end: string, nextDay: boolean): number;
 }
@@ -58,7 +61,7 @@ function validDate(value: string) {
   );
 }
 
-export function dateFields(context: ApplicationContext, overtimeDate: string) {
+function dateFields(context: ApplicationContext, overtimeDate: string) {
   if (!validDate(overtimeDate))
     return {
       overtimeDate,
@@ -67,8 +70,7 @@ export function dateFields(context: ApplicationContext, overtimeDate: string) {
       overtimeDays: "",
       averageHours: "",
     };
-  const { workStart, workEnd, overtimeDays, averageMinutes } =
-    context.defaultsForDate(overtimeDate);
+  const { workStart, workEnd, overtimeDays, averageMinutes } = context.defaults;
   return {
     overtimeDate,
     start: workStart,
@@ -121,50 +123,64 @@ function validPeriod(fields: ApplicationFields) {
   );
 }
 
+export function expectedMinutes(
+  context: ApplicationContext,
+  fields: ApplicationFields,
+) {
+  if (!validPeriod(fields)) return null;
+  const { overtimeDate, start, end } = fields;
+  return context.duration(overtimeDate, start, end, endsNextDay(fields));
+}
+
 export function expectedHours(
   context: ApplicationContext,
   fields: ApplicationFields,
 ) {
-  if (!validPeriod(fields)) return "";
-  const { overtimeDate, start, end } = fields;
-  return (
-    context.duration(overtimeDate, start, end, endsNextDay(fields)) / 60
-  ).toFixed(2);
+  const minutes = expectedMinutes(context, fields);
+  return minutes === null ? "" : (minutes / 60).toFixed(2);
+}
+
+export function validAverageHours(value: string) {
+  return validateNumberDraft(value, { precision: 2 }).status === "valid";
 }
 
 export function validateFields(fields: ApplicationFields, screenshot: boolean) {
   if (Object.values(fields).some((value) => !value.trim()) || !screenshot)
     return "required";
   if (!validPeriod(fields)) return "invalidPeriod";
-  if (!Number.isFinite(Number(fields.averageHours))) return "invalidHours";
+  if (!validAverageHours(fields.averageHours)) return "invalidHours";
   return null;
+}
+
+function hoursWithUnit(value: string) {
+  return value === "" ? "" : `${Number(value)}h`;
 }
 
 export function templateValues(
   fields: ApplicationFields,
   expectedHours: string,
 ) {
-  const { overtimeDate } = fields;
-  const end = new Date(overtimeDate + "T00:00:00Z");
-  if (endsNextDay(fields)) end.setUTCDate(end.getUTCDate() + 1);
   const projectGroup = fields.projectGroup.trim();
   return {
     projectGroup,
     department: projectGroup,
     name: fields.name.trim(),
     employeeId: fields.employeeId.trim(),
-    overtimeDate,
+    overtimeDate: fields.overtimeDate.replaceAll("-", "/"),
     officeLocation: fields.officeLocation.trim(),
-    overtimePeriod: `${overtimeDate} ${fields.start} – ${end.toISOString().slice(0, 10)} ${fields.end}`,
-    expectedHours,
+    overtimePeriod: `${fields.start}-${fields.end}`,
+    expectedHours: hoursWithUnit(expectedHours),
     overtimeContent: fields.overtimeContent.trim(),
     projectName: fields.projectName.trim(),
     overtimeDays: fields.overtimeDays,
-    averageHours: Number(fields.averageHours).toFixed(2),
+    averageHours: hoursWithUnit(fields.averageHours),
   };
 }
 
-export function downloadName(fields: ApplicationFields) {
-  const name = fields.name.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, "_");
-  return `加班申请表_${name}_${fields.overtimeDate}.xlsx`;
+export function downloadName(templateName: string, fields: ApplicationFields) {
+  const sanitize = (value: string) =>
+    value.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, "_");
+  const template = sanitize(templateName.replace(/\.xlsx$/i, ""));
+  const date = fields.overtimeDate.replaceAll("-", "");
+  return `${template}-${sanitize(fields.name)}-${date}.xlsx`;
 }

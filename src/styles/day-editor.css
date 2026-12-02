@@ -236,10 +236,6 @@ body .editor #dayForm .day-source-switch[aria-disabled="true"] {
 body .editor #dayForm .day-source-switch:is(:hover, :focus-visible) {
   color: var(--day-source-switch-color);
 }
-body .editor #dayForm .day-source-switch:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: -2px;
-}
 body .editor #dayForm .day-source-switch > svg {
   width: 18px;
   height: 18px;
@@ -324,11 +320,16 @@ body .editor #dayForm #dayDefaultActions {
 #dayDefaultActions :is(#dayLeaveToggle, #clearMonthManual) {
   box-shadow: none;
 }
-/* Match the visible Ant icon's exact box, including its native size. The input
-   border is one pixel; subtract it from the captured outer-border coordinates. */
 body .editor #dayLeavePanel .number-input {
+  --number-height: var(--input-height);
+  --number-text-offset: 0px;
   position: relative;
+  grid-template-rows: minmax(0, 1fr);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 22px;
 }
+/* Keep the icon in the same position when the button becomes an input. */
 body .editor #dayLeavePanel .number-input-icon {
   position: absolute;
   left: calc(var(--day-leave-icon-left, 9px) - 1px);
@@ -342,6 +343,21 @@ body .editor #dayLeavePanel .number-input-icon > svg {
 }
 body .editor #dayLeavePanel .number-input-native {
   grid-area: 1 / 2;
+  /* Override the shared control height and top padding for the inner field. */
+  height: 100% !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  padding-block: 0 !important;
+}
+@media (forced-colors: none) {
+  body .editor #dayLeavePanel .number-input-native::selection {
+    background-color: color-mix(
+      in srgb,
+      var(--number-accent) 25%,
+      var(--number-background)
+    );
+    color: var(--number-color);
+  }
 }
 body .editor #dayLeavePanel .number-input-unit {
   grid-area: 1 / 3;

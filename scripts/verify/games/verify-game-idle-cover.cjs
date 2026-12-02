@@ -249,6 +249,7 @@ const { chromium } = require("playwright");
       await page.mouse.move(0, 0);
       assert.equal(await shown(), true, "Returning to menu rearms cover");
       await page.locator("#musicOpen").click();
+      await page.locator("#musicMiniExpand").click();
       await page.waitForFunction(
         () => document.querySelector("#musicDialog")?.dataset.state === "open",
       );

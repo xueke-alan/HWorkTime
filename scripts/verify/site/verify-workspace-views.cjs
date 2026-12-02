@@ -7,62 +7,6 @@ require("../../lib/browser-test-setup.cjs");
 
 const url = pathToFileURL(path.resolve(__dirname, "../../../index.html"));
 
-async function verifyMascotLayout(page) {
-  await page.goto(url.href);
-  await page.waitForFunction(
-    () => document.documentElement.dataset.appState === "ready",
-  );
-  const cat = page.locator("button.calendar-mascot");
-  const getCardLayout = () =>
-    page.locator(".work-main").evaluate(async (card) => {
-      await Promise.allSettled(
-        card.getAnimations().map(({ finished }) => finished),
-      );
-      const { top, bottom, height } = card.getBoundingClientRect();
-      return { top, bottomInset: window.innerHeight - bottom, height };
-    });
-  await cat.waitFor();
-  const layout = await getCardLayout();
-  assert.ok(Math.abs(layout.top - layout.bottomInset) < 1);
-  assert.ok((await cat.boundingBox()).y >= 0);
-  const sprite = cat.locator("img");
-  await sprite.evaluate((image) => image.decode());
-  await cat.click();
-  assert.equal(await cat.getAttribute("data-raised"), "");
-  assert.equal(
-    await cat.evaluate((button) => getComputedStyle(button).backgroundColor),
-    "rgba(0, 0, 0, 0)",
-  );
-
-  const settingsButton = page.locator("#pageSettingsOpen");
-  await settingsButton.click();
-  await page.locator("#settingsPersonalTab").click();
-  const toggle = page.locator("#calendarMascotSwitch");
-  const settingsLayout = await getCardLayout();
-  await toggle.click();
-  await cat.waitFor({ state: "detached" });
-  assert.deepEqual(await getCardLayout(), settingsLayout);
-  await toggle.click();
-  await cat.waitFor();
-  assert.deepEqual(await getCardLayout(), settingsLayout);
-  await settingsButton.click();
-  await page.locator("#settingsPane").waitFor({ state: "hidden" });
-
-  for (const view of ["analysis", "calendar"]) {
-    await page.locator(`.workspace-views [data-view="${view}"]`).click();
-    await page.waitForFunction(
-      (hidden) => document.getElementById("analysisPage").hidden === hidden,
-      view !== "analysis",
-    );
-    assert.ok(await cat.isVisible());
-    assert.deepEqual(await getCardLayout(), layout);
-  }
-
-  console.log(
-    "Verified that mascot visibility preserves the workspace layout.",
-  );
-}
-
 async function verifyDebouncedViews(page) {
   await page.goto(new URL("#dev", url).href);
   await page.waitForFunction(
@@ -524,12 +468,6 @@ async function verifyRapidSelection(views) {
 async function main() {
   const browser = await chromium.launch({ channel: "msedge" });
   try {
-    const mascot = await browser.newContext({
-      locale: "zh-CN",
-      viewport: { width: 1440, height: 900 },
-    });
-    await verifyMascotLayout(await mascot.newPage());
-    await mascot.close();
     const access = await browser.newContext({
       locale: "zh-CN",
       viewport: { width: 1440, height: 900 },

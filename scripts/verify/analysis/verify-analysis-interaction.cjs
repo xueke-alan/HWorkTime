@@ -12,6 +12,7 @@ for (const file of [
   "assets/data/calendars.js",
   "assets/data/major-festivals.js",
   "assets/data/struggle-days.js",
+  "assets/js/locales/runtime/zh-CN.js",
   ...["time", "state", "calendar", "records", "schedule", "statistics"].map(
     (name) => "assets/js/domain/" + name + ".js",
   ),
@@ -128,10 +129,16 @@ function group(day) {
 app.i18n = {
   language: "zh-CN",
   changing: false,
-  t: (key, params) =>
-    key === "analysis.focusReasonConsecutive"
-      ? `连续上班第 ${params.days} 天。`
-      : key,
+  t(key, params) {
+    if (key === "analysis.focusReasonConsecutive")
+      return `连续上班第 ${params.days} 天。`;
+    if (key.startsWith("analysis.departure"))
+      return app.data.locales["zh-CN"][key]?.replace(
+        /\{(\w+)\}/g,
+        (_, name) => params[name],
+      );
+    return key;
+  },
   number: String,
   date: (value) => value,
   weekday: () => "Tue",
@@ -217,6 +224,10 @@ controller.render();
 view.analysisMode = true;
 element("analysisPage").hidden = false;
 controller.render();
+const firstDeparture = metricGroups.find((group) => group.key === "Late")
+  .items[0];
+assert.equal(firstDeparture.label, "20:30前");
+assert.equal(firstDeparture.title, "工作日下班时间早于 20:30");
 function cleanEntry() {
   assert.ok(sidebar.choices.length);
   assert.equal(sidebar.pinned, sidebar.choices[0].date);

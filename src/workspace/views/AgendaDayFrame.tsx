@@ -3,8 +3,10 @@ import Button from "antd/es/button";
 export default function AgendaDayFrame() {
   return (
     <>
-      <SidebarHeader className="editor-day-header editor-mode-header agenda-heading">
-        <div id="agendaDate" className="editor-date"></div>
+      <SidebarHeader className="agenda-heading">
+        <h2 id="agendaDate">
+          <time id="agendaDateValue" /> <span id="agendaWeekday" />
+        </h2>
       </SidebarHeader>
       <div className="agenda-day-toolbar" hidden data-ui="toolbar">
         <Button
@@ -27,15 +29,37 @@ export default function AgendaDayFrame() {
         hidden
       ></div>
       <section id="agendaDayDetails" className="agenda-day-details">
-        <div id="agendaList" className="agenda-list" tabIndex={0}></div>
-        <div className="agenda-list-actions" data-ui="toolbar">
+        <div className="agenda-list-actions">
+          <p id="agendaListCount" />
           <Button
             data-ui="button"
             id="agendaNew"
             htmlType="button"
-            data-agenda-text="new"
-            className="hw-button ui-button primary"
-          ></Button>
+            type="primary"
+            icon={
+              <svg className="ui-icon" aria-hidden="true">
+                <use href="#icon-add" />
+              </svg>
+            }
+          >
+            <span data-agenda-text="new" />
+          </Button>
+        </div>
+        <div id="agendaList" className="agenda-list" tabIndex={0}></div>
+        <div
+          id="agendaDeleteFeedback"
+          className="agenda-delete-feedback"
+          hidden
+        >
+          <span id="agendaDeleteStatus" role="status" />
+          <Button
+            id="agendaUndoDelete"
+            htmlType="button"
+            type="text"
+            aria-describedby="agendaDeleteStatus"
+          >
+            <span data-agenda-text="undoDelete" />
+          </Button>
         </div>
       </section>
       <div className="agenda-editor-body">

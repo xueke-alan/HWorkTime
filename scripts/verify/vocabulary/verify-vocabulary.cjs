@@ -27,7 +27,14 @@ function unit() {
     new Set(catalog.entries.map((e) => e.id)).size,
     catalog.entries.length,
   );
-  for (const book of ["daily", "cet6", "kaoyan", "toefl", "ielts"])
+  const books = ["daily", "cet6", "kaoyan", "toefl", "ielts"];
+  assert(
+    catalog.entries.every(
+      (entry) =>
+        entry.books.length && entry.books.every((book) => books.includes(book)),
+    ),
+  );
+  for (const book of books)
     assert(
       catalog.entries.filter((e) => e.books.includes(book)).length > 500,
       book,
@@ -355,7 +362,18 @@ function verifyWordDetails() {
     );
     return module.exports;
   }
-  const { Study } = loadView("src/vocabulary/Study.tsx");
+  const { MiniStudy, Study, WordHeader } = loadView("src/vocabulary/Study.tsx");
+  const mini = renderToStaticMarkup(
+    createElement(MiniStudy, { header: null, streak: 3 }),
+  );
+  const expandButton = mini.match(
+    /<button\b[^>]*\bvocabulary-mini-expand\b[^>]*>[\s\S]*?<\/button>/,
+  )?.[0];
+  assert.ok(expandButton);
+  assert.match(expandButton, /href="#icon-arrow-bar-to-up"/);
+  assert.match(expandButton, /aria-controls="vocabularyPanel"/);
+  assert.match(expandButton, /data-sidebar-app-expand="vocabulary"/);
+  assert.match(expandButton, /aria-label="vocabulary.expand"/);
   const render = (props) =>
     renderToStaticMarkup(
       createElement(Study, {
@@ -401,6 +419,7 @@ function verifyWordDetails() {
     "dictionaryDerived",
     "dictionaryOrigin",
     "morphologyMemory",
+    "wordFormation",
   ]);
   assert.match(
     full,
@@ -419,7 +438,7 @@ function verifyWordDetails() {
     details: partialDetails,
     history: { logs: [], due: [] },
   });
-  assert.deepEqual(tabKeys(partial), ["forms"]);
+  assert.deepEqual(tabKeys(partial), ["forms", "wordFormation"]);
   assert.match(partial, /role="tabpanel"[^>]*><p>walked<\/p><\/div>/);
   assert.match(
     partial,
@@ -429,7 +448,7 @@ function verifyWordDetails() {
   const origin = render({
     details: { ...details, local: { origin: ["Old English"] } },
   });
-  assert.deepEqual(tabKeys(origin), ["dictionaryOrigin"]);
+  assert.deepEqual(tabKeys(origin), ["dictionaryOrigin", "wordFormation"]);
   assert.match(origin, /<p>Old English<\/p>/);
 
   const missing = render({
@@ -437,9 +456,11 @@ function verifyWordDetails() {
     headerHost: {},
     meaning: "",
   });
+  assert.deepEqual(tabKeys(missing), ["wordFormation"]);
+  assert.match(missing, /vocabulary\.morphologyUnavailable/);
   assert.doesNotMatch(
     missing,
-    /role="tablist"|vocabulary-detail-section|vocabulary-meaning|dictionaryPending/,
+    /vocabulary-detail-section|vocabulary-meaning|dictionaryPending/,
   );
   const meaning = render({ headerHost: {}, meaning: "走路" });
   assert.match(meaning, /<p class="vocabulary-meaning">走路<\/p>/);
@@ -456,37 +477,113 @@ function verifyWordDetails() {
     ts.ScriptTarget.ES2022,
     true,
   );
-  function findKeyboard(node) {
-    if (ts.isFunctionDeclaration(node) && node.name?.text === "keyboard")
-      return node;
-    return ts.forEachChild(node, findKeyboard);
+  function findControllerFunction(node, name) {
+    if (ts.isFunctionDeclaration(node) && node.name?.text === name) return node;
+    return ts.forEachChild(node, (child) =>
+      findControllerFunction(child, name),
+    );
   }
-  class Element {
-    constructor(parent) {
-      this.parent = parent;
-    }
-    closest(selector) {
-      return selector.split(", ").includes(this.parent) ? this : null;
-    }
-  }
-  const actions = [];
-  const keyboard = vm.runInNewContext(
-    `(${findKeyboard(controller).getText(controller)})`,
-    {
-      Element,
-      disposed: false,
-      visible: () => true,
-      document: { querySelector: () => null },
-      view: "study",
-      busy: false,
-      failed: false,
-      undoReview: () => actions.push("undo"),
-      content: {
-        contains: () => true,
-        querySelector: (selector) => ({ click: () => actions.push(selector) }),
+  const controllerFunction = (name, bindings) =>
+    vm.runInNewContext(
+      `(${findControllerFunction(controller, name).getText(controller)})`,
+      bindings,
+    );
+  const settings = { accent: "us", mode: "recall", splitWords: true };
+  const selection = {};
+  const headerProps = controllerFunction("headerProps", {
+    data: { settings },
+    busy: false,
+    failed: null,
+    isSingleWord: () => true,
+    localFor: () => selection,
+    draftFor: () => null,
+    localDictionary: { has: () => false },
+  });
+  const renderWord = () =>
+    renderToStaticMarkup(
+      createElement(WordHeader, { p: headerProps({ word: "immediate" }) }),
+    );
+  assert.match(renderWord(), /data-awaiting-syllables=""/);
+  selection.value = {
+    readings: {
+      us: {
+        syllables: {
+          status: "split",
+          breaks: [2, 4, 6],
+          stress: { primary: 1 },
+        },
       },
     },
+  };
+  const expanded = renderWord();
+  assert.doesNotMatch(expanded, /data-awaiting-syllables/);
+  assert.match(expanded, /class="vocabulary-split-parts" data-split="true"/);
+  assert.equal(
+    [...expanded.matchAll(/class="vocabulary-split-separator"/g)].length,
+    3,
   );
+  selection.value = null;
+  assert.match(renderWord(), /<span lang="en">immediate<\/span>/);
+  assert.doesNotMatch(renderWord(), /data-awaiting-syllables/);
+  console.log(
+    "Vocabulary syllables: pending titles reveal in the saved split state.",
+  );
+
+  class Element {
+    constructor(...ancestors) {
+      this.ancestors = ancestors;
+    }
+    closest(selector) {
+      return selector.split(", ").some((item) => this.ancestors.includes(item))
+        ? this
+        : null;
+    }
+  }
+  const draft = { id: "sample", answer: "rea" };
+  let saved;
+  const bindings = {
+    inputDraft: draft,
+    data: { draft: { id: draft.id, answer: "" } },
+    busy: false,
+    disposed: false,
+    failed: false,
+    draftTimer: null,
+    clearTimeout,
+    structuredClone,
+    persist(next, after) {
+      saved = { next, after };
+    },
+  };
+  controllerFunction("flushInput", bindings)();
+  assert.equal(saved.next.draft.answer, "rea");
+  assert.equal(
+    bindings.inputDraft,
+    draft,
+    "A remount can read the answer while the save is pending",
+  );
+  bindings.inputDraft = { id: draft.id, answer: "read" };
+  saved.after();
+  assert.equal(
+    bindings.inputDraft.answer,
+    "read",
+    "An older save preserves newer input",
+  );
+
+  const actions = [];
+  const keyboard = controllerFunction("keyboard", {
+    Element,
+    disposed: false,
+    visible: () => true,
+    document: { querySelector: () => null },
+    view: "study",
+    busy: false,
+    failed: false,
+    undoReview: () => actions.push("undo"),
+    content: {
+      contains: () => true,
+      querySelector: (selector) => ({ click: () => actions.push(selector) }),
+    },
+  });
   const press = (key, parent) =>
     keyboard({ key, target: new Element(parent), preventDefault() {} });
   for (const key of ["ArrowLeft", "ArrowDown", "ArrowRight", "ArrowUp"]) {
@@ -497,6 +594,23 @@ function verifyWordDetails() {
   press("ArrowLeft", ".vocabulary-detail-pane");
   press("ArrowUp", ".vocabulary-detail-pane");
   assert.deepEqual(actions, ['[data-grade="3"]', "undo"]);
+  const focusedEntries = [];
+  const miniBindings = {
+    view: "word",
+    viewedEntry: { word: "walk" },
+    current: { word: "study" },
+    sidebarApp: { inDrawer: true },
+    miniView: { mini: ({ header }) => focusedEntries.push(header) },
+    headerProps: (entry, mini, detail) => ({ word: entry.word, mini, detail }),
+  };
+  const renderMini = controllerFunction("renderMini", miniBindings);
+  renderMini();
+  miniBindings.view = "study";
+  renderMini();
+  assert.deepEqual(focusedEntries, [
+    { word: "walk", mini: true, detail: true },
+    { word: "study", mini: true, detail: false },
+  ]);
   console.log(
     "Vocabulary details: tab navigation and review shortcuts are isolated.",
   );

@@ -28,7 +28,7 @@ function VocabularyNavigation({
   const { t } = WorkTimeApp.i18n;
   return (
     <>
-      <SidebarHeader className="vocabulary-header">
+      <SidebarHeader className="vocabulary-header sidebar-app-heading">
         <h2>{t("vocabulary.title")}</h2>
       </SidebarHeader>
       {pages.map(({ id, label, icon: Icon }) => (

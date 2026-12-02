@@ -147,30 +147,50 @@ def pronunciation(ipa, ref):
     return {"ipa": clean(ipa).strip("/ "), "ref": ref or ""}
 
 
+def oxford_prons(node):
+    prons = {}
+    phonetics = node.first("phonetics")
+    for accent, css in (("uk", "phons_br"), ("us", "phons_n_am")):
+        block = phonetics and phonetics.first(css)
+        if ipa := get(block, "phon"):
+            prons[accent] = pronunciation(ipa, audio_links(block).get(accent))
+    return prons
+
+
+def oxford_variants(node, types):
+    for group in node.select("variants", skip=("sense", "unbox", "idioms", "pv-g")):
+        if group.attrs.get("type") in types:
+            for variant in group.select("v-g"):
+                if word := get(variant, "v"):
+                    yield word, oxford_prons(variant), group.attrs["type"]
+
+
+def word_examples(senses, word):
+    pattern = re.compile(r"(?<!\w)" + re.escape(word) + r"(?!\w)", re.I)
+    for entry in senses:
+        examples = [row for row in entry["examples"] if pattern.search(row["en"])]
+        yield {**entry, "examples": examples}
+
+
 def parse_oxford(root):
     for node in top_nodes(root, "entry"):
         header = node.first("webtop") or node
-        phonetics = header.first("phonetics")
-        prons = {}
-        for accent, css in (("uk", "phons_br"), ("us", "phons_n_am")):
-            block = phonetics and phonetics.first(css)
-            if get(block, "phon"):
-                prons[accent] = pronunciation(get(block, "phon"), audio_links(block).get(accent))
+        word = get(header, "headword")
+        pos = get(header, "pos")
+        prons = oxford_prons(header)
+        table = node.first("verb_forms_table")
         past = {}
-        if get(header, "headword") == "read" and get(header, "pos") == "verb":
-            table = node.first("verb_forms_table")
+        if word == "read" and pos == "verb":
             for form in table.select(tag="tr") if table else ():
                 if clean(form.text()).startswith("past simple"):
-                    for accent, css in (("uk", "phons_br"), ("us", "phons_n_am")):
-                        block = form.first(css)
-                        if get(block, "phon"):
-                            past[accent] = pronunciation(get(block, "phon"), audio_links(block).get(accent))
+                    past = oxford_prons(form)
+        sense_nodes = [(n, s) for n in node.select("sense", skip=("idioms", "pv-g", "unbox"))
+                       if (s := oxford_sense(n))]
+        senses = [sense for _, sense in sense_nodes]
         box = next((n for n in node.select("unbox") if n.attrs.get("unbox") == "wordorigin"), None)
         family = next((n for n in node.select("unbox") if get(n, "box_title") == "Word Family"), None)
         yield {
-            "word": get(header, "headword"), "pos": get(header, "pos"),
-            "senses": [s for n in node.select("sense", skip=("idioms", "pv-g", "unbox"))
-                       if (s := oxford_sense(n))],
+            "word": word, "pos": pos, "senses": senses,
             "prons": prons, "pastReading": past, "forms": values(node, "verb_form"),
             "collocations": unique(clean(li.text()) for group in node.select("collocs_list")
                                    for li in group.select(tag="li")),
@@ -178,6 +198,32 @@ def parse_oxford(root):
                 clean(li.text()) for group in node.select("pvrefs") for li in group.select(tag="li")),
             "family": values(family, "xh") if family else [], "origin": get(box, "body"),
         }
+        for variant, readings, variant_type in oxford_variants(header, ("vs", "vf")):
+            yield {"word": variant, "pos": pos, "alternate": True,
+                   "prons": readings or (prons if variant_type == "vs" else {}),
+                   "senses": list(word_examples(senses, variant))}
+        for item, definition in sense_nodes:
+            for variant, readings, _ in oxford_variants(item, ("alt", "vf")):
+                yield {"word": variant, "pos": pos, "alternate": True,
+                       "prons": readings, "senses": list(word_examples([definition], variant))}
+        if not table or pos != "verb":
+            continue
+        labels = {"present": ("present tense", "现在时"), "past": ("past tense", "过去式"),
+                  "pastpart": ("past participle", "过去分词"), "prespart": ("-ing form", "‑ing 形式")}
+        for form in table.select("verb_form", "tr"):
+            written = form.first("verb_form", "td")
+            inflection = clean(written.text(skip=("vf_prefix",))) if written else ""
+            label = labels.get(form.attrs.get("form"))
+            if not inflection or inflection == word or not label:
+                continue
+            en_label, zh_label = label
+            inflected_senses = [
+                {**row, "en": f"{en_label} of {word}: {row['en']}",
+                 "zh": f"（{word} 的{zh_label}）{row['zh']}"}
+                for row in word_examples(senses, inflection) if row["examples"]
+            ]
+            yield {"word": inflection, "pos": pos, "alternate": True,
+                   "prons": oxford_prons(form), "senses": inflected_senses}
 
 
 def breaks_for(node):
@@ -260,27 +306,67 @@ def parse_macmillan(root):
             if label and value:
                 forms.append(f"{label} {value}")
         related = []
+        senses = []
         for sibling in siblings[index+1:]:
             if not isinstance(sibling, Element):
                 continue
             if sibling.attrs.get("id") == "headbar" or "base" in sibling.classes:
                 break
             related.extend(get(n, "base") for n in sibling.select("runon"))
-        yield {"word": word, "pos": get(header, "part-of-speech"), "forms": forms, "derived": unique(related)}
+            for body in sibling.select("sense-body"):
+                definition = body.first("definition", skip=("sense", "examples", "thes"))
+                if not definition:
+                    continue
+                examples = [
+                    example(clean(row.text(skip=("cn-trans",))), get(row, "cn-trans"), row)
+                    for row in body.select("example", "p", skip=("sense", "thes"))
+                ]
+                if found := sense(clean(definition.text(skip=("cn-trans",))),
+                                  get(definition, "cn-trans"), examples):
+                    senses.append(found)
+        prons = {}
+        block = header.first("prons")
+        ipa = get(block, "pron")
+        if block and ipa:
+            british = next((a.attrs["href"][8:] for a in block.select(tag="a")
+                            if a.attrs.get("href", "").endswith("_British_English_pronunciation.mp3")
+                            and a.attrs["href"].startswith("sound://")), None)
+            if british:
+                prons["uk"] = pronunciation(ipa, british)
+        yield {"word": word, "pos": get(header, "part-of-speech"), "forms": forms,
+               "derived": unique(related), "senses": senses, "prons": prons}
 
 
 def parse_webster(root):
+    def american(node):
+        link = next((n for n in node.select("play_pron")
+                     if n.attrs.get("data-lang") == "en_us" and n.attrs.get("data-pron")), None)
+        return {"us": pronunciation(link.attrs["data-pron"], audio_links(link).get("us"))} if link else {}
+
     for entry in root.select("entry_v2"):
         header = entry.first("hw_d")
         if not header:
             continue
-        link = next((n for n in header.select("play_pron") if n.attrs.get("data-lang") == "en_us"), None)
-        prons = {}
-        if link and link.attrs.get("data-pron"):
-            prons["us"] = pronunciation(link.attrs["data-pron"], audio_links(link).get("us"))
+        senses = []
+        skip = ("uro", "dxnl", "usage")
+        for item in entry.select("sense", skip=skip):
+            definition = item.first("def_text", skip=("sense",))
+            if not definition:
+                continue
+            examples = [example(clean(row.text(skip=("mw_zh",))), get(row, "mw_zh"), row)
+                        for row in item.select("vi", "li", skip=("sense",))]
+            if found := sense(clean(definition.text(skip=("mw_zh",))), get(definition, "mw_zh"), examples):
+                senses.append(found)
         forms = entry.first("hw_infs_d")
         yield {"word": get(header, "hw_txt").lstrip("0123456789 "), "pos": get(header, "fl"),
-               "forms": [clean(forms.text())] if forms else [], "prons": prons}
+               "forms": [clean(forms.text())] if forms else [], "prons": american(header),
+               "senses": senses}
+
+    for item in root.select("uro_line"):
+        word = get(item, "ure").lstrip("— ")
+        if word:
+            yield {"word": word, "pos": get(item, "fl", skip=("gram",)).rstrip(","),
+                   "prons": american(item)}
 
 
 POS = {"N": "noun", "V": "verb", "ADJ": "adjective", "ADV": "adverb", "PRON": "pronoun",

@@ -18,6 +18,15 @@
     { once: true },
   );
   async function start() {
+    if (WorkTimeApp.isDevelopmentEnabled()) {
+      const { assets } = WorkTimeApp.services;
+      // Start both requests alongside the workspace. The visible agenda
+      // command will reuse them when binding its controller.
+      void Promise.all([
+        assets.script("assets/js/ui/agenda-feature.min.js"),
+        assets.style("assets/css/agenda-details.css"),
+      ]).catch(() => {});
+    }
     const entry = document.querySelector(
       'meta[name="workspace-module"]',
     )?.content;
@@ -50,20 +59,6 @@
       dispose?.();
     };
     for (const stage of ["core", "date", "view", "startup"]) {
-      if (stage === "startup") {
-        let saved;
-        try {
-          saved = JSON.parse(localStorage.getItem("worktime.calendarView"));
-        } catch {}
-        if (
-          WorkTimeApp.isDevelopmentEnabled() &&
-          saved?.mode === "agenda" &&
-          !saved.analysis
-        )
-          await WorkTimeApp.services.assets.style(
-            "assets/css/agenda-details.css",
-          );
-      }
       await new Promise((resolve) => setTimeout(resolve, 0));
       if (closed) return;
       await WorkTimeApp.services.assets.script(

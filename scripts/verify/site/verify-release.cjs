@@ -695,6 +695,7 @@ async function verify(url) {
     await page.locator("#gameExitButton").click();
     await page.locator("#gameShell").waitFor({ state: "hidden" });
     await page.locator("#musicOpen").click();
+    await page.locator("#musicMiniExpand").click();
     await page.locator("#musicMinimize").click();
     await page.locator("#musicDialog").waitFor({ state: "hidden" });
     await page.goto(new URL("#dev", url).href);
@@ -778,6 +779,7 @@ async function verify(url) {
       ),
     );
     await phone.locator("#musicOpen").tap();
+    await phone.locator("#musicMiniExpand").tap();
     await phone.locator("#musicMinimize").waitFor();
     const menu = phone.locator(".music-management[data-ui=disclosure]");
     await menu.locator("summary[data-ui=summary]").tap();

@@ -1,6 +1,10 @@
 import Button from "antd/es/button";
 import Input from "antd/es/input";
-import { ArrowLeftIcon, SpeakerHighIcon } from "../tabler-icons";
+import {
+  ArrowBarToUpIcon,
+  ArrowLeftIcon,
+  SpeakerHighIcon,
+} from "../tabler-icons";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -21,6 +25,7 @@ interface HeaderProps {
   phonetic: string;
   singleWord: boolean;
   splitWords: boolean;
+  awaitingSyllables?: boolean;
   syllableBreaks?: readonly number[];
   primaryStress?: number;
   toggleSplit?: () => void;
@@ -68,7 +73,10 @@ export function WordHeader({
     <div className="vocabulary-word-header">
       {(p.mode === "recall" || p.revealed) && (
         <>
-          <div className="vocabulary-word-title">
+          <div
+            className="vocabulary-word-title"
+            data-awaiting-syllables={p.awaitingSyllables ? "" : undefined}
+          >
             <h3 className={mini ? "vocabulary-mini-word" : undefined}>
               {p.syllableBreaks && p.toggleSplit ? (
                 <Button
@@ -156,17 +164,15 @@ export function WordHeader({
 export interface MiniProps {
   header: HeaderProps | null;
   streak: number;
-  expand: () => void;
 }
-export function MiniStudy({ header, streak, expand }: MiniProps) {
+export function MiniStudy({ header, streak }: MiniProps) {
+  const expandLabel = t("expand");
   return (
     <>
-      <Button
-        type="text"
-        className="vocabulary-mini-expand"
-        aria-label={t("expand")}
-        onClick={expand}
-        htmlType="button"
+      <div
+        className="vocabulary-mini-hit-area"
+        data-sidebar-app-expand="vocabulary"
+        aria-hidden="true"
       />
       <div className="vocabulary-study-header">
         {header ? (
@@ -182,6 +188,16 @@ export function MiniStudy({ header, streak, expand }: MiniProps) {
           </section>
         )}
       </div>
+      <button
+        type="button"
+        className="vocabulary-mini-expand"
+        data-sidebar-app-expand="vocabulary"
+        aria-label={expandLabel}
+        aria-controls="vocabularyPanel"
+        data-hint-text={expandLabel}
+      >
+        <ArrowBarToUpIcon className="ui-icon" />
+      </button>
     </>
   );
 }

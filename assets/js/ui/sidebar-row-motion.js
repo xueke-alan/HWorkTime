@@ -21,7 +21,7 @@ WorkTimeApp.ui.sidebarRowMotion = (() => {
 
   function play(
     { element, opacity },
-    { entering, direction, delay = 0, distance, departure },
+    { entering, direction, delay = 0, distance, departure, startTime },
   ) {
     const rest = { opacity, translate: "0px 0px" };
     const hidden = hiddenPose(entering ? direction : -direction, distance);
@@ -34,6 +34,7 @@ WorkTimeApp.ui.sidebarRowMotion = (() => {
         easing: timing.easing,
         fill: "both",
       },
+      startTime,
     );
   }
 

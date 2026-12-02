@@ -159,11 +159,6 @@ WorkTimeApp.services.preferences = (() => {
       saveBackupAt(date, automatic) {
         return savePreference({ lastBackupAt: date, ...automatic });
       },
-      saveCalendarMascot(showCalendarMascot) {
-        if (typeof showCalendarMascot !== "boolean")
-          throw Error("Invalid calendar mascot preference");
-        return savePreference({ showCalendarMascot });
-      },
       saveWeatherDays(days) {
         if (![0, 3, 5, 7].includes(days))
           throw Error("Invalid weather display range");

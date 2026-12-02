@@ -107,14 +107,16 @@ function walk(node, predicate) {
   if (predicate(node)) return node;
   return walk(node.props?.children, predicate);
 }
-function harness(initial, component = "button") {
+function harness(initial, component = "button", initiallyHidden = false) {
   let props = initial,
     cursor = 0,
     dirty = false,
+    layoutHidden = initiallyHidden,
     tree;
   const slots = [],
     effects = [],
-    nodes = new Map();
+    nodes = new Map(),
+    resizeObservers = new Set();
   const timers = clock();
   const window = new EventTarget();
   const document = new EventTarget();
@@ -198,8 +200,15 @@ function harness(initial, component = "button") {
       requestAnimationFrame: (run) => timers.set(run, 16),
       cancelAnimationFrame: timers.clear,
       ResizeObserver: class {
-        observe() {}
-        disconnect() {}
+        constructor(callback) {
+          this.callback = callback;
+        }
+        observe() {
+          resizeObservers.add(this.callback);
+        }
+        disconnect() {
+          resizeObservers.delete(this.callback);
+        }
       },
     },
   )(
@@ -223,6 +232,8 @@ function harness(initial, component = "button") {
             : p.className);
       if (!nodes.has(key)) {
         const host = new EventTarget();
+        const attributes = new Map();
+        const width = { left: 30, right: 50 }[key] ?? 100;
         Object.assign(host, {
           value: "",
           files: [],
@@ -230,15 +241,17 @@ function harness(initial, component = "button") {
           focus() {
             this.focused = true;
           },
+          getClientRects: () => (layoutHidden ? [] : [{}]),
           getBoundingClientRect: () => ({
             left: 0,
             top: 0,
             right: 100,
             bottom: 40,
-            width: key === "left" ? 30 : key === "right" ? 50 : 100,
+            width: layoutHidden ? 0 : width,
           }),
           setPointerCapture() {},
-          setAttribute() {},
+          setAttribute: (name, value) => attributes.set(name, value),
+          getAttribute: (name) => attributes.get(name) ?? null,
           contains(target) {
             return target === this;
           },
@@ -282,6 +295,11 @@ function harness(initial, component = "button") {
     dropdown: () => walk(tree, (node) => node.type === FakeDropdown),
     input: () => walk(tree, (node) => node.type === "input"),
     tree: () => tree,
+    resizeLayout(hidden) {
+      layoutHidden = hidden;
+      resizeObservers.forEach((measure) => measure());
+      api.render();
+    },
     async settle() {
       for (let i = 0; i < 8; i++) await Promise.resolve();
       api.render();
@@ -321,6 +339,38 @@ async function verify() {
         React.createElement(Btn, props),
       ),
     );
+  const { WorkspaceReturnButton } = load(
+    "src/workspace/WorkspaceReturnButton.tsx",
+  );
+  const { WorkspaceToolbarIconButton } = load(
+    "src/workspace/WorkspaceToolbarIconButton.tsx",
+  );
+  const { HorizontalRuleIcon } = load("src/tabler-icons.tsx");
+  const returnButton = renderToStaticMarkup(
+    React.createElement(WorkspaceReturnButton, {
+      id: "readerExit",
+      label: "Return",
+      onClick() {},
+    }),
+  );
+  const minimizeButton = renderToStaticMarkup(
+    React.createElement(WorkspaceToolbarIconButton, {
+      id: "readerMinimize",
+      label: "Minimize",
+      icon: React.createElement(HorizontalRuleIcon),
+      disabled: true,
+      onClick() {},
+    }),
+  );
+  for (const markup of [returnButton, minimizeButton]) {
+    assert.match(markup, /data-btn-component=""/);
+    assert.match(markup, /workspace-toolbar-icon-button/);
+    assert.match(markup, /--btn-icon-size:1\.75rem/);
+  }
+  assert.match(returnButton, /href="#icon-calendar-repeat"/);
+  assert.match(minimizeButton, /aria-label="Minimize"/);
+  assert.match(minimizeButton, /disabled=""/);
+  assert.match(minimizeButton, /href="#icon-horizontal-rule"/);
   for (const variant of [
     "bold",
     "solid",
@@ -594,18 +644,23 @@ async function verify() {
   assert.equal(reduced.button().props["data-btn-press"], true);
   reduced.cleanup();
 
-  const s = harness(
-    {
-      main: { children: "main" },
-      left: { children: "left" },
-      right: { children: "right" },
-    },
-    "split",
+  const splitProps = {
+    main: { children: "main" },
+    left: { children: "left" },
+    right: { children: "right" },
+  };
+  const splitRoot = (instance) =>
+    walk(instance.tree(), (node) => node.props?.className === "hw-btn-split");
+  const s = harness(splitProps, "split");
+  assert.equal(
+    splitRoot(s).props.style["--btn-available"],
+    "calc(100% - 80px)",
   );
-  const container = () =>
-    walk(s.tree(), (node) => node.props?.className === "hw-btn-split");
-  assert.equal(container().props.style["--btn-available"], "calc(100% - 80px)");
-  assert.equal(container().props.style["--btn-offset"], "-10px");
+  assert.equal(splitRoot(s).props.style["--btn-offset"], "-10px");
+  s.resizeLayout(true);
+  assert.equal(splitRoot(s).props.style["--btn-offset"], "-10px");
+  s.resizeLayout(false);
+  assert.equal(splitRoot(s).props.style["--btn-offset"], "-10px");
   walk(
     s.tree(),
     (node) => node.props?.["data-btn-side"] === "right",
@@ -618,13 +673,27 @@ async function verify() {
     right: { children: "right" },
     rightVisible: false,
   });
-  assert.equal(container().props.style["--btn-available"], "calc(100% - 30px)");
+  assert.equal(
+    splitRoot(s).props.style["--btn-available"],
+    "calc(100% - 30px)",
+  );
   assert.equal(s.nodes.get("button").focused, true);
   s.config.direction = "rtl";
   s.render();
-  assert.equal(container().props.style["--btn-offset"], "-15px");
+  assert.equal(splitRoot(s).props.style["--btn-offset"], "-15px");
   s.cleanup();
   assert.equal(s.timers.count, 0);
+
+  const hidden = harness(splitProps, "split", true);
+  const hiddenRoot = hidden.nodes.get("hw-btn-split");
+  hidden.timers.advance(16);
+  assert.equal(hiddenRoot.getAttribute("data-btn-ready"), null);
+  hidden.resizeLayout(false);
+  assert.equal(splitRoot(hidden).props.style["--btn-offset"], "-10px");
+  assert.equal(hiddenRoot.getAttribute("data-btn-ready"), null);
+  hidden.timers.advance(16);
+  assert.equal(hiddenRoot.getAttribute("data-btn-ready"), "true");
+  hidden.cleanup();
 
   let unmounts = 0;
   const rendered = [];

@@ -449,11 +449,6 @@ body .notification-empty {
   background: var(--theme-accent-deep, #155943);
   border-color: var(--theme-edge, #0e4834);
 }
-.nextday-toggle[aria-pressed="true"]:focus-visible {
-  box-shadow:
-    inset 0 0 0 1px #ffffff30,
-    0 2px 7px rgba(var(--theme-rgb, 21, 89, 67), 0.14902);
-}
 .nextday-toggle[aria-pressed="true"]:active:not(:disabled) {
   background: var(--theme-accent-deep, #0e4834);
 }
@@ -792,24 +787,6 @@ body .editor #dayForm .day-action-row #dayLeaveArea { position: static; }
   .editor {
     --editor-column-gutter: 18px;
   }
-  .editor-mode-header {
-    flex: none;
-    min-height: var(--column-header-height);
-    height: var(--column-header-height);
-    margin: calc(-1 * var(--editor-gutter)) calc(-1 * var(--editor-gutter)) 0;
-    padding: 0 var(--editor-gutter);
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    border-bottom: 1px solid var(--line);
-  }
-  .editor-day-header .editor-date {
-    margin-top: 2px;
-  }
-  .batch-editor-header h2 {
-    margin: 0;
-    font-size: 19px;
-  }
 }
 @media (min-width: 1800px) and (min-height: 900px) {
   .editor {
@@ -940,13 +917,6 @@ body .time-template-chip .template-edit.icon-only {
 .editor #batchCalculateEnd .ui-icon {
   width: 18px;
   height: 18px;
-}
-.editor .batch-editor-header {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
 }
 body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).nextday-toggle,
 body #batchCalculateEnd {
@@ -1306,21 +1276,6 @@ body .editor #dayForm .day-action-row #dayLeaveArea {
   align-self: center;
   line-height: 1;
 }
-body .editor .editor-mode-header {
-  min-height: 2.428571rem;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-}
-body .editor .editor-day-header .editor-date,
-body .editor .batch-editor-header h2 {
-  width: 100%;
-  margin: 0;
-  font-size: 1.571429rem;
-  font-weight: 650;
-  line-height: 1.3;
-  text-align: center;
-}
 #dayPreview .preview-employment {
   grid-column: 3;
   margin-inline-start: 0;
@@ -1396,8 +1351,7 @@ body .editor #settingsForm .settings-requirement label { margin: 0; }
 @media(max-width:1150px) {
   body .workspace > .editor #settingsDialog.settings-sidebar-pane[open] { height: 80dvh; min-height: 32rem; }
 }
-body .editor #settingsDialog .dialog-head,
-body .editor .page-settings-header {
+body .editor #settingsDialog .dialog-head {
   height: var(--column-header-height);
   min-height: var(--column-header-height);
   padding: 0 1rem;
@@ -1405,8 +1359,7 @@ body .editor .page-settings-header {
   align-items: center;
   text-align: center;
 }
-body .editor #settingsDialog .dialog-head h2,
-body .editor .page-settings-header h2 {
+body .editor #settingsDialog .dialog-head h2 {
   width: 100%;
   margin: 0;
   font-size: 1.571429rem;
@@ -1439,8 +1392,7 @@ body .editor #settingsForm .settings-work-time .field { margin-top: 14px; }
   body .editor #settingsForm .settings-work-time .field { margin-top: 0.928571rem; }
 }
 @media (max-width: 1150px) {
-  body .editor #settingsDialog .dialog-head,
-  body .editor .page-settings-header {
+  body .editor #settingsDialog .dialog-head {
     height: auto;
     min-height: 0;
     padding: var(--editor-gutter) var(--editor-gutter) 0;
@@ -1512,22 +1464,9 @@ body .editor #settingsForm .requirements-unit {
   padding-inline-start: 8px;
 }
 
-/* Page settings share the editor area while the lower tabs remain available. */
-body .workspace > .editor.is-vocabulary-open { display: flex; flex-direction: column; overflow: hidden; }
-body .editor.is-vocabulary-open:not(.is-settings-open):not(.is-page-settings-open):not(.is-vocabulary-expanding)  :is(.editor-content, #agendaEditor) { display: none !important; }
-body .editor.is-vocabulary-open:not(.is-settings-open):not(.is-page-settings-open)  .date-info-area { display: flex; position: static; inset: auto; z-index: auto; flex: 1 1 0; height: auto; min-height: 0; max-height: none; overflow: hidden; border: 0; border-radius: 0; box-shadow: none; pointer-events: auto; }
-body .editor.is-vocabulary-open .agenda-drawer-grip { display: none !important; }
-body .editor.is-vocabulary-open:is(.is-settings-open, .is-page-settings-open) > .date-info-area { display: none !important; }
-body .editor.is-vocabulary-open  .notification-tabs { flex: none; }
-body .editor.is-vocabulary-open #toolsPanel { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; padding: 0; }
-body .editor #vocabularyPanel { min-width: 0; min-height: 0; flex: 1; overflow-y: auto; }
-@media (max-width: 1150px) {
-  body .workspace > .editor.is-vocabulary-open { height: 80dvh; min-height: 32rem; }
-}
 body .editor.is-page-settings-open  .editor-content { display: none !important; }
 body .editor .page-settings-pane[hidden] { display: none !important; }
 body .editor .page-settings-pane { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
-body .editor .page-settings-header { display: flex; flex: none; width: 100%; margin: 0; }
 body .editor .page-settings-body { flex: 1; min-height: 0; overflow-y: auto; padding: 1rem var(--editor-gutter); font-size: var(--text-small); }
 body .editor .settings-content-divider {
   border: 0;

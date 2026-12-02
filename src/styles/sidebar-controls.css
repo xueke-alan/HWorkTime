@@ -139,26 +139,27 @@ body .editor .editor-time-fields {
   align-items: end;
 }
 body .editor .work-schedule-settings h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
   margin: 0 0 8px;
   color: var(--ink);
-  font-size: 16px;
-  font-weight: 650;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
 }
-body .editor .current-schedule-times {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: 4px 10px;
-  margin: 0;
+body .editor .work-schedule-settings h3 > svg {
+  flex: none;
+  /* At 20px the strokes end about one pixel above the SVG baseline. */
+  position: relative;
+  inset-block-start: 1px;
 }
-body .editor .current-schedule-times dt {
-  color: var(--muted);
-  overflow-wrap: anywhere;
+body .editor #scheduleWorkHoursTitle > svg {
+  color: #19876b;
 }
-body .editor .current-schedule-times dd {
-  margin: 0;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+body .editor #overtimeRequirementsTitle > svg {
+  color: #c87318;
 }
 body .editor .work-schedule-settings fieldset {
   min-inline-size: 0;
@@ -166,33 +167,33 @@ body .editor .work-schedule-settings fieldset {
   margin: 0;
   padding: 0;
 }
-body .editor .schedule-work-header {
+body .editor :is(.schedule-work-header, .schedule-apply-row) {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
-  gap: 6px 8px;
-  margin-block-end: 8px;
+  gap: 4px 8px;
 }
-body .editor .schedule-work-header > h3 {
-  margin: 0;
+body .editor .schedule-work-header {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-body .editor .schedule-work-header > #scheduleEditToggle {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  position: relative;
-  inset-block-end: 4px;
+body .editor #scheduleWorkHoursFields > .label {
+  display: block;
+  margin-block-end: 4px;
 }
 body .editor #scheduleEditToggle[data-editing="true"] {
   --ant-btn-solid-bg-color: color-mix(in srgb, var(--amber) 94%, black);
   --ant-btn-solid-bg-color-hover: color-mix(in srgb, var(--amber) 88%, black);
   --ant-btn-solid-bg-color-active: color-mix(in srgb, var(--amber) 82%, black);
 }
-body .editor :is(#scheduleEditFields, #overtimeRequirementsFields):disabled {
+body .editor .work-schedule-settings fieldset:disabled {
   opacity: 0.65;
   cursor: not-allowed;
 }
-body .editor :is(#scheduleEditFields, #overtimeRequirementsFields):disabled * {
+body .editor .work-schedule-settings fieldset:disabled * {
   pointer-events: none;
+}
+body .editor #scheduleConfirm {
+  --btn-gap: 4px;
+  padding-inline: 6px;
 }
 body .editor #scheduleConfirm:disabled {
   color: var(--muted);
@@ -211,18 +212,34 @@ body .editor #breaksList .time-input {
   --time-inline-padding: 2px;
 }
 body .editor .schedule-apply-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: center;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
   margin-block-start: 12px;
 }
-body .editor .schedule-apply-row .date-input {
-  --date-height: var(--input-height);
+body .editor .schedule-apply-row > #scheduleRangeChoiceLabel {
+  grid-column: 2 / -1;
 }
-body .editor .schedule-apply-row #scheduleConfirm {
-  grid-column: 1 / -1;
-  justify-self: end;
+body .editor #scheduleApplyFields:disabled .hw-combobox {
+  /* The fieldset already dims the entire row. */
+  opacity: 1;
+}
+body .editor .schedule-apply-row .number-input {
+  --number-height: var(--input-height);
+  --number-accent: var(--number-border);
+  --number-text-offset: 0px;
+  grid-template: 22px / 0 minmax(0, 1fr) 1em;
+  align-content: center;
+  gap: 0;
+  padding-inline: 6px;
+  font: 700 16px/22px var(--font-ui);
+}
+body .editor .schedule-apply-row .number-input-native {
+  --number-text-offset: -2px;
+  caret-color: transparent;
+  cursor: default;
+}
+body .editor .schedule-apply-row .number-input-unit {
+  color: var(--muted);
+  font-weight: inherit;
 }
 body .editor .work-schedule-settings .warnings:empty {
   display: none;
@@ -331,13 +348,6 @@ body
   )::after {
   opacity: 1;
 }
-body .editor .theme-grid .theme-card:has(:focus-visible) {
-  outline: none;
-}
-body .editor .theme-grid .theme-card:has(:focus-visible)::after {
-  outline: 1px dashed var(--theme-option-color);
-  outline-offset: -1px;
-}
 body .editor .theme-swatch {
   position: relative;
   z-index: 1;
@@ -345,13 +355,6 @@ body .editor .theme-swatch {
 }
 body .editor .theme-save-notice:empty {
   display: none;
-}
-body .editor .calendar-mascot-setting {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 36px;
 }
 body .editor .time-template-area {
   --template-control-height: 32px;
@@ -725,11 +728,9 @@ body
   outline: none;
   box-shadow: none;
 }
-body .editor :is(.reader-book-open, .vocabulary-mini-expand) {
+body .editor .reader-book-open {
   height: auto;
   white-space: normal;
-}
-body .editor .reader-book-open {
   min-height: 100px;
   padding: 0;
   text-align: start;
@@ -746,8 +747,4 @@ body .editor .agenda-schedule-toggle {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-body .editor .vocabulary-mini-expand {
-  border: 0;
-  background: transparent;
 }

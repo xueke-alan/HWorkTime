@@ -1,14 +1,11 @@
-import Switch from "antd/es/switch";
 import Radio from "antd/es/radio";
 import { useState, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { useLanguage } from "../ApplicationTheme";
 import Label from "../components/Label";
 import Select from "../components/Select";
-import { showCalendarMascot } from "./CalendarMascot";
 
-type PreferenceKey =
-  "language" | "weatherDays" | "pageTheme" | "showCalendarMascot";
-type PreferenceValue = string | number | boolean;
+type PreferenceKey = "language" | "weatherDays" | "pageTheme";
+type PreferenceValue = string | number;
 function usePreference<T extends PreferenceValue>(
   key: PreferenceKey,
   read: () => T,
@@ -57,36 +54,6 @@ const currentTheme = () =>
 const currentLanguage = () => WorkTimeApp.i18n.preference;
 const currentWeather = () =>
   WorkTimeApp.services.preferences.page.state.weatherDays ?? 5;
-
-export function CalendarMascotSetting() {
-  useLanguage();
-  const { t } = WorkTimeApp.i18n;
-  const { saveCalendarMascot } = WorkTimeApp.services.preferences.page;
-  const setting = usePreference(
-    "showCalendarMascot",
-    showCalendarMascot,
-    saveCalendarMascot,
-  );
-  return (
-    <div>
-      <div className="calendar-mascot-setting">
-        <label id="calendarMascotLabel" htmlFor="calendarMascotSwitch">
-          {t("calendarMascot.show")}
-        </label>
-        <Switch
-          id="calendarMascotSwitch"
-          aria-labelledby="calendarMascotLabel"
-          checked={setting.value}
-          disabled={setting.busy}
-          onChange={setting.save}
-        />
-      </div>
-      <p className="theme-save-notice" role="status">
-        {setting.failed && t("calendarMascot.saveFailed")}
-      </p>
-    </div>
-  );
-}
 
 export function ThemeSetting() {
   useLanguage();

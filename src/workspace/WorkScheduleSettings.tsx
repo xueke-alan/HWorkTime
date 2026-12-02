@@ -2,12 +2,12 @@ import Button from "antd/es/button";
 import { useRef } from "react";
 import { useLanguage } from "../ApplicationTheme";
 import Btn from "../components/Btn";
-import DateInput from "../components/DateInput";
+import NumberInput from "../components/NumberInput";
 import Select from "../components/Select";
 import TimeInput, { type TimeInputHandle } from "../components/TimeInput";
 import TimeRange from "../components/TimeRange";
 import { useTimeRange } from "../components/time-range";
-import { CheckIcon } from "../tabler-icons";
+import { AdjustmentsPlusIcon, CheckIcon, ClockEditIcon } from "../tabler-icons";
 import { NumberField } from "./number-field";
 import {
   scheduleRangeChoice,
@@ -35,43 +35,53 @@ export default function WorkScheduleSettings() {
 
   return (
     <div className="page-settings-body work-schedule-settings">
-      <section aria-labelledby="currentScheduleTitle">
-        <h3 id="currentScheduleTitle">今日排班时间</h3>
-        <dl className="current-schedule-times">
-          <dt data-i18n-text='{"0":"settings.workHours"}'>上下班时间</dt>
-          <dd id="currentScheduleWork" />
-          <dt data-i18n-text='{"0":"settings.breakHours"}'>休息时段</dt>
-          <dd id="currentScheduleBreaks" />
-        </dl>
-      </section>
-      <hr className="settings-content-divider" />
       <form
         id="settingsForm"
         ref={form}
-        aria-labelledby="editScheduleTitle"
+        aria-labelledby="scheduleWorkHoursTitle"
         noValidate
       >
+        <h3 id="scheduleWorkHoursTitle">
+          <ClockEditIcon size={20} />
+          <span>{t("settings.editWorkScheduleTitle")}</span>
+        </h3>
         <div className="schedule-work-header">
-          <h3
-            id="editScheduleTitle"
-            data-i18n-text='{"0":"settings.editSchedule"}'
-          >
-            修改排班时间
-          </h3>
-          <span
-            id="scheduleWorkHoursTitle"
-            className="label"
-            data-i18n-text='{"0":"settings.workHours"}'
-          >
-            上下班时间
-          </span>
+          <fieldset id="scheduleWorkHoursFields" disabled>
+            <span id="scheduleWorkHoursLabel" className="label">
+              {t("settings.workHours")}
+            </span>
+            <TimeRange
+              labelledBy="scheduleWorkHoursLabel"
+              start={
+                <TimeInput
+                  id="standardStart"
+                  ref={startTime}
+                  onChange={advanceToEnd}
+                  aria-label="标准上班时间"
+                  data-i18n-aria-label="copy.ab9e21f1dc"
+                  enterUsesPlaceholder
+                  required
+                />
+              }
+              end={
+                <TimeInput
+                  id="standardEnd"
+                  ref={endTime}
+                  aria-label="标准下班时间"
+                  data-i18n-aria-label="copy.7af358a422"
+                  enterUsesPlaceholder
+                  required
+                />
+              }
+            />
+          </fieldset>
           <Button
             id="scheduleEditToggle"
             htmlType="button"
             type="primary"
             size="large"
             className="hw-button ui-button"
-            aria-controls="scheduleEditFields"
+            aria-controls="scheduleWorkHoursFields scheduleEditFields scheduleApplyFields"
           >
             <svg className="ui-icon" aria-hidden="true">
               <use href="#icon-edit" />
@@ -82,70 +92,46 @@ export default function WorkScheduleSettings() {
           </Button>
         </div>
         <fieldset id="scheduleEditFields" disabled>
-          <TimeRange
-            labelledBy="scheduleWorkHoursTitle"
-            start={
-              <TimeInput
-                id="standardStart"
-                ref={startTime}
-                onChange={advanceToEnd}
-                aria-label="标准上班时间"
-                data-i18n-aria-label="copy.ab9e21f1dc"
-                enterUsesPlaceholder
-                required
-              />
-            }
-            end={
-              <TimeInput
-                id="standardEnd"
-                ref={endTime}
-                aria-label="标准下班时间"
-                data-i18n-aria-label="copy.7af358a422"
-                enterUsesPlaceholder
-                required
-              />
-            }
-          />
           <div id="breaksList">
             <BreakFields />
           </div>
+        </fieldset>
+        <fieldset id="scheduleApplyFields" disabled>
           <div className="schedule-apply-row">
-            <div className="schedule-time-field">
-              <label className="label" htmlFor="scheduleRangeDate">
-                {t("settings.scheduleTargetDate")}
-              </label>
-              <DateInput
-                id="scheduleRangeDate"
-                placeholder="YYYY-MM-DD"
-                readOnly
-              />
-            </div>
-            <div className="schedule-time-field">
-              <label
-                id="scheduleRangeChoiceLabel"
-                className="label"
-                htmlFor="scheduleRangeChoice"
-              >
-                {t("settings.scheduleEditMode")}
-              </label>
-              <Select<ScheduleRangeChoice>
-                id="scheduleRangeChoice"
-                value={range}
-                disabled={rangeDisabled}
-                aria-labelledby="scheduleRangeChoiceLabel"
-                options={[
-                  { value: "day", label: t("settings.scheduleDay") },
-                  { value: "week", label: t("settings.scheduleWeek") },
-                  { value: "future", label: t("settings.scheduleFuture") },
-                ]}
-                onChange={(value) => {
-                  if (value === undefined || scheduleRangeChoice.disabled)
-                    return;
-                  scheduleRangeChoice.value = value;
-                  form.current?.dispatchEvent(new Event("change"));
-                }}
-              />
-            </div>
+            <label className="label" htmlFor="scheduleWorkDuration">
+              {t("settings.workDuration")}
+            </label>
+            <label
+              id="scheduleRangeChoiceLabel"
+              className="label"
+              htmlFor="scheduleRangeChoice"
+            >
+              {t("settings.scheduleEditMode")}
+            </label>
+            <NumberInput
+              id="scheduleWorkDuration"
+              readOnly
+              tabIndex={-1}
+              precision={1}
+              placeholder="—"
+              unit="h"
+            />
+            <Select<ScheduleRangeChoice>
+              id="scheduleRangeChoice"
+              value={range}
+              disabled={rangeDisabled}
+              aria-labelledby="scheduleRangeChoiceLabel"
+              options={[
+                { value: "day", label: t("settings.scheduleDay") },
+                { value: "week", label: t("settings.scheduleWeek") },
+                { value: "future", label: t("settings.scheduleFuture") },
+              ]}
+              onChange={(value) => {
+                if (value === undefined || scheduleRangeChoice.disabled) return;
+                scheduleRangeChoice.value = value;
+                form.current?.dispatchEvent(new Event("change"));
+              }}
+            />
             <Btn
               id="scheduleConfirm"
               htmlType="submit"
@@ -165,11 +151,9 @@ export default function WorkScheduleSettings() {
         id="overtimeRequirementsForm"
         aria-labelledby="overtimeRequirementsTitle"
       >
-        <h3
-          id="overtimeRequirementsTitle"
-          data-i18n-text='{"0":"copy.aa0a705310"}'
-        >
-          动态加班要求
+        <h3 id="overtimeRequirementsTitle">
+          <AdjustmentsPlusIcon size={20} />
+          <span>{t("copy.aa0a705310")}</span>
         </h3>
         <fieldset id="overtimeRequirementsFields">
           <div className="settings-requirement-labels">

@@ -58,18 +58,17 @@ WorkTimeApp.games.register({
     let knownPlays = [];
     let timeoutDraw = null;
     let busy = false;
-    let playingSeat = null;
+    let computerPlay = null;
     let draft = null;
     let boardColumn = 0;
     let boardRow = 0;
     let boardZoom = 1;
     let boardView = null;
-    let selected = null;
+    const selected = new Set();
     let handSort = rackLayout?.mode ?? "runs";
     let rackSortPending = false;
-    let drag = null;
     let boardPan = null;
-    let ignoreDragClick = false;
+    let ignorePanClick = false;
 
     function node(tag, className, parent, label) {
       const element = document.createElement(tag);
@@ -161,7 +160,7 @@ WorkTimeApp.games.register({
     });
 
     function makeDraft(cells = new Map(committedCells), choice = null) {
-      selected = null;
+      selected.clear();
       const placed = new Set(cells.values());
       draft = {
         cells,
@@ -184,7 +183,7 @@ WorkTimeApp.games.register({
     const editable = () =>
       state &&
       !blocked() &&
-      playingSeat === null &&
+      !computerPlay &&
       state.turn === 0 &&
       !rules.finished(state) &&
       !rules.checking(state);
@@ -207,9 +206,8 @@ WorkTimeApp.games.register({
       timer = null;
       tick = null;
       busy = false;
-      playingSeat = null;
       engine.cancel();
-      clearDrag();
+      clearBoardInteraction();
       clearFlights();
     }
 
@@ -261,10 +259,22 @@ WorkTimeApp.games.register({
       const move = { type: action.type, seat: state.turn };
       if (action.type === "play") {
         knownPlays = [];
-        committedCells =
-          state.turn === 0
-            ? draft.cells
-            : grid.arrange(next.board, committedCells);
+        if (state.turn === 0) committedCells = draft.cells;
+        else {
+          const previous = committedCells;
+          committedCells = grid.arrange(next.board, previous);
+          const steps = grid.playSteps(previous, committedCells);
+          computerPlay = {
+            seat: state.turn,
+            handCount: state.hands[state.turn].length,
+            opened: state.opened[state.turn],
+            faces: { ...state.faces },
+            cells: new Map(previous),
+            slots: new Set([...previous.keys(), ...steps.map(({ to }) => to)]),
+            steps,
+            index: 0,
+          };
+        }
       }
       if (state.turn === 0) {
         timeoutDraw =
@@ -281,7 +291,7 @@ WorkTimeApp.games.register({
       clock = newClock();
       makeDraft();
       save();
-      render(undefined, move);
+      render(undefined, computerPlay ? undefined : move);
       schedule();
       return true;
     }
@@ -302,7 +312,7 @@ WorkTimeApp.games.register({
     }
 
     function renderClock() {
-      countdown.hidden = !clock || setup || paused || playingSeat !== null;
+      countdown.hidden = !clock || setup || paused || Boolean(computerPlay);
       if (countdown.hidden) return;
       const seconds = Math.ceil(remaining() / 1000);
       countdown.textContent = t("timeLeft", { seconds });
@@ -323,15 +333,59 @@ WorkTimeApp.games.register({
       return true;
     }
 
-    function schedule() {
-      if (
-        blocked() ||
-        busy ||
-        playingSeat !== null ||
-        !state ||
-        rules.finished(state)
-      )
+    function computerThinkTime(view, action, variation) {
+      const pause = Math.floor(variation * 850);
+      if (action?.type !== "play" || !Array.isArray(action.board))
+        return 1800 + pause;
+
+      const nextTile = new Map();
+      for (const group of action.board)
+        if (Array.isArray(group))
+          group.forEach((id, index) => nextTile.set(id, group[index + 1]));
+      const added = view.hand.filter((id) => nextTile.has(id)).length;
+      const rearranged = view.board.filter((group) =>
+        group.slice(1).some((id, index) => nextTile.get(group[index]) !== id),
+      ).length;
+      return (
+        3000 +
+        Math.min(3000, Math.max(0, added - 1) * 180 + rearranged * 1000) +
+        pause
+      );
+    }
+
+    function playComputerStep() {
+      timer = null;
+      if (blocked() || !computerPlay) return;
+      const { steps, index, seat, cells, faces } = computerPlay;
+      const step = steps[index];
+      if (!step) {
+        computerPlay = null;
+        render();
+        schedule();
         return;
+      }
+
+      const { id, from, to } = step;
+      if (from === undefined) computerPlay.handCount--;
+      else cells.delete(from);
+      cells.set(to, id);
+      if (rules.tiles[id].joker && to === grid.slotFor(committedCells, id))
+        faces[id] = state.faces[id];
+      computerPlay.index++;
+
+      if (boardView?.geometry) revealSlot(to);
+      const duration = steps.length > 10 ? 250 : 400;
+      render(undefined, { type: "computer-step", seat, id, duration });
+      timer = setTimeout(playComputerStep, duration + 70);
+    }
+
+    function schedule() {
+      if (blocked() || busy || !state) return;
+      if (computerPlay) {
+        if (timer === null) timer = setTimeout(playComputerStep, 0);
+        return;
+      }
+      if (rules.finished(state)) return;
       if (rules.checking(state)) {
         busy = true;
         const views = state.hands.map((_, seat) => rules.view(state, seat));
@@ -357,10 +411,11 @@ WorkTimeApp.games.register({
       if (!state.turn) return;
       busy = true;
       const turn = state;
-      const readyAt = performance.now() + 1000;
+      const started = performance.now();
+      const variation = Math.random();
       const view = rules.view(turn);
 
-      function afterThinking(play) {
+      function afterThinking(action, play) {
         function applyMove() {
           timer = null;
           if (blocked() || state !== turn) return;
@@ -368,14 +423,18 @@ WorkTimeApp.games.register({
           play();
         }
         if (blocked() || state !== turn) return;
-        const wait = Math.ceil(readyAt - performance.now());
-        if (wait > 0) timer = setTimeout(applyMove, wait);
+        const elapsed = performance.now() - started;
+        const wait = Math.ceil(
+          computerThinkTime(view, action, variation) - elapsed,
+        );
+        const delay = clock ? Math.min(wait, remaining() - 100) : wait;
+        if (delay > 0) timer = setTimeout(applyMove, delay);
         else applyMove();
       }
 
       function requestMove() {
         engine.request([view], turn.difficulty, ([action], fallbackUsed) => {
-          afterThinking(() => {
+          afterThinking(action, () => {
             degraded = fallbackUsed;
             if (!commit(action)) {
               degraded = true;
@@ -387,7 +446,7 @@ WorkTimeApp.games.register({
 
       const known = knownPlays[turn.turn];
       if (known) {
-        afterThinking(() => {
+        afterThinking(known, () => {
           if (commit(known)) return;
           knownPlays = [];
           busy = true;
@@ -482,7 +541,7 @@ WorkTimeApp.games.register({
       el.setAttribute("aria-label", label);
       if (!action) el.setAttribute("role", "img");
       if (action === "select")
-        el.setAttribute("aria-pressed", String(selected === id));
+        el.setAttribute("aria-pressed", String(selected.has(id)));
       const mark = node("span", "tm-glyph", el);
       mark.setAttribute("aria-hidden", "true");
       node("span", "tm-rank", el, joker ? markText : String(rank)).setAttribute(
@@ -521,30 +580,42 @@ WorkTimeApp.games.register({
       flightLayer.replaceChildren();
     }
 
-    function visibleRect(tile) {
+    function visibleRect(tile, allowBoardEdge = false) {
       const rect = tile.getBoundingClientRect();
-      const clip = tile
-        .closest(`.tm-groups, ${scrollRegions.join(",")}, .game-content`)
-        ?.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      const region = tile.closest(
+        `.tm-groups, ${scrollRegions.join(",")}, .game-content`,
+      );
+      const clip = region?.getBoundingClientRect();
       if (
-        !rect.width ||
-        !rect.height ||
-        (clip &&
-          (rect.right <= clip.left ||
-            rect.left >= clip.right ||
-            rect.bottom <= clip.top ||
-            rect.top >= clip.bottom))
-      )
-        return null;
+        clip &&
+        (rect.right <= clip.left ||
+          rect.left >= clip.right ||
+          rect.bottom <= clip.top ||
+          rect.top >= clip.bottom)
+      ) {
+        if (!allowBoardEdge || !region.classList.contains("tm-groups"))
+          return null;
+        const { width, height } = rect;
+        return {
+          left: Math.max(clip.left, Math.min(rect.left, clip.right - width)),
+          top: Math.max(clip.top, Math.min(rect.top, clip.bottom - height)),
+          width,
+          height,
+        };
+      }
       return rect;
     }
 
-    function captureTiles() {
+    function captureTiles(move) {
       const tiles = new Map();
       for (const tile of body.querySelectorAll("[data-tile-id]")) {
         const id = tile.dataset.tileId;
+        if (move?.type === "computer-step" && Number(id) !== move.id) continue;
         const flying = flights.get(id)?.effect?.target;
-        const rect = flying?.getBoundingClientRect() ?? visibleRect(tile);
+        const rect =
+          flying?.getBoundingClientRect() ??
+          visibleRect(tile, move?.type === "computer-step");
         tiles.set(id, { rect });
       }
       const stock = body.querySelector(".tm-stock-back");
@@ -560,8 +631,7 @@ WorkTimeApp.games.register({
 
     function flyTiles(before, move) {
       const surface = root.getBoundingClientRect();
-      const duration = move?.seat > 0 ? 480 : move?.origin ? 140 : 255;
-      const arrivals = new Map();
+      const duration = move?.duration ?? (move?.seat > 0 ? 480 : 255);
       const atSeat = (seat, tile) =>
         seat && {
           left: seat.left + (seat.width - tile.width * 0.55) / 2,
@@ -570,15 +640,7 @@ WorkTimeApp.games.register({
           height: tile.height * 0.55,
         };
 
-      function fly(
-        id,
-        face,
-        destination,
-        from,
-        to,
-        delay = 0,
-        flightDuration = duration,
-      ) {
+      function fly(id, face, destination, from, to) {
         if (
           !from ||
           !to ||
@@ -593,17 +655,22 @@ WorkTimeApp.games.register({
         ghost.disabled = false;
         ghost.classList.remove("tm-in-flight");
         ghost.classList.add("tm-flying-tile");
-        const scale = face
-          .closest(".tm-groups")
-          ?.style.getPropertyValue("--tm-board-scale");
-        if (scale) ghost.style.setProperty("--tm-board-scale", scale);
+        const board = face.closest(".tm-groups");
+        if (board) {
+          ghost.classList.add("tm-board-flight");
+          ghost.style.setProperty(
+            "--tm-board-scale",
+            board.style.getPropertyValue("--tm-board-scale"),
+          );
+        } else if (face.closest(".tm-rack-tiles")) {
+          ghost.classList.add("tm-rack-flight");
+        }
         Object.assign(ghost.style, {
           left: `${to.left - surface.left}px`,
           top: `${to.top - surface.top}px`,
           width: `${to.width}px`,
           height: `${to.height}px`,
         });
-        if (delay) ghost.style.opacity = "0";
         flightLayer.append(ghost);
         destination?.classList.add("tm-in-flight");
         const transform = `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`;
@@ -613,10 +680,9 @@ WorkTimeApp.games.register({
             { transform: "none", opacity: destination ? 1 : 0 },
           ],
           {
-            duration: flightDuration,
-            delay,
+            duration,
             easing: "cubic-bezier(.22,.7,.2,1)",
-            fill: delay ? "forwards" : "both",
+            fill: "both",
           },
         );
         flights.set(id, animation);
@@ -625,27 +691,23 @@ WorkTimeApp.games.register({
           flights.delete(id);
           ghost.remove();
           destination?.classList.remove("tm-in-flight");
-          if (playingSeat !== null && !flights.size) render();
         };
-        return true;
       }
 
       for (const tile of body.querySelectorAll("[data-tile-id]")) {
         const id = tile.dataset.tileId;
+        if (move?.type === "computer-step" && Number(id) !== move.id) continue;
         const to = visibleRect(tile);
         if (!to) continue;
         const previous = before.tiles.get(id);
         const from = previous
           ? previous.rect
-          : move?.type === "play"
+          : move?.type === "play" || move?.type === "computer-step"
             ? atSeat(before.seats[move.seat], to)
             : move?.type === "draw"
               ? before.stockRect
               : null;
-        const movement = [id, tile, tile, from, to];
-        if (playingSeat !== null && !previous)
-          arrivals.set(Number(id), movement);
-        else fly(...movement);
+        fly(id, tile, tile, from, to);
       }
       if (move?.type === "draw" && move.seat > 0 && before.stockRect) {
         fly(
@@ -655,19 +717,6 @@ WorkTimeApp.games.register({
           before.stockRect,
           atSeat(before.seats[move.seat], before.stockRect),
         );
-      }
-      if (arrivals.size) {
-        const tileDuration = 300;
-        let delay = flights.size ? duration : 0;
-        for (const group of grid.groups(committedCells)) {
-          const start = delay;
-          for (const id of group) {
-            const movement = arrivals.get(id);
-            if (movement && fly(...movement, delay, tileDuration))
-              delay += tileDuration;
-          }
-          if (delay > start) delay += 140;
-        }
       }
     }
 
@@ -746,6 +795,7 @@ WorkTimeApp.games.register({
 
     function renderBoard() {
       const { rows, geometry } = boardView;
+      const cells = computerPlay?.cells ?? draft.cells;
       const {
         columnStart,
         rowStart,
@@ -759,12 +809,13 @@ WorkTimeApp.games.register({
       sizeBoard();
       const invalid = new Set(
         grid
-          .groups(draft.cells)
+          .groups(cells)
           .filter((group) => !rules.groupKind(group))
           .flat(),
       );
       const hand = new Set(state.hands[0]);
       const active = !!editable();
+      const placing = active && selected.size > 0;
       let tabStop;
       let firstAllowed;
       for (let row = firstRow; row <= lastRow; row++) {
@@ -772,20 +823,25 @@ WorkTimeApp.games.register({
           const slot = grid.slotForCell(row, col);
           const displayRow = row - rowStart + 1;
           const displayColumn = col - columnStart + 1;
-          const id = draft.cells.get(slot);
-          const cell =
-            active && selected !== null
-              ? button(canvas, "cell", "", false, slot)
-              : node("span", "", canvas);
+          const id = cells.get(slot);
+          const cell = placing
+            ? button(canvas, "cell", "", false, slot)
+            : node("span", "", canvas);
           cell.className = "tm-cell";
           cell.dataset.slot = slot;
           cell.style.gridArea = displayRow + " / " + displayColumn;
-          if (active && selected !== null) {
+          if (placing) {
             cell.setAttribute(
               "aria-label",
               t("cell", { row: displayRow, column: displayColumn }),
             );
-            const allowed = canMove(selected, slot);
+            const allowed = grid.canPlaceSelection(
+              draft.cells,
+              selected,
+              slot,
+              geometry,
+              draft.locked,
+            );
             cell.dataset.allowed = String(allowed);
             cell.setAttribute("aria-disabled", String(!allowed));
             cell.tabIndex = -1;
@@ -813,7 +869,7 @@ WorkTimeApp.games.register({
       const focusCell = tabStop ?? firstAllowed;
       if (focusCell) focusCell.tabIndex = 0;
       const empty = node("p", "tm-board-hint", rows, t("emptyBoard"));
-      empty.hidden = draft.cells.size > 0;
+      empty.hidden = cells.size > 0;
     }
 
     function rememberBoard() {
@@ -909,10 +965,11 @@ WorkTimeApp.games.register({
       boardView.referenceTileWidth =
         body.querySelector(".tm-stock-back").offsetWidth || 60;
       rememberBoard();
+      clearPlacementPreview();
       boardView.geometry = grid.geometry(
         rows.clientWidth,
         rows.clientHeight,
-        draft.cells.keys(),
+        computerPlay?.slots ?? draft.cells.keys(),
         boardZoom,
       );
       const { cellWidth, cellHeight, columnStart, rowStart, offsetX, offsetY } =
@@ -946,7 +1003,7 @@ WorkTimeApp.games.register({
           order,
           "sort",
           "",
-          playingSeat !== null || rules.finished(state),
+          Boolean(computerPlay) || rules.finished(state),
           mode,
         );
         sort.setAttribute("aria-label", label);
@@ -999,12 +1056,13 @@ WorkTimeApp.games.register({
         for (const ids of groups) {
           const group = node("div", "tm-rack-group", tracks[row]);
           for (const id of ids) {
-            if (visible.has(id)) tile(group, id, active ? "select" : null);
-            else
-              node("span", "tm-rack-slot", group).setAttribute(
-                "aria-hidden",
-                "true",
-              );
+            if (visible.has(id)) {
+              tile(group, id, active ? "select" : null);
+            } else {
+              const ghost = tile(group, id, null, false, true);
+              ghost.classList.add("tm-rack-slot");
+              ghost.setAttribute("aria-hidden", "true");
+            }
           }
         }
       }
@@ -1025,7 +1083,8 @@ WorkTimeApp.games.register({
       state.hands.forEach((hand, index) => {
         const seat = node("li", "tm-seat", seats);
         seat.dataset.seat = index;
-        if (!result && (playingSeat ?? state.turn) === index)
+        const playing = computerPlay?.seat === index;
+        if (!result && (computerPlay?.seat ?? state.turn) === index)
           seat.setAttribute("aria-current", "true");
         withIcon(
           node("span", "tm-seat-icon", seat),
@@ -1033,7 +1092,9 @@ WorkTimeApp.games.register({
         );
         const details = node("div", "tm-seat-details", seat);
         node("b", "", details, player(index));
-        const tileCount = t("tileCount", { count: hand.length });
+        const tileCount = t("tileCount", {
+          count: playing ? computerPlay.handCount : hand.length,
+        });
         if (result && hand.length) {
           const remaining = node("div", "tm-tiles tm-seat-tiles", details);
           remaining.setAttribute("role", "group");
@@ -1058,13 +1119,14 @@ WorkTimeApp.games.register({
             }),
           );
         } else {
+          const opened = playing ? computerPlay.opened : state.opened[index];
           const opening = node(
             "span",
             "tm-seat-opening",
             details,
-            t(state.opened[index] ? "opened" : "unopened"),
+            t(opened ? "opened" : "unopened"),
           );
-          opening.dataset.opened = String(state.opened[index]);
+          opening.dataset.opened = String(opened);
         }
       });
 
@@ -1074,18 +1136,23 @@ WorkTimeApp.games.register({
       rows.tabIndex = 0;
       rows.setAttribute("role", "region");
       rows.setAttribute("aria-label", t("board"));
-      rows.setAttribute("aria-description", t("panBoard"));
+      rows.setAttribute(
+        "aria-description",
+        `${t("emptyBoard")} ${t("panBoard")}`,
+      );
       boardView = {
         rows,
         visibleFaces:
-          options.length === 1
+          computerPlay?.faces ??
+          (options.length === 1
             ? options[0].faces
-            : (options[draft.choice]?.faces ?? state.faces),
+            : (options[draft.choice]?.faces ?? state.faces)),
       };
 
       const rail = node("aside", "tm-rail", layout);
       rail.append(header);
-      const stockPanel = section(rail, t("stock"), "tm-draw-panel");
+      const stockPanel = node("section", "tm-panel tm-draw-panel", rail);
+      stockPanel.setAttribute("aria-label", t("stock"));
       const stockCount = state.deck.length;
       const stock = button(stockPanel, "draw", "", !stockCount || !active);
       stock.classList.add("tm-stock");
@@ -1107,7 +1174,7 @@ WorkTimeApp.games.register({
         );
         return;
       }
-      if (active && selected !== null && canMove(selected, "hand"))
+      if (active && canReturnSelection())
         button(controls, "return", t("returnTile"));
       if (options.length > 1) {
         const label = node("label", "tm-joker-choice", controls);
@@ -1130,32 +1197,25 @@ WorkTimeApp.games.register({
         controls,
         "reset",
         t("reset"),
-        !active || (!draft.changed && selected === null),
+        !active || (!draft.changed && !selected.size),
       );
       button(controls, "play", t("play"), !legal).classList.add("tm-primary");
     }
 
     function render(focusTile, move) {
       if (signal.aborted) return;
-      const wasPlaying = playingSeat !== null;
-      playingSeat = null;
       rememberBoard();
       const before =
-        !wasPlaying &&
-        (move || flights.size) &&
+        (move || (!computerPlay && flights.size)) &&
         root.dataset.view === "table" &&
         !setup &&
         !paused &&
         !shellPaused &&
         typeof flightLayer.animate === "function"
-          ? captureTiles()
+          ? captureTiles(move)
           : null;
       clearFlights();
-      if (before && move?.origin) {
-        const record = before.tiles.get(String(focusTile));
-        if (record) record.rect = move.origin;
-      }
-      clearDrag();
+      clearBoardInteraction();
       const focused = root.contains(document.activeElement)
         ? document.activeElement
         : null;
@@ -1165,9 +1225,7 @@ WorkTimeApp.games.register({
         const region = body.querySelector(selector);
         return [region?.scrollLeft ?? 0, region?.scrollTop ?? 0];
       });
-      if (before && move?.type === "play" && move.seat > 0)
-        playingSeat = move.seat;
-      const result = state && playingSeat === null ? rules.result(state) : null;
+      const result = state && !computerPlay ? rules.result(state) : null;
       const standings = result ? rules.standings(state) : null;
       const matchEnded = Boolean(result && rules.matchFinished(state));
       const match = matchEnded ? standings : null;
@@ -1176,8 +1234,8 @@ WorkTimeApp.games.register({
         ? ""
         : paused
           ? t("paused")
-          : playingSeat !== null
-            ? t("playing", { name: player(playingSeat) })
+          : computerPlay
+            ? t("playing", { name: player(computerPlay.seat) })
             : result
               ? t(
                   match
@@ -1287,35 +1345,37 @@ WorkTimeApp.games.register({
         boardView?.rows.focus({ preventScroll: true });
       }
       if (before) flyTiles(before, move);
-      if (playingSeat !== null && !flights.size) render();
-      else if (wasPlaying) schedule();
     }
 
-    function canMove(id, target) {
-      if (target === undefined) return false;
-      if (target === "hand")
-        return (
-          state.hands[0].includes(id) &&
-          grid.slotFor(draft.cells, id) !== undefined
-        );
+    function canReturnSelection() {
       return (
-        grid.isPlayable(target, boardView?.geometry) &&
-        grid.canPlace(draft.cells, id, target, draft.locked)
+        selected.size > 0 &&
+        [...selected].every(
+          (id) =>
+            state.hands[0].includes(id) &&
+            grid.slotFor(draft.cells, id) !== undefined,
+        )
       );
     }
 
-    function moveTile(id, target, origin) {
+    function moveSelection(target) {
       if (target === "hand") {
-        if (!canMove(id, target)) return false;
-        draft.cells.delete(grid.slotFor(draft.cells, id));
-        draft.hand = [...draft.hand, id];
+        if (!canReturnSelection()) return false;
+        for (const id of selected)
+          draft.cells.delete(grid.slotFor(draft.cells, id));
+        draft.hand.push(...selected);
       } else {
         if (
-          !grid.isPlayable(target, boardView?.geometry) ||
-          !grid.place(draft.cells, id, target, draft.locked)
+          !grid.placeSelection(
+            draft.cells,
+            selected,
+            target,
+            boardView?.geometry,
+            draft.locked,
+          )
         )
           return false;
-        draft.hand = draft.hand.filter((tile) => tile !== id);
+        draft.hand = draft.hand.filter((id) => !selected.has(id));
       }
       draft.changed =
         draft.cells.size !== committedCells.size ||
@@ -1323,82 +1383,58 @@ WorkTimeApp.games.register({
           ([slot, tile]) => committedCells.get(slot) !== tile,
         );
       draft.choice = null;
-      selected = null;
+      const focusTile = selected.values().next().value;
+      selected.clear();
       save();
-      render(id, { type: "position", origin });
+      render(focusTile, { type: "position" });
       return true;
     }
 
-    function targetAt(event) {
-      const { rows, geometry } = boardView;
-      const box = rows.getBoundingClientRect();
-      if (
-        event.clientX >= box.left &&
-        event.clientX < box.right &&
-        event.clientY >= box.top &&
-        event.clientY < box.bottom
-      ) {
-        return grid.slotAt(
-          event.clientX - box.left + rows.scrollLeft,
-          event.clientY - box.top + rows.scrollTop,
-          geometry,
-        );
-      }
-      const rack = body.querySelector(".tm-rack").getBoundingClientRect();
-      if (
-        event.clientX >= rack.left &&
-        event.clientX < rack.right &&
-        event.clientY >= rack.top &&
-        event.clientY < rack.bottom
-      )
-        return "hand";
+    function clearPlacementPreview() {
+      const preview = boardView?.preview;
+      if (!preview) return;
+      preview.cell.removeAttribute("data-preview");
+      for (const ghost of preview.tiles) ghost.remove();
+      boardView.preview = null;
     }
 
-    function clearDrag() {
-      if (boardPan) {
-        const { pointer, source, rows } = boardPan;
-        boardPan = null;
-        delete rows.dataset.panning;
-        if (source.hasPointerCapture(pointer))
-          source.releasePointerCapture(pointer);
+    function previewPlacement(target) {
+      const cell = target?.closest('button[data-tm="cell"]');
+      if (cell && boardView?.preview?.cell === cell) return;
+      clearPlacementPreview();
+      if (!cell || !boardView?.canvas?.contains(cell) || !editable()) return;
+
+      const allowed = cell.dataset.allowed === "true";
+      const tiles = [];
+      cell.dataset.preview = allowed ? "valid" : "blocked";
+      boardView.preview = { cell, tiles };
+      if (allowed) {
+        const { canvas, geometry } = boardView;
+        const slot = Number(cell.dataset.slot);
+        const row = grid.rowOf(slot) - geometry.rowStart + 1;
+        let column = grid.columnOf(slot) - geometry.columnStart + 1;
+        for (const id of selected) {
+          const ghost = tile(canvas, id, null, false, true);
+          ghost.classList.add("tm-placement-preview");
+          ghost.setAttribute("aria-hidden", "true");
+          ghost.style.gridArea = row + " / " + column++;
+          tiles.push(ghost);
+        }
       }
-      if (!drag) return;
-      const { pointer, source, ghost, indicator } = drag;
-      drag = null;
-      ghost?.remove();
-      source.classList.remove("tm-drag-source");
-      indicator?.removeAttribute("data-drop");
+    }
+
+    function clearBoardPan() {
+      if (!boardPan) return;
+      const { pointer, source, rows } = boardPan;
+      boardPan = null;
+      delete rows.dataset.panning;
       if (source.hasPointerCapture(pointer))
         source.releasePointerCapture(pointer);
     }
 
-    function suppressDragClick() {
-      ignoreDragClick = true;
-      setTimeout(() => {
-        ignoreDragClick = false;
-      }, 0);
-    }
-
-    function updateTileDrag(event) {
-      const area = root.getBoundingClientRect();
-      const target = targetAt(event);
-      const { rect, x, y, ghost } = drag;
-      const { geometry } = boardView;
-      const onBoard = Number.isInteger(target);
-      const width = onBoard ? geometry.cellWidth - boardTileGap : rect.width;
-      const height = onBoard ? geometry.cellHeight - boardTileGap : rect.height;
-      ghost.style.transform = `scale(${width / rect.width}, ${height / rect.height})`;
-      ghost.style.left = rect.left + event.clientX - x - area.left + "px";
-      ghost.style.top = rect.top + event.clientY - y - area.top + "px";
-      drag.indicator?.removeAttribute("data-drop");
-      drag.indicator =
-        target === "hand"
-          ? body.querySelector(".tm-rack")
-          : boardView.canvas.querySelector('[data-slot="' + target + '"]');
-      if (drag.indicator)
-        drag.indicator.dataset.drop = canMove(drag.id, target)
-          ? "valid"
-          : "blocked";
+    function clearBoardInteraction() {
+      clearBoardPan();
+      clearPlacementPreview();
     }
 
     root.addEventListener(
@@ -1408,7 +1444,7 @@ WorkTimeApp.games.register({
         const { rows, geometry } = boardView;
         if (!rows.contains(event.target)) return;
         event.preventDefault();
-        if (boardPan || playingSeat !== null) return;
+        if (boardPan || computerPlay) return;
         const deltaUnit =
           event.deltaMode === 1
             ? 16
@@ -1417,7 +1453,7 @@ WorkTimeApp.games.register({
               : 1;
         const next = grid.wheelZoom(boardZoom, event.deltaY * deltaUnit);
         if (next === boardZoom) return;
-        if (!drag?.ghost) clearFlights();
+        clearFlights();
         const rect = rows.getBoundingClientRect();
         const x = event.clientX - rect.left;
         const y = Math.max(0, event.clientY - rect.top);
@@ -1448,7 +1484,10 @@ WorkTimeApp.games.register({
         sizeBoard();
         rows.scrollLeft = left;
         rows.scrollTop = top;
-        if (drag?.ghost) updateTileDrag(event);
+        if (selected.size)
+          previewPlacement(
+            document.elementFromPoint(event.clientX, event.clientY),
+          );
       },
       { signal, passive: false },
     );
@@ -1457,9 +1496,8 @@ WorkTimeApp.games.register({
       "pointerdown",
       (event) => {
         if (
-          drag ||
           boardPan ||
-          playingSeat !== null ||
+          computerPlay ||
           blocked() ||
           !boardView?.canvas ||
           !event.isPrimary ||
@@ -1467,36 +1505,22 @@ WorkTimeApp.games.register({
         )
           return;
         const { rows } = boardView;
-        const source = event.target.closest('button[data-tm="select"]');
-        if (!source || !editable()) {
-          if (
-            !rows.contains(event.target) ||
-            event.target.closest("[data-tile-id]")
-          )
-            return;
-          boardPan = {
-            pointer: event.pointerId,
-            source: event.target,
-            rows,
-            x: event.clientX,
-            y: event.clientY,
-            left: rows.scrollLeft,
-            top: rows.scrollTop,
-            moved: false,
-          };
-          boardPan.source.setPointerCapture(event.pointerId);
+        if (
+          !rows.contains(event.target) ||
+          event.target.closest("[data-tile-id]")
+        )
           return;
-        }
-        const rect = source.getBoundingClientRect();
-        drag = {
+        boardPan = {
           pointer: event.pointerId,
-          source,
-          id: Number(source.dataset.value),
+          source: event.target,
+          rows,
           x: event.clientX,
           y: event.clientY,
-          rect,
+          left: rows.scrollLeft,
+          top: rows.scrollTop,
+          moved: false,
         };
-        source.setPointerCapture(event.pointerId);
+        boardPan.source.setPointerCapture(event.pointerId);
       },
       { signal },
     );
@@ -1511,6 +1535,7 @@ WorkTimeApp.games.register({
             if (Math.hypot(dx, dy) < 5) return;
             boardPan.moved = true;
             boardPan.rows.dataset.panning = "true";
+            clearPlacementPreview();
             clearFlights();
           }
           event.preventDefault();
@@ -1518,29 +1543,8 @@ WorkTimeApp.games.register({
           boardPan.rows.scrollTop = boardPan.top - dy;
           return;
         }
-        if (!drag || event.pointerId !== drag.pointer) return;
-        if (!drag.ghost) {
-          if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5)
-            return;
-          clearFlights();
-          const ghost = drag.source.cloneNode(true);
-          ghost.classList.add("tm-flying-tile", "tm-drag-ghost");
-          ghost.removeAttribute("aria-pressed");
-          const { rect, x, y } = drag;
-          ghost.style.width = rect.width + "px";
-          ghost.style.height = rect.height + "px";
-          ghost.style.transformOrigin = `${x - rect.left}px ${y - rect.top}px`;
-          ghost.style.setProperty(
-            "--tm-board-scale",
-            rect.width / boardView.referenceTileWidth,
-          );
-          flightLayer.append(ghost);
-          // Give the first scale change a rendered starting size.
-          ghost.getBoundingClientRect();
-          drag.ghost = ghost;
-          drag.source.classList.add("tm-drag-source");
-        }
-        updateTileDrag(event);
+        if (selected.size && event.isPrimary && event.pointerType !== "touch")
+          previewPlacement(event.target);
       },
       { signal },
     );
@@ -1548,20 +1552,14 @@ WorkTimeApp.games.register({
     root.addEventListener(
       "pointerup",
       (event) => {
-        if (boardPan?.pointer === event.pointerId) {
-          if (boardPan.moved) suppressDragClick();
-          clearDrag();
-          return;
+        if (boardPan?.pointer !== event.pointerId) return;
+        if (boardPan.moved) {
+          ignorePanClick = true;
+          setTimeout(() => {
+            ignorePanClick = false;
+          }, 0);
         }
-        if (!drag || event.pointerId !== drag.pointer) return;
-        const { id, ghost } = drag;
-        const target = ghost ? targetAt(event) : undefined;
-        const origin = ghost?.getBoundingClientRect();
-        clearDrag();
-        if (!ghost) return;
-        suppressDragClick();
-        if (editable() && moveTile(id, target, origin)) return;
-        render(id, { type: "position", origin });
+        clearBoardPan();
       },
       { signal },
     );
@@ -1570,27 +1568,48 @@ WorkTimeApp.games.register({
       root.addEventListener(
         name,
         (event) => {
-          if (
-            drag?.pointer === event.pointerId ||
-            boardPan?.pointer === event.pointerId
-          )
-            clearDrag();
+          if (boardPan?.pointer === event.pointerId) clearBoardInteraction();
         },
         { signal },
       );
 
     root.addEventListener(
+      "pointerout",
+      (event) => {
+        const rows = boardView?.rows;
+        if (rows?.contains(event.target) && !rows.contains(event.relatedTarget))
+          clearPlacementPreview();
+      },
+      { signal },
+    );
+
+    root.addEventListener(
+      "focusin",
+      ({ target }) => {
+        if (target.dataset.tm === "cell") previewPlacement(target);
+      },
+      { signal },
+    );
+    root.addEventListener(
+      "focusout",
+      ({ target }) => {
+        if (boardView?.preview?.cell === target) clearPlacementPreview();
+      },
+      { signal },
+    );
+
+    root.addEventListener(
       "keydown",
       (event) => {
-        if (!editable() || selected === null) return;
+        if (!editable() || !selected.size) return;
         if (event.key === "Escape") {
-          selected = null;
+          selected.clear();
           render();
           event.preventDefault();
           event.stopPropagation();
         } else if (event.key === "Backspace") {
           event.preventDefault();
-          moveTile(selected, "hand");
+          moveSelection("hand");
         } else if (event.target.dataset.tm === "cell") {
           const step = {
             ArrowLeft: [0, -1],
@@ -1639,7 +1658,7 @@ WorkTimeApp.games.register({
     root.addEventListener(
       "click",
       (event) => {
-        if (ignoreDragClick && event.detail) return;
+        if (ignorePanClick && event.detail) return;
         const el = event.target.closest("button[data-tm]");
         if (
           !el ||
@@ -1712,12 +1731,10 @@ WorkTimeApp.games.register({
         }
         if (action === "draw" || action === "pass")
           return commit({ type: action });
-        if (action === "cell" && selected !== null)
-          return moveTile(selected, value);
-        if (action === "return" && selected !== null)
-          return moveTile(selected, "hand");
+        if (action === "cell") return moveSelection(value);
+        if (action === "return") return moveSelection("hand");
         if (action === "select") {
-          selected = selected === value ? null : value;
+          if (!selected.delete(value)) selected.add(value);
           render(undefined, { type: "select" });
         } else if (action === "reset") {
           makeDraft();
@@ -1732,6 +1749,7 @@ WorkTimeApp.games.register({
       degraded = false;
       knownPlays = [];
       timeoutDraw = null;
+      computerPlay = null;
       boardColumn = 0;
       boardRow = 0;
       boardZoom = 1;
@@ -1768,10 +1786,10 @@ WorkTimeApp.games.register({
     schedule();
     return {
       resize({ height }) {
-        clearDrag();
+        clearBoardInteraction();
         if (height > 0)
           root.style.setProperty("--tm-play-height", `${height}px`);
-        if (playingSeat !== null) render();
+        if (computerPlay) render();
         else {
           clearFlights();
           fitBoard();

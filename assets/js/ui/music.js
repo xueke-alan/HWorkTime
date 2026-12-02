@@ -2,24 +2,15 @@
 /** A listening room that expands from the calendar without replacing its state. */
 WorkTimeApp.ui.music = (() => {
   const t = (key, n) => {
-    if (key === "choose")
+    if (key === "importFiles")
       return WorkTimeApp.ui.runtimeFolderText("importFiles");
     if (key === "importFolder")
       return WorkTimeApp.ui.runtimeFolderText("importFolder");
-    if (["folder", "manage"].includes(key))
-      return WorkTimeApp.ui.runtimeFolderText("folderLabel");
-    if (["accessHint", "chooseHint"].includes(key))
-      return WorkTimeApp.services.runtimeFolder.state.status !== "available"
-        ? ""
-        : WorkTimeApp.ui.runtimeFolderText(
-            key === "chooseHint" ? "emptyLibrary" : "mediaUnavailable",
-          );
-    if (["emptyText", "empty", "emptyFolder", "folderHint"].includes(key))
-      return (
-        WorkTimeApp.ui.runtimeFolderText("location", { name: "music/" }) +
-        " · " +
-        WorkTimeApp.ui.runtimeFolderText("importFiles")
-      );
+    if (key === "emptyText")
+      return WorkTimeApp.ui.runtimeFolderText("location", { name: "music/" });
+    if (key === "accessHint")
+      return WorkTimeApp.ui.runtimeFolderText("mediaUnavailable");
+    if (key === "label") return WorkTimeApp.ui.runtimeFolderText(key);
     return WorkTimeApp.ui.musicText(key, n);
   };
   const musicAnimations = new Map();
@@ -131,11 +122,10 @@ WorkTimeApp.ui.music = (() => {
     muted: "speaker-slash",
     shuffle: "shuffle",
     repeat: "repeat",
-    lyrics: "text-align-left",
     more: "more-horiz",
     plus: "add",
     minimize: "horizontal-rule",
-    expand: "expand-content",
+    expand: "window-maximize",
   };
   function icon(name) {
     const id = musicIcons[name] || musicIcons.note;
@@ -169,7 +159,7 @@ WorkTimeApp.ui.music = (() => {
   function button(parent, key, action, glyph) {
     const element = node("button", "music-button", parent);
     element.type = "button";
-    if (["choose", "importFolder"].includes(key))
+    if (["importFiles", "importFolder"].includes(key))
       element.dataset.runtimeAction = "import";
     if (glyph) {
       const glyphElement = node("span", "music-glyph", element);
@@ -199,7 +189,7 @@ WorkTimeApp.ui.music = (() => {
     selectControls.add(label, element, caption);
     return element;
   }
-  const header = node("header", "music-header workspace-toolbar", dialog);
+  const header = node("div", "music-header workspace-toolbar");
   const toolbarView = WorkTimeApp.ui.mountMusicToolbar(
     header,
     async (action) => {
@@ -210,152 +200,174 @@ WorkTimeApp.ui.music = (() => {
         case "minimize":
           minimize();
           break;
-        case "choose":
-          chooseFolder();
-          break;
-        case "importFolder":
-          importer.open(true);
+        case "library":
+          setRail(dialog.dataset.railOpen !== "true", true);
           break;
         case "access":
-        case "rescan":
-          if (!(await controller.rescan())) await chooseFolder();
-          management.open = false;
+          await rescanLibrary();
           break;
         case "cancel":
           controller.cancelScan();
-          management.open = false;
           break;
       }
     },
     t,
   );
-  const query = header.querySelector(".music-search"),
-    management = header.querySelector(".music-management"),
-    toolbar = management.querySelector(".music-toolbar");
-  const body = node("div", "music-body", dialog);
-  const sidebar = node("aside", "music-sidebar", body);
-  const libraryBrand = node("div", "music-sidebar-brand", sidebar);
-  node("span", "music-glyph", libraryBrand).innerHTML = icon("library");
-  copy(node("h3", "", libraryBrand), "library");
-  const navigation = node("nav", "music-library-nav", sidebar);
-  accessible(navigation, "library");
-  const allSongs = button(navigation, "allSongs", () => {
-    favoriteOnly = false;
-    query.value = "";
-    listSignature = "";
-    setMobile("songs");
-    render();
-  });
-  allSongs.id = "musicAllSongs";
-  const favoritesButton = button(navigation, "collection", () => {
-    favoriteOnly = !favoriteOnly;
-    listSignature = "";
-    setMobile("songs");
-    render();
-  });
-  favoritesButton.id = "musicFavorites";
-  const folderCard = node("div", "music-folder-card", sidebar);
-  const folderArt = node("span", "music-folder-icon", folderCard);
-  folderArt.innerHTML = icon("folder");
-  folderArt.setAttribute("aria-hidden", "true");
-  const directory = node("p", "music-directory", folderCard);
-  const folderText = copy(
-    node("p", "music-folder-hint", folderCard),
-    "folderHint",
-  );
-  button(folderCard, "choose", () => void chooseFolder(), "+").classList.add(
-    "music-add-folder",
-  );
-  copy(node("p", "music-local-note", sidebar), "localOnly");
-  const library = node("section", "music-library", body);
-  accessible(library, "songs");
-  const hero = node("div", "music-library-hero", library);
-  const heroArt = node("div", "music-hero-art", hero);
-  heroArt.innerHTML = icon("library");
-  heroArt.setAttribute("aria-hidden", "true");
-  const heroText = node("div", "music-hero-text", hero);
-  copy(node("p", "music-eyebrow", heroText), "library");
-  const collectionTitle = node("h3", "", heroText);
-  const collectionCount = node("p", "music-collection-count", heroText);
-  const heroPlay = button(
-    heroText,
-    "playAll",
-    () => {
-      const state = controller.snapshot();
-      const track = state.tracks.find(
-        (item) => !favoriteOnly || controller.isFavorite(item),
-      );
-      if (track) controller.select(track);
-    },
-    "▶",
-  );
-  heroPlay.classList.add("music-hero-play");
-  const onboarding = node("div", "music-onboarding", library);
-  const emptyArt = node("div", "music-empty-art", onboarding);
-  emptyArt.setAttribute("aria-hidden", "true");
-  emptyArt.innerHTML =
-    '<span class="music-record"></span><span class="music-note music-note-one">♪</span><span class="music-note music-note-two">♫</span>';
-  copy(node("p", "music-eyebrow", onboarding), "localOnly");
-  copy(node("h3", "", onboarding), "emptyTitle");
-  copy(node("p", "music-onboarding-text", onboarding), "emptyText");
-  const choose = button(onboarding, "choose", () => void chooseFolder());
-  choose.id = "musicChoose";
-  copy(node("p", "music-formats", onboarding), "fileFormats");
-  const notice = node("p", "music-notice", library);
+  const railToggle = header.querySelector("#musicLibraryToggle");
+  const feedback = node("div", "music-feedback", dialog);
+  const notice = node("p", "music-notice", feedback);
   notice.setAttribute("role", "status");
-  notice.setAttribute("aria-live", "polite");
   const storageNotice = copy(
-    node("p", "music-notice", library),
+    node("p", "music-notice", feedback),
     "storageIssue",
   );
-  const statusActions = node("div", "music-status-actions", library);
+  const statusActions = node("div", "music-status-actions", feedback);
+  const playlistFeedback = node("p", "music-notice", feedback);
+  playlistFeedback.hidden = true;
+  playlistFeedback.setAttribute("role", "status");
   toolbarView.setStatusHost(statusActions);
+  const body = node("div", "music-body", dialog);
+  const railShade = node("div", "music-rail-shade", body);
+  railShade.setAttribute("aria-hidden", "true");
+  railShade.onclick = () => setRail(false, true);
+  const rail = node("nav", "music-library-rail", body);
+  rail.id = "musicLibraryRail";
+  accessible(rail, "libraryMenu");
+  const navigation = node("div", "music-library-nav", rail);
+  const allSongs = button(navigation, "allSongs", () =>
+    selectCollection("all"),
+  );
+  allSongs.id = "musicAllSongs";
+  const favoritesButton = button(navigation, "collection", () =>
+    selectCollection("favorites"),
+  );
+  favoritesButton.id = "musicFavorites";
+  const laterButton = button(navigation, "listenLater", () =>
+    selectCollection("later"),
+  );
+  laterButton.id = "musicListenLater";
+  for (const control of [allSongs, favoritesButton, laterButton])
+    control.setAttribute("aria-controls", "musicLibrary");
+  const newPlaylist = button(rail, "playlistNew", () =>
+    openPlaylistDialog("create"),
+  );
+  newPlaylist.classList.add("music-new-playlist");
+  const playlistList = node("div", "music-playlist-list", rail);
+  const management = node("div", "music-rail-management", rail);
+  button(management, "importFiles", () => openImport());
+  button(management, "importFolder", () => openImport(true));
+  const rescanButton = button(management, "rescan", () => void rescanLibrary());
+  const library = node("section", "music-library", body);
+  library.id = "musicLibrary";
+  accessible(library, "library");
   const filters = node("div", "music-filters", library);
+  const libraryActions = node("div", "music-library-actions", filters);
+  const collectionTitle = node("h3", "music-collection-title", libraryActions);
+  const collectionCount = node("p", "music-collection-count", libraryActions);
+  collectionCount.setAttribute("role", "status");
+  const playList = button(libraryActions, "playVisible", () => {
+    if (filteredTracks.length)
+      controller.select(filteredTracks[0], filteredTracks);
+  });
+  playList.classList.add("music-play-list");
+  const playlistActions = node(
+    "details",
+    "music-playlist-actions",
+    libraryActions,
+  );
+  playlistActions.hidden = true;
+  const playlistActionsToggle = node(
+    "summary",
+    "music-menu-toggle",
+    playlistActions,
+  );
+  playlistActionsToggle.innerHTML = icon("more");
+  accessible(playlistActionsToggle, "playlistActions");
+  const playlistActionPanel = node("div", "music-menu-panel", playlistActions);
+  button(playlistActionPanel, "playlistRename", () =>
+    openPlaylistDialog("rename"),
+  );
+  button(playlistActionPanel, "playlistDelete", () =>
+    openPlaylistDialog("delete"),
+  );
   const filterRow = node("div", "music-filter-row", filters);
-  const listHeading = copy(node("h4", "", filterRow), "songs");
+  const searchBox = node("div", "music-search-box", filterRow);
+  node("span", "music-glyph", searchBox).innerHTML = icon("search");
+  const query = node("input", "hw-field music-search", searchBox);
+  query.type = "search";
+  accessible(query, "search");
+  query.placeholder = t("search");
   const sort = select(
     filterRow,
     "sort",
     [
+      ["joined", "playlistAddedOrder"],
       ["asc", "asc"],
       ["desc", "desc"],
     ],
     () => {
-      listSignature = "";
+      selectSignature = "";
       render();
     },
   );
-  button(
+  const joinedSort = sort.firstElementChild || sort.firstChild;
+  joinedSort.remove();
+  sort.value = "asc";
+  const locate = button(
     filterRow,
     "locate",
     () => {
-      query.value = "";
-      favoriteOnly = false;
-      listSignature = "";
+      const path = controller.snapshot().current?.path;
+      if (!path) return;
+      if (!filteredTracks.some((track) => track.path === path))
+        selectCollection("all", false);
       setMobile("songs");
       render();
-      list.querySelector('[aria-current="true"]')?.scrollIntoView({
-        block: "center",
-        behavior: "smooth",
-      });
+      const current = list.querySelector('[aria-current="true"]');
+      current?.focus({ preventScroll: true });
+      current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     },
     "◎",
   );
-  const columns = node("div", "music-list-columns", library);
-  node("span", "", columns).textContent = "#";
-  copy(node("span", "", columns), "trackTitle");
-  copy(node("span", "", columns), "albumLabel");
-  const list = node("div", "music-tracks", library);
-  list.setAttribute("role", "list");
-  const inspector = node("section", "music-inspector", body);
-  const inspectorTabs = node("div", "music-inspector-tabs", inspector);
-  const nowTab = button(inspectorTabs, "nowPlaying", () => setInspector("now"));
-  nowTab.id = "musicNowTab";
-  const lyricTab = button(inspectorTabs, "lyrics", () =>
-    setInspector("lyrics"),
+  const onboarding = node("div", "music-onboarding", library);
+  copy(node("h3", "", onboarding), "emptyLibraryTitle");
+  copy(node("p", "music-onboarding-text", onboarding), "emptyText");
+  const emptyActions = node("div", "music-empty-actions", onboarding);
+  const choose = button(emptyActions, "importFiles", () => openImport());
+  choose.id = "musicChoose";
+  button(emptyActions, "importFolder", () => openImport(true));
+  const list = node("ul", "music-tracks", library);
+  const playlistDialog = node("dialog", "music-playlist-dialog", dialog);
+  playlistDialog.setAttribute("aria-labelledby", "musicPlaylistDialogTitle");
+  const playlistForm = node("form", "", playlistDialog);
+  const playlistDialogTitle = node("h3", "", playlistForm);
+  playlistDialogTitle.id = "musicPlaylistDialogTitle";
+  const playlistPrompt = node("p", "", playlistForm);
+  const playlistName = node("input", "hw-field", playlistForm);
+  playlistName.type = "text";
+  accessible(playlistName, "playlistName");
+  const playlistDestination = node("select", "", playlistForm);
+  accessible(playlistDestination, "playlistAdd");
+  const playlistError = node("p", "music-playlist-error", playlistForm);
+  playlistError.setAttribute("role", "alert");
+  const dialogActions = node(
+    "div",
+    "music-playlist-dialog-actions",
+    playlistForm,
   );
-  lyricTab.id = "musicLyricsTab";
-  const now = node("section", "music-now", inspector);
+  const playlistCancel = button(dialogActions, "playlistCancel", () =>
+    playlistDialog.close(),
+  );
+  const playlistSubmit = node(
+    "button",
+    "music-button music-playlist-submit",
+    dialogActions,
+  );
+  playlistSubmit.type = "submit";
+  const inspector = node("section", "music-inspector", body);
+  inspector.id = "musicNowPlaying";
+  accessible(inspector, "nowPlaying");
+  const now = node("div", "music-now", inspector);
   const art = node("div", "music-art", now);
   const placeholder = node("span", "music-art-placeholder", art);
   placeholder.innerHTML = '<span class="music-record"></span>';
@@ -365,41 +377,37 @@ WorkTimeApp.ui.music = (() => {
   cover.hidden = true;
   const nowInfo = node("div", "music-now-info", now);
   const song = node("h3", "music-song-title", nowInfo);
-  const artist = node("p", "music-artist", nowInfo);
-  const album = node("p", "music-album", nowInfo);
-  const favorite = button(
-    now,
-    "favorite",
-    () => {
-      const track = controller.snapshot().current;
-      if (track) controller.favorite(track);
-    },
-    "♡",
-  );
-  favorite.id = "musicFavorite";
-  favorite.classList.add("music-favorite");
-  copy(node("p", "music-now-caption", now), "localOnly");
+  const songMeta = node("p", "music-song-meta", nowInfo);
   const lyricPane = node("section", "music-lyrics-pane", inspector);
-  accessible(lyricPane, "lyrics");
-  const lyricSong = node("h3", "music-lyric-song", lyricPane);
+  lyricPane.id = "musicLyrics";
+  const lyricHeader = node("div", "music-lyric-header", lyricPane);
+  const lyricTitle = copy(
+    node("h3", "music-lyric-title", lyricHeader),
+    "lyrics",
+  );
+  lyricTitle.id = "musicLyricsTitle";
+  lyricPane.setAttribute("aria-labelledby", lyricTitle.id);
+  const lyricFollow = button(lyricHeader, "followLyrics", () => {
+    lyricFollowing = true;
+    lyricView.focus({ preventScroll: true });
+    syncLyricFollow();
+    scrollToLyric();
+  });
+  lyricFollow.classList.add("music-lyric-follow");
   const lyricView = node("div", "music-lyrics", lyricPane);
+  lyricView.tabIndex = 0;
+  accessible(lyricView, "lyrics");
   const libraryView = WorkTimeApp.ui.mountMusicLibrary(list, lyricView);
-  const tabs = node("div", "music-mobile-tabs", header);
+  const tabs = node("div", "music-mobile-tabs", dialog);
+  tabs.setAttribute("role", "group");
+  accessible(tabs, "title");
   const songsTab = button(tabs, "songs", () => setMobile("songs"));
-  const lyricsTab = button(tabs, "lyrics", () => setMobile("lyrics"));
+  const mobileNowTab = button(tabs, "nowPlaying", () => setMobile("now"));
+  songsTab.setAttribute("aria-controls", library.id);
+  mobileNowTab.setAttribute("aria-controls", inspector.id);
   const footer = node("div", "music-controls", dialog);
   const currentInfo = node("div", "music-current", footer);
-  const miniArt = node("button", "music-mini-art", currentInfo);
-  miniArt.type = "button";
-  miniArt.innerHTML = icon("note");
-  accessible(miniArt, "nowPlaying");
-  miniArt.onclick = () => setInspector("now");
-  const miniCover = node("img", "", miniArt);
-  miniCover.alt = "";
-  miniCover.hidden = true;
-  const currentText = node("div", "music-current-text", currentInfo);
-  const compactSong = node("p", "music-compact-song", currentText);
-  const compactArtist = node("p", "music-compact-artist", currentText);
+  const compactSong = node("p", "music-compact-song", currentInfo);
   const currentFavorite = button(
     currentInfo,
     "favorite",
@@ -437,14 +445,6 @@ WorkTimeApp.ui.music = (() => {
   accessible(progress, "progress");
   const duration = node("output", "music-time", progressRow);
   const controls = node("div", "music-control-row", footer);
-  const lyricToggle = button(
-    controls,
-    "lyrics",
-    () =>
-      setInspector(dialog.dataset.inspector === "lyrics" ? "now" : "lyrics"),
-    "lyrics",
-  );
-  lyricToggle.id = "musicLyricsToggle";
   const volumeGroup = node("div", "music-volume", controls);
   const mute = button(volumeGroup, "mute", () => controller.mute(), "♪");
   const volume = node("input", "media-range", volumeGroup);
@@ -490,20 +490,28 @@ WorkTimeApp.ui.music = (() => {
     (value) => controller.setSleep(value),
   );
   copy(node("p", "music-shortcut", settingPanel), "shortcut");
-  const miniHost = document.getElementById("musicPanel");
-  const mini = node("div", "music-mini-player", miniHost);
-  const miniHeader = node("div", "music-mini-header", mini);
-  copy(node("span", "music-mini-label", miniHeader), "nowPlaying");
-  const miniExpand = button(
-    miniHeader,
-    "expand",
-    () => void expand(),
-    "expand",
-  );
+  const miniPanel = document.getElementById("musicPanel");
+  const mini = node("div", "music-mini-player", miniPanel);
+  mini.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  });
+  const miniExpand = button(mini, "expand", () => void expand(), "expand");
   miniExpand.id = "musicMiniExpand";
-  const miniInfo = node("div", "music-mini-info", mini);
-  const miniSong = node("h3", "music-mini-song", miniInfo);
-  const miniArtist = node("p", "music-mini-artist", miniInfo);
+  const miniContent = node("div", "music-mini-content", mini);
+  const miniInfo = node("div", "music-mini-info", miniContent);
+  const miniCoverArt = node("div", "music-art music-mini-cover-art", miniInfo);
+  miniCoverArt.innerHTML =
+    '<span class="music-record" aria-hidden="true"></span>';
+  const miniWindowCover = node("img", "music-cover", miniCoverArt);
+  miniWindowCover.alt = "";
+  miniWindowCover.hidden = true;
+  const miniDetails = node("div", "music-mini-details", miniInfo);
+  const miniSong = node("h3", "music-mini-song", miniDetails);
+  const miniArtist = node("p", "music-mini-artist", miniDetails);
+  const miniFeedback = node("div", "music-mini-feedback", miniContent);
   const miniProgressRow = node(
     "div",
     "music-mini-progress music-progress-row",
@@ -544,33 +552,51 @@ WorkTimeApp.ui.music = (() => {
     "next",
   );
   miniNext.id = "musicMiniNext";
-  const miniStatus = node("p", "music-mini-status", mini);
+  const miniStatus = node("p", "music-mini-status", miniFeedback);
   miniStatus.setAttribute("role", "status");
+  const miniImport = button(miniFeedback, "openLibrary", () => {
+    setMobile("songs");
+    void expand();
+  });
+  miniImport.classList.add("music-mini-action");
+  const miniAccess = button(miniFeedback, "access", () => {
+    if (runtime.state.status === "available") void controller.rescan();
+    else void importer.requestAccess();
+  });
+  miniAccess.classList.add("music-mini-action");
   const workspace = document.querySelector(".workspace");
   const panel = workspace.querySelector(":scope > .work-main");
   panel.querySelector(".panel-content-viewport").append(dialog);
+  const runtime = WorkTimeApp.services.runtimeFolder;
   const importer = WorkTimeApp.ui.createRuntimeImport({
     host: dialog,
-    statusHost: library,
+    statusHost: feedback,
     kind: "music",
     refresh: (result) => controller.rescan(result),
   });
   registerBindings = false;
-  let favoriteOnly = false,
+  let selectedCollection = "all",
+    playlistRequest = null,
+    playlistSaving = false,
+    displayedTracks = [],
+    filteredTracks = [],
+    filterSignature = "",
     listSignature = "",
-    lastLyrics = null,
+    lyricSignature = "",
+    lastLyrics,
     lastCover = "",
     lyricIndex = -1,
     dragging = null,
     coverFailed = false,
     disposed = false;
-  let userScrollUntil = 0,
+  let lyricFollowing = true,
     lastStatus = "",
     scrollFrame = null,
     renderTimer = null;
   let presentation = "full",
     pendingMini = false,
-    openRevision = 0;
+    openRevision = 0,
+    openedFull = false;
   let presentationIssue = false,
     presentationWrites = Promise.resolve();
   const presentationReady = WorkTimeApp.services.musicStorage
@@ -593,8 +619,7 @@ WorkTimeApp.ui.music = (() => {
       });
   }
   const main = node("div", "music-main");
-  for (const child of [...dialog.children])
-    if (child !== header) main.append(child);
+  main.append(...dialog.children);
   dialog.append(main);
   const expansion = WorkTimeApp.ui.createWorkspacePageTransition({
     document,
@@ -607,21 +632,30 @@ WorkTimeApp.ui.music = (() => {
     titleId: "musicTitle",
     closeSettings: (options) =>
       WorkTimeApp.ui.workspaceSettingsNavigation?.closeSettings(options),
-    returnFocus: () => document.getElementById("musicOpen"),
+    returnFocus: () =>
+      miniPanel.hidden ? document.getElementById("musicOpen") : miniExpand,
+    onEscape: close,
     onFadeOut: showPendingMini,
     onChange(state) {
       if (disposed) return;
       if (state !== "open") {
         stopMusicMotion();
         stopLyricScroll();
+        setRail(false);
+        if (playlistDialog.open) playlistDialog.close();
       }
       if (state === "open") {
+        if (!openedFull) {
+          openedFull = true;
+          setMobile(controller.snapshot().paused ? "songs" : "now");
+        }
         rememberPresentation("full");
-        WorkTimeApp.ui.dateInfo.rememberMedia("music");
+        rememberVisibility(true);
       } else if (state === "closed") {
         showPendingMini();
       }
       render();
+      if (state === "open") scrollToLyric();
     },
   });
   function format(seconds) {
@@ -633,62 +667,251 @@ WorkTimeApp.ui.music = (() => {
     else element.dataset.hintText = t(key);
     element.setAttribute("aria-label", t(key));
   }
+  const playlistButtons = new Map();
+  let railSignature = "";
+  function setRail(open, focus = false) {
+    const wasOpen = dialog.dataset.railOpen === "true";
+    dialog.dataset.railOpen = String(open);
+    railToggle.setAttribute("aria-expanded", String(open));
+    library.inert = inspector.inert = open && dialog.clientWidth < 1080;
+    if (open) {
+      settings.open = playlistActions.open = false;
+      if (!wasOpen) revealMusic(rail);
+      if (focus)
+        (
+          playlistButtons.get(selectedCollection) ||
+          { all: allSongs, favorites: favoritesButton, later: laterButton }[
+            selectedCollection
+          ] ||
+          allSongs
+        ).focus();
+    } else if (focus && wasOpen) railToggle.focus({ preventScroll: true });
+  }
+  setRail(false);
+  function selectCollection(key, refresh = true) {
+    if (selectedCollection !== key) {
+      selectedCollection = key;
+      query.value = "";
+      playlistFeedback.hidden = true;
+      const ordered = key !== "all" && key !== "favorites";
+      if (ordered) {
+        joinedSort.textContent = t("playlistAddedOrder");
+        sort.prepend(joinedSort);
+      } else joinedSort.remove();
+      sort.value = ordered ? "joined" : "asc";
+      playlistActions.open = false;
+      list.scrollTop = 0;
+    }
+    setMobile("songs");
+    setRail(false, true);
+    if (refresh) render();
+  }
+  function activePlaylist(state) {
+    return state.collections.lists.find(
+      (item) => item.id === selectedCollection,
+    );
+  }
+  function renderRail(state) {
+    const selected = activePlaylist(state);
+    if (
+      !selected &&
+      !["all", "favorites", "later"].includes(selectedCollection)
+    )
+      selectCollection("all", false);
+    rescanButton.disabled = state.busy || state.readingTags;
+    const signature = [
+      state.collectionsRevision,
+      state.collectionsLoaded,
+      selectedCollection,
+      WorkTimeApp.i18n.locale,
+    ].join("/");
+    if (signature === railSignature) return;
+    railSignature = signature;
+    const lists = new Set(state.collections.lists.map((item) => item.id));
+    for (const [key, control] of playlistButtons) {
+      if (lists.has(key)) continue;
+      control.remove();
+      playlistButtons.delete(key);
+    }
+    for (const item of state.collections.lists) {
+      let control = playlistButtons.get(item.id);
+      if (!control) {
+        control = node("button", "music-button", playlistList);
+        control.type = "button";
+        control.setAttribute("aria-controls", library.id);
+        control.dataset.musicPlaylist = item.id;
+        control.onclick = () => selectCollection(item.id);
+        playlistButtons.set(item.id, control);
+      }
+      if (control.textContent !== item.name) control.textContent = item.name;
+      control.dataset.hintText = item.name;
+      control.setAttribute(
+        "aria-pressed",
+        String(item.id === selectedCollection),
+      );
+    }
+    const labels = {
+      all: "allSongs",
+      favorites: "collection",
+      later: "listenLater",
+    };
+    collectionTitle.textContent =
+      selected?.name || t(labels[selectedCollection]);
+    collectionTitle.dataset.hintText = collectionTitle.textContent;
+    playlistActions.hidden = !selected;
+    newPlaylist.disabled = !state.collectionsLoaded;
+    allSongs.setAttribute("aria-pressed", String(selectedCollection === "all"));
+    favoritesButton.setAttribute(
+      "aria-pressed",
+      String(selectedCollection === "favorites"),
+    );
+    laterButton.setAttribute(
+      "aria-pressed",
+      String(selectedCollection === "later"),
+    );
+  }
+  function openPlaylistDialog(action, trackId) {
+    if (playlistSaving || playlistDialog.open) return;
+    const state = controller.snapshot();
+    const item = activePlaylist(state);
+    const naming = action === "create" || action === "rename";
+    if ((action === "rename" || action === "delete") && !item) return;
+    const headings = {
+      create: "playlistNew",
+      rename: "playlistRename",
+      delete: "playlistDelete",
+      add: "playlistAdd",
+    };
+    playlistRequest = {
+      action,
+      trackId,
+      listId: item?.id,
+      name: item?.name || "",
+      source: document.activeElement,
+    };
+    playlistActions.open = false;
+    playlistDialogTitle.textContent = t(headings[action]);
+    playlistPrompt.hidden = action !== "delete";
+    playlistPrompt.textContent =
+      action === "delete" ? t("playlistDeleteConfirm", item.name) : "";
+    playlistName.hidden = !naming;
+    playlistName.value = action === "rename" ? item.name : "";
+    playlistDestination.hidden = action !== "add";
+    playlistDestination.replaceChildren();
+    if (action === "add") {
+      for (const list of state.collections.lists) {
+        const option = node("option", "", playlistDestination);
+        option.value = list.id;
+        option.textContent = list.name;
+        option.disabled = list.tracks.includes(trackId);
+      }
+      const destination = state.collections.lists.find(
+        (list) => !list.tracks.includes(trackId),
+      );
+      if (destination) playlistDestination.value = destination.id;
+      else showPlaylistError("playlistAlreadyAdded");
+      playlistSubmit.disabled = !destination;
+    } else playlistSubmit.disabled = false;
+    if (!playlistSubmit.disabled) showPlaylistError("");
+    playlistSubmit.textContent = t(
+      action === "delete"
+        ? "playlistDelete"
+        : action === "add"
+          ? "playlistAdd"
+          : "playlistSave",
+    );
+    playlistDialog.showModal();
+    (naming
+      ? playlistName
+      : action === "add" && !playlistSubmit.disabled
+        ? playlistDestination
+        : playlistCancel
+    ).focus();
+  }
+  function showPlaylistError(key) {
+    playlistError.hidden = !key;
+    playlistError.textContent = key ? t(key) : "";
+  }
+  playlistDialog.oncancel = (event) => {
+    if (playlistSaving) event.preventDefault();
+  };
+  playlistDialog.onclose = () => {
+    if (playlistDialog.open) return;
+    const source = playlistRequest?.source;
+    playlistRequest = null;
+    if (source?.isConnected && source.getClientRects().length)
+      source.focus({ preventScroll: true });
+    else if (playlistActionsToggle.getClientRects().length)
+      playlistActionsToggle.focus({ preventScroll: true });
+    else playList.focus({ preventScroll: true });
+  };
+  playlistForm.onsubmit = async (event) => {
+    event.preventDefault();
+    if (!playlistRequest || playlistSaving || playlistSubmit.disabled) return;
+    const { action, trackId, listId } = playlistRequest;
+    playlistSaving = playlistSubmit.disabled = playlistCancel.disabled = true;
+    const result = await controller.changeCollection(action, {
+      trackId,
+      listId: action === "add" ? playlistDestination.value : listId,
+      name: playlistName.value,
+    });
+    playlistSaving = playlistSubmit.disabled = playlistCancel.disabled = false;
+    if (disposed) return;
+    if (result.error) return showPlaylistError(result.error);
+    if (action === "create") selectCollection(result.id);
+    else if (action === "delete") selectCollection("all");
+    else render();
+    playlistDialog.close();
+  };
+  async function rescanLibrary() {
+    setRail(false, true);
+    if (runtime.state.status === "available") await controller.rescan();
+    else await importer.requestAccess();
+  }
   function setMobile(view) {
     const previousView = dialog.dataset.mobileView;
     dialog.dataset.mobileView = view;
     songsTab.setAttribute("aria-pressed", String(view === "songs"));
-    lyricsTab.setAttribute("aria-pressed", String(view === "lyrics"));
-    if (innerWidth <= 700)
-      setInspector(view === "lyrics" ? "lyrics" : "now", false);
-    if (previousView && previousView !== view && innerWidth <= 700)
-      revealMusic(view === "songs" ? library : lyricPane);
-  }
-  function setInspector(view, updateMobile = true) {
-    const previousView = dialog.dataset.inspector;
-    dialog.dataset.inspector = view;
-    now.hidden = view !== "now";
-    lyricPane.hidden = view !== "lyrics";
-    nowTab.setAttribute("aria-pressed", String(view === "now"));
-    lyricTab.setAttribute("aria-pressed", String(view === "lyrics"));
-    lyricToggle.setAttribute("aria-pressed", String(view === "lyrics"));
-    if (updateMobile) {
-      dialog.dataset.mobileView = view === "lyrics" ? "lyrics" : "songs";
-      songsTab.setAttribute("aria-pressed", String(view !== "lyrics"));
-      lyricsTab.setAttribute("aria-pressed", String(view === "lyrics"));
+    mobileNowTab.setAttribute("aria-pressed", String(view === "now"));
+    if (previousView && previousView !== view) {
+      revealMusic(view === "now" ? inspector : library);
+      if (view === "now") scrollToLyric();
     }
-    lyricIndex = -1;
-    if (expansion.isOpen) render();
-    if (previousView && previousView !== view)
-      revealMusic(
-        innerWidth <= 700 && view === "now"
-          ? library
-          : view === "now"
-            ? now
-            : lyricPane,
-      );
   }
-  setInspector("now", false);
   setMobile("songs");
-  cover.onload = () => revealMusic(cover);
-  cover.onerror = miniCover.onerror = () => {
-    coverFailed = true;
-    render();
-  };
+  const lyricResize =
+    typeof ResizeObserver === "function"
+      ? new ResizeObserver(() => {
+          if (dialog.clientWidth >= 1080 && dialog.dataset.railOpen === "true")
+            setRail(false);
+          scrollToLyric();
+        })
+      : null;
+  lyricResize?.observe(lyricView);
+  lyricResize?.observe(dialog);
+  const covers = [cover, miniWindowCover];
+  for (const image of covers) {
+    image.onload = () => revealMusic(image);
+    image.onerror = () => {
+      if (image.getAttribute("src") !== lastCover) return;
+      coverFailed = true;
+      render();
+    };
+  }
   dialog.addEventListener("click", (event) => {
-    if (!management.contains(event.target)) management.open = false;
     if (!settings.contains(event.target)) settings.open = false;
+    if (!playlistActions.contains(event.target)) playlistActions.open = false;
   });
-  function animateMenu(menu, panel, other) {
+  function animateMenu(menu, panel) {
     let snapshot = null;
     menu.addEventListener("toggle", () => {
       if (menu.open) {
-        other.open = false;
         for (const ghost of menuGhosts) ghost.remove();
         menuGhosts.clear();
         const rect = panel.getBoundingClientRect();
         const style = getComputedStyle(panel);
         snapshot = { rect, display: style.display, gap: style.gap };
-        revealMusic(panel, menu === settings ? 4 : -4);
+        revealMusic(panel);
       } else if (snapshot) {
         const { rect, display, gap } = snapshot;
         const content = panel.cloneNode(true);
@@ -720,7 +943,7 @@ WorkTimeApp.ui.music = (() => {
             { opacity: 1, transform: "none" },
             {
               opacity: 0,
-              transform: `translateY(${menu === settings ? 4 : -4}px)`,
+              transform: "translateY(4px)",
             },
           ],
           160,
@@ -734,16 +957,12 @@ WorkTimeApp.ui.music = (() => {
       }
     });
   }
-  animateMenu(management, toolbar, settings);
-  animateMenu(settings, settingPanel, management);
-  function chooseFolder() {
-    management.open = false;
-    importer.open();
+  animateMenu(settings, settingPanel);
+  function openImport(folder = false) {
+    setRail(false, true);
+    importer.open(folder);
   }
-  query.oninput = () => {
-    listSignature = "";
-    render();
-  };
+  query.oninput = () => render();
   for (const [input, time] of [
     [progress, elapsed],
     [miniProgress, miniElapsed],
@@ -776,15 +995,27 @@ WorkTimeApp.ui.music = (() => {
     }
   };
   window.addEventListener("pointerup", endDrag);
+  function pauseLyricFollow() {
+    if (!lastLyrics?.lines?.length || !lyricFollowing) return;
+    lyricFollowing = false;
+    stopLyricScroll();
+    syncLyricFollow();
+  }
   for (const event of ["wheel", "touchstart", "pointerdown"])
-    lyricView.addEventListener(
-      event,
-      () => {
-        stopLyricScroll();
-        userScrollUntil = Date.now() + 4000;
-      },
-      { passive: true },
-    );
+    lyricView.addEventListener(event, pauseLyricFollow, { passive: true });
+  lyricView.addEventListener("keydown", (event) => {
+    if (
+      ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(
+        event.key,
+      ) ||
+      (event.key === " " && event.target === lyricView)
+    )
+      pauseLyricFollow();
+  });
+  lyricView.addEventListener("focusin", (event) => {
+    if (event.target !== lyricView && event.target.matches(":focus-visible"))
+      pauseLyricFollow();
+  });
   function visibleMusicRows() {
     const rows = list.children;
     const viewport = list.getBoundingClientRect();
@@ -805,32 +1036,91 @@ WorkTimeApp.ui.music = (() => {
     }
     return visible;
   }
-  let previousListOrder = "";
+  let previousListOrder = [];
+  const memberKey = (track) => track.collectionKey || controller.trackId(track);
+  function collectionTracks(state, members) {
+    if (selectedCollection === "all") return state.tracks;
+    if (selectedCollection === "favorites")
+      return state.tracks.filter((track) => controller.isFavorite(track));
+    const byKey = new Map(
+      state.tracks.map((track) => [controller.trackId(track), track]),
+    );
+    return members.map((key) => {
+      if (byKey.has(key)) return byKey.get(key);
+      const path = key.slice(0, key.lastIndexOf("|"));
+      return {
+        path,
+        title: path.split("/").at(-1),
+        collectionKey: key,
+        missing: true,
+        error: "playlistTrackUnavailable",
+      };
+    });
+  }
+  async function editMembership(action, listId, track) {
+    const result = await controller.changeCollection(action, {
+      listId,
+      trackId: memberKey(track),
+    });
+    if (disposed) return;
+    if (result.error) {
+      playlistFeedback.textContent = t(result.error);
+      playlistFeedback.hidden = false;
+    } else {
+      playlistFeedback.hidden = true;
+    }
+    render();
+  }
   function renderList(state) {
     const search = query.value.trim().toLocaleLowerCase();
-    const signature = JSON.stringify([
+    const members =
+      selectedCollection === "later"
+        ? state.collections.later
+        : activePlaylist(state)?.tracks || [];
+    const nextFilter = JSON.stringify([
       search,
-      favoriteOnly,
+      selectedCollection,
       sort.value,
-      state.tracks.map((track) => [
-        track.path,
-        track.title,
-        track.artist,
-        track.album,
-        track.error,
-        controller.isFavorite(track),
-      ]),
+      WorkTimeApp.i18n.locale,
+      state.libraryRevision,
+      state.collectionsRevision,
+    ]);
+    if (nextFilter !== filterSignature) {
+      filterSignature = nextFilter;
+      const collator = new Intl.Collator(WorkTimeApp.i18n.locale, {
+        numeric: true,
+      });
+      const direction = sort.value === "desc" ? -1 : 1;
+      displayedTracks = collectionTracks(state, members).filter(
+        (track) =>
+          !search ||
+          [track.title, track.artist, track.album, track.path].some((value) =>
+            value?.toLocaleLowerCase().includes(search),
+          ),
+      );
+      if (sort.value !== "joined")
+        displayedTracks.sort(
+          (a, b) =>
+            direction * collator.compare(a.title, b.title) ||
+            a.path.localeCompare(b.path),
+        );
+      filteredTracks = displayedTracks.filter((track) => !track.missing);
+    }
+    const signature = JSON.stringify([
+      filterSignature,
       state.current?.path,
+      state.paused,
+      state.needsAccess,
+      state.collectionsLoaded,
     ]);
     if (signature === listSignature) return;
     listSignature = signature;
     const oldRows = new Map();
     const viewport = list.getBoundingClientRect();
     for (const { row, rect } of visibleMusicRows()) {
-      const item = row.querySelector("[data-music-path]");
-      if (!item) continue;
+      if (!row.dataset.musicRowKey) continue;
       if (rect.bottom >= viewport.top && rect.top <= viewport.bottom)
-        oldRows.set(item.dataset.musicPath, {
+        oldRows.set(row.dataset.musicRowKey, {
           top: rect.top,
           current: row.classList.contains("is-current"),
           favorite: row
@@ -839,62 +1129,86 @@ WorkTimeApp.ui.music = (() => {
         });
     }
     const scroll = list.scrollTop,
-      focused = document.activeElement?.dataset.musicPath,
-      focusFavorite = document.activeElement?.dataset.musicFavorite;
-    const filtered = state.tracks.filter(
-      (track) =>
-        (!favoriteOnly || controller.isFavorite(track)) &&
-        (!search ||
-          [track.title, track.artist, track.album, track.path].some((value) =>
-            value?.toLocaleLowerCase().includes(search),
-          )),
-    );
-    filtered.sort(
-      (a, b) =>
-        (sort.value === "desc" ? -1 : 1) *
-          a.title.localeCompare(b.title, WorkTimeApp.i18n.locale, {
-            numeric: true,
-          }) || a.path.localeCompare(b.path),
-    );
-    const order = JSON.stringify(filtered.map((track) => track.path));
+      focus = document.activeElement,
+      focusedRow = focus?.closest(".music-track"),
+      focusedIndex = focusedRow
+        ? Array.prototype.indexOf.call(list.children, focusedRow)
+        : -1,
+      focusedTrack = focusedRow?.dataset.musicRowKey;
+    const order = displayedTracks.map((track) => memberKey(track));
     const oldOrder = previousListOrder;
     previousListOrder = order;
-    for (const row of list.children) {
-      for (const [element, animation] of musicAnimations)
-        if (row === element || row.contains(element)) {
-          animation.cancel();
-          musicAnimations.delete(element);
-        }
-    }
+    const reordered =
+      oldOrder.length !== order.length ||
+      oldOrder.some((path, index) => path !== order[index]);
+    for (const [element, animation] of musicAnimations)
+      if (element !== list && list.contains(element)) {
+        animation.cancel();
+        musicAnimations.delete(element);
+      }
+    const emptyCollection =
+      selectedCollection === "favorites"
+        ? !state.tracks.some((track) => controller.isFavorite(track)) &&
+          "emptyFavorites"
+        : selectedCollection !== "all" && !members.length && "playlistEmpty";
+    const emptyState = !displayedTracks.length
+      ? emptyCollection || (search && "noResults") || undefined
+      : undefined;
+    const later = new Set(state.collections.later);
     libraryView.tracks({
-      tracks: filtered,
+      tracks: displayedTracks,
+      memberKey,
       current: state.current?.path,
-      noResults: !filtered.length && !!state.tracks.length,
+      paused: state.paused,
+      canPlay: !state.needsAccess,
+      emptyState,
+      inLater: (track) => later.has(memberKey(track)),
+      toggleLater: state.collectionsLoaded
+        ? (track) => editMembership("toggle", "later", track)
+        : undefined,
+      addToPlaylist: state.collections.lists.length
+        ? (track) => openPlaylistDialog("add", memberKey(track))
+        : undefined,
+      removeFromPlaylist: !["all", "favorites", "later"].includes(
+        selectedCollection,
+      )
+        ? (track) => editMembership("remove", selectedCollection, track)
+        : undefined,
       favorite: (track) => controller.isFavorite(track),
-      play: (track) => controller.select(track),
+      play: (track) => controller.select(track, filteredTracks),
       toggle(track, icon) {
         pulseMusic(icon);
         controller.favorite(track);
       },
       clear() {
         query.value = "";
-        favoriteOnly = false;
-        listSignature = "";
-        render();
+        if (emptyCollection) {
+          selectCollection("all");
+          (query.getClientRects().length ? query : choose).focus();
+        } else {
+          render();
+          query.focus();
+        }
       },
       text: t,
     });
+    const resultCount = t("count", displayedTracks.length);
+    if (collectionCount.textContent !== resultCount)
+      collectionCount.textContent = resultCount;
+    collectionCount.classList.toggle(
+      "is-unfiltered",
+      !search && selectedCollection === "all",
+    );
+    playList.disabled = state.needsAccess || !filteredTracks.length;
     list.scrollTop = scroll;
-    if (oldOrder !== order && oldRows.size) {
-      const oldPaths = new Set(JSON.parse(oldOrder));
-      const reordered =
-        oldPaths.size === filtered.length &&
-        filtered.every((track) => oldPaths.has(track.path));
-      if (reordered && dialog.dataset.state === "open") {
+    if (reordered && oldRows.size) {
+      const oldPaths = new Set(oldOrder);
+      const sameTracks =
+        oldPaths.size === order.length &&
+        order.every((path) => oldPaths.has(path));
+      if (sameTracks && dialog.dataset.state === "open") {
         const plans = visibleMusicRows().map(({ row, rect }) => {
-          const path =
-            row.querySelector("[data-music-path]")?.dataset.musicPath;
-          return { row, rect, old: oldRows.get(path) };
+          return { row, rect, old: oldRows.get(row.dataset.musicRowKey) };
         });
         for (const { row, rect, old } of plans)
           if (rect.bottom >= viewport.top && rect.top <= viewport.bottom) {
@@ -906,10 +1220,9 @@ WorkTimeApp.ui.music = (() => {
             else revealMusic(row);
           }
       } else revealMusic(list);
-    } else if (oldOrder === order) {
-      for (const row of list.children) {
-        const path = row.querySelector("[data-music-path]")?.dataset.musicPath;
-        const old = oldRows.get(path);
+    } else if (!reordered) {
+      for (const { row } of visibleMusicRows()) {
+        const old = oldRows.get(row.dataset.musicRowKey);
         if (!old) continue;
         if (old.current !== row.classList.contains("is-current"))
           revealMusic(row, 2);
@@ -918,57 +1231,104 @@ WorkTimeApp.ui.music = (() => {
           pulseMusic(star?.firstChild);
       }
     } else revealMusic(list);
-    if (focused || focusFavorite)
-      [...list.querySelectorAll("button")]
-        .find((item) =>
-          focused
-            ? item.dataset.musicPath === focused
-            : item.dataset.musicFavorite === focusFavorite,
-        )
-        ?.focus({ preventScroll: true });
+    if (focusedTrack && (focus !== document.activeElement || focus.disabled)) {
+      const target = Math.max(0, order.indexOf(focusedTrack));
+      const row =
+        list.children[
+          order.includes(focusedTrack)
+            ? target
+            : Math.min(focusedIndex, order.length - 1)
+        ];
+      const control = row?.querySelector(
+        focus.matches(".music-track-later")
+          ? ".music-track-later"
+          : focus.matches(".music-track-more")
+            ? ".music-track-more"
+            : focus.dataset.musicFavorite
+              ? ".music-track-favorite"
+              : ".music-track-select:not(:disabled)",
+      );
+      (
+        control ||
+        list.querySelector("[data-music-empty-action]") ||
+        query
+      ).focus({ preventScroll: true });
+    }
+  }
+  function syncLyricFollow() {
+    lyricFollow.hidden = lyricFollowing || lyricIndex < 0;
+  }
+  function scrollToLyric() {
+    const line = lyricView.children[lyricIndex];
+    if (
+      !expansion.isOpen ||
+      !lyricFollowing ||
+      !line ||
+      !lyricView.clientHeight
+    )
+      return;
+    if (scrollFrame) cancelAnimationFrame(scrollFrame);
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = null;
+      if (!expansion.isOpen || !lyricFollowing || !line.isConnected) return;
+      const bounds = line.getBoundingClientRect(),
+        viewport = lyricView.getBoundingClientRect();
+      lyricView.scrollTo({
+        top:
+          lyricView.scrollTop +
+          bounds.top -
+          viewport.top +
+          (bounds.height - viewport.height) / 2,
+        behavior: "smooth",
+      });
+    });
   }
   function renderLyrics(state) {
     const value = state.details?.lyrics;
     const changed = value !== lastLyrics;
     if (changed) {
       lastLyrics = value;
+      lyricFollowing = true;
+      stopLyricScroll();
+      lyricView.scrollTop = 0;
       revealMusic(lyricView);
     }
-    let active = -1;
-    for (let i = 0; i < (value?.lines?.length ?? 0); i++) {
-      if (value.lines[i].time > state.position) break;
-      active = i;
+    let low = 0,
+      high = value?.lines?.length ?? 0;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (value.lines[middle].time <= state.position) low = middle + 1;
+      else high = middle;
     }
-    if (!changed && active === lyricIndex && lyricView.childElementCount)
-      return;
+    const active = low - 1;
+    const waiting = Boolean(
+      state.current &&
+      !state.current.error &&
+      !state.details &&
+      !state.needsAccess,
+    );
+    const canSeek = state.duration > 0 && !state.needsAccess;
+    const signature = [active, waiting, canSeek].join("/");
+    if (!changed && signature === lyricSignature) return;
+    lyricSignature = signature;
     lyricIndex = active;
     libraryView.lyrics({
       lines: value?.lines,
       plain: value?.text,
       active,
-      seek: (time) => controller.seek(time),
+      waiting,
+      canSeek,
+      seek(time) {
+        lyricFollowing = true;
+        controller.seek(time);
+        render();
+        syncLyricFollow();
+        scrollToLyric();
+      },
       text: t,
     });
-    const line = active < 0 ? null : lyricView.children[active];
-    if (
-      line &&
-      Date.now() > userScrollUntil &&
-      lyricPane.getBoundingClientRect().width
-    ) {
-      if (scrollFrame) cancelAnimationFrame(scrollFrame);
-      scrollFrame = requestAnimationFrame(() => {
-        scrollFrame = null;
-        if (expansion.isOpen)
-          lyricView.scrollTo({
-            top:
-              line.offsetTop -
-              lyricView.offsetTop -
-              lyricView.clientHeight / 2 +
-              line.clientHeight / 2,
-            behavior: "smooth",
-          });
-      });
-    }
+    syncLyricFollow();
+    scrollToLyric();
   }
   function updateButton(state) {
     const entry = document.getElementById("musicOpen");
@@ -980,67 +1340,93 @@ WorkTimeApp.ui.music = (() => {
       "aria-label",
       `${entry.dataset.hintText}${!state.paused ? " · " + t("play") : ""}`,
     );
-    if (entry.classList.contains("ant-tabs-tab-btn")) {
-      entry.setAttribute("aria-expanded", String(expansion.isOpen));
-      return;
-    }
-    if (presentation === "mini") {
-      entry.setAttribute("role", "tab");
-      entry.removeAttribute("aria-haspopup");
-      entry.setAttribute("aria-controls", "musicPanel");
-      entry.setAttribute("aria-selected", String(!miniHost.hidden));
-      entry.tabIndex = miniHost.hidden ? -1 : 0;
-      if (!document.querySelector(".agenda-mode"))
-        entry.removeAttribute("aria-expanded");
-    } else {
-      entry.removeAttribute("role");
-      entry.removeAttribute("aria-selected");
-      entry.setAttribute("aria-haspopup", "dialog");
-      entry.setAttribute("aria-controls", "musicDialog");
-      entry.setAttribute("aria-expanded", String(expansion.isOpen));
-    }
   }
   function renderMini(state) {
-    // Keep the hidden player ready before the editor starts fading back in.
+    // Keep the hidden player ready for switching between sizes.
     // The expansion remains open throughout its closing animation.
-    const name = state.current?.title || t("idle"),
-      artist = state.current?.artist || (!state.current ? t("pickSong") : "");
+    const name = state.current?.title || t("emptyLibraryTitle"),
+      artist = state.current ? state.current.artist || state.current.path : "";
     if (miniSong.textContent !== name) miniSong.textContent = name;
     miniSong.dataset.hintText = name;
     if (miniArtist.textContent !== artist) miniArtist.textContent = artist;
     miniArtist.dataset.hintText = artist;
     setGlyph(miniPlay, state.paused ? "play" : "pause");
     dynamicLabel(miniPlay, state.paused ? "play" : "pause");
+    const needsAccess =
+      state.needsAccess ||
+      (runtime.state.supported && runtime.state.status !== "available");
     for (const control of [miniPlay, miniPrevious, miniNext])
-      control.disabled = !state.current || state.needsAccess;
-    const status = presentationIssue
-      ? t("storageIssue")
-      : [
-            "accessHint",
-            "allFailed",
-            "skipError",
-            "sleepDone",
-            "loading",
-          ].includes(state.status)
-        ? t(state.status)
-        : "";
+      control.disabled = !state.current || needsAccess;
+    miniProgressRow.hidden = miniTransport.hidden =
+      !state.current || needsAccess;
+    miniImport.hidden = Boolean(state.current) || needsAccess;
+    miniAccess.hidden = !needsAccess && state.status !== "accessHint";
+    miniAccess.disabled =
+      !runtime.state.supported ||
+      runtime.state.busy ||
+      state.busy ||
+      importer.isImporting;
+    miniAccess.textContent = t(
+      runtime.state.status === "available"
+        ? "rescan"
+        : runtime.state.name
+          ? "access"
+          : "label",
+    );
+    const status =
+      presentationIssue || state.storageIssue
+        ? t("storageIssue")
+        : needsAccess && runtime.state.status !== "available"
+          ? t(runtime.state.name ? "reconnectHint" : "musicFolderRequired")
+          : [
+                "loading",
+                "accessHint",
+                "allFailed",
+                "skipError",
+                "sleepDone",
+              ].includes(state.status)
+            ? t(state.status)
+            : "";
     if (miniStatus.textContent !== status) miniStatus.textContent = status;
+    miniStatus.dataset.hintText = status;
     miniStatus.hidden = !status;
   }
   let lastTrackPath;
+  let selectSignature = "";
   const visibleMusicStates = new WeakMap();
   function render() {
-    renderPlayer();
-    selectControls.sync();
-  }
-  function renderPlayer() {
-    if (disposed) return;
     const state = controller.snapshot();
+    renderPlayer(state);
+    const signature = [
+      state.mode,
+      state.sleep,
+      state.rate,
+      selectedCollection,
+      sort.value,
+      WorkTimeApp.i18n.locale,
+    ].join("/");
+    if (expansion.isOpen && signature !== selectSignature) {
+      selectSignature = signature;
+      selectControls.sync();
+    }
+  }
+  function renderPlayer(state) {
+    if (disposed) return;
     const trackChanged =
       lastTrackPath !== undefined &&
       lastTrackPath !== (state.current?.path || null);
     lastTrackPath = state.current?.path || null;
     updateButton(state);
+    if (state.coverURL !== lastCover) {
+      lastCover = state.coverURL;
+      coverFailed = false;
+      for (const image of covers) {
+        if (lastCover) image.src = lastCover;
+        else image.removeAttribute("src");
+      }
+    }
+    for (const image of covers) image.hidden = !state.coverURL || coverFailed;
+    placeholder.hidden = Boolean(state.coverURL) && !coverFailed;
     for (const [input, time, total] of [
       [progress, elapsed, duration],
       [miniProgress, miniElapsed, miniDuration],
@@ -1057,7 +1443,7 @@ WorkTimeApp.ui.music = (() => {
       updateRange(input);
     }
     renderMini(state);
-    if (trackChanged && !expansion.isOpen && !miniHost.hidden) {
+    if (trackChanged && !miniPanel.hidden) {
       musicMotion(miniInfo, [
         { opacity: 0.4, transform: "translateY(4px)" },
         { opacity: 1, transform: "none" },
@@ -1065,47 +1451,23 @@ WorkTimeApp.ui.music = (() => {
     }
     if (!expansion.isOpen) return;
     const empty = !state.tracks.length;
+    renderRail(state);
+    const onboardingVisible = empty && selectedCollection === "all";
     dialog.classList.toggle("is-empty", empty);
     dialog.classList.toggle("is-playing", !state.paused);
-    onboarding.hidden = !empty;
-    hero.hidden = empty;
-    filters.hidden = empty;
-    columns.hidden = empty;
-    list.hidden = empty;
-    query.disabled = empty;
-    lyricToggle.disabled = empty;
+    onboarding.hidden = !onboardingVisible;
+    filters.hidden = onboardingVisible;
+    list.hidden = onboardingVisible;
+    locate.disabled = !state.current || state.needsAccess;
     transportView.update(state.mode, state.paused, empty, state.needsAccess);
-    collectionTitle.textContent = favoriteOnly
-      ? t("collection")
-      : (state.directory === "files" ? t("files") : state.directory) ||
-        t("allSongs");
-    collectionCount.textContent = t(
-      "count",
-      favoriteOnly
-        ? state.tracks.filter((track) => controller.isFavorite(track)).length
-        : state.tracks.length,
-    );
-    listHeading.textContent = favoriteOnly ? t("collection") : t("allSongs");
-    folderText.hidden = Boolean(state.directory);
-    allSongs.setAttribute("aria-pressed", String(!favoriteOnly));
-    heroPlay.disabled =
-      state.needsAccess ||
-      !state.tracks.some(
-        (track) => !favoriteOnly || controller.isFavorite(track),
-      );
     renderList(state);
     renderLyrics(state);
-    directory.textContent = [
-      state.directory === "files"
-        ? t("files")
-        : state.directory || t("library"),
-      empty ? "" : t("count", state.tracks.length),
-    ]
-      .filter(Boolean)
-      .join(" · ");
+    const status = state.status || (state.readingTags ? "readingTags" : "");
     const statusText =
-      state.status && state.status !== "chooseHint"
-        ? t(state.status) + (state.busy ? ` ${state.count}` : "")
+      status &&
+      !["chooseHint", "emptyFolder"].includes(status) &&
+      (status !== "accessHint" || runtime.state.status === "available")
+        ? t(status) + (state.busy ? ` ${state.count}` : "")
         : "";
     if (statusText !== lastStatus) {
       notice.textContent = statusText;
@@ -1113,36 +1475,25 @@ WorkTimeApp.ui.music = (() => {
     }
     notice.hidden = !statusText;
     storageNotice.hidden = !state.storageIssue && !presentationIssue;
-    toolbarView.update(state.busy, state.readingTags, state.needsAccess);
-    song.textContent = state.current?.title || t("idle");
-    compactSong.textContent = state.current?.title || t("idle");
-    compactArtist.textContent =
-      state.current?.artist ||
-      (state.current ? state.current.path : t("pickSong"));
-    lyricSong.textContent = state.current?.title || t("lyrics");
-    artist.textContent = state.current?.artist || "";
-    album.textContent = state.current?.album || "";
-    if (state.coverURL !== lastCover) {
-      lastCover = state.coverURL;
-      coverFailed = false;
-      if (lastCover) {
-        cover.src = lastCover;
-        miniCover.src = lastCover;
-      } else {
-        cover.removeAttribute("src");
-        miniCover.removeAttribute("src");
-      }
-    }
-    cover.hidden = miniCover.hidden = !state.coverURL || coverFailed;
-    placeholder.hidden = Boolean(state.coverURL) && !coverFailed;
+    const canReconnect =
+      !state.busy &&
+      runtime.state.status === "available" &&
+      (state.needsAccess || state.status === "accessHint");
+    statusActions.hidden = !state.busy && !state.readingTags && !canReconnect;
+    toolbarView.update(state.busy, state.readingTags, canReconnect);
+    const title = state.current?.title || t("idle");
+    song.textContent = compactSong.textContent = title;
+    song.dataset.hintText = compactSong.dataset.hintText = title;
+    const metadata = [state.current?.artist, state.current?.album]
+      .filter(Boolean)
+      .join(" · ");
+    songMeta.textContent = metadata;
+    songMeta.dataset.hintText = metadata;
+    songMeta.hidden = !metadata;
     const isFavorite = state.current && controller.isFavorite(state.current);
     currentFavorite.disabled = !state.current;
     currentFavorite.setAttribute("aria-pressed", String(Boolean(isFavorite)));
     dynamicLabel(currentFavorite, isFavorite ? "unfavorite" : "favorite");
-    favorite.disabled = !state.current;
-    favorite.setAttribute("aria-pressed", String(Boolean(isFavorite)));
-    dynamicLabel(favorite, isFavorite ? "unfavorite" : "favorite");
-    favoritesButton.setAttribute("aria-pressed", String(favoriteOnly));
     volume.value = String(state.volume);
     updateRange(volume);
     mute.setAttribute("aria-pressed", String(state.muted));
@@ -1153,16 +1504,11 @@ WorkTimeApp.ui.music = (() => {
     timer.value = state.sleep;
     settingsToggle.classList.toggle("has-timer", state.sleep !== "off");
     if (trackChanged) {
-      for (const element of [
-        song.parentElement,
-        compactSong.parentElement,
-        art,
-      ])
+      for (const element of [song.parentElement, compactSong, art])
         revealMusic(element);
     }
     for (const element of [
       onboarding,
-      hero,
       notice,
       storageNotice,
       ...statusActions.children,
@@ -1181,27 +1527,35 @@ WorkTimeApp.ui.music = (() => {
       }, 80);
   }
   const unsubscribe = controller.subscribe(scheduleRender);
+  const unsubscribeRuntime = runtime.subscribe(scheduleRender);
   function language() {
     // Dynamic list buttons are rebuilt below; static nodes keep their identity/focus.
     for (const { element, key, n } of bindings)
       if (element.isConnected) element.textContent = t(key, n);
     for (const { element, key } of labels)
       if (element.isConnected) dynamicLabel(element, key);
+    query.placeholder = t("search");
+    filterSignature = "";
     listSignature = "";
-    lastLyrics = null;
+    railSignature = "";
+    lyricSignature = "";
+    selectSignature = "";
     render();
   }
   const unlanguage = WorkTimeApp.i18n.subscribe(language);
-  dialog.addEventListener("keydown", (event) => {
+  function onWorkspaceKeydown(event) {
+    if (playlistDialog.open) return;
     if (event.key !== "Tab") event.stopPropagation();
     if (event.key === "Escape") {
       event.preventDefault();
-      if (management.open || settings.open) {
-        const toggle = management.open
-          ? management.querySelector("summary")
-          : settingsToggle;
-        management.open = settings.open = false;
+      if (settings.open || playlistActions.open) {
+        const toggle = settings.open ? settingsToggle : playlistActionsToggle;
+        settings.open = playlistActions.open = false;
         toggle.focus();
+        return;
+      }
+      if (dialog.dataset.railOpen === "true") {
+        setRail(false, true);
         return;
       }
       close();
@@ -1222,7 +1576,9 @@ WorkTimeApp.ui.music = (() => {
         controller.snapshot().position + (event.key === "ArrowRight" ? 5 : -5),
       );
     }
-  });
+  }
+  dialog.addEventListener("keydown", onWorkspaceKeydown);
+  header.addEventListener("keydown", onWorkspaceKeydown);
   dialog.tabIndex = -1;
   function dispose() {
     if (disposed) return;
@@ -1230,9 +1586,11 @@ WorkTimeApp.ui.music = (() => {
     clearTimeout(renderTimer);
     stopMusicMotion();
     stopLyricScroll();
+    lyricResize?.disconnect();
     document.removeEventListener("visibilitychange", musicVisibility);
     if (scrollFrame) cancelAnimationFrame(scrollFrame);
     unsubscribe();
+    unsubscribeRuntime();
     disconnectFooter();
     importer.dispose();
     unlanguage();
@@ -1253,22 +1611,39 @@ WorkTimeApp.ui.music = (() => {
   function showPendingMini() {
     if (!pendingMini) return;
     pendingMini = false;
-    WorkTimeApp.ui.dateInfo.showMusicPanel();
+    showMini(true);
+  }
+  function rememberVisibility(visible) {
+    try {
+      if (visible) localStorage.setItem("worktime.music.restore", "1");
+      else localStorage.removeItem("worktime.music.restore");
+    } catch {}
+  }
+  function showMini(instant = false) {
+    rememberVisibility(false);
+    WorkTimeApp.ui.dateInfo.showMusicPanel({ instant });
   }
   function close() {
+    if (disposed) return;
     openRevision++;
-    void expansion.close();
+    pendingMini = false;
+    rememberVisibility(false);
+    if (expansion.isOpen) {
+      void expansion.close();
+      return;
+    }
+    const restoreFocus = mini.contains(document.activeElement);
+    WorkTimeApp.ui.dateInfo.hideMusicPanel();
+    if (restoreFocus)
+      document.getElementById("musicOpen")?.focus({ preventScroll: true });
   }
   function minimize() {
     if (disposed) return;
+    openRevision++;
     rememberPresentation("mini");
+    if (!expansion.isOpen) return showMini(true);
     pendingMini = true;
-    const wasOpen = expansion.isOpen;
-    close();
-    if (!wasOpen) {
-      showPendingMini();
-      render();
-    }
+    void expansion.close();
   }
   async function expand() {
     const revision = ++openRevision;
@@ -1279,9 +1654,13 @@ WorkTimeApp.ui.music = (() => {
       await WorkTimeApp.services.assets.style("assets/css/music.css");
       if (!current()) return;
       if (expansion.isOpen && dialog.dataset.state !== "closing") return;
-      const enter = () => {
+      const enter = async () => {
         if (!current()) return;
-        return expansion.open().catch(showLoadFailure);
+        try {
+          await expansion.open();
+        } catch {
+          showLoadFailure();
+        }
       };
       const navigation = WorkTimeApp.ui.workspaceSettingsNavigation;
       if (navigation) navigation.requestSettingsLeave(enter);
@@ -1290,38 +1669,38 @@ WorkTimeApp.ui.music = (() => {
       showLoadFailure();
     }
     function showLoadFailure() {
-      if (!current()) return;
-      const entry = document.getElementById("musicOpen");
-      if (entry) {
-        entry.dataset.hintText = t("loadFailed");
-        entry.dataset.hint = "detail";
-        entry.setAttribute("aria-label", entry.dataset.hintText);
-      }
+      if (current()) indicateLoadFailure();
     }
+  }
+  function indicateLoadFailure() {
+    const entry = document.getElementById("musicOpen");
+    if (!entry) return;
+    entry.dataset.hintText = t("loadFailed");
+    entry.dataset.hint = "detail";
+    entry.setAttribute("aria-label", entry.dataset.hintText);
   }
   return {
     get isMini() {
       return presentation === "mini";
     },
     async open({ mini: compact = false, restore = false } = {}) {
+      const revision = ++openRevision;
       await presentationReady;
-      if (restore && !WorkTimeApp.ui.dateInfo.isActive("music")) return;
+      if (disposed || revision !== openRevision) return;
+      if (!compact && presentation !== "mini") return expand();
       if (compact) rememberPresentation("mini");
-      if (presentation === "mini") {
-        try {
-          await WorkTimeApp.services.assets.style("assets/css/music.css");
-          if (disposed) return;
-          WorkTimeApp.ui.dateInfo.showMusicPanel();
-          render();
-        } catch {
-          const entry = document.getElementById("musicOpen");
-          if (entry) {
-            entry.dataset.hintText = t("loadFailed");
-            entry.dataset.hint = "detail";
-            entry.setAttribute("aria-label", entry.dataset.hintText);
-          }
+      try {
+        await WorkTimeApp.services.assets.style("assets/css/music.css");
+        if (disposed || revision !== openRevision) return;
+        if (expansion.isOpen) {
+          pendingMini = true;
+          await expansion.close();
+        } else {
+          showMini(restore);
         }
-      } else await expand();
+      } catch {
+        if (!disposed && revision === openRevision) indicateLoadFailure();
+      }
     },
     minimize,
     expand,

@@ -16,16 +16,19 @@
   try {
     active = localStorage.getItem(tabStorageKey) || active;
   } catch {}
-  const toolIds = ["reader", "typing", "vocabulary"];
+  const toolIds = ["typing", "vocabulary"];
   const developmentIds = ["reader", "typing"];
   const { isDevelopmentEnabled } = WorkTimeApp;
-  const appIds = [...toolIds, "games", "music"];
-  if (toolIds.includes(active)) active = "tools";
+  const appIds = ["reader", ...toolIds, "games", "music"];
+  const restoreMusic = active === "music";
+  if (restoreMusic) active = "notifications";
+  let previousMusicView = "notifications";
+  if (active === "reader" || toolIds.includes(active)) active = "tools";
   function rememberTab() {
     try {
       localStorage.setItem(
         tabStorageKey,
-        toolIds.includes(active) ? "tools" : active,
+        active === "reader" || toolIds.includes(active) ? "tools" : active,
       );
     } catch {}
   }
@@ -33,6 +36,7 @@
     bar = document.querySelector(".editor .notification-tabs"),
     area = document.querySelector(".date-info-area"),
     panel = document.getElementById("dateInfoPanel");
+  const editor = bar.closest(".editor");
 
   bar.setAttribute("aria-label", WorkTimeApp.i18n.t("copy.b0f0d53b40"));
   WorkTimeApp.services.dateInfo.register({
@@ -55,38 +59,65 @@
   gamesPanel.setAttribute("role", "tabpanel");
   gamesPanel.setAttribute("aria-labelledby", "date-tab-games");
   panel.after(gamesPanel);
-  const musicPanel = node("section", undefined, "music-panel");
+  const musicPanel = node("section", undefined, "music-panel media-mini-panel");
   musicPanel.id = "musicPanel";
   musicPanel.hidden = true;
   musicPanel.setAttribute("role", "tabpanel");
   musicPanel.setAttribute("aria-labelledby", "musicOpen");
   gamesPanel.after(musicPanel);
-  const readerPanel = node("section", undefined, "reader-panel");
-  readerPanel.id = "readerPanel";
-  readerPanel.hidden = true;
-  readerPanel.setAttribute("role", "tabpanel");
-  readerPanel.setAttribute("aria-labelledby", "readerOpen");
-  musicPanel.after(readerPanel);
+  function showSidebarApp(id, sidebar, instant) {
+    const standalone = sidebar && !editor.classList.contains("agenda-sidebar");
+    const closing = standalone && WorkTimeApp.ui.overtimeApplication?.close();
+    const shown = navigate(
+      id,
+      standalone ? undefined : () => requestAuxiliary("tools", true),
+      { instant },
+    );
+    return closing ? Promise.all([closing, shown]) : shown;
+  }
+  const sidebarApps = (WorkTimeApp.ui.sidebarApps =
+    WorkTimeApp.ui.createSidebarApps({
+      editor,
+      area,
+      current: () => active,
+      show: showSidebarApp,
+      hide(id, { focus, instant }) {
+        if (disposed || (active !== id && functionTabMotion?.target !== id))
+          return;
+        return navigate(
+          "tools",
+          focus ? () => directory.focus(id + "Open") : undefined,
+          { instant },
+        );
+      },
+      slots: {
+        reader: {
+          mini: "readerPanel",
+          panel: "readerSidebarPanel",
+          miniClass: "media-mini-panel",
+          panelClass: "sidebar-app-padded",
+        },
+        vocabulary: {
+          mini: "vocabularyMiniPanel",
+          panel: "vocabularyPanel",
+          miniClass: "vocabulary-panel is-mini",
+          panelClass: "vocabulary-panel",
+        },
+      },
+    }));
   const typingPanel = node("section", undefined, "typing-panel");
   typingPanel.id = "typingPanel";
   typingPanel.hidden = true;
   typingPanel.setAttribute("role", "tabpanel");
   typingPanel.setAttribute("aria-labelledby", "typingOpen");
-  readerPanel.after(typingPanel);
-  const vocabularyPanel = node("section", undefined, "vocabulary-panel");
-  vocabularyPanel.id = "vocabularyPanel";
-  vocabularyPanel.hidden = true;
-  vocabularyPanel.setAttribute("role", "tabpanel");
-  vocabularyPanel.setAttribute("aria-labelledby", "vocabularyOpen");
-  typingPanel.after(vocabularyPanel);
   const toolsPanel = node("section", undefined, "tools-panel");
   toolsPanel.id = "toolsPanel";
   toolsPanel.hidden = true;
   toolsPanel.setAttribute("role", "tabpanel");
   toolsPanel.setAttribute("aria-labelledby", "date-tab-tools");
-  musicPanel.after(toolsPanel);
+  gamesPanel.after(toolsPanel);
   const toolEntries = appIds.map((id) => {
-    const standalone = toolIds.includes(id);
+    const standalone = id === "reader" || toolIds.includes(id);
     const label = standalone
       ? "tools." + id
       : id === "games"
@@ -105,18 +136,25 @@
     toolEntries,
     (id) => {
       if (developmentIds.includes(id) && !isDevelopmentEnabled()) return;
-      if (toolIds.includes(id)) WorkTimeApp.ui[id].open();
+      if (id === "vocabulary") WorkTimeApp.ui.vocabulary.open({ mini: true });
+      else if (id === "reader" || toolIds.includes(id))
+        WorkTimeApp.ui[id].open();
       else WorkTimeApp.ui.dateInfo.selectTab(id);
     },
   );
-  toolsPanel.append(readerPanel, typingPanel, vocabularyPanel);
-  for (const child of [readerPanel, typingPanel, vocabularyPanel]) {
-    child.removeAttribute("role");
-    child.setAttribute("aria-labelledby", "date-tab-tools");
-  }
+  toolsPanel.append(typingPanel);
+  typingPanel.removeAttribute("role");
+  typingPanel.setAttribute("aria-labelledby", "date-tab-tools");
+  const functionSurfaces = () =>
+    [...area.children].filter(
+      (element) =>
+        element.id !== "agendaDrawerGrip" &&
+        element.id !== "agendaDrawerContentBorder",
+    );
   function showToolsPanel(focusId) {
     if (disposed) return;
     navigate("tools", () => {
+      requestAuxiliary("tools", true);
       if (toolIds.includes(focusId)) directory.focus(focusId + "Open");
     });
   }
@@ -136,11 +174,35 @@
   let dateViewMotion = null;
   let functionTabOrder = [];
   const functionTab = (id) =>
-    toolIds.includes(id) ? "tools" : dateViews.includes(id) ? "history" : id;
+    id === "reader" || toolIds.includes(id)
+      ? "tools"
+      : dateViews.includes(id)
+        ? "history"
+        : id;
+  const motionKey = (id) => (sidebarApps.mode(id) ? id : functionTab(id));
+  function drawerIsCollapsed() {
+    return (
+      editor.classList.contains("agenda-sidebar") &&
+      (!editor.classList.contains("agenda-auxiliary-open") ||
+        editor.classList.contains("agenda-auxiliary-closing"))
+    );
+  }
+  function requestAuxiliary(id, open) {
+    return editor.dispatchEvent(
+      new CustomEvent("worktime:auxiliaryrequest", {
+        cancelable: true,
+        detail: { id, open },
+      }),
+    );
+  }
   function navigate(id, afterRender, { instant = false } = {}) {
     if (disposed) return;
+    sidebarApps.leaveFor(id);
+    const skipTabMotion =
+      instant || drawerIsCollapsed() || WorkTimeApp.i18n.changing;
     const commit = () => {
       if (disposed) return;
+      if (id === "music" && active !== "music") previousMusicView = active;
       active = id;
       if (dateViews.includes(id)) selectedDateView = id;
       rememberTab();
@@ -160,19 +222,20 @@
       dateViewMotion.request({
         key: id,
         order: dateViews,
-        instant: WorkTimeApp.i18n.changing,
+        instant: skipTabMotion,
         commit,
       });
       return dateViewMotion.whenIdle();
     }
     dateViewMotion?.finish();
     functionTabMotion.request({
-      key: functionTab(id),
+      key: motionKey(id),
       order: functionTabOrder,
-      instant: instant || WorkTimeApp.i18n.changing,
+      instant: skipTabMotion,
       commit,
     });
-    tabController?.select(functionTabMotion.target);
+    tabController?.select(functionTab(functionTabMotion.target));
+    return functionTabMotion.whenIdle();
   }
   function syncDateDisplay() {
     WorkTimeApp.ui.workspaceViews.DateInfoDisplay(dateSwitch, {
@@ -405,12 +468,11 @@
     // Restored weather/countdown tabs can notify before the editor supplies its
     // first selected date. Wait for setDate rather than formatting an empty date.
     if (disposed || !date) return;
-    bar
-      .closest(".editor")
-      .classList.toggle(
-        "is-vocabulary-open",
-        active === "vocabulary" && !WorkTimeApp.ui.vocabulary.isMini,
-      );
+    const sidebarView = !!sidebarApps.expanded;
+    const drawerLayoutChanged =
+      area.classList.contains("has-sidebar-view") !== sidebarView;
+    area.classList.toggle("has-sidebar-view", sidebarView);
+    sidebarApps.render();
     if (active === "almanac" && !WorkTimeApp.i18n.config.almanac)
       active = selectedDateView = defaultDateView;
     const almanacKey =
@@ -428,7 +490,7 @@
     if (active !== "countdown") exitCountdownFocus(false);
     synchronizeTimer();
     renderedView = active;
-    tabController?.select(functionTabMotion?.target ?? functionTab(active));
+    tabController?.select(functionTab(functionTabMotion?.target ?? active));
     notices.hidden = active !== "notifications";
     panel.hidden =
       active === "notifications" ||
@@ -438,15 +500,11 @@
       active === "reader" ||
       active === "typing" ||
       active === "vocabulary";
-    toolsPanel.hidden =
-      (active !== "tools" && !toolIds.includes(active)) ||
-      (active === "vocabulary" && !!WorkTimeApp.ui.vocabulary.isMini);
+    toolsPanel.hidden = active !== "tools" && active !== "typing";
     refreshTools();
     gamesPanel.hidden = active !== "games";
     musicPanel.hidden = active !== "music";
-    readerPanel.hidden = active !== "reader";
     typingPanel.hidden = active !== "typing";
-    vocabularyPanel.hidden = active !== "vocabulary";
     const grouped = dateViews.includes(active);
     const contentMotion = dateInfoMotion?.begin(
       grouped ? `${active}:${date}:${WorkTimeApp.i18n.language}` : null,
@@ -476,6 +534,8 @@
     WorkTimeApp.ui.reader.refresh();
     WorkTimeApp.ui.typing.refresh();
     WorkTimeApp.ui.vocabulary.refresh();
+    if (drawerLayoutChanged && editor.classList.contains("agenda-sidebar"))
+      editor.dispatchEvent(new Event("worktime:auxiliarylayout"));
     if (
       active === "notifications" ||
       active === "tools" ||
@@ -773,6 +833,20 @@
     const icon = symbols[WorkTimeApp.ui.weather?.iconFor(code)] || "cloud";
     use.setAttribute("href", "#icon-" + icon);
   }
+  function activateFunctionTab(id) {
+    if (!disposed) return sidebarApps.selectTab(id, showFunctionTab);
+  }
+  function showFunctionTab(id) {
+    if (!requestAuxiliary(id)) return;
+    if (id === "music") {
+      void WorkTimeApp.ui.music.open({ mini: true });
+      return;
+    }
+    const showDrawer = drawerIsCollapsed()
+      ? () => requestAuxiliary(id, true)
+      : undefined;
+    navigate(id === "history" ? selectedDateView : id, showDrawer);
+  }
   function refreshTabs() {
     if (disposed) return;
     const current = active;
@@ -783,14 +857,17 @@
         icon: "notifications",
       },
     ];
-    // Games is a UI page, not a date-information provider.
-    providers.push({ id: "games", label: WorkTimeApp.i18n.t("games.tab") });
-    providers.push({ id: "tools", label: WorkTimeApp.i18n.t("tools.title") });
+    providers.push(
+      { id: "games", label: WorkTimeApp.i18n.t("games.tab") },
+      { id: "music", label: WorkTimeApp.ui.musicText("title") },
+      { id: "tools", label: WorkTimeApp.i18n.t("tools.title") },
+    );
     const independentTabs = [
       "notifications",
       "countdown",
       "weather",
       "games",
+      "music",
       "tools",
     ];
     const tabOrder = (provider) => {
@@ -818,26 +895,26 @@
         controls:
           {
             notifications: "editorInfo",
-            tools: "toolsPanel",
             games: "gamesPanel",
+            music: "musicPanel",
+            tools: sidebarApps.controls,
           }[p.id] || "dateInfoPanel",
         icon:
-          { history: "event-note", tools: "apps" }[p.id] ||
+          {
+            games: "brand-apple-arcade",
+            history: "event-note",
+            music: "music",
+            tools: "apps",
+          }[p.id] ||
           icons[p.icon] ||
           icons.calendar,
       });
-      if (p.id === "games")
-        tabs.push({
-          id: "music",
-          label: WorkTimeApp.ui.musicText("title"),
-          controls: "musicPanel",
-          icon: "music",
-        });
     }
-    functionTabOrder = tabs.map((tab) => tab.id);
+    functionTabOrder = tabs.flatMap(({ id }) =>
+      id === "tools" ? [...sidebarApps.ids, id] : [id],
+    );
     active =
       providers.some((p) => p.id === current) ||
-      current === "music" ||
       current === "reader" ||
       current === "typing" ||
       current === "vocabulary"
@@ -847,14 +924,8 @@
     tabController = WorkTimeApp.ui.renderWorkspaceTabs(
       bar,
       tabs,
-      (id) => {
-        if (id === "music") {
-          WorkTimeApp.ui.music.open();
-          return;
-        }
-        navigate(id === "history" ? selectedDateView : id);
-      },
-      functionTabMotion?.target ?? functionTab(active),
+      activateFunctionTab,
+      functionTab(functionTabMotion?.target ?? active),
     );
     WorkTimeApp.ui.music.refresh();
     WorkTimeApp.ui.reader.refresh();
@@ -874,10 +945,16 @@
     if (disposed) return;
     if (!isDevelopmentEnabled()) {
       WorkTimeApp.ui.reader.leaveDevelopment();
-      const typingOpen =
-        document.getElementById("typingDialog")?.hidden === false;
-      if (typingOpen) WorkTimeApp.ui.typing?.close();
-      if (typingOpen || developmentIds.includes(active)) showToolsPanel();
+      const typingOpen = document.querySelector(
+        '#typingDialog[data-state]:not([data-state="closed"])',
+      );
+      void WorkTimeApp.ui.typing?.close();
+      if (
+        typingOpen ||
+        developmentIds.includes(active) ||
+        functionTabMotion?.target === "reader"
+      )
+        showToolsPanel();
     }
     refreshTools();
   }
@@ -885,6 +962,7 @@
     if (disposed) return;
     exitCountdownFocus(false);
     disposed = true;
+    sidebarApps.cancel();
     functionTabMotion?.dispose();
     functionTabMotion = null;
     dateViewMotion?.dispose();
@@ -944,12 +1022,13 @@
     functionTabMotion = WorkTimeApp.ui.workspaceViews.createFunctionTabMotion(
       area,
       {
-        current: () => functionTab(active),
+        current: () => motionKey(active),
+        surfaces: functionSurfaces,
         animate: WorkTimeApp.ui.animationCompat?.animateHeld,
         beforeLeave() {
           almanacMotion?.cancel();
           dateInfoMotion?.stopEntry();
-          for (const element of area.children)
+          for (const element of functionSurfaces())
             WorkTimeApp.ui.motion?.stop(element);
         },
       },
@@ -963,6 +1042,7 @@
       attributes: true,
       attributeFilter: ["class", "hidden"],
     });
+    sidebarApps.listen(events);
     events.listen(document, "visibilitychange", onVisibility);
     events.listen(document, "worktime:languagechange", refreshLanguage);
     events.listen(focusButton, "click", toggleCountdownFocus);
@@ -996,45 +1076,27 @@
   }
   WorkTimeApp.ui.dateInfo = {
     isDevelopmentEnabled,
-    showToolsPanel,
-    rememberMedia(id) {
-      if (!["music", "reader"].includes(id)) return;
-      try {
-        localStorage.setItem(tabStorageKey, id === "reader" ? "tools" : id);
-      } catch {}
+    syncAgendaDrawerLayout: sidebarApps.syncLayout,
+    openDrawerMini() {
+      if (disposed) return false;
+      const feature = sidebarApps.expanded;
+      if (!feature) return false;
+      void sidebarApps.collapse();
+      return true;
     },
+    showToolsPanel,
     isActive: (id) => !disposed && active === id,
+    showMusicPanel({ instant = false } = {}) {
+      navigate("music", () => requestAuxiliary("music", true), { instant });
+    },
+    hideMusicPanel({ instant = false } = {}) {
+      if (disposed || active !== "music") return;
+      requestAuxiliary("music", false);
+      navigate(previousMusicView, undefined, { instant });
+    },
     showTypingPanel() {
       // Legacy callers use the Apps chooser; typing has only an expanded workspace.
       showToolsPanel();
-    },
-    showVocabularyPanel({ instant = false } = {}) {
-      if (disposed) return;
-      navigate("vocabulary", undefined, { instant });
-    },
-    hideReaderPanel() {
-      if (disposed || active !== "reader") return;
-      showToolsPanel("reader");
-    },
-    showReaderPanel() {
-      if (disposed || !isDevelopmentEnabled()) return;
-      navigate("reader", () => {
-        bar.closest(".editor").dispatchEvent(
-          new CustomEvent("worktime:auxiliaryrequest", {
-            detail: { id: "reader", open: true },
-          }),
-        );
-      });
-    },
-    showMusicPanel() {
-      if (disposed) return;
-      navigate("music", () => {
-        bar.closest(".editor").dispatchEvent(
-          new CustomEvent("worktime:auxiliaryrequest", {
-            detail: { id: "music", open: true },
-          }),
-        );
-      });
     },
     selectTab(id) {
       const button = bar.querySelector('[data-tab="' + id + '"]');
@@ -1051,9 +1113,9 @@
           "countdown",
           "notifications",
           "games",
-          "tools",
           "music",
           "reader",
+          "tools",
           "typing",
           "vocabulary",
         ].includes(active)
@@ -1071,8 +1133,13 @@
     document,
     "worktime:ready",
     () => {
-      if (active === "music" || active === "reader")
-        void WorkTimeApp.ui[active].open({ mini: true, restore: true });
+      let reopenMusic = restoreMusic;
+      try {
+        reopenMusic ||= localStorage.getItem("worktime.music.restore") === "1";
+        localStorage.removeItem("worktime.music.restore");
+      } catch {}
+      if (reopenMusic)
+        void WorkTimeApp.ui.music.open({ mini: true, restore: true });
     },
     { once: true },
   );

@@ -383,6 +383,7 @@ WorkTimeApp.ui.createSidebarTransition = function ({
     task.releaseScrollbars?.();
     try {
       try {
+        if (!task.entering) task.beforeEnter?.();
         // Transfer late rows to their first animation frame in the same turn.
         for (const [element, [visibility, priority]] of task.pendingRows) {
           if (visibility)
@@ -413,6 +414,9 @@ WorkTimeApp.ui.createSidebarTransition = function ({
   }
   function playRows(task, page, entering, onFinished) {
     const moving = (task.rows = rows(page));
+    // A shared header can join a page's stagger without changing its layout.
+    if (task.leadingRow?.getClientRects().length)
+      moving.unshift(snapshot(task.leadingRow));
     const effects = task.effects;
     const incomingPose = entering ? hiddenPose(task.direction) : null;
     for (const row of moving) {
@@ -463,6 +467,7 @@ WorkTimeApp.ui.createSidebarTransition = function ({
       parkOthers(task.scope, [task.to], task.direction);
       clearEffects(task, true);
       task.entering = true;
+      task.beforeEnter?.();
       playRows(task, task.to, true, () => settle(task));
     } catch {
       skipMotion(task, true);

@@ -1,6 +1,6 @@
 import type { SVGProps } from "react";
 
-function spriteIcon(id: string) {
+function spriteIcon(id: string, transform?: string) {
   return function TablerIcon({
     size = 24,
     ...props
@@ -19,7 +19,7 @@ function spriteIcon(id: string) {
         aria-hidden="true"
         {...props}
       >
-        <use href={id} />
+        <use href={id} transform={transform} />
       </svg>
     );
   };
@@ -27,10 +27,13 @@ function spriteIcon(id: string) {
 
 export const CheckIcon = spriteIcon("#icon-check");
 export const ChecksIcon = spriteIcon("#icon-checks");
+export const AdjustmentsPlusIcon = spriteIcon("#icon-adjustments-plus");
+export const ClockEditIcon = spriteIcon("#icon-clock-edit");
 export const SpinnerIcon = spriteIcon("#icon-progress-activity");
 export const ArrowCircleUpRightIcon = spriteIcon("#icon-arrow-circle-up-right");
 export const ArrowCounterClockwiseIcon = spriteIcon("#icon-restart-alt");
 export const ArrowLeftIcon = spriteIcon("#icon-arrow-back");
+export const ArrowBarToUpIcon = spriteIcon("#icon-arrow-bar-to-up");
 export const BookIcon = spriteIcon("#icon-book-5");
 export const BookOpenIcon = spriteIcon("#icon-menu-book");
 export const BooksIcon = spriteIcon("#icon-library-books");
@@ -40,6 +43,10 @@ export const CalendarDotsIcon = spriteIcon("#icon-event-note");
 export const CalendarGridIcon = spriteIcon("#icon-calendar-view-month");
 export const ColumnsIcon = spriteIcon("#icon-view-week");
 export const CalendarIcon = spriteIcon("#icon-calendar");
+export const MirroredCalendarRepeatIcon = spriteIcon(
+  "#icon-calendar-repeat",
+  "translate(24 0) scale(-1 1)",
+);
 export const CaretDownIcon = spriteIcon("#icon-caret-down");
 export const CaretLeftIcon = spriteIcon("#icon-chevron-left");
 export const CaretRightIcon = spriteIcon("#icon-chevron-right");
@@ -51,6 +58,7 @@ export const FireIcon = spriteIcon("#icon-local-fire-department");
 export const FolderIcon = spriteIcon("#icon-folder");
 export const GearSixIcon = spriteIcon("#icon-settings");
 export const HeartIcon = spriteIcon("#icon-heart");
+export const HorizontalRuleIcon = spriteIcon("#icon-horizontal-rule");
 export const HourglassMediumIcon = spriteIcon("#icon-hourglass-pause");
 export const LineVerticalIcon = spriteIcon("#icon-line-vertical");
 export const DeviceDesktopDownIcon = spriteIcon("#icon-device-desktop-down");

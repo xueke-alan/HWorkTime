@@ -1183,6 +1183,7 @@ async function verifyYearToolbar() {
   const agendaToolbarRealm = {
     model,
     active: false,
+    monthModeTransition: null,
     weekView: 0,
     busy: false,
     workspace: new Element(),
@@ -1199,16 +1200,11 @@ async function verifyYearToolbar() {
       return entry.renderToolbar();
     },
   };
-  vm.runInNewContext(
-    agendaSource.slice(
-      agendaSource.indexOf("  function renderToolbar() {"),
-      agendaSource.indexOf(
-        "  function render() {",
-        agendaSource.indexOf("  function renderToolbar() {"),
-      ),
-    ),
-    agendaToolbarRealm,
+  const agendaToolbar = agendaSource.match(
+    /^  function renderToolbar\(\) \{[\s\S]*?^  \}/m,
   );
+  assert.ok(agendaToolbar, "Optional agenda exposes its toolbar renderer");
+  vm.runInNewContext(agendaToolbar[0], agendaToolbarRealm);
   for (let i = 0; i < 3; i++)
     assert.equal(
       agendaToolbarRealm.renderToolbar(),
