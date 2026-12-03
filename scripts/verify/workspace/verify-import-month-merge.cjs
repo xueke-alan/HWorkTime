@@ -934,7 +934,7 @@ function verifyMarkup() {
     )?.[0];
   assert.match(html(), /id="mergeImports"/);
   assert.match(html(), /href="#icon-list-details"/);
-  assert.match(html(), /分类/);
+  assert.match(html(), /按月合并/);
   assert(!html().includes("disabled="));
   const mergeLabel = loadingLabel(html());
   assert(mergeLabel);

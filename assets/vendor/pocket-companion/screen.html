@@ -1,0 +1,133 @@
+<div class="background"></div>
+    <!-- main -->
+    <div class="root">
+        <!-- canvas -->
+        <canvas class="background-canvas" width="96" height="96"></canvas>
+        <!-- bg overlay -->
+        <div class="bg-pattern"></div>
+        <!-- dom shell -->
+        <div class="overlay-container"></div>
+
+        <!-- loading text -->
+        <div class="loading-text">
+
+            <b id="loading-error"style="font-size: small;"></b>
+            <i class="fa-solid fa-circle-notch fa-spin loading-spinner"></i>
+        </div>
+
+        <!-- error -->
+         <div class="error-container" style="display: none;">
+            <i class="fa-solid fa-warning"></i>
+            <span id="error-message"></span>
+            <div data-close-error class="close flex-center cursor-pointer">
+                <i class="fa-solid fa-times"></i>
+            </div>
+         </div>
+
+
+        <!-- graphics -->
+        <div class="graphics-wrapper">
+            <!-- save indicator -->
+            <div style="display: none;" class="save-indicator">
+                <i class="fa-solid fa-save fa-spin_"></i>
+            </div>
+            <!-- screen wrapper -->
+            <div class="screen-wrapper">
+                <!-- canvas -->
+                <canvas style="cursor: pointer;" data-open-main-menu class="graphics-canvas" width="96" height="96"></canvas>
+
+                <!-- tapping reminder -->
+                <div class="full-device-overlay tap-reminder" style="display: none;">
+                    <img src="resources/img/ui/tap_01.png"></img>
+                </div>
+
+                <!-- screenshot overlay -->
+                <div class="full-device-overlay screenshot-overlay" style="display: none;">
+                    <img class="width-full" src="resources/img/ui/screenshot_overlay.png"></img>
+                </div>
+
+                <!-- phone call notification -->
+                <div style="display: none;" class="ringing-phone flex flex-center fa-shake">
+                    <img src="resources/img/ui/mobile-phone.png">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- downloading -->
+    <div style="display: none;" id="download-container" class="side-container">
+        <div class="side-icon">
+            <i class="fa-solid fa-arrow-down"></i>
+        </div>
+        <span> Downloading update... </span>
+    </div>
+
+    <!-- download complete -->
+    <div style="display: none;" id="download-complete-container" class="side-container">
+        <div class="side-icon">
+            <i class="fa-solid fa-check"></i>
+        </div>
+        <span> Download complete! <a href="">Refresh</a> </span>
+    </div>
+
+    <!-- cloneables -->
+    <div style="display: none;" class="cloneables">
+        <div class="post-container display" style="display: none;">
+            <canvas width="96" height="96" class="post-canvas"></canvas>
+            <div class="post-text">Post Bottom Text</div>
+            <div class="post-header">Post Header</div>
+            <div class="post-profile-icon"></div>
+            <button class="post-close back-btn"><i class="fa-solid fa-times"></i></button>
+            <button data-fb-keep-index class="post-next"><i class="fa-solid fa-angle-right"></i></button>
+            <button class="post-like"><i class="fa-solid fa-heart"></i></button>
+        </div>
+
+        <div class="generic-list-container display menu-animation"></div>
+
+        <div class="generic-slider-container display">
+            <div class="main-container">
+                <button class="slide-action mute generic-btn stylized slide-left flex-center"> <i class="fa-solid fa-angle-left"></i> </button>
+                <div class="content surface-stylized"></div>
+                <button class="slide-action mute generic-btn stylized slide-right flex-center"> <i class="fa-solid fa-angle-right"></i> </button>
+
+                <!-- remove later -->
+                <div style="display: none;" class="additional-text surface-stylized"></div>
+
+                <div class="top-slot left surface-stylized"></div>
+                <div class="top-slot right surface-stylized"></div>
+            </div>
+            <div class="actions-container">
+                <button id="cancel-btn" class="generic-btn stylized back-btn">CANCEL</button>
+                <button data-fb-keep-index id="accept-btn" class="generic-btn stylized">ACCEPT</button>
+            </div>
+        </div>
+
+        <div class="generic-list-container generic-grid-container display menu-animation"></div>
+
+        <div class="generic-empty-container display menu-animation"></div>
+
+        <div class="generic-empty-container display webcam-container">
+            <video class="webcam-video"></video>
+            <button style="display: none;" id="webcam-button"></button>
+            <button id="webcam-change-button">
+                <i class="fa-solid fa-camera-rotate"></i>
+            </button>
+            <canvas style="display: none;" id="webcam-canvas"></canvas>
+        </div>
+
+        <div class="progressbar">
+            <div class="progressbar-background">
+                <div class="progressbar-rod">
+
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- install prompt (unused) -->
+    <div class="install-prompt" style="display: none;">
+
+        <button id="install-pwa-app">Add to home screen</button>
+    </div>
+
+    <!-- data & resources -->

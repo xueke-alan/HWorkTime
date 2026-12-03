@@ -1,6 +1,8 @@
 "use strict";
 /** Classic-script game catalog. Factories own only their supplied container.
- * create({container, signal}) returns {dispose, resize?, pause?, resume?}.
+ * create({container, signal, onReturn?}) returns {dispose, resize?, pause?, resume?}.
+ * Mini games may return toolbar:false and focusTarget() to own their in-game
+ * navigation; onReturn delegates returning to the list to the shared controller.
  * dispose is required; signal is aborted before dispose on every departure.
  * resize receives {width, height} in CSS pixels. Games may persist their own
  * state separately; the shell never reads or writes work records or game saves.
@@ -8,8 +10,14 @@
 WorkTimeApp.games = (() => {
   const entries = new Map();
   const definitions = new Map();
+  const isVisible = (id) =>
+    !(definitions.get(id) ?? entries.get(id))?.development ||
+    WorkTimeApp.isDevelopmentEnabled();
   async function load(id, rulesOnly = false) {
-    if (!rulesOnly) WorkTimeApp.services.gamePrefetch?.cancel();
+    if (!rulesOnly) {
+      if (!isVisible(id)) throw Error("Game unavailable: " + id);
+      WorkTimeApp.services.gamePrefetch?.cancel();
+    }
     const definition = definitions.get(id);
     if (!definition) {
       if (entries.has(id)) return entries.get(id);
@@ -21,7 +29,9 @@ WorkTimeApp.games = (() => {
     else {
       await Promise.all([
         rules,
-        WorkTimeApp.ui.loadFeature("game-session"),
+        definition.presentation === "mini"
+          ? undefined
+          : WorkTimeApp.ui.loadFeature("game-session"),
         assets.style(definition.style),
       ]);
       await assets.script(definition.source, {
@@ -43,10 +53,15 @@ WorkTimeApp.games = (() => {
       }
     },
     load,
-    resources: () => [...definitions.values()],
+    resources: () =>
+      [...definitions.values()].filter(({ id }) => isVisible(id)),
     prepareArchive: (ids = [...definitions.keys()]) =>
       Promise.all(
-        ids.filter((id) => id !== "game-tile-meld").map((id) => load(id, true)),
+        ids
+          .filter((id) => id !== "game-tile-meld")
+          .map((id) =>
+            load(id === "game-tamaweb" ? "game-pocket-pet" : id, true),
+          ),
       ),
     register(entry) {
       if (
@@ -58,6 +73,8 @@ WorkTimeApp.games = (() => {
         typeof entry.descriptionKey !== "string" ||
         !entry.descriptionKey ||
         typeof entry.create !== "function" ||
+        (entry.presentation !== undefined &&
+          !["mini", "workspace"].includes(entry.presentation)) ||
         (entries.has(entry.id) && !entries.get(entry.id).lazy)
       )
         throw Error("Invalid or duplicate game registration");
@@ -75,13 +92,15 @@ WorkTimeApp.games = (() => {
       };
       const menuName = (entry) =>
         t(entries.get(menuNeighbor[entry.id])?.nameKey ?? entry.nameKey);
-      return [...entries.values()].sort(
-        (a, b) =>
-          collator.compare(menuName(a), menuName(b)) ||
-          a.id.localeCompare(b.id),
-      );
+      return [...entries.values()]
+        .filter(({ id }) => isVisible(id))
+        .sort(
+          (a, b) =>
+            collator.compare(menuName(a), menuName(b)) ||
+            a.id.localeCompare(b.id),
+        );
     },
-    get: (id) => entries.get(id),
+    get: (id) => (isVisible(id) ? entries.get(id) : undefined),
     createIcon(icon = "sports-esports") {
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       svg.setAttribute("class", "ui-icon");

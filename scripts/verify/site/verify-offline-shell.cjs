@@ -256,6 +256,8 @@ async function unit() {
       },
     },
     fetch: async (request) => {
+      if (request.cache === "only-if-cached")
+        return new Response(null, { status: 504 });
       requests++;
       if (failure) throw Error("offline");
       const url = key(request);
@@ -336,11 +338,11 @@ async function unit() {
   stores.set("foreign", new Map());
   await lifecycle("activate");
   assert.deepEqual([...stores.keys()].sort(), ["foreign", cacheName].sort());
-  async function fetchAsset(asset, mode) {
+  async function fetchAsset(asset, mode, cache) {
     let response;
     const waits = [];
     handlers.get("fetch")({
-      request: { url: new URL(asset, scope).href, method: "GET", mode },
+      request: { url: new URL(asset, scope).href, method: "GET", mode, cache },
       respondWith: (task) => {
         response = task;
       },
@@ -594,10 +596,12 @@ async function unit() {
   }
   failure = false;
   const beforeModels = requests;
-  const warmed = await Promise.all([
+  const [coldProbe, ...warmed] = await Promise.all([
+    fetchAsset(detection, "same-origin", "only-if-cached"),
     fetchAsset(detection),
     fetchAsset(detection),
   ]);
+  assert.equal(coldProbe.type, "error");
   assert(warmed.every((response) => response.status === 200));
   assert.equal(
     requests,
@@ -610,11 +614,17 @@ async function unit() {
   permission = "granted";
   failure = true;
   const beforePromotion = requests;
-  assert.equal((await fetchAsset(detection)).status, 200);
+  assert.equal(
+    (await fetchAsset(detection, "same-origin", "only-if-cached")).status,
+    200,
+  );
   assert.equal(requests, beforePromotion);
   assert.equal(disk.get(diskPath(detection)).size, resources[detection].size);
   assert(!modelCache.has(modelKey(detection)));
-  assert.equal((await fetchAsset(detection)).status, 200);
+  assert.equal(
+    (await fetchAsset(detection, "same-origin", "only-if-cached")).status,
+    200,
+  );
   assert.equal(requests, beforePromotion);
 
   failure = false;

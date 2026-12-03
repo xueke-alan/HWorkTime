@@ -1,0 +1,571 @@
+.game-content:has(> .mine-survey) {
+  container: mine-survey-panel / size;
+}
+
+.mine-survey {
+  --mine-height: 85cqh;
+  --mine-panel: clamp(13rem, 23cqw, 18rem);
+  --mine-gap: clamp(0.75rem, 2cqw, 1.65rem);
+  --mine-ink: #30463e;
+  --mine-muted: #52695e;
+  --mine-edge: #d5e4db;
+  --mine-green: #367660;
+  --mine-expanded: min(
+    136cqh,
+    calc(100% - var(--mine-panel) - var(--mine-gap))
+  );
+  display: grid;
+  grid-template-columns: minmax(0, var(--mine-expanded)) var(--mine-panel);
+  align-items: start;
+  align-content: safe center;
+  justify-content: center;
+  min-block-size: 100%;
+  gap: var(--mine-gap);
+  color: var(--mine-ink);
+}
+
+.mine-survey [hidden] {
+  display: none;
+}
+
+.mine-survey[data-phase="shop"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.mine-survey-board {
+  container: mine-survey-stage / size;
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  block-size: var(--mine-height);
+  min-inline-size: 0;
+  overflow: hidden;
+  border: 1px solid #d2dfd6;
+  border-radius: 1.25rem;
+  background: linear-gradient(#e0f0e9, #fbf2e2 36%, #efe3d3);
+  box-shadow: 0 10px 24px #5b706515;
+}
+
+.mine-survey-board > canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.mine-survey:is(
+    [data-phase="ready"],
+    [data-phase="swing"],
+    [data-phase="out"],
+    [data-phase="back"]
+  )
+  .mine-survey-board
+  > canvas {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.mine-survey
+  :is(.mine-survey-board, .game-button, .mine-survey-display):focus-visible {
+  outline: 2px solid var(--mine-green);
+  outline-offset: 3px;
+}
+
+body .mine-survey .mine-survey-pause.game-pause-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  background: rgb(250 248 238 / 65%);
+}
+
+body .mine-survey .game-pause-cover > .game-pause-content {
+  box-sizing: border-box;
+  inline-size: auto;
+  max-inline-size: 90%;
+  max-block-size: none;
+  gap: 0.5rem;
+  padding: 1rem 1.65rem;
+  border: 1px solid var(--mine-edge);
+  border-radius: 1rem;
+  background: #fffefa;
+  color: var(--mine-green);
+  box-shadow: 0 5px 16px #5b70651c;
+}
+
+body .mine-survey .game-pause-content > .game-pause-icon {
+  inline-size: clamp(2rem, 7cqw, 4rem);
+}
+
+body .mine-survey .game-pause-content > .game-pause-caption {
+  color: var(--mine-ink);
+  font-size: clamp(1rem, 2.5cqw, 1.35rem);
+  letter-spacing: normal;
+  text-indent: 0;
+}
+
+.mine-survey-panel {
+  display: grid;
+  gap: 0.85rem;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-block-size: var(--mine-height);
+  overflow: auto;
+  padding: clamp(0.8rem, 1.5cqw, 1.2rem);
+  border: 1px solid var(--mine-edge);
+  border-radius: 1.25rem;
+  background: #fbfdf9;
+  overflow-wrap: anywhere;
+}
+
+.mine-survey-chamber,
+.mine-survey-hint,
+.mine-survey-tools,
+.mine-survey-counters dt,
+.mine-survey-result dt,
+.mine-survey-intel {
+  margin: 0;
+  color: var(--mine-muted);
+  font-size: var(--text-small);
+  line-height: 1.45;
+}
+
+.mine-survey-chamber {
+  font-weight: 650;
+}
+
+.mine-survey-title {
+  margin: 0.15rem 0 0;
+  font-size: clamp(1.15rem, 2.4cqw, 1.55rem);
+  line-height: 1.2;
+}
+
+.mine-survey-counters,
+.mine-survey-result {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.mine-survey-counters {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.mine-survey-counters:has(> .mine-survey-goal-gap[hidden]) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.mine-survey-goal-gap dt {
+  overflow-wrap: anywhere;
+}
+
+.mine-survey-counters > div,
+.mine-survey-result > div {
+  padding: 0.5rem 0.4rem;
+  border: 1px solid var(--mine-edge);
+  border-radius: 0.65rem;
+  background: #fff;
+}
+
+.mine-survey-counters dd,
+.mine-survey-result dd {
+  margin: 0.25rem 0 0;
+  font: 650 clamp(0.92rem, 1.55cqw, 1.2rem) / 1.2 var(--font-numeric);
+  font-variant-numeric: tabular-nums;
+}
+
+.mine-survey-time {
+  --mine-gauge: #5a9d82;
+  appearance: none;
+  display: block;
+  inline-size: 100%;
+  block-size: 0.4rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: 1rem;
+  background: #e6eee8;
+  accent-color: var(--mine-gauge);
+}
+
+.mine-survey-time::-webkit-progress-bar {
+  background: #e6eee8;
+}
+
+.mine-survey-time::-webkit-progress-value {
+  border-radius: 1rem;
+  background: var(--mine-gauge);
+}
+
+.mine-survey-time::-moz-progress-bar {
+  border-radius: 1rem;
+  background: var(--mine-gauge);
+}
+
+.mine-survey[data-urgent="true"] .mine-survey-time {
+  --mine-gauge: #c4844e;
+}
+
+.mine-survey[data-urgent="true"] .mine-survey-counters > :first-child {
+  border-color: #ddbc9d;
+  background: #fff6eb;
+}
+
+.mine-survey[data-on-target="true"] .mine-survey-counters > :nth-child(3),
+.mine-survey[data-on-target="true"] .mine-survey-goal-gap {
+  border-color: #afd5c2;
+  background: #edf7ef;
+}
+
+.mine-survey-status {
+  margin: 0;
+  font-size: 0.98rem;
+  line-height: 1.5;
+}
+
+.mine-survey-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.mine-survey-leave {
+  grid-column: 1 / -1;
+}
+
+.mine-survey .game-button {
+  --game-button-edge: var(--mine-edge);
+  --game-button-fill: #fff;
+  --game-button-hover: #edf6ef;
+  --game-button-hover-ink: var(--mine-ink);
+  min-inline-size: 0;
+  block-size: auto;
+  min-block-size: var(--control-height);
+  padding: 0.4rem 0.55rem;
+  border-radius: 0.6rem;
+  color: var(--mine-ink);
+  white-space: normal;
+}
+
+.mine-survey .game-button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.mine-survey-controls > :first-child,
+.mine-survey .mine-survey-counter > .game-button,
+.mine-survey
+  .mine-survey-checkout-footer
+  > .game-button:not(.mine-survey-restart) {
+  --game-button-edge: #acd1be;
+  --game-button-fill: #deefe2;
+  --game-button-hover: #d0e8d9;
+  font-weight: 650;
+}
+
+.mine-survey-controls > :first-child {
+  grid-column: 1 / -1;
+}
+
+.mine-survey .game-button[aria-pressed="true"],
+.mine-survey .game-button[aria-pressed="true"]:is(:hover, :active) {
+  border-color: #afd4c2;
+  background: #ddf0e3;
+  color: var(--mine-ink);
+}
+
+.mine-survey-shop {
+  --mine-supply-lift: clamp(1.25rem, min(7cqw, 12cqh), 4.5rem);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-areas: "sign" "notice" "shelf" "checkout";
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(min-content, 1fr) auto;
+  gap: clamp(0.45rem, 3cqh, 1.15rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: clamp(0.5rem, 8cqh, 3rem) clamp(0.65rem, 9cqw, 6rem)
+    clamp(0.5rem, 5cqh, 2rem);
+}
+
+.mine-survey-shop-sign {
+  grid-area: sign;
+  justify-self: center;
+  max-inline-size: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0.35em 1.35em;
+  border: 2px solid #bd9471;
+  border-radius: 0.6rem;
+  background: #fff1d4;
+  box-shadow: 0 4px 0 #92725955;
+  color: #624935;
+  font-size: clamp(1rem, 4cqw, 2rem);
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.mine-survey-shelf {
+  grid-area: shelf;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(0.3rem, 2cqw, 1.2rem);
+  align-items: end;
+  padding-block-start: var(--mine-supply-lift);
+}
+
+.mine-survey-display {
+  display: grid;
+  justify-items: center;
+  align-content: end;
+  min-inline-size: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #c69e77;
+  border-top: 5px solid #dcb58e;
+  border-radius: 0.65rem;
+  background: repeating-linear-gradient(90deg, #efcfab 0 48%, #e8c29b 49% 50%);
+  box-shadow: 0 4px 0 #b8926b70;
+  color: #564638;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.mine-survey-supply {
+  display: block;
+  inline-size: min(90%, 13rem);
+  block-size: clamp(2.75rem, min(16cqw, 23cqh), 9rem);
+  margin-block-start: calc(-1 * var(--mine-supply-lift));
+  object-fit: contain;
+}
+
+.mine-survey-price-tag {
+  display: grid;
+  gap: 0.2rem;
+  align-content: center;
+  box-sizing: border-box;
+  inline-size: 90%;
+  min-block-size: 4.1em;
+  margin: 0.4rem 0;
+  padding: 0.3em 0.24em;
+  border: 1px solid #dcbc97;
+  border-radius: 0.45rem;
+  background: #fff6e1;
+  font: 500 clamp(0.72rem, 2.2cqw, 1.05rem) / 1.2 var(--font-ui);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.mine-survey-price-tag > span {
+  color: #76583e;
+  font-variant-numeric: tabular-nums;
+}
+
+.mine-survey-display:is([aria-pressed="true"], :hover) .mine-survey-price-tag {
+  border-color: #77ac93;
+  background: #edf6e7;
+}
+
+.mine-survey-display[aria-pressed="true"] {
+  border-color: #77ac93;
+  box-shadow:
+    0 0 0 2px #9ec7ad,
+    0 4px 0 #77ac9360;
+}
+
+.mine-survey-counter {
+  grid-area: checkout;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(0.5rem, 2cqw, 1.25rem);
+  padding: clamp(0.55rem, 2cqw, 1rem);
+  border: 1px solid #c69e77;
+  border-block-start: 5px solid #dcb58e;
+  border-radius: 0.65rem;
+  background: #fff7e6;
+  box-shadow: 0 4px 0 #b8926b70;
+  color: #564638;
+}
+
+.mine-survey-offer-summary {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.mine-survey-offer-summary h3,
+.mine-survey-offer-summary p {
+  margin: 0;
+}
+
+.mine-survey-offer-summary h3 {
+  font-size: clamp(0.95rem, 2.7cqw, 1.2rem);
+}
+
+.mine-survey-offer-summary p {
+  margin-block-start: 0.25rem;
+  font-size: var(--text-small);
+  line-height: 1.45;
+}
+
+.mine-survey-offer-preview {
+  color: #375748;
+  font-weight: 600;
+}
+
+.mine-survey-shop-controls {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.mine-survey-shop-stock {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.mine-survey-checkout-footer {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding-block-start: 0.6rem;
+  border-block-start: 1px solid #e3c7a6;
+}
+
+.mine-survey-shop-balance {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid #e3c7a6;
+  border-radius: 0.55rem;
+  background: #fffdfa;
+  overflow-wrap: anywhere;
+}
+
+.mine-survey-shop-balance dt {
+  font-size: var(--text-small);
+}
+
+.mine-survey-shop-balance dd {
+  margin: 0.15rem 0 0;
+  font: 650 1.1rem / 1.2 var(--font-numeric);
+  font-variant-numeric: tabular-nums;
+}
+
+.mine-survey[data-on-target="true"] .mine-survey-shop-balance {
+  border-color: #afd5c2;
+  background: #edf7ef;
+}
+
+.mine-survey-notice {
+  grid-area: notice;
+  align-self: start;
+  position: relative;
+  display: grid;
+  gap: clamp(0.36rem, 1.25cqh, 0.7rem);
+  min-inline-size: 0;
+  padding: clamp(0.65rem, 2cqw, 1.15rem);
+  border: 4px solid #b88c63;
+  border-radius: 0.55rem;
+  background: #fff7e5;
+  box-shadow:
+    inset 0 0 0 1px #e7cdaa,
+    0 4px 0 #96745860;
+  color: #564638;
+  overflow-wrap: anywhere;
+}
+
+.mine-survey-notice::before,
+.mine-survey-notice::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 0.42rem;
+  inline-size: 0.35rem;
+  block-size: 0.35rem;
+  border-radius: 50%;
+  background: #9d754e;
+}
+
+.mine-survey-notice::before {
+  inset-inline-start: 0.42rem;
+}
+
+.mine-survey-notice::after {
+  inset-inline-end: 0.42rem;
+}
+
+.mine-survey-notice h3 {
+  margin: 0;
+  font-size: clamp(1rem, 2.6cqw, 1.32rem);
+  text-align: center;
+}
+
+.mine-survey-notice-metrics {
+  margin: 0;
+  padding: 0.4rem 0.55rem;
+  border-block: 1px solid #e6caa5;
+  background: #f8e9cb;
+}
+
+.mine-survey-notice-metrics > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.mine-survey-notice-metrics dt,
+.mine-survey-notice-needed {
+  margin: 0;
+  font-size: var(--text-small);
+}
+
+.mine-survey-notice-metrics dd {
+  margin: 0;
+  font: 650 1.15rem / 1.2 var(--font-numeric);
+  font-variant-numeric: tabular-nums;
+}
+
+.mine-survey-notice .mine-survey-intel {
+  color: #564638;
+}
+
+@container mine-survey-stage (min-width: 47rem) {
+  .mine-survey-shop {
+    grid-template-areas: "sign sign" "notice shelf" "notice checkout";
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.65fr);
+    grid-template-rows: auto minmax(min-content, 1fr) auto;
+    column-gap: clamp(1rem, 4cqw, 3.5rem);
+  }
+}
+
+@container mine-survey-panel (max-width: 650px) {
+  .mine-survey {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+
+  .mine-survey-panel {
+    max-block-size: none;
+  }
+}
+
+@container mine-survey-stage (aspect-ratio < 1 / 1) {
+  .mine-survey:not([data-phase="shop"]) .mine-survey-board > canvas {
+    object-fit: contain;
+  }
+}
+
+@container mine-survey-stage (max-width: 20rem) {
+  .mine-survey-counter {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

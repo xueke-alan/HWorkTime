@@ -317,15 +317,18 @@ const drawerIsCollapsed = body.find(
   (node) => node.id?.name === "drawerIsCollapsed",
 );
 const tabActivation = body.filter((node) =>
-  ["showFunctionTab", "activateFunctionTab"].includes(node.id?.name),
+  ["showFunctionTab", "activateFunctionTab", "openPinnedGame"].includes(
+    node.id?.name,
+  ),
 );
 const functionTab = body
   .filter((node) => node.type === "VariableDeclaration")
   .flatMap((node) => node.declarations)
   .find((node) => node.id.name === "functionTab");
 assert.ok(refreshTabs && functionTab);
-const run = (saved, { date = "", target } = {}) => {
+const run = (saved, { date = "", target, pinned = false } = {}) => {
   const frames = [];
+  const storedPins = new Map();
   const providers = [
     "notifications",
     "countdown",
@@ -338,6 +341,15 @@ const run = (saved, { date = "", target } = {}) => {
     disposed: false,
     navigationRevision: 0,
     active: saved,
+    pocketPetPinned: pinned,
+    pinnedGameId: "game-pocket-pet",
+    pinnedGameTab: "pocket-pet",
+    gamePinStorageKey: "worktime.games.pocket-pet.pinned.v1",
+    localStorage: {
+      setItem: (key, value) => storedPins.set(key, value),
+      getItem: (key) => storedPins.get(key) ?? null,
+    },
+    rememberTab() {},
     previousMusicView: "notifications",
     date,
     toolIds: ["typing", "vocabulary"],
@@ -393,11 +405,128 @@ const run = (saved, { date = "", target } = {}) => {
       ";",
     context,
   );
-  for (const node of [drawerIsCollapsed, ...tabActivation, refreshTabs])
+  for (const node of [
+    drawerIsCollapsed,
+    ...tabActivation,
+    refreshTabs,
+    navigate,
+    ...body.filter((node) =>
+      [
+        "setPocketPetPinned",
+        "onGamePinStorage",
+        "refreshPocketPetShortcut",
+      ].includes(node.id?.name),
+    ),
+  ])
     vm.runInContext(controller.slice(node.start, node.end), context);
   context.refreshTabs();
-  return { context, frames };
+  return {
+    context,
+    frames,
+    storedPins,
+  };
 };
+// The saved shortcut restores on the very first Tabs render, with the same
+// game panel and icon. Removing it while selected falls back to the game list.
+const pinnedView = run("pocket-pet", { pinned: true });
+const pinnedTab = pinnedView.frames[0].tabs.find(
+  (tab) => tab.id === "pocket-pet",
+);
+assert.equal(pinnedView.frames[0].selected, "pocket-pet");
+assert.equal(pinnedTab.controls, "gamesPanel");
+assert.equal(pinnedTab.icon, "game-pocket-pet");
+assert.equal(pinnedTab.label, "games.pocketPet.shortcut");
+pinnedView.context.setPocketPetPinned(false);
+assert.equal(pinnedView.context.active, "games");
+assert.equal(
+  pinnedView.storedPins.get("worktime.games.pocket-pet.pinned.v1"),
+  "0",
+);
+assert.ok(
+  !pinnedView.frames.at(-1).tabs.some((tab) => tab.id === "pocket-pet"),
+);
+pinnedView.frames.at(-1).activate("pocket-pet");
+assert.equal(pinnedView.context.active, "games");
+pinnedView.context.onGamePinStorage({
+  key: "worktime.games.pocket-pet.pinned.v1",
+  newValue: "1",
+});
+assert.ok(pinnedView.frames.at(-1).tabs.some((tab) => tab.id === "pocket-pet"));
+assert.equal(
+  pinnedView.storedPins.get("worktime.games.pocket-pet.pinned.v1"),
+  "0",
+  "External pin changes are not written back",
+);
+const pinAction = run("games");
+const quickActivation = run("games", { pinned: true });
+const shortcutEvents = [];
+quickActivation.context.Event = Event;
+quickActivation.context.gamesPanel = {
+  dispatchEvent: (event) => shortcutEvents.push(event.type),
+};
+quickActivation.frames[0].activate("pocket-pet");
+assert.equal(quickActivation.context.active, "pocket-pet");
+assert.deepEqual(shortcutEvents, ["worktime:game-shortcut"]);
+const fromMenu = run("games", { pinned: true });
+fromMenu.context.Event = Event;
+fromMenu.context.gamesPanel = quickActivation.context.gamesPanel;
+assert.equal(pinAction.context.openPinnedGame("game-pocket-pet"), false);
+assert.equal(fromMenu.context.openPinnedGame("game-test"), false);
+assert.equal(fromMenu.context.active, "games");
+assert.equal(fromMenu.context.openPinnedGame("game-pocket-pet"), true);
+assert.equal(fromMenu.context.active, "pocket-pet");
+assert.equal(fromMenu.context.openPinnedGame("game-pocket-pet"), true);
+assert.deepEqual(shortcutEvents, [
+  "worktime:game-shortcut",
+  "worktime:game-shortcut",
+]);
+pinAction.context.setPocketPetPinned(true);
+pinAction.context.setPocketPetPinned(true);
+assert.equal(
+  pinAction.frames.at(-1).tabs.filter((tab) => tab.id === "pocket-pet").length,
+  1,
+);
+assert.equal(
+  pinAction.storedPins.get("worktime.games.pocket-pet.pinned.v1"),
+  "1",
+);
+assert.equal(
+  pinAction.context.active,
+  "games",
+  "Pinning does not launch the game",
+);
+const bootEnd = body.find(
+  (node) =>
+    node.type === "VariableDeclaration" &&
+    node.declarations.some((decl) => decl.id.name === "toolIds"),
+).start;
+for (const [pinned, development] of [
+  [true, true],
+  [false, true],
+  [true, false],
+  [false, false],
+]) {
+  const boot = vm.runInNewContext(
+    controller.slice(body[0].start, bootEnd) +
+      "\n({ active, pocketPetPinned });",
+    {
+      WorkTimeApp: {
+        isDevelopmentEnabled: () => development,
+        ui: { createEventScope: () => ({}) },
+      },
+      localStorage: {
+        getItem: (key) =>
+          key === "worktime.dateInfo.activeTab"
+            ? "pocket-pet"
+            : pinned
+              ? "1"
+              : "0",
+      },
+    },
+  );
+  assert.equal(boot.active, pinned ? "pocket-pet" : "games");
+  assert.equal(boot.pocketPetPinned, pinned);
+}
 for (const saved of [
   ...orderedIds,
   "festivals",

@@ -31,6 +31,8 @@ function checkI18n() {
     "oa",
     "additions",
     "hanzi-search",
+    "pocket-pet",
+    "mine-survey",
     "offline-applications",
     "twenty-four",
     "poker",

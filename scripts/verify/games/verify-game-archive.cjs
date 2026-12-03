@@ -34,6 +34,8 @@ function environment() {
     btoa,
     atob,
     Event,
+    setTimeout,
+    clearTimeout,
   });
   const load = (file) =>
     vm.runInContext(fs.readFileSync(path.join(root, file), "utf8"), sandbox, {
@@ -58,6 +60,7 @@ function environment() {
     load("assets/js/games/" + name + "-rules.js");
   load("assets/js/backup.js");
   load("assets/js/services/game-archive.js");
+  load("assets/js/services/backup-cache.js");
   return sandbox.WorkTimeApp;
 }
 function memory() {
@@ -79,10 +82,109 @@ function memory() {
     },
   };
 }
+async function verifyScoreDateBackups(S) {
+  const source = memory();
+  const destination = memory();
+  const games = { "game-jump": 150, "game-watermelon": 2500 };
+  const dates = {
+    "game-jump": { bronze: 1000 },
+    "game-watermelon": { bronze: 2000, silver: 3000 },
+  };
+  const dateKey = (id) => S.gameArchive.keys[id] + ".achievement-dates";
+  for (const [id, score] of Object.entries(games)) {
+    source.setItem(S.gameArchive.keys[id], String(score));
+    source.setItem(dateKey(id), JSON.stringify({ ...dates[id], gold: 5000 }));
+    destination.setItem(S.gameArchive.keys[id], String(score));
+    destination.setItem(dateKey(id), '{"bronze":9000}');
+  }
+  const cache = S.backupCache.create({
+    source: {
+      snapshot() {},
+      export: () => ({ modules: [] }),
+    },
+    getGames: () => source,
+    prepareGames: async () => {},
+  });
+  const pending = cache.capture();
+  source.setItem(dateKey("game-jump"), '{"bronze":4000}');
+  const { games: backup } = await S.backup.decode(await pending, (v) => v);
+  assert.deepEqual(copy(backup.games), games);
+  assert.deepEqual(copy(backup.achievementDates), dates);
+  const subsequent = JSON.parse(await cache.capture()).games;
+  assert.equal(subsequent.achievementDates["game-jump"].bronze, 4000);
+  source.setItem(dateKey("game-jump"), "{");
+  const withCorruptDates = JSON.parse(await cache.capture()).games;
+  assert.equal(withCorruptDates.games["game-jump"], games["game-jump"]);
+  assert.equal(withCorruptDates.achievementDates["game-jump"], undefined);
+  cache.dispose();
+  source.fault = (_op, key) => {
+    if (key === dateKey("game-jump"))
+      source.values.set(S.gameArchive.REVISION, "concurrent-restore");
+  };
+  assert.throws(() => S.gameArchive.create(() => source).snapshot(), {
+    code: "changed",
+  });
+  source.fault = null;
+
+  const restored = S.gameArchive.create(() => destination);
+  const earned = (id) =>
+    Object.fromEntries(
+      restored
+        .achievements(id)
+        .filter((item) => item.earnedAt)
+        .map(({ tier, earnedAt }) => [tier, earnedAt]),
+    );
+  const apply = async () => ({ persisted: true });
+  const incoming = S.gameArchive.validate({
+    ...backup,
+    achievementDates: {
+      ...dates,
+      "game-jump": { ...dates["game-jump"], silver: 8000, gold: -100 },
+      "game-watermelon": { ...dates["game-watermelon"], gold: "invalid" },
+    },
+  });
+  assert.deepEqual(copy(incoming.achievementDates), dates);
+  await restored.replace(incoming, async () => ({ persisted: false }));
+  for (const id of Object.keys(games)) {
+    assert.deepEqual(earned(id), { bronze: 9000 });
+  }
+  destination.fault = (op, key) => {
+    if (op === "remove" && key === S.gameArchive.JOURNAL)
+      throw Error("interrupted after applying the backup");
+  };
+  await assert.rejects(
+    restored.replace(incoming, apply),
+    /interrupted after applying/,
+  );
+  assert.ok(restored.pendingRecovery());
+  destination.fault = null;
+  S.gameArchive.create(() => destination).recover();
+  for (const id of Object.keys(games)) {
+    assert.deepEqual(earned(id), { bronze: 9000 });
+  }
+
+  await restored.replace(incoming, apply);
+  for (const [id, score] of Object.entries(games)) {
+    assert.equal(
+      restored.session().getItem(S.gameArchive.keys[id]),
+      String(score),
+    );
+    assert.deepEqual(earned(id), dates[id]);
+  }
+  const legacy = { ...backup };
+  delete legacy.achievementDates;
+  await restored.replace(legacy, apply);
+  for (const id of Object.keys(games)) {
+    assert.equal(restored.achievements(id)[0].unlocked, true);
+    assert.deepEqual(earned(id), {});
+    assert.equal(destination.getItem(dateKey(id)), null);
+  }
+}
 async function unit() {
   const app = environment(),
     S = app.services.gameArchive,
     G = app.games;
+  await verifyScoreDateBackups(app.services);
   const storage = memory(),
     owner = S.create(() => storage);
   const group = app.data.sudoku.groups[0],

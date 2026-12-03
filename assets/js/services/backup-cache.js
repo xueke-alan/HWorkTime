@@ -14,6 +14,8 @@ WorkTimeApp.services.backupCache = (() => {
     prepareGames = (ids) => WorkTimeApp.games.prepareArchive(ids),
   }) {
     const G = WorkTimeApp.services.gameArchive;
+    const gameKeys = Object.entries(G.keys);
+    const { storageKeys } = G;
     let queue = Promise.resolve(),
       dirty = {},
       reset = true,
@@ -59,7 +61,7 @@ WorkTimeApp.services.backupCache = (() => {
         if (storage.getItem(G.JOURNAL))
           throw Error(WorkTimeApp.i18n.t("gameArchive.recovery"));
         raw = Object.fromEntries(
-          Object.entries(G.keys).map(([id, key]) => [id, storage.getItem(key)]),
+          storageKeys.map((key) => [key, storage.getItem(key)]),
         );
         if (
           storage.getItem(G.JOURNAL) ||
@@ -76,7 +78,9 @@ WorkTimeApp.services.backupCache = (() => {
         if (disposed) throw Error("Backup cache disposed");
         // Empty games need no rules or puzzle data. Warm only saved games so
         // preparing work backups does not defeat lazy game loading at startup.
-        await prepareGames(Object.keys(raw).filter((id) => raw[id] !== null));
+        await prepareGames(
+          gameKeys.filter(([, key]) => raw[key] !== null).map(([id]) => id),
+        );
         let nextDocument = document,
           nextParts = new Map(parts),
           nextGames = new Map(gameParts);
@@ -146,18 +150,15 @@ WorkTimeApp.services.backupCache = (() => {
         let nextHeader = gameHeader;
         if (
           !gameHeader ||
-          Object.keys(raw).some((id) => gameRaw[id] !== raw[id])
+          storageKeys.some((key) => gameRaw[key] !== raw[key])
         ) {
           // Normalize captured strings, never later game ticks.
-          const captured = new Map(
-            Object.entries(G.keys).map(([id, key]) => [key, raw[id]]),
-          );
           const archive = G.create(() => ({
-            getItem: (key) => captured.get(key) ?? null,
+            getItem: (key) => raw[key] ?? null,
           })).snapshot();
           nextHeader = (({ games, ...header }) => header)(archive);
-          for (const [id, text] of Object.entries(raw)) {
-            if (Object.hasOwn(gameRaw, id) && gameRaw[id] === text) continue;
+          for (const [id, key] of gameKeys) {
+            if (gameRaw[key] === raw[key]) continue;
             const value = archive.games[id];
             if (value !== undefined) nextGames.set(id, value);
             else nextGames.delete(id);

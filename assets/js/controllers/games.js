@@ -102,6 +102,7 @@ WorkTimeApp.ui.createGamesController = function ({
         '.game-shell[data-state="closing"]:not([hidden])',
       );
     const covered =
+      !!miniId ||
       sidebar.hidden ||
       (workspace.classList.contains("is-game-expanded") && !returning) ||
       !["closed", "closing"].includes(state);
@@ -162,7 +163,7 @@ WorkTimeApp.ui.createGamesController = function ({
     storageNotice = "gameArchive." + code;
     sidebarMenu?.refresh();
   }
-  gameArchive
+  const archiveInitialization = gameArchive
     .initialize()
     .then(() => {
       archiveReady = true;
@@ -188,6 +189,29 @@ WorkTimeApp.ui.createGamesController = function ({
     loadingId = null,
     lastSize = null,
     exitSize = null;
+  const menuHost = document.createElement("div");
+  menuHost.className = "game-menu-host";
+  const miniHost = document.createElement("section");
+  miniHost.className = "game-mini-host";
+  miniHost.hidden = true;
+  const miniToolbar = document.createElement("header");
+  miniToolbar.className = "game-mini-toolbar";
+  const miniBack = document.createElement("button");
+  miniBack.type = "button";
+  miniBack.dataset.ui = "button";
+  miniBack.className = "game-mini-back";
+  const miniTitle = document.createElement("strong");
+  const miniContent = document.createElement("div");
+  miniContent.className = "game-mini-content";
+  miniToolbar.append(miniBack, miniTitle);
+  miniHost.append(miniToolbar, miniContent);
+  sidebar.append(menuHost, miniHost);
+  let miniId = null,
+    miniPaused = true;
+  let requestedShortcut,
+    shortcutOwned = false,
+    shortcutGeneration = 0,
+    deferShortcut = false;
   let loadGeneration = 0;
   const recentGameKey = "worktime.games.recent.v1";
   let recentGame;
@@ -250,6 +274,12 @@ WorkTimeApp.ui.createGamesController = function ({
     call("dispose");
     instance = null;
     currentId = null;
+    miniId = null;
+    miniPaused = true;
+    miniHost.hidden = true;
+    miniToolbar.hidden = false;
+    miniContent.replaceChildren();
+    menuHost.hidden = false;
     lastSize = null;
     content.replaceChildren();
     if (exitSize) {
@@ -258,6 +288,14 @@ WorkTimeApp.ui.createGamesController = function ({
     }
   }
   function notifySize() {
+    if (miniId) {
+      if (instance && !miniPaused)
+        call("resize", {
+          width: miniContent.clientWidth,
+          height: miniContent.clientHeight,
+        });
+      return;
+    }
     if (!instance || (state !== "opening" && state !== "open")) return;
     const style = window.getComputedStyle(content);
     const size = {
@@ -286,6 +324,7 @@ WorkTimeApp.ui.createGamesController = function ({
     const isCurrent = () =>
       !disposed &&
       selectedId === id &&
+      !!WorkTimeApp.games.get(id) &&
       !currentId &&
       state === "closed" &&
       !sidebar.hidden;
@@ -300,19 +339,221 @@ WorkTimeApp.ui.createGamesController = function ({
   }
   function renderSidebarMenu() {
     sidebarMenu?.dispose();
-    sidebarMenu = WorkTimeApp.ui.renderGameMenu(sidebar, {
+    sidebarMenu = WorkTimeApp.ui.renderGameMenu(menuHost, {
       selectedId,
       loadingId,
       onSelect(id) {
         selectedId = id;
         warmSelection(id);
       },
-      onLaunch: launch,
+      onLaunch(id) {
+        if (!WorkTimeApp.ui.dateInfo.openPinnedGame?.(id)) return launch(id);
+      },
       storageNotice: () => storageNotice,
     });
     sidebar.append(idleCover);
     if (idleVisible) updateIdleClock();
   }
+  function miniIsVisible(allowSettings = false) {
+    if (document.hidden || sidebar.hidden || state !== "closed") return false;
+    for (
+      let element = sidebar;
+      element && element !== workspace;
+      element = element.parentElement
+    ) {
+      if (element.hidden || element.inert) return false;
+      if (element.classList.contains("editor")) {
+        if (
+          !allowSettings &&
+          (element.classList.contains("is-settings-open") ||
+            element.classList.contains("is-page-settings-open") ||
+            element.classList.contains("is-overtime-application-open"))
+        )
+          return false;
+        if (
+          element.classList.contains("agenda-sidebar") &&
+          (!element.classList.contains("agenda-auxiliary-open") ||
+            element.classList.contains("agenda-auxiliary-closing"))
+        )
+          return false;
+      }
+    }
+    return true;
+  }
+  function syncMiniVisibility() {
+    if (!miniId || disposed) return;
+    const visible = miniIsVisible();
+    if (!visible && loadingId) {
+      releaseGame();
+      if (shortcutOwned) deferShortcutRefresh();
+      refreshIdleCover();
+      return;
+    }
+    if (!instance || miniPaused === !visible) return;
+    miniPaused = !visible;
+    call(visible ? "resume" : "pause");
+    if (visible) notifySize();
+  }
+  function deferShortcutRefresh() {
+    requestedShortcut = undefined;
+    shortcutGeneration++;
+    deferShortcut = !miniIsVisible();
+  }
+  function returnFromMini() {
+    if (WorkTimeApp.ui.dateInfo.isActive?.("pocket-pet")) {
+      WorkTimeApp.ui.dateInfo.showGameList();
+      return;
+    }
+    const id = miniId;
+    call("pause");
+    releaseGame();
+    selectedId = id || selectedId;
+    renderSidebarMenu();
+    menuHost
+      .querySelector(`[data-game="${selectedId}"]`)
+      ?.focus({ preventScroll: true });
+    refreshIdleCover();
+  }
+  function syncShortcut() {
+    if (disposed) return;
+    if (document.hidden || sidebar.hidden || state !== "closed") {
+      requestedShortcut = undefined;
+      shortcutGeneration++;
+      return;
+    }
+    const id = sidebar.getAttribute("data-game-shortcut") || "";
+    if (!id) deferShortcut = false;
+    if (requestedShortcut !== undefined && requestedShortcut !== id) {
+      requestedShortcut = undefined;
+      shortcutGeneration++;
+    }
+    if (!miniIsVisible(!deferShortcut)) return;
+    deferShortcut = false;
+    if (requestedShortcut === id) return;
+    requestedShortcut = id;
+    const generation = ++shortcutGeneration;
+    if (!id) {
+      if (shortcutOwned) {
+        shortcutOwned = false;
+        if (miniId || loadingId) returnFromMini();
+      }
+      return;
+    }
+    if (WorkTimeApp.games.get(id)?.presentation !== "mini") return;
+    shortcutOwned = true;
+    if (miniId === id && instance && miniIsVisible()) {
+      syncMiniVisibility();
+      return;
+    }
+    void archiveInitialization
+      .then(() => {
+        if (
+          disposed ||
+          generation !== shortcutGeneration ||
+          document.hidden ||
+          sidebar.hidden ||
+          state !== "closed" ||
+          sidebar.getAttribute("data-game-shortcut") !== id
+        )
+          return;
+        return launch(id, {
+          valid: () =>
+            generation === shortcutGeneration &&
+            sidebar.getAttribute("data-game-shortcut") === id &&
+            !document.hidden &&
+            !sidebar.hidden &&
+            state === "closed",
+        });
+      })
+      .finally(() => {
+        if (generation === shortcutGeneration && !miniId && !loadingId)
+          requestedShortcut = undefined;
+      })
+      .catch((error) => console.error("Game shortcut failed", error));
+  }
+  async function launchMini(id, validRequest = () => true) {
+    releaseGame();
+    const token = loadGeneration;
+    const valid = () =>
+      !disposed &&
+      validRequest() &&
+      !!WorkTimeApp.games.get(id) &&
+      token === loadGeneration &&
+      !sidebar.hidden &&
+      state === "closed";
+    const closed = await closeSettings?.({
+      ready: () => Promise.resolve(),
+      valid,
+      focus: false,
+    });
+    if (closed === false || !valid()) return;
+    miniId = currentId = selectedId = id;
+    setLoading(id);
+    refreshIdleCover();
+    try {
+      const entry = await WorkTimeApp.games.load(id);
+      if (!valid() || miniId !== id) return;
+      if (!miniIsVisible()) {
+        releaseGame();
+        return;
+      }
+      abort = new window.AbortController();
+      instance = entry.create({
+        container: miniContent,
+        signal: abort.signal,
+        onReturn: returnFromMini,
+      });
+      if (!instance || typeof instance.dispose !== "function")
+        throw Error("Game must return a disposable instance");
+      menuHost.hidden = true;
+      miniHost.hidden = false;
+      miniBack.textContent = t("games.pocketPet.back");
+      miniTitle.textContent = t(entry.nameKey);
+      miniToolbar.hidden = instance.toolbar === false;
+      try {
+        window.localStorage.setItem(recentGameKey, id);
+      } catch {
+        /* Optional preference. */
+      }
+      setLoading(null);
+      syncMiniVisibility();
+      (instance.focusTarget?.() ?? miniBack).focus({ preventScroll: true });
+    } catch (error) {
+      if (!valid() || miniId !== id) return;
+      abort?.abort();
+      call("dispose");
+      instance = null;
+      miniContent.replaceChildren();
+      miniToolbar.hidden = false;
+      const message = document.createElement("p");
+      message.setAttribute("role", "alert");
+      message.dataset.gameError = "";
+      message.textContent = t("games.failed");
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.dataset.ui = "button";
+      retry.className = "game-mini-back";
+      retry.dataset.miniRetry = "";
+      retry.textContent = t("games.pocketPet.retry");
+      events.listen(retry, "click", () => void launch(id));
+      miniContent.append(message, retry);
+      menuHost.hidden = true;
+      miniHost.hidden = false;
+      miniBack.textContent = t("games.pocketPet.back");
+      miniTitle.textContent = t(WorkTimeApp.games.get(id).nameKey);
+      miniBack.focus({ preventScroll: true });
+      console.error("Mini game startup failed", error);
+    } finally {
+      if (valid() && miniId === id) setLoading(null);
+    }
+  }
+  events.listen(miniBack, "click", returnFromMini);
+  events.listen(sidebar, "worktime:game-shortcut", () => {
+    deferShortcut = false;
+    requestedShortcut = undefined;
+    shortcutGeneration++;
+    syncShortcut();
+  });
   async function prepareGame(id, nameKey) {
     releaseGame();
     const token = loadGeneration;
@@ -363,7 +604,7 @@ WorkTimeApp.ui.createGamesController = function ({
       }
     };
   }
-  async function launch(id) {
+  async function launch(id, { valid = () => true } = {}) {
     if (!archiveReady) return;
     if (archiveFailure) {
       reportStorageIssue(archiveFailure.code);
@@ -377,12 +618,24 @@ WorkTimeApp.ui.createGamesController = function ({
     } catch {
       // Games remain playable when the browser blocks persistent storage.
     }
-    if (disposed || state !== "closed") return;
+    if (disposed || state !== "closed" || !valid()) return;
     const game = WorkTimeApp.games.get(id);
     if (!game) return;
-    await requestSettingsLeave(() =>
-      expansion.open(() => prepareGame(id, game.nameKey)),
-    );
+    if (game.presentation === "mini") {
+      await requestSettingsLeave(() => {
+        if (valid() && WorkTimeApp.games.get(id)) return launchMini(id, valid);
+      });
+      return;
+    }
+    await requestSettingsLeave(() => {
+      if (
+        !disposed &&
+        state === "closed" &&
+        valid() &&
+        WorkTimeApp.games.get(id)
+      )
+        return expansion.open(() => prepareGame(id, game.nameKey));
+    });
   }
   function finishExit() {
     call("pause");
@@ -428,6 +681,16 @@ WorkTimeApp.ui.createGamesController = function ({
     )?.parentElement;
     const play = focused?.classList.contains("game-menu-play");
     renderSidebarMenu();
+    const mini = miniId && WorkTimeApp.games.get(miniId);
+    if (mini) {
+      miniBack.textContent = t("games.pocketPet.back");
+      miniTitle.textContent = t(mini.nameKey);
+      call("refresh");
+      const miniError = miniContent.querySelector("[data-game-error]");
+      if (miniError) miniError.textContent = t("games.failed");
+      const retry = miniContent.querySelector("[data-mini-retry]");
+      if (retry) retry.textContent = t("games.pocketPet.retry");
+    }
     const error = content.querySelector("[data-game-error]");
     if (error) error.textContent = t("games.failed");
     const selector = gameId
@@ -475,12 +738,34 @@ WorkTimeApp.ui.createGamesController = function ({
   events.listen(sidebar, "focusout", () => {
     window.queueMicrotask(refreshIdleCover);
   });
-  events.listen(document, "visibilitychange", refreshIdleCover);
-  const idleObserver = new window.MutationObserver(refreshIdleCover);
+  const refreshSurfaces = () => {
+    syncShortcut();
+    syncMiniVisibility();
+    refreshIdleCover();
+  };
+  events.listen(document, "visibilitychange", refreshSurfaces);
+  const idleObserver = new window.MutationObserver(refreshSurfaces);
   idleObserver.observe(sidebar, {
     attributes: true,
-    attributeFilter: ["hidden"],
+    attributeFilter: ["hidden", "inert", "data-game-shortcut"],
   });
+  for (
+    let element = sidebar.parentElement;
+    element && element !== workspace;
+    element = element.parentElement
+  ) {
+    idleObserver.observe(element, {
+      attributes: true,
+      attributeFilter: ["hidden", "class", "inert"],
+    });
+  }
+  events.listen(window, "pagehide", () => {
+    if (miniId) {
+      miniPaused = true;
+      call("pause");
+    }
+  });
+  events.listen(window, "pageshow", syncMiniVisibility);
   events.listen(
     workspace,
     "worktime:workspaceexpansionchange",
@@ -505,8 +790,30 @@ WorkTimeApp.ui.createGamesController = function ({
     call(document.hidden ? "pause" : "resume");
   });
   events.listen(document, "worktime:languagechange", refreshLanguage);
+  events.listen(window, "hashchange", () => {
+    if (currentId && !WorkTimeApp.games.get(currentId)) {
+      if (miniId) finishExit();
+      else exit();
+    }
+    if (!WorkTimeApp.games.get(selectedId))
+      selectedId = WorkTimeApp.games.list()[0]?.id;
+    sidebarMenu?.refresh();
+    refreshSurfaces();
+  });
   function archiveChanged() {
     if (handlingArchiveChange || disposed) return;
+    if (miniId) {
+      const id = miniId;
+      releaseGame();
+      renderSidebarMenu();
+      if (shortcutOwned) {
+        deferShortcutRefresh();
+        syncShortcut();
+        return;
+      }
+      if (miniIsVisible()) void launch(id, { valid: () => !shortcutOwned });
+      return;
+    }
     if (!currentId) {
       sidebarMenu?.refresh();
       return;
@@ -524,22 +831,24 @@ WorkTimeApp.ui.createGamesController = function ({
     if (event.key === gameArchive.REVISION || event.key === gameArchive.JOURNAL)
       archiveChanged();
     else if (
-      !currentId &&
-      (Object.values(gameArchive.keys).includes(event.key) ||
-        event.key === null)
+      (!currentId || miniId) &&
+      (gameArchive.storageKeys.includes(event.key) || event.key === null)
     )
       archiveChanged();
   });
   // Content dimensions also change when translated toolbar labels wrap.
   const contentObserver = new window.ResizeObserver(notifySize);
   contentObserver.observe(content);
+  contentObserver.observe(miniContent);
   refreshLanguage();
   refreshIdleCover();
+  syncShortcut();
   if (selectedId && selectedId === recentGame) warmSelection(selectedId);
   return {
     dispose() {
       if (disposed) return;
       disposed = true;
+      if (miniId) call("pause");
       toolbarView.dispose();
       expansion.dispose();
       hideIdleCover();

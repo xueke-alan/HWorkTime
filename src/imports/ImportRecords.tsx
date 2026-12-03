@@ -67,7 +67,7 @@ export function ImportHistoryMergeButton() {
       className="import-history-merge import-history-busy-button"
     >
       <span className="import-history-button-label">
-        {WorkTimeApp.i18n.t("import.merge")}
+        {WorkTimeApp.i18n.t("import.mergeByMonth")}
       </span>
     </Btn>
   );

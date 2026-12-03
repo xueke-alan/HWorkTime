@@ -2,6 +2,10 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const {
+  directory: pocketDirectory,
+  pocketMediaFilter,
+} = require("../pocket-pet/assets.cjs");
 
 const languages = ["zh-CN", "zh-TW", "zh-HK", "en", "ja", "ko"];
 const localeAssets = (group) =>
@@ -48,9 +52,28 @@ const gameEngines = {
   rummikub: ["rummikub", /^worker-source\.js$/],
 };
 
+function pocketCompanionAssets(root) {
+  const media = JSON.parse(
+    fs.readFileSync(path.join(root, pocketDirectory, "media.json"), "utf8"),
+  );
+  return media.ready
+    ? files(root, pocketDirectory, () => true).filter(pocketMediaFilter(root))
+    : ["index.html", "embedded.css", "boot.js", "media.json"].map(
+        (name) => pocketDirectory + "/" + name,
+      );
+}
 function extraGameAssets(root, name) {
   const extra = [];
   if (name === "hanzi-search") extra.push("assets/fonts/seven-segment.ttf");
+  if (name === "pocket-pet")
+    extra.push(
+      ...pocketCompanionAssets(root),
+      "assets/fonts/fusion-pixel-12px.woff2",
+      "licenses/fusion-pixel-font.txt",
+      "licenses/pocket-pet.txt",
+      "licenses/pocket-pet-upstream.txt",
+      "licenses/pocket-pet-terms.txt",
+    );
   if (name === "mahjong")
     extra.push(...files(root, "assets/vendor/mahjong/hangzhou", () => true));
   if (name === "gem-match") {
@@ -184,19 +207,22 @@ function offlineResources(root) {
             : []),
         ],
       })),
-    ...games.map(({ id, nameKey, rules, source, style, offline }) => ({
-      id,
-      nameKey,
-      views: [menu.view, session.view],
-      assets: [
-        ...featureAssets(menu),
-        ...featureAssets(session),
-        ...rules,
-        source,
-        style,
-        ...offline,
-      ],
-    })),
+    ...games.map(
+      ({ id, nameKey, development, rules, source, style, offline }) => ({
+        id,
+        nameKey,
+        development,
+        views: [menu.view, session.view],
+        assets: [
+          ...featureAssets(menu),
+          ...featureAssets(session),
+          ...rules,
+          source,
+          style,
+          ...offline,
+        ],
+      }),
+    ),
   ];
 }
 module.exports = { extraGameAssets, localeAssets, offlineResources, goAssets };

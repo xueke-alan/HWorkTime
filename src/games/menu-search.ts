@@ -41,6 +41,28 @@ const catalog: Record<string, ReturnType<typeof terms>[]> = {
     ),
     puzzle,
   ],
+  "game-pocket-pet": [
+    terms(
+      [
+        "口袋伙伴",
+        "口袋夥伴",
+        "口袋宝贝",
+        "口袋寶貝",
+        "Pocket Companion",
+        "Pocket Pet",
+      ],
+      "kou dai huo ban",
+      "kou dai bao bei",
+    ),
+  ],
+  "game-mine-survey": [
+    terms(
+      ["矿脉勘探", "礦脈勘探", "Mine Survey", "挖矿", "挖礦"],
+      "kuang mai kan tan",
+      "wa kuang",
+    ),
+    arcade,
+  ],
   "game-mahjong": [terms(["麻将", "麻將"], "ma jiang"), puzzle],
   "game-2048": [terms(["2048"]), puzzle],
   "game-watermelon": [

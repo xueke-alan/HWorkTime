@@ -13,6 +13,7 @@ import { RiveTrophy } from "./RiveTrophy";
 import type { createGoldTrophyRibbons } from "./gold-trophy-ribbons";
 export interface MenuEntry {
   id: string;
+  presentation?: "mini" | "workspace";
   nameKey: string;
   descriptionKey: string;
   icon: string;

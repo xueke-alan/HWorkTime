@@ -33,6 +33,7 @@ import {
 import { useApplication } from "./state";
 import { templateStorage, type StoredTemplate } from "./storage";
 import { pastedImage, readScreenshot } from "./image";
+import type { OcrPhase } from "./ocr";
 import type { Screenshot, TemplateError } from "./template";
 
 declare const __WORKTIME_FILE_BUNDLE__: boolean;
@@ -43,6 +44,11 @@ const loadOcr =
 
 const t = (key: string, values?: Record<string, string>) =>
   WorkTimeApp.i18n.t("overtime." + key, values);
+const ocrPhaseStatus: Record<OcrPhase, string> = {
+  downloading: "ocrDownloading",
+  loading: "ocrLoading",
+  recognizing: "ocrWorking",
+};
 type TemplateFeedback = Pick<TemplateError, "code"> &
   Partial<Pick<TemplateError, "detail" | "location">> & {
     parse?: boolean;
@@ -172,7 +178,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
   const [ocrAttempt, setOcrAttempt] = useState(0);
   const [ocrProgress, setOcrProgress] = useState<{
     image: Screenshot;
-    phase: "loading" | "recognizing";
+    phase: OcrPhase;
   } | null>(null);
   const ocrAvailable = !!loadOcr && globalThis.location?.protocol !== "file:";
   const ocrResult =
@@ -181,9 +187,9 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
   const ocrStatus = !ocrAvailable
     ? "ocrNeedsSite"
     : ocrPending
-      ? ocrProgress?.image === screenshot && ocrProgress.phase === "recognizing"
-        ? "ocrWorking"
-        : "ocrLoading"
+      ? ocrProgress?.image === screenshot
+        ? ocrPhaseStatus[ocrProgress.phase]
+        : "ocrPreparing"
       : ocrResult?.status === "ready"
         ? "ocrReady"
         : ocrResult?.status === "failed"
@@ -193,7 +199,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
             : "ocrEmpty";
   const ocrLabel = t(
     ocrPending
-      ? "ocrWorking"
+      ? ocrStatus
       : ocrResult?.status === "failed"
         ? "ocrRetry"
         : "ocrFill",
@@ -239,7 +245,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
     if (!screenshot || !ocrAvailable || !loadOcr) return;
     const request = new AbortController();
     const { signal } = request;
-    setOcrProgress({ image: screenshot, phase: "loading" });
+    setOcrProgress(null);
     void loadOcr()
       .then(({ recognizeScreenshot }) =>
         recognizeScreenshot(screenshot, signal, (phase) => {
@@ -285,6 +291,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
     )
       return;
     if (ocrResult.status === "failed") {
+      setOcrProgress(null);
       setScreenshotText(null);
       setOcrAttempt((attempt) => attempt + 1);
     } else {

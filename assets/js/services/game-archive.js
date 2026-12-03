@@ -27,6 +27,9 @@ WorkTimeApp.services.gameArchive = (() => {
     Object.fromEntries(
       [
         "hanzi-search",
+        "mine-survey",
+        "pocket-pet",
+        "tamaweb",
         "2048",
         "twenty-four",
         "gem-match",
@@ -79,6 +82,18 @@ WorkTimeApp.services.gameArchive = (() => {
     ),
   );
   const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+  const scoreDateKeys = Object.freeze(
+    Object.fromEntries(
+      ["game-jump", "game-watermelon"].map((id) => [
+        id,
+        keys[id] + ".achievement-dates",
+      ]),
+    ),
+  );
+  const storageKeys = Object.freeze([
+    ...Object.values(keys),
+    ...Object.values(scoreDateKeys),
+  ]);
   const clone = (v) => JSON.parse(JSON.stringify(v));
   const integer = (n, max = Number.MAX_SAFE_INTEGER) =>
     Number.isSafeInteger(n) && n >= 0 && n <= max;
@@ -223,6 +238,28 @@ WorkTimeApp.services.gameArchive = (() => {
       .filter(({ target }) => reached >= target)
       .map(({ tier }) => tier);
   }
+  function parseScoreDates(text) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
+  }
+  function archiveScoreDates(games, dates) {
+    const result = {};
+    if (!plain(dates)) return result;
+    for (const id of Object.keys(scoreDateKeys)) {
+      if (!Object.hasOwn(games, id)) continue;
+      const unlocked = earnedAchievements(id, [games[id]]);
+      const validDates = Object.fromEntries(
+        Object.entries(achievementDates(id, dates[id])).filter(([tier]) =>
+          unlocked.includes(tier),
+        ),
+      );
+      if (Object.keys(validDates).length) result[id] = validDates;
+    }
+    return result;
+  }
   function aiMatchAchievements(id, save) {
     const rules =
       id === "game-jungle"
@@ -341,7 +378,7 @@ WorkTimeApp.services.gameArchive = (() => {
   function readAchievementTiers(id, text) {
     try {
       const save = JSON.parse(text);
-      if (id === "game-watermelon" || id === "game-jump")
+      if (Object.hasOwn(scoreDateKeys, id))
         return integer(save) ? earnedAchievements(id, [save]) : [];
       if (id === "game-hanzi-search")
         return plain(save) && (save.version === undefined || save.version === 1)
@@ -691,10 +728,23 @@ WorkTimeApp.services.gameArchive = (() => {
       return input;
     }
     requireValue(plain(input), id);
+    if (id === "game-pocket-pet" || id === "game-tamaweb") {
+      const rules = WorkTimeApp.games.pocketPetRules;
+      requireValue(
+        id === "game-pocket-pet" ? rules.legacy(input) : rules.restore(input),
+        id,
+      );
+      return input;
+    }
     if (Object.hasOwn(input, "version") && input.version !== 1)
       fail("version", id);
     const G = WorkTimeApp.games;
     let result;
+    if (id === "game-mine-survey") {
+      result = G.mineSurveyRules.normalizeProfile(input);
+      requireValue(result, id);
+      return result;
+    }
     if (id === "game-hanzi-search") {
       const { bestTimes } = input;
       requireValue(plain(bestTimes), id);
@@ -1347,7 +1397,14 @@ WorkTimeApp.services.gameArchive = (() => {
     const games = {};
     for (const [id, save] of Object.entries(value.games))
       if (id !== retired) games[id] = normalize(id, save);
-    return { type: TYPE, version: 1, exportedAt: value.exportedAt, games };
+    const dates = archiveScoreDates(games, value.achievementDates);
+    return {
+      type: TYPE,
+      version: 1,
+      exportedAt: value.exportedAt,
+      games,
+      ...(Object.keys(dates).length && { achievementDates: dates }),
+    };
   }
   function create(getStorage, notify = () => {}, notifySaved = () => {}) {
     let recovering = false;
@@ -1363,9 +1420,9 @@ WorkTimeApp.services.gameArchive = (() => {
           const save = JSON.parse(storage.getItem(keys[id]));
           dates = achievementDates(
             id,
-            plain(save)
-              ? save.achievementDates
-              : JSON.parse(storage.getItem(keys[id] + ".achievement-dates")),
+            Object.hasOwn(scoreDateKeys, id)
+              ? parseScoreDates(storage.getItem(scoreDateKeys[id]))
+              : save?.achievementDates,
           );
         }
       } catch {
@@ -1385,6 +1442,11 @@ WorkTimeApp.services.gameArchive = (() => {
       try {
         const storage = getStorage();
         if (storage.getItem(JOURNAL)) return { kind: "unavailable" };
+        if (id === "game-pocket-pet") {
+          return {
+            kind: storage.getItem(keys["game-tamaweb"]) ? "saved" : "empty",
+          };
+        }
         save = JSON.parse(storage.getItem(keys[id]));
       } catch {
         return { kind: "unavailable" };
@@ -1399,6 +1461,8 @@ WorkTimeApp.services.gameArchive = (() => {
       if (!plain(save) || (save.version !== undefined && save.version !== 1))
         return { kind: "empty" };
       switch (id) {
+        case "game-mine-survey":
+          return summary("best", save.best, Boolean(save.checkpoint));
         case "game-hanzi-search":
           return summary(
             "completed",
@@ -1670,13 +1734,7 @@ WorkTimeApp.services.gameArchive = (() => {
           return summary("best", save.best);
       }
     }
-    function rawRead() {
-      const storage = getStorage();
-      return Object.fromEntries(
-        Object.entries(keys).map(([id, key]) => [id, storage.getItem(key)]),
-      );
-    }
-    function restoreRaw(raw) {
+    function restoreRaw(raw, rawAchievementDates = {}) {
       // Older journals contain only the games available when they were written.
       const originalGames = [
         "game-2048",
@@ -1699,11 +1757,25 @@ WorkTimeApp.services.gameArchive = (() => {
           ids.every((id) => raw[id] === null || typeof raw[id] === "string"),
         "",
       );
+      requireValue(
+        plain(rawAchievementDates) &&
+          Object.entries(rawAchievementDates).every(
+            ([id, value]) =>
+              Object.hasOwn(scoreDateKeys, id) &&
+              (value === null || typeof value === "string"),
+          ),
+        "",
+      );
       const storage = getStorage();
       for (const id of ids) {
         const key = keys[id];
         if (raw[id] === null) storage.removeItem(key);
         else storage.setItem(key, raw[id]);
+      }
+      for (const [id, value] of Object.entries(rawAchievementDates)) {
+        const key = scoreDateKeys[id];
+        if (value === null) storage.removeItem(key);
+        else storage.setItem(key, value);
       }
     }
     function recover() {
@@ -1717,7 +1789,7 @@ WorkTimeApp.services.gameArchive = (() => {
           journal.version === 1 && typeof journal.revision === "string",
           "",
         );
-        restoreRaw(journal.before);
+        restoreRaw(journal.before, journal.beforeAchievementDates);
         storage.setItem(REVISION, journal.revision);
         storage.removeItem(JOURNAL);
         notify();
@@ -1728,9 +1800,21 @@ WorkTimeApp.services.gameArchive = (() => {
       }
     }
     function read() {
-      if (getStorage().getItem(JOURNAL)) fail("recovery");
-      const raw = rawRead(),
-        games = {};
+      const storage = getStorage();
+      const revision = storage.getItem(REVISION);
+      if (storage.getItem(JOURNAL)) fail("recovery");
+      const raw = Object.fromEntries(
+        Object.entries(keys).map(([id, key]) => [id, storage.getItem(key)]),
+      );
+      const rawAchievementDates = Object.fromEntries(
+        Object.entries(scoreDateKeys).map(([id, key]) => [
+          id,
+          storage.getItem(key),
+        ]),
+      );
+      if (storage.getItem(JOURNAL) || storage.getItem(REVISION) !== revision)
+        fail("changed");
+      const games = {};
       for (const [id, value] of Object.entries(raw)) {
         if (value !== null) {
           try {
@@ -1740,14 +1824,30 @@ WorkTimeApp.services.gameArchive = (() => {
           }
         }
       }
-      return { raw, games, revision: getStorage().getItem(REVISION) };
+      const dates = archiveScoreDates(
+        games,
+        Object.fromEntries(
+          Object.entries(rawAchievementDates).map(([id, text]) => [
+            id,
+            parseScoreDates(text),
+          ]),
+        ),
+      );
+      return {
+        raw,
+        rawAchievementDates,
+        games,
+        achievementDates: dates,
+      };
     }
     function snapshot() {
+      const { games, achievementDates } = read();
       return {
         type: TYPE,
         version: 1,
         exportedAt: new Date().toISOString(),
-        games: read().games,
+        games,
+        ...(Object.keys(achievementDates).length && { achievementDates }),
       };
     }
     async function replace(archive, apply) {
@@ -1762,11 +1862,17 @@ WorkTimeApp.services.gameArchive = (() => {
           version: 1,
           exportedAt: new Date().toISOString(),
           raw: latest.raw,
+          rawAchievementDates: latest.rawAchievementDates,
         }),
       );
       storage.setItem(
         JOURNAL,
-        JSON.stringify({ version: 1, revision, before: latest.raw }),
+        JSON.stringify({
+          version: 1,
+          revision,
+          before: latest.raw,
+          beforeAchievementDates: latest.rawAchievementDates,
+        }),
       );
       let result;
       try {
@@ -1777,8 +1883,17 @@ WorkTimeApp.services.gameArchive = (() => {
               id,
               Object.hasOwn(incoming.games, id)
                 ? JSON.stringify(incoming.games[id])
-                : null,
+                : id === "game-tamaweb" &&
+                    Object.hasOwn(incoming.games, "game-pocket-pet")
+                  ? latest.raw[id]
+                  : null,
             ]),
+          ),
+          Object.fromEntries(
+            Object.keys(scoreDateKeys).map((id) => {
+              const dates = incoming.achievementDates?.[id];
+              return [id, dates ? JSON.stringify(dates) : null];
+            }),
           ),
         );
         result = await apply();
@@ -1820,7 +1935,7 @@ WorkTimeApp.services.gameArchive = (() => {
           if (!id) fail("wrongType");
           let unlocked = [];
           let scoreDates = null;
-          if (id === "game-watermelon" || id === "game-jump") {
+          if (Object.hasOwn(scoreDateKeys, id)) {
             const score = JSON.parse(text);
             requireValue(integer(score), id);
             const previous = Number(storage.getItem(key));
@@ -1831,14 +1946,10 @@ WorkTimeApp.services.gameArchive = (() => {
             );
             text = String(best);
             if (unlocked.length) {
-              try {
-                scoreDates = achievementDates(
-                  id,
-                  JSON.parse(storage.getItem(key + ".achievement-dates")),
-                );
-              } catch {
-                scoreDates = {};
-              }
+              scoreDates = achievementDates(
+                id,
+                parseScoreDates(storage.getItem(scoreDateKeys[id])),
+              );
               const now = Date.now();
               for (const tier of unlocked) scoreDates[tier] = now;
             }
@@ -1897,10 +2008,7 @@ WorkTimeApp.services.gameArchive = (() => {
           storage.setItem(key, text);
           if (scoreDates) {
             try {
-              storage.setItem(
-                key + ".achievement-dates",
-                JSON.stringify(scoreDates),
-              );
+              storage.setItem(scoreDateKeys[id], JSON.stringify(scoreDates));
             } catch {
               // Optional date metadata must not invalidate a saved score.
             }
@@ -1936,6 +2044,7 @@ WorkTimeApp.services.gameArchive = (() => {
   return {
     TYPE,
     keys,
+    storageKeys,
     REVISION,
     JOURNAL,
     BACKUP,

@@ -58,6 +58,7 @@ __pycache__/
 !/scripts/misty-jungle/
 !/scripts/performance/
 !/scripts/poker/
+!/scripts/pocket-pet/
 !/scripts/pikafish-browser/
 !/scripts/rapfi/
 !/scripts/reader/
@@ -108,3 +109,9 @@ Thumbs.db
 !/tsconfig.json
 !/pnpm-lock.yaml
 /assets/emoji-kitchen/*/pack/
+
+# Pocket Companion's original media stays local until redistribution is authorized.
+/assets/vendor/pocket-companion/resources/img/
+/assets/vendor/pocket-companion/resources/sounds/
+/assets/vendor/pocket-companion/resources/font/
+/assets/vendor/pocket-companion/main-menu-icons.png

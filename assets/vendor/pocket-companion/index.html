@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; media-src 'self' blob:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'"
+    />
+    <title>口袋伙伴</title>
+    <link rel="stylesheet" href="embedded.css" />
+  </head>
+  <body>
+    <main id="notice" hidden>
+      <p role="status">正在打开口袋伙伴…</p>
+      <button type="button">返回游戏列表</button
+      ><button type="button" id="pin" hidden>固定到功能标签</button>
+    </main>
+    <script src="boot.js"></script>
+  </body>
+</html>

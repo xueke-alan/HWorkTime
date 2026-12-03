@@ -36,6 +36,7 @@ function bundleSite(root) {
       "assets/js/games",
       "assets/css",
       "assets/data",
+      "assets/vendor/pocket-companion",
       "assets/vendor/reader",
       "assets/vendor/rive-trophy",
       "assets/vendor/pikafish",

@@ -1,0 +1,288 @@
+@font-face {
+  font-family: PocketPixel;
+  src: url("../../fonts/fusion-pixel-12px.woff2");
+  font-display: swap;
+}
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+body {
+  background: #f2f6ed;
+}
+#notice {
+  position: absolute;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 10px;
+  background: #f2f6ed;
+  color: #294331;
+  font:
+    14px/1.5 PocketPixel,
+    system-ui,
+    sans-serif;
+  text-align: center;
+}
+#notice[hidden] {
+  display: none;
+}
+#notice p {
+  margin: 0;
+}
+#notice button {
+  padding: 4px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+body .root {
+  width: 100%;
+  height: 100%;
+}
+body .loading-text {
+  border-radius: 0;
+}
+body .graphics-wrapper,
+body .graphics-wrapper.fullscreen {
+  flex: none;
+  max-width: none;
+  width: 192px;
+  height: 192px;
+  transform: scale(var(--screen-scale, 1)) !important;
+  border-radius: 0;
+  outline: 0;
+}
+body .screen-wrapper {
+  --scrollbar-track: var(--prim-clr-b-bg, #fff4e8);
+  --scrollbar-accent: var(--prim-clr-b-text, #ff8000);
+  --scrollbar-thumb: color-mix(in srgb, var(--scrollbar-accent) 78%, black);
+  height: 100%;
+  width: 100%;
+}
+@supports not selector(::-webkit-scrollbar) {
+  body .screen-wrapper * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+}
+body .screen-wrapper ::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+body .screen-wrapper ::-webkit-scrollbar-track,
+body .screen-wrapper ::-webkit-scrollbar-corner {
+  background: var(--scrollbar-track);
+}
+body .screen-wrapper ::-webkit-scrollbar-thumb {
+  border: 1px solid var(--scrollbar-track);
+  border-radius: 3px;
+  background: var(--scrollbar-thumb);
+  box-shadow: inset 1px 1px color-mix(in srgb, var(--scrollbar-thumb) 70%, white);
+}
+body .screen-wrapper ::-webkit-scrollbar-thumb:hover,
+body .screen-wrapper ::-webkit-scrollbar-thumb:active {
+  background: color-mix(in srgb, var(--scrollbar-accent) 64%, black);
+}
+body .screen-wrapper ::-webkit-scrollbar-button {
+  display: none;
+}
+body .screen-wrapper .graphics-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+}
+.theme-pardis .pocket-main-menu {
+  --key-theme-face: #e5f3f8;
+}
+.theme-uni .pocket-main-menu {
+  --mm-clr-1: #e85ab9;
+  --mm-clr-2: #ef9b35;
+  --mm-clr-3: #65aaf3;
+  --mm-clr-4: #29dfb4;
+  --mm-clr-5: #db88f8;
+  --mm-clr-6: var(--mm-clr-1);
+  --mm-clr-7: var(--mm-clr-3);
+  --mm-clr-8: var(--mm-clr-4);
+  --mm-clr-9: var(--mm-clr-2);
+}
+.theme-sunset .pocket-main-menu {
+  --mm-clr-9: #c49bc8;
+}
+.theme-color .pocket-main-menu {
+  --mm-clr-9: var(--custom-clr);
+}
+.pocket-main-menu > .grid-item[data-pocket-action] {
+  --key-face: var(--mm-clr-1, #fa9189);
+  --key-edge: #88566b;
+  --key-shadow: #693d55;
+  --key-shape: polygon(
+    8px 0, calc(100% - 8px) 0,
+    calc(100% - 8px) 4px, calc(100% - 4px) 4px,
+    calc(100% - 4px) 8px, 100% 8px,
+    100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px),
+    calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px),
+    calc(100% - 8px) 100%, 8px 100%,
+    8px calc(100% - 4px), 4px calc(100% - 4px),
+    4px calc(100% - 8px), 0 calc(100% - 8px),
+    0 8px, 4px 8px, 4px 4px, 8px 4px
+  );
+  position: relative;
+  isolation: isolate;
+}
+.pocket-main-menu > .grid-item[data-pocket-action]::before,
+.pocket-main-menu > .grid-item[data-pocket-action] > .pocket-menu-key-base {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  border-radius: 0;
+  clip-path: var(--key-shape);
+  pointer-events: none;
+}
+.pocket-main-menu > .grid-item[data-pocket-action] > .pocket-menu-key-base {
+  z-index: -2;
+  width: 55px;
+  height: 54px;
+  background: var(--key-edge);
+  box-shadow: inset 0 -3px var(--key-shadow);
+  translate: 0 2px;
+}
+.pocket-main-menu > .grid-item[data-pocket-action]::before {
+  width: 51px;
+  height: 48px;
+  background-color: var(--key-theme-face, var(--key-face));
+  background-image: none;
+  outline: 0;
+  box-shadow:
+    inset 0 3px rgb(255 250 231 / 68%),
+    inset 2px 0 rgb(255 250 231 / 36%),
+    inset -2px -3px rgb(105 61 85 / 25%);
+  translate: 0 -1px;
+}
+.pocket-main-menu > .grid-item[data-pocket-action] > i {
+  display: grid;
+  place-items: center;
+  font-size: 26px;
+  width: 32px;
+  height: 32px;
+  filter: drop-shadow(0 1px 1px #0000004a);
+  translate: 0 -1px;
+}
+.pocket-main-menu > .grid-item[data-pocket-action]:is(:hover, :focus-visible, [data-is-ui-active="true"])::before {
+  filter: brightness(1.08);
+}
+.pocket-main-menu > .grid-item[data-pocket-action]:active::before,
+.pocket-main-menu > .grid-item[data-pocket-action]:active > i {
+  translate: 0 2px;
+}
+.pocket-sprite-menu .pocket-main-menu > .grid-item[data-pocket-action] > i::before {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: currentColor;
+  mask: var(--pocket-menu-sprite) var(--glyph-x, 0px) 0 / 288px 32px no-repeat;
+  image-rendering: pixelated;
+  content: "";
+}
+.pocket-main-menu > .grid-item[data-pocket-action="feeding"] {
+  --key-face: var(--mm-clr-2, #fcae7c);
+  --glyph-x: -32px;
+}
+.pocket-main-menu > .grid-item[data-pocket-action="bath"] {
+  --key-face: var(--mm-clr-3, #99ccff);
+  --glyph-x: -64px;
+}
+.pocket-main-menu > .grid-item[data-pocket-action="care"] {
+  --key-face: var(--mm-clr-4, #ffcc99);
+  --glyph-x: -96px;
+}
+.pocket-main-menu > .grid-item[data-pocket-action="activity"] {
+  --key-face: var(--mm-clr-5, #a4e4a9);
+  --glyph-x: -128px;
+}
+.pocket-main-menu > .grid-item[data-pocket-action="stuff"] {
+  --key-face: var(--mm-clr-6, #fb88ff);
+  --glyph-x: -160px;
+}
+.pocket-main-menu > .grid-item[data-pocket-action="phone"] {
+  --key-face: var(--mm-clr-7, #ff99cc);
+  --glyph-x: -192px;
+}
+.pocket-main-menu > .grid-item[data-pocket-action="settings"] {
+  --key-face: var(--mm-clr-8, #d1bdff);
+  --glyph-x: -224px;
+}
+.pocket-main-menu > .grid-item[data-pocket-action="back"] {
+  --key-face: var(--mm-clr-9, #fb96a4);
+  --glyph-x: -256px;
+}
+body .root .screen-wrapper,
+body .screen-wrapper :is(button, input, .display, small, span, div, b) {
+  font-family: PocketPixel, system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+body .screen-wrapper .generic-list-container {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+body .screen-wrapper .pocket-list-with-header {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  padding: 0;
+  overflow: clip;
+}
+.pocket-list-with-header > .back-btn {
+  margin: 0;
+  border-radius: 0;
+}
+.pocket-menu-scroll {
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+.pocket-menu-scroll > .generic-btn:has(> .fa-floppy-disk) {
+  height: auto;
+  min-height: 40px;
+  padding-block: 4px;
+  white-space: normal;
+}
+.phone-container > .pocket-menu-scroll {
+  padding-top: 0;
+  overflow: clip;
+}
+.phone-container > .pocket-menu-scroll::after {
+  display: none;
+}
+.pocket-menu-two-columns > .pocket-menu-scroll {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 4px;
+}
+.pocket-menu-two-columns .pocket-menu-scroll > .generic-btn {
+  height: auto;
+  justify-content: center;
+  margin-top: 0;
+  padding-inline: 6px;
+  text-align: center;
+  white-space: normal;
+}
+.pocket-menu-two-columns .pocket-menu-scroll > .pocket-menu-single-line {
+  white-space: nowrap;
+}
+.pocket-menu-scroll.menu-animation > * {
+  animation-delay: calc(0.025s * var(--child-index, 1)) !important;
+}
+body .background-canvas,
+body .bg-pattern,
+body .install-prompt {
+  display: none !important;
+}

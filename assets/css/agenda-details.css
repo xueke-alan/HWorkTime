@@ -214,37 +214,37 @@ body.agenda-is-dragging:not(.agenda-is-resizing) * {
 }
 .agenda-drag-preview.is-invalid { opacity: 0.55; }
 #calendar .day.agenda-drop-range {
-  background: color-mix(in srgb, var(--accent) 10%, white);
+  background-color: color-mix(in srgb, var(--accent) 10%, white);
 }
 /* Ribbon selection and resizing leave date surfaces neutral under the pointer.
    Timed events retain their matching date highlight in the upper card row. */
 body.agenda-is-resizing .agenda-mode #calendar > .day,
 body .agenda-mode #calendar:has(.agenda-chip.is-selected:not(.timetable-event)) > .day:not(.agenda-drop-target, .agenda-drop-range) {
-  background: #fff;
+  background-color: #fff;
   border-color: var(--theme-border-soft, #e6ede8);
   box-shadow: none;
   outline: 0;
 }
 body.agenda-is-resizing .agenda-mode #calendar > .day:has(.dayhours),
 body .agenda-mode #calendar:has(.agenda-chip.is-selected:not(.timetable-event)) > .day:has(.dayhours):not(.agenda-drop-target, .agenda-drop-range) {
-  background: #fcfefd;
+  background-color: #fcfefd;
 }
 body.agenda-is-resizing .agenda-mode #calendar > .day:is([data-holiday], .weekend, .full-leave),
 body .agenda-mode #calendar:has(.agenda-chip.is-selected:not(.timetable-event)) > .day:is([data-holiday], .weekend, .full-leave):not(.agenda-drop-target, .agenda-drop-range) {
-  background: var(--day-surface);
+  background-color: var(--day-surface);
 }
 /* Drag targets retain feedback independently of event selection. */
 body #calendar .day.agenda-drop-target {
-  background: var(--theme-surface-paper, #f4faf6);
+  background-color: var(--theme-surface-paper, #f4faf6);
   border-color: var(--theme-border, #bfd7c8);
   box-shadow: none;
   outline: 0;
 }
 body #calendar .day.agenda-drop-target:has(.dayhours) {
-  background: #fcfefd;
+  background-color: #fcfefd;
 }
 body #calendar .day.agenda-drop-target:is([data-holiday], .weekend, .full-leave) {
-  background: color-mix(in srgb, var(--day-surface) 92%, var(--day-tone));
+  background-color: color-mix(in srgb, var(--day-surface) 92%, var(--day-tone));
   border-color: var(--theme-border, #bfd7c8);
 }
 .agenda-drag-hint {

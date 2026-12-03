@@ -1,0 +1,25 @@
+口袋伙伴 · HWorkTime 开发版
+
+Game code and content: Tamaweb by autosam (Smn Mhmdy) and contributors.
+Patch 1.15.3, commit 7b4efb3ec7bb83b414c246a083d805949f81ecfa
+https://github.com/autosam/Tamaweb/tree/7b4efb3ec7bb83b414c246a083d805949f81ecfa
+Code, game content, adaptation and translation: CC BY-NC-SA 4.0.
+Full text: pocket-pet-upstream.txt. Separate upstream terms: pocket-pet-terms.txt.
+
+HWorkTime modifications include a screen-only embedded entry, local archive
+storage and offline lifecycle, localized menus and a Chinese display dictionary.
+The adaptation removes the upstream online hub, friend codes, analytics, the
+install worker and inline fallback images.
+The upstream code snapshot can be reproduced with scripts/pocket-pet/import-source.py.
+The resource list contains upstream paths and Git object IDs. Original game
+artwork, branding and sounds are subject to separate permissions. No original
+game artwork or sound is included in the initial code-only distribution.
+HWorkTime is an independent adaptation.
+
+Chinese display dictionary produced locally from upstream code and content with
+Argos Translate English–Chinese 1.9 and edited UI terms. Translation model:
+Jörg Tiedemann and Santhosh Thottingal, OPUS-MT — Building open translation
+services for the World (2020), CC BY 4.0. Model not distributed with the game.
+Upstream bundled libraries retain their license notices. Font Awesome Free by
+Fonticons, Inc. uses MIT for code and SIL OFL for fonts.
+The locally provided Fusion Pixel Font is under SIL OFL; see fusion-pixel-font.txt.

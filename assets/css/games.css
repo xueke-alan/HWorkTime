@@ -1,4 +1,55 @@
 /* Game feedback stays flat and is scoped to the active game session. */
+.game-menu-host {
+  display: contents;
+}
+.game-menu-host[hidden],
+.game-mini-host[hidden],
+.game-mini-toolbar[hidden] {
+  display: none !important;
+}
+.game-mini-host {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.game-mini-toolbar {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 15px;
+  font-size: var(--text-small, 12px);
+}
+.game-mini-toolbar strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body .game-mini-back {
+  padding: 2px 6px;
+  min-height: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-button-radius, 4px);
+  color: var(--ink);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+body .game-mini-back:focus-visible {
+  outline: 2px solid var(--ui-focus, #72947c);
+  outline-offset: 2px;
+}
+.game-mini-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
 .games-panel,
 .game-shell,
 #gameShell {

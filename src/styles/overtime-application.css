@@ -204,7 +204,11 @@ body .editor .overtime-ocr-fill.ant-btn {
   line-height: 18px;
   pointer-events: none;
 }
-.overtime-ocr-status[data-status="ocrLoading"] {
+.overtime-ocr-status:is(
+  [data-status="ocrPreparing"],
+  [data-status="ocrDownloading"],
+  [data-status="ocrLoading"]
+) {
   background: var(--ui-badge-planned-surface);
   color: var(--ui-badge-planned-text);
 }

@@ -13,6 +13,17 @@ function createSiteStage(root) {
   return fs.mkdtempSync(path.join(cache, "site-build-"));
 }
 
+function discardSiteStage(root, stage) {
+  if (!fs.existsSync(stage)) return;
+  const target = fs.realpathSync(stage);
+  if (
+    path.dirname(target) !== path.join(fs.realpathSync(root), ".cache") ||
+    !path.basename(target).startsWith("site-build-")
+  )
+    throw Error("Unexpected staging directory");
+  fs.rmSync(target, { recursive: true, force: true });
+}
+
 // Prepare and validate everything before replacing the site used by preview.
 // Keep the last complete site available to its HTTP fallback during the swap.
 function publishSite(root, stage) {
@@ -42,4 +53,4 @@ function publishSite(root, stage) {
   }
 }
 
-module.exports = { createSiteStage, publishSite };
+module.exports = { createSiteStage, discardSiteStage, publishSite };

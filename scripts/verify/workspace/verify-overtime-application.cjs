@@ -1327,6 +1327,18 @@ async function formTests() {
   assert.equal(byClass("overtime-image-remove").props.variant, "outlined");
   assert.equal(
     byClass("overtime-ocr-status").props.children,
+    "overtime.ocrPreparing",
+  );
+  ocrRequests[0].onProgress("downloading");
+  render();
+  assert.equal(
+    byClass("overtime-ocr-status").props.children,
+    "overtime.ocrDownloading",
+  );
+  ocrRequests[0].onProgress("loading");
+  render();
+  assert.equal(
+    byClass("overtime-ocr-status").props.children,
     "overtime.ocrLoading",
   );
   ocrRequests[0].onProgress("recognizing");
@@ -1587,7 +1599,7 @@ async function formTests() {
   render();
   assert.equal(
     byClass("overtime-ocr-status").props.children,
-    "overtime.ocrLoading",
+    "overtime.ocrPreparing",
     "stale progress must not update the replacement image",
   );
   originalOcr.resolve({ text: "过期结果", filtered: false });
@@ -1942,7 +1954,9 @@ async function imageAndStateTests() {
   );
 }
 
-async function ocrProgressTests() {
+async function ocrProgressTests(cachedRecognition, unreadableCache = false) {
+  let finishDownload;
+  const downloads = [];
   let finishLoading;
   let initializations = 0;
   const engine = {
@@ -1964,7 +1978,31 @@ async function ocrProgressTests() {
       },
       "./chat-screenshot": { filterChatScreenshot: () => ({ text: "" }) },
     },
-    { URL, document: { baseURI: "https://example.test/HWorkTime/" } },
+    {
+      URL,
+      document: { baseURI: "https://example.test/HWorkTime/" },
+      fetch(url, options) {
+        if (options.cache === "only-if-cached") {
+          assert.equal(options.mode, "same-origin");
+          if (unreadableCache && url.pathname.endsWith("_rec.tar")) {
+            return Promise.resolve({
+              ok: true,
+              blob: () => Promise.reject(Error("Cache body could not be read")),
+            });
+          }
+          return Promise.resolve(
+            cachedRecognition || url.pathname.endsWith("_det.tar")
+              ? new Response("cached model")
+              : new Response(null, { status: 504 }),
+          );
+        }
+        assert.equal(options.cache, "reload");
+        downloads.push(url.pathname);
+        return new Promise((resolve) => {
+          finishDownload = () => resolve(new Response("downloaded model"));
+        });
+      },
+    },
   )("src/overtime/ocr.ts");
   const phases = [];
   const screenshot = { bytes: png };
@@ -1973,10 +2011,27 @@ async function ocrProgressTests() {
     phases.push(phase),
   );
   await new Promise(setImmediate);
-  assert.deepEqual(phases, ["loading"]);
+  if (cachedRecognition) {
+    assert.deepEqual(downloads, []);
+    assert.deepEqual(phases, ["loading"]);
+  } else {
+    assert.deepEqual(downloads, [
+      "/HWorkTime/assets/vendor/overtime-ocr/PP-OCRv6_tiny_rec.tar",
+    ]);
+    assert.deepEqual(phases, ["downloading"]);
+    assert.equal(initializations, 0);
+    finishDownload();
+    await new Promise(setImmediate);
+    assert.deepEqual(phases, ["downloading", "loading"]);
+  }
   finishLoading();
   await first;
-  assert.deepEqual(phases, ["loading", "recognizing"]);
+  assert.deepEqual(
+    phases,
+    cachedRecognition
+      ? ["loading", "recognizing"]
+      : ["downloading", "loading", "recognizing"],
+  );
   phases.length = 0;
   await recognizeScreenshot(screenshot, request.signal, (phase) =>
     phases.push(phase),
@@ -2032,6 +2087,8 @@ async function publishedTests() {
   assert(code.includes("overtime-period-label"));
   assert(code.includes("overtime-image-picker"));
   assert(code.includes("#icon-text-scan-ai"));
+  assert(code.includes("ocrDownloading"));
+  assert(code.includes("ocrLoading"));
   const ocr = manifest["src/overtime/ocr.ts"];
   assert(ocr?.isDynamicEntry, "OCR only loads once a screenshot is selected");
   const ocrCode = fs.readFileSync(
@@ -2040,6 +2097,7 @@ async function publishedTests() {
   );
   assert.match(ocrCode, /PP-OCRv6_tiny_det/);
   assert.match(ocrCode, /PP-OCRv6_tiny_rec/);
+  assert.match(ocrCode, /only-if-cached/);
   assert(ocrCode.length < 300_000, "OpenCV loads in the OCR worker only");
   const worker = ocrCode.match(/worker-entry-[\w-]+\.js/)?.[0];
   assert(worker && fs.existsSync(path.join(site, "workspace/assets", worker)));
@@ -2529,7 +2587,9 @@ function calendarWaveThemeTests() {
   applicationDefaultsTests();
   await navigationTests();
   chatScreenshotTests();
-  await ocrProgressTests();
+  await ocrProgressTests(false);
+  await ocrProgressTests(false, true);
+  await ocrProgressTests(true);
   await formTests();
   await storageTests();
   await imageAndStateTests();

@@ -71,6 +71,29 @@ for (const query of [
   assert.ok(ids(query).includes("game-ultimate-ttt"), query);
 for (const query of ["hao", "upernotagame", "cjq"])
   assert.ok(!ids(query).includes("game-ultimate-ttt"), query);
+for (const query of [
+  "k",
+  "kd",
+  "kdh",
+  "kdhb",
+  "kou",
+  "koud",
+  "koudai",
+  "kou dai",
+  "koudaihuoban",
+  "huoban",
+  "hb",
+  "口袋",
+  "口袋夥伴",
+  "口袋宝贝",
+  "口袋寶貝",
+  "Pocket Companion",
+  "Pocket Pet",
+  "koudai baobei",
+  "ＫＯＵ　ＤＡＩ",
+])
+  assert.ok(ids(query).includes("game-pocket-pet"), query);
+assert.ok(!ids("oudai").includes("game-pocket-pet"));
 const chess = filterIds([
   "game-xiangqi",
   "game-chess",

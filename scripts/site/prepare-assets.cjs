@@ -11,6 +11,7 @@ const postcss = require("postcss");
 const { extraGameAssets } = require("../lib/offline-resources.cjs");
 const root = path.resolve(__dirname, "../..");
 function prepareAssets({ check = false } = {}) {
+  require("../pocket-pet/prepare-media.cjs").prepareMedia(root, check);
   require("../lib/trophy-rive.cjs").prepareTrophies(root, { check });
   function write(relative, source) {
     const file = path.join(root, relative);
@@ -31,6 +32,10 @@ function prepareAssets({ check = false } = {}) {
       }
     }
   }
+  require("../pocket-pet/prepare-locales.cjs").preparePocketLocales(
+    root,
+    write,
+  );
   // Embed pinned Tabler SVGs so controls also work on file://.
   const kitchen = require("../lib/emoji-kitchen.cjs");
   const artwork = kitchen.edition(root);
@@ -197,6 +202,8 @@ function prepareAssets({ check = false } = {}) {
   );
   const games = [
     "hanzi-search",
+    "pocket-pet",
+    "mine-survey",
     "mahjong",
     "2048",
     "twenty-four",
@@ -255,7 +262,14 @@ function prepareAssets({ check = false } = {}) {
     const metadata = Object.fromEntries(
       call.arguments[0].properties
         .filter((node) =>
-          ["id", "nameKey", "descriptionKey", "icon"].includes(node.key.name),
+          [
+            "id",
+            "nameKey",
+            "descriptionKey",
+            "icon",
+            "presentation",
+            "development",
+          ].includes(node.key.name),
         )
         .map((node) => [node.key.name, node.value.value]),
     );
@@ -799,6 +813,8 @@ function prepareAssets({ check = false } = {}) {
     "oa",
     "additions",
     "hanzi-search",
+    "pocket-pet",
+    "mine-survey",
     "offline-applications",
     "twenty-four",
     "gem-match",
@@ -878,6 +894,7 @@ function prepareAssets({ check = false } = {}) {
   const gameLabels = new Set(
     entries.flatMap((entry) => [entry.nameKey, entry.descriptionKey]),
   );
+  gameLabels.add("games.pocketPet.shortcut");
   for (const mode of ["casual", "challenge", "relay", "rainbow"])
     gameLabels.add("games.memory." + mode);
   for (const stat of ["score", "best"])

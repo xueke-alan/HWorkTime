@@ -338,16 +338,48 @@ for (const [language, label] of Object.entries({
 })();
 (() => {
   const rows = {
-    "zh-CN": ["OCR 模型下载 / 加载中…", "已完成文本识别"],
-    "zh-TW": ["OCR 模型下載 / 載入中…", "已完成文字辨識"],
-    "zh-HK": ["OCR 模型下載 / 載入中…", "已完成文字辨識"],
-    en: ["Downloading / loading OCR models…", "Text recognition complete"],
-    ja: ["OCR モデルをダウンロード・読み込み中…", "文字認識が完了しました"],
-    ko: ["OCR 모델 다운로드 / 로딩 중…", "텍스트 인식 완료"],
+    "zh-CN": [
+      "正在准备 OCR…",
+      "OCR 模型下载中…",
+      "OCR 模型加载中…",
+      "已完成文本识别",
+    ],
+    "zh-TW": [
+      "正在準備 OCR…",
+      "OCR 模型下載中…",
+      "OCR 模型載入中…",
+      "已完成文字辨識",
+    ],
+    "zh-HK": [
+      "正在準備 OCR…",
+      "OCR 模型下載中…",
+      "OCR 模型載入中…",
+      "已完成文字辨識",
+    ],
+    en: [
+      "Preparing OCR…",
+      "Downloading OCR models…",
+      "Loading OCR models…",
+      "Text recognition complete",
+    ],
+    ja: [
+      "OCR を準備中…",
+      "OCR モデルをダウンロード中…",
+      "OCR モデルを読み込み中…",
+      "文字認識が完了しました",
+    ],
+    ko: [
+      "OCR 준비 중…",
+      "OCR 모델 다운로드 중…",
+      "OCR 모델 로딩 중…",
+      "텍스트 인식 완료",
+    ],
   };
   for (const [language, values] of Object.entries(rows)) {
-    WorkTimeApp.data.locales[language]["overtime.ocrLoading"] = values[0];
-    WorkTimeApp.data.locales[language]["overtime.ocrReady"] = values[1];
+    WorkTimeApp.data.locales[language]["overtime.ocrPreparing"] = values[0];
+    WorkTimeApp.data.locales[language]["overtime.ocrDownloading"] = values[1];
+    WorkTimeApp.data.locales[language]["overtime.ocrLoading"] = values[2];
+    WorkTimeApp.data.locales[language]["overtime.ocrReady"] = values[3];
   }
 })();
 for (const [language, labels] of Object.entries({
@@ -1421,6 +1453,7 @@ for (const [language, label] of Object.entries({
   const rows = {
     "zh-CN": [
       "分类",
+      "按月合并",
       "已按月合并为 {months} 次导入，共 {dates} 个有效日期",
       "已按月份分类",
       "合并保存失败，原记录已保留，请重试",
@@ -1428,6 +1461,7 @@ for (const [language, label] of Object.entries({
     ],
     en: [
       "Classify",
+      "Merge by month",
       "Merged into {months} monthly imports with {dates} valid dates.",
       "Already classified by month.",
       "Could not save the merge. Original records were kept. Please retry.",
@@ -1435,6 +1469,7 @@ for (const [language, label] of Object.entries({
     ],
     "zh-TW": [
       "分類",
+      "按月合併",
       "已按月合併為 {months} 次匯入，共 {dates} 個有效日期",
       "已按月份分類",
       "合併儲存失敗，原記錄已保留，請重試",
@@ -1442,6 +1477,7 @@ for (const [language, label] of Object.entries({
     ],
     "zh-HK": [
       "分類",
+      "按月合併",
       "已按月合併為 {months} 次匯入，共 {dates} 個有效日期",
       "已按月份分類",
       "合併儲存失敗，原記錄已保留，請重試",
@@ -1449,6 +1485,7 @@ for (const [language, label] of Object.entries({
     ],
     ko: [
       "분류",
+      "월별 병합",
       "월별 가져오기 {months}개, 유효 날짜 {dates}개로 병합했습니다.",
       "이미 월별로 분류되어 있습니다.",
       "병합 결과를 저장하지 못했습니다. 원본 기록은 유지됩니다. 다시 시도하세요.",
@@ -1456,6 +1493,7 @@ for (const [language, label] of Object.entries({
     ],
     ja: [
       "分類",
+      "月別に統合",
       "月別の取込{months}件、有効な日付{dates}日分に統合しました。",
       "すでに月別に分類されています。",
       "統合結果を保存できませんでした。元の記録は保持されています。再試行してください。",
@@ -1464,10 +1502,11 @@ for (const [language, label] of Object.entries({
   };
   for (const [
     language,
-    [merge, success, unchanged, failed, acknowledge],
+    [merge, mergeByMonth, success, unchanged, failed, acknowledge],
   ] of Object.entries(rows))
     Object.assign(WorkTimeApp.data.locales[language], {
       "import.merge": merge,
+      "import.mergeByMonth": mergeByMonth,
       "import.mergeSuccess": success,
       "import.mergeUnchanged": unchanged,
       "import.mergeFailed": failed,

@@ -16,6 +16,12 @@ const MODEL_FILES = new Set(SHELL.models ?? []);
 const MODELS = new Map(
   [...MODEL_FILES].map((file) => [absoluteUrl(file.split("?")[0]), file]),
 );
+// Embedded game documents request their own relative URLs, including iframe
+// navigation. Resolve them to the exact versioned entry in the installed pack.
+const petBase = absoluteUrl("assets/vendor/pocket-companion/");
+const petFiles = new Map((APPS.get("game-pocket-pet")?.files || [])
+  .filter(file => absoluteUrl(file).startsWith(petBase))
+  .map(file => [absoluteUrl(file.split("?")[0]), absoluteUrl(file)]));
 const marker = absoluteUrl(".worktime-offline-pack");
 for (const app of APPS.values())
   for (const file of app.files) {
@@ -161,7 +167,8 @@ function loadModel(file, request, options = {}) {
   // Foreground OCR and idle warming may request the same model together.
   // Streaming callers retain their own response/progress lifecycle.
   if (options.stream) return readModel(file, request, options);
-  const key = file + (options.pack ? ":pack" : "");
+  const cacheOnly = request.cache === "only-if-cached";
+  const key = file + (options.pack ? ":pack" : cacheOnly ? ":local" : "");
   let task = MODEL_LOADING.get(key);
   if (!task) {
     task = readModel(file, request, options).finally(() => {
@@ -434,6 +441,12 @@ self.addEventListener("fetch", (event) => {
     return;
   if (url.href === absoluteUrl(".worktime-installed-version")) {
     event.respondWith(Response.json({ version: SHELL.version }));
+    return;
+  }
+  const petFile = petFiles.get(url.origin + url.pathname);
+  if (petFile && (!url.search || petFile === url.href)) {
+    event.respondWith(applicationResponse(petFile).catch(() => undefined)
+      .then(cached => cached || fetch(event.request)));
     return;
   }
   const model = MODELS.get(url.origin + url.pathname);

@@ -397,7 +397,7 @@ WorkTimeApp.ui.createBackupController = function (options) {
     events.listen(window, "storage", (event) => {
       if (
         event.key === null ||
-        Object.values(WorkTimeApp.services.gameArchive.keys).includes(event.key)
+        WorkTimeApp.services.gameArchive.storageKeys.includes(event.key)
       )
         cache.invalidate();
     });
