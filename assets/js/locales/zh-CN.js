@@ -1,6 +1,8 @@
 "use strict";
 WorkTimeApp.data.locales ||= {};
 WorkTimeApp.data.locales["zh-CN"] = {
+  "settings.other": "其他设置",
+  "settings.overtimeApplicationEnabled": "加班申报表填写功能",
   "workspace.menu": "工作区菜单",
   "workspace.views": "视图",
   "workspace.tools": "工具",

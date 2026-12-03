@@ -1,4 +1,40 @@
 "use strict";
+for (const [language, labels] of Object.entries({
+  "zh-CN": [
+    "无提示完成任意 1 道困难或专家题。高等级奖杯会补齐低等级。",
+    "无提示在每个分类完成 5 道不同题目，或 1 道困难及以上题目；各分类可选择不同路径，经典四档合为一类。",
+    "无提示在每个分类完成 15 道不同题目，或 3 道困难及以上题目；各分类可选择不同路径，经典四档合为一类。",
+  ],
+  "zh-TW": [
+    "不使用提示完成任意 1 道困難或專家題。高等級獎盃會補齊低等級。",
+    "不使用提示在每個分類完成 5 道不同題目，或 1 道困難以上題目；各分類可選不同路徑，經典四級合為一類。",
+    "不使用提示在每個分類完成 15 道不同題目，或 3 道困難以上題目；各分類可選不同路徑，經典四級合為一類。",
+  ],
+  "zh-HK": [
+    "不使用提示完成任意 1 道困難或專家題。高等級獎盃會補齊低等級。",
+    "不使用提示在每個分類完成 5 道不同題目，或 1 道困難以上題目；各分類可選不同路徑，經典四級合為一類。",
+    "不使用提示在每個分類完成 15 道不同題目，或 3 道困難以上題目；各分類可選不同路徑，經典四級合為一類。",
+  ],
+  en: [
+    "Complete any Hard or Expert puzzle without hints. Higher trophies also unlock lower tiers.",
+    "Without hints, complete 5 distinct puzzles or 1 Hard-or-higher puzzle in every category. Each category can use either route; the four classic difficulties count as one category.",
+    "Without hints, complete 15 distinct puzzles or 3 Hard-or-higher puzzles in every category. Each category can use either route; the four classic difficulties count as one category.",
+  ],
+  ja: [
+    "ヒントなしで難しい問題またはエキスパート問題を1問クリア。上位の獲得時は下位のトロフィーも獲得します。",
+    "全カテゴリでヒントなしに異なる5問、または難しい以上の1問をクリア。条件はカテゴリごとに選べます。クラシックの4難易度は1カテゴリです。",
+    "全カテゴリでヒントなしに異なる15問、または難しい以上の3問をクリア。条件はカテゴリごとに選べます。クラシックの4難易度は1カテゴリです。",
+  ],
+  ko: [
+    "힌트 없이 어려움 또는 전문가 문제 1개를 완료하세요. 상위 트로피를 획득하면 하위 단계도 잠금 해제됩니다.",
+    "모든 분류에서 힌트 없이 서로 다른 문제 5개 또는 어려움 이상 문제 1개를 완료하세요. 분류마다 다른 조건을 선택할 수 있으며 클래식의 네 난이도는 한 분류입니다.",
+    "모든 분류에서 힌트 없이 서로 다른 문제 15개 또는 어려움 이상 문제 3개를 완료하세요. 분류마다 다른 조건을 선택할 수 있으며 클래식의 네 난이도는 한 분류입니다.",
+  ],
+})) {
+  ["trophyBronze", "trophySilver", "trophyGold"].forEach((key, index) => {
+    WorkTimeApp.data.locales[language]["games.sudoku." + key] = labels[index];
+  });
+}
 (() => {
   const keys = [
     "name",

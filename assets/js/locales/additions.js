@@ -1,4 +1,36 @@
 "use strict";
+// Timed trophies require an uninterrupted Expert game; old bests cannot prove eligibility.
+for (const [language, labels] of Object.entries({
+  "zh-CN": [
+    "连续完成高级扫雷，用时不超过 {seconds} 秒。暂停、切出或读档后本局不计奖杯；高等级奖杯会补齐低等级。",
+    "本局已中断，不参与奖杯判定；通关成绩仍正常记录。",
+  ],
+  "zh-TW": [
+    "連續完成高級踩地雷，用時不超過 {seconds} 秒。暫停、切出或讀檔後本局不計獎盃；高等級獎盃會補齊低等級。",
+    "本局已中斷，不參與獎盃判定；通關成績仍正常記錄。",
+  ],
+  "zh-HK": [
+    "連續完成高級踩地雷，用時不超過 {seconds} 秒。暫停、切出或讀檔後本局不計獎盃；高等級獎盃會補齊低等級。",
+    "本局已中斷，不參與獎盃判定；通關成績仍正常記錄。",
+  ],
+  en: [
+    "Complete Expert in at most {seconds} seconds without interruption. Pausing, leaving the game or loading a save disqualifies the round. Higher trophies include lower tiers.",
+    "This round was interrupted and cannot earn trophies. Completion records still count.",
+  ],
+  ja: [
+    "上級を中断せずに{seconds}秒以内でクリア。ポーズ、ゲームからの移動、セーブの読み込み後は対象外。上位の獲得時は下位のトロフィーも獲得します。",
+    "このラウンドは中断したためトロフィーの対象外です。クリア記録は保存されます。",
+  ],
+  ko: [
+    "중단 없이 고급을 {seconds}초 이내에 완료하세요. 일시 정지, 게임 이탈 또는 저장 불러오기 후에는 획득할 수 없습니다. 상위 트로피는 하위 단계도 포함합니다.",
+    "중단된 게임은 트로피를 획득할 수 없습니다. 완료 기록은 정상적으로 저장됩니다.",
+  ],
+})) {
+  for (const [index, tier] of ["Bronze", "Silver", "Gold"].entries())
+    WorkTimeApp.data.locales[language]["games.mine.trophy" + tier] =
+      labels[0].replace("{seconds}", String([300, 180, 120][index]));
+  WorkTimeApp.data.locales[language]["games.mine.trophyExcluded"] = labels[1];
+}
 (() => {
   const keys = [
     "clearMonth",
@@ -3912,7 +3944,7 @@ for (const [language, label] of Object.entries({
       "未解锁",
       "已解锁",
       "已解锁{trophy}",
-      "暂未接入成就系统",
+      "暂未接入奖杯系统",
       "在手动对局中达到 {tile} 方块",
     ],
     "zh-TW": [
@@ -3923,7 +3955,7 @@ for (const [language, label] of Object.entries({
       "未解鎖",
       "已解鎖",
       "已解鎖{trophy}",
-      "暫未支援成就系統",
+      "暫未接入獎盃系統",
       "在手動對局中達到 {tile} 方塊",
     ],
     "zh-HK": [
@@ -3934,7 +3966,7 @@ for (const [language, label] of Object.entries({
       "未解鎖",
       "已解鎖",
       "已解鎖{trophy}",
-      "暫未支援成就系統",
+      "暫未接入獎杯系統",
       "在手動對局中達到 {tile} 方塊",
     ],
     en: [

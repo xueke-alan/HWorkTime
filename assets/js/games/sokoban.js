@@ -46,6 +46,15 @@ WorkTimeApp.games.register({
     signal.addEventListener("abort", () => stopMotion(), { once: true });
     const t = (name, params) =>
       WorkTimeApp.i18n.t("games.sokoban." + name, params);
+    let announcedTiers = [];
+    const achievementText = () =>
+      announcedTiers
+        .map((tier) =>
+          WorkTimeApp.i18n.t("games.achievements.justUnlocked", {
+            trophy: WorkTimeApp.i18n.t("games.achievements." + tier),
+          }),
+        )
+        .join(" · ");
     let current = 0,
       chapter = 0,
       choosing = true,
@@ -321,7 +330,7 @@ WorkTimeApp.games.register({
               { path: value.path },
             ]),
           );
-        gameStorage.setItem(
+        const unlocked = gameStorage.setItem(
           key,
           JSON.stringify({
             version: 1,
@@ -332,13 +341,15 @@ WorkTimeApp.games.register({
             completionHistory: historySave.completionHistory,
           }),
         );
+        if (unlocked?.length) announcedTiers = unlocked;
         saveFailed = false;
       } catch {
         saveFailed = true;
       }
-      warning.textContent = saveFailed ? t("saveFailed") : "";
+      warning.textContent = saveFailed ? t("saveFailed") : achievementText();
     }
     function open(index) {
+      announcedTiers = [];
       hasOpenGame = true;
       current = index;
       chapter = Math.floor(index / 20);
@@ -483,7 +494,7 @@ WorkTimeApp.games.register({
         confirmText.textContent = t("confirm");
         confirm.setAttribute("aria-label", t("restart"));
         paintRestartCover(confirming);
-        warning.textContent = saveFailed ? t("saveFailed") : "";
+        warning.textContent = saveFailed ? t("saveFailed") : achievementText();
         directionButtons.forEach(({ direction, element }) => {
           element.setAttribute("aria-label", t(direction));
           element.dataset.hintText = t(direction);
@@ -739,6 +750,8 @@ WorkTimeApp.games.register({
         render();
       },
     });
+    // Persist trophies earned before the trophy system was introduced.
+    save();
     render();
     return {
       pause() {

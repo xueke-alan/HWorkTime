@@ -48,6 +48,7 @@ export default function MonthManualClear() {
         danger
         block
         align="center"
+        wrap
         gap={4}
         icon={
           <svg

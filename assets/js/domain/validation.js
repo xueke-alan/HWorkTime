@@ -278,6 +278,14 @@ const WorkTimeDomainValidation = (() => {
     if (![0, 3, 5, 7].includes(weatherDays))
       fail("preferences.weatherDays", "备份中的天气显示天数无效。");
     clean.preferences.weatherDays = weatherDays;
+    const overtimeApplicationEnabled =
+      input.preferences.overtimeApplicationEnabled ?? true;
+    if (typeof overtimeApplicationEnabled !== "boolean")
+      fail(
+        "preferences.overtimeApplicationEnabled",
+        "Invalid overtime application setting.",
+      );
+    clean.preferences.overtimeApplicationEnabled = overtimeApplicationEnabled;
     const lastAutoBackupDate = input.preferences.lastAutoBackupDate ?? null;
     const lastAutoBackupHour = input.preferences.lastAutoBackupHour ?? null;
     if (

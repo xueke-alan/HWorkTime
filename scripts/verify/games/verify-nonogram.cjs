@@ -30,12 +30,44 @@ load(entry.source);
 load("assets/js/services/game-archive.js");
 const levels = app.data.nonogram;
 const rules = app.games.nonogramRules;
+const art = app.games.nonogramArt;
+assert.match(
+  read("assets/css/nonogram.css"),
+  /transition:\s*background\s+var\(--reveal-duration,\s*180ms\)\s+ease/,
+);
+assert.ok(entry.rules.includes("assets/js/games/nonogram-art.js"));
+assert.deepEqual(
+  plain(art.ids).sort(),
+  plain(levels.map((level) => level.id)).sort(),
+);
+for (const level of levels) {
+  const colors = art.colors(level);
+  assert.equal(colors.length, level.rows.length ** 2, level.id);
+  assert.ok(Object.isFrozen(colors));
+  assert.equal(art.colors(level), colors, "reuse the immutable painting");
+  for (const [i, pixel] of [...level.rows.join("")].entries())
+    if (pixel === "#") assert.match(colors[i], /^#[\da-f]{6}$/i, level.id);
+    else
+      assert.equal(colors[i], null, level.id + " background must stay empty");
+  assert.ok(new Set(colors.filter(Boolean)).size >= 3, level.id);
+}
+// Material boundaries that should remain recognizable when palettes evolve.
+const painted = (id, r, c) => {
+  const level = levels.find((entry) => entry.id === id);
+  return art.colors(level)[r * level.rows.length + c];
+};
+assert.equal(painted("pine", 9, 4), "#5c4834"); // brown trunk
+assert.equal(painted("mushroom", 7, 4), "#ede7d6"); // ivory stem
+assert.equal(painted("apple", 2, 10), "#7fa84d"); // green leaf
+assert.equal(painted("snowman", 4, 6), "#edf7fc"); // snow face, below hat
+assert.equal(painted("oceanSailboat", 28, 2), "#629bc9"); // blue water
 const counts = [
   [5, 5],
   [10, 5],
   [15, 20],
   [20, 20],
   [25, 20],
+  [30, 30],
 ];
 assert.equal(new Set(levels.map((level) => level.id)).size, levels.length);
 assert.equal(
@@ -74,6 +106,8 @@ function placements(n, groups) {
 }
 function deduce(n, clues) {
   const cells = Array(n * n).fill(-1);
+  let rounds = 0;
+  let initialKnown = 0;
   const lines = [...clues.rows, ...clues.cols].map((groups, line) => ({
     options: placements(n, groups),
     indexes: Array.from({ length: n }, (_, i) =>
@@ -83,6 +117,9 @@ function deduce(n, clues) {
   let changed;
   do {
     changed = false;
+    // Read the previous round throughout: row/column scan order must not
+    // influence the difficulty measurement.
+    const next = [...cells];
     for (const line of lines) {
       line.options = line.options.filter((mask) =>
         line.indexes.every(
@@ -94,24 +131,89 @@ function deduce(n, clues) {
       const any = line.options.reduce((a, b) => a | b);
       line.indexes.forEach((index, i) => {
         if (cells[index] !== -1 || (all ^ any) & (1 << i)) return;
-        cells[index] = (all >> i) & 1;
+        next[index] = (all >> i) & 1;
         changed = true;
       });
     }
+    if (changed) {
+      cells.splice(0, cells.length, ...next);
+      rounds++;
+      if (rounds === 1) initialKnown = cells.filter((cell) => cell >= 0).length;
+    }
   } while (changed);
-  return cells;
+  return { cells, rounds, initialKnown };
 }
+const advancedDifficulty = [];
 for (const level of levels) {
   const n = level.rows.length;
   assert.ok(level.rows.every((row) => row.length === n && /^[.#]+$/.test(row)));
   const answer = [...level.rows.join("")].map((char) => Number(char === "#"));
-  assert.deepEqual(deduce(n, rules.clues(level)), answer, level.id);
+  const deduction = deduce(n, rules.clues(level));
+  assert.deepEqual(deduction.cells, answer, level.id);
+  if (n === 30) {
+    // Editorial bounds for this group, measured with the same solver for all
+    // pictures. These are dependency rounds, not a prediction of human time.
+    assert.ok(deduction.rounds >= 8 && deduction.rounds <= 14, level.id);
+    const initial = deduction.initialKnown / (n * n);
+    assert.ok(initial >= 0.28 && initial <= 0.48, level.id);
+    const density = answer.reduce((sum, cell) => sum + cell, 0) / (n * n);
+    assert.ok(density >= 0.23 && density <= 0.51, level.id);
+    const columns = level.rows.map((_, c) =>
+      level.rows.map((row) => row[c]).join(""),
+    );
+    for (const lines of [level.rows, columns])
+      assert.ok(
+        lines.filter((line) => !line.includes("#")).length <= 6,
+        level.id,
+      );
+    const enlarged = level.rows.every((row, r) =>
+      [...row].every(
+        (cell, c) => cell === level.rows[r - (r % 2)][c - (c % 2)],
+      ),
+    );
+    assert.ok(!enlarged, level.id + " must be native 30×30 pixel art");
+    advancedDifficulty.push(deduction.rounds);
+  }
   assert.ok(rules.won(level, answer));
   const withCrosses = answer.map((cell, i) => (!cell && i % 2 ? 2 : cell));
   assert.ok(rules.won(level, withCrosses));
   withCrosses[answer.indexOf(0)] = 1;
   assert.ok(!rules.won(level, withCrosses));
 }
+// Replaced pictures cannot inherit old marks or best times. Earlier puzzles
+// and drafts for the new pictures must survive both migration and reloading.
+const legacy = {
+  ...rules.fresh(),
+  size: 30,
+  current: "level301",
+  drafts: {
+    heart: rules.newDraft(levels[0]),
+    level301: { elapsed: 1234, cells: Array(900).fill(1) },
+    level330: { elapsed: 2000, cells: Array(900).fill(0) },
+    mandala: rules.newDraft(levels.find((level) => level.id === "mandala")),
+  },
+  completed: { heart: 3000, level301: 1000, level330: 1500, mandala: 5000 },
+};
+const migrated = rules.restore(legacy);
+assert.ok(migrated);
+assert.equal(migrated.current, null);
+assert.equal(migrated.size, 30);
+assert.deepEqual(Object.keys(migrated.drafts), ["heart", "mandala"]);
+assert.deepEqual(plain(migrated.completed), { heart: 3000, mandala: 5000 });
+assert.deepEqual(plain(rules.restore(migrated)), plain(migrated));
+assert.equal(rules.restore({ ...legacy, current: "level331" }), null);
+assert.equal(rules.restore({ ...legacy, size: 25 }), null);
+assert.equal(
+  rules.restore({
+    ...legacy,
+    drafts: { ...legacy.drafts, level301: { elapsed: 0, cells: [1] } },
+  }),
+  null,
+);
+assert.equal(rules.restore({ ...legacy, completed: { level301: -1 } }), null);
+console.log(
+  `30 native 30×30 pictures: ${Math.min(...advancedDifficulty)}–${Math.max(...advancedDifficulty)} synchronous deduction rounds; legacy progress migrated selectively.`,
+);
 const reference = rules.clues(levels.find((level) => level.id === "mirror"));
 const asText = (lines) =>
   Array.from(lines, (groups) => groups.join(" ")).join("|");
@@ -158,9 +260,10 @@ async function verifyArchive() {
   assert.equal(value.current, "dragonfly");
   assert.equal(value.drafts.dragonfly.cells.length, 625);
   assert.ok(value.completed.octopus > 0);
+  assert.ok(value.completed.mandala > 0);
   await owner.replace(exported, async () => ({ persisted: true }));
   assert.deepEqual(plain(owner.snapshot().games), plain(exported.games));
-  assert.equal(owner.progressSummary(id).value, 2);
+  assert.equal(owner.progressSummary(id).value, 3);
   for (const invalid of [
     { ...value, current: "missing" },
     { ...value, size: 99 },
@@ -171,6 +274,6 @@ async function verifyArchive() {
 }
 verifyArchive().then(() =>
   console.log(
-    `Verified ${levels.length} deduction-solvable nonograms, reference clues, six languages, session input, timing and archive round-trip.`,
+    `Verified ${levels.length} deduction-solvable, multicolor nonograms, reference clues, six languages, reveal lifecycle, session input, timing and archive round-trip.`,
   ),
 );

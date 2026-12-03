@@ -28,6 +28,7 @@ function spriteIcon(id: string, transform?: string) {
 export const CheckIcon = spriteIcon("#icon-check");
 export const ChecksIcon = spriteIcon("#icon-checks");
 export const AdjustmentsPlusIcon = spriteIcon("#icon-adjustments-plus");
+export const SettingsCheckIcon = spriteIcon("#icon-settings-check");
 export const ClockEditIcon = spriteIcon("#icon-clock-edit");
 export const SpinnerIcon = spriteIcon("#icon-progress-activity");
 export const TrophyIcon = spriteIcon("#icon-trophy");

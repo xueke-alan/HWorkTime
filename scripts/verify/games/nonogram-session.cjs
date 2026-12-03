@@ -8,6 +8,9 @@ module.exports = function session(app, context, owner) {
     hit,
     result,
     cardGrid;
+  let timerId = 0;
+  let restartConfirm;
+  const timers = new Map();
   const listeners = (el) =>
     Object.assign(el, {
       events: {},
@@ -16,7 +19,15 @@ module.exports = function session(app, context, owner) {
       },
     });
   context.document = listeners({ elementFromPoint: () => hit });
-  context.window = listeners({ setInterval: noop, clearInterval: noop });
+  context.window = listeners({
+    setInterval(callback, delay) {
+      timers.set(++timerId, { callback, delay });
+      return timerId;
+    },
+    clearInterval(id) {
+      timers.delete(id);
+    },
+  });
   context.performance = { now: () => time };
   const elements = [];
   function element() {
@@ -100,7 +111,10 @@ module.exports = function session(app, context, owner) {
     createPauseCover: () => Object.assign(noop, { reset: noop }),
     createCelebration: () => ({ stop: noop, play: noop, dispose: noop }),
     createHelp: () => ({ isOpen: () => false, refresh: noop }),
-    createRestartPrompt: () => ({ isOpen: () => false }),
+    createRestartPrompt: ({ onConfirm }) => {
+      restartConfirm = onConfirm;
+      return { isOpen: () => false };
+    },
   });
   const byClass = (name) => elements.find((el) => el.classList.contains(name));
   const byText = (name) => elements.find((el) => el.textContent === name);
@@ -235,9 +249,68 @@ module.exports = function session(app, context, owner) {
   assert.equal(result.title, "games.nonogram.heart");
   assert.equal(save().completed.heart, 3000);
   assert.ok(!save().drafts.heart.cells.includes(2));
+  const heart = app.data.nonogram[0];
+  const assertPainting = (level, revealed) => {
+    const colors = app.games.nonogramArt.colors(level);
+    colors.forEach((color, i) => {
+      assert.equal(cell(i).style["--reveal-color"], color || "");
+      assert.equal(
+        cell(i).classList.contains("is-revealed"),
+        !!color && revealed,
+      );
+    });
+  };
+  const assertRevealTiming = (level) => {
+    const delays = [...timers.values()].map((timer) => timer.delay);
+    assert.equal(
+      delays.length,
+      [...level.rows.join("")].filter((c) => c === "#").length,
+    );
+    const duration = Number.parseFloat(board().style["--reveal-duration"]);
+    assert.equal(duration, 180);
+    assert.ok(Math.min(...delays) >= 0);
+    assert.ok(
+      Math.max(...delays) + duration <= 1500,
+      "the last fade must finish within 1.5s",
+    );
+    assert.deepEqual(
+      delays,
+      [...delays].sort((a, b) => a - b),
+    );
+  };
+  assertPainting(heart, false);
+  assertRevealTiming(heart);
+  for (const timer of [...timers.values()]) timer.callback();
+  assertPainting(heart, true);
+  assert.equal(timers.size, 0);
+  click(byText("games.sudoku.choose"));
+  click(cardGrid.children[0]);
+  assertPainting(heart, true); // restored solved board paints immediately
+  assert.equal(timers.size, 0);
+  restartConfirm();
+  for (let i = 0; i < 25; i++) {
+    assert.equal(cell(i).style["--reveal-color"] || "", "");
+    assert.ok(!cell(i).classList.contains("is-revealed"));
+  }
+  time += 4000;
+  for (const [i, mark] of [...image].entries())
+    if (mark === "#") event("keydown", i, { key: " " });
+  const oldHeartCells = Array.from({ length: 25 }, (_, i) => cell(i));
   result.actions.find((action) => action.id === "continue").run();
   assert.equal(save().current, "umbrella");
   assert.equal(cell(2).dataset.value, "2");
+  assert.equal(timers.size, 1);
+  assert.equal(
+    [...timers.values()][0].delay,
+    500,
+    "only the next puzzle's clock remains",
+  );
+  for (const oldCell of oldHeartCells) {
+    assert.equal(oldCell.style["--reveal-color"], "");
+    assert.ok(!oldCell.classList.contains("is-revealed"));
+  }
+  for (let i = 0; i < 25; i++)
+    assert.equal(cell(i).style["--reveal-color"] || "", "");
   click(byText("games.sudoku.choose"));
   const visibleCards = () => cardGrid.children.filter((card) => !card.hidden);
   for (const n of [15, 20, 25]) {
@@ -276,8 +349,24 @@ module.exports = function session(app, context, owner) {
     if (mark === "#") event("keydown", i, { key: " " });
   assert.equal(result.title, "games.nonogram.octopus");
   assert.equal(save().completed.octopus, 1000);
+  assertPainting(octopus, false);
+  assertRevealTiming(octopus);
   result.actions.find((action) => action.id === "continue").run();
   assert.equal(save().current, "dragonfly");
+  click(byText("games.sudoku.choose"));
+  click(byText("30×30 · 0/30"));
+  click(visibleCards()[0]);
+  const mandala = app.data.nonogram.find((level) => level.id === "mandala");
+  time += 1000;
+  for (const [i, mark] of [...mandala.rows.join("")].entries())
+    if (mark === "#") event("keydown", i, { key: " " });
+  assertPainting(mandala, false);
+  assertRevealTiming(mandala);
+  click(byText("games.sudoku.choose"));
+  click(byText("25×25 · 1/20"));
+  click(visibleCards()[1]);
+  assert.equal(save().current, "dragonfly");
   game.dispose();
+  assert.equal(timers.size, 0, "dispose clears the clock and reveal timers");
   app.services.gameArchive = archive;
 };

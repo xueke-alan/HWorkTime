@@ -287,6 +287,7 @@ function prepareAssets({ check = false } = {}) {
     )
       rules.push("assets/data/" + id + ".js");
     if (id === "zuma") rules.push("assets/js/games/zuma-courses.js");
+    if (id === "nonogram") rules.push("assets/js/games/nonogram-art.js");
     if (id === "aeroplane") rules.push("assets/js/games/dice3d.js");
     if (id === "billiards") rules.push("assets/js/games/billiards-physics.js");
     if (id === "tank") rules.push("assets/js/games/tank-stages.js");

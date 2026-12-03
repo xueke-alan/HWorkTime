@@ -22,6 +22,7 @@
     "saveFailed",
     "board",
     "help",
+    "trophy",
   ];
   const translations = {
     "zh-CN": [
@@ -163,8 +164,18 @@
       "게임 영역이나 스페이스를 길게 누른 후 놓으면 다음 발판으로 점프합니다. 오래 누를수록 멀리 뛰며 약 1.3초에 최대가 됩니다. 새 발판은 1점, 중앙은 2점입니다. 연속 중앙 착지는 4, 6, 8, 10점까지 증가합니다. 같은 발판은 점수가 없고 떨어지면 종료됩니다. 최고 기록만 기기에 저장됩니다. 창을 벗어나거나 도움말을 열면 일시 정지됩니다. 터치 취소는 충전을 취소합니다.",
     ],
   };
-  for (const [language, values] of Object.entries(translations))
+  const trophyLabels = {
+    "zh-CN": "单局达到 {score} 分",
+    "zh-TW": "單局達到 {score} 分",
+    "zh-HK": "單局達到 {score} 分",
+    en: "Reach {score} points in one game",
+    ja: "1回のプレイで{score}点に到達",
+    ko: "한 게임에서 {score}점 달성",
+  };
+  for (const [language, values] of Object.entries(translations)) {
+    values.push(trophyLabels[language]);
     keys.forEach((key, i) => {
       WorkTimeApp.data.locales[language]["games.jump." + key] = values[i];
     });
+  }
 })();

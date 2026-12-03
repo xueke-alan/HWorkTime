@@ -134,25 +134,38 @@
 }
 .game-menu-trophies {
   display: flex;
-  justify-content: flex-end;
+  justify-content: center;
+  align-items: center;
   gap: clamp(0.12rem, 1vw, 0.45rem);
   margin-block-start: auto;
   padding-block-start: 0.5rem;
+}
+.game-menu-detail-divider {
+  align-self: stretch;
+  margin: 0.8rem 0 0;
+  border: 0;
+  border-block-start: 1px solid color-mix(in srgb, var(--ui-muted, var(--muted)) 22%, transparent);
 }
 .game-menu-trophy-note {
   align-content: center;
   min-block-size: 2rem;
   margin: 0;
-  color: var(--ui-muted, var(--muted));
-  font-size: var(--text-small, 0.857143rem);
-  text-align: end;
+  color: color-mix(in srgb, var(--ui-muted, var(--muted)) 65%, var(--ui-surface, var(--paper)));
+  font-size: 0.75rem;
+  text-align: center;
 }
 .game-menu-trophy {
+  --trophy-light: #f7d4ac;
+  --trophy-main: #c68a52;
+  --trophy-dark: #85502d;
+  position: relative;
+  isolation: isolate;
   display: grid;
   place-items: center;
   min-inline-size: 0;
-  inline-size: 2rem;
-  block-size: 2rem;
+  inline-size: 3.5rem;
+  max-inline-size: 33%;
+  block-size: 4rem;
   padding: 0;
   border: 0;
   border-radius: var(--ui-radius);
@@ -161,13 +174,94 @@
   cursor: pointer;
 }
 .game-menu-trophy[data-tier="silver"] {
+  --trophy-light: #f1f8ff;
+  --trophy-main: #a9bdcf;
+  --trophy-dark: #627b93;
   color: #697c91;
 }
 .game-menu-trophy[data-tier="gold"] {
+  --trophy-light: #fff2b3;
+  --trophy-main: #eebd45;
+  --trophy-dark: #a67416;
   color: #a9770b;
 }
 .game-menu-trophy[data-unlocked="false"] > svg {
-  opacity: 0.45;
+  opacity: 0.32;
+  filter: grayscale(1);
+}
+.game-menu-trophy-art {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  position: relative;
+}
+.game-menu-trophy-sparkles {
+  display: none;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.game-menu-trophy-shine,
+.game-menu-trophy-dust {
+  display: none;
+  pointer-events: none;
+}
+.game-menu-trophy[data-unlocked="true"]:is([data-tier="silver"], [data-tier="gold"]) .game-menu-trophy-shine {
+  display: initial;
+  animation: game-trophy-shine 6.4s ease-in-out infinite;
+}
+.game-menu-trophy[data-unlocked="true"][data-tier="silver"] .game-menu-trophy-shine {
+  fill-opacity: 0.5;
+}
+.game-menu-trophy[data-unlocked="true"][data-tier="gold"] .game-menu-trophy-shine {
+  animation-duration: 4.8s;
+}
+.game-menu-trophy[data-unlocked="true"][data-tier="gold"] .game-menu-trophy-dust {
+  display: initial;
+  animation: game-trophy-dust 4.8s linear infinite;
+}
+@keyframes game-trophy-shine {
+  0% { opacity: 0; transform: translateX(0); }
+  6% { opacity: 1; }
+  28% { opacity: 1; transform: translateX(96px); }
+  34%, 100% { opacity: 0; transform: translateX(96px); }
+}
+@keyframes game-trophy-dust {
+  0% { opacity: 0; transform: translate(0, 5px); }
+  15% { opacity: 0.85; }
+  65% { opacity: 0.55; }
+  100% { opacity: 0; transform: translate(3px, -23px); }
+}
+.game-menu-trophy[data-unlocked="true"]:is([data-tier="silver"], [data-tier="gold"]) .game-menu-trophy-sparkles {
+  display: initial;
+  animation: game-trophy-sparkle 2.8s ease-in-out infinite;
+}
+.game-menu-trophy:not([data-tier="gold"]) .game-menu-trophy-gold-sparkles {
+  display: none;
+}
+.game-menu-trophy[data-unlocked="true"][data-tier="silver"] > svg {
+  filter: drop-shadow(0 0 3px #b7d8f180);
+}
+.game-menu-trophy[data-unlocked="true"][data-tier="gold"] > svg {
+  filter: drop-shadow(0 0 3px #fff0a8cc) drop-shadow(0 0 8px #efbc4980);
+}
+.game-menu-trophy[data-unlocked="true"][data-tier="gold"]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -0.65rem -0.5rem;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #ffe89d99 0%, #f5c54e66 30%, #efb83d2e 52%, transparent 74%);
+  filter: blur(4px);
+  animation: game-trophy-aura 2.8s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes game-trophy-sparkle {
+  0%, 100% { opacity: 0.35; transform: scale(0.88); }
+  50% { opacity: 1; transform: scale(1); }
+}
+@keyframes game-trophy-aura {
+  0%, 100% { opacity: 0.7; transform: scale(0.94); }
+  50% { opacity: 1; transform: scale(1.12); }
 }
 .game-menu-trophy:focus-visible {
   outline: 2px solid var(--ui-accent, var(--accent));
@@ -232,19 +326,6 @@ body button.ui-button.game-menu-entry {
 .game-menu-artwork > .ui-icon {
   width: 70%;
   height: 70%;
-}
-.game-menu-artwork[data-icon="game-ball-sort"] > .ui-icon {
-  grid-area: 1 / 1;
-  width: 92%;
-  height: 92%;
-  color: #32736b;
-  background: radial-gradient(circle at 50% 72%, #50bfa6 0 8%, transparent 9%);
-  transform: translate(-20%, 2%) rotate(-9deg);
-}
-.game-menu-artwork[data-icon="game-ball-sort"] > .ui-icon + .ui-icon {
-  color: #95612d;
-  background: radial-gradient(circle at 50% 72%, #edb452 0 8%, transparent 9%);
-  transform: translate(18%, -5%) rotate(9deg);
 }
 .game-menu-name {
   min-width: 0;

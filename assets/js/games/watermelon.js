@@ -68,6 +68,21 @@ WorkTimeApp.games.register({
     const restart = button(controls, () => prompt.open(restart));
     const warning = node(tools, "p");
     warning.setAttribute("role", "status");
+    const achievementNotice = node(tools, "p", "watermelon-achievement");
+    achievementNotice.setAttribute("role", "status");
+    let announcedTiers = [],
+      achievementTimer;
+    function paintAchievements() {
+      const translate = WorkTimeApp.i18n.t;
+      achievementNotice.textContent = announcedTiers
+        .map((tier) =>
+          translate("games.achievements.justUnlocked", {
+            trophy: translate("games.achievements." + tier),
+          }),
+        )
+        .join(" · ");
+      achievementNotice.hidden = !achievementNotice.textContent;
+    }
     let state = rules.create(),
       paused = false,
       suspended = false,
@@ -118,8 +133,18 @@ WorkTimeApp.games.register({
           state.score,
           Number.isSafeInteger(stored) ? stored : 0,
         );
-        if (state.score > 0 && (!Number.isSafeInteger(stored) || best > stored))
-          storage.setItem(key, String(best));
+        if (best > 0 && (!Number.isSafeInteger(stored) || best > stored)) {
+          const unlocked = storage.setItem(key, String(best));
+          if (unlocked.length && !signal.aborted && !disposed) {
+            announcedTiers = [...new Set([...announcedTiers, ...unlocked])];
+            paintAchievements();
+            clearTimeout(achievementTimer);
+            achievementTimer = setTimeout(() => {
+              announcedTiers = [];
+              paintAchievements();
+            }, 4200);
+          }
+        }
         failed = false;
       } catch {
         best = Math.max(best, state.score);
@@ -127,6 +152,7 @@ WorkTimeApp.games.register({
       }
     }
     function sync() {
+      paintAchievements();
       score.textContent = state.score;
       scoreLabel.textContent = scoreText("score");
       bestLabel.textContent = scoreText("best");
@@ -401,6 +427,9 @@ WorkTimeApp.games.register({
     }
     function reset() {
       stop();
+      if (failed) recordBest();
+      clearTimeout(achievementTimer);
+      announcedTiers = [];
       state = rules.create();
       slideFrom = width / 2;
       slideAt = state.previewAt;
@@ -422,6 +451,7 @@ WorkTimeApp.games.register({
     }
     function park() {
       stop();
+      if (failed) recordBest();
       if (state.drops && state.phase !== "over") paused = true;
       sync();
     }
@@ -507,6 +537,7 @@ WorkTimeApp.games.register({
     });
     listen(window, "blur", park);
     listen(window, "focus", schedule);
+    listen(signal, "abort", () => clearTimeout(achievementTimer));
     recordBest();
     sync();
     draw();
@@ -523,6 +554,8 @@ WorkTimeApp.games.register({
       },
       dispose() {
         disposed = true;
+        clearTimeout(achievementTimer);
+        if (failed) recordBest();
         stop();
         root.remove();
       },

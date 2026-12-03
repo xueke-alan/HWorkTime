@@ -1957,6 +1957,8 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         const valid = () => {
           const day = model.state.days[date];
           return (
+            WorkTimeApp.services.preferences.page.state
+              .overtimeApplicationEnabled !== false &&
             !model.batchMode &&
             !model.yearMode &&
             !model.analysisMode &&

@@ -80,6 +80,29 @@ async function verify() {
     element.onload();
     await opening;
 
+    let initialized = false;
+    const validatedPath = "assets/js/game-helpers.js";
+    const options = { validate: () => initialized };
+    const incomplete = assets.script(validatedPath, options);
+    const invalid = assert.rejects(incomplete, /Asset did not initialize/);
+    const incompleteElement = appended.at(-1);
+    incompleteElement.onload();
+    await invalid;
+    assert.equal(incompleteElement.removed, true);
+    const recovering = assets.script(validatedPath, options);
+    const recoveredElement = appended.at(-1);
+    assert.notEqual(recoveredElement, incompleteElement);
+    initialized = true;
+    recoveredElement.onload();
+    await recovering;
+    const recoveredCount = appended.length;
+    await assets.script(validatedPath, options);
+    assert.equal(
+      appended.length,
+      recoveredCount,
+      "Initialized helpers stay cached",
+    );
+
     const stylesheet = "assets/css/optional.css";
     const warmingStyle = assets.prefetch(stylesheet, true);
     const styleHint = appended.at(-1);

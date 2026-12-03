@@ -1,9 +1,11 @@
 {
   "name": "hworktime",
-  "version": "4.31.0",
+  "version": "4.32.0",
   "private": true,
   "description": "HWorkTime on GitHub Pages",
   "scripts": {
+    "check:minesweeper": "node scripts/verify/games/verify-minesweeper-achievements.cjs",
+    "check:sokoban:unit": "node scripts/verify/games/verify-sokoban-achievements.cjs && node scripts/verify/games/verify-sokoban-unit-motion.cjs",
     "check:connect-four": "node scripts/verify/games/verify-connect-four.cjs",
     "check:twenty-four": "node scripts/verify/games/verify-twenty-four.cjs",
     "check:gem-match": "node scripts/verify/games/verify-gem-match.cjs",

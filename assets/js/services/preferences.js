@@ -159,6 +159,11 @@ WorkTimeApp.services.preferences = (() => {
       saveBackupAt(date, automatic) {
         return savePreference({ lastBackupAt: date, ...automatic });
       },
+      saveOvertimeApplicationEnabled(enabled) {
+        if (typeof enabled !== "boolean")
+          throw Error("Invalid overtime application setting");
+        return savePreference({ overtimeApplicationEnabled: enabled });
+      },
       saveWeatherDays(days) {
         if (![0, 3, 5, 7].includes(days))
           throw Error("Invalid weather display range");

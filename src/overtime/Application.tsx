@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+  type FormEvent,
+} from "react";
 import Button from "antd/es/button";
 import Input from "antd/es/input";
 import Modal from "antd/es/modal";
@@ -117,7 +123,7 @@ type ApplicationDraft = {
 };
 type ScreenshotText = {
   image: Screenshot;
-  status: "ready" | "empty" | "filtered" | "failed" | "inserted";
+  status: "ready" | "empty" | "filtered" | "failed";
   text: string;
 };
 const drafts = new Map<string, ApplicationDraft>();
@@ -178,6 +184,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
   const templateInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const imageArea = useRef<HTMLDivElement>(null);
+  const reasonInput = useRef<ComponentRef<typeof Input.TextArea>>(null);
   const alive = useRef(true);
   const templateGeneration = useRef(0);
   const imageGeneration = useRef(0);
@@ -260,16 +267,9 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
     if (ocrResult.status === "failed") {
       setScreenshotText(null);
       setOcrAttempt((attempt) => attempt + 1);
-    } else if (ocrResult.status === "ready") {
-      const reason = currentDraft.current.fields.overtimeContent;
-      const separator = reason.endsWith("\n") ? "" : "\n";
-      change(
-        "overtimeContent",
-        reason.trim()
-          ? `${reason}${separator}${ocrResult.text}`
-          : ocrResult.text,
-      );
-      setScreenshotText({ ...ocrResult, status: "inserted" });
+    } else {
+      change("overtimeContent", ocrResult.text);
+      reasonInput.current?.focus({ preventScroll: true });
     }
   }
   async function loadTemplate(file: File) {
@@ -586,6 +586,40 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
                   </kbd>
                 </>
               )}
+              {screenshot && (
+                <Button
+                  className="overtime-ocr-fill"
+                  classNames={{
+                    icon: "overtime-ocr-icon",
+                    content: "overtime-ocr-label",
+                  }}
+                  htmlType="button"
+                  aria-controls="overtime-overtimeContent"
+                  aria-label={ocrLabel}
+                  title={ocrLabel}
+                  icon={actionIcon("#icon-text-scan-ai")}
+                  disabled={imageLoading || !ocrAvailable || !ocrResult}
+                  loading={ocrPending}
+                  onClick={fillScreenshotText}
+                >
+                  OCR
+                </Button>
+              )}
+              {ocrResult?.status !== "ready" && (
+                <p
+                  className="overtime-ocr-status"
+                  role="status"
+                  hidden={
+                    imageLoading ||
+                    (!ocrResult && (ocrAvailable || !screenshot))
+                  }
+                >
+                  {!ocrAvailable && screenshot && t("ocrNeedsSite")}
+                  {ocrResult?.status === "failed" && t("ocrFailed")}
+                  {ocrResult?.status === "empty" && t("ocrEmpty")}
+                  {ocrResult?.status === "filtered" && t("ocrFiltered")}
+                </p>
+              )}
             </div>
           </div>
           <div className="field" data-sidebar-motion-group="">
@@ -605,50 +639,14 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
                 required
                 {...fieldValidation(reasonComplete)}
                 autoComplete="off"
-                rows={2}
+                ref={reasonInput}
+                rows={4}
                 value={fields.overtimeContent}
                 onChange={(event) =>
                   change("overtimeContent", event.target.value)
                 }
               />
-              <Button
-                className="overtime-ocr-fill"
-                classNames={{
-                  icon: "overtime-ocr-icon",
-                  content: "overtime-ocr-label",
-                }}
-                htmlType="button"
-                aria-controls="overtime-overtimeContent"
-                aria-label={ocrLabel}
-                title={ocrLabel}
-                icon={actionIcon("#icon-text-scan-ai")}
-                disabled={
-                  imageLoading ||
-                  (ocrResult?.status !== "ready" &&
-                    ocrResult?.status !== "failed")
-                }
-                loading={ocrPending}
-                onClick={fillScreenshotText}
-              >
-                OCR
-              </Button>
             </div>
-            {ocrResult?.status !== "ready" &&
-              ocrResult?.status !== "inserted" && (
-                <p
-                  className="overtime-ocr-status"
-                  role="status"
-                  hidden={
-                    imageLoading ||
-                    (!ocrResult && (ocrAvailable || !screenshot))
-                  }
-                >
-                  {!ocrAvailable && screenshot && t("ocrNeedsSite")}
-                  {ocrResult?.status === "failed" && t("ocrFailed")}
-                  {ocrResult?.status === "empty" && t("ocrEmpty")}
-                  {ocrResult?.status === "filtered" && t("ocrFiltered")}
-                </p>
-              )}
           </div>
           <Tabs
             id="overtime-details"

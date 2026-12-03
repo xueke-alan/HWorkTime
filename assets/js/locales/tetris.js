@@ -75,4 +75,14 @@
       WorkTimeApp.data.locales[locale]["games.tetris." + key] = values[i];
     });
   }
+  const trophyRequirements = {
+    "zh-CN": "在单局手动对局中达到 {score} 分",
+    "zh-TW": "在單局手動對局中達到 {score} 分",
+    "zh-HK": "在單局手動對局中達到 {score} 分",
+    en: "Score {score} points in a single manual game",
+    ja: "手動プレイの1ゲームで {score} 点に到達する",
+    ko: "직접 플레이한 한 게임에서 {score}점 달성하기",
+  };
+  for (const [locale, text] of Object.entries(trophyRequirements))
+    WorkTimeApp.data.locales[locale]["games.tetris.trophy"] = text;
 })();

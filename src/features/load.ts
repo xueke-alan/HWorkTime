@@ -66,7 +66,24 @@ export async function loadFeature(
   const options = { fetchPriority: background ? "low" : "high" } as const;
   const scripts = async () => {
     if (feature.secondary)
-      await assets.script("assets/js/ui/secondary-runtime.min.js", options);
+      await assets.script("assets/js/ui/secondary-runtime.min.js", {
+        ...options,
+        // A classic script can fire load even when execution stopped early.
+        // Evict incomplete game helpers so the launch retry can load them again.
+        validate:
+          id === "game-session"
+            ? () =>
+                [
+                  "createLevelPage",
+                  "createCelebration",
+                  "createPauseCover",
+                  "createRestartPrompt",
+                ].every(
+                  (name) =>
+                    typeof Reflect.get(WorkTimeApp.games, name) === "function",
+                )
+            : undefined,
+      });
     for (const script of feature.scripts ?? [])
       await assets.script(script, options);
   };

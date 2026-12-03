@@ -120,3 +120,17 @@ body .editor #appInstallButton {
     grid-template-rows: auto;
   }
 }
+
+body .editor .work-other-settings-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+body .editor .work-other-settings-row > label {
+  min-width: 0;
+  line-height: 22px;
+}
+body .editor #workOtherSettingsTitle > svg {
+  color: var(--muted);
+}

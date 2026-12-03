@@ -68,6 +68,7 @@ async function verifyLoader() {
   let fail = false;
   let priority = "high";
   let waitForActivity = async () => {};
+  let sessionHelpersReady = false;
   const context = vm.createContext({
     exports: {},
     location: { protocol: "https:" },
@@ -90,6 +91,8 @@ async function verifyLoader() {
         calls.push("game-menu-view");
         return { renderGameMenu() {}, mountGameToolbar() {} };
       }
+      if (name === "../games/session-views")
+        return { registerSessionViews() {} };
       throw Error("Unexpected view " + name);
     },
     document: {
@@ -101,6 +104,7 @@ async function verifyLoader() {
     },
     WorkTimeApp: {
       ui: {},
+      games: {},
       services: {
         backgroundActivity: {
           whenIdle: (options) => waitForActivity(options),
@@ -112,8 +116,16 @@ async function verifyLoader() {
           async script(file, options) {
             calls.push(file);
             assert.equal(options.fetchPriority, priority);
-            if (file === secondaryRuntime)
+            if (file === secondaryRuntime && !options.validate)
               throw Error("Settings runtime unavailable");
+            if (file === secondaryRuntime && sessionHelpersReady)
+              for (const name of [
+                "createLevelPage",
+                "createCelebration",
+                "createPauseCover",
+                "createRestartPrompt",
+              ])
+                context.WorkTimeApp.games[name] = () => {};
             if (fail && file.endsWith("/fsrs.js"))
               throw Error("Missing prerequisite");
             if (options.validate && !options.validate())
@@ -225,6 +237,13 @@ async function verifyLoader() {
   await load("game-menu");
   assert(calls.includes("games") && !calls.includes("activity-idle"));
   assert(calls.includes("game-menu-view"));
+
+  // A load event with missing helpers must reject before a game factory runs.
+  context.document.querySelector = () => null;
+  await assert.rejects(load("game-session"), /failed to register/);
+  sessionHelpersReady = true;
+  await load("game-session");
+  assert.equal(typeof context.WorkTimeApp.games.createLevelPage, "function");
 }
 
 function verifyArtifacts() {

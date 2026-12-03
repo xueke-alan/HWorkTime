@@ -13,7 +13,8 @@ WorkTimeApp.games.register({
     const t = (key, params) => WorkTimeApp.i18n.t("games.uttt." + key, params);
     const compat = WorkTimeApp.ui.animationCompat;
     let matchHistory = null,
-      replaySnapshot = null;
+      replaySnapshot = null,
+      announcedTiers = [];
     const matchSave = {};
     let options = {
       mode: "ai",
@@ -45,6 +46,7 @@ WorkTimeApp.games.register({
       if (raw !== null) {
         const saved = archive.normalize("game-ultimate-ttt", JSON.parse(raw));
         options = saved.state;
+        matchSave.achievements = saved.achievements ?? [];
         matchSave.matchHistory = saved.matchHistory ?? [];
         matchSave.matchSession =
           saved.matchSession ?? archive.newMatchSession();
@@ -290,6 +292,15 @@ WorkTimeApp.games.register({
         game: "uttt",
         mark,
         title: t(key, { side: mark }),
+        detail: announcedTiers.length
+          ? announcedTiers
+              .map((tier) =>
+                WorkTimeApp.i18n.t("games.achievements.justUnlocked", {
+                  trophy: WorkTimeApp.i18n.t("games.achievements." + tier),
+                }),
+              )
+              .join(" · ")
+          : undefined,
         actions: [
           {
             id: "result-back",
@@ -419,6 +430,7 @@ WorkTimeApp.games.register({
       },
     });
     function restartMatch(keepEngine = false) {
+      announcedTiers = [];
       matchSave.matchSession = archive.newMatchSession();
       resultLayer.hidden = true;
       cancel({ keepEngine });
@@ -477,13 +489,15 @@ WorkTimeApp.games.register({
       if (matchHistory?.active) return;
       options.path = state.path.slice();
       try {
-        storage.setItem(
+        const unlocked = storage.setItem(
           archive.keys["game-ultimate-ttt"],
           JSON.stringify({ version: 1, state: options, ...matchSave }),
         );
         failed = false;
+        return unlocked;
       } catch {
         failed = true;
+        return [];
       }
     }
     function accept(next) {
@@ -491,6 +505,21 @@ WorkTimeApp.games.register({
       clearPreview();
       const erased = next.cleared.map((p) => ({ p, mark: state.board[p] }));
       state = next;
+      announcedTiers = [];
+      if (
+        state.status === "won" &&
+        options.mode === "ai" &&
+        state.winner === options.human
+      ) {
+        matchSave.achievements = [
+          ...new Set([
+            ...(matchSave.achievements || []),
+            ...archive.earnedAchievements("game-ultimate-ttt", [
+              ["easy", "normal", "hard"].indexOf(options.difficulty) + 1,
+            ]),
+          ]),
+        ];
+      }
       if (state.status === "won")
         archive.recordMatch(
           matchSave,
@@ -498,8 +527,8 @@ WorkTimeApp.games.register({
           options,
           state.path,
         );
+      announcedTiers = persist();
       if (state.status !== "playing") showResult();
-      persist();
       render();
       if (!resultLayer.hidden && board.contains(document.activeElement))
         resultView.focus("uttt", "result-back");
@@ -802,6 +831,7 @@ WorkTimeApp.games.register({
         if (!setupOpen) advanceTurn();
       },
     });
+    if (active) persist();
     render();
     if (setupOpen) warm();
     else advanceTurn();

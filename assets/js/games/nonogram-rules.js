@@ -3,6 +3,10 @@ WorkTimeApp.games.nonogramRules = (() => {
   const levels = WorkTimeApp.data.nonogram;
   const sizes = [...new Set(levels.map((level) => level.rows.length))];
   const byId = new Map(levels.map((level) => [level.id, level]));
+  // These enlarged pictures were replaced. Discard only their progress while
+  // retaining the first 70 puzzles when loading a local save or an old backup.
+  const retired = (id) =>
+    typeof id === "string" && /^level3(?:0[1-9]|[12]\d|30)$/.test(id);
   function runs(line) {
     const groups = [];
     let length = 0;
@@ -77,20 +81,27 @@ WorkTimeApp.games.nonogramRules = (() => {
     save.size = input.size;
     for (const [id, draft] of Object.entries(input.drafts)) {
       const level = byId.get(id);
+      const size = level ? level.rows.length : retired(id) ? 30 : 0;
       if (
-        !level ||
+        !size ||
         !record(draft) ||
         !time(draft.elapsed) ||
         !Array.isArray(draft.cells) ||
-        draft.cells.length !== level.rows.length ** 2 ||
+        draft.cells.length !== size ** 2 ||
         !Array.from(draft.cells).every((v) => v === 0 || v === 1 || v === 2)
       )
         return null;
-      save.drafts[id] = { elapsed: draft.elapsed, cells: [...draft.cells] };
+      if (level)
+        save.drafts[id] = { elapsed: draft.elapsed, cells: [...draft.cells] };
     }
     for (const [id, best] of Object.entries(input.completed)) {
-      if (!byId.has(id) || !time(best)) return null;
-      save.completed[id] = best;
+      if ((!byId.has(id) && !retired(id)) || !time(best)) return null;
+      if (byId.has(id)) save.completed[id] = best;
+    }
+    if (retired(input.current)) {
+      if (save.size !== 30 || !Object.hasOwn(input.drafts, input.current))
+        return null;
+      return save;
     }
     if (
       input.current !== null &&

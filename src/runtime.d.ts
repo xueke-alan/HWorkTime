@@ -12,6 +12,7 @@ interface EmojiKitchenDescription extends EmojiKitchenPicture {
 interface Preferences {
   pageTheme?: string;
   weatherDays?: number;
+  overtimeApplicationEnabled?: boolean;
   language?: string;
 }
 interface SaveResult {
@@ -187,6 +188,7 @@ declare global {
           saveLanguage(locale: string): Promise<SaveResult>;
           saveTheme(theme: string): Promise<SaveResult>;
           saveWeatherDays(days: number): Promise<SaveResult>;
+          saveOvertimeApplicationEnabled(enabled: boolean): Promise<SaveResult>;
           subscribe(
             callback: (state: Preferences, result: SaveResult) => void,
           ): () => void;

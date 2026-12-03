@@ -69,6 +69,15 @@ WorkTimeApp.games.register({
       started = null;
     let replay = null,
       replayTimer = null;
+    let announcedTiers = [];
+    const achievementText = () =>
+      announcedTiers
+        .map((tier) =>
+          WorkTimeApp.i18n.t("games.achievements.justUnlocked", {
+            trophy: WorkTimeApp.i18n.t("games.achievements." + tier),
+          }),
+        )
+        .join(" · ");
     let availableSize = null;
     try {
       const saved = JSON.parse(gameStorage.getItem(key));
@@ -676,7 +685,7 @@ WorkTimeApp.games.register({
             },
           ]),
         );
-        gameStorage.setItem(
+        const unlocked = gameStorage.setItem(
           key,
           JSON.stringify({
             version: 1,
@@ -686,12 +695,16 @@ WorkTimeApp.games.register({
             completed,
           }),
         );
+        if (unlocked?.length) announcedTiers = unlocked;
         saveFailed = false;
       } catch {
         saveFailed = true;
       }
-      feedback.textContent = t(saveFailed ? "saveFailed" : "saved");
-      feedback.hidden = !saveFailed;
+      paintFeedback();
+    }
+    function paintFeedback() {
+      feedback.textContent = saveFailed ? t("saveFailed") : achievementText();
+      feedback.hidden = !saveFailed && !announcedTiers.length;
     }
     function fresh(puzzle) {
       const draft = rules.create(puzzle);
@@ -702,6 +715,7 @@ WorkTimeApp.games.register({
       return Math.max(0, current.givens.indexOf("0"));
     }
     function open(puzzle) {
+      announcedTiers = [];
       paintPauseCover.reset();
       celebration.stop();
       settle();
@@ -1346,7 +1360,9 @@ WorkTimeApp.games.register({
           detail: confirming
             ? t("confirm")
             : isWon()
-              ? t("time") + " " + time(state.elapsed)
+              ? [t("time") + " " + time(state.elapsed), achievementText()]
+                  .filter(Boolean)
+                  .join(" · ")
               : "",
           actions,
         });
@@ -1380,8 +1396,7 @@ WorkTimeApp.games.register({
       replayRestart.textContent = t("replayRestart");
       replayExit.textContent = t("replayExit");
       paintReplay();
-      feedback.textContent = t(saveFailed ? "saveFailed" : "saved");
-      feedback.hidden = !saveFailed;
+      paintFeedback();
       renderBoard();
       fit();
     }
@@ -1392,7 +1407,7 @@ WorkTimeApp.games.register({
       root.dataset.layout = wide ? "wide" : "compact";
       const rootGap = parseFloat(window.getComputedStyle(root).rowGap) || 0;
       const boardHeight =
-        height - feedback.offsetHeight - (saveFailed ? rootGap : 0);
+        height - feedback.offsetHeight - (!feedback.hidden ? rootGap : 0);
       root.style.setProperty("--sudoku-height", Math.floor(boardHeight) + "px");
       if (!wide) return;
       const style = window.getComputedStyle(play);
@@ -1471,6 +1486,8 @@ WorkTimeApp.games.register({
       { once: true },
     );
     drawThermos();
+    // Persist trophies derived from existing progress when first opening the game.
+    save();
     render();
     syncClock();
     return {

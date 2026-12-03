@@ -316,7 +316,24 @@ body .editor #dayForm #dayDefaultActions #clearMonthManual {
   padding-inline: 6px;
 }
 body .editor #dayForm #dayDefaultActions {
-  --day-action-columns: minmax(0, 4fr) minmax(0, 3fr);
+  --day-action-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+body
+  .editor
+  #dayForm
+  #dayDefaultActions
+  :is(#dayLeaveToggle, #clearMonthManual) {
+  height: auto;
+  min-height: var(--control-height);
+  padding-block: 6px;
+}
+body .editor #dayForm #dayDefaultActions #dayLeaveToggle {
+  height: 100%;
+}
+body .editor #dayForm #dayDefaultActions .button-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 #dayDefaultActions :is(#dayLeaveToggle, #clearMonthManual) {
   box-shadow: none;

@@ -69,6 +69,86 @@ WorkTimeApp.services.gameArchive = (() => {
   const integer = (n, max = Number.MAX_SAFE_INTEGER) =>
     Number.isSafeInteger(n) && n >= 0 && n <= max;
   const achievementDefinitions = {
+    "game-jump": [
+      { tier: "bronze", target: 100, requirementKey: "games.jump.trophy" },
+      { tier: "silver", target: 300, requirementKey: "games.jump.trophy" },
+      { tier: "gold", target: 600, requirementKey: "games.jump.trophy" },
+    ],
+    "game-minesweeper": [
+      {
+        tier: "bronze",
+        target: 300,
+        requirementKey: "games.mine.trophyBronze",
+      },
+      {
+        tier: "silver",
+        target: 180,
+        requirementKey: "games.mine.trophySilver",
+      },
+      { tier: "gold", target: 120, requirementKey: "games.mine.trophyGold" },
+    ],
+    "game-sokoban": [
+      {
+        tier: "bronze",
+        target: 20,
+        requirementKey: "games.sokoban.trophyBronze",
+      },
+      {
+        tier: "silver",
+        target: 60,
+        requirementKey: "games.sokoban.trophySilver",
+      },
+      { tier: "gold", target: 100, requirementKey: "games.sokoban.trophyGold" },
+    ],
+    "game-watermelon": [
+      {
+        tier: "bronze",
+        target: 1000,
+        requirementKey: "games.watermelon.trophy",
+      },
+      {
+        tier: "silver",
+        target: 2000,
+        requirementKey: "games.watermelon.trophy",
+      },
+      { tier: "gold", target: 4000, requirementKey: "games.watermelon.trophy" },
+    ],
+    "game-jungle": [
+      {
+        tier: "bronze",
+        target: 1,
+        requirementKey: "games.jungle.trophyBronze",
+      },
+      {
+        tier: "silver",
+        target: 2,
+        requirementKey: "games.jungle.trophySilver",
+      },
+      { tier: "gold", target: 3, requirementKey: "games.jungle.trophyGold" },
+    ],
+    "game-ultimate-ttt": [
+      { tier: "bronze", target: 1, requirementKey: "games.uttt.trophyBronze" },
+      { tier: "silver", target: 2, requirementKey: "games.uttt.trophySilver" },
+      { tier: "gold", target: 3, requirementKey: "games.uttt.trophyGold" },
+    ],
+    "game-sudoku": [
+      {
+        tier: "bronze",
+        target: 1,
+        requirementKey: "games.sudoku.trophyBronze",
+      },
+      {
+        tier: "silver",
+        target: 5,
+        requirementKey: "games.sudoku.trophySilver",
+      },
+      { tier: "gold", target: 15, requirementKey: "games.sudoku.trophyGold" },
+    ],
+    "game-tetris": [
+      { tier: "bronze", target: 10000, requirementKey: "games.tetris.trophy" },
+      { tier: "silver", target: 30000, requirementKey: "games.tetris.trophy" },
+      { tier: "gold", target: 100000, requirementKey: "games.tetris.trophy" },
+    ],
     "game-2048": [
       { tier: "bronze", target: 2048, requirementKey: "games.puzzle.trophy" },
       { tier: "silver", target: 4096, requirementKey: "games.puzzle.trophy" },
@@ -85,15 +165,137 @@ WorkTimeApp.services.gameArchive = (() => {
       : [];
   }
   function earnedAchievements(id, values) {
+    if (id === "game-minesweeper")
+      return trophiesFor(id)
+        .filter(({ target }) =>
+          values.some(
+            (value) =>
+              Number.isFinite(value) && value >= 0 && value <= target * 1000,
+          ),
+        )
+        .map(({ tier }) => tier);
     const reached = Math.max(0, ...values);
     return trophiesFor(id)
       .filter(({ target }) => reached >= target)
       .map(({ tier }) => tier);
   }
+  function aiMatchAchievements(id, save) {
+    const rules =
+      id === "game-jungle"
+        ? WorkTimeApp.games.jungleRules
+        : WorkTimeApp.games.ultimateTttRules;
+    if (save?.version !== 1 || !rules) return [];
+    const values = [
+      save.state,
+      ...(save.matchHistory || []).map(({ config, path }) => ({
+        ...config,
+        path,
+      })),
+    ].map((config) => {
+      if (config?.mode !== "ai") return 0;
+      const restored = rules.restore({ version: 1, state: config });
+      if (!restored) return 0;
+      const state = rules.replay(config.path, config.chain);
+      return state.status === "won" && state.winner === config.human
+        ? ["easy", "normal", "hard"].indexOf(config.difficulty) + 1
+        : 0;
+    });
+    return earnedAchievements(id, values);
+  }
+  function sudokuAchievements(save) {
+    const groups = WorkTimeApp.data.sudoku?.groups;
+    if (save?.version !== 1 || !groups?.length) return [];
+    const categories = new Map();
+    for (const group of groups) {
+      const classic = ["easy", "medium", "hard", "expert"].includes(group.id);
+      const category = classic ? "classic" : group.id;
+      if (!categories.has(category)) categories.set(category, new Map());
+      const entries = categories.get(category);
+      for (const puzzle of sudokuPuzzles(group)) {
+        const record = save.completed?.[puzzle.id];
+        if (
+          !record ||
+          record.hints !== 0 ||
+          !Number.isFinite(record.elapsed) ||
+          record.elapsed < 0 ||
+          record.elapsed > 315360000
+        )
+          continue;
+        entries.set(
+          puzzle.id,
+          (classic && ["hard", "expert"].includes(group.id)) ||
+            puzzle.difficulty === "hard",
+        );
+      }
+    }
+    const counts = [...categories.values()].map((entries) => ({
+      total: entries.size,
+      hard: [...entries.values()].filter(Boolean).length,
+    }));
+    const gold = counts.every(({ total, hard }) => total >= 15 || hard >= 3);
+    const silver = counts.every(({ total, hard }) => total >= 5 || hard >= 1);
+    const bronze = counts.some(({ hard }) => hard >= 1);
+    // Higher trophies also grant any lower tiers that have not been earned.
+    return achievementTiers(
+      "game-sudoku",
+      gold
+        ? ["bronze", "silver", "gold"]
+        : silver
+          ? ["bronze", "silver"]
+          : bronze
+            ? ["bronze"]
+            : [],
+    );
+  }
+  const sokobanCompletionCache = new WeakMap();
+  function sokobanAchievements(save) {
+    const bank = WorkTimeApp.data.sokoban;
+    const rules = WorkTimeApp.games.sokobanRules;
+    if (save?.version !== 1 || !bank || !rules) return [];
+    const completed = new Set();
+    for (const level of bank.levels) {
+      const path = save.completed?.[level.id]?.path;
+      if (typeof path !== "string") continue;
+      let cached = sokobanCompletionCache.get(level);
+      if (!cached || cached.path !== path) {
+        const map = rules.parse(level);
+        const state = rules.restore(map, { path });
+        cached = { path, won: !!state && rules.won(map, state) };
+        sokobanCompletionCache.set(level, cached);
+      }
+      if (cached.won) completed.add(level.id);
+    }
+    const counts = bank.chapters.map(
+      ({ start, count }) =>
+        bank.levels
+          .slice(start, start + count)
+          .filter(({ id }) => completed.has(id)).length,
+    );
+    return achievementTiers("game-sokoban", [
+      ...(completed.size >= 20 &&
+      counts.slice(2).reduce((a, b) => a + b, 0) >= 5
+        ? ["bronze"]
+        : []),
+      ...(completed.size >= 60 && counts.slice(3).every((count) => count >= 5)
+        ? ["silver"]
+        : []),
+      ...(completed.size >= 100 && counts.slice(4).every((count) => count >= 10)
+        ? ["gold"]
+        : []),
+    ]);
+  }
   function readAchievementTiers(id, text) {
     try {
       const save = JSON.parse(text);
-      return save?.version === 1 ? achievementTiers(id, save.achievements) : [];
+      if (id === "game-watermelon" || id === "game-jump")
+        return integer(save) ? earnedAchievements(id, [save]) : [];
+      return save?.version === 1
+        ? achievementTiers(id, [
+            ...(Array.isArray(save.achievements) ? save.achievements : []),
+            ...(id === "game-sudoku" ? sudokuAchievements(save) : []),
+            ...(id === "game-sokoban" ? sokobanAchievements(save) : []),
+          ])
+        : [];
     } catch {
       return [];
     }
@@ -372,6 +574,17 @@ WorkTimeApp.services.gameArchive = (() => {
       );
       result.achievements = achievements;
     }
+    if (id === "game-sudoku" || id === "game-sokoban") {
+      const earned =
+        id === "game-sudoku"
+          ? sudokuAchievements(result)
+          : sokobanAchievements(result);
+      if (earned.length)
+        result.achievements = achievementTiers(id, [
+          ...(result.achievements || []),
+          ...earned,
+        ]);
+    }
     if (historyGames.includes(id) && input.completionHistory !== undefined)
       result.completionHistory = normalizeHistory(id, input.completionHistory);
     if (matchGames.includes(id)) {
@@ -394,6 +607,14 @@ WorkTimeApp.services.gameArchive = (() => {
         )
           result.matchSession.recorded = true;
       }
+    }
+    if (["game-ultimate-ttt", "game-jungle"].includes(id)) {
+      const earned = aiMatchAchievements(id, result);
+      if (earned.length)
+        result.achievements = achievementTiers(id, [
+          ...(result.achievements || []),
+          ...earned,
+        ]);
     }
     return result;
   }
@@ -1502,9 +1723,26 @@ WorkTimeApp.services.gameArchive = (() => {
           const id = Object.keys(keys).find((id) => keys[id] === key);
           if (!id) fail("wrongType");
           let unlocked = [];
-          if (trophiesFor(id).length) {
+          if (id === "game-watermelon" || id === "game-jump") {
+            const score = JSON.parse(text);
+            requireValue(integer(score), id);
+            const previous = Number(storage.getItem(key));
+            const best = Math.max(score, integer(previous) ? previous : 0);
+            const existing = readAchievementTiers(id, storage.getItem(key));
+            unlocked = earnedAchievements(id, [best]).filter(
+              (tier) => !existing.includes(tier),
+            );
+            text = String(best);
+          } else if (trophiesFor(id).length) {
             const save = JSON.parse(text);
-            const incoming = achievementTiers(id, save?.achievements);
+            const incoming = achievementTiers(id, [
+              ...(Array.isArray(save?.achievements) ? save.achievements : []),
+              ...(id === "game-sudoku" ? sudokuAchievements(save) : []),
+              ...(id === "game-sokoban" ? sokobanAchievements(save) : []),
+              ...(["game-ultimate-ttt", "game-jungle"].includes(id)
+                ? aiMatchAchievements(id, save)
+                : []),
+            ]);
             const existing = readAchievementTiers(id, storage.getItem(key));
             unlocked = incoming.filter((tier) => !existing.includes(tier));
             if (existing.length || incoming.length) {

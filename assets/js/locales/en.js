@@ -1,6 +1,8 @@
 "use strict";
 WorkTimeApp.data.locales ||= {};
 WorkTimeApp.data.locales["en"] = {
+  "settings.other": "Other settings",
+  "settings.overtimeApplicationEnabled": "Overtime application form",
   "workspace.menu": "Workspace menu",
   "workspace.views": "View",
   "workspace.tools": "Tools",

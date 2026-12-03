@@ -3,6 +3,8 @@
 WorkTimeApp.data.locales ||= {};
 WorkTimeApp.data.contentLocales ||= {};
 WorkTimeApp.data.locales["ja"] = {
+  "settings.other": "その他の設定",
+  "settings.overtimeApplicationEnabled": "残業申請書の入力",
   "workspace.menu": "ワークスペースメニュー",
   "workspace.views": "表示",
   "workspace.tools": "ツール",

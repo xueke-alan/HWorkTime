@@ -243,6 +243,7 @@ const f = fixture();
 const storage = new Map();
 const key = "worktime.games.tetris.v1";
 let now = 0,
+  rejectWrite = false,
   activate,
   restartOptions,
   demoOptions,
@@ -266,15 +267,17 @@ f.Node.prototype.hasPointerCapture = function (id) {
 f.Node.prototype.releasePointerCapture = function () {
   this.pointerId = null;
 };
-f.app.services = {
-  gameArchive: {
-    keys: { "game-tetris": key },
-    session: () => ({
-      getItem: (k) => storage.get(k) ?? null,
-      setItem: (k, v) => storage.set(k, v),
-    }),
+f.window.localStorage = {
+  getItem: (k) => storage.get(k) ?? null,
+  setItem(k, v) {
+    if (rejectWrite) throw Error("Storage is full");
+    storage.set(k, v);
   },
+  removeItem: (k) => storage.delete(k),
 };
+f.window.navigator = {};
+f.app.services = {};
+vm.runInContext(read("assets/js/services/game-archive.js"), f.context);
 Object.assign(f.app.ui, {
   native: { createElement: f.document.createElement, setGroup() {} },
   mountSessionCover(_el, _id, _signal, callback) {
@@ -727,6 +730,7 @@ const css = require("postcss").parse(read("assets/css/tetris.css"));
   // A nearly complete row gives the demo a deterministic first lock and visible sweep.
   function createDemo() {
     const state = fresh();
+    state.score = 100000;
     state.board.at(-1).fill("J", 4);
     state.piece = rules.spawnPiece("I");
     return state;
@@ -823,6 +827,11 @@ const css = require("postcss").parse(read("assets/css/tetris.css"));
       .dispatchEvent({ type: "animationend", target: sweep });
     assert.equal(session.root.querySelector(".tetris-sweep"), null);
     assert.ok(saved().aiBest >= 100);
+    assert.equal(
+      saved().achievements,
+      undefined,
+      "AI scores cannot earn trophies",
+    );
     assert.deepEqual(saved().state, manual?.state ?? null);
     assert.equal(saved().best, manual?.best ?? 0);
     restartOptions.onOpen();
@@ -831,7 +840,7 @@ const css = require("postcss").parse(read("assets/css/tetris.css"));
     assert.equal(
       session.root.querySelector(".tetris-hud").children[0].children[1]
         .textContent,
-      "0",
+      "100000",
     );
     toggleDemo();
     assert.equal(session.root.dataset.demo, "false");
@@ -851,6 +860,89 @@ const css = require("postcss").parse(read("assets/css/tetris.css"));
     assert.equal(f.timers.size, 0);
   }
   f.app.games.tetrisRules = rules;
+}
+{
+  const archive = f.app.services.gameArchive;
+  const tiers = ["bronze", "silver", "gold"];
+  const thresholds = [10000, 30000, 100000];
+  assert.deepEqual(
+    copy(archive.achievements("game-tetris").map(({ target }) => target)),
+    thresholds,
+  );
+  for (const [index, target] of thresholds.entries()) {
+    storage.clear();
+    const state = fresh();
+    state.score = target - 1;
+    const session = resumePosition(state);
+    assert.deepEqual(
+      saved().achievements ?? [],
+      tiers.slice(0, index),
+      "Scores below the threshold cannot unlock the next trophy",
+    );
+    session.press("ArrowDown");
+    session.release("ArrowDown");
+    assert.equal(saved().state.score, target);
+    assert.deepEqual(saved().achievements, tiers.slice(0, index + 1));
+    const backup = archive.snapshot();
+    assert.deepEqual(
+      copy(archive.validate(backup).games["game-tetris"].achievements),
+      tiers.slice(0, index + 1),
+      "Archive round trips preserve trophies",
+    );
+    session.dispose();
+    const reopened = mount();
+    assert.equal(
+      reopened.root.querySelector(".tetris-achievement").textContent,
+      "",
+    );
+    reopened.dispose();
+    assert.equal(f.timers.size, 0);
+  }
+  storage.clear();
+  storage.set(key, JSON.stringify({ ...snapshot(fresh()), best: 100000 }));
+  const legacy = mount();
+  assert.deepEqual(
+    saved().achievements,
+    tiers,
+    "Legacy manual best unlocks all reached tiers",
+  );
+  assert.ok(legacy.root.querySelector(".tetris-achievement").textContent);
+  f.document.dispatchEvent({ type: "worktime:languagechange" });
+  restartOptions.onOpen();
+  restartOptions.onConfirm();
+  assert.equal(saved().state.score, 0);
+  assert.deepEqual(saved().achievements, tiers, "Restart preserves trophies");
+  archive.session().setItem(key, JSON.stringify(snapshot(fresh())));
+  assert.deepEqual(
+    saved().achievements,
+    tiers,
+    "A stale writer cannot erase trophies",
+  );
+  legacy.dispose();
+  assert.equal(f.timers.size, 0);
+  storage.clear();
+  const state = fresh();
+  state.score = 9999;
+  const retry = resumePosition(state);
+  rejectWrite = true;
+  retry.press("ArrowDown");
+  retry.release("ArrowDown");
+  assert.equal(saved().achievements, undefined);
+  assert.equal(retry.root.querySelector(".tetris-achievement").textContent, "");
+  rejectWrite = false;
+  restartOptions.onOpen();
+  restartOptions.onConfirm();
+  assert.equal(saved().state.score, 0);
+  assert.deepEqual(
+    saved().achievements,
+    ["bronze"],
+    "Failed writes retain the earned trophy across restart",
+  );
+  retry.dispose();
+  assert.equal(f.timers.size, 0);
+  console.log(
+    "Tetris trophies: score boundaries, cumulative unlocks, manual legacy best, AI exclusion, restart, archive round trips, stale writes and failed-write retries passed.",
+  );
 }
 function style(selector, property) {
   const rule = css.nodes.find((node) => node.selector === selector);

@@ -132,6 +132,21 @@ WorkTimeApp.games.register({
     const notice = node("div", "game-notice", sidebar);
     const warning = node("p", "", notice);
     warning.setAttribute("role", "status");
+    const achievementNotice = node("p", "jump-achievement", notice);
+    achievementNotice.setAttribute("role", "status");
+    let announcedTiers = [],
+      achievementTimer;
+    function paintAchievements() {
+      achievementNotice.textContent = announcedTiers
+        .map((tier) =>
+          WorkTimeApp.i18n.t("games.achievements.justUnlocked", {
+            trophy: WorkTimeApp.i18n.t("games.achievements." + tier),
+          }),
+        )
+        .join(" · ");
+      achievementNotice.hidden = !achievementNotice.textContent;
+    }
+    listen(signal, "abort", () => clearTimeout(achievementTimer));
     let restartWasPaused = false;
     const restartPrompt = WorkTimeApp.games.createRestartPrompt({
       host: stage,
@@ -157,7 +172,16 @@ WorkTimeApp.games.register({
       best = Math.max(best, state.score);
       try {
         best = Math.max(best, readBest());
-        gameStorage.setItem(storageKey, JSON.stringify(best));
+        const unlocked = gameStorage.setItem(storageKey, JSON.stringify(best));
+        if (unlocked.length && !signal.aborted && !disposed) {
+          announcedTiers = [...new Set([...announcedTiers, ...unlocked])];
+          paintAchievements();
+          clearTimeout(achievementTimer);
+          achievementTimer = setTimeout(() => {
+            announcedTiers = [];
+            paintAchievements();
+          }, 4200);
+        }
         saveFailed = false;
       } catch {
         saveFailed = true;
@@ -165,6 +189,7 @@ WorkTimeApp.games.register({
     }
     function sync(paint = true) {
       if (signal.aborted) return;
+      paintAchievements();
       root.dataset.mode = mode;
       root.dataset.phase = flight
         ? "jumping"
@@ -235,6 +260,8 @@ WorkTimeApp.games.register({
       mode = "playing";
       paused = false;
       gainText = "";
+      clearTimeout(achievementTimer);
+      announcedTiers = [];
       sync();
       stage.focus({ preventScroll: true });
     }
@@ -744,6 +771,7 @@ WorkTimeApp.games.register({
       },
       dispose() {
         disposed = true;
+        clearTimeout(achievementTimer);
         cancelCharge();
         stop();
         stageObserver.disconnect();

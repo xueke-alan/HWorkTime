@@ -14,6 +14,7 @@ WorkTimeApp.games.register({
       storage = archive.session();
     let matchHistory = null,
       replaySnapshot = null;
+    let announcedTiers = [];
     const matchSave = {};
     const t = (key, params) =>
       WorkTimeApp.i18n.t("games.jungle." + key, params);
@@ -49,6 +50,7 @@ WorkTimeApp.games.register({
       if (raw !== null) {
         const save = archive.normalize("game-jungle", JSON.parse(raw));
         options = save.state;
+        matchSave.achievements = save.achievements ?? [];
         matchSave.matchHistory = save.matchHistory ?? [];
         matchSave.matchSession = save.matchSession ?? archive.newMatchSession();
         state = rules.replay(options.path);
@@ -137,6 +139,7 @@ WorkTimeApp.games.register({
     const setupActions = node(setup, "div", "jungle-actions");
     button(setupActions, "start", "start", startMatch);
     function startMatch() {
+      announcedTiers = [];
       matchSave.matchSession = archive.newMatchSession();
       cancel();
       options = { ...draft, path: [] };
@@ -625,16 +628,18 @@ WorkTimeApp.games.register({
       );
     }
     function persist() {
-      if (matchHistory?.active) return;
+      if (matchHistory?.active) return [];
       options.path = state.path;
       try {
-        storage.setItem(
+        const unlocked = storage.setItem(
           archive.keys["game-jungle"],
           JSON.stringify({ version: 1, state: options, ...matchSave }),
         );
         failed = false;
+        return unlocked;
       } catch {
         failed = true;
+        return [];
       }
     }
     function cancel() {
@@ -687,10 +692,25 @@ WorkTimeApp.games.register({
         ? target.parts.piece.cloneNode(true)
         : null;
       state = next;
+      announcedTiers = [];
+      if (
+        state.status === "won" &&
+        options.mode === "ai" &&
+        state.winner === options.human
+      ) {
+        matchSave.achievements = [
+          ...new Set([
+            ...(matchSave.achievements || []),
+            ...archive.earnedAchievements("game-jungle", [
+              ["easy", "normal", "hard"].indexOf(options.difficulty) + 1,
+            ]),
+          ]),
+        ];
+      }
       if (state.status === "won")
         archive.recordMatch(matchSave, "game-jungle", options, state.path);
       selected = -1;
-      persist();
+      announcedTiers = persist();
       render();
       const finish = () => {
         if (state.status === "won" && options.mode === "local")
@@ -1104,7 +1124,16 @@ WorkTimeApp.games.register({
       resultView.update({
         game: "jungle",
         title: t("result" + kind),
-        detail: t("resultNote" + kind),
+        detail:
+          announcedTiers.length && !matchHistory?.active
+            ? announcedTiers
+                .map((tier) =>
+                  WorkTimeApp.i18n.t("games.achievements.justUnlocked", {
+                    trophy: WorkTimeApp.i18n.t("games.achievements." + tier),
+                  }),
+                )
+                .join(" · ")
+            : t("resultNote" + kind),
         artwork: resultArtwork,
         actions: [
           { id: "result-review", label: t("reviewBoard"), run: reviewResult },

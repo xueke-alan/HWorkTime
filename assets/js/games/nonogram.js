@@ -236,6 +236,7 @@ WorkTimeApp.games.register({
       paused = false;
       paintPause.reset();
       celebration.stop();
+      clearReveal();
       save();
       render();
       groups[rules.sizes.indexOf(data.size)].focus();
@@ -244,6 +245,7 @@ WorkTimeApp.games.register({
       finishStroke();
       stopClock();
       celebration.stop();
+      clearReveal();
       paintPause.reset();
       level = entry;
       data.current = entry.id;
@@ -261,8 +263,13 @@ WorkTimeApp.games.register({
       viewport.scrollLeft = 0;
       viewport.scrollTop = 0;
       syncClock();
-      if (solved) result.focus("nonogram", "continue");
-      else focusCell(0);
+      if (solved) {
+        result.focus("nonogram", "continue");
+        revealColor(false);
+      } else {
+        clearReveal();
+        focusCell(0);
+      }
     }
     function buildBoard() {
       cells.length = rows.length = cols.length = 0;
@@ -451,6 +458,49 @@ WorkTimeApp.games.register({
       }
     }
 
+    // Reveal each answer pixel with its own material color.
+    let revealTimers = [];
+    function clearReveal() {
+      revealTimers.forEach((id) => window.clearInterval(id));
+      revealTimers = [];
+      cells.forEach((c) => {
+        c.classList.toggle("is-revealed", false);
+        c.style.setProperty("--reveal-color", "");
+      });
+    }
+    function revealColor(animate) {
+      clearReveal();
+      const colors = games.nonogramArt.colors(level);
+      const n = data.size;
+      const filled = [];
+      for (let i = 0; i < cells.length; i++)
+        if (draft.cells[i] === 1) {
+          cells[i].style.setProperty("--reveal-color", colors[i]);
+          filled.push(i);
+        }
+      if (!animate) {
+        for (const i of filled) cells[i].classList.add("is-revealed");
+        return;
+      }
+      // Include the lead-in and the final pixel's fade in the 1.4s budget.
+      // Do not clamp the step: large boards would exceed the total duration.
+      const duration = 180;
+      const lead = 80;
+      board.style.setProperty("--reveal-duration", duration + "ms");
+      const step = (1400 - lead - duration) / Math.max(1, n * n - 1);
+      for (const i of filled) {
+        const row = Math.floor(i / n);
+        const col = i % n;
+        const delay = (row * n + col) * step + lead;
+        const id = window.setInterval(() => {
+          window.clearInterval(id);
+          if (!disposed && !signal.aborted)
+            cells[i].classList.add("is-revealed");
+        }, delay);
+        revealTimers.push(id);
+      }
+    }
+
     function applyCell(i) {
       const previous = draft.cells[i];
       rules.paint(draft.cells, stroke, i);
@@ -474,6 +524,7 @@ WorkTimeApp.games.register({
         );
         render();
         celebration.play(stage);
+        revealColor(true);
         result.focus("nonogram", "continue");
       } else {
         paintClues();
@@ -606,6 +657,7 @@ WorkTimeApp.games.register({
       if (disposed) return;
       disposed = true;
       checkpoint();
+      clearReveal();
       celebration.dispose();
       root.remove();
     }

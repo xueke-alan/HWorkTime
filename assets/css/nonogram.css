@@ -219,6 +219,12 @@ body .game-nonogram .nonogram-cell:is(:hover, :active):not(:disabled) {
 .game-nonogram .is-solved .nonogram-cell::before {
   visibility: hidden;
 }
+.game-nonogram .is-solved .nonogram-cell[data-value="1"] {
+  transition: background var(--reveal-duration, 180ms) ease;
+}
+.game-nonogram .is-solved .nonogram-cell[data-value="1"].is-revealed {
+  --cell-fill: var(--reveal-color, #243f49);
+}
 .nonogram-cover {
   position: absolute;
   inset: 0;

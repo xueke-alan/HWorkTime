@@ -5,7 +5,12 @@ WorkTimeApp.games.register({
   descriptionKey: "games.mine.description",
   icon: "game-minesweeper",
   create({ container, signal }) {
-    const gameStorage = WorkTimeApp.services.gameArchive.session();
+    const gameId = "game-minesweeper";
+    const archive = WorkTimeApp.services.gameArchive;
+    const gameStorage = archive.session();
+    const pendingAchievements = new Set();
+    let trophyEligible = true,
+      announcedTiers = [];
     const rules = WorkTimeApp.games.minesweeperRules;
     const compat = WorkTimeApp.ui.animationCompat;
     const key = "worktime.games.minesweeper.v1";
@@ -37,7 +42,12 @@ WorkTimeApp.games.register({
     const celebration = WorkTimeApp.games.createCelebration(signal);
     try {
       const saved = rules.restore(JSON.parse(gameStorage.getItem(key)));
-      if (saved) ({ state, stats, elapsed, manualPaused } = saved);
+      if (saved) {
+        ({ state, stats, elapsed, manualPaused } = saved);
+        trophyEligible = state.status === "ready";
+        for (const tier of saved.achievements || [])
+          pendingAchievements.add(tier);
+      }
     } catch {
       saveFailed = true;
     }
@@ -94,6 +104,7 @@ WorkTimeApp.games.register({
       return element;
     }
     const pauseButton = button(toolbar, "pause", () => {
+      interruptTrophy();
       manualPaused = !manualPaused;
       syncClock();
       save();
@@ -153,6 +164,25 @@ WorkTimeApp.games.register({
     const notice = node("div", "game-notice", footer);
     const warning = node("p", "mine-save-warning", notice);
     warning.setAttribute("role", "status");
+    const trophyNotice = node("p", "mine-trophy-notice", notice);
+    trophyNotice.setAttribute("role", "status");
+    function interruptTrophy() {
+      if (state.status === "playing") trophyEligible = false;
+    }
+    function paintTrophyNotice() {
+      trophyNotice.hidden =
+        !announcedTiers.length &&
+        (trophyEligible || state.difficulty !== "hard");
+      trophyNotice.textContent = announcedTiers.length
+        ? announcedTiers
+            .map((tier) =>
+              WorkTimeApp.i18n.t("games.achievements.justUnlocked", {
+                trophy: WorkTimeApp.i18n.t("games.achievements." + tier),
+              }),
+            )
+            .join(" · ")
+        : t("trophyExcluded");
+    }
     const ended = () => ["won", "lost"].includes(state.status);
     const blocked = () =>
       disposed ||
@@ -194,7 +224,7 @@ WorkTimeApp.games.register({
     }
     function save() {
       try {
-        gameStorage.setItem(
+        const unlocked = gameStorage.setItem(
           key,
           JSON.stringify({
             version: 1,
@@ -202,9 +232,14 @@ WorkTimeApp.games.register({
             stats,
             elapsed: Math.floor(currentElapsed()),
             manualPaused,
+            achievements: [...pendingAchievements],
           }),
         );
         saveFailed = false;
+        if (unlocked.length && !disposed && !signal.aborted) {
+          announcedTiers = [...new Set([...announcedTiers, ...unlocked])];
+          paintTrophyNotice();
+        }
       } catch {
         saveFailed = true;
       }
@@ -216,8 +251,10 @@ WorkTimeApp.games.register({
       clearPointer();
       select.value = state.difficulty;
       if (force || state.status === "playing") {
+        interruptTrophy();
         confirmation = difficulty;
         syncClock();
+        save();
         render();
         cancel.focus();
       } else newGame(difficulty);
@@ -234,6 +271,8 @@ WorkTimeApp.games.register({
       syncClock();
       suspended = false;
       state = rules.create(difficulty);
+      trophyEligible = true;
+      announcedTiers = [];
       elapsed = 0;
       manualPaused = false;
       confirmation = null;
@@ -391,6 +430,7 @@ WorkTimeApp.games.register({
     }
     function render() {
       if (signal.aborted) return;
+      paintTrophyNotice();
       const { columns, rows, count } = rules.levels[state.difficulty];
       root.dataset.status = state.status;
       root.dataset.difficulty = state.difficulty;
@@ -576,7 +616,13 @@ WorkTimeApp.games.register({
       syncClock();
       if (state.status === "won") {
         const record = stats[state.difficulty],
-          duration = Math.floor(currentElapsed());
+          actualDuration = currentElapsed(),
+          duration = Math.floor(actualDuration);
+        if (trophyEligible && state.difficulty === "hard")
+          for (const tier of archive.earnedAchievements(gameId, [
+            actualDuration,
+          ]))
+            pendingAchievements.add(tier);
         record.wins++;
         newRecord = record.best === null || duration < record.best;
         record.best =
@@ -758,7 +804,17 @@ WorkTimeApp.games.register({
         ?.classList.remove("mine-just-opened", "mine-just-flagged");
     });
     listen(document, "worktime:languagechange", render);
-    listen(window, "pagehide", save);
+    listen(document, "visibilitychange", () => {
+      if (document.hidden) {
+        interruptTrophy();
+        save();
+        paintTrophyNotice();
+      }
+    });
+    listen(window, "pagehide", () => {
+      interruptTrophy();
+      save();
+    });
     signal.addEventListener(
       "abort",
       () => {
@@ -781,6 +837,7 @@ WorkTimeApp.games.register({
         fit();
       },
       pause() {
+        interruptTrophy();
         suspended = true;
         celebration.stop();
         stopBoardMotion();

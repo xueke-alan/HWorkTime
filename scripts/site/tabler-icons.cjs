@@ -1,5 +1,6 @@
 "use strict";
 const fs = require("node:fs");
+const path = require("node:path");
 const catalog = require("../../assets/icons/tabler.json");
 const controlIconCatalog = Object.fromEntries(
   [
@@ -29,12 +30,14 @@ function drawingAttributes(glyph) {
 function iconBody(glyph) {
   const asset = glyph.includes("/") ? glyph : `outline/${glyph}`;
   const svg = fs.readFileSync(
-    require.resolve(`@tabler/icons/${asset}.svg`),
+    glyph.startsWith("games/")
+      ? path.join(__dirname, "../../assets/icons", glyph + ".svg")
+      : require.resolve(`@tabler/icons/${asset}.svg`),
     "utf8",
   );
   const match =
     /^<svg\b[^>]*viewBox="0 0 24 24"[^>]*>([\s\S]+)<\/svg>\s*$/.exec(svg);
-  if (!match) throw Error("Unexpected Tabler SVG for " + glyph);
+  if (!match) throw Error("Unexpected icon SVG for " + glyph);
   return match[1].trim().replace(/\r\n/g, "\n");
 }
 

@@ -25,6 +25,18 @@ WorkTimeApp.ui.createCalendar = function (options) {
     weatherLayer,
     now = () => new Date(),
   } = options;
+  const preferences = WorkTimeApp.services?.preferences?.page;
+  const overtimeApplicationEnabled = () =>
+    (preferences?.state ?? getState().preferences)
+      ?.overtimeApplicationEnabled !== false;
+  let applicationEnabled = overtimeApplicationEnabled();
+  const unsubscribePreferences = preferences?.subscribe(() => {
+    const enabled = overtimeApplicationEnabled();
+    if (enabled === applicationEnabled) return;
+    applicationEnabled = enabled;
+    if (!enabled) WorkTimeApp.ui.overtimeApplication?.close();
+    if (renderedMode !== null) renderCalendar(true);
+  });
   let workEndTimer = null;
   let batchCalendarStage = null,
     batchCalendarMotion = null;
@@ -854,7 +866,8 @@ WorkTimeApp.ui.createCalendar = function (options) {
           !r?.start &&
           !r?.end &&
           calc.minutes === null,
-        showOvertimeApplication = showPlannedHours && !batchMode,
+        showOvertimeApplication =
+          showPlannedHours && !batchMode && overtimeApplicationEnabled(),
         plannedAverage = showPlannedHours
           ? plannedOvertimeAverage(state, k, plannedAverages)
           : null,
@@ -1339,7 +1352,8 @@ WorkTimeApp.ui.createCalendar = function (options) {
       : stopImportContentMotion();
     const averageBatch = batchMode && batchInput?.mode === "overtime";
     WorkTimeApp.ui.overtimeApplication?.reconcile(
-      !batchMode &&
+      overtimeApplicationEnabled() &&
+        !batchMode &&
         !yearMode &&
         !analysisMode &&
         selected.slice(0, 7) === month &&
@@ -1989,6 +2003,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
       return updateDetails;
     },
     dispose: () => {
+      unsubscribePreferences?.();
       batchCalendarMotion?.finish(false);
       stopImportContentMotion();
       disposeRenderer?.();

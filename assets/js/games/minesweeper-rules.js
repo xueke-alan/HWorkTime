@@ -154,6 +154,15 @@ WorkTimeApp.games.minesweeperRules = (() => {
     )
       return null;
     if (
+      saved.achievements !== undefined &&
+      (!Array.isArray(saved.achievements) ||
+        saved.achievements.some(
+          (tier) => !["bronze", "silver", "gold"].includes(tier),
+        ) ||
+        new Set(saved.achievements).size !== saved.achievements.length)
+    )
+      return null;
+    if (
       !saved.stats ||
       Object.keys(levels).some((level) => {
         const record = saved.stats[level];
@@ -214,6 +223,7 @@ WorkTimeApp.games.minesweeperRules = (() => {
     // Copy only owned fields; never retain objects supplied by storage callers.
     return {
       version: 1,
+      ...(saved.achievements && { achievements: saved.achievements.slice() }),
       state: {
         difficulty: state.difficulty,
         mines: state.mines?.slice() || null,

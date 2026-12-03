@@ -1089,6 +1089,16 @@ async function verify() {
   });
   const settingsI18n = {
     WorkTimeApp: {
+      services: {
+        preferences: {
+          page: {
+            state: { overtimeApplicationEnabled: true },
+            async saveOvertimeApplicationEnabled() {
+              return { persisted: true };
+            },
+          },
+        },
+      },
       i18n: {
         t: (key) =>
           ({
@@ -1133,6 +1143,17 @@ async function verify() {
       "../components/TimeRange": timeRange,
       "../components/time-range": timeRangeHooks,
       "../tabler-icons": settingsIcons,
+      "./PreferenceFields": {
+        usePreference: (_key, read, save) => ({
+          value: read(),
+          busy: false,
+          failed: false,
+          save,
+        }),
+      },
+      "./SwitchField": load("src/workspace/SwitchField.tsx", {
+        "antd/es/switch": require("antd/lib/switch"),
+      }),
       "./number-field": { NumberField: () => null },
       "./schedule-range-choice": load(
         "src/workspace/schedule-range-choice.ts",
@@ -1151,7 +1172,7 @@ async function verify() {
     scheduleHtml,
     /currentSchedule|scheduleRangeDate|editScheduleTitle|修改排班时间/,
   );
-  assert.equal((scheduleHtml.match(/<h3\b/g) ?? []).length, 2);
+  assert.equal((scheduleHtml.match(/<h3\b/g) ?? []).length, 3);
   assert.match(scheduleHtml, /<fieldset id="scheduleEditFields" disabled=""/);
   assert.match(
     scheduleHtml,

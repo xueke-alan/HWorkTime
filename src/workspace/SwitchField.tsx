@@ -12,10 +12,16 @@ export function SwitchField({
   id,
   labelId,
   defaultChecked = false,
+  checked: controlledChecked,
+  onChange,
+  disabled,
 }: {
   id: string;
   labelId: string;
   defaultChecked?: boolean;
+  checked?: boolean;
+  onChange?: (checked: boolean) => void;
+  disabled?: boolean;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   const [checked, setChecked] = useState(defaultChecked);
@@ -26,6 +32,10 @@ export function SwitchField({
       bindings.delete(input);
     };
   }, []);
+  useLayoutEffect(() => {
+    if (controlledChecked !== undefined)
+      setCheckedValue(ref.current!, controlledChecked);
+  }, [controlledChecked]);
   return (
     <>
       <input
@@ -38,9 +48,11 @@ export function SwitchField({
       <Switch
         id={id + "Switch"}
         aria-labelledby={labelId}
-        checked={checked}
+        checked={controlledChecked ?? checked}
+        disabled={disabled}
         onChange={(value) => {
           setCheckedValue(ref.current!, value);
+          onChange?.(value);
           ref.current!.dispatchEvent(new Event("change", { bubbles: true }));
         }}
       />

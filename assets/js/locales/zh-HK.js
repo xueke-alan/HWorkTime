@@ -3,6 +3,8 @@
 WorkTimeApp.data.locales ||= {};
 WorkTimeApp.data.contentLocales ||= {};
 WorkTimeApp.data.locales["zh-HK"] = {
+  "settings.other": "其他設定",
+  "settings.overtimeApplicationEnabled": "加班申報表填寫功能",
   "workspace.menu": "工作區選單",
   "workspace.views": "檢視",
   "workspace.tools": "工具",

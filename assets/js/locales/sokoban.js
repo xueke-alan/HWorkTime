@@ -1,4 +1,40 @@
 "use strict";
+for (const [language, labels] of Object.entries({
+  "zh-CN": [
+    "通关 20 个不同关卡，其中第 3～7 档合计至少 5 关。允许撤销、重开和续玩。",
+    "通关 60 个不同关卡，且第 4、5、6、7 档各至少 5 关。允许撤销、重开和续玩。",
+    "通关 100 个不同关卡，且第 5、6、7 档各至少 10 关。允许撤销、重开和续玩。",
+  ],
+  "zh-TW": [
+    "通關 20 個不同關卡，其中第 3～7 級合計至少 5 關。允許復原、重玩和繼續遊戲。",
+    "通關 60 個不同關卡，且第 4、5、6、7 級各至少 5 關。允許復原、重玩和繼續遊戲。",
+    "通關 100 個不同關卡，且第 5、6、7 級各至少 10 關。允許復原、重玩和繼續遊戲。",
+  ],
+  "zh-HK": [
+    "通關 20 個不同關卡，其中第 3～7 級合計至少 5 關。允許復原、重玩和繼續遊戲。",
+    "通關 60 個不同關卡，且第 4、5、6、7 級各至少 5 關。允許復原、重玩和繼續遊戲。",
+    "通關 100 個不同關卡，且第 5、6、7 級各至少 10 關。允許復原、重玩和繼續遊戲。",
+  ],
+  en: [
+    "Complete 20 distinct levels, including at least 5 across difficulty tiers 3–7. Undo, restart and resume are allowed.",
+    "Complete 60 distinct levels, including at least 5 in each of difficulty tiers 4, 5, 6 and 7. Undo, restart and resume are allowed.",
+    "Complete 100 distinct levels, including at least 10 in each of difficulty tiers 5, 6 and 7. Undo, restart and resume are allowed.",
+  ],
+  ja: [
+    "異なる20ステージをクリアし、そのうち難易度3～7で合計5ステージ以上をクリア。元に戻す、やり直し、中断後の再開は利用できます。",
+    "異なる60ステージをクリアし、難易度4・5・6・7でそれぞれ5ステージ以上をクリア。元に戻す、やり直し、中断後の再開は利用できます。",
+    "異なる100ステージをクリアし、難易度5・6・7でそれぞれ10ステージ以上をクリア。元に戻す、やり直し、中断後の再開は利用できます。",
+  ],
+  ko: [
+    "서로 다른 스테이지 20개를 완료하고, 그중 난이도 3~7에서 합계 5개 이상을 완료하세요. 실행 취소, 재시작 및 이어하기를 사용할 수 있습니다.",
+    "서로 다른 스테이지 60개를 완료하고, 난이도 4, 5, 6, 7에서 각각 5개 이상을 완료하세요. 실행 취소, 재시작 및 이어하기를 사용할 수 있습니다.",
+    "서로 다른 스테이지 100개를 완료하고, 난이도 5, 6, 7에서 각각 10개 이상을 완료하세요. 실행 취소, 재시작 및 이어하기를 사용할 수 있습니다.",
+  ],
+})) {
+  ["trophyBronze", "trophySilver", "trophyGold"].forEach((key, index) => {
+    WorkTimeApp.data.locales[language]["games.sokoban." + key] = labels[index];
+  });
+}
 (() => {
   const optima = {
     "zh-CN": [

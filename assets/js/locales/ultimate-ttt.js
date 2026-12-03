@@ -2,6 +2,30 @@
 (() => {
   const locales = ["zh-CN", "en", "zh-TW", "zh-HK", "ko", "ja"];
   const strings = {
+    trophyBronze: [
+      "击败简单难度 AI。高等级奖杯会补齐低等级。",
+      "Beat the easy AI. Higher trophies also unlock lower tiers.",
+      "擊敗簡單難度 AI。高等級獎盃會補齊低等級。",
+      "擊敗簡單難度 AI。高等級獎盃會補齊低等級。",
+      "쉬움 AI에게 승리하세요. 상위 트로피는 하위 등급도 해제합니다.",
+      "かんたんの AI に勝利。上位のトロフィーで下位も解除されます。",
+    ],
+    trophySilver: [
+      "击败普通难度 AI。高等级奖杯会补齐低等级。",
+      "Beat the normal AI. Higher trophies also unlock lower tiers.",
+      "擊敗普通難度 AI。高等級獎盃會補齊低等級。",
+      "擊敗普通難度 AI。高等級獎盃會補齊低等級。",
+      "보통 AI에게 승리하세요. 상위 트로피는 하위 등급도 해제합니다.",
+      "ふつうの AI に勝利。上位のトロフィーで下位も解除されます。",
+    ],
+    trophyGold: [
+      "击败困难难度 AI，同时解锁铜杯和银杯。",
+      "Beat the hard AI to unlock gold, silver and bronze.",
+      "擊敗困難難度 AI，同時解鎖銅盃和銀盃。",
+      "擊敗困難難度 AI，同時解鎖銅盃和銀盃。",
+      "어려움 AI에게 승리하면 금·은·동 트로피가 해제됩니다.",
+      "むずかしいの AI に勝つと金・銀・銅を解除。",
+    ],
     lockedWin: [
       "{side} 已锁定胜局",
       "{side} is guaranteed to win",

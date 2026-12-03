@@ -4,7 +4,7 @@ WorkTimeApp.games.register({
   id: "game-rummikub",
   nameKey: "games.rummikub.name",
   descriptionKey: "games.rummikub.description",
-  icon: "stacks",
+  icon: "game-rummikub",
   create({ container, signal }) {
     const { games, i18n, services, ui } = WorkTimeApp;
     const rules = games.rummikubRules;

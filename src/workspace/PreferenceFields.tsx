@@ -4,9 +4,10 @@ import { useLanguage } from "../ApplicationTheme";
 import Label from "../components/Label";
 import Select from "../components/Select";
 
-type PreferenceKey = "language" | "weatherDays" | "pageTheme";
-type PreferenceValue = string | number;
-function usePreference<T extends PreferenceValue>(
+type PreferenceKey =
+  "language" | "weatherDays" | "pageTheme" | "overtimeApplicationEnabled";
+type PreferenceValue = string | number | boolean;
+export function usePreference<T extends PreferenceValue>(
   key: PreferenceKey,
   read: () => T,
   write: (value: T) => Promise<{ persisted: boolean; pending?: boolean }>,

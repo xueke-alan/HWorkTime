@@ -1839,7 +1839,7 @@ async function main() {
     rules.get("body .editor #dayForm #dayDefaultActions")[
       "--day-action-columns"
     ],
-    "minmax(0, 4fr) minmax(0, 3fr)",
+    "repeat(2, minmax(0, 1fr))",
   );
   const templates = rules.get(
     "body .editor .time-template-area .time-template-list",

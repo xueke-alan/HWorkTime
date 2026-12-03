@@ -87,6 +87,44 @@ async function verify() {
   );
   assert.throws(() => preferences.saveTheme("unknown"), /Invalid theme/);
 
+  original.preferences.pageTheme = "green";
+  delete original.preferences.overtimeApplicationEnabled;
+  assert.equal(
+    validation.validateBackup(original).preferences.overtimeApplicationEnabled,
+    true,
+  );
+  original.preferences.overtimeApplicationEnabled = false;
+  assert.equal(
+    validation.validateBackup(original).preferences.overtimeApplicationEnabled,
+    false,
+  );
+  original.preferences.overtimeApplicationEnabled = "false";
+  assert.throws(
+    () => validation.validateBackup(original),
+    /preferences.overtimeApplicationEnabled/,
+  );
+  delete original.preferences.overtimeApplicationEnabled;
+  let savedPreferences = { pageTheme: "green", language: "zh-CN" };
+  await preferences.attach({
+    state: savedPreferences,
+    getState: () => savedPreferences,
+    save: async (patch) => {
+      savedPreferences = { ...savedPreferences, ...patch };
+      return { persisted: true };
+    },
+  });
+  await preferences.saveOvertimeApplicationEnabled(false);
+  assert.equal(preferences.state.overtimeApplicationEnabled, false);
+  assert.equal(savedPreferences.overtimeApplicationEnabled, false);
+  await preferences.synchronize();
+  assert.equal(preferences.state.overtimeApplicationEnabled, false);
+  await preferences.saveOvertimeApplicationEnabled(true);
+  assert.equal(savedPreferences.overtimeApplicationEnabled, true);
+  assert.throws(
+    () => preferences.saveOvertimeApplicationEnabled("false"),
+    /Invalid overtime/,
+  );
+
   const writes = [];
   await preferences.attach({
     state: { pageTheme: "green", language: "zh-CN" },

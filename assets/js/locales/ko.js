@@ -3,6 +3,8 @@
 WorkTimeApp.data.locales ||= {};
 WorkTimeApp.data.contentLocales ||= {};
 WorkTimeApp.data.locales["ko"] = {
+  "settings.other": "기타 설정",
+  "settings.overtimeApplicationEnabled": "초과 근무 신청서 작성",
   "workspace.menu": "작업 영역 메뉴",
   "workspace.views": "보기",
   "workspace.tools": "도구",

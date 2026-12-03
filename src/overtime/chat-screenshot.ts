@@ -171,11 +171,35 @@ export function filterChatScreenshot(
     if (!attachedToText) removed.add(line);
   });
 
+  // Text coordinates only approximate bubble boundaries. Keep separate messages
+  // when a header intervenes, geometry is missing, or spacing/alignment changes.
+  const bubbles: string[] = [];
+  let previous: Line | undefined;
+  for (const line of lines) {
+    if (removed.has(line)) {
+      previous = undefined;
+      continue;
+    }
+    const a = previous?.box;
+    const b = line.box;
+    const touching =
+      a &&
+      b &&
+      Math.max(a.bottom - a.top, b.bottom - b.top) <= lineHeight(a, b) * 1.5 &&
+      linesTouch(a, b, 1.25, 0.6);
+    if (touching) {
+      const last = bubbles.length - 1;
+      // Preserve word boundaries in Latin text, while Chinese wraps join directly.
+      const space =
+        /[a-z0-9]$/i.test(bubbles[last]) && /^[a-z0-9]/i.test(line.text);
+      bubbles[last] += (space ? " " : "") + line.text.replace(/[\r\n]+/g, "");
+    } else {
+      bubbles.push(line.text.replace(/[\r\n]+/g, ""));
+    }
+    previous = line;
+  }
   return {
-    text: lines
-      .filter((line) => !removed.has(line))
-      .map(({ text }) => text)
-      .join("\n"),
+    text: bubbles.join("\n"),
     filtered: removed.size > 0,
   };
 }

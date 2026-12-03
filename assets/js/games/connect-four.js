@@ -4,7 +4,7 @@ WorkTimeApp.games.register({
   id: "game-connect-four",
   nameKey: "games.connectFour.name",
   descriptionKey: "games.connectFour.description",
-  icon: "grid-4x4",
+  icon: "game-connect-four",
   create({ container, signal }) {
     const G = WorkTimeApp.games,
       R = G.connectFourRules;

@@ -7,8 +7,19 @@ WorkTimeApp.games.register({
   create({ container, signal }) {
     const games = WorkTimeApp.games,
       rules = games.tetrisRules;
-    const storage = WorkTimeApp.services.gameArchive.session();
-    const key = WorkTimeApp.services.gameArchive.keys["game-tetris"];
+    const gameId = "game-tetris";
+    const archive = WorkTimeApp.services.gameArchive;
+    const storage = archive.session();
+    const key = archive.keys[gameId];
+    const pendingAchievements = new Set();
+    let announcedTiers = [],
+      achievementTimer;
+    function recordAchievements(score) {
+      const before = pendingAchievements.size;
+      for (const tier of archive.earnedAchievements(gameId, [score]))
+        pendingAchievements.add(tier);
+      return pendingAchievements.size !== before;
+    }
     const t = (id, params) => WorkTimeApp.i18n.t("games.tetris." + id, params);
     const common = (id) => WorkTimeApp.i18n.t("games.snake." + id);
     const demoText = (id) => WorkTimeApp.i18n.t("games.puzzle." + id);
@@ -235,6 +246,22 @@ WorkTimeApp.games.register({
     });
     const warning = node("p", "tetris-warning", root);
     warning.setAttribute("role", "status");
+    const achievementNotice = node(
+      "p",
+      "tetris-warning tetris-achievement",
+      root,
+    );
+    achievementNotice.setAttribute("role", "status");
+    function paintAchievements() {
+      const translate = WorkTimeApp.i18n.t;
+      achievementNotice.textContent = announcedTiers
+        .map((tier) =>
+          translate("games.achievements.justUnlocked", {
+            trophy: translate("games.achievements." + tier),
+          }),
+        )
+        .join(" · ");
+    }
     // Insertion order gives the most recently pressed horizontal direction priority.
     const held = new Map();
     const repeatTimers = new Map();
@@ -386,17 +413,30 @@ WorkTimeApp.games.register({
       if (demo) aiBest = Math.max(aiBest, state?.score ?? 0);
       if (!manual && !aiBest) return;
       best = Math.max(best, manual?.score ?? 0);
+      recordAchievements(best);
       try {
-        storage.setItem(
+        const unlocked = storage.setItem(
           key,
           JSON.stringify({
             version: 1,
             best,
             state: manual,
             ...(aiBest && { aiBest }),
+            ...(pendingAchievements.size && {
+              achievements: [...pendingAchievements],
+            }),
           }),
         );
         saveFailed = false;
+        if (unlocked.length && !signal.aborted && !disposed) {
+          announcedTiers = [...new Set([...announcedTiers, ...unlocked])];
+          paintAchievements();
+          clearTimeout(achievementTimer);
+          achievementTimer = setTimeout(() => {
+            announcedTiers = [];
+            paintAchievements();
+          }, 4200);
+        }
       } catch {
         saveFailed = true;
       }
@@ -522,7 +562,11 @@ WorkTimeApp.games.register({
       const boardBefore = state.board;
       if (!rules.act(state, id, Math.random, showLock, bounce)) return;
       if (state.status === "over") cancelClock();
-      if (state.board !== boardBefore || performance.now() - lastSaved >= 800)
+      if (
+        recordAchievements(state.score) ||
+        state.board !== boardBefore ||
+        performance.now() - lastSaved >= 800
+      )
         save();
       render();
       if (state.status === "over") coverView.focus("start");
@@ -614,6 +658,7 @@ WorkTimeApp.games.register({
         });
       }
       warning.textContent = saveFailed ? common("saveFailed") : "";
+      paintAchievements();
     }
     const keys = {
       ArrowLeft: "left",
@@ -673,7 +718,11 @@ WorkTimeApp.games.register({
       render();
       help.refresh();
     });
-    on(signal, "abort", cancelClock);
+    on(signal, "abort", () => {
+      cancelClock();
+      clearTimeout(achievementTimer);
+    });
+    if (recordAchievements(best)) save();
     render();
     return {
       resize({ height }) {
@@ -695,6 +744,7 @@ WorkTimeApp.games.register({
         if (disposed) return;
         disposed = true;
         cancelClock();
+        clearTimeout(achievementTimer);
         save();
         root.remove();
       },

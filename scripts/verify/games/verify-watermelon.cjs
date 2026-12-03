@@ -199,7 +199,13 @@ for (const lang of ["zh-CN", "en", "zh-TW", "zh-HK", "ja", "ko"]) {
   }
   load("assets/js/locales/runtime/games/" + lang + ".js");
 }
-app.i18n = { t: (k) => app.data.locales[language][k] };
+app.i18n = {
+  t: (k, params = {}) =>
+    app.data.locales[language][k]?.replace(
+      /\{(\w+)\}/g,
+      (_, key) => params[key] ?? "{" + key + "}",
+    ),
+};
 app.ui.native = { createElement: element, setGroup: noop };
 app.games.createPauseCover = () => noop;
 app.games.createRestartPrompt = (opts) => {
@@ -213,10 +219,21 @@ app.games.createRestartPrompt = (opts) => {
   };
 };
 const saved = new Map();
+let rejectWrite = false;
+const timers = new Map();
+let timerId = 0;
+env.setTimeout = (fn) => {
+  timers.set(++timerId, fn);
+  return timerId;
+};
+env.clearTimeout = (id) => timers.delete(id);
 const archive = app.services.gameArchive;
 const owner = archive.create(() => ({
   getItem: (k) => saved.get(k) ?? null,
-  setItem: (k, v) => saved.set(k, String(v)),
+  setItem: (k, v) => {
+    if (rejectWrite) throw Error("Storage is full");
+    saved.set(k, String(v));
+  },
   removeItem: (k) => saved.delete(k),
 }));
 app.services.gameArchive = { ...archive, ...owner };
@@ -395,9 +412,113 @@ canvas.events.pointerup({ ...touch, clientX: 150 });
 clock(15);
 assert.equal(high.drops, 2);
 assert.equal(r.pose(high.fruits.at(-1)).x, 252);
+// Every boundary uses real overflow tallying, including the final fruit point.
+const copy = (value) => JSON.parse(JSON.stringify(value));
+const tiers = ["bronze", "silver", "gold"];
+const thresholds = [1000, 2000, 4000];
+const key = archive.keys[id];
+assert.deepEqual(
+  copy(owner.achievements(id).map(({ target }) => target)),
+  thresholds,
+);
+for (const [index, target] of thresholds.entries()) {
+  saved.set(key, String(target - 1));
+  assert.deepEqual(
+    copy(
+      owner
+        .achievements(id)
+        .filter(({ unlocked }) => unlocked)
+        .map(({ tier }) => tier),
+    ),
+    tiers.slice(0, index),
+  );
+  const tally = r.create();
+  place(tally, 0, 360);
+  tally.score = target - 1;
+  tally.phase = "ending";
+  tally.endAt = tally.tick - 108;
+  r.create = () => tally;
+  options.onConfirm();
+  r.create = createState;
+  assert.equal(find("watermelon-achievement").textContent, "");
+  clock(20);
+  assert.equal(Number(score.textContent), target);
+  assert.equal(Number(saved.get(key)), target);
+  assert.deepEqual(
+    copy(
+      owner
+        .achievements(id)
+        .filter(({ unlocked }) => unlocked)
+        .map(({ tier }) => tier),
+    ),
+    tiers.slice(0, index + 1),
+  );
+  assert.ok(
+    find("watermelon-achievement").textContent.includes(
+      app.i18n.t("games.achievements." + tiers[index]),
+    ),
+  );
+  for (const fn of [...timers.values()]) fn();
+  assert.equal(find("watermelon-achievement").textContent, "");
+  options.onConfirm();
+  assert.equal(
+    Number(saved.get(key)),
+    target,
+    "Restart preserves the record and trophies",
+  );
+  assert.equal(archive.validate(owner.snapshot()).games[id], target);
+}
+assert.deepEqual(copy(owner.session().setItem(key, "1000")), []);
+assert.equal(
+  Number(saved.get(key)),
+  4000,
+  "A stale writer cannot erase trophies",
+);
+// A failed gold write retries from the retained best, even after restarting.
+saved.set(key, "3999");
+const retry = r.create();
+place(retry, 0, 360);
+retry.score = 4000;
+retry.phase = "ending";
+retry.endAt = retry.tick - 108;
+r.create = () => retry;
+rejectWrite = true;
+options.onConfirm();
+r.create = createState;
+clock(20);
+assert.equal(saved.get(key), "3999");
+assert.equal(find("watermelon-achievement").textContent, "");
+rejectWrite = false;
+options.onConfirm();
+assert.equal(Number(saved.get(key)), 4001);
+assert.ok(owner.achievements(id).every(({ unlocked }) => unlocked));
 session.dispose();
 assert.equal(frame, null);
+assert.equal(timers.size, 0);
 assert.ok(find("game-session game-watermelon").removed);
+async function verifyTrophyBackup() {
+  const backup = owner.snapshot();
+  saved.clear();
+  assert.ok(owner.achievements(id).every(({ unlocked }) => !unlocked));
+  await owner.replace(backup, async () => ({ persisted: true }));
+  assert.equal(Number(saved.get(key)), 4001);
+  assert.ok(owner.achievements(id).every(({ unlocked }) => unlocked));
+  assert.deepEqual(copy(owner.session().setItem(key, "4001")), []);
+  for (const lang of ["zh-CN", "zh-TW", "zh-HK", "en", "ja", "ko"]) {
+    const label = app.data.locales[lang]["games.watermelon.trophy"];
+    assert.ok(
+      label?.includes("{score}"),
+      lang + " trophy requirement is translated",
+    );
+  }
+  console.log(
+    "Watermelon trophies verified: boundaries, tally, notices, restart, failed writes, legacy best, stale writers and backup round trips.",
+  );
+}
+verifyTrophyBackup().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
 console.log(
   "Watermelon verified: opening, all 11 fruits, wall and rolling contacts, chains, bonus, overflow tally, pointer/keyboard controls, pause, restart, archive and native rendering.",
 );

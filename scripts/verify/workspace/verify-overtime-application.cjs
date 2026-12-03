@@ -513,6 +513,7 @@ function calendarApplicationVisibilityTests() {
         r,
         calc,
         batchMode: false,
+        overtimeApplicationEnabled: () => true,
         ...overrides,
       },
     );
@@ -537,6 +538,11 @@ function calendarApplicationVisibilityTests() {
   }
   assert.equal(visible({ actual: { effectiveMinutes: 0 } }), false);
   assert.equal(visible({ actual: { effectiveMinutes: 120 } }), false);
+  assert.equal(
+    visible({}, { overtimeApplicationEnabled: () => false }),
+    false,
+    "Disabled application setting hides the button",
+  );
   assert.equal(visible({}, { batchMode: true }), false);
   assert.equal(visible({}, { planned: false }), false);
   assert.equal(visible({}, { info: { work: true } }), false);
@@ -638,6 +644,7 @@ function navigationTests() {
     batchMode: false,
   };
   model.state.days["2026-11-29"] = { plannedOvertime: true };
+  const preferenceState = { overtimeApplicationEnabled: true };
   const click = vm.runInNewContext(
     "(" + source.slice(handler.start, handler.end) + ")",
     {
@@ -656,6 +663,7 @@ function navigationTests() {
         },
       },
       WorkTimeApp: {
+        services: { preferences: { page: { state: preferenceState } } },
         ui: {
           overtimeApplication: {
             open(context, { selectCalendar, renderEditor, valid }) {
@@ -707,6 +715,14 @@ function navigationTests() {
     });
     assert.equal(calls.length, 0);
     event.currentTarget.inert = false;
+    preferenceState.overtimeApplicationEnabled = false;
+    await click(event);
+    assert.equal(
+      calls.length,
+      0,
+      "Disabled setting blocks stale application buttons",
+    );
+    preferenceState.overtimeApplicationEnabled = true;
     model.batchMode = true;
     await click(event);
     assert.equal(calls.length, 0);
@@ -772,7 +788,7 @@ function chatScreenshotTests() {
       ocrLine("就通知值班同事", 60, 91, 100),
       ocrLine("了解。", 305, 90, 44),
     ],
-    "先检查告警，再回复\n「收到」\n收到\n就通知值班同事",
+    "先检查告警，再回复「收到」\n收到就通知值班同事",
   );
 
   test(
@@ -784,7 +800,7 @@ function chatScreenshotTests() {
       ocrLine("告警状态", 24, 170),
       ocrLine("OK", 24, 191, 32),
     ],
-    "上线时间\n2026-12-02 22:00:00\n王五\n00712\n告警状态\nOK",
+    "上线时间2026-12-02 22:00:00\n王五\n00712\n告警状态OK",
     false,
   );
 
@@ -796,6 +812,34 @@ function chatScreenshotTests() {
       ocrLine("知道了", 24, 118, 48),
     ],
     "",
+  );
+  test(
+    [
+      ocrLine("今晚处理", 24, 10),
+      ocrLine("线上问题", 24, 32, 80),
+      ocrLine("完成后反馈", 24, 76),
+      ocrLine("已安排同事", 300, 98, 80),
+      ocrLine("跟进", 300, 120, 40),
+    ],
+    "今晚处理线上问题\n完成后反馈\n已安排同事跟进",
+    false,
+  );
+  test(
+    [
+      ocrLine("first", 24, 10, 100),
+      ocrLine("message", 24, 32, 80),
+      ocrLine("张三 00712 2026-12-02 18:43:21", 24, 52),
+      ocrLine("second", 24, 72, 100),
+    ],
+    "first message\nsecond",
+  );
+  test(
+    [
+      { text: "没有坐标", poly: [] },
+      { text: "保留边界", poly: [] },
+    ],
+    "没有坐标\n保留边界",
+    false,
   );
   test([], "", false);
   test([{ text: "明白", poly: [] }], "明白", false);
@@ -819,6 +863,7 @@ async function formTests() {
   let deferredExport = false,
     finishExport;
   let imagePickerClicks = 0;
+  let reasonFocusCount = 0;
   const formContext = {
     ...applicationContext({ averageMinutes: 120 }),
     session: 1,
@@ -966,6 +1011,12 @@ async function formTests() {
       element.props.accept?.startsWith("image/"),
     );
     imageInput.props.ref.current = { click: () => imagePickerClicks++ };
+    node("overtime-overtimeContent").props.ref.current = {
+      focus(options) {
+        assert.equal(options.preventScroll, true);
+        reasonFocusCount++;
+      },
+    };
     const effects = pending;
     pending = [];
     effects.forEach((effect) => effect());
@@ -1163,21 +1214,13 @@ async function formTests() {
   assert.equal(average.props["aria-required"], "true");
   assert.equal(average.props.required, undefined);
   assert.equal(durationLabel(), "overtime.expectedHoursLabel 9.5");
-  assert.equal(node("overtime-overtimeContent").props.rows, 2);
+  assert.equal(node("overtime-overtimeContent").props.rows, 4);
   const ocrButton = () => byClass("overtime-ocr-fill").props;
   const reasonValue = () => node("overtime-overtimeContent").props.value;
-  assert.equal(ocrButton().disabled, true);
-  assert.equal(ocrButton().children, "OCR");
+  assert.equal(byClass("overtime-ocr-fill"), undefined);
   assert.equal(
-    ocrButton().icon.props.children.props.href,
-    "#icon-text-scan-ai",
-  );
-  assert.deepEqual(
-    Array.from(
-      byClass("overtime-reason-row").props.children,
-      ({ props }) => props.id ?? props.className,
-    ),
-    ["overtime-overtimeContent", "overtime-ocr-fill"],
+    byClass("overtime-reason-row").props.children.props.id,
+    "overtime-overtimeContent",
   );
   assert(!nodes().some((element) => element.type === "details"));
   change("start", "09:", "incomplete");
@@ -1267,6 +1310,17 @@ async function formTests() {
   assert(prevented);
   assert.equal(ocrRequests.length, 1, "pasting starts OCR automatically");
   assert.equal(ocrRequests[0].image, screenshot);
+  assert.equal(ocrButton().disabled, true);
+  assert.equal(ocrButton().children, "OCR");
+  assert.equal(
+    ocrButton().icon.props.children.props.href,
+    "#icon-text-scan-ai",
+  );
+  assert(
+    nodes(node("overtime-screenshot")).some(
+      (element) => element.props.className === "overtime-ocr-fill",
+    ),
+  );
   assert.equal(ocrButton().loading, true);
   assert.equal(ocrButton().disabled, true);
   const { filterChatScreenshot } = loader()("src/overtime/chat-screenshot.ts");
@@ -1283,8 +1337,15 @@ async function formTests() {
   assert.equal(ocrButton().disabled, false);
   ocrButton().onClick();
   render();
-  assert.equal(reasonValue(), "private requirement\n工单 A-123\n处理线上问题");
-  assert.equal(ocrButton().disabled, true);
+  assert.equal(reasonValue(), "工单 A-123处理线上问题");
+  assert.equal(reasonFocusCount, 1);
+  assert.equal(ocrButton().disabled, false);
+  change("overtimeContent", "手工修改");
+  ocrButton().onClick();
+  render();
+  assert.equal(reasonValue(), "工单 A-123处理线上问题");
+  assert.equal(reasonFocusCount, 2);
+  assert.equal(ocrButton().disabled, false);
   assert.equal(byClass("overtime-ocr-status"), undefined);
   assert(![...local.values()].join("").includes("工单 A-123"));
   change("overtimeContent", "private requirement");
@@ -1345,12 +1406,13 @@ async function formTests() {
     nodes(node("overtime-screenshot"))
       .filter((element) => element.type === "button")
       .map((button) => button.props["aria-label"]),
-    ["overtime.removeImage"],
+    ["overtime.removeImage", "overtime.ocrFill"],
   );
   const thumbnail = byClass("overtime-image-thumbnail");
   const previewModal = () =>
     nodes().find((element) => element.type === "modal");
   assert.equal(previewModal().props.open, false);
+  assert.equal(byClass("overtime-image-view"), undefined);
   thumbnail.props.onClick({ detail: 1 });
   render();
   assert.equal(previewModal().props.open, false);
@@ -1520,8 +1582,16 @@ async function formTests() {
   await settle();
   const ocrStatus = byClass("overtime-ocr-status").props;
   assert.equal(ocrStatus.hidden, false);
+  assert(
+    nodes(node("overtime-screenshot")).some(
+      (element) => element.props === ocrStatus,
+    ),
+  );
   assert(ocrStatus.children.includes("overtime.ocrFiltered"));
-  assert.equal(ocrButton().disabled, true);
+  assert.equal(ocrButton().disabled, false);
+  change("overtimeContent", "需要被重置");
+  ocrButton().onClick();
+  render();
   assert.equal(reasonValue(), "");
   fileChange("image/png,image/jpeg,image/webp", { image: { ...screenshot } });
   await settle();
@@ -1531,7 +1601,7 @@ async function formTests() {
   assert(removedOcr.signal.aborted);
   removedOcr.resolve({ text: "已移除截图的结果", filtered: false });
   await settle();
-  assert.equal(ocrButton().disabled, true);
+  assert.equal(byClass("overtime-ocr-fill"), undefined);
   assert.equal(reasonValue(), "");
   deferOcr = false;
   assert.deepEqual(footerActions()[0], replaceTemplateAction);
@@ -1903,13 +1973,21 @@ async function publishedTests() {
     const ocrButtonStyles = styles.match(
       /body \.editor \.overtime-ocr-fill\.ant-btn\s*\{([^}]*)\}/,
     )?.[1];
+    const ocrStatusStyles = styles.match(
+      /\.overtime-ocr-status\s*\{([^}]*)\}/,
+    )?.[1];
+    assert.ok(ocrStatusStyles);
+    assert.match(ocrStatusStyles, /position:\s*absolute/);
+    assert.match(ocrStatusStyles, /inset-inline-start:\s*5px/);
+    assert.match(ocrStatusStyles, /inset-block-end:\s*5px/);
     assert.ok(ocrButtonStyles);
-    assert.match(ocrButtonStyles, /align-self:\s*stretch/);
-    assert.match(ocrButtonStyles, /height:\s*auto/);
-    assert.match(ocrButtonStyles, /padding:\s*0 8px/);
-    assert.match(ocrButtonStyles, /display:\s*grid/);
-    assert.match(ocrButtonStyles, /place-content:\s*center/);
-    assert.match(ocrButtonStyles, /place-items:\s*center/);
+    assert.match(ocrButtonStyles, /position:\s*absolute/);
+    assert.match(ocrButtonStyles, /inset-inline-end:\s*5px/);
+    assert.match(ocrButtonStyles, /inset-block-end:\s*5px/);
+    assert.match(ocrButtonStyles, /height:\s*44px/);
+    assert.match(ocrButtonStyles, /width:\s*44px/);
+    assert.match(ocrButtonStyles, /flex-direction:\s*column/);
+    assert.match(ocrButtonStyles, /justify-content:\s*center/);
   }
   assert.match(
     css,
@@ -1960,7 +2038,7 @@ async function publishedTests() {
     css,
     /\.overtime-image-remove\.ant-btn\{position:absolute;inset-inline-end:5px;inset-block-start:5px;inline-size:32px;--ant-btn-bg-color-hover:\s*color-mix\(/,
   );
-  assert.match(css, /\.overtime-screenshot\{[^}]*block-size:120px/);
+  assert.match(css, /\.overtime-screenshot\{[^}]*block-size:96px/);
   assert.match(
     css,
     /\.overtime-screenshot\[data-has-image=(?:"false"|false)\]\{[^}]*justify-content:center;align-content:center/,
