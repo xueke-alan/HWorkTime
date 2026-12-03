@@ -760,6 +760,43 @@ async function run() {
   assert.equal(JSON.parse(f.values.get(key)).data.last_time, 5000);
   f.controller.dispose();
 
+  const portable = environment();
+  await portable.app.games.prepareArchive(["game-tamaweb"]);
+  let disk = JSON.stringify({ format: "tamaweb-1.15.3", data: progress });
+  let released = 0;
+  portable.app.games.pocketPetMedia.open = async () => ({
+    readSave: async () => disk,
+    async writeSave(previous, next) {
+      assert.equal(previous, disk);
+      disk = next;
+    },
+    release() {
+      released++;
+    },
+  });
+  await portable.launch();
+  await flush();
+  const importedFrame = portable.el("iframe");
+  const bridge = importedFrame.pocketHost;
+  assert.equal((await bridge.read(await bridge.openMedia())).pet.name, "小安");
+  assert.equal(JSON.parse(portable.values.get(key)).data.last_time, 1000);
+  importedFrame.pocketGame = {
+    save: () => bridge.write({ ...progress, last_time: 6000 }),
+  };
+  portable.editor.classList.add("is-settings-open");
+  await flush();
+  assert.equal(JSON.parse(disk).data.last_time, 6000);
+  assert.equal(released, 1);
+  portable.values.delete(key);
+  portable.editor.classList.remove("is-settings-open");
+  await flush();
+  const restoredBridge = portable.el("iframe").pocketHost;
+  assert.equal(
+    (await restoredBridge.read(await restoredBridge.openMedia())).last_time,
+    6000,
+  );
+  portable.controller.dispose();
+
   const pinnedMenu = environment({ pinned: true });
   await flush();
   const pendingPinnedGame = pinnedMenu.deferSource();

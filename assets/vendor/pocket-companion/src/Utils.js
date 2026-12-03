@@ -215,7 +215,7 @@ function downscaleImage(imageUrl, sizeX = 256, sizeY = 256, quality = 1) {
         const scaledCtx = scaledCanvas.getContext("2d");
 
         const image = new Image();
-        image.src = imageUrl;
+        image.src = PocketHost.asset(imageUrl);
         image.onload = () => {
             const imageAspect = image.width / image.height;
             const canvasAspect = sizeX / sizeY;

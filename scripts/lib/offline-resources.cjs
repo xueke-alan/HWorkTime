@@ -53,14 +53,16 @@ const gameEngines = {
 };
 
 function pocketCompanionAssets(root) {
+  const include = pocketMediaFilter(root);
+  const css = pocketDirectory + "/styles.css";
   const media = JSON.parse(
     fs.readFileSync(path.join(root, pocketDirectory, "media.json"), "utf8"),
   );
-  return media.ready
-    ? files(root, pocketDirectory, () => true).filter(pocketMediaFilter(root))
-    : ["index.html", "embedded.css", "boot.js", "media.json"].map(
-        (name) => pocketDirectory + "/" + name,
-      );
+  // Imported media uses the stylesheet embedded in offline-data.js, whose
+  // image and font references are resolved against the installed folder.
+  return files(root, pocketDirectory, () => true).filter(
+    (name) => include(name) && (media.ready || name !== css),
+  );
 }
 function extraGameAssets(root, name) {
   const extra = [];

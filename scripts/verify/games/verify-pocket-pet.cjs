@@ -35,7 +35,14 @@ class LocalScripts extends ResourceLoader {
   }
 }
 async function session(
-  { media, language = "zh-CN", online = false, failedFile, data = {} },
+  {
+    media,
+    language = "zh-CN",
+    online = false,
+    failedFile,
+    data = {},
+    direct = false,
+  },
   run,
 ) {
   let failure,
@@ -71,18 +78,55 @@ async function session(
   };
   const virtualConsole = new VirtualConsole();
   virtualConsole.on("jsdomError", (error) => {
+    if (direct && error.type === "css parsing") {
+      require("postcss").parse(error.detail);
+      return;
+    }
     failure ||= error;
   });
   const frame = { pocketHost: host };
-  const dom = new JSDOM(read("index.html"), {
-    url: base + "index.html",
-    resources: new LocalScripts(),
+  const offline = { WorkTimeApp: { games: {} } };
+  const directBase = "file:///offline/pocket/";
+  if (direct) {
+    vm.runInNewContext(read("offline-data.js"), offline);
+    vm.runInNewContext(read("offline-" + language + ".js"), offline);
+    host.offline = offline.WorkTimeApp.games.pocketOfflineData;
+    host.words = () => offline.WorkTimeApp.games.pocketOfflineWords[language];
+    host.codeURL = (file) => directBase + file;
+    host.openMedia = () => ({
+      url: (name) =>
+        Object.hasOwn(host.offline.manifest, name)
+          ? "blob:" + directBase + name
+          : undefined,
+    });
+  }
+  const resources = direct
+    ? new (class extends ResourceLoader {
+        fetch(url) {
+          assert.ok(url.startsWith(directBase), url);
+          return Promise.resolve(
+            Buffer.from(read(url.slice(directBase.length))),
+          );
+        }
+      })()
+    : new LocalScripts();
+  const dom = new JSDOM(direct ? host.offline.frame : read("index.html"), {
+    url: (direct ? directBase : base) + "index.html",
+    resources,
     runScripts: "dangerously",
     virtualConsole,
     beforeParse(window) {
       Object.defineProperty(window, "frameElement", { value: frame });
       Object.defineProperty(window.navigator, "onLine", { value: online });
       window.fetch = async (url) => {
+        if (direct) {
+          assert.match(
+            url,
+            /^blob:/,
+            "Direct file boot cannot fetch from disk",
+          );
+          return new Response("");
+        }
         const name = requestPath(url);
         requested.push(name);
         if (name === failedFile) return new Response("", { status: 404 });
@@ -947,6 +991,29 @@ async function main() {
     s.window.document.querySelector("#notice button").click();
     assert.equal(s.exits, 1);
     assert.equal(s.writes, 0);
+  });
+  await session({ media: true, direct: true }, async (s) => {
+    assert.deepEqual(s.requested, []);
+    assert.match(
+      s.window.document.querySelector("img[src*='tap_01']").src,
+      /^blob:/,
+    );
+    assert.match(
+      s.evaluate("App.getPreloadedResource('resources/img/ui/tap_01.png').src"),
+      /^blob:/,
+    );
+    const styles = [...s.window.document.querySelectorAll("style")].map(
+      (style) => style.textContent,
+    );
+    assert.ok(
+      styles.some((css) =>
+        css.includes(
+          "blob:" + "file:///offline/pocket/resources/font/PixelColeco.otf",
+        ),
+      ),
+    );
+    s.evaluate("App.handlers.open_main_menu()");
+    assert.ok(s.window.document.querySelector(".pocket-main-menu"));
   });
   let saved, arcadeRoutes, adultSprite;
   await session({ media: true }, async (s) => {

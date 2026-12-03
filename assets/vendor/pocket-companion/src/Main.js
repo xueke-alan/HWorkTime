@@ -61,7 +61,7 @@ class AudioChannel {
     }
     async load(path){
         try {
-            const response = await fetch(path);
+            const response = await fetch(PocketHost.asset(path));
             const arrayBuffer = await response.arrayBuffer();
             const audioBuffer = await this.audioContext.decodeAudioData(arrayBuffer);
             this.audioBufferCache.set(path, audioBuffer);

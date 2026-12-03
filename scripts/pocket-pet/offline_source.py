@@ -82,6 +82,29 @@ def localize_source(path, code):
     return code
 
 
+def use_local_media(path, code):
+    changes = {
+        "src/App.js": (
+            ('return this.resourceOverrides[res.replace(location.href, "")] || res;',
+             'return PocketHost.asset(this.resourceOverrides[res.replace(location.href, "")] || res);'),
+            ('Object.keys(config).forEach((key) => (audioElement[key] = config[key]));',
+             'Object.assign(audioElement, { ...config, src: PocketHost.asset(config.src) });'),
+        ),
+        "src/Main.js": (("fetch(path)", "fetch(PocketHost.asset(path))"),),
+        "src/Drawer.js": (("img.src = entity.image;", "img.src = PocketHost.asset(entity.image);"),),
+        "src/Activities.js": (
+            ("patternImage.src = 'resources/img/ui/lucky_ticket_pattern.png';",
+             "patternImage.src = PocketHost.asset('resources/img/ui/lucky_ticket_pattern.png');"),
+        ),
+        "src/Utils.js": (("image.src = imageUrl;", "image.src = PocketHost.asset(imageUrl);"),),
+    }
+    for original, replacement in changes.get(path, ()):
+        if original not in code:
+            raise ValueError(f"Missing media loading hook in {path}: {original}")
+        code = code.replace(original, replacement, 1)
+    return code
+
+
 def keep_media(path):
     return path not in {
         "resources/img/background/house/online_hub_01.png",

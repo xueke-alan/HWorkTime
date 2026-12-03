@@ -43,7 +43,7 @@ class Activities {
 
         // init
         const patternImage = new Image();
-        patternImage.src = 'resources/img/ui/lucky_ticket_pattern.png';
+        patternImage.src = PocketHost.asset('resources/img/ui/lucky_ticket_pattern.png');
         patternImage.onload = () => {
             const pattern = drawer.context.createPattern(patternImage, 'repeat');
             pattern.setTransform(new DOMMatrix().scale(1));

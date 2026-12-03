@@ -310,7 +310,7 @@ class Drawer {
     drawImmediate(entity) {
         if (entity.image) {
             let img = new Image();
-            img.src = entity.image;
+            img.src = PocketHost.asset(entity.image);
             entity.image = img;
         }
 

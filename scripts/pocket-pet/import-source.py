@@ -4,7 +4,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from offline_source import keep_media, localize_source
+from offline_source import keep_media, localize_source, use_local_media
 
 PIN = "7b4efb3ec7bb83b414c246a083d805949f81ecfa"
 ROOT = Path(__file__).resolve().parents[2]
@@ -122,7 +122,7 @@ for path in [*scripts, "styles.css", "themes.css",
     if path.endswith(".css"):
         # Font Awesome decorations always use their regular animation settings.
         code = re.sub(r'@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{(?:[^{}]|\{[^{}]*\})*\}', '', code)
-    write(path, code)
+    write(path, use_local_media(path, code))
 
 body = entry.split('<body class="theme-default">', 1)[1].split('<script src="resources/data')[0]
 body = re.sub(r'<div class="dom-shell".*?</div>', '', body, flags=re.S)

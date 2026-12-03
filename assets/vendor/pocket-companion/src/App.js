@@ -1366,7 +1366,7 @@ const App = {
     resourceOverrides: {},
     checkResourceOverride: function (res) {
         if (!res) return res;
-        return this.resourceOverrides[res.replace(location.href, "")] || res;
+        return PocketHost.asset(this.resourceOverrides[res.replace(location.href, "")] || res);
     },
     isTester: function () {
         if (App.settings.isTester) return true;
@@ -3690,7 +3690,7 @@ const App = {
     },
     playAdvancedSound: function (config) {
         const audioElement = new Audio();
-        Object.keys(config).forEach((key) => (audioElement[key] = config[key]));
+        Object.assign(audioElement, { ...config, src: PocketHost.asset(config.src) });
         audioElement.muted = !App.settings.playSound || !App.settings.playMusic;
         audioElement.play()?.catch?.(() => {});
 

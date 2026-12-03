@@ -36,6 +36,7 @@ function prepareAssets({ check = false } = {}) {
     root,
     write,
   );
+  require("../pocket-pet/prepare-offline.cjs").prepareOffline(root, write);
   // Embed pinned Tabler SVGs so controls also work on file://.
   const kitchen = require("../lib/emoji-kitchen.cjs");
   const artwork = kitchen.edition(root);
@@ -336,6 +337,7 @@ function prepareAssets({ check = false } = {}) {
         ),
       );
     else rules.push("assets/js/games/" + id + "-rules.js");
+    if (id === "pocket-pet") rules.push("assets/js/games/pocket-pet-media.js");
     if (id === "uno")
       rules.push(
         "assets/js/games/uno-ai.js",

@@ -33,8 +33,79 @@ const PocketHost = (() => {
       label();
     };
   }
+  const folder = notice.querySelector("#folder");
+  const importButton = notice.querySelector("#import");
+  const input = notice.querySelector("#media-zip");
+  const translateError = (error, fallback) =>
+    host.t(
+      ["invalidPack", "missingFiles", "saveConflict", "invalidSave"].includes(
+        error.message,
+      )
+        ? error.message
+        : fallback,
+    );
+  function showImport() {
+    if (!host.importZip) return;
+    const state = host.folderState();
+    folder.hidden = !state.supported || state.status === "available";
+    folder.textContent = host.t(
+      state.status === "permission" ? "authorizeFolder" : "chooseFolder",
+    );
+    importButton.hidden = state.status !== "available";
+    importButton.textContent = host.t("importPack");
+  }
+  async function setup(action, busy, fallback) {
+    folder.disabled = importButton.disabled = true;
+    status.textContent = host.t(busy);
+    try {
+      if (await action()) host.restart();
+      else status.textContent = host.t("unavailable");
+    } catch (error) {
+      fail(Error(translateError(error, fallback)));
+    } finally {
+      folder.disabled = importButton.disabled = false;
+      showImport();
+    }
+  }
+  folder.onclick = () =>
+    setup(() => host.chooseFolder(), "loading", "folderFailed");
+  importButton.onclick = () => input.click();
+  input.onchange = () => {
+    const file = input.files[0];
+    input.value = "";
+    if (file)
+      void setup(() => host.importZip(file), "importingPack", "importFailed");
+  };
+  let offline;
+  let localMedia;
+  const asset = (path) => {
+    if (!localMedia || typeof path !== "string") return path;
+    return localMedia.url(path.replace(/^\.\//, "")) || path;
+  };
+  const mediaMarkup = (markup) =>
+    localMedia && typeof markup === "string"
+      ? markup.replace(
+          /(<img\b[^>]*?\ssrc\s*=\s*)(["'])(.*?)\2/gi,
+          (match, prefix, quote, path) => prefix + quote + asset(path) + quote,
+        )
+      : markup;
+  function useMediaMarkup() {
+    // Upstream creates image markup in activity and menu templates throughout
+    // the game. This setter is scoped to the disposable game frame.
+    const innerHTML = Object.getOwnPropertyDescriptor(
+      Element.prototype,
+      "innerHTML",
+    );
+    Object.defineProperty(Element.prototype, "innerHTML", {
+      ...innerHTML,
+      set(markup) {
+        innerHTML.set.call(this, mediaMarkup(markup));
+      },
+    });
+  }
   const resourceError = (file) => Error(host.t("loadError", { file }));
   async function resource(path, json = true) {
+    if (offline) return offline.resources[path];
     try {
       const response = await fetch(path);
       if (response.ok) return await (json ? response.json() : response.text());
@@ -44,6 +115,7 @@ const PocketHost = (() => {
     throw resourceError(path);
   }
   async function vocabulary() {
+    if (offline) return host.words(locale);
     if (locale === "en") return {};
     if (locale === "zh-TW" || locale === "zh-HK")
       return resource(locale + ".json");
@@ -57,23 +129,62 @@ const PocketHost = (() => {
   }
   async function start() {
     if (!host) throw Error("请从口袋伙伴小窗打开游戏。");
+    try {
+      localMedia = await host.openMedia?.();
+    } catch (error) {
+      showImport();
+      throw Error(translateError(error, "folderFailed"));
+    }
+    offline = host.offline || (localMedia && (await host.offlineData()));
     const media = await resource("media.json");
-    if (!media.ready) throw Error(host.t("unavailable"));
-    if (media.menuIcons) {
+    if (!localMedia && (host.offline || !media.ready)) {
+      showImport();
+      throw Error(
+        host.t(
+          host.folderState && !host.folderState().supported
+            ? "unsupportedFolder"
+            : "unavailable",
+        ),
+      );
+    }
+    if (!localMedia && media.menuIcons) {
       document.documentElement.classList.add("pocket-sprite-menu");
       document.documentElement.style.setProperty(
         "--pocket-menu-sprite",
         'url("main-menu-icons.png")',
       );
     }
-    const data = host.read();
+    const data = await host.read(localMedia);
     const [markup, scripts, words] = await Promise.all([
       resource("screen.html", false),
       resource("scripts.json"),
       vocabulary(),
     ]);
-    const link = (file) =>
-      new Promise((resolve, reject) => {
+    const link = (file) => {
+      if (offline) {
+        const style = document.createElement("style");
+        style.textContent = offline.styles[file].replace(
+          /url\(\s*(?:["']([^"']+)["']|([^\s)]+))\s*\)/g,
+          (match, quoted, bare) => {
+            const reference = quoted || bare;
+            const source = host.codeURL(file);
+            const referenceURL = new URL(reference, source);
+            const root = host.codeURL("");
+            const name = referenceURL.href.startsWith(root)
+              ? decodeURIComponent(referenceURL.href.slice(root.length))
+              : "";
+            return (
+              'url("' + (localMedia?.url(name) || referenceURL.href) + '")'
+            );
+          },
+        );
+        document.head.insertBefore(
+          style,
+          document.querySelector("#embedded-style,link[href='embedded.css']"),
+        );
+        return Promise.resolve();
+      }
+      return new Promise((resolve, reject) => {
         const el = document.createElement("link");
         el.rel = "stylesheet";
         el.href = file;
@@ -84,6 +195,7 @@ const PocketHost = (() => {
           document.querySelector('link[href="embedded.css"]'),
         );
       });
+    };
     await Promise.all(
       [
         "themes.css",
@@ -93,7 +205,8 @@ const PocketHost = (() => {
       ].map(link),
     );
     document.body.className = "theme-default";
-    document.body.insertAdjacentHTML("beforeend", markup);
+    if (localMedia) useMediaMarkup();
+    document.body.insertAdjacentHTML("beforeend", mediaMarkup(markup));
     // Every batch is committed to the site archive in the same JS turn as App.save.
     let current = data;
     const commit = (next) => {
@@ -128,13 +241,19 @@ const PocketHost = (() => {
     for (const file of scripts) {
       await new Promise((resolve, reject) => {
         const script = document.createElement("script");
-        script.src = file;
+        script.src = offline ? host.codeURL(file) : file;
         script.onload = resolve;
         script.onerror = () => reject(resourceError(file));
         document.body.append(script);
       });
     }
   }
-  return { host, locale, start, fail, resourceError };
+  function saveStatus(key) {
+    const hint = document.querySelector("#save-status");
+    hint.hidden = !key;
+    hint.textContent = key ? host.t(key) : "";
+  }
+  window.PocketHostStatus = saveStatus;
+  return { host, locale, start, fail, resourceError, asset, saveStatus };
 })();
 PocketHost.start().catch(PocketHost.fail);

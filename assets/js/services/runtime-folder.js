@@ -644,8 +644,8 @@ WorkTimeApp.services.runtimeFolder = (() => {
         throw error;
     }
   }
-  // Disposable resources never request permission or alter media status.
-  async function withGameResources(action) {
+  // Background access never requests permission or changes folder status.
+  async function withLocalFiles(action) {
     await initialize();
     if (
       closed ||
@@ -661,6 +661,11 @@ WorkTimeApp.services.runtimeFolder = (() => {
       if (busy || imports || candidate || handle !== selected) return null;
       if ((await selected.queryPermission({ mode: "readwrite" })) !== "granted")
         return null;
+      return action(selected);
+    });
+  }
+  function withGameResources(action) {
+    return withLocalFiles(async (selected) => {
       const directory = await selected.getDirectoryHandle("game", {
         create: true,
       });
@@ -724,6 +729,7 @@ WorkTimeApp.services.runtimeFolder = (() => {
     authorize,
     write,
     getDirectory,
+    withLocalFiles,
     withGameResources,
     importFiles,
     get state() {
