@@ -258,6 +258,8 @@ WorkTimeApp.games.register({
       buildBoard();
       save();
       render();
+      viewport.scrollLeft = 0;
+      viewport.scrollTop = 0;
       syncClock();
       if (solved) result.focus("nonogram", "continue");
       else focusCell(0);
@@ -269,6 +271,8 @@ WorkTimeApp.games.register({
       clues = rules.clues(level);
       const n = data.size;
       const depth = (lines) => Math.max(1, ...lines.map((line) => line.length));
+      const rowClues = clues.rows.map((values) => values.join(" ") || "0");
+      const colDepth = depth(clues.cols);
       play.style.setProperty("--n", n);
       play.style.setProperty(
         "--row-units",
@@ -276,19 +280,24 @@ WorkTimeApp.games.register({
       );
       play.style.setProperty(
         "--col-units",
-        Math.max(1.3, depth(clues.cols) * 0.56 + 0.25),
+        Math.max(1.3, colDepth * 0.56 + 0.25),
       );
+      // Reserve room for clue text at the board's minimum font size.
+      play.style.setProperty(
+        "--row-clue-min",
+        Math.max(...rowClues.map((text) => text.length)) * 5 + 3 + "px",
+      );
+      play.style.setProperty("--col-clue-min", colDepth * 9 + 2 + "px");
       const fragment = document.createDocumentFragment();
       node(fragment, "span", "nonogram-corner").textContent = n + "×" + n;
-      const clue = (values) => (values.length ? values : [0]).join(" ");
       clues.cols.forEach((values) => {
         const el = node(fragment, "span", "nonogram-col");
-        el.textContent = clue(values).split(" ").join("\n");
+        el.textContent = values.join("\n") || "0";
         cols.push(el);
       });
       for (let r = 0; r < n; r++) {
         const el = node(fragment, "span", "nonogram-row");
-        el.textContent = clue(clues.rows[r]);
+        el.textContent = rowClues[r];
         rows.push(el);
         for (let c = 0; c < n; c++) {
           const cell = node(fragment, "button", "nonogram-cell");
@@ -352,6 +361,31 @@ WorkTimeApp.games.register({
       cells[i].tabIndex = 0;
       cells[i].focus({ preventScroll: true });
       highlight(i);
+    }
+    function revealCell(cell) {
+      // Keep keyboard navigation clear of the sticky clues in a scrolled board.
+      function scrollOffset(start, length, offset, span, gutter) {
+        return (
+          Math.min(0, start - offset - gutter) ||
+          Math.max(0, start + length - offset - span)
+        );
+      }
+      if (viewport.scrollWidth > viewport.clientWidth)
+        viewport.scrollLeft += scrollOffset(
+          cell.offsetLeft,
+          cell.offsetWidth,
+          viewport.scrollLeft,
+          viewport.clientWidth,
+          rows[0].offsetWidth,
+        );
+      if (viewport.scrollHeight > viewport.clientHeight)
+        viewport.scrollTop += scrollOffset(
+          cell.offsetTop,
+          cell.offsetHeight,
+          viewport.scrollTop,
+          viewport.clientHeight,
+          cols[0].offsetHeight,
+        );
     }
     function renderTools() {
       erase.textContent = common("erase");
@@ -541,8 +575,10 @@ WorkTimeApp.games.register({
         ArrowUp: i - n * Number(r > 0),
         ArrowDown: i + n * Number(r < n - 1),
       };
-      if (Object.hasOwn(moves, e.key)) focusCell(moves[e.key]);
-      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z")
+      if (Object.hasOwn(moves, e.key)) {
+        focusCell(moves[e.key]);
+        revealCell(cells[selected]);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z")
         undoEdit();
       else if ([" ", "x", "X", "Delete", "Backspace"].includes(e.key)) {
         if (!e.repeat)

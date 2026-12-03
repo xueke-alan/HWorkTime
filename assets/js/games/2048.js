@@ -5,11 +5,27 @@ WorkTimeApp.games.register({
   descriptionKey: "games.puzzleDescription",
   icon: "game-2048",
   create({ container, signal }) {
-    const gameStorage = WorkTimeApp.services.gameArchive.session();
+    const gameId = "game-2048";
+    const archive = WorkTimeApp.services.gameArchive;
+    const gameStorage = archive.session();
     const rules = WorkTimeApp.games.rules2048;
     const compat = WorkTimeApp.ui.animationCompat;
-    const key = "worktime.games.2048.v1";
+    const key = archive.keys[gameId];
     const t = (name) => WorkTimeApp.i18n.t("games.puzzle." + name);
+    const pendingAchievements = new Set();
+    let winningTrophy = false,
+      announcedTiers = [],
+      achievementTimer;
+    function recordAchievements(values) {
+      for (const tier of archive.earnedAchievements(gameId, values))
+        pendingAchievements.add(tier);
+    }
+    function achievementText(tier) {
+      const translate = WorkTimeApp.i18n.t;
+      return translate("games.achievements.justUnlocked", {
+        trophy: translate("games.achievements." + tier),
+      });
+    }
     let state,
       previous = null,
       best = 0,
@@ -39,6 +55,7 @@ WorkTimeApp.games.register({
       if (saved) {
         ({ state, previous, best, aiBest, elapsed } = saved);
         awaitingResume = true;
+        if (!saved.aiDemo) recordAchievements(state.board);
       }
       savedElapsed = elapsed;
       if (saved?.aiDemo) {
@@ -159,6 +176,7 @@ WorkTimeApp.games.register({
           playerSave = null;
           demonstrating = false;
           aiSteps = 0;
+          recordAchievements(state.board);
         } else {
           if (confirmationAction === "ai") {
             if (!demonstrating)
@@ -253,6 +271,8 @@ WorkTimeApp.games.register({
     const notice = node("div", "game-notice", root);
     const aiNotice = node("p", "puzzle-status", notice);
     aiNotice.setAttribute("role", "status");
+    const achievementNotice = node("p", "puzzle-achievement", notice);
+    achievementNotice.setAttribute("role", "status");
     const warning = node("p", "puzzle-save-warning", notice);
     warning.setAttribute("role", "status");
     function currentElapsed() {
@@ -288,12 +308,13 @@ WorkTimeApp.games.register({
       paintTime();
     }
     function saveClock() {
-      if (currentElapsed() !== savedElapsed) save();
+      if (pendingAchievements.size || currentElapsed() !== savedElapsed) save();
     }
     function save() {
       const time = currentElapsed();
+      let unlocked = [];
       try {
-        gameStorage.setItem(
+        unlocked = gameStorage.setItem(
           key,
           JSON.stringify({
             version: 1,
@@ -301,14 +322,37 @@ WorkTimeApp.games.register({
             aiBest,
             elapsed: time,
             aiDemo: demonstrating ? { state, steps: aiSteps } : null,
+            ...(pendingAchievements.size && {
+              achievements: [...pendingAchievements],
+            }),
           }),
         );
+        pendingAchievements.clear();
         savedElapsed = time;
         saveFailed = false;
       } catch {
         saveFailed = true;
       }
       warning.hidden = !saveFailed;
+      if (unlocked.length) announceAchievements(unlocked);
+    }
+    function paintAchievementNotice() {
+      const message = announcedTiers.map(achievementText).join(" · ");
+      if (achievementNotice.textContent !== message)
+        achievementNotice.textContent = message;
+    }
+    function announceAchievements(tiers) {
+      const atWin = !demonstrating && rules.won(state);
+      if (atWin && tiers.includes("bronze")) winningTrophy = true;
+      const visibleTiers = tiers.filter((tier) => !atWin || tier !== "bronze");
+      if (!visibleTiers.length || signal.aborted) return;
+      announcedTiers = [...announcedTiers, ...visibleTiers];
+      paintAchievementNotice();
+      clearTimeout(achievementTimer);
+      achievementTimer = setTimeout(() => {
+        announcedTiers = [];
+        paintAchievementNotice();
+      }, 4200);
     }
     function paintTile(element, value) {
       element.textContent = value || "";
@@ -384,6 +428,7 @@ WorkTimeApp.games.register({
       });
       const won = rules.won(state),
         lost = rules.lost(state.board);
+      if (!won) winningTrophy = false;
       overlay.hidden =
         !awaitingResume &&
         (demonstrating || moving || confirming || (!won && !lost));
@@ -403,7 +448,10 @@ WorkTimeApp.games.register({
         resultView.update({
           game: "puzzle",
           title: t(won ? "won" : "lost"),
-          detail: t(won ? "wonHint" : "lostHint"),
+          detail:
+            won && winningTrophy
+              ? t("wonHint") + " · " + achievementText("bronze")
+              : t(won ? "wonHint" : "lostHint"),
           actions,
         });
       }
@@ -414,7 +462,11 @@ WorkTimeApp.games.register({
         " · " +
         t("score") +
         " " +
-        state.score;
+        state.score +
+        (won && winningTrophy && !moving
+          ? " · " + achievementText("bronze")
+          : "");
+      paintAchievementNotice();
       warning.hidden = !saveFailed;
       warning.textContent = t("saveFailed");
     }
@@ -541,6 +593,12 @@ WorkTimeApp.games.register({
       } else {
         previous = result.previous;
         best = Math.max(best, state.score);
+        if (!automatic)
+          recordAchievements(
+            result.paths
+              .filter((path) => path.merged)
+              .map((path) => state.board[path.to]),
+          );
         elapsed ??= 0;
         syncClock();
       }
@@ -634,6 +692,7 @@ WorkTimeApp.games.register({
       "abort",
       () => {
         paused = true;
+        clearTimeout(achievementTimer);
         stopAI();
         clearPointer();
         stopMotion();
@@ -670,6 +729,7 @@ WorkTimeApp.games.register({
       },
       dispose() {
         disposed = true;
+        clearTimeout(achievementTimer);
         stopAI();
         clearPointer();
         stopMotion();

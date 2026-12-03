@@ -12,19 +12,18 @@
   --rail-width: clamp(9rem, 24cqw, 15.5rem);
   --rail-gap: 10px;
   --board-space: calc(100cqw - var(--rail-width) - var(--rail-gap));
-  --unit: min(
+  --fit-unit: min(
     5.5rem,
     calc((var(--board-space) - 2px) / (var(--n) + var(--row-units))),
-    calc((100cqh - 2px) / (var(--n) + var(--col-units)))
+    calc((var(--board-space) - 2px - var(--row-clue-min)) / var(--n)),
+    calc((100cqh - 2px) / (var(--n) + var(--col-units))),
+    calc((100cqh - 2px - var(--col-clue-min)) / var(--n))
   );
-  --board-width: min(
-    var(--board-space),
-    calc(var(--unit) * (var(--n) + var(--row-units)))
-  );
-  --board-height: min(
-    100cqh,
-    calc(var(--unit) * (var(--n) + var(--col-units)))
-  );
+  --unit: max(10px, var(--fit-unit));
+  --left: max(calc(var(--unit) * var(--row-units)), var(--row-clue-min));
+  --top: max(calc(var(--unit) * var(--col-units)), var(--col-clue-min));
+  --board-width: min(var(--board-space), calc(var(--unit) * var(--n) + var(--left)));
+  --board-height: min(100cqh, calc(var(--unit) * var(--n) + var(--top)));
   display: grid;
   grid-template-columns: var(--board-width) var(--rail-width);
   grid-template-rows: minmax(0, max-content);
@@ -103,8 +102,6 @@
   min-height: 0;
 }
 .nonogram-frame {
-  --left: calc(var(--unit) * var(--row-units));
-  --top: calc(var(--unit) * var(--col-units));
   width: 100%;
   height: var(--board-height);
   position: relative;
@@ -116,9 +113,11 @@
 .nonogram-viewport {
   width: 100%;
   height: 100%;
-  overflow: hidden;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 .nonogram-board {
+  position: relative;
   width: max-content;
   display: grid;
   grid-template-columns: var(--left) repeat(var(--n), var(--unit));
@@ -189,8 +188,6 @@
   box-shadow: none;
   cursor: crosshair;
   touch-action: none;
-  scroll-margin-inline-start: var(--left);
-  scroll-margin-block-start: var(--top);
 }
 .game-nonogram .nonogram-cell.group-left {
   border-left: 1px solid #526876;

@@ -376,6 +376,7 @@ function fixture() {
         "right-sidebar-motion.js": "createRightSidebarMotion",
         "sidebar-panels.js": "createSidebarPanels",
         "reader.js": "reader",
+        "vocabulary.js": "vocabulary",
         "sidebar-apps.js": "createSidebarApps",
         "agenda-layout.js": "createAgendaLayout",
       }[path.basename(file)];
@@ -385,7 +386,9 @@ function fixture() {
           context,
           { filename: file },
         );
-      const bundle = ["reader", "createSidebarApps"].includes(property)
+      const bundle = ["reader", "vocabulary", "createSidebarApps"].includes(
+        property,
+      )
         ? "view-runtime"
         : property === "createAgendaLayout"
           ? "agenda-feature"

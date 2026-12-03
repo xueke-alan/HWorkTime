@@ -82,15 +82,28 @@ WorkTimeApp.games.mahjongRules = (() => {
           new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
           (n) => n.toString(16).padStart(2, "0"),
         ).join("") === sha256;
-      let data = await (
-        await cache?.match(cacheKey).catch(() => null)
-      )?.arrayBuffer();
+      const local =
+        localFiles?.get(key) ?? localFiles?.get(key.split("/").at(-1));
+      // A controlled HTTP page can reuse the run-folder copy through the worker.
+      const model =
+        !local &&
+        /^https?:$/.test(url.protocol) &&
+        /\.onnx(?:\.\d+)?$/.test(key) &&
+        globalThis.navigator?.serviceWorker?.controller
+          ? await fetch(url, { signal }).catch(() => null)
+          : null;
+      signal.throwIfAborted();
+      const managed =
+        model?.ok && model.headers.has("X-WorkTime-Model-Resource");
+      let data = managed
+        ? null
+        : await (await cache?.match(cacheKey).catch(() => null))?.arrayBuffer();
       if (!(await valid(data))) {
-        const local =
-          localFiles?.get(key) ?? localFiles?.get(key.split("/").at(-1));
-        const response = local
-          ? new Response(local)
-          : await fetch(url, { signal });
+        const response = model?.ok
+          ? model
+          : local
+            ? new Response(local)
+            : (model ?? (await fetch(url, { signal })));
         if (!response.ok) throw Error(key + " · HTTP " + response.status);
         const buffer = new Uint8Array(size),
           reader = response.body.getReader();
@@ -105,7 +118,7 @@ WorkTimeApp.games.mahjongRules = (() => {
         data = buffer.buffer;
         if (count !== size || !(await valid(data)))
           throw Error(key + " · SHA-256");
-        if (cache)
+        if (cache && !response.headers.has("X-WorkTime-Model-Resource"))
           await cache.put(cacheKey, new Response(data)).catch(() => {});
       }
       output[key] = data;

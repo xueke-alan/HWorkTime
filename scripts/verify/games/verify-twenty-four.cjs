@@ -45,6 +45,7 @@ for (const lang of ["zh-CN", "en", "zh-TW", "zh-HK", "ja", "ko"]) {
     "games.jump.again",
   ])
     assert.ok(loc[k], lang + ": " + k);
+  assert.equal(loc["games.twentyFour.time"], undefined, lang);
 }
 app.i18n = {
   t: (key, args = {}) =>
@@ -70,9 +71,6 @@ for (let i = 0; i < 128; i++) {
   counts.add(solvedCount(s.deck));
 }
 assert.deepEqual([...counts].sort(), [11, 12, 13]);
-assert.equal(r.limit(1), 360000);
-assert.equal(r.limit(2), 345000);
-assert.equal(r.limit(99), 180000);
 const perfect = ordered.slice();
 [perfect[5], perfect[20]] = [perfect[20], perfect[5]];
 assert.equal(solvedCount(perfect), 13);
@@ -155,9 +153,7 @@ Object.assign(
 );
 const key = archive.keys[id],
   stored = () => JSON.parse(storage.getItem(key));
-let now = 0;
 Object.assign(f.context, {
-  performance: { now: () => now },
   setTimeout: f.window.setTimeout,
   clearTimeout: f.window.clearTimeout,
 });
@@ -171,7 +167,6 @@ f.Node.prototype.replaceChildren = function (...nodes) {
   this.append(...nodes);
 };
 function tick(ms) {
-  now += ms;
   f.advance(ms);
 }
 function mount() {
@@ -209,9 +204,9 @@ const lives = () =>
 assert.deepEqual(
   f.root
     .querySelector(".twenty-four-rail")
-    .children.slice(0, 6)
+    .children.slice(0, 5)
     .map((el) => el.dataset.stat),
-  ["level", "total", "time", "lives", "points", "best"],
+  ["level", "total", "lives", "points", "best"],
 );
 assert.deepEqual(
   f.root
@@ -264,8 +259,11 @@ for (let i = 0; i < 4; i++) {
 }
 tick(220);
 assert.equal(view.action("skip").disabled, false);
-tick(1000);
-assert.equal(stored().state.remaining, 359000);
+const beforeWaiting = stored();
+assert.equal(f.timers.size, 0);
+tick(600000);
+assert.deepEqual(stored(), beforeWaiting);
+assert.equal(view.action("skip").disabled, false);
 view.click("card-0");
 view.click("+");
 view.click("card-1");
@@ -356,60 +354,78 @@ tick(0);
 for (let stage = 1; stage <= 4; stage++) tick(220);
 assert.equal(stock().classList.contains("is-empty"), true);
 view.close();
-// Last hand is A,2,3,4. Final multiply either beats the clock or is too late.
-for (const late of [true, false]) {
-  const s = round();
-  s.deck = [...perfect.slice(4), ...perfect.slice(0, 4)];
-  s.level = 2;
-  s.openingLives = 1;
-  s.outcomes = Array(12).fill(true);
-  s.remaining = 20;
-  s.moves = [
-    [0, "×", 1],
-    [0, "×", 2],
-  ];
-  storage.setItem(key, JSON.stringify(packed(s)));
-  view = mount();
-  assert.equal(stock().classList.contains("is-empty"), true);
-  assert.deepEqual(lives(), [false, true]);
-  view.click("pause");
-  view.click("card-0");
-  view.click("×");
-  now += late ? 20 : 19; // deliver the click before the queued timer fires
-  view.click("card-3");
-  tick(30);
-  assert.ok(f.root.querySelector(".twenty-four-result").hidden);
-  tick(260);
-  assert.equal(f.effects.at(-1).element, discard());
-  tick(420);
-  assert.equal(f.root.querySelector(".twenty-four-result").hidden, false);
-  assert.equal(stock().children[0].textContent, "13");
-  const result = stored();
-  assert.equal(r.total(result.state), late ? 12 : 15);
-  assert.equal(result.best, late ? 12 : 15);
-  assert.deepEqual(lives(), [!late, true]);
-  assert.equal(stat("points").children[1].textContent, late ? "12" : "15");
-  view.close();
-  view = mount();
-  assert.deepEqual(stored(), result);
-  view.click("advance");
-  assert.equal(stored().state.bank, late ? 12 : 15);
-  assert.equal(stored().state.level, 3);
-  view.close();
-}
+// Resume an old save with 20 ms left and solve its final A,2,3,4 hand.
+const legacy = round();
+legacy.deck = [...perfect.slice(4), ...perfect.slice(0, 4)];
+legacy.level = 2;
+legacy.openingLives = 1;
+legacy.outcomes = Array(12).fill(true);
+legacy.remaining = 20;
+legacy.moves = [
+  [0, "×", 1],
+  [0, "×", 2],
+];
+storage.setItem(key, JSON.stringify(packed(legacy)));
+view = mount();
+assert.equal(Object.hasOwn(stored().state, "remaining"), false);
+assert.deepEqual(stored().state.moves, legacy.moves);
+assert.equal(stock().classList.contains("is-empty"), true);
+assert.deepEqual(lives(), [false, true]);
+view.click("pause");
+view.click("card-0");
+view.click("×");
+tick(600000);
+view.click("card-3");
+assert.ok(f.root.querySelector(".twenty-four-result").hidden);
+tick(260);
+assert.equal(f.effects.at(-1).element, discard());
+tick(420);
+assert.equal(f.root.querySelector(".twenty-four-result").hidden, false);
+assert.equal(stock().children[0].textContent, "13");
+const result = stored();
+assert.equal(r.total(result.state), 15);
+assert.equal(result.best, 15);
+assert.deepEqual(lives(), [true, true]);
+assert.equal(stat("points").children[1].textContent, "15");
+view.close();
+view = mount();
+assert.deepEqual(stored(), result);
+view.click("advance");
+assert.equal(stored().state.bank, 15);
+assert.equal(stored().state.level, 3);
+view.close();
 const final = round();
 Object.assign(final, {
   level: 2,
   openingLives: 1,
   bank: 7,
   outcomes: Array(9).fill(true),
-  remaining: 100,
 });
+const expired = { ...final, remaining: 0 };
+const expiredSave = archive.normalize(id, { ...packed(expired), best: 16 });
+assert.deepEqual(copy(expiredSave.state.outcomes), [
+  ...final.outcomes,
+  false,
+  false,
+  false,
+  false,
+]);
+assert.equal(r.lives(expiredSave.state), 0);
+assert.equal(r.total(expiredSave.state), 16);
+
 storage.setItem(key, JSON.stringify(packed(final)));
 view = mount();
 assert.deepEqual(lives(), [false, true]);
 view.click("pause");
-tick(100);
+for (let i = 0; i < 4; i++) {
+  view.click("skip");
+  if (i === 3) break;
+  tick(260);
+  tick(0);
+  for (let stage = 1; stage <= 4; stage++) tick(220);
+  assert.deepEqual(lives(), [false, true]);
+  assert.equal(f.root.querySelector(".twenty-four-result").hidden, true);
+}
 tick(260);
 tick(420);
 assert.deepEqual(lives(), [false, false]);
@@ -422,5 +438,5 @@ assert.equal(stored().best, 16);
 assert.equal(stored().highestLevel, 2);
 view.close();
 console.log(
-  "24-point decks, exact arithmetic, 0–15 scoring, jokers, timed sessions, archive, and all six locales passed.",
+  "24-point decks, exact arithmetic, 0–15 scoring, jokers, untimed play, legacy saves, and all six locales passed.",
 );

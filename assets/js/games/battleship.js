@@ -321,6 +321,8 @@ WorkTimeApp.games.register({
     }
     function placement() {
       const layout = node(root, "div", "sea-layout sea-placement");
+      if (state.mode === "local")
+        layout.dataset.player = String(state.turn + 1);
       const panel = node(layout, "div", "sea-card");
       node(panel, "h3", "", t("placing", { side: player(state.turn) }));
       node(panel, "p", "", t("placementHelp"));

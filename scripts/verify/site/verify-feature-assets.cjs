@@ -8,12 +8,70 @@ const root = path.resolve(__dirname, "../../..");
 const definitions = require("../../../src/features/manifest.json");
 const { MAX_CORE_BYTES } = require("../../lib/offline-shell.cjs");
 
+async function verifyLocaleIsolation() {
+  const requests = [];
+  const warmups = [];
+  const catalogs = { "zh-CN": {}, en: {} };
+  const document = new EventTarget();
+  document.documentElement = {};
+  document.querySelectorAll = () => [];
+  const app = {
+    data: {
+      locales: catalogs,
+      languages: [{ id: "zh-CN" }, { id: "en" }],
+    },
+    services: {
+      assets: {
+        async script(file, options) {
+          const [, group, language] = file.match(
+            /\/runtime\/([^/]+)\/([^/]+)\.js$/,
+          );
+          const key = group + "/" + language;
+          if (options?.fetchPriority === "low") warmups.push(key);
+          else requests.push(key);
+          if (group === "music") throw Error("Music package unavailable");
+          catalogs[language]["games.title"] = language;
+        },
+      },
+    },
+  };
+  vm.runInNewContext(
+    fs.readFileSync(path.join(root, "assets/js/i18n.js"), "utf8"),
+    {
+      WorkTimeApp: app,
+      navigator: { language: "zh-CN" },
+      document,
+      Event,
+      CustomEvent,
+    },
+  );
+  const { i18n } = app;
+  await i18n.ready;
+  await assert.rejects(i18n.loadModule("music"), /Music package unavailable/);
+  await i18n.prewarmModule("games");
+  assert.deepEqual(warmups, ["games/zh-CN"]);
+  await i18n.setLanguage("en");
+  assert.deepEqual(
+    requests,
+    ["music/zh-CN"],
+    "Warming keeps the module inactive",
+  );
+  await i18n.loadModule("games");
+  assert.equal(i18n.t("games.title"), "en");
+  assert.deepEqual(requests, ["music/zh-CN", "games/zh-CN", "games/en"]);
+}
+
 async function verifyLoader() {
   const calls = [];
+  const secondaryRuntime = "assets/js/ui/secondary-runtime.min.js";
   let valid = false;
   let fail = false;
+  let priority = "high";
+  let waitForActivity = async () => {};
   const context = vm.createContext({
     exports: {},
+    location: { protocol: "https:" },
+    navigator: { connection: { saveData: false, effectiveType: "4g" } },
     require: (name) => {
       if (name === "./manifest.json") return { default: definitions };
       if (name === "../media/music-entry")
@@ -28,6 +86,10 @@ async function verifyLoader() {
             calls.push("vocabulary-view");
           },
         };
+      if (name === "../games/menu") {
+        calls.push("game-menu-view");
+        return { renderGameMenu() {}, mountGameToolbar() {} };
+      }
       throw Error("Unexpected view " + name);
     },
     document: {
@@ -38,11 +100,20 @@ async function verifyLoader() {
       },
     },
     WorkTimeApp: {
+      ui: {},
       services: {
+        backgroundActivity: {
+          whenIdle: (options) => waitForActivity(options),
+        },
         assets: {
+          async whenIdle() {
+            calls.push("asset-idle");
+          },
           async script(file, options) {
             calls.push(file);
-            assert.equal(options.fetchPriority, "high");
+            assert.equal(options.fetchPriority, priority);
+            if (file === secondaryRuntime)
+              throw Error("Settings runtime unavailable");
             if (fail && file.endsWith("/fsrs.js"))
               throw Error("Missing prerequisite");
             if (options.validate && !options.validate())
@@ -50,6 +121,7 @@ async function verifyLoader() {
           },
           async style(file, options) {
             calls.push(file);
+            assert.equal(options.fetchPriority, priority);
             assert.equal(options.before, null);
           },
         },
@@ -57,6 +129,9 @@ async function verifyLoader() {
       i18n: {
         async loadModule(group) {
           calls.push(group);
+        },
+        async prewarmModule(group) {
+          calls.push("warm-" + group);
         },
       },
     },
@@ -84,7 +159,7 @@ async function verifyLoader() {
       calls.includes("music") &&
       calls.includes(music.style),
   );
-  assert(calls.includes("assets/js/ui/secondary-runtime.min.js"));
+  assert(!calls.includes(secondaryRuntime));
   valid = true;
   await load("music", { validate: () => valid });
 
@@ -106,6 +181,50 @@ async function verifyLoader() {
   );
   assert(calls.indexOf("style-ready") < calls.indexOf(vocabulary.runtime));
   assert.equal(calls.at(-1), vocabulary.runtime);
+
+  calls.length = 0;
+  const signal = new AbortController().signal;
+  const warm = (background = signal) => load("game-menu", { background });
+  context.navigator.connection.saveData = true;
+  await warm();
+  assert.deepEqual(calls, [], "Respect data saver");
+  context.navigator.connection.saveData = false;
+  context.navigator.connection.effectiveType = "2g";
+  await warm();
+  assert.deepEqual(calls, [], "Skip slow connections");
+  context.navigator.connection.effectiveType = "4g";
+  const cancelled = new AbortController();
+  waitForActivity = ({ signal }) =>
+    new Promise((resolve, reject) =>
+      signal.addEventListener("abort", () => reject(signal.reason), {
+        once: true,
+      }),
+    );
+  const waiting = warm(cancelled.signal);
+  cancelled.abort();
+  await assert.rejects(waiting, { name: "AbortError" });
+  assert.deepEqual(calls, [], "Cancellation leaves queued assets untouched");
+
+  priority = "low";
+  waitForActivity = async (options) => {
+    assert.equal(options.signal, signal);
+    calls.push("activity-idle");
+  };
+  await warm();
+  const menu = definitions["game-menu"];
+  assert.deepEqual(calls.slice(0, 3), [
+    "activity-idle",
+    "asset-idle",
+    "activity-idle",
+  ]);
+  assert(calls.includes("warm-games") && !calls.includes("games"));
+  assert(calls.includes(menu.style) && !calls.includes("game-menu-view"));
+  assert.equal(calls.at(-1), menu.runtime);
+  priority = "high";
+  calls.length = 0;
+  await load("game-menu");
+  assert(calls.includes("games") && !calls.includes("activity-idle"));
+  assert(calls.includes("game-menu-view"));
 }
 
 function verifyArtifacts() {
@@ -187,6 +306,7 @@ function verifyArtifacts() {
 }
 
 verifyLoader()
+  .then(verifyLocaleIsolation)
   .then(verifyArtifacts)
   .catch((error) => {
     console.error(error);

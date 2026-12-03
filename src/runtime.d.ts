@@ -139,6 +139,7 @@ declare global {
       };
       assets: {
         url(path: string): string;
+        whenIdle(options?: { signal?: AbortSignal }): Promise<void>;
         script(
           path: string,
           options?: {
@@ -151,8 +152,16 @@ declare global {
           options?: { fetchPriority?: "high" | "low"; before?: Element | null },
         ): Promise<void>;
       };
+      backgroundActivity: {
+        whenIdle(options?: { signal?: AbortSignal }): Promise<void>;
+      };
       gameArchive: {
-        progressSummary(id: string): { kind: string; value?: number };
+        achievements(id: string): {
+          tier: string;
+          target: number;
+          requirementKey: string;
+          unlocked: boolean;
+        }[];
       };
       backup: {
         MAX_BYTES: number;
@@ -186,6 +195,7 @@ declare global {
     };
     i18n: {
       loadModule(group: string): Promise<void>;
+      prewarmModule(group: string): Promise<void>;
       setTranslator(
         fn: (key: string, values: Record<string, string | number>) => string,
       ): void;

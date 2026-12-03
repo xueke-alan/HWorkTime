@@ -30,6 +30,7 @@ export const ChecksIcon = spriteIcon("#icon-checks");
 export const AdjustmentsPlusIcon = spriteIcon("#icon-adjustments-plus");
 export const ClockEditIcon = spriteIcon("#icon-clock-edit");
 export const SpinnerIcon = spriteIcon("#icon-progress-activity");
+export const TrophyIcon = spriteIcon("#icon-trophy");
 export const ArrowCircleUpRightIcon = spriteIcon("#icon-arrow-circle-up-right");
 export const ArrowCounterClockwiseIcon = spriteIcon("#icon-restart-alt");
 export const ArrowLeftIcon = spriteIcon("#icon-arrow-back");

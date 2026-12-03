@@ -183,7 +183,7 @@ async function verifyStudyQueue() {
     (node) =>
       node.type === "ExpressionStatement" &&
       node.expression.type === "AssignmentExpression",
-  ).expression.right.callee;
+  ).expression.right;
   const entries = [
     { id: "uk-only" },
     { id: "us-only" },
@@ -255,6 +255,7 @@ async function verifyStudyQueue() {
     viewedEntry: entries[2],
     viewedBook: "cet6",
     wordReturn: "book",
+    selectedDetailTab: undefined,
     revealAnimation: false,
     localFor: () => ({ value: record }),
     headerProps: () => ({ mode: "recall", revealed: true }),
@@ -277,9 +278,18 @@ async function verifyStudyQueue() {
   scope.study(false, {});
   assert.equal(page.meaning, record.bookMeanings.toefl);
   assert.equal(page.details.local.senses, record.senses);
+  assert.equal(page.details.selectedTab, undefined);
+  page.details.onSelectTab("dictionaryCollocations");
+
+  scope.current = entries[1];
+  scope.study(false, {});
+  assert.equal(page.details.entry, entries[1]);
+  assert.equal(page.details.selectedTab, "dictionaryCollocations");
+  scope.current = entries[2];
 
   scope.study(true, {});
   assert.equal(page.meaning, record.bookMeanings.cet6);
+  assert.equal(page.details.selectedTab, "dictionaryCollocations");
   scope.wordReturn = "books";
   scope.study(true, {});
   assert.equal(page.meaning, record.bookMeanings.toefl);

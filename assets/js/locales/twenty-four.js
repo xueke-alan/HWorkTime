@@ -18,7 +18,6 @@
       "이번 덱 점수",
     ],
     total: ["总分数", "總分數", "Total score", "合計点", "총점"],
-    time: ["时间", "時間", "Time left", "残り時間", "남은 시간"],
     stock: [
       "剩余 {n} 手待发",
       "剩餘 {n} 手待發",
@@ -141,11 +140,11 @@
       "조커를 지켰습니다",
     ],
     help: [
-      "依次选择一张牌、运算符和另一张牌。每张牌恰用一次，最后得到 24 即答对。A 为 1，J、Q、K 为 11、12、13，允许分数和负数。每副 13 手，至少 11 手有解。可以撤销或放弃当前手牌。每关限时从 6 分钟起，每关缩短 15 秒，最短 3 分钟。时间耗尽按已答对的手数结算。答对 0～10 手失去一张王，11～12 手保命，13 手得 15 分并补回一张王。其余每手答对得 1 分。两张王都失去时结束。",
-      "依序選擇一張牌、運算符號和另一張牌。每張牌恰用一次，最後得到 24 即答對。A 為 1，J、Q、K 為 11、12、13，允許分數和負數。每副 13 手，至少 11 手有解。可以復原或放棄目前手牌。每關限時從 6 分鐘起，每關縮短 15 秒，最短 3 分鐘。時間耗盡時按答對手數結算。答對 0～10 手失去一張王，11～12 手保命，13 手得 15 分並補回一張王。其餘每手答對得 1 分。兩張王都失去時結束。",
-      "Choose a card, an operator, then another card. Use all four cards once to make 24. A is 1 and J, Q, K are 11, 12, 13. Fractions and negatives are allowed. At least 11 of the 13 hands can be solved. Undo or skip at any time during play. The first level gives six minutes. Each new level cuts 15 seconds down to three minutes. When time runs out, solved hands count. Solve up to 10 to lose a joker, or 11–12 to keep your lives. Each solved hand earns one point. A perfect 13 earns 15 points and restores one missing joker. Lose both jokers and the run ends.",
-      "カード、演算子、次のカードの順に選び、4枚を1回ずつ使って24を作ります。Aは1、J・Q・Kは11・12・13。分数と負数も使えます。13問中11問以上は解けます。一手戻すかパスもできます。制限時間は6分から始まり、各レベルで15秒ずつ短くなり、最短3分です。時間切れでも正解は有効です。10問以下でジョーカーを1枚失い、11～12問で維持します。通常は1問1点。全13問正解で15点となり、失ったジョーカーが1枚戻ります。2枚とも失うと終了です。",
-      "카드, 연산자, 두 번째 카드 순서로 선택해 네 장을 한 번씩 사용하여 24를 만드세요. A는 1, J·Q·K는 11·12·13입니다. 분수와 음수도 사용할 수 있습니다. 13문제 중 최소 11문제에 해가 있습니다. 한 수를 취소하거나 패를 포기할 수 있습니다. 제한 시간은 6분부터 레벨마다 15초씩 줄어 최소 3분이 됩니다. 시간이 끝나면 맞힌 문제로 정산합니다. 정답이 10개 이하면 조커를 한 장 잃고 11~12개면 생명을 유지합니다. 보통 정답당 1점이며 13개 모두 맞히면 15점과 잃었던 조커 한 장을 얻습니다. 조커 두 장을 모두 잃으면 종료됩니다.",
+      "依次选择一张牌、运算符和另一张牌。每张牌恰用一次，最后得到 24 即答对。A 为 1，J、Q、K 为 11、12、13，允许分数和负数。每副 13 手，至少 11 手有解。可以撤销或放弃当前手牌。完成或放弃全部 13 手后结算。答对 0～10 手失去一张王，11～12 手保命，13 手得 15 分并补回一张王。其余每手答对得 1 分。两张王都失去时结束。",
+      "依序選擇一張牌、運算符號和另一張牌。每張牌恰用一次，最後得到 24 即答對。A 為 1，J、Q、K 為 11、12、13，允許分數和負數。每副 13 手，至少 11 手有解。可以復原或放棄目前手牌。完成或放棄全部 13 手後結算。答對 0～10 手失去一張王，11～12 手保命，13 手得 15 分並補回一張王。其餘每手答對得 1 分。兩張王都失去時結束。",
+      "Choose a card, an operator, then another card. Use all four cards once to make 24. A is 1 and J, Q, K are 11, 12, 13. Fractions and negatives are allowed. At least 11 of the 13 hands can be solved. You can undo a move or skip the current hand. The level ends once you have solved or skipped all 13 hands. Solve up to 10 to lose a joker, or 11–12 to keep your lives. Each solved hand earns one point. A perfect 13 earns 15 points and restores one missing joker. Lose both jokers and the run ends.",
+      "カード、演算子、次のカードの順に選び、4枚を1回ずつ使って24を作ります。Aは1、J・Q・Kは11・12・13。分数と負数も使えます。13問中11問以上は解けます。一手戻すかパスもできます。全13問に正解するかパスして進むと集計します。10問以下でジョーカーを1枚失い、11～12問で維持します。通常は1問1点。全13問正解で15点となり、失ったジョーカーが1枚戻ります。2枚とも失うと終了です。",
+      "카드, 연산자, 두 번째 카드 순서로 선택해 네 장을 한 번씩 사용하여 24를 만드세요. A는 1, J·Q·K는 11·12·13입니다. 분수와 음수도 사용할 수 있습니다. 13문제 중 최소 11문제에 해가 있습니다. 한 수를 취소하거나 패를 포기할 수 있습니다. 13문제를 모두 풀거나 건너뛰면 점수를 정산합니다. 정답이 10개 이하면 조커를 한 장 잃고 11~12개면 생명을 유지합니다. 보통 정답당 1점이며 13개 모두 맞히면 15점과 잃었던 조커 한 장을 얻습니다. 조커 두 장을 모두 잃으면 종료됩니다.",
     ],
   };
   for (const [locale, i] of Object.entries({

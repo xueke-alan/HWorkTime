@@ -33,7 +33,6 @@ interface LocalDetails {
   phrasalVerbs?: string[];
   family?: string[];
   derived?: string[];
-  origin?: string[];
   morphology?: string[];
   wordFormation?: Formation;
   wordFormationReference?: Formation;
@@ -157,6 +156,8 @@ export interface DetailsProps {
   accent: string;
   disabled: boolean;
   speak: Speak;
+  selectedTab?: string;
+  onSelectTab: (key: string) => void;
 }
 export function WordDetails({
   entry,
@@ -164,20 +165,11 @@ export function WordDetails({
   accent,
   disabled,
   speak,
+  selectedTab,
+  onSelectTab,
 }: DetailsProps) {
-  const [selected, setSelected] = useState<string>();
   const tabs = useRef<TabsRef>(null);
   const senses = local?.senses || [];
-  const fields = [
-    ["forms", local?.forms],
-    ["dictionaryCollocations", local?.collocations],
-    ["dictionaryIdioms", local?.idioms],
-    ["dictionaryPhrasalVerbs", local?.phrasalVerbs],
-    ["dictionaryFamily", local?.family],
-    ["dictionaryDerived", local?.derived],
-    ["dictionaryOrigin", local?.origin?.filter((value) => value.trim())],
-    ["morphologyMemory", local?.morphology],
-  ] as const;
   const items: NonNullable<TabsProps["items"]> = [];
   if (senses.length) {
     items.push({
@@ -215,23 +207,52 @@ export function WordDetails({
     ),
   };
   if (entry.kind !== "phrase" && formation) items.push(formationItem);
+  if (local?.forms?.length) {
+    items.push({
+      key: "forms",
+      label: t("forms"),
+      children: local.forms.map((value) => <p key={value}>{value}</p>),
+    });
+  }
+  const collocationGroups = [
+    ["dictionaryCollocations", local?.collocations],
+    ["dictionaryIdioms", local?.idioms],
+    ["dictionaryPhrasalVerbs", local?.phrasalVerbs],
+  ] as const;
+  const collocationSections = collocationGroups.flatMap(([title, values]) =>
+    values?.length
+      ? [
+          <section key={title} className="vocabulary-collocation-group">
+            <h4>{t(title)}</h4>
+            <p lang="en">{values.join(" · ")}</p>
+          </section>,
+        ]
+      : [],
+  );
+  if (collocationSections.length) {
+    items.push({
+      key: "dictionaryCollocations",
+      label: t("dictionaryCollocations"),
+      children: collocationSections,
+    });
+  }
+  const fields = [
+    ["dictionaryFamily", local?.family],
+    ["dictionaryDerived", local?.derived],
+    ["morphologyMemory", local?.morphology],
+  ] as const;
   for (const [title, values] of fields) {
     if (!values?.length) continue;
     items.push({
       key: title,
       label: t(title),
-      children:
-        title === "dictionaryOrigin" || title === "forms" ? (
-          values.map((value) => <p key={value}>{value}</p>)
-        ) : (
-          <p lang="en">{values.join(" · ")}</p>
-        ),
+      children: <p lang="en">{values.join(" · ")}</p>,
     });
   }
   if (entry.kind !== "phrase" && !formation) items.push(formationItem);
   if (!items.length) return null;
   const activeKey =
-    items.find(({ key }) => key === selected)?.key ?? items[0].key;
+    items.find(({ key }) => key === selectedTab)?.key ?? items[0].key;
   return (
     <Tabs
       ref={tabs}
@@ -258,7 +279,7 @@ export function WordDetails({
       items={items}
       activeKey={activeKey}
       onChange={(key) => {
-        setSelected(key);
+        onSelectTab(key);
         const page = tabs.current?.nativeElement?.closest(".vocabulary-page");
         if (page) page.scrollTop = 0;
       }}

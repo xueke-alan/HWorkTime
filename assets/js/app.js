@@ -342,14 +342,16 @@ WorkTimeApp.services.bootstrap.run(
     const { render, open, saveFeedback } = workspace;
     lifecycle.defer(() => workspace.dispose());
     decorateStaticNotices();
+    const hasControllerDraft = () =>
+      controllers.some((controller) => controller.hasDraft?.());
+    const hasLearningDraft = () =>
+      WorkTimeApp.ui.typing?.hasDraft?.() ||
+      WorkTimeApp.ui.vocabulary?.hasDraft?.();
     const saveSession = WorkTimeApp.services.createSaveSession({
       owner: stateOwner,
       persistence,
       locks: navigator.locks,
-      hasDraft: () =>
-        controllers.some((controller) => controller.hasDraft?.()) ||
-        WorkTimeApp.ui.typing?.hasDraft?.() ||
-        WorkTimeApp.ui.vocabulary?.hasDraft?.(),
+      hasDraft: () => hasControllerDraft() || hasLearningDraft(),
       onCommit(result) {
         if (result.pending || result.skipped) return;
         if (result.applied)
@@ -415,19 +417,18 @@ WorkTimeApp.services.bootstrap.run(
     });
     const { reload } = WorkTimeApp.ui.confirmations;
     let reloadApproved = false;
+    const hasUnsavedWork = () =>
+      stateOwner.pending ||
+      stateOwner.dirty ||
+      stateOwner.failed ||
+      WorkTimeApp.services.preferences.page.dirty ||
+      hasControllerDraft();
     const beforeUnload = (event) => {
       if (reloadApproved) {
         reloadApproved = false;
         return;
       }
-      if (
-        !stateOwner.pending &&
-        !stateOwner.dirty &&
-        !stateOwner.failed &&
-        !WorkTimeApp.services.preferences.page.dirty &&
-        !controllers.some((controller) => controller.hasDraft?.())
-      )
-        return;
+      if (!hasUnsavedWork()) return;
       event.preventDefault();
       event.returnValue = "";
     };
@@ -738,16 +739,21 @@ WorkTimeApp.services.bootstrap.run(
     WorkTimeApp.services.backgroundActivity.start();
     lifecycle.defer(() => WorkTimeApp.services.backgroundActivity.dispose());
     const gamesPanel = $("gamesPanel");
+    const gameMenuWarmup = new AbortController();
+    const loadGamesMenu = (background) =>
+      WorkTimeApp.ui.loadFeature("game-menu", {
+        background,
+        validate: () =>
+          typeof WorkTimeApp.ui.createGamesController === "function",
+      });
     let games, openingGames;
     async function openGamesPanel() {
       if (gamesPanel.hidden || games || openingGames || lifecycle.closed)
         return;
       openingGames = true;
+      gameMenuWarmup.abort();
       try {
-        await WorkTimeApp.ui.loadFeature("game-menu", {
-          validate: () =>
-            typeof WorkTimeApp.ui.createGamesController === "function",
-        });
+        await loadGamesMenu();
         if (!gamesPanel.hidden && !lifecycle.closed)
           games = WorkTimeApp.ui.createGamesController({
             document,
@@ -771,10 +777,13 @@ WorkTimeApp.services.bootstrap.run(
       attributeFilter: ["hidden"],
     });
     lifecycle.defer(() => {
+      gameMenuWarmup.abort();
       gameVisibility.disconnect();
       games?.dispose();
     });
     await openGamesPanel();
+    if (!gameMenuWarmup.signal.aborted)
+      void loadGamesMenu(gameMenuWarmup.signal).catch(() => {});
     function refreshLanguage() {
       const errors = WorkTimeApp.ui.fieldErrors.snapshot();
       const focusId = document.activeElement?.id;
@@ -834,6 +843,13 @@ WorkTimeApp.services.bootstrap.run(
       workspace.recoveryDone();
     }
     if (!access.ok) saveSession.wait();
+    WorkTimeApp.services.pwaInstall.initialize({
+      canReload: () =>
+        !lifecycle.closed &&
+        !hasUnsavedWork() &&
+        !hasLearningDraft() &&
+        !document.querySelector("dialog:modal, #gameShell:not([hidden])"),
+    });
     lifecycle.defer(
       clock.watch({
         document,

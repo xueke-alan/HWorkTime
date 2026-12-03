@@ -2,6 +2,7 @@
 WorkTimeApp.games.billiardsTable = (() => {
   const P = WorkTimeApp.games.billiardsPhysics,
     fadeDuration = 0.2,
+    objectGuideLength = 56,
     rim = 36,
     width = P.width + 2 * rim,
     height = P.height + 2 * rim;
@@ -38,6 +39,15 @@ WorkTimeApp.games.billiardsTable = (() => {
     ctx.moveTo(x, y);
     ctx.lineTo(x2, y2);
     ctx.stroke();
+  }
+  function drawAimLine(ctx, x, y, dx, dy, length, offset = 0) {
+    if (length <= offset) return;
+    const endX = x + dx * length,
+      endY = y + dy * length;
+    const startX = x + dx * offset,
+      startY = y + dy * offset;
+    line(ctx, startX, startY, endX, endY, "#37584a88", 2.4);
+    line(ctx, startX, startY, endX, endY, "#fff7d9bd", 2);
   }
   function polygon(ctx, points, fill) {
     ctx.fillStyle = fill;
@@ -237,30 +247,23 @@ WorkTimeApp.games.billiardsTable = (() => {
     const balls = sim ? sim.balls : s.balls;
     const cue = balls.find((b) => !b.id);
     if (view.aim && cue) {
-      const angle = view.angle,
-        dx = Math.cos(angle),
-        dy = Math.sin(angle);
-      const end = Math.min(155, P.aim(balls, angle).length);
+      const { angle } = view;
+      const { length, objectPath } = P.aim(balls, angle);
       ctx.setLineDash([5, 5]);
-      line(
-        ctx,
-        cue.x,
-        cue.y,
-        cue.x + end * dx,
-        cue.y + end * dy,
-        "#37584a88",
-        2.4,
-      );
-
-      line(
-        ctx,
-        cue.x,
-        cue.y,
-        cue.x + end * dx,
-        cue.y + end * dy,
-        "#fff7d9bd",
-        2,
-      );
+      drawAimLine(ctx, cue.x, cue.y, Math.cos(angle), Math.sin(angle), length);
+      if (objectPath) {
+        ctx.setLineDash([3, 4]);
+        const { x, y, dx, dy, length } = objectPath;
+        drawAimLine(
+          ctx,
+          x,
+          y,
+          dx,
+          dy,
+          Math.min(length, P.radius + objectGuideLength),
+          P.radius,
+        );
+      }
       ctx.setLineDash([]);
     }
     if (view.charging && cue) {

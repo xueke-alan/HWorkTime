@@ -122,26 +122,56 @@
   font-size: 1.1rem;
   line-height: 1.3;
 }
-.game-menu-progress {
+.game-menu-detail:has(.game-menu-trophies) {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.15rem 0.6rem;
-  max-width: 38ch;
-  margin-top: 0.6rem;
-  padding-top: 0.45rem;
-  border-top: var(--ui-stroke) solid var(--line);
-  font-size: var(--ui-font-size, var(--text-small));
-  line-height: 1.4;
+  flex-direction: column;
 }
-.game-menu-progress h4 {
+.game-menu-detail:has(.game-menu-trophies) > * {
+  flex-shrink: 0;
+}
+.game-menu-detail:has(.game-menu-trophies) > .game-menu-play {
+  align-self: flex-start;
+}
+.game-menu-trophies {
+  display: flex;
+  justify-content: flex-end;
+  gap: clamp(0.12rem, 1vw, 0.45rem);
+  margin-block-start: auto;
+  padding-block-start: 0.5rem;
+}
+.game-menu-trophy-note {
+  align-content: center;
+  min-block-size: 2rem;
   margin: 0;
-  font-size: inherit;
-  font-weight: 650;
+  color: var(--ui-muted, var(--muted));
+  font-size: var(--text-small, 0.857143rem);
+  text-align: end;
 }
-.game-menu-progress p {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+.game-menu-trophy {
+  display: grid;
+  place-items: center;
+  min-inline-size: 0;
+  inline-size: 2rem;
+  block-size: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius);
+  background: transparent;
+  color: #9c582c;
+  cursor: pointer;
+}
+.game-menu-trophy[data-tier="silver"] {
+  color: #697c91;
+}
+.game-menu-trophy[data-tier="gold"] {
+  color: #a9770b;
+}
+.game-menu-trophy[data-unlocked="false"] > svg {
+  opacity: 0.45;
+}
+.game-menu-trophy:focus-visible {
+  outline: 2px solid var(--ui-accent, var(--accent));
+  outline-offset: -2px;
 }
 body button.ui-button.primary.game-menu-play {
   --control-height: 2rem;
@@ -222,6 +252,10 @@ body button.ui-button.game-menu-entry {
   font-weight: 650;
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+.game-menu-spinner {
+  flex: none;
+  margin-inline-start: auto;
 }
 .game-menu-description {
   margin: 0.35rem 0 0.55rem;

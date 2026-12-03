@@ -14,6 +14,7 @@ async function verify({
   const timers = new Set();
   let otherState;
   let launch;
+  let loadingId;
   let exit;
   let observeSize;
   let session;
@@ -333,7 +334,14 @@ async function verify({
     },
     renderGameMenu(_container, options) {
       launch = options.onLaunch;
-      return { refreshProgress() {}, dispose() {} };
+      loadingId = options.loadingId;
+      return {
+        setLoading(id) {
+          loadingId = id;
+        },
+        refresh() {},
+        dispose() {},
+      };
     },
   };
   const game = {
@@ -729,6 +737,7 @@ async function verify({
   await Promise.resolve();
   await launch("game-2048");
   assert.equal(gameShell.dataset.state, "closed", "Honor the settings guard");
+  assert.equal(loadingId, null);
   assert.equal(settingsOpen, true);
   assert.equal(animations.length, 0);
   allowSettingsLeave = true;
@@ -738,6 +747,7 @@ async function verify({
   assert.equal(visible(), false);
   assert.equal(gameShell.dataset.state, "opening");
   assert.equal(gameShell.hidden, true);
+  assert.equal(loadingId, "game-2048");
   assert.equal(finishSettingsExit, undefined);
   assert.equal(
     animations.length,
@@ -747,6 +757,7 @@ async function verify({
   assert.equal(workspace.classList.contains("is-game-panel"), false);
   pending.resolve(game);
   await new Promise(setImmediate);
+  assert.equal(loadingId, null, "Hide the row spinner as the game is ready");
   assert.equal(typeof finishSettingsExit, "function");
   assert.equal(settingsOpen, true);
   assert.ok(animations.some(({ layer }) => layer === editor));
@@ -964,13 +975,31 @@ async function verify({
   const abandoned = Promise.withResolvers();
   load = () => abandoned.promise;
   const canceled = launch("game-2048");
+  assert.equal(loadingId, "game-2048");
   pressEscape();
   assert.equal(gameShell.dataset.state, "opening");
   exit();
   assert.equal(gameShell.dataset.state, "closed");
+  assert.equal(
+    loadingId,
+    null,
+    "Clear the spinner on exit before loading ends",
+  );
   abandoned.resolve(game);
   await canceled;
   assert.equal(session.signal, signal, "A canceled load cannot install a game");
+
+  const abandonedFailure = Promise.withResolvers();
+  let attempts = 0;
+  load = () => {
+    attempts++;
+    return abandonedFailure.promise;
+  };
+  const canceledFailure = launch("game-2048");
+  exit();
+  abandonedFailure.reject(Error("Resource unavailable"));
+  await canceledFailure;
+  assert.equal(attempts, 1, "A canceled launch cannot retry a failed load");
 
   if (wide) {
     load = async () => game;
@@ -1022,9 +1051,14 @@ async function verify({
     );
   }
 
-  load = async () => game;
+  attempts = 0;
+  load = async () => {
+    if (++attempts === 1) throw Error("Resource temporarily unavailable");
+    return game;
+  };
   for (const id of ["game-doudizhu", "game-paodekuai"]) {
     const opening = launch(id);
+    assert.equal(loadingId, id);
     await finishTracks();
     await finishTracks();
     await opening;
@@ -1039,13 +1073,18 @@ async function verify({
     assert.equal(gameShell.dataset.state, "closed");
     assert.equal(document.activeElement, trigger);
   }
+  assert.equal(attempts, 3, "A transient failure retries before opening");
+  attempts = 0;
   load = async () => {
+    attempts++;
     throw Error("offline");
   };
   const failed = launch("game-2048");
   await finishTracks();
   await finishTracks();
   await failed;
+  assert.equal(attempts, 2, "A persistent failure stops after one retry");
+  assert.equal(loadingId, null, "Give up the row spinner after a failed retry");
   assert.equal(gameContent.children[0].getAttribute("role"), "alert");
   assert.equal(gameContent.children[0].textContent, "games.failed");
   assert.equal(document.activeElement, exitButton);

@@ -126,11 +126,16 @@ const thin = [
   { id: 0, x: 150, y: 200 },
   { id: 1, x: 320, y: 217 },
 ];
-assert.equal(P.aim(thin, 0).id, 1);
+const thinAim = P.aim(thin, 0);
+assert.equal(thinAim.id, 1);
+assert(thinAim.objectPath.dx > 0 && thinAim.objectPath.dy > 0);
+assert(Math.abs(thinAim.objectPath.dy - 17 / (2 * P.radius)) < 1e-7);
 const cut = run(thin, 0, 100);
 assert.equal(cut.log.first, 1);
 assert(cut.balls.find((b) => b.id === 1)?.y !== 217);
-assert.equal(P.aim([thin[0], { ...thin[1], y: 219 }], 0).id, null);
+const miss = P.aim([thin[0], { ...thin[1], y: 219 }], 0);
+assert.equal(miss.id, null);
+assert.equal(miss.objectPath, null);
 const rebound = P.start([{ id: 0, x: 360, y: 12 }], -Math.PI / 2, 50);
 P.advance(rebound, 0.02);
 assert(rebound.balls[0].vy > 0);
@@ -672,6 +677,67 @@ const painter = new Proxy(
     },
   },
 );
+function renderGuides(variant, balls, aim = true) {
+  const table = app.games.billiardsTable;
+  const canvas = new Element("canvas");
+  Object.assign(canvas, { width: table.width, height: table.height });
+  const guides = [];
+  let dashed, from, to;
+  const drawing = {
+    setLineDash(pattern) {
+      dashed = pattern.length > 0;
+    },
+    moveTo(...point) {
+      from = point;
+    },
+    lineTo(...point) {
+      to = point;
+    },
+    stroke() {
+      if (dashed && this.lineWidth === 2) guides.push([from, to]);
+    },
+  };
+  const ctx = new Proxy(drawing, {
+    get: (target, key) => target[key] ?? painter[key],
+  });
+  canvas.getContext = () => ctx;
+  table.draw(canvas, { variant, balls }, null, { aim, angle: 0, power: 0 });
+  return guides;
+}
+for (const variant of ["eight", "nine", "snooker", "bank"]) {
+  const { radius: r, width } = P.forVariant(variant);
+  const cue = { id: 0, x: 150, y: 200 };
+  const target = { id: 1, x: 460, y: 200 };
+  const blocker = { id: 2, x: 500, y: 200 };
+  const edge = { ...target, x: width - 40 };
+  const [cueGuide, objectGuide] = renderGuides(variant, [cue, target]);
+  assert.deepEqual(cueGuide, [
+    [150, 200],
+    [460 - 2 * r, 200],
+  ]);
+  assert.deepEqual(objectGuide, [
+    [460 + r, 200],
+    [460 + r + 56, 200],
+  ]);
+  assert.deepEqual(renderGuides(variant, [cue]), [
+    [
+      [150, 200],
+      [width - r, 200],
+    ],
+  ]);
+  assert.deepEqual(renderGuides(variant, [cue, target, blocker]), [
+    cueGuide,
+    [
+      [460 + r, 200],
+      [500 - 2 * r, 200],
+    ],
+  ]);
+  assert.deepEqual(renderGuides(variant, [cue, edge])[1], [
+    [edge.x + r, 200],
+    [width - r, 200],
+  ]);
+  assert.deepEqual(renderGuides(variant, [cue, target], false), []);
+}
 const archive = app.services.gameArchive;
 app.services.gameArchive = {
   ...archive,

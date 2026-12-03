@@ -616,7 +616,6 @@ WorkTimeApp.ui.onboarding = (() => {
   document.addEventListener(
     "worktime:ready",
     () => {
-      WorkTimeApp.services.pwaInstall.initialize();
       void checkClipboard();
       void mount();
     },

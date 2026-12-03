@@ -213,17 +213,20 @@ async function verify() {
     state: { status: "available", supported: true, name: "Fixture" },
     subscribe: () => () => {},
   };
+  const presentation = Promise.withResolvers();
+  let miniOpens = 0;
   const app = {
     services: {
       assets: { style: async () => {} },
       musicStorage: {
-        readPresentation: async () => undefined,
+        readPresentation: () => presentation.promise,
         writePresentation: async () => {},
       },
       runtimeFolder: runtime,
     },
     i18n: { locale: "en", subscribe: () => () => {} },
     ui: {
+      secondaryControllers: { request: (_names, run) => run(() => true) },
       native: { createElement: document.createElement, updateSlider() {} },
       musicText: (key) => key,
       runtimeFolderText: (key) => key,
@@ -272,6 +275,7 @@ async function verify() {
       }),
       dateInfo: {
         showMusicPanel() {
+          miniOpens++;
           musicPanel.hidden = false;
           countdown.hidden = true;
           app.ui.music.refresh();
@@ -328,32 +332,46 @@ async function verify() {
       run();
     }
   }
-  const filename = path.resolve(
-    process.argv[2] || root,
-    "assets/js/ui/music.js",
-  );
-  vm.runInNewContext(
-    fs.readFileSync(filename, "utf8"),
-    {
-      WorkTimeApp: app,
-      document,
-      window: new EventTarget(),
-      localStorage: {
-        setItem: (key, value) => preferences.set(key, value),
-        removeItem: (key) => preferences.delete(key),
-      },
-      requestAnimationFrame(callback) {
-        frames.set(++serial, callback);
-        return serial;
-      },
-      cancelAnimationFrame(id) {
-        frames.delete(id);
-      },
-      setTimeout,
-      clearTimeout,
+  const context = vm.createContext({
+    WorkTimeApp: app,
+    document,
+    window: new EventTarget(),
+    localStorage: {
+      setItem: (key, value) => preferences.set(key, value),
+      removeItem: (key) => preferences.delete(key),
     },
-    { filename },
-  );
+    requestAnimationFrame(callback) {
+      frames.set(++serial, callback);
+      return serial;
+    },
+    cancelAnimationFrame(id) {
+      frames.delete(id);
+    },
+    setTimeout,
+    clearTimeout,
+  });
+  function runSource(file) {
+    const filename = path.resolve(process.argv[2] || root, "assets/js", file);
+    vm.runInContext(fs.readFileSync(filename, "utf8"), context, { filename });
+  }
+  const assetsReady = Promise.withResolvers();
+  let requests = 0;
+  app.ui.loadFeature = async (id, { validate }) => {
+    assert.equal(id, "music");
+    requests++;
+    await assetsReady.promise;
+    runSource("ui/music.js");
+    assert.ok(validate());
+  };
+  runSource("music.js");
+  let selected = true;
+  const abandoned = app.ui.music.open({ mini: true, valid: () => selected });
+  selected = false;
+  const firstOpen = app.ui.music.open({ mini: true });
+  assert.equal(requests, 1, "Concurrent requests share the first runtime load");
+  assetsReady.resolve();
+  await abandoned;
+  await new Promise(setImmediate);
   const find = (selector) => document.querySelector(selector);
   const mini = find("#musicPanel");
   const miniPlayer = find(".music-mini-player");
@@ -366,11 +384,18 @@ async function verify() {
   assert.ok(!mini.querySelector(".music-mini-label"));
   assert.equal(miniExpand.parentElement, miniPlayer);
   assert.equal(mini.getAttribute("role"), "tabpanel");
-  assert.equal(mini.hidden, true);
+  assert.equal(
+    mini.hidden,
+    false,
+    "The first selection opens before storage responds",
+  );
   assert.equal(full.hidden, true);
-  await app.ui.music.open({ mini: true });
-  assert.equal(mini.hidden, false);
-  assert.equal(full.hidden, true);
+  await firstOpen;
+  assert.equal(
+    miniOpens,
+    1,
+    "An abandoned request does not reselect the mini player",
+  );
   miniExpand.focus();
   miniExpand.click();
   await new Promise(setImmediate);
@@ -378,6 +403,13 @@ async function verify() {
   assert.equal(countdown.hidden, true);
   assert.equal(full.hidden, false);
   assert.equal(preferences.get("worktime.music.restore"), "1");
+  presentation.resolve("mini");
+  await presentation.promise;
+  assert.equal(
+    app.ui.music.isMini,
+    false,
+    "Late storage preserves the chosen mode",
+  );
   app.ui.music.close();
   assert.equal(full.hidden, true);
   assert.equal(mini.hidden, false);

@@ -68,6 +68,36 @@ WorkTimeApp.services.gameArchive = (() => {
   const clone = (v) => JSON.parse(JSON.stringify(v));
   const integer = (n, max = Number.MAX_SAFE_INTEGER) =>
     Number.isSafeInteger(n) && n >= 0 && n <= max;
+  const achievementDefinitions = {
+    "game-2048": [
+      { tier: "bronze", target: 2048, requirementKey: "games.puzzle.trophy" },
+      { tier: "silver", target: 4096, requirementKey: "games.puzzle.trophy" },
+      { tier: "gold", target: 8192, requirementKey: "games.puzzle.trophy" },
+    ],
+  };
+  const trophiesFor = (id) =>
+    Object.hasOwn(achievementDefinitions, id) ? achievementDefinitions[id] : [];
+  function achievementTiers(id, value) {
+    return Array.isArray(value)
+      ? trophiesFor(id)
+          .map(({ tier }) => tier)
+          .filter((tier) => value.includes(tier))
+      : [];
+  }
+  function earnedAchievements(id, values) {
+    const reached = Math.max(0, ...values);
+    return trophiesFor(id)
+      .filter(({ target }) => reached >= target)
+      .map(({ tier }) => tier);
+  }
+  function readAchievementTiers(id, text) {
+    try {
+      const save = JSON.parse(text);
+      return save?.version === 1 ? achievementTiers(id, save.achievements) : [];
+    } catch {
+      return [];
+    }
+  }
   function fail(code, game = "") {
     const error = Error(code);
     error.code = code;
@@ -333,6 +363,15 @@ WorkTimeApp.services.gameArchive = (() => {
   }
   function normalize(id, input) {
     const result = normalizeBase(id, input);
+    if (trophiesFor(id).length && Object.hasOwn(input, "achievements")) {
+      const achievements = achievementTiers(id, input.achievements);
+      requireValue(
+        Array.isArray(input.achievements) &&
+          achievements.length === input.achievements.length,
+        id,
+      );
+      result.achievements = achievements;
+    }
     if (historyGames.includes(id) && input.completionHistory !== undefined)
       result.completionHistory = normalizeHistory(id, input.completionHistory);
     if (matchGames.includes(id)) {
@@ -1015,8 +1054,22 @@ WorkTimeApp.services.gameArchive = (() => {
   }
   function create(getStorage, notify = () => {}, notifySaved = () => {}) {
     let recovering = false;
-    // The menu reads only the selected save's summary fields. Full validation
-    // remains in the archive and game paths, where their rules are loaded.
+    function achievements(id) {
+      const trophies = trophiesFor(id);
+      if (!trophies.length) return [];
+      let unlocked = [];
+      try {
+        const storage = getStorage();
+        if (!storage.getItem(JOURNAL))
+          unlocked = readAchievementTiers(id, storage.getItem(keys[id]));
+      } catch {
+        // Restricted storage still allows the menu to show the requirements.
+      }
+      return trophies.map((trophy) => ({
+        ...trophy,
+        unlocked: unlocked.includes(trophy.tier),
+      }));
+    }
     function progressSummary(id) {
       if (!Object.hasOwn(keys, id)) return { kind: "empty" };
       let save;
@@ -1446,14 +1499,31 @@ WorkTimeApp.services.gameArchive = (() => {
             notify();
             fail("stale");
           }
-          if (!Object.values(keys).includes(key)) fail("wrongType");
+          const id = Object.keys(keys).find((id) => keys[id] === key);
+          if (!id) fail("wrongType");
+          let unlocked = [];
+          if (trophiesFor(id).length) {
+            const save = JSON.parse(text);
+            const incoming = achievementTiers(id, save?.achievements);
+            const existing = readAchievementTiers(id, storage.getItem(key));
+            unlocked = incoming.filter((tier) => !existing.includes(tier));
+            if (existing.length || incoming.length) {
+              save.achievements = achievementTiers(id, [
+                ...existing,
+                ...incoming,
+              ]);
+              text = JSON.stringify(save);
+            }
+          }
           storage.setItem(key, text);
-          notifySaved(Object.keys(keys).find((id) => keys[id] === key));
+          notifySaved(id);
+          return unlocked;
         },
       };
     }
     return {
       read,
+      achievements,
       progressSummary,
       recover,
       snapshot,
@@ -1481,6 +1551,7 @@ WorkTimeApp.services.gameArchive = (() => {
     JOURNAL,
     BACKUP,
     normalize,
+    earnedAchievements,
     normalizeHistory,
     newMatchSession,
     recordMatch,

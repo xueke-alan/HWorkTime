@@ -43,6 +43,7 @@ for (const file of [entry.source, entry.style, ...entry.rules])
 for (const locale of ["zh-CN", "en", "ja", "ko", "zh-TW", "zh-HK"]) {
   load("assets/js/locales/runtime/" + locale + ".js");
   load("assets/js/locales/runtime/games/" + locale + ".js");
+  assert.ok(app.data.locales[locale]["games.uttt.undo"], locale + "/undo");
   for (const name of [
     "name",
     "description",
@@ -161,7 +162,7 @@ async function verifyWorker() {
   assert.equal(selected, 12);
   verifySession();
   console.log(
-    "Dots and Boxes verified: board sizes, scoring, AI, worker, archive, six locales and offline assets.",
+    "Dots and Boxes verified: board sizes, scoring, undo, AI, worker, archive, six locales and offline assets.",
   );
 }
 // Drive the registered UI with an in-memory view, storage and timer queue.
@@ -173,6 +174,7 @@ function verifySession() {
   let sequence = 0,
     prompt,
     playback,
+    replaying = false,
     latestWorker;
   function element() {
     const el = {
@@ -244,7 +246,14 @@ function verifySession() {
     },
     createCompletionHistory(options) {
       playback = options;
-      return { render: noop, pause: noop, dispose: noop };
+      return {
+        get active() {
+          return replaying;
+        },
+        render: noop,
+        pause: noop,
+        dispose: noop,
+      };
     },
   });
   const key = archive.keys[id];
@@ -267,11 +276,14 @@ function verifySession() {
     nodes
       .find((el) => el.events.click && el.textContent === label)
       .events.click();
+  const undo = () =>
+    find("dots-actions").children.find((el) => el.textContent === "Undo");
+  const score = () =>
+    find("dots-scores").children.map((row) => row.children.at(-1).textContent);
+  const boardEdge = (index) =>
+    find("dots-board").children.find((el) => Number(el.dataset.edge) === index);
   const boardClick = (index) => {
-    const board = find("dots-board");
-    board.events.click({
-      target: board.children.find((el) => Number(el.dataset.edge) === index),
-    });
+    find("dots-board").events.click({ target: boardEdge(index) });
   };
   const runTimer = () => {
     assert.equal(timers.size, 1);
@@ -284,6 +296,7 @@ function verifySession() {
   choose("Hard");
   find("dots-starts").children[1].events.click();
   assert.equal(saved().state.human, -1);
+  assert.equal(undo().disabled, true);
   boardClick(1);
   assert.equal(saved().state.path.length, 0);
   runTimer();
@@ -294,6 +307,20 @@ function verifySession() {
   game.resume();
   runTimer();
   latestWorker.onmessage({ data: 0 });
+  assert.equal(undo().disabled, true);
+  undo().events.click();
+  assert.deepEqual(saved().state.path, [0]);
+  boardClick(1);
+  runTimer();
+  const undone = latestWorker;
+  assert.equal(undo().disabled, false);
+  undo().events.click();
+  undone.onmessage({ data: 2 });
+  assert.deepEqual(saved().state.path, [0]);
+  assert.equal(undo().disabled, true);
+  assert.equal(boardEdge(1).tabIndex, 0);
+  assert.equal(boardEdge(1).attributes["aria-disabled"], "false");
+  assert.equal(timers.size, 0);
   boardClick(1);
   runTimer();
   const replaced = latestWorker;
@@ -304,12 +331,35 @@ function verifySession() {
   game.dispose();
   assert.equal(timers.size, 0);
   const config = { size: 3, mode: "local", human: 1, difficulty: "normal" };
+  const opening = [0, 3, 12, 2, 5, 14];
+  values.set(
+    key,
+    JSON.stringify({
+      version: 1,
+      state: { ...config, mode: "ai", difficulty: "hard", path: opening },
+    }),
+  );
+  game = mount();
+  boardClick(1);
+  for (const edge of [13, 15, 6]) {
+    runTimer();
+    latestWorker.onmessage({ data: edge });
+  }
+  assert.deepEqual(score(), [0, 2]);
+  undo().events.click();
+  assert.deepEqual(saved().state.path, opening);
+  assert.deepEqual(score(), [0, 0]);
+  assert.equal(boardEdge(1).attributes["aria-disabled"], "false");
+  assert.equal(timers.size, 0);
+  game.dispose();
+  game = mount();
+  assert.deepEqual(score(), [0, 0]);
+  assert.equal(boardEdge(14).dataset.side, -1);
+  assert.equal(boardEdge(13).dataset.side, 0);
+  game.dispose();
   const hover = (edge) => {
     const board = find("dots-board");
-    const target = board.children.find(
-      (el) => Number(el.dataset.edge) === edge,
-    );
-    board.events.pointerover({ target, pointerType: "mouse" });
+    board.events.pointerover({ target: boardEdge(edge), pointerType: "mouse" });
   };
   const previews = () =>
     nodes.filter((el) => el.className === "dots-box" && el.dataset.preview);
@@ -348,10 +398,25 @@ function verifySession() {
   assert.equal(find("dots-status").textContent.includes("wins"), true);
   const before = values.get(key),
     record = saved().matchHistory[0];
+  replaying = true;
   playback.onStart(record);
   playback.onFrame(record.path.slice(0, 1));
+  assert.equal(undo().disabled, true);
+  undo().events.click();
+  replaying = false;
   playback.onExit();
   assert.equal(values.get(key), before);
+  assert.equal(undo().disabled, false);
+  undo().events.click();
+  assert.deepEqual(saved().state.path, Array.from(pair.path));
+  assert.deepEqual(score(), Array.from(pair.scores));
+  assert.equal(boardEdge(13).attributes["aria-disabled"], "false");
+  assert.equal(find("dots-board").dataset.turn, pair.turn);
+  assert.deepEqual(saved().matchHistory, [record]);
+  assert.equal(saved().matchSession.recorded, false);
+  boardClick(13);
+  assert.equal(saved().matchHistory.length, 2);
+  assert.equal(saved().matchSession.recorded, true);
   assert.equal(timers.size, 0);
   game.dispose();
 }

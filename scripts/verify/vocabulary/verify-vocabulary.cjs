@@ -330,6 +330,95 @@ function unit() {
 }
 unit();
 
+async function verifyEntryRetry() {
+  const { fixture } = require("../../lib/sidebar-motion-test-helpers.cjs");
+  const f = fixture();
+  const entry = new f.Node("button", { id: "vocabularyOpen" });
+  const status = new f.Node("span", { role: "status" });
+  entry.append(status);
+  f.root.append(entry);
+  const document = Object.assign(new EventTarget(), {
+    documentElement: { dataset: { appState: "initializing" } },
+    getElementById: f.document.getElementById,
+  });
+  Object.assign(f.context, {
+    document,
+    window: new EventTarget(),
+    AbortController,
+  });
+  const errors = [];
+  f.context.console = { error: (message, error) => errors.push(error.message) };
+  const { ui } = f.app;
+  let active = "tools";
+  let loads = 0;
+  let opened = 0;
+  let created = 0;
+  let loadFailures = 2;
+  ui.dateInfo = { isActive: (id) => active === id };
+  f.app.i18n = { t: (key) => key };
+  ui.loadFeature = async (id, { validate }) => {
+    assert.equal(id, "vocabulary");
+    loads++;
+    if (loadFailures-- > 0) throw Error("Resource unavailable");
+    ui.createVocabularyWorkspace = () => {
+      created++;
+      return {
+        open({ mini }) {
+          assert.equal(mini, true);
+          if (++opened === 1) throw Error("Mini panel failed");
+          return true;
+        },
+      };
+    };
+    assert.ok(validate());
+  };
+  f.run("assets/js/vocabulary.js");
+  const open = () => ui.vocabulary.open({ mini: true });
+  const first = open();
+  const duplicate = open();
+  assert.equal(loads, 0);
+  assert.equal(entry.getAttribute("aria-busy"), "true");
+  document.documentElement.dataset.appState = "ready";
+  document.dispatchEvent(new Event("worktime:ready"));
+  await Promise.all([first, duplicate]);
+  assert.equal(loads, 2);
+  assert.equal(status.textContent, "copy.e2d53a6d3a");
+  assert.equal(entry.dataset.hintText, status.textContent);
+  assert.equal(entry.hasAttribute("aria-busy"), false);
+
+  loadFailures = 1;
+  const retry = open();
+  assert.equal(status.textContent, "");
+  await retry;
+  assert.equal(loads, 4);
+  assert.equal(created, 1);
+  assert.equal(status.textContent, "copy.e2d53a6d3a");
+  assert.equal(await open(), true);
+  assert.equal(status.textContent, "");
+  assert.equal(entry.dataset.hintText, "tools.vocabularyDescription");
+  assert.equal(entry.hasAttribute("aria-busy"), false);
+  assert.deepEqual(errors, ["Resource unavailable", "Mini panel failed"]);
+  assert.equal(loads, 4);
+  assert.equal(created, 1);
+
+  f.run("assets/js/vocabulary.js");
+  delete ui.createVocabularyWorkspace;
+  ui.loadFeature = async () => {
+    active = "weather";
+    throw Error("User left during loading");
+  };
+  await open();
+  assert.equal(status.textContent, "");
+  assert.equal(opened, 2);
+  console.log(
+    "Vocabulary entry: startup, automatic retry and manual recovery passed.",
+  );
+}
+verifyEntryRetry().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
+
 async function verifyWordDetails() {
   const ts = require("typescript");
   const { createElement } = require("react");
@@ -413,11 +502,8 @@ async function verifyWordDetails() {
     "dictionarySenses",
     "forms",
     "dictionaryCollocations",
-    "dictionaryIdioms",
-    "dictionaryPhrasalVerbs",
     "dictionaryFamily",
     "dictionaryDerived",
-    "dictionaryOrigin",
     "morphologyMemory",
     "wordFormation",
   ]);
@@ -430,9 +516,38 @@ async function verifyWordDetails() {
   assert.match(full, /vocabulary-example-play/);
   assert.doesNotMatch(full, /walked|vocabulary-memory-history/);
 
+  const selectedTab = "dictionaryCollocations";
+  const collocations = render({ details: { ...details, selectedTab } });
+  const groups = (html) =>
+    [
+      ...html.matchAll(
+        /<section class="vocabulary-collocation-group"><h4>vocabulary\.([^<]+)<\/h4><p lang="en">([^<]+)<\/p><\/section>/g,
+      ),
+    ].map(([, label, value]) => [label, value]);
+  assert.deepEqual(groups(collocations), [
+    ["dictionaryCollocations", "walk away"],
+    ["dictionaryIdioms", "walk on air"],
+    ["dictionaryPhrasalVerbs", "walk out"],
+  ]);
+  const next = render({
+    details: {
+      ...details,
+      entry: { id: "turn", word: "turn" },
+      local: { forms: ["turned"], phrasalVerbs: ["turn up"] },
+      selectedTab,
+    },
+  });
+  assert.deepEqual(tabKeys(next), [
+    "forms",
+    "dictionaryCollocations",
+    "wordFormation",
+  ]);
+  assert.deepEqual(groups(next), [["dictionaryPhrasalVerbs", "turn up"]]);
+
   const partialDetails = {
     ...details,
-    local: { forms: ["walked"], origin: ["", " "] },
+    selectedTab,
+    local: { forms: ["walked"] },
   };
   const partial = render({
     details: partialDetails,
@@ -448,8 +563,8 @@ async function verifyWordDetails() {
   const origin = render({
     details: { ...details, local: { origin: ["Old English"] } },
   });
-  assert.deepEqual(tabKeys(origin), ["dictionaryOrigin", "wordFormation"]);
-  assert.match(origin, /<p>Old English<\/p>/);
+  assert.deepEqual(tabKeys(origin), ["wordFormation"]);
+  assert.doesNotMatch(origin, /Old English|vocabulary\.dictionaryOrigin/);
 
   const missing = render({
     details: { ...details, local: undefined },
@@ -468,7 +583,7 @@ async function verifyWordDetails() {
   assert.match(unrevealed, /vocabulary-recall-prompt/);
   assert.doesNotMatch(unrevealed, /role="tablist"|dictionaryPending/);
   console.log(
-    "Vocabulary details: tab order, default panels, examples and memory history passed.",
+    "Vocabulary details: tab order, grouped collocations, selection fallback, examples and memory history passed.",
   );
 
   const controller = ts.createSourceFile(

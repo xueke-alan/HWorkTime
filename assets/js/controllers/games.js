@@ -160,7 +160,7 @@ WorkTimeApp.ui.createGamesController = function ({
     handlingArchiveChange = false;
   function reportStorageIssue(code) {
     storageNotice = "gameArchive." + code;
-    sidebarMenu?.refreshProgress();
+    sidebarMenu?.refresh();
   }
   gameArchive
     .initialize()
@@ -185,6 +185,7 @@ WorkTimeApp.ui.createGamesController = function ({
     instance = null,
     abort = null,
     currentId = null,
+    loadingId = null,
     lastSize = null,
     exitSize = null;
   let loadGeneration = 0;
@@ -215,10 +216,11 @@ WorkTimeApp.ui.createGamesController = function ({
     },
     onChange(value) {
       state = value;
+      if (state === "closing") setLoading(null);
       if (state === "closed" && !disposed) {
         if (instance) finishExit();
         else releaseGame();
-        sidebarMenu?.refreshProgress();
+        sidebarMenu?.refresh();
       }
       if (state === "open") {
         notifySize();
@@ -234,8 +236,14 @@ WorkTimeApp.ui.createGamesController = function ({
       console.error("Game lifecycle: " + name, error);
     }
   }
+  function setLoading(id) {
+    if (id === loadingId) return;
+    loadingId = id;
+    if (!disposed) sidebarMenu?.setLoading(id);
+  }
   function releaseGame() {
     loadGeneration++;
+    setLoading(null);
     content.removeAttribute("aria-busy");
     abort?.abort();
     abort = null;
@@ -294,6 +302,7 @@ WorkTimeApp.ui.createGamesController = function ({
     sidebarMenu?.dispose();
     sidebarMenu = WorkTimeApp.ui.renderGameMenu(sidebar, {
       selectedId,
+      loadingId,
       onSelect(id) {
         selectedId = id;
         warmSelection(id);
@@ -307,17 +316,28 @@ WorkTimeApp.ui.createGamesController = function ({
   async function prepareGame(id, nameKey) {
     releaseGame();
     const token = loadGeneration;
+    const current = () =>
+      !disposed && token === loadGeneration && state !== "closing";
     currentId = id;
     toolbarView.show(nameKey);
     content.setAttribute("aria-busy", "true");
+    setLoading(id);
     let entry, failure;
     try {
       entry = await WorkTimeApp.games.load(id);
-    } catch (error) {
-      failure = error;
+    } catch {
+      if (!current()) return;
+      // Failed assets can be requested again, while successful ones stay cached.
+      try {
+        entry = await WorkTimeApp.games.load(id);
+      } catch (error) {
+        failure = error;
+      }
+    } finally {
+      if (current()) setLoading(null);
     }
     return () => {
-      if (disposed || token !== loadGeneration || state === "closing") return;
+      if (!current()) return;
       content.removeAttribute("aria-busy");
       try {
         if (!entry) throw failure || Error("Game unavailable");
@@ -488,7 +508,7 @@ WorkTimeApp.ui.createGamesController = function ({
   function archiveChanged() {
     if (handlingArchiveChange || disposed) return;
     if (!currentId) {
-      sidebarMenu.refreshProgress();
+      sidebarMenu?.refresh();
       return;
     }
     handlingArchiveChange = true;
@@ -505,7 +525,8 @@ WorkTimeApp.ui.createGamesController = function ({
       archiveChanged();
     else if (
       !currentId &&
-      (event.key === gameArchive.keys[selectedId] || event.key === null)
+      (Object.values(gameArchive.keys).includes(event.key) ||
+        event.key === null)
     )
       archiveChanged();
   });

@@ -593,20 +593,21 @@ WorkTimeApp.ui.music = (() => {
     lastStatus = "",
     scrollFrame = null,
     renderTimer = null;
-  let presentation = "full",
+  let presentation,
     pendingMini = false,
     openRevision = 0,
     openedFull = false;
-  let presentationIssue = false,
-    presentationWrites = Promise.resolve();
+  let presentationIssue = false;
   const presentationReady = WorkTimeApp.services.musicStorage
     .readPresentation()
     .then((value) => {
-      presentation = value === "mini" || value === "full" ? "mini" : "full";
+      presentation ??= value === "mini" || value === "full" ? "mini" : "full";
     })
     .catch(() => {
       presentationIssue = true;
+      if (!miniPanel.hidden) render();
     });
+  let presentationWrites = presentationReady;
   function rememberPresentation(value) {
     if (presentation === value) return;
     presentation = value;
@@ -1651,7 +1652,6 @@ WorkTimeApp.ui.music = (() => {
     const current = () => !disposed && revision === openRevision;
     pendingMini = false;
     try {
-      await presentationReady;
       await WorkTimeApp.services.assets.style("assets/css/music.css");
       if (!current()) return;
       if (expansion.isOpen && dialog.dataset.state !== "closing") return;
@@ -1691,7 +1691,7 @@ WorkTimeApp.ui.music = (() => {
     } = {}) {
       const revision = ++openRevision;
       const current = () => !disposed && revision === openRevision && valid();
-      await presentationReady;
+      if (!compact) await presentationReady;
       if (!current()) return;
       if (!compact && presentation !== "mini") return expand();
       if (compact) rememberPresentation("mini");

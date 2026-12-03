@@ -161,8 +161,10 @@ WorkTimeApp.services.backgroundActivity = (() => {
         const check = () => {
           if (
             !stopped &&
+            !document.hidden &&
             document.readyState === "complete" &&
             !document.documentElement.classList.contains("app-loading") &&
+            !document.documentElement.classList.contains("app-revealing") &&
             interactionAllowed()
           )
             finish();

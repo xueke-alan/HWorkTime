@@ -188,7 +188,8 @@ body .work-body > .summary-sidebar {
     grid-area: calendar;
     padding-inline-start: var(--workspace-column-divider-width);
   }
-  .workspace:not(.agenda-mode) .work-body .weekdays {
+  /* Both month views start their cards below the same weekday row. */
+  .work-body .weekdays:not(.agenda-single-weekdays) {
     block-size: var(--weekday-row-height);
     padding-block: 0;
     align-items: center;

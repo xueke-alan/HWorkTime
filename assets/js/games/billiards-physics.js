@@ -355,21 +355,49 @@ WorkTimeApp.games.billiardsPhysics = (() => {
       }
       return { length, pocket };
     }
+    function traceBall(balls, origin, dx, dy) {
+      let { length } = traceBoundary(origin.x, origin.y, dx, dy);
+      let ball = null;
+      for (const b of balls) {
+        if (b.id === origin.id) continue;
+        const near = rayCircle(
+          b.x - origin.x,
+          b.y - origin.y,
+          dx,
+          dy,
+          2 * radius,
+        );
+        if (near < length) {
+          length = near;
+          ball = b;
+        }
+      }
+      return { length, ball };
+    }
     function aim(balls, angle) {
       const cue = balls.find((b) => b.id === 0),
         dx = Math.cos(angle),
         dy = Math.sin(angle);
-      let { length } = traceBoundary(cue.x, cue.y, dx, dy);
-      let id = null;
-      for (const b of balls) {
-        if (!b.id) continue;
-        const near = rayCircle(b.x - cue.x, b.y - cue.y, dx, dy, 2 * radius);
-        if (near < length) {
-          length = near;
-          id = b.id;
+      const { length, ball } = traceBall(balls, cue, dx, dy);
+      let objectPath = null;
+      if (ball) {
+        // A stationary ball leaves the collision along the line between the centres.
+        const x = ball.x - (cue.x + length * dx),
+          y = ball.y - (cue.y + length * dy),
+          separation = Math.hypot(x, y);
+        if (x * dx + y * dy > 1e-7) {
+          const nx = x / separation,
+            ny = y / separation;
+          objectPath = {
+            x: ball.x,
+            y: ball.y,
+            dx: nx,
+            dy: ny,
+            length: traceBall(balls, ball, nx, ny).length,
+          };
         }
       }
-      return { length: Math.max(0, length), id };
+      return { length, id: ball?.id ?? null, objectPath };
     }
     return {
       width,

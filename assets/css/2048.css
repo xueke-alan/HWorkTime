@@ -264,11 +264,16 @@ body .game-session .puzzle-ai-confirm > .game-restart-content {
   max-width: 100%;
 }
 .puzzle-status,
+.puzzle-achievement,
 .puzzle-save-warning {
   margin: 0;
   font-size: var(--ui-font-size, var(--text-small));
   text-align: center;
   color: var(--ui-muted, var(--theme-text-muted));
+}
+.puzzle-achievement {
+  color: var(--ink);
+  font-weight: 650;
 }
 .puzzle-save-warning {
   color: var(--ink);

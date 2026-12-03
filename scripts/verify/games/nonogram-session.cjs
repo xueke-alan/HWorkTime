@@ -238,6 +238,46 @@ module.exports = function session(app, context, owner) {
   result.actions.find((action) => action.id === "continue").run();
   assert.equal(save().current, "umbrella");
   assert.equal(cell(2).dataset.value, "2");
+  click(byText("games.sudoku.choose"));
+  const visibleCards = () => cardGrid.children.filter((card) => !card.hidden);
+  for (const n of [15, 20, 25]) {
+    click(byText(`${n}×${n} · 0/20`));
+    assert.equal(visibleCards().length, 20);
+    assert.equal(save().size, n);
+  }
+  click(visibleCards()[0]);
+  assert.equal(save().current, "octopus");
+  assert.equal(board().children.length, 1 + 25 + 25 + 625);
+  const viewport = byClass("nonogram-viewport");
+  Object.assign(viewport, {
+    clientWidth: 200,
+    clientHeight: 200,
+    scrollWidth: 280,
+    scrollHeight: 290,
+  });
+  Object.assign(cell(624), {
+    offsetLeft: 270,
+    offsetTop: 280,
+    offsetWidth: 10,
+    offsetHeight: 10,
+  });
+  byClass("nonogram-row").offsetWidth = 30;
+  byClass("nonogram-col").offsetHeight = 40;
+  event("keydown", 599, { key: "ArrowDown" });
+  assert.equal(context.document.activeElement, cell(624));
+  assert.deepEqual([viewport.scrollLeft, viewport.scrollTop], [80, 90]);
+  event("keydown", 624, { key: "x" });
+  game.dispose();
+  game = mount();
+  assert.equal(cell(624).dataset.value, "2");
+  time += 1000;
+  const octopus = app.data.nonogram.find((level) => level.id === "octopus");
+  for (const [i, mark] of [...octopus.rows.join("")].entries())
+    if (mark === "#") event("keydown", i, { key: " " });
+  assert.equal(result.title, "games.nonogram.octopus");
+  assert.equal(save().completed.octopus, 1000);
+  result.actions.find((action) => action.id === "continue").run();
+  assert.equal(save().current, "dragonfly");
   game.dispose();
   app.services.gameArchive = archive;
 };

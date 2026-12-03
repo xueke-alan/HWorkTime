@@ -351,6 +351,7 @@ function mount() {
   };
 }
 function checkDeployment(ui, side) {
+  assert.equal(ui.root.children[0].dataset.player, String(side));
   assert.ok(
     ui.root
       .all()
@@ -365,6 +366,7 @@ saved = JSON.stringify({
   state: R.encode(match("single", "ai", "placement")),
 });
 let ui = mount();
+assert.equal(ui.root.children[0].dataset.player, undefined);
 const squareButton = (p) => ui.root.querySelector('[data-cell="' + p + '"]');
 const preview = () =>
   ui.root.all().find((e) => e.className === "sea-preview-layer")

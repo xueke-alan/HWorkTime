@@ -1,9 +1,10 @@
 import Button from "antd/es/button";
 import Input from "antd/es/input";
+import Tooltip from "antd/es/tooltip";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { mountView } from "../mount-view";
 import { useLanguage } from "../ApplicationTheme";
-import { MagnifyingGlassIcon } from "../tabler-icons";
+import { MagnifyingGlassIcon, SpinnerIcon, TrophyIcon } from "../tabler-icons";
 import { WorkspaceReturnButton } from "../workspace/WorkspaceReturnButton";
 import { bindScroll } from "./menu-scroll";
 import { searchGames } from "./menu-search";
@@ -15,6 +16,7 @@ export interface MenuEntry {
 }
 export interface GameMenuOptions {
   selectedId: string;
+  loadingId?: string | null;
   onSelect: (id: string) => void;
   onLaunch: (id: string) => void;
   storageNotice?: () => string | null;
@@ -35,14 +37,60 @@ function Artwork({ icon }: { icon: string }) {
     />
   );
 }
+function GameTrophies({ id }: { id: string }) {
+  const trophies = WorkTimeApp.services.gameArchive.achievements(id);
+  const { t } = WorkTimeApp.i18n;
+  if (!trophies.length)
+    return (
+      <div className="game-menu-trophies">
+        <p className="game-menu-trophy-note">
+          {t("games.achievements.notAvailable")}
+        </p>
+      </div>
+    );
+  return (
+    <div
+      className="game-menu-trophies"
+      role="group"
+      aria-label={t("games.achievements.label")}
+    >
+      {trophies.map(({ tier, target, requirementKey, unlocked }) => {
+        const name = t("games.achievements." + tier);
+        const state = t(
+          unlocked
+            ? "games.achievements.unlocked"
+            : "games.achievements.locked",
+        );
+        const requirement = t(requirementKey, { tile: String(target) });
+        const hint = [name, state, requirement].join(" · ");
+        return (
+          <Tooltip key={tier} title={hint} trigger={["hover", "focus"]}>
+            <button
+              type="button"
+              className="game-menu-trophy"
+              data-tier={tier}
+              data-unlocked={unlocked}
+              aria-label={hint}
+              onClick={(event) => event.currentTarget.focus()}
+            >
+              <TrophyIcon size="1.35rem" />
+            </button>
+          </Tooltip>
+        );
+      })}
+    </div>
+  );
+}
 function GameMenu({
   entries,
   selected,
+  loadingId,
   options,
   choose,
 }: {
   entries: MenuEntry[];
   selected: string;
+  loadingId: string | null;
   options: GameMenuOptions;
   choose: (id: string) => void;
 }) {
@@ -121,8 +169,6 @@ function GameMenu({
     }
     if (matches[next].id !== active.id) selectEntry(matches[next].id);
   }
-  const progress =
-    active && WorkTimeApp.services.gameArchive.progressSummary(active.id);
   const notice = options.storageNotice?.();
   return (
     <>
@@ -165,6 +211,7 @@ function GameMenu({
                     type="text"
                     data-game={entry.id}
                     aria-pressed={active.id === entry.id}
+                    aria-busy={loadingId === entry.id || undefined}
                     tabIndex={active.id === entry.id ? 0 : -1}
                     onKeyDown={(event) => keydown(event, index)}
                     onClick={() => selectEntry(entry.id)}
@@ -173,6 +220,12 @@ function GameMenu({
                   >
                     <Artwork icon={entry.icon} />
                     <span className="game-menu-name">{t(entry.nameKey)}</span>
+                    {loadingId === entry.id && (
+                      <SpinnerIcon
+                        size="1rem"
+                        className="game-menu-spinner tabler-spinner"
+                      />
+                    )}
                   </Button>
                 ))}
               </div>
@@ -207,18 +260,7 @@ function GameMenu({
               >
                 {t("games.play")}
               </Button>
-              <div className="game-menu-progress">
-                <h4>{t("games.progress.title")}</h4>
-                <p>
-                  {progress &&
-                    t(
-                      "games.progress." + progress.kind,
-                      progress.value === undefined
-                        ? {}
-                        : { n: WorkTimeApp.i18n.number(progress.value) },
-                    )}
-                </p>
-              </div>
+              <GameTrophies key={active.id} id={active.id} />
             </section>
           </>
         ) : (
@@ -240,9 +282,13 @@ export function renderGameMenu(
     entries.find((entry) => entry.id === options.selectedId)?.id ??
     entries[0]?.id ??
     "";
+  let loadingId = options.loadingId ?? null;
   function render() {
     view.render(
-      <GameMenu {...{ options, entries, selected }} choose={select} />,
+      <GameMenu
+        {...{ options, entries, selected, loadingId }}
+        choose={select}
+      />,
     );
   }
   function select(id: string) {
@@ -251,7 +297,15 @@ export function renderGameMenu(
     render();
   }
   render();
-  return { refreshProgress: render, dispose: view.dispose };
+  return {
+    setLoading(id: string | null) {
+      if (loadingId === id) return;
+      loadingId = id;
+      render();
+    },
+    refresh: render,
+    dispose: view.dispose,
+  };
 }
 function SessionToolbar({ title, exit }: { title?: string; exit: () => void }) {
   useLanguage();

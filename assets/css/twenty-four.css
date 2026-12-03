@@ -99,16 +99,16 @@
 }
 .twenty-four-warning, .twenty-four-cover p { margin: 0; color: var(--muted); font-size: var(--text-small); text-align: center; }
 .twenty-four-rail { min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
-.twenty-four-rail > :is([data-stat="time"], [data-stat="lives"], .twenty-four-controls, .twenty-four-warning) { grid-column: 1 / -1; }
+.twenty-four-rail > :is([data-stat="lives"], .twenty-four-controls, .twenty-four-warning) { grid-column: 1 / -1; }
 .twenty-four-rail .game-stat {
   box-sizing: border-box; width: auto; min-width: 0;
   display: grid; align-content: center; justify-items: center; gap: .25rem;
 }
 .twenty-four-stat > span { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.twenty-four-stat[data-stat="lives"] { grid-row: 3; }
+.twenty-four-stat[data-stat="lives"] { grid-row: 2; }
 .twenty-four-stat[data-stat="lives"] > strong { display: flex; justify-content: center; gap: .3rem; }
 .twenty-four-stock {
-  grid-area: 3 / 1 / 4 / -1; place-self: center start;
+  grid-area: 2 / 1 / 3 / -1; place-self: center start;
   translate: calc(-100% - var(--pile-gap)) 0;
 }
 .twenty-four-joker {

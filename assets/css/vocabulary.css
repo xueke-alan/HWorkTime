@@ -146,6 +146,9 @@ body .vocabulary-study-actions .vocabulary-rating:disabled { opacity: .5; cursor
 .vocabulary-detail-pane { padding: 14px var(--vocabulary-gutter) 18px; }
 .vocabulary-detail-pane > p:first-child { margin-top: 0; }
 .vocabulary-detail-pane > p:last-child { margin-bottom: 0; }
+.vocabulary-collocation-group + .vocabulary-collocation-group { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.vocabulary-collocation-group h4 { margin: 0 0 4px; color: var(--muted); font-size: .82rem; font-weight: 500; }
+.vocabulary-collocation-group p { margin: 0; line-height: 1.9; font-size: .88rem; overflow-wrap: anywhere; }
 .vocabulary-dictionary-senses { margin: 0; padding-inline-start: 1.35em; overflow-wrap: anywhere; }
 .vocabulary-dictionary-senses > li + li { margin-top: 14px; }
 .vocabulary-dictionary-senses > li > p { margin: 4px 0; line-height: 1.65; }

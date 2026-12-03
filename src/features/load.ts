@@ -31,13 +31,39 @@ const views = {
 export async function loadFeature(
   id: Feature,
   {
+    background,
     styleReady,
     validate,
-  }: { styleReady?: () => void; validate?: () => boolean } = {},
+  }: {
+    background?: AbortSignal;
+    styleReady?: () => void;
+    validate?: () => boolean;
+  } = {},
 ) {
   const feature = definitions[id];
-  const { assets } = WorkTimeApp.services;
-  const options = { fetchPriority: "high" as const };
+  const { assets, backgroundActivity } = WorkTimeApp.services;
+  const { i18n } = WorkTimeApp;
+  if (background) {
+    const canWarm = () => {
+      if (location.protocol === "file:") return true;
+      const { connection } = navigator as Navigator & {
+        connection?: { saveData?: boolean; effectiveType?: string };
+      };
+      return (
+        navigator.onLine !== false &&
+        !connection?.saveData &&
+        !["slow-2g", "2g"].includes(connection?.effectiveType || "")
+      );
+    };
+    if (!canWarm()) return;
+    const idle = { signal: background };
+    await backgroundActivity.whenIdle(idle);
+    await assets.whenIdle(idle);
+    await backgroundActivity.whenIdle(idle);
+    background.throwIfAborted();
+    if (!canWarm()) return;
+  }
+  const options = { fetchPriority: background ? "low" : "high" } as const;
   const scripts = async () => {
     if (feature.secondary)
       await assets.script("assets/js/ui/secondary-runtime.min.js", options);
@@ -45,9 +71,12 @@ export async function loadFeature(
       await assets.script(script, options);
   };
   await Promise.all([
-    views[id](),
+    // A failed module import can persist for this page. Import the view on demand.
+    background ? undefined : views[id](),
     scripts(),
-    WorkTimeApp.i18n.loadModule(feature.locale),
+    background
+      ? i18n.prewarmModule(feature.locale)
+      : i18n.loadModule(feature.locale),
     assets
       .style(feature.style, {
         ...options,
@@ -57,6 +86,7 @@ export async function loadFeature(
       })
       .then(styleReady),
   ]);
+  background?.throwIfAborted();
   if (feature.runtime)
     await assets.script(feature.runtime, { ...options, validate });
 }

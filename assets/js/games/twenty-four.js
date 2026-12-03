@@ -30,10 +30,9 @@ WorkTimeApp.games.register({
     let selected = null,
       operator = null,
       error = "";
-    // 0–4 are sequential card entrances; 5 unlocks the hand and its clock.
+    // 0–4 are sequential card entrances; 5 unlocks the hand.
     let stage = saved?.dealStage ?? 0,
-      timer = null,
-      stamp = null;
+      timer = null;
     let transfer = "";
     const motions = new Set();
     const flightTime = 220,
@@ -115,12 +114,11 @@ WorkTimeApp.games.register({
     });
     const rail = node(root, "aside", "twenty-four-rail");
     const meters = {};
-    for (const id of ["level", "total", "time", "lives", "points", "best"]) {
+    for (const id of ["level", "total", "lives", "points", "best"]) {
       const row = node(rail, "div", "game-stat twenty-four-stat");
       row.dataset.stat = id;
       meters[id] = { label: node(row, "span"), value: node(row, "strong") };
     }
-    meters.time.value.setAttribute("role", "timer");
     const stock = node(rail, "div", "twenty-four-stock poker-back");
     stock.setAttribute("role", "img");
     const stockCount = node(stock, "strong");
@@ -224,10 +222,6 @@ WorkTimeApp.games.register({
       timer = null;
       transfer = "";
       stopFlights();
-      if (stamp !== null) {
-        rules.elapse(state, Math.max(0, Math.floor(performance.now()) - stamp));
-        stamp = null;
-      }
     }
     function stopFlights() {
       for (const motion of motions) motion.cancel();
@@ -277,6 +271,7 @@ WorkTimeApp.games.register({
     }
     function schedule() {
       if (
+        stage >= 5 ||
         timer !== null ||
         transfer ||
         blocked() ||
@@ -284,49 +279,30 @@ WorkTimeApp.games.register({
         rules.finished(state)
       )
         return;
-      if (stage < 5) {
-        timer = setTimeout(
-          () => {
-            timer = null;
-            if (blocked() || paused) return;
-            stopFlights();
-            stage++;
-            render();
-            if (stage <= 4) fly(faces[stage - 1], stock, true, flightTime);
-          },
-          stage ? flightTime : 0,
-        );
-      } else {
-        stamp = Math.floor(performance.now());
-        timer = setTimeout(
-          () => {
-            freeze();
-            save();
-            if (rules.finished(state)) {
-              discardHand();
-            } else {
-              paintClock();
-              schedule();
-            }
-          },
-          state.remaining % 1000 || 1000,
-        );
-      }
+      timer = setTimeout(
+        () => {
+          timer = null;
+          if (blocked() || paused) return;
+          stopFlights();
+          stage++;
+          if (stage === 5) save();
+          render();
+          if (stage <= 4) fly(faces[stage - 1], stock, true, flightTime);
+        },
+        stage ? flightTime : 0,
+      );
     }
     function act(change) {
       if (paused || transfer || stage !== 5 || rules.finished(state)) return;
       const before = state.outcomes.length;
-      freeze();
-      if (!rules.finished(state)) {
-        change();
-        if (state.outcomes.length !== before) {
-          stage = 0;
-          clearInput();
-        }
+      change();
+      const handFinished = state.outcomes.length !== before;
+      if (handFinished) {
+        stage = 0;
+        clearInput();
       }
       save();
-      if (rules.finished(state) || before !== state.outcomes.length)
-        discardHand();
+      if (handFinished) discardHand();
       else render();
     }
     function pick(i) {
@@ -344,11 +320,6 @@ WorkTimeApp.games.register({
         return;
       }
       clearInput();
-    }
-    function paintClock() {
-      const sec = Math.ceil(state.remaining / 1000);
-      meters.time.value.textContent =
-        Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
     }
     function paintFace(el, slot, i, locked) {
       el.hidden = !slot || i >= stage;
@@ -413,9 +384,7 @@ WorkTimeApp.games.register({
       stock.setAttribute("aria-label", t("stock", { n: undealt }));
       stock.style.setProperty("--stock-depth", String(Math.ceil(undealt / 4)));
       discard.setAttribute("aria-label", t("discard"));
-      const landed =
-        state.outcomes.length -
-        Number(transfer === "discard" && state.remaining > 0);
+      const landed = state.outcomes.length - Number(transfer === "discard");
       discard.classList.toggle(
         "is-empty",
         transfer !== "collect" && (landed <= 0 || (done && !transfer)),
@@ -458,7 +427,6 @@ WorkTimeApp.games.register({
       meters.points.value.textContent = String(rules.points(state));
       meters.total.value.textContent = String(rules.total(state));
       meters.best.value.textContent = String(best);
-      paintClock();
       jokers.forEach((el, i) => {
         const spent = lives < (i ? 1 : 2);
         el.classList.toggle("is-spent", spent);

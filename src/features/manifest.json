@@ -5,7 +5,6 @@
     "locale": "music",
     "style": "assets/css/music.css",
     "runtime": "assets/js/ui/music-runtime.min.js",
-    "secondary": true,
     "offline": ["assets/js/services/runtime-import.js"],
     "scripts": ["assets/js/controllers/workspace-expansion.js"]
   },

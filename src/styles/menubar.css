@@ -143,7 +143,7 @@ body .workspace-header .month-controls button.icon-only {
   gap: 0.5rem;
 }
 .workspace-action-divider {
-  display: grid;
+  display: var(--workspace-action-divider-display, grid);
   place-items: center;
   flex: none;
 }
@@ -196,6 +196,14 @@ body .workspace-header .month-controls {
 .workspace-tool-buttons .agenda-toolbar-slot > [hidden] {
   display: none !important;
   visibility: hidden !important;
+}
+/* Keep the agenda control's intrinsic size during the month-mode handoff. */
+.workspace-header:has(#agendaMode:not([hidden]))
+  .agenda-toolbar-slot[data-active-function="month"]
+  > #agendaViewToggle[hidden] {
+  display: grid !important;
+  grid-area: 1 / 1;
+  justify-self: end;
 }
 .workspace-tool-buttons .workspace-context-actions[hidden] {
   display: none !important;
@@ -254,15 +262,20 @@ body .workspace-header .month-controls {
   container-type: inline-size;
 }
 @container (max-width: 460px) {
-  .workspace-tool-buttons:has(#agendaViewToggle:not([hidden])) {
+  .workspace-header:has(#agendaMode:not([hidden]))
+    .workspace-tool-buttons:has(
+      .agenda-toolbar-slot:is(
+          [data-active-function="month"],
+          [data-active-function="agenda"]
+        )
+        > #agendaViewToggle
+        > *
+    ) {
+    --workspace-action-divider-display: none;
     width: 100%;
     flex-direction: column;
     align-items: flex-end;
     row-gap: 0.5rem;
-  }
-  .workspace-context-actions:has(#agendaViewToggle:not([hidden]))
-    .workspace-action-divider {
-    display: none;
   }
 }
 @container (max-width: 300px) {

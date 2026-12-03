@@ -3893,6 +3893,91 @@ for (const [language, label] of Object.entries({
 })();
 (() => {
   const keys = [
+    "achievements.label",
+    "achievements.bronze",
+    "achievements.silver",
+    "achievements.gold",
+    "achievements.locked",
+    "achievements.unlocked",
+    "achievements.justUnlocked",
+    "achievements.notAvailable",
+    "puzzle.trophy",
+  ];
+  const messages = {
+    "zh-CN": [
+      "游戏成就",
+      "铜杯",
+      "银杯",
+      "金杯",
+      "未解锁",
+      "已解锁",
+      "已解锁{trophy}",
+      "暂未接入成就系统",
+      "在手动对局中达到 {tile} 方块",
+    ],
+    "zh-TW": [
+      "遊戲成就",
+      "銅盃",
+      "銀盃",
+      "金盃",
+      "未解鎖",
+      "已解鎖",
+      "已解鎖{trophy}",
+      "暫未支援成就系統",
+      "在手動對局中達到 {tile} 方塊",
+    ],
+    "zh-HK": [
+      "遊戲成就",
+      "銅杯",
+      "銀杯",
+      "金杯",
+      "未解鎖",
+      "已解鎖",
+      "已解鎖{trophy}",
+      "暫未支援成就系統",
+      "在手動對局中達到 {tile} 方塊",
+    ],
+    en: [
+      "Game achievements",
+      "Bronze trophy",
+      "Silver trophy",
+      "Gold trophy",
+      "Locked",
+      "Unlocked",
+      "{trophy} unlocked",
+      "No achievements available yet",
+      "Reach a {tile} tile in a manual game",
+    ],
+    ja: [
+      "ゲームの実績",
+      "銅のトロフィー",
+      "銀のトロフィー",
+      "金のトロフィー",
+      "未解除",
+      "解除済み",
+      "{trophy}を獲得",
+      "実績機能は未対応です",
+      "手動プレイで {tile} のタイルに到達する",
+    ],
+    ko: [
+      "게임 업적",
+      "동 트로피",
+      "은 트로피",
+      "금 트로피",
+      "잠김",
+      "해제됨",
+      "{trophy} 획득",
+      "아직 업적을 지원하지 않습니다",
+      "직접 플레이하여 {tile} 타일에 도달하기",
+    ],
+  };
+  for (const [language, values] of Object.entries(messages))
+    keys.forEach((key, index) => {
+      WorkTimeApp.data.locales[language]["games." + key] = values[index];
+    });
+})();
+(() => {
+  const keys = [
     "localInvalid",
     "changed",
     "recovery",

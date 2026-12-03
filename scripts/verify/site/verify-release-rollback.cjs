@@ -124,12 +124,18 @@ async function verify(candidate, previous) {
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     const original = await page.evaluate(() => caches.keys());
     deployed = stable;
+    const previousController = await page.evaluateHandle(
+      () => navigator.serviceWorker.controller,
+    );
     await page.evaluate(async () => {
       const registration = await navigator.serviceWorker.ready;
       await registration.update();
     });
     await page.waitForFunction(
-      async () => !!(await navigator.serviceWorker.ready).waiting,
+      async (controller) =>
+        !!(await navigator.serviceWorker.ready).waiting ||
+        navigator.serviceWorker.controller !== controller,
+      previousController,
     );
     await page.close();
     await waitForActivation(previous);
@@ -229,11 +235,21 @@ async function verify(candidate, previous) {
           registration.addEventListener(
             "updatefound",
             () => {
-              const worker = registration.installing;
-              worker.addEventListener("statechange", () => {
-                if (["installed", "redundant"].includes(worker.state))
-                  resolve(worker.state);
-              });
+              const worker =
+                registration.installing ||
+                registration.waiting ||
+                registration.active;
+              function finish() {
+                if (worker.state === "redundant") resolve("redundant");
+                if (
+                  ["installed", "activating", "activated"].includes(
+                    worker.state,
+                  )
+                )
+                  resolve("installed");
+              }
+              worker.addEventListener("statechange", finish);
+              finish();
             },
             { once: true },
           ),

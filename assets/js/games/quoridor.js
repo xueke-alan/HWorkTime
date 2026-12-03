@@ -129,7 +129,7 @@ WorkTimeApp.games.register({
     const result = node(stage, "div", "quoridor-result");
     result.hidden = true;
     result.setAttribute("aria-hidden", "true");
-    const brush = WorkTimeApp.ui.mountBrushResult(result, "gomoku", signal);
+    const resultFrame = node(result, "div", "gomoku-result-frame");
     const controls = node(play, "aside", "quoridor-controls");
     const title = node(controls, "h3"),
       detail = node(controls, "p");
@@ -249,6 +249,29 @@ WorkTimeApp.games.register({
     function computerTurn() {
       return config.mode === "ai" && state.turn !== config.human;
     }
+    function showResult() {
+      const outcome =
+        config.mode === "local" || config.human === state.winner
+          ? "win"
+          : "loss";
+      const current = generation;
+      resultFrame.replaceChildren();
+      const image = node(resultFrame, "img", "gomoku-result-art");
+      image.alt = "";
+      image.draggable = false;
+      image.addEventListener(
+        "load",
+        () => {
+          if (current !== generation) return;
+          result.hidden = false;
+          resultTimer = setTimeout(() => {
+            result.hidden = true;
+          }, 2100);
+        },
+        { once: true, signal },
+      );
+      image.src = "assets/images/gomoku/" + outcome + "-brush.png";
+    }
     function accept(action) {
       const next = rules.move(state, action);
       if (!next) return;
@@ -260,15 +283,7 @@ WorkTimeApp.games.register({
       hoveredWall = null;
       if (state.status !== "playing") {
         archive.recordMatch(save, id, config, state.path);
-        const outcome =
-          config.mode === "local" || config.human === state.winner
-            ? "win"
-            : "loss";
-        brush.paint("assets/images/gomoku/" + outcome + "-brush.png");
-        result.hidden = false;
-        resultTimer = setTimeout(() => {
-          result.hidden = true;
-        }, 2100);
+        showResult();
       }
       persist();
       render();

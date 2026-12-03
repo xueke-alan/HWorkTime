@@ -11,6 +11,11 @@ const APPS = new Map(SHELL.apps.map((app) => [app.id, app]));
 const APP_URLS = new Map();
 const INSTALLING = new Map();
 const absoluteUrl = (file) => new URL(file, self.registration.scope).href;
+const MODEL_CACHE = "worktime-models-v1";
+const MODEL_FILES = new Set(SHELL.models ?? []);
+const MODELS = new Map(
+  [...MODEL_FILES].map((file) => [absoluteUrl(file.split("?")[0]), file]),
+);
 const marker = absoluteUrl(".worktime-offline-pack");
 for (const app of APPS.values())
   for (const file of app.files) {
@@ -83,6 +88,136 @@ async function verifyResponse(file, response, spec = SHELL.resources[file]) {
     spec.hash
   );
 }
+async function savedRuntimeFolder() {
+  const db = await new Promise((resolve, reject) => {
+    const request = indexedDB.open("worktime-backup-folder", 1);
+    // Only the page initializes the settings database and requests permission.
+    request.onupgradeneeded = () => request.transaction.abort();
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    return await new Promise((resolve, reject) => {
+      const request = db
+        .transaction("settings")
+        .objectStore("settings")
+        .get("runtime");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+async function withModelFile(file, create, action) {
+  if (!globalThis.indexedDB) return null;
+  const [group, ...path] = file
+    .split("?")[0]
+    .slice("assets/vendor/".length)
+    .split("/");
+  const name = path.pop();
+  const access = async () => {
+    const runtime = await savedRuntimeFolder();
+    let folder = runtime?.handle;
+    if (
+      runtime?.layoutVersion !== 1 ||
+      (await folder?.queryPermission({ mode: "readwrite" })) !== "granted"
+    )
+      return null;
+    for (const part of [
+      group === "overtime-ocr" ? "models" : "game",
+      group,
+      ...path,
+    ])
+      folder = await folder.getDirectoryHandle(part, { create });
+    return action(await folder.getFileHandle(name, { create }));
+  };
+  try {
+    const locks = globalThis.navigator?.locks;
+    return await (locks
+      ? locks.request("worktime-runtime-folder", access)
+      : access());
+  } catch {
+    return null;
+  }
+}
+function modelResponse(file, body) {
+  const asset = file.split("?")[0];
+  const type = asset.endsWith(".js")
+    ? "text/javascript"
+    : asset.endsWith(".wasm")
+      ? "application/wasm"
+      : "application/octet-stream";
+  return new Response(body, {
+    headers: {
+      "Content-Type": type,
+      "Content-Length": String(body.size),
+      "X-WorkTime-Model-Resource": "1",
+    },
+  });
+}
+async function loadModel(file, request, { pack, stream } = {}) {
+  const { hash } = SHELL.resources[file];
+  const url = absoluteUrl(file);
+  const key = new URL(url);
+  key.searchParams.set("sha256", hash);
+  const cacheKey = key.href;
+  const verified = (response) =>
+    verifyResponse(file, response).catch(() => false);
+  const local = await withModelFile(file, false, (handle) => handle.getFile());
+  if (local && (await verified(modelResponse(file, local))))
+    return modelResponse(file, local);
+
+  const cache = await caches.open(MODEL_CACHE).catch(() => null);
+  let response = await cache?.match(cacheKey).catch(() => null);
+  const cached = await verified(response);
+  if (!cached) {
+    // Reuse an installed pack or a valid copy from previous loaders before fetching.
+    response = await applicationResponse(url).catch(() => null);
+    if (!response) response = await caches.match(url).catch(() => null);
+    if (!response && file.startsWith("assets/vendor/mahjong/"))
+      response = await caches
+        .match(cacheKey, { cacheName: "worktime-mahjong-resources-v1" })
+        .catch(() => null);
+    if (!(await verified(response))) {
+      response = await fetch(request);
+      if (stream && response.ok && response.body) {
+        // Mahjong reports bytes as they arrive and verifies its own input.
+        // Persist a copy after verifying it without delaying that progress.
+        const copy = response.clone();
+        stream(
+          (async () => {
+            if (await verified(copy)) await persist(await copy.blob());
+          })(),
+        );
+        const headers = new Headers(response.headers);
+        headers.set("X-WorkTime-Model-Resource", "1");
+        return new Response(response.body, { headers });
+      }
+      if (!(await verified(response))) return Response.error();
+    }
+  }
+  const body = await response.blob();
+  await persist(body);
+  return modelResponse(file, body);
+
+  async function persist(blob) {
+    const saved = await withModelFile(file, true, async (handle) => {
+      const writable = await handle.createWritable();
+      try {
+        await writable.write(blob);
+        await writable.close();
+        return true;
+      } catch (error) {
+        await writable.abort().catch(() => {});
+        throw error;
+      }
+    });
+    if (saved) await cache?.delete(cacheKey).catch(() => {});
+    else if (!pack && !cached)
+      await cache?.put(cacheKey, modelResponse(file, blob)).catch(() => {});
+  }
+}
 async function appDownload(app) {
   if (await appReady(app)) return;
   const cache = await caches.open(app.cache);
@@ -90,6 +225,16 @@ async function appDownload(app) {
     await cache.delete(marker);
     for (const file of app.files) {
       const url = absoluteUrl(file);
+      if (MODEL_FILES.has(file)) {
+        const model = await loadModel(
+          file,
+          new Request(url, { cache: "reload" }),
+          { pack: true },
+        );
+        if (!model.ok) throw Error("Invalid offline resource: " + file);
+        await cache.put(url, model);
+        continue;
+      }
       let response =
         (await applicationResponse(url)) || (await caches.match(url));
       if (!(await verifyResponse(file, response))) {
@@ -231,17 +376,23 @@ self.addEventListener("install", (event) => {
   // A failed dependency keeps the previous worker and its complete shell active.
   event.waitUntil(
     (async () => {
-      const cache = await caches.open(CACHE);
-      await cache.addAll(
-        [...PRECACHE].map((url) => new Request(url, { cache: "reload" })),
-      );
-      await Promise.all(
-        [...PRECACHE].map(async (url) => {
-          const type = executableAssetType(new URL(url).pathname);
-          if (type && !matchesAssetType(await cache.match(url), type))
-            throw Error("Unexpected offline asset type: " + url);
+      const entries = await Promise.all(
+        SHELL.assets.map(async (file) => {
+          const key = absoluteUrl(file);
+          const url = new URL(key);
+          if (!url.search)
+            url.searchParams.set("v", SHELL.resources[file].hash.slice(0, 16));
+          const response = await fetch(new Request(url, { cache: "reload" }));
+          if (!(await verifyResponse(file, response)))
+            throw Error("Invalid offline shell resource: " + file);
+          return [key, response];
         }),
       );
+      const cache = await caches.open(CACHE);
+      await Promise.all(
+        entries.map(([key, response]) => cache.put(key, response)),
+      );
+      await self.skipWaiting();
     })(),
   );
 });
@@ -266,6 +417,32 @@ self.addEventListener("fetch", (event) => {
     !url.href.startsWith(self.registration.scope)
   )
     return;
+  if (url.href === absoluteUrl(".worktime-installed-version")) {
+    event.respondWith(Response.json({ version: SHELL.version }));
+    return;
+  }
+  const model = MODELS.get(url.origin + url.pathname);
+  if (
+    model &&
+    event.request.mode !== "navigate" &&
+    !event.request.headers?.has("range") &&
+    !/^assets\/vendor\/(pikafish|rapfi|utttai)\//.test(model)
+  ) {
+    const expected = new URL(model, self.registration.scope);
+    if (model.startsWith("assets/vendor/aeroplane/"))
+      url.searchParams.delete("retry");
+    if (!url.search || url.search === expected.search) {
+      const writes = [];
+      const response = loadModel(model, event.request, {
+        stream: model.startsWith("assets/vendor/mahjong/")
+          ? (write) => writes.push(write.catch(() => {}))
+          : null,
+      }).catch(() => Response.error());
+      event.respondWith(response);
+      event.waitUntil(response.then(() => Promise.all(writes)));
+      return;
+    }
+  }
   // Engines own their large binary/offline packages, avoiding duplicate model storage.
   const library = APPS.get("emoji-kitchen");
   if (library && url.href.startsWith(absoluteUrl(library.base))) {

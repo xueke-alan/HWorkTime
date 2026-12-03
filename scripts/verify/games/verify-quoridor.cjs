@@ -223,7 +223,6 @@ function verifySession() {
     },
   });
   app.ui = {
-    mountBrushResult: () => ({ paint: noop }),
     native: { createElement: element, setGroup: noop },
   };
   app.i18n = {
@@ -268,6 +267,7 @@ function verifySession() {
       .create({ container: element(), signal: new AbortController().signal });
   };
   const find = (cls) => nodes.find((el) => el.className === cls);
+  const resultImage = () => find("quoridor-result").children[0].children[0];
   const choose = (label) =>
     nodes
       .find((el) => el.events.click && el.textContent === label)
@@ -431,7 +431,53 @@ function verifySession() {
   playback.onStart(saved().matchHistory[0]);
   playback.onFrame(winPath.slice(0, 3));
   playback.onExit();
+  resultImage().events.load();
+  assert.equal(find("quoridor-result").hidden, true);
   assert.equal(values.get(key), before);
+  game.dispose();
+
+  values.set(
+    key,
+    JSON.stringify({
+      version: 1,
+      state: {
+        mode: "ai",
+        difficulty: "hard",
+        human: -1,
+        path: winPath.slice(0, -1),
+      },
+    }),
+  );
+  game = mount();
+  const result = find("quoridor-result");
+  runTimer();
+  latestWorker.onmessage({ data: 4 });
+  assert.equal(result.hidden, true, "Wait for the defeat image to load");
+  const loss = resultImage();
+  assert.match(loss.src, /loss-brush\.png$/);
+  loss.events.load();
+  assert.equal(result.hidden, false);
+  runTimer();
+  assert.equal(result.hidden, true);
+
+  click(find("quoridor-actions").children[1]);
+  click(find("quoridor-starts").children[0]);
+  winPath.forEach((action, turn) => {
+    if (turn % 2 === 0) click(cell(action));
+    else {
+      runTimer();
+      latestWorker.onmessage({ data: action });
+    }
+  });
+  assert.equal(result.hidden, true, "Wait for the victory image to load");
+  const win = resultImage();
+  assert.notEqual(win, loss);
+  assert.match(win.src, /win-brush\.png$/);
+  assert.equal(timers.size, 0);
+  win.events.load();
+  assert.equal(result.hidden, false);
+  runTimer();
+  assert.equal(result.hidden, true);
   game.dispose();
   assert.equal(timers.size, 0);
 }

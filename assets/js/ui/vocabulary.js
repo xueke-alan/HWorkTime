@@ -1,5 +1,5 @@
 "use strict";
-WorkTimeApp.ui.vocabulary = (() => {
+WorkTimeApp.ui.createVocabularyWorkspace = () => {
   const S = WorkTimeApp.services.vocabularyStorage;
   const E = WorkTimeApp.services.vocabularyEngine;
   const localDictionary = WorkTimeApp.services.vocabularyLocalDictionary;
@@ -32,7 +32,7 @@ WorkTimeApp.ui.vocabulary = (() => {
     studyHosts = null,
     saveStatus = null,
     saveRetry = null;
-  let localSelection;
+  let localSelection, selectedDetailTab;
   let bindingDictionary = false;
   let localDictionaryLoaded = false;
   const unavailableAudio = new Set();
@@ -815,6 +815,11 @@ WorkTimeApp.ui.vocabulary = (() => {
             local,
             disabled: header.disabled,
             accent: header.accent,
+            selectedTab: selectedDetailTab,
+            onSelectTab: (key) => {
+              selectedDetailTab = key;
+              renderStudyView();
+            },
             speak: (word, audio) =>
               play({ word, kind: "example" }, false, { record: local, audio }),
           }
@@ -1158,4 +1163,4 @@ WorkTimeApp.ui.vocabulary = (() => {
       mini.remove();
     },
   };
-})();
+};

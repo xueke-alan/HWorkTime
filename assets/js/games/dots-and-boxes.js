@@ -153,6 +153,7 @@ WorkTimeApp.games.register({
       render();
       modes.find((item) => item.mode === draft.mode).el.focus();
     });
+    const undo = button(actions, undoMove);
     const guide = node(controls, "p", "dots-guide");
     const error = node(root, "p", "dots-error");
     error.setAttribute("role", "status");
@@ -202,19 +203,40 @@ WorkTimeApp.games.register({
         failed = true;
       }
     }
-    function playable() {
+    function canInteract() {
       return (
         !setupOpen &&
         !paused &&
         !covered &&
         !signal.aborted &&
         !document.hidden &&
-        !history?.active &&
-        state.status === "playing"
+        !history?.active
       );
+    }
+    function playable() {
+      return canInteract() && state.status === "playing";
     }
     function computerTurn() {
       return config.mode === "ai" && state.turn !== config.human;
+    }
+    function undoIndex() {
+      if (config.mode === "local") return state.path.length - 1;
+      return state.path.findLastIndex(
+        (edge) => state.edges[edge] === config.human,
+      );
+    }
+    function undoMove() {
+      if (!canInteract()) return;
+      const index = undoIndex();
+      if (index < 0) return;
+      cancel();
+      if (save.matchSession?.recorded)
+        save.matchSession = archive.newMatchSession();
+      focus = state.path[index];
+      state = rules.replay(config.size, state.path.slice(0, index));
+      persist();
+      render();
+      if (undo.disabled) edgeButtons[focus].focus({ preventScroll: true });
     }
     function accept(edge) {
       const next = rules.move(state, edge);
@@ -456,6 +478,8 @@ WorkTimeApp.games.register({
               : t("turn", params);
       restart.textContent = common("restart");
       settings.textContent = common("settings");
+      undo.textContent = common("undo");
+      undo.disabled = !canInteract() || undoIndex() < 0;
       guide.textContent = t("rules");
       board.setAttribute("aria-label", t("name"));
       board.setAttribute("aria-busy", String(playable() && computerTurn()));

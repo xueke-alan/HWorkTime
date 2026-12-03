@@ -2,7 +2,6 @@
 WorkTimeApp.games.twentyFourRules = (() => {
   const ops = ["+", "−", "×", "÷"];
   const rank = (card) => (card % 13) + 1;
-  const limit = (level) => Math.max(180, 360 - 15 * (level - 1)) * 1000;
   const whole = (n, lo, hi) => Number.isSafeInteger(n) && n >= lo && n <= hi;
   function fraction(n, d) {
     if (!d) return null;
@@ -72,7 +71,7 @@ WorkTimeApp.games.twentyFourRules = (() => {
     return ordered;
   }
   const solved = (s) => s.outcomes.filter(Boolean).length;
-  const finished = (s) => s.outcomes.length === 13 || s.remaining === 0;
+  const finished = (s) => s.outcomes.length === 13;
   const points = (s) => (solved(s) === 13 ? 15 : solved(s));
   const lives = (s) =>
     !finished(s)
@@ -90,7 +89,6 @@ WorkTimeApp.games.twentyFourRules = (() => {
       deck: deal(random),
       bank: previous ? total(previous) : 0,
       openingLives: previous ? lives(previous) : 2,
-      remaining: limit(level),
       outcomes: [],
       moves: [],
     };
@@ -140,12 +138,6 @@ WorkTimeApp.games.twentyFourRules = (() => {
   function undo(s) {
     if (!finished(s)) s.moves.pop();
   }
-  function elapse(s, ms) {
-    if (!finished(s)) {
-      s.remaining = Math.max(0, s.remaining - ms);
-      if (!s.remaining) s.moves = [];
-    }
-  }
   function restore(save) {
     const s = save?.state;
     if (
@@ -159,7 +151,8 @@ WorkTimeApp.games.twentyFourRules = (() => {
       ) ||
       !whole(s.openingLives, 1, 2) ||
       (s.level === 1 && s.openingLives !== 2) ||
-      !whole(s.remaining, 0, limit(s.level)) ||
+      (s.remaining !== undefined &&
+        !whole(s.remaining, 0, Number.MAX_SAFE_INTEGER)) ||
       !Array.isArray(s.deck) ||
       s.deck.length !== 52 ||
       new Set(s.deck).size !== 52 ||
@@ -172,11 +165,10 @@ WorkTimeApp.games.twentyFourRules = (() => {
       ) ||
       !Array.isArray(s.moves) ||
       s.moves.length > 3 ||
-      (finished(s) && s.moves.length) ||
+      ((finished(s) || s.remaining === 0) && s.moves.length) ||
       (save.dealStage !== undefined &&
         (!whole(save.dealStage, 0, 5) ||
           (s.moves.length && save.dealStage !== 5))) ||
-      !whole(save.best, total(s), Number.MAX_SAFE_INTEGER) ||
       !whole(save.highestLevel, s.level, Number.MAX_SAFE_INTEGER)
     )
       return null;
@@ -186,17 +178,21 @@ WorkTimeApp.games.twentyFourRules = (() => {
       (s.moves.length === 3 && slots.some((slot) => slot && target(slot.value)))
     )
       return null;
+    const state = {
+      level: s.level,
+      deck: s.deck.slice(),
+      bank: s.bank,
+      openingLives: s.openingLives,
+      outcomes: s.outcomes.slice(),
+      moves: s.moves.map((m) => m.slice()),
+    };
+    // Preserve results already settled by the old countdown.
+    if (s.remaining === 0)
+      while (state.outcomes.length < 13) state.outcomes.push(false);
+    if (!whole(save.best, total(state), Number.MAX_SAFE_INTEGER)) return null;
     return {
       version: 1,
-      state: {
-        level: s.level,
-        deck: s.deck.slice(),
-        bank: s.bank,
-        openingLives: s.openingLives,
-        remaining: s.remaining,
-        outcomes: s.outcomes.slice(),
-        moves: s.moves.map((m) => m.slice()),
-      },
+      state,
       best: save.best,
       dealStage: save.dealStage ?? 5,
       highestLevel: save.highestLevel,
@@ -205,7 +201,6 @@ WorkTimeApp.games.twentyFourRules = (() => {
   return {
     ops,
     rank,
-    limit,
     solvable,
     solved,
     finished,
@@ -217,7 +212,6 @@ WorkTimeApp.games.twentyFourRules = (() => {
     move,
     skip,
     undo,
-    elapse,
     restore,
   };
 })();

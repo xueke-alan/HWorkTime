@@ -46,18 +46,18 @@ async function checkLayout(menu, context) {
     const titleBounds = title.getBoundingClientRect();
     const description = detail.querySelector(".game-menu-description");
     const play = detail.querySelector(".game-menu-play");
-    const progress = detail.querySelector(".game-menu-progress");
+    const trophies = detail.querySelector(".game-menu-trophies");
     const text = description.textContent;
     description.textContent = "Short.";
     const shortHeight = description.getBoundingClientRect().height;
     const playOffset = play.offsetTop;
-    const progressOffset = progress.offsetTop;
+    const trophyOffset = trophies?.offsetTop;
     description.textContent = "A longer game description. ".repeat(30);
     const stableDescription =
       description.getBoundingClientRect().height === shortHeight &&
       description.scrollHeight > description.clientHeight &&
       play.offsetTop === playOffset &&
-      progress.offsetTop === progressOffset;
+      trophies?.offsetTop === trophyOffset;
     description.textContent = text;
     list.scrollTop = list.scrollHeight;
     const listScrolled = list.scrollTop;
@@ -150,29 +150,62 @@ async function checkLayout(menu, context) {
         await page.evaluate(() => WorkTimeApp.games.list().length),
       );
       assert.equal(await entries.first().getAttribute("aria-pressed"), "true");
-      const progress = sidebar.locator(".game-menu-progress p");
-      assert.equal(
-        await progress.textContent(),
-        await page.evaluate(() => WorkTimeApp.i18n.t("games.progress.empty")),
+      assert.equal(await sidebar.locator(".game-menu-progress").count(), 0);
+      await sidebar.locator('[data-game="game-2048"]').click();
+      const trophies = sidebar.locator(".game-menu-trophy");
+      const trophyNote = sidebar.locator(".game-menu-trophy-note");
+      assert.equal(await trophyNote.count(), 0);
+      assert.deepEqual(
+        await trophies.evaluateAll((buttons) =>
+          buttons.map((button) => button.dataset.tier),
+        ),
+        ["bronze", "silver", "gold"],
       );
+      assert.equal(await sidebar.locator('[data-unlocked="false"]').count(), 3);
       if (viewport.width === 320) {
-        const jump = sidebar.locator('[data-game="game-jump"]');
+        const gold = trophies.last();
+        await gold.focus();
+        await page.getByRole("tooltip").filter({ hasText: "8192" }).waitFor();
         await page.evaluate(() => {
-          const key = WorkTimeApp.services.gameArchive.keys["game-jump"];
-          localStorage.setItem(key, "1234");
-        });
-        await jump.click();
-        assert.match(await progress.textContent(), /1,234/);
-        await page.evaluate(() => {
-          const archive = WorkTimeApp.services.gameArchive;
-          localStorage.setItem(archive.keys["game-jump"], "5678");
-          window.dispatchEvent(
-            new StorageEvent("storage", { key: archive.REVISION }),
+          const key = WorkTimeApp.services.gameArchive.keys["game-2048"];
+          localStorage.setItem(
+            key,
+            JSON.stringify({
+              version: 1,
+              state: {
+                board: [2, 2, ...Array(14).fill(0)],
+                score: 0,
+                continued: false,
+              },
+              best: 0,
+              previous: null,
+              achievements: ["bronze", "silver", "gold"],
+            }),
           );
+          window.dispatchEvent(new StorageEvent("storage", { key }));
         });
-        assert.match(await progress.textContent(), /5,678/);
-        await entries.first().click();
+        await sidebar
+          .locator('[data-tier="gold"][data-unlocked="true"]')
+          .waitFor();
+        assert.equal(
+          await sidebar.locator('[data-unlocked="true"]').count(),
+          3,
+        );
+        await page.evaluate(() => {
+          const key = WorkTimeApp.services.gameArchive.keys["game-2048"];
+          localStorage.removeItem(key);
+          window.dispatchEvent(new StorageEvent("storage", { key }));
+        });
       }
+      await sidebar.locator('[data-game="game-jump"]').click();
+      assert.equal(await trophies.count(), 0);
+      assert.equal(
+        await trophyNote.textContent(),
+        await page.evaluate(() =>
+          WorkTimeApp.i18n.t("games.achievements.notAvailable"),
+        ),
+      );
+      await entries.first().click();
 
       await entries.first().focus();
       await page.keyboard.press("ArrowDown");

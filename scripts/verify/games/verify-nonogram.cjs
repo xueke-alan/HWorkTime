@@ -30,8 +30,26 @@ load(entry.source);
 load("assets/js/services/game-archive.js");
 const levels = app.data.nonogram;
 const rules = app.games.nonogramRules;
-assert.equal(new Set(levels.map((level) => level.id)).size, 20);
-assert.deepEqual(plain(rules.sizes), [5, 10, 15, 20]);
+const counts = [
+  [5, 5],
+  [10, 5],
+  [15, 20],
+  [20, 20],
+  [25, 20],
+];
+assert.equal(new Set(levels.map((level) => level.id)).size, levels.length);
+assert.equal(
+  new Set(levels.map((level) => level.rows.join())).size,
+  levels.length,
+);
+assert.deepEqual(
+  plain(rules.sizes),
+  counts.map(([size]) => size),
+);
+assert.deepEqual(
+  plain(levels.map((level) => level.rows.length)),
+  counts.flatMap(([size, count]) => Array(count).fill(size)),
+);
 assert.ok(read("index.html").includes('id="icon-game-nonogram"'));
 
 // Only retain placements consistent with known cells. A cell is deduced when
@@ -82,9 +100,6 @@ function deduce(n, clues) {
     }
   } while (changed);
   return cells;
-}
-for (const size of rules.sizes) {
-  assert.equal(levels.filter((level) => level.rows.length === size).length, 5);
 }
 for (const level of levels) {
   const n = level.rows.length;
@@ -140,9 +155,12 @@ async function verifyArchive() {
   const value = exported.games[id];
   assert.ok(value.drafts.heart && value.drafts.umbrella);
   assert.ok(value.completed.heart > 0);
+  assert.equal(value.current, "dragonfly");
+  assert.equal(value.drafts.dragonfly.cells.length, 625);
+  assert.ok(value.completed.octopus > 0);
   await owner.replace(exported, async () => ({ persisted: true }));
   assert.deepEqual(plain(owner.snapshot().games), plain(exported.games));
-  assert.equal(owner.progressSummary(id).value, 1);
+  assert.equal(owner.progressSummary(id).value, 2);
   for (const invalid of [
     { ...value, current: "missing" },
     { ...value, size: 99 },
@@ -153,6 +171,6 @@ async function verifyArchive() {
 }
 verifyArchive().then(() =>
   console.log(
-    "Verified 20 deduction-solvable nonograms, all reference clues, six languages, session input, timing and archive round-trip.",
+    `Verified ${levels.length} deduction-solvable nonograms, reference clues, six languages, session input, timing and archive round-trip.`,
   ),
 );

@@ -937,6 +937,8 @@ button.sea-cell {
 }
 .sea-player-waters[data-player="2"] {
   grid-area: two;
+}
+:is(.sea-player-waters, .sea-placement)[data-player="2"] .sea-chart {
   --sea-frame-edge: #aabfce;
   --sea-frame: #f4f8fb;
   --sea-grid-line: #a5bdce;
@@ -945,7 +947,8 @@ button.sea-cell {
   --sea-water: #e7f2f8;
   --sea-deep: #d6e7f2;
 }
-.sea-player-waters[data-player="2"] :is(h4, .sea-axis),
+:is(.sea-player-waters, .sea-placement)[data-player="2"] .sea-chart
+  :is(h4, .sea-axis),
 .sea-player-card[data-player="2"] h4 {
   color: #425e71;
 }

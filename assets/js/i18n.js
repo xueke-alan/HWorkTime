@@ -81,6 +81,18 @@ WorkTimeApp.i18n = (() => {
   const activeModules = new Set();
   const parts = new Map();
   let requestedLanguage = language;
+  function moduleFile(key) {
+    return "assets/js/locales/runtime/" + key + ".js";
+  }
+  async function prewarmModule(group) {
+    await Promise.all(
+      [...new Set(["zh-CN", language, requestedLanguage])].map((id) =>
+        WorkTimeApp.services.assets.script(moduleFile(group + "/" + id), {
+          fetchPriority: "low",
+        }),
+      ),
+    );
+  }
   async function moduleMessages(id, group) {
     if (id !== "zh-CN") await moduleMessages("zh-CN", group);
     const key = group + "/" + id;
@@ -88,7 +100,7 @@ WorkTimeApp.i18n = (() => {
       parts.set(
         key,
         WorkTimeApp.services.assets
-          .script("assets/js/locales/runtime/" + key + ".js")
+          .script(moduleFile(key), { fetchPriority: "high" })
           .then(() => {
             document.dispatchEvent(
               new CustomEvent("worktime:localemodule", { detail: id }),
@@ -102,12 +114,21 @@ WorkTimeApp.i18n = (() => {
     await parts.get(key);
   }
   async function loadModule(group) {
+    let current, requested;
+    do {
+      current = language;
+      requested = requestedLanguage;
+      // A feature only needs its own messages. Other optional features may
+      // be unavailable, especially when opening a downloaded app offline.
+      await Promise.all(
+        [...new Set([current, requested])].map((id) =>
+          loadLanguage(id, [group]),
+        ),
+      );
+    } while (current !== language || requested !== requestedLanguage);
     activeModules.add(group);
-    await Promise.all(
-      [...new Set([language, requestedLanguage])].map(loadLanguage),
-    );
   }
-  async function loadLanguage(id) {
+  async function loadLanguage(id, groups = activeModules) {
     if (!catalogs[id]) {
       await WorkTimeApp.services.assets.script(
         "assets/js/locales/runtime/" + id + ".js",
@@ -115,9 +136,7 @@ WorkTimeApp.i18n = (() => {
       if (!catalogs[id])
         throw Error("Language catalog did not register: " + id);
     }
-    await Promise.all(
-      Array.from(activeModules, (group) => moduleMessages(id, group)),
-    );
+    await Promise.all(Array.from(groups, (group) => moduleMessages(id, group)));
     refreshSources();
   }
   refreshSources();
@@ -273,8 +292,9 @@ WorkTimeApp.i18n = (() => {
     apply,
     normalize,
     setLanguage,
-    loadLanguage,
+    loadLanguage: (id) => loadLanguage(id),
     loadModule,
+    prewarmModule,
     get ready() {
       return ready;
     },

@@ -23,16 +23,61 @@ WorkTimeApp.services.pwaInstall = (() => {
   }
   window.addEventListener("beforeinstallprompt", onBeforeInstall);
   window.addEventListener("appinstalled", onInstalled);
-  function initialize() {
+  async function checkForUpdate(canReload) {
+    const workers = navigator.serviceWorker;
+    const previous = workers.controller;
+    const registration = await workers.register("./service-worker.js", {
+      updateViaCache: "none",
+    });
+    if (!previous) return;
+    if (
+      workers.controller === previous &&
+      !registration.installing &&
+      !registration.waiting
+    )
+      await registration.update().catch(() => {});
+    const candidate =
+      registration.installing || registration.waiting || registration.active;
+    if (!candidate) return;
+    if (candidate === previous) {
+      // A navigation-triggered update may have activated while the old page was loading.
+      const pageVersion = document.getElementById("siteVersion")?.textContent;
+      if (!pageVersion) return;
+      const response = await fetch("./.worktime-installed-version", {
+        cache: "no-store",
+      });
+      if (!response.ok) return;
+      const { version } = await response.json();
+      if (typeof version === "string" && version !== pageVersion && canReload())
+        location.reload();
+      return;
+    }
+    function stop() {
+      workers.removeEventListener("controllerchange", finish);
+      candidate.removeEventListener("statechange", finish);
+      window.removeEventListener("pagehide", stop);
+    }
+    function finish() {
+      if (candidate.state === "activated" && workers.controller === candidate) {
+        stop();
+        if (canReload()) location.reload();
+      } else if (candidate.state === "redundant") {
+        stop();
+      }
+    }
+    workers.addEventListener("controllerchange", finish);
+    candidate.addEventListener("statechange", finish);
+    window.addEventListener("pagehide", stop, { once: true });
+    finish();
+  }
+  function initialize({ canReload }) {
     if (standalone()) installed = true;
     if (
       /^https?:$/.test(location.protocol) &&
       window.isSecureContext &&
       "serviceWorker" in navigator
     )
-      void navigator.serviceWorker
-        .register("./service-worker.js", { updateViaCache: "none" })
-        .catch(() => {});
+      void checkForUpdate(canReload).catch(() => {});
     notify();
   }
   async function prompt() {
