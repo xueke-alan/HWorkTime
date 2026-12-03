@@ -62,11 +62,11 @@ assert.equal(painted("apple", 2, 10), "#7fa84d"); // green leaf
 assert.equal(painted("snowman", 4, 6), "#edf7fc"); // snow face, below hat
 assert.equal(painted("oceanSailboat", 28, 2), "#629bc9"); // blue water
 const counts = [
-  [5, 5],
-  [10, 5],
-  [15, 20],
-  [20, 20],
-  [25, 20],
+  [5, 15],
+  [10, 15],
+  [15, 30],
+  [20, 30],
+  [25, 30],
   [30, 30],
 ];
 assert.equal(new Set(levels.map((level) => level.id)).size, levels.length);
@@ -242,6 +242,10 @@ for (const lang of ["zh-CN", "en", "zh-TW", "zh-HK", "ja", "ko"]) {
       app.data.locales[lang]["games.nonogram." + key],
       lang + " " + key,
     );
+  assert.match(
+    app.data.locales[lang]["games.nonogram.description"],
+    new RegExp(`\\b${levels.length}\\b`),
+  );
 }
 async function verifyArchive() {
   const archive = app.services.gameArchive;
@@ -256,6 +260,7 @@ async function verifyArchive() {
   const exported = owner.snapshot();
   const value = exported.games[id];
   assert.ok(value.drafts.heart && value.drafts.umbrella);
+  assert.equal(value.drafts.sundial.cells[0], 2);
   assert.ok(value.completed.heart > 0);
   assert.equal(value.current, "dragonfly");
   assert.equal(value.drafts.dragonfly.cells.length, 625);

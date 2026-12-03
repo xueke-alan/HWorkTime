@@ -10,39 +10,24 @@
 .game-draughts [hidden] {
   display: none !important;
 }
-.draughts-options,
-.draughts-controls,
-.draughts-puzzles {
+.draughts-controls {
   display: grid;
   align-content: start;
   gap: 0.85rem;
 }
-.draughts-options {
-  max-width: 34rem;
-  padding: 0.6rem;
-}
-.draughts-options h3,
-.draughts-options h4,
-.draughts-options p,
 .draughts-controls h3,
 .draughts-controls p {
   margin: 0;
 }
-.draughts-options p,
-.draughts-options small,
 .draughts-controls p {
   line-height: 1.55;
-}
-.draughts-options small {
-  color: var(--muted);
 }
 .draughts-choices {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
 }
-.draughts-choices .game-button,
-.draughts-puzzles .game-button {
+.draughts-choices .game-button {
   min-height: 42px;
 }
 .game-draughts .game-button[aria-pressed="true"] {

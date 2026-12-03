@@ -1,4 +1,5 @@
 "use strict";
+const { setupDouble } = require("../../lib/level-picker-view-double.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -232,17 +233,10 @@ function verifySession() {
     },
   };
   Object.assign(app.games, {
-    createLevelPage: () => ({
-      page: element(),
-      entries: element(),
-      categories: element(),
-      refresh: noop,
-      setReturn: noop,
-      selectCategory: noop,
-    }),
+    createGameSetup: (options) => setupDouble(options, element),
     createRestartPrompt(options) {
       prompt = options;
-      return { open: options.onOpen };
+      return { open: options.onOpen, isOpen: () => false };
     },
     createCompletionHistory(options) {
       playback = options;
@@ -274,7 +268,7 @@ function verifySession() {
   const find = (cls) => nodes.find((el) => el.className === cls);
   const choose = (label) =>
     nodes
-      .find((el) => el.events.click && el.textContent === label)
+      .find((el) => el.events.click && !el.hidden && el.textContent === label)
       .events.click();
   const undo = () =>
     find("dots-actions").children.find((el) => el.textContent === "Undo");
@@ -294,7 +288,7 @@ function verifySession() {
   let game = mount();
   choose("3 × 3");
   choose("Hard");
-  find("dots-starts").children[1].events.click();
+  nodes.find((el) => el.dataset.pickerAction === "start--1").events.click();
   assert.equal(saved().state.human, -1);
   assert.equal(undo().disabled, true);
   boardClick(1);

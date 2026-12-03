@@ -1,4 +1,481 @@
 "use strict";
+for (const [language, label] of Object.entries({
+  "zh-CN": "缩小奖杯",
+  "zh-TW": "縮小獎盃",
+  "zh-HK": "縮小獎盃",
+  en: "Minimize trophy",
+  ja: "トロフィーを縮小",
+  ko: "트로피 축소",
+}))
+  WorkTimeApp.data.locales[language]["games.achievements.minimize"] = label;
+// Menu introductions use two short lines; full rules remain in each game catalog.
+(() => {
+  const introductions = {
+    2048: [
+      "滑动合并相同数字\n尝试合成 2048 方块",
+      "滑動合併相同數字\n嘗試合成 2048 方塊",
+      "Slide and merge numbers\nTry to reach 2048",
+      "同じ数字を合体\n2048のタイルを目指す",
+      "같은 숫자를 밀어 합치기\n2048 타일 만들기",
+    ],
+    mahjong: [
+      "摸牌、出牌，组合手牌\n按所选规则完成和牌",
+      "摸牌、出牌，組合手牌\n按所選規則完成和牌",
+      "Draw and discard tiles\nComplete a winning hand",
+      "引いて捨てて手牌を作る\nルールに合わせて和了",
+      "패를 뽑고 버려 조합\n규칙에 맞춰 화료",
+    ],
+    "twenty-four": [
+      "用四张牌进行四则运算\n算出结果为 24 的算式",
+      "用四張牌進行四則運算\n算出結果為 24 的算式",
+      "Use all four cards\nMake 24 with +, −, ×, ÷",
+      "四枚の数字を全て使う\n四則演算で24を作る",
+      "카드 네 장을 모두 사용\n사칙연산으로 24 만들기",
+    ],
+    "gem-match": [
+      "交换相邻的宝石\n连成三个或更多即可消除",
+      "交換相鄰的寶石\n連成三個或更多即可消除",
+      "Swap neighboring gems\nMatch three or more",
+      "隣り合う宝石を交換\n三つ以上並べて消す",
+      "이웃한 보석을 바꾸기\n셋 이상 연결해 제거",
+    ],
+    watermelon: [
+      "投放水果，碰撞合成\n将相同水果合成大西瓜",
+      "投放水果，碰撞合成\n將相同水果合成大西瓜",
+      "Drop and merge fruit\nCombine up to a melon",
+      "果物を落として合体\n同じ果物でスイカへ",
+      "과일을 떨어뜨려 합치기\n같은 과일로 수박 만들기",
+    ],
+    minesweeper: [
+      "根据数字判断地雷位置\n翻开所有安全格子",
+      "根據數字判斷地雷位置\n翻開所有安全格子",
+      "Use numbers to find mines\nReveal every safe square",
+      "数字から地雷を推理\n安全なマスを全て開く",
+      "숫자로 지뢰 위치 추리\n안전한 칸 모두 열기",
+    ],
+    snake: [
+      "控制小蛇移动并吃食物\n避开墙壁和自己的身体",
+      "控制小蛇移動並吃食物\n避開牆壁和自己的身體",
+      "Steer the snake to food\nAvoid walls and your tail",
+      "ヘビを動かして餌を取る\n壁や自分の体を避ける",
+      "뱀을 움직여 먹이 먹기\n벽과 자기 몸 피하기",
+    ],
+    tetris: [
+      "移动、旋转下落的方块\n填满一整行即可消除",
+      "移動、旋轉下落的方塊\n填滿一整行即可消除",
+      "Move and rotate blocks\nFill rows to clear them",
+      "落ちるブロックを動かす\n横一列を埋めて消す",
+      "내려오는 블록 이동·회전\n한 줄을 채워 없애기",
+    ],
+    sudoku: [
+      "在空格中填入 1 至 9\n每行、列、宫内不能重复",
+      "在空格中填入 1 至 9\n每行、列、宮內不能重複",
+      "Fill squares with 1–9\nNo repeats: row/col/box",
+      "空欄に1から9を入れる\n行・列・枠で重複なし",
+      "빈칸에 1부터 9 채우기\n행·열·구역 내 중복 금지",
+    ],
+    nonogram: [
+      "按行列数字提示涂格\n还原隐藏的像素图案",
+      "按行列數字提示塗格\n還原隱藏的像素圖案",
+      "Fill squares using clues\nReveal the pixel picture",
+      "縦横の数字を見て塗る\n隠れた絵を完成させる",
+      "행과 열의 숫자로 칠하기\n숨겨진 픽셀 그림 완성",
+    ],
+    jump: [
+      "按住蓄力，松开跳跃\n落在下一个平台上得分",
+      "按住蓄力，鬆開跳躍\n落在下一個平台上得分",
+      "Hold, then release to jump\nLand on the next platform",
+      "長押しして離すと跳ぶ\n次の足場に着地して得点",
+      "꾹 눌렀다 떼어 점프\n다음 발판에 착지해 득점",
+    ],
+    "ball-sort": [
+      "将同色彩球移到一瓶\n整理所有瓶子即可过关",
+      "將同色彩球移到一瓶\n整理所有瓶子即可過關",
+      "Move balls between tubes\nSort each tube by color",
+      "同じ色の球を一つの瓶へ\n全ての瓶を色分けする",
+      "공을 병 사이로 옮기기\n병마다 같은 색 모으기",
+    ],
+    "screw-sort": [
+      "拆下螺丝，按颜色收集\n清除所有板件即可过关",
+      "拆下螺絲，按顏色收集\n清除所有板件即可過關",
+      "Remove and sort screws\nClear every panel",
+      "ネジを外して色別に収集\n全ての板を取り除く",
+      "나사를 풀어 색별로 수집\n모든 판을 제거해 클리어",
+    ],
+    "bubble-shooter": [
+      "瞄准并发射彩色泡泡\n连接三个同色泡泡消除",
+      "瞄準並發射彩色泡泡\n連接三個同色泡泡消除",
+      "Aim and shoot bubbles\nMatch three of one color",
+      "狙って泡を発射する\n同じ色を三つつなぐ",
+      "조준해 색 방울 발사\n같은 색 셋을 연결해 제거",
+    ],
+    zuma: [
+      "发射彩球，消除同色珠链\n别让珠链到达终点",
+      "發射彩球，消除同色珠鏈\n別讓珠鏈到達終點",
+      "Shoot and match colors\nClear before the exit",
+      "玉を撃ち同じ色を消す\n玉の列を終点に入れない",
+      "구슬을 쏴 같은 색 제거\n구슬이 끝에 닿기 전 제거",
+    ],
+    sokoban: [
+      "推动箱子到指定位置\n箱子只能推，不能拉",
+      "推動箱子到指定位置\n箱子只能推，不能拉",
+      "Push crates onto targets\nYou can push, never pull",
+      "箱を目標の位置へ押す\n引くことはできません",
+      "상자를 밀어 목표 지점에\n밀 수만 있고 당기기 불가",
+    ],
+    link: [
+      "连接两个相同图案\n连线最多转弯两次",
+      "連接兩個相同圖案\n連線最多轉彎兩次",
+      "Connect matching pairs\nUse at most two turns",
+      "同じ絵柄を線で結ぶ\n曲がれるのは二回まで",
+      "같은 그림 두 개 연결\n선은 두 번까지 꺾기",
+    ],
+    memory: [
+      "翻开卡片，记住图案\n找出所有相同的配对",
+      "翻開卡片，記住圖案\n找出所有相同的配對",
+      "Flip cards, remember them\nFind every matching pair",
+      "カードをめくって覚える\n同じ絵柄のペアを探す",
+      "카드를 뒤집어 그림 기억\n같은 그림 짝 모두 찾기",
+    ],
+    "spider-solitaire": [
+      "按点数从大到小接牌\n整理同花色完整序列",
+      "按點數從大到小接牌\n整理同花色完整序列",
+      "Stack cards in rank order\nComplete runs by suit",
+      "数字の大きい順に重ねる\n同じマークで一組にする",
+      "큰 수부터 순서대로 쌓기\n같은 무늬로 한 줄 완성",
+    ],
+    garden: [
+      "点击图案，三张相同消除\n托盘放满前清空棋盘",
+      "點擊圖案，三張相同消除\n托盤放滿前清空棋盤",
+      "Pick three matching tiles\nClear before the tray fills",
+      "同じ絵柄を三枚集める\nトレーが埋まる前に消す",
+      "같은 그림 세 장 모으기\n트레이가 차기 전 모두 제거",
+    ],
+    tank: [
+      "驾驶坦克，消灭敌军\n保护基地不被击毁",
+      "駕駛坦克，消滅敵軍\n保護基地不被擊毀",
+      "Drive and destroy tanks\nProtect your home base",
+      "戦車を動かして敵を倒す\n基地を破壊から守る",
+      "탱크를 조종해 적 격파\n기지가 파괴되지 않게 방어",
+    ],
+    xiangqi: [
+      "按中国象棋规则行棋\n将死对方的将或帅",
+      "按中國象棋規則行棋\n將死對方的將或帥",
+      "Play by Xiangqi rules\nCheckmate the general",
+      "中国象棋のルールで対局\n相手の将を詰ます",
+      "중국 샹치 규칙으로 대국\n상대 장수를 외통수로",
+    ],
+    chess: [
+      "按国际象棋规则行棋\n将死对方的国王",
+      "按國際象棋規則行棋\n將死對方的國王",
+      "Play by chess rules\nCheckmate the king",
+      "チェスのルールで対局\n相手のキングを詰ます",
+      "체스 규칙으로 대국\n상대 킹을 체크메이트",
+    ],
+    gomoku: [
+      "双方轮流落下黑白棋子\n率先连成五子即可获胜",
+      "雙方輪流落下黑白棋子\n率先連成五子即可獲勝",
+      "Take turns placing stones\nBe first to line up five",
+      "交互に石を置いて対局\n先に五つ並べると勝ち",
+      "번갈아 흑백 돌 놓기\n먼저 다섯 돌을 한 줄로",
+    ],
+    go: [
+      "落子围地，提取无气棋子\n按所选规则计算胜负",
+      "落子圍地，提取無氣棋子\n按所選規則計算勝負",
+      "Surround space and stones\nWin under the chosen rules",
+      "石を置き地を囲んで取る\n選んだルールで勝敗判定",
+      "돌을 놓아 집 짓고 포획\n선택한 규칙으로 승부 계산",
+    ],
+    draughts: [
+      "沿斜线行棋，跳吃对手\n按所选规则争取获胜",
+      "沿斜線行棋，跳吃對手\n按所選規則爭取獲勝",
+      "Move diagonally and jump\nCapture opposing pieces",
+      "斜めに進んで相手を取る\n選んだルールで対局",
+      "대각선 이동으로 뛰어잡기\n선택한 규칙으로 대국",
+    ],
+    "chinese-checkers": [
+      "移动或连续跳过棋子\n率先将棋子移到对面",
+      "移動或連續跳過棋子\n率先將棋子移到對面",
+      "Move or hop over pieces\nReach the opposite camp",
+      "駒を動かし連続で跳ぶ\n先に全てを対岸へ運ぶ",
+      "이동하거나 연속 뛰기\n먼저 말을 반대 진영으로",
+    ],
+    junqi: [
+      "布置军棋，按等级吃子\n夺取对方军旗即可获胜",
+      "佈置軍棋，按等級吃子\n奪取對方軍旗即可獲勝",
+      "Deploy and capture pieces\nCapture the enemy flag",
+      "軍棋を配置し階級で取る\n相手の軍旗を取ると勝ち",
+      "군기 배치 후 계급별 포획\n상대 군기를 잡으면 승리",
+    ],
+    reversi: [
+      "夹住对方棋子并翻色\n结束时棋子多的一方获胜",
+      "夾住對方棋子並翻色\n結束時棋子多的一方獲勝",
+      "Flank and flip rival discs\nFinish with more discs",
+      "挟んだ相手の石を返す\n最後に石の多い方が勝ち",
+      "상대 돌을 사이에 끼워 반전\n끝날 때 돌이 많으면 승리",
+    ],
+    "connect-four": [
+      "轮流向棋盘落下棋子\n先连成四子的一方获胜",
+      "輪流向棋盤落下棋子\n先連成四子的一方獲勝",
+      "Take turns dropping discs\nBe first to connect four",
+      "交互に駒を落として対局\n先に四つ並べると勝ち",
+      "번갈아 말을 떨어뜨리기\n먼저 넷을 연결하면 승리",
+    ],
+    battleship: [
+      "部署舰船，猜测敌舰位置\n先击沉对方全部舰船",
+      "部署艦船，猜測敵艦位置\n先擊沉對方全部艦船",
+      "Place ships, guess targets\nSink the opposing fleet",
+      "船を配置して敵艦を探す\n先に相手の全艦を沈める",
+      "함선 배치 후 적 위치 추리\n상대 함대를 먼저 격침",
+    ],
+    "sliding-puzzle": [
+      "利用空格移动数字方块\n将所有数字按顺序排列",
+      "利用空格移動數字方塊\n將所有數字按順序排列",
+      "Slide tiles into the gap\nPut the numbers in order",
+      "空欄を使いタイルを動かす\n全ての数字を順に並べる",
+      "빈칸으로 숫자 타일 이동\n모든 숫자를 순서대로 정렬",
+    ],
+    klotski: [
+      "滑动棋子，腾出通道\n将曹操移到下方出口",
+      "滑動棋子，騰出通道\n將曹操移到下方出口",
+      "Slide blocks to clear a path\nMove Cao Cao to the exit",
+      "駒を滑らせて道を空ける\n曹操を下の出口へ運ぶ",
+      "블록을 밀어 길 만들기\n조조를 아래 출구로 이동",
+    ],
+    "lights-out": [
+      "点击灯格，切换相邻灯光\n将所有灯光熄灭即可过关",
+      "點擊燈格，切換相鄰燈光\n將所有燈光熄滅即可過關",
+      "Tap to toggle nearby lights\nTurn every light off",
+      "押すと自分と隣が切替\n全ての灯りを消す",
+      "칸을 누르면 이웃도 반전\n모든 불을 끄면 클리어",
+    ],
+    jungle: [
+      "按兽棋规则移动和吃子\n进入对方兽穴即可获胜",
+      "按獸棋規則移動和吃子\n進入對方獸穴即可獲勝",
+      "Move and capture animals\nEnter the opposing den",
+      "動物の駒を動かして取る\n相手の巣穴に入ると勝ち",
+      "동물 말을 이동하고 포획\n상대 소굴에 들어가면 승리",
+    ],
+    "ultimate-ttt": [
+      "在九个小棋盘上轮流落子\n落子位置决定下个棋盘",
+      "在九個小棋盤上輪流落子\n落子位置決定下個棋盤",
+      "Play across nine boards\nYour move sets their board",
+      "九つの小盤で三目並べ\n置く場所が次の盤を決める",
+      "아홉 작은 판에서 삼목\n둔 위치가 다음 판을 결정",
+    ],
+    "dots-and-boxes": [
+      "轮流在相邻点之间连线\n围成方格多的一方获胜",
+      "輪流在相鄰點之間連線\n圍成方格多的一方獲勝",
+      "Take turns joining dots\nClose more boxes to win",
+      "隣り合う点を交互に結ぶ\n囲んだ四角の数で勝負",
+      "번갈아 이웃한 점 잇기\n네모를 더 많이 만들면 승리",
+    ],
+    quoridor: [
+      "移动棋子或放置挡板\n率先到达对面的底线",
+      "移動棋子或放置擋板\n率先到達對面的底線",
+      "Move a pawn or place walls\nReach the opposite side",
+      "駒を動かすか壁を置く\n先に対岸の端へ着く",
+      "말을 이동하거나 벽 놓기\n먼저 반대쪽 끝에 도착",
+    ],
+    uno: [
+      "按相同颜色或数字出牌\n剩一张牌时喊 UNO",
+      "按相同顏色或數字出牌\n剩一張牌時喊 UNO",
+      "Match colors or numbers\nCall UNO with one card left",
+      "同じ色か数字の札を出す\n残り一枚でUNOを宣言",
+      "같은 색이나 숫자 내기\n한 장 남으면 UNO 외치기",
+    ],
+    paodekuai: [
+      "按牌型轮流出牌压制对手\n率先出完手牌即可获胜",
+      "按牌型輪流出牌壓制對手\n率先出完手牌即可獲勝",
+      "Play a higher combination\nEmpty your hand first",
+      "同じ形の強い札で応じる\n先に手札をなくすと勝ち",
+      "같은 족보의 높은 패 내기\n먼저 손패를 모두 내면 승리",
+    ],
+    doudizhu: [
+      "地主与两名农民对抗\n率先出完手牌的一方获胜",
+      "地主與兩名農民對抗\n率先出完手牌的一方獲勝",
+      "Landlord vs. two farmers\nEmpty a hand to win",
+      "地主一人と農民二人で対戦\n先に手札をなくした側が勝ち",
+      "지주 한 명과 농민 둘 대결\n먼저 손패를 비운 편이 승리",
+    ],
+    rummikub: [
+      "将数字牌组成同数组或顺子\n率先出完手牌即可获胜",
+      "將數字牌組成同數組或順子\n率先出完手牌即可獲勝",
+      "Build number sets or runs\nPlay all your tiles to win",
+      "同じ数字や連番を組む\n先に手牌を出し切る",
+      "같은 숫자나 연속 수 조합\n먼저 타일을 모두 내면 승리",
+    ],
+    aeroplane: [
+      "掷骰子，按点数移动飞机\n率先将全部飞机送回终点",
+      "擲骰子，按點數移動飛機\n率先將全部飛機送回終點",
+      "Roll dice to move planes\nBring all planes home first",
+      "サイコロの数だけ飛行\n全機を先にゴールへ運ぶ",
+      "주사위 수만큼 비행기 이동\n모든 비행기를 먼저 결승점에",
+    ],
+    breakout: [
+      "移动挡板接住弹球\n击碎砖块并避免漏球",
+      "移動擋板接住彈球\n擊碎磚塊並避免漏球",
+      "Move the paddle to bounce\nBreak bricks, keep the ball",
+      "板を動かして球を返す\n落とさずブロックを壊す",
+      "막대를 움직여 공 받기\n공을 놓치지 않고 벽돌 깨기",
+    ],
+    billiards: [
+      "调整方向和力度击球\n按所选玩法将球打入袋",
+      "調整方向和力度擊球\n按所選玩法將球打入袋",
+      "Set your aim and power\nPocket balls by the rules",
+      "方向と強さを決めて突く\nルールに従い球を入れる",
+      "방향과 세기를 정해 치기\n규칙에 맞춰 공을 포켓에",
+    ],
+  };
+  const languages = ["zh-CN", "zh-TW", "zh-HK", "en", "ja", "ko"];
+  for (const [id, values] of Object.entries(introductions)) {
+    languages.forEach((language, index) => {
+      const column = index < 2 ? index : index - 1;
+      WorkTimeApp.data.locales[language][`games.menu.intro.game-${id}`] =
+        values[column];
+    });
+  }
+})();
+(() => {
+  const rows = {
+    "zh-CN": ["OCR 模型下载 / 加载中…", "已完成文本识别"],
+    "zh-TW": ["OCR 模型下載 / 載入中…", "已完成文字辨識"],
+    "zh-HK": ["OCR 模型下載 / 載入中…", "已完成文字辨識"],
+    en: ["Downloading / loading OCR models…", "Text recognition complete"],
+    ja: ["OCR モデルをダウンロード・読み込み中…", "文字認識が完了しました"],
+    ko: ["OCR 모델 다운로드 / 로딩 중…", "텍스트 인식 완료"],
+  };
+  for (const [language, values] of Object.entries(rows)) {
+    WorkTimeApp.data.locales[language]["overtime.ocrLoading"] = values[0];
+    WorkTimeApp.data.locales[language]["overtime.ocrReady"] = values[1];
+  }
+})();
+for (const [language, labels] of Object.entries({
+  "zh-CN": ["暂未获得", "{date}获得", "已获得（日期未知）"],
+  "zh-TW": ["暫未獲得", "{date}獲得", "已獲得（日期未知）"],
+  "zh-HK": ["暫未獲得", "{date}獲得", "已獲得（日期未知）"],
+  en: ["not earned yet", "earned {date}", "earned (date unknown)"],
+  ja: ["未獲得", "{date}獲得", "獲得済み（日付不明）"],
+  ko: ["미획득", "{date} 획득", "획득 (날짜 불명)"],
+})) {
+  ["notEarned", "earnedOn", "earnedUnknown"].forEach((key, index) => {
+    WorkTimeApp.data.locales[language]["games.achievements." + key] =
+      labels[index];
+  });
+}
+// Compact conditions for the inline trophy detail; full requirements remain accessible.
+(() => {
+  const keys = [
+    "mine.trophyBronze",
+    "mine.trophySilver",
+    "mine.trophyGold",
+    "sokoban.trophyBronze",
+    "sokoban.trophySilver",
+    "sokoban.trophyGold",
+    "sudoku.trophyBronze",
+    "sudoku.trophySilver",
+    "sudoku.trophyGold",
+    "jungle.trophyBronze",
+    "jungle.trophySilver",
+    "jungle.trophyGold",
+  ];
+  const labels = {
+    "zh-CN": [
+      "高级扫雷不中断 · ≤300秒",
+      "高级扫雷不中断 · ≤180秒",
+      "高级扫雷不中断 · ≤120秒",
+      "20关 · 3～7档合计≥5关",
+      "60关 · 4～7档各≥5关",
+      "100关 · 5～7档各≥10关",
+      "无提示 · 困难以上1题",
+      "无提示 · 每类5题或困难1题",
+      "无提示 · 每类15题或困难3题",
+      "击败简单 AI",
+      "击败普通 AI",
+      "击败困难 AI",
+    ],
+    "zh-TW": [
+      "高級踩地雷不中斷 · ≤300秒",
+      "高級踩地雷不中斷 · ≤180秒",
+      "高級踩地雷不中斷 · ≤120秒",
+      "20關 · 3～7級合計≥5關",
+      "60關 · 4～7級各≥5關",
+      "100關 · 5～7級各≥10關",
+      "無提示 · 困難以上1題",
+      "無提示 · 每類5題或困難1題",
+      "無提示 · 每類15題或困難3題",
+      "擊敗簡單 AI",
+      "擊敗普通 AI",
+      "擊敗困難 AI",
+    ],
+    "zh-HK": [
+      "高級踩地雷不中斷 · ≤300秒",
+      "高級踩地雷不中斷 · ≤180秒",
+      "高級踩地雷不中斷 · ≤120秒",
+      "20關 · 3～7級合計≥5關",
+      "60關 · 4～7級各≥5關",
+      "100關 · 5～7級各≥10關",
+      "無提示 · 困難以上1題",
+      "無提示 · 每類5題或困難1題",
+      "無提示 · 每類15題或困難3題",
+      "擊敗簡單 AI",
+      "擊敗普通 AI",
+      "擊敗困難 AI",
+    ],
+    en: [
+      "Expert · uninterrupted · ≤300s",
+      "Expert · uninterrupted · ≤180s",
+      "Expert · uninterrupted · ≤120s",
+      "20 levels · ≥5 in tiers 3–7",
+      "60 levels · ≥5 per tier 4–7",
+      "100 levels · ≥10 per tier 5–7",
+      "No hints · 1 Hard+",
+      "No hints · 5 or 1 Hard+ per category",
+      "No hints · 15 or 3 Hard+ per category",
+      "Beat easy AI",
+      "Beat normal AI",
+      "Beat hard AI",
+    ],
+    ja: [
+      "上級・中断なし・300秒以内",
+      "上級・中断なし・180秒以内",
+      "上級・中断なし・120秒以内",
+      "20面・難易度3～7で計5面以上",
+      "60面・難易度4～7で各5面以上",
+      "100面・難易度5～7で各10面以上",
+      "ヒントなし・難しい以上1問",
+      "ヒントなし・各分類5問か難しい以上1問",
+      "ヒントなし・各分類15問か難しい以上3問",
+      "かんたん AI に勝利",
+      "ふつう AI に勝利",
+      "むずかしい AI に勝利",
+    ],
+    ko: [
+      "고급 · 중단 없이 · 300초 이내",
+      "고급 · 중단 없이 · 180초 이내",
+      "고급 · 중단 없이 · 120초 이내",
+      "20단계 · 난도 3~7 합계 5개 이상",
+      "60단계 · 난도 4~7 각각 5개 이상",
+      "100단계 · 난도 5~7 각각 10개 이상",
+      "힌트 없이 · 어려움 이상 1문제",
+      "힌트 없이 · 분류별 5개 또는 어려움 1개",
+      "힌트 없이 · 분류별 15개 또는 어려움 3개",
+      "쉬움 AI에 승리",
+      "보통 AI에 승리",
+      "어려움 AI에 승리",
+    ],
+  };
+  for (const [language, values] of Object.entries(labels)) {
+    keys.forEach((key, index) => {
+      WorkTimeApp.data.locales[language]["games." + key + ".short"] =
+        values[index];
+      if (key.startsWith("jungle."))
+        WorkTimeApp.data.locales[language][
+          "games." + key.replace("jungle.", "uttt.") + ".short"
+        ] = values[index];
+    });
+  }
+})();
 // Timed trophies require an uninterrupted Expert game; old bests cannot prove eligibility.
 for (const [language, labels] of Object.entries({
   "zh-CN": [
@@ -6325,5 +6802,152 @@ for (const [language, labels] of Object.entries({
     "workDuration",
   ].forEach((key, index) => {
     WorkTimeApp.data.locales[language]["settings." + key] = labels[index];
+  });
+}
+
+// Shared level picker messages follow the game locale module.
+for (const [language, labels] of Object.entries({
+  "zh-CN": ["暂无可选关卡", "操作未完成，请重试。", "当前关卡"],
+  "zh-TW": ["暫無可選關卡", "操作未完成，請重試。", "目前關卡"],
+  "zh-HK": ["暫無可選關卡", "操作未完成，請重試。", "目前關卡"],
+  en: [
+    "No levels available",
+    "The action could not be completed. Try again.",
+    "Current level",
+  ],
+  ja: [
+    "選べるステージがありません",
+    "操作を完了できませんでした。もう一度お試しください。",
+    "現在のステージ",
+  ],
+  ko: [
+    "선택할 스테이지가 없습니다",
+    "작업을 완료하지 못했습니다. 다시 시도해 주세요.",
+    "현재 스테이지",
+  ],
+})) {
+  ["empty", "error", "current"].forEach((key, index) => {
+    WorkTimeApp.data.locales[language]["games.levelPicker." + key] =
+      labels[index];
+  });
+}
+
+// Shared level-picker layout controls and pane headings.
+for (const [language, labels] of Object.entries({
+  "zh-CN": [
+    "显示",
+    "分类布局",
+    "单列",
+    "双列",
+    "卡片尺寸",
+    "小尺寸",
+    "标准",
+    "大尺寸",
+    "章节分类",
+    "选择一个分类",
+    "关卡列表",
+    "{count} 个关卡",
+    "配置后开始游戏",
+    "游玩中",
+  ],
+  "zh-TW": [
+    "顯示",
+    "分類版面",
+    "單欄",
+    "雙欄",
+    "卡片尺寸",
+    "小尺寸",
+    "標準",
+    "大尺寸",
+    "章節分類",
+    "選擇一個分類",
+    "關卡清單",
+    "{count} 個關卡",
+    "設定後開始遊戲",
+    "遊玩中",
+  ],
+  "zh-HK": [
+    "顯示",
+    "分類版面",
+    "單欄",
+    "雙欄",
+    "卡片尺寸",
+    "小尺寸",
+    "標準",
+    "大尺寸",
+    "章節分類",
+    "選擇一個分類",
+    "關卡清單",
+    "{count} 個關卡",
+    "設定後開始遊戲",
+    "遊玩中",
+  ],
+  en: [
+    "Display",
+    "Category layout",
+    "One column",
+    "Two columns",
+    "Card size",
+    "Small",
+    "Standard",
+    "Large",
+    "Categories",
+    "Choose a category",
+    "Levels",
+    "{count} levels",
+    "Set up your game",
+    "Playing",
+  ],
+  ja: [
+    "表示",
+    "カテゴリ配置",
+    "1列",
+    "2列",
+    "カードサイズ",
+    "小",
+    "標準",
+    "大",
+    "カテゴリ",
+    "カテゴリを選択",
+    "ステージ",
+    "{count} ステージ",
+    "設定してゲームを開始",
+    "プレイ中",
+  ],
+  ko: [
+    "보기",
+    "분류 배치",
+    "한 열",
+    "두 열",
+    "카드 크기",
+    "작게",
+    "기본",
+    "크게",
+    "분류",
+    "분류를 선택하세요",
+    "스테이지",
+    "{count}개 스테이지",
+    "설정 후 시작하세요",
+    "플레이 중",
+  ],
+})) {
+  [
+    "display",
+    "categoryLayout",
+    "singleColumn",
+    "doubleColumn",
+    "cardSize",
+    "compact",
+    "standard",
+    "comfortable",
+    "categories",
+    "categoryHint",
+    "levels",
+    "levelCount",
+    "settingsHint",
+    "playing",
+  ].forEach((key, index) => {
+    WorkTimeApp.data.locales[language]["games.levelPicker." + key] =
+      labels[index];
   });
 }

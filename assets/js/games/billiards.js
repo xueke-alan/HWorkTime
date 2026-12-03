@@ -118,49 +118,40 @@ WorkTimeApp.games.register({
     canvas.tabIndex = 0;
     canvas.width = T.width * 2;
     canvas.height = T.height * 2;
-    const catalog = G.createLevelPage(root, "billiards-level-page", signal);
-    const settings = catalog.page;
-    catalog.setReturn(enterTable);
     const categories = [...R.variants, "bank"];
-    const variants = categories.map((id) => {
-      const control = button(catalog.categories, () => {
+    const catalog = G.createLevelPicker({
+      container: root,
+      id: "billiards-level-page",
+      signal,
+      onReturn: enterTable,
+      onCategoryChange(id) {
         settingsVariant = id;
         sync();
         help.refresh();
-      });
-      control.setAttribute("aria-controls", catalog.entries.id);
-      return { id, control };
+      },
+      onSelectLevel(id) {
+        openLevel(
+          C.levels.find((item) => item.id === id),
+          true,
+        );
+      },
+      mountPreview(preview, key) {
+        const item = C.levels.find((entry) => entry.id === key);
+        T.draw(
+          preview,
+          C.start(item).state,
+          null,
+          item.route
+            ? {
+                route: item.route,
+                pocket: item.pocket,
+                pocketHint: "target",
+                highlight: 9,
+              }
+            : {},
+        );
+      },
     });
-    const modeHeading = el(catalog.entries, "h4", "billiards-section-title");
-    const modeGrid = el(
-      catalog.entries,
-      "div",
-      "game-level-grid billiards-mode-grid",
-    );
-    const modes = R.modes.map((id) => {
-      const control = button(modeGrid, () => {
-        if (hasMatch(id)) resumeNormal();
-        else requestMatch(id, control);
-      });
-      return { id, control };
-    });
-    const restart = button(catalog.entries, () =>
-      requestMatch(normal.mode, restart),
-    );
-    const challengeHeading = el(
-      catalog.entries,
-      "h4",
-      "billiards-section-title",
-    );
-    const levelGrid = el(
-      catalog.entries,
-      "div",
-      "game-level-grid billiards-level-grid",
-    );
-    const cards = C.levels.map((item) => ({
-      item,
-      control: button(levelGrid, () => openLevel(item, true)),
-    }));
     function hasMatch(mode) {
       return (
         normal?.winner === null &&
@@ -240,8 +231,7 @@ WorkTimeApp.games.register({
         canvas.focus();
       }
     });
-    const controls = el(catalog.header, "div", "billiards-tools");
-    const audioButton = button(controls, () => {
+    function toggleAudio() {
       if (soundOn) {
         soundOn = false;
         sound?.suspend().catch(() => {});
@@ -261,11 +251,11 @@ WorkTimeApp.games.register({
         }
       }
       sync();
-    });
+    }
     const error = el(root, "div", "billiards-status");
     error.setAttribute("role", "status");
     const prompt = G.createRestartPrompt({
-      host: settings,
+      host: catalog.overlayHost,
       signal,
       onOpen() {
         overlay = true;
@@ -283,7 +273,8 @@ WorkTimeApp.games.register({
     });
     const help = G.createHelp({
       root,
-      controls,
+      controls: catalog.historyHost,
+      trigger: false,
       signal,
       text: () =>
         [
@@ -308,7 +299,7 @@ WorkTimeApp.games.register({
       settingsVariant = bankLevel() ? "bank" : s.variant;
       sync();
       help.refresh();
-      variants.find((v) => v.id === settingsVariant).control.focus();
+      catalog.focusCategory(settingsVariant);
     }
     function openLevel(item, resume) {
       if (!item) return;
@@ -432,87 +423,95 @@ WorkTimeApp.games.register({
       });
     }
     function syncCatalog() {
-      catalog.refresh();
-      catalog.selectCategory(
-        settingsVariant,
-        categories.indexOf(settingsVariant),
-      );
-      for (const { id, control } of variants) {
-        control.textContent = t(id);
-        control.setAttribute("aria-pressed", String(id === settingsVariant));
-      }
-      modeHeading.textContent = t("mode");
-      modeHeading.hidden = modeGrid.hidden = settingsVariant === "bank";
-      for (const { id, control } of modes) {
-        const draft = hasMatch(id);
-        G.paintLevelCard(control, {
-          text: t(id),
-          label: draft ? t(id) + " · " + t("resumeMatch") : t(id),
-          draft,
-        });
-      }
-      restart.hidden = !normal || !hasMatch(normal.mode);
-      if (!restart.hidden)
-        restart.textContent = common("restart") + " · " + t(normal.mode);
-      challengeHeading.textContent = t(
-        settingsVariant === "bank" ? "bank" : "challenge",
-      );
       let number = 0;
-      for (const card of cards) {
-        const { item, control } = card;
-        control.hidden = (item.category ?? item.variant) !== settingsVariant;
-        if (control.hidden) continue;
-        const title = t("levelN", { n: ++number }),
-          best = challenges.best[item.id],
-          draft =
-            challenges.attempt?.id === item.id &&
-            !C.outcome(challenges.attempt),
-          info = item.route
-            ? bankRoute(item)
+      catalog.update({
+        title: t("settings"),
+        selectedCategoryId: settingsVariant,
+        currentLevelId: challenges.active ? challenges.attempt?.id : null,
+        categories: categories.map((id, i) => ({ id, order: i, label: t(id) })),
+        actions: [
+          {
+            id: "sound",
+            label: t(soundOn ? "soundOn" : "soundOff"),
+            pressed: soundOn,
+            run: toggleAudio,
+          },
+          {
+            id: "help",
+            label: WorkTimeApp.i18n.t("games.help"),
+            run(source) {
+              help.open(source);
+            },
+          },
+        ],
+        sections: [
+          ...(settingsVariant === "bank"
+            ? []
             : [
-                t("shotLimit", { n: item.limit }),
-                best ? t("bestShots", { n: best }) : "",
-              ]
-                .filter(Boolean)
-                .join(" · ");
-        G.paintLevelCard(control, {
-          text: title,
-          label: title + " · " + info,
-          complete: !!best,
-          draft,
-          current: draft,
-        });
-        if (!card.detail) {
-          const preview = el(control, "canvas", "billiards-level-preview");
-          preview.width = T.width / 2;
-          preview.height = T.height / 2;
-          preview.setAttribute("aria-hidden", "true");
-          T.draw(
-            preview,
-            C.start(item).state,
-            null,
-            item.route
-              ? {
-                  route: item.route,
-                  pocket: item.pocket,
-                  pocketHint: "target",
-                  highlight: 9,
-                }
-              : {},
-          );
-          card.detail = el(control, "small");
-        }
-        card.detail.textContent = info;
-      }
+                {
+                  id: "modes",
+                  kind: "settings",
+                  title: t("mode"),
+                  actions: [
+                    ...R.modes.map((id) => ({
+                      id,
+                      label:
+                        t(id) + (hasMatch(id) ? " · " + t("resumeMatch") : ""),
+                      run(source) {
+                        if (hasMatch(id)) resumeNormal();
+                        else requestMatch(id, source);
+                      },
+                    })),
+                    ...(normal && hasMatch(normal.mode)
+                      ? [
+                          {
+                            id: "restart",
+                            label: common("restart") + " · " + t(normal.mode),
+                            run(source) {
+                              requestMatch(normal.mode, source);
+                            },
+                          },
+                        ]
+                      : []),
+                  ],
+                },
+              ]),
+          {
+            id: "levels",
+            title: t(settingsVariant === "bank" ? "bank" : "challenge"),
+            cardKind: "preview",
+          },
+        ],
+        levels: C.levels
+          .filter((item) => (item.category ?? item.variant) === settingsVariant)
+          .map((item) => ({
+            id: item.id,
+            number: ++number,
+            title: t("levelN", { n: number }),
+            previewKey: item.id,
+            description: item.route
+              ? bankRoute(item)
+              : [
+                  t("shotLimit", { n: item.limit }),
+                  challenges.best[item.id]
+                    ? t("bestShots", { n: challenges.best[item.id] })
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+            completed: !!challenges.best[item.id],
+            hasDraft:
+              challenges.attempt?.id === item.id &&
+              !C.outcome(challenges.attempt),
+          })),
+      });
     }
     function sync() {
       if (disposed || signal.aborted) return;
-      settings.hidden = !setup;
+      catalog.setVisible(setup);
       panel.hidden = stage.hidden = setup;
       back.textContent = t("back");
       if (setup) syncCatalog();
-      audioButton.textContent = t(soundOn ? "soundOn" : "soundOff");
-      audioButton.setAttribute("aria-pressed", String(soundOn));
       error.hidden = !warning;
       error.textContent = warning ? t(warning) : "";
       canvas.setAttribute("aria-label", t("name") + " · " + t("controls"));
@@ -923,6 +922,7 @@ WorkTimeApp.games.register({
         schedule();
       },
       dispose() {
+        catalog.dispose();
         disposed = true;
         stop();
         if (sound) void sound.close().catch(() => {});

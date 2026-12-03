@@ -90,14 +90,19 @@
 .game-menu-scroll-track[hidden] {
   display: none;
 }
-.game-menu-scroll:is(:hover, :focus-within, .is-dragging) > .game-menu-scroll-track {
+.game-menu-scroll:is(:hover, :focus-within, .is-dragging)
+  > .game-menu-scroll-track {
   opacity: 1;
 }
 .game-menu-scroll-thumb {
   width: 4px;
   margin-inline: auto;
   border-radius: var(--ui-radius);
-  background: color-mix(in srgb, var(--ui-accent, var(--accent)) 35%, var(--ui-surface, var(--paper)));
+  background: color-mix(
+    in srgb,
+    var(--ui-accent, var(--accent)) 35%,
+    var(--ui-surface, var(--paper))
+  );
   cursor: grab;
 }
 .game-menu-scroll.is-dragging .game-menu-scroll-thumb {
@@ -105,8 +110,73 @@
   cursor: grabbing;
 }
 .game-menu-detail {
+  position: relative;
   padding: 0.45rem 0.25rem 0.75rem clamp(0.55rem, 4%, 1.5rem);
   border-inline-start: var(--ui-stroke) solid var(--line);
+}
+@property --trophy-ray-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: -9deg;
+}
+@keyframes game-menu-trophy-rays-turn {
+  to {
+    --trophy-ray-angle: 351deg;
+  }
+}
+@keyframes game-menu-trophy-rays-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.game-menu-detail::before,
+.game-menu-trophies[data-gold-celebration="true"]::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: repeating-conic-gradient(
+    from var(--trophy-ray-angle) at var(--trophy-ray-x, 50%)
+      var(--trophy-ray-y, 32%),
+    var(--trophy-ray-color, #c58a621c) 0deg 15deg,
+    transparent 15deg 30deg
+  );
+  -webkit-mask-image:
+    linear-gradient(to right, transparent, #000 14%, #000 86%, transparent),
+    linear-gradient(to bottom, transparent, #000 10%, #000 88%, transparent);
+  mask-image:
+    linear-gradient(to right, transparent, #000 14%, #000 86%, transparent),
+    linear-gradient(to bottom, transparent, #000 10%, #000 88%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+  transition: opacity 320ms ease;
+  /* Rotate the rays inside the fixed edge mask, keeping its center in place. */
+  animation: game-menu-trophy-rays-turn var(--trophy-ray-period, 30s) linear
+    infinite paused;
+}
+.game-menu-detail:has(
+    .game-menu-trophy-slot[data-expanded="true"]
+      .game-menu-trophy[data-unlocked="true"]
+      .game-menu-trophy-art[data-rays-visible="true"]
+  )::before {
+  opacity: 1;
+  transition-duration: 900ms;
+  animation-play-state: var(--trophy-ray-play-state, paused);
+}
+.game-menu-detail[data-trophy-ray-tier="silver"] {
+  --trophy-ray-color: #8ca7bd1c;
+  --trophy-ray-period: 30s;
+  --trophy-ray-play-state: running;
+}
+.game-menu-detail[data-trophy-ray-tier="gold"] {
+  --trophy-ray-color: #d5ac5d22;
+  --trophy-ray-period: 12s;
+  --trophy-ray-play-state: running;
 }
 .game-menu-detail-header {
   display: flex;
@@ -129,28 +199,182 @@
 .game-menu-detail:has(.game-menu-trophies) > * {
   flex-shrink: 0;
 }
-.game-menu-detail:has(.game-menu-trophies) > .game-menu-play {
-  align-self: flex-start;
+.game-menu-intro {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  transition: opacity 180ms ease;
+}
+.game-menu-actions {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .game-menu-trophies {
   display: flex;
+  flex: 1 0 auto;
+  min-block-size: 5.5rem;
   justify-content: center;
   align-items: center;
   gap: clamp(0.12rem, 1vw, 0.45rem);
-  margin-block-start: auto;
-  padding-block-start: 0.5rem;
+  margin-block: 0;
+  padding-block: 0.5rem;
+}
+.game-menu-trophies[data-gold-celebration="true"] {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  --trophy-ray-x: 50%;
+  --trophy-ray-y: 40%;
+  --trophy-ray-color: #d5ac5d22;
+}
+.game-menu-trophies[data-gold-celebration="true"]::before {
+  opacity: 1;
+  animation:
+    game-menu-trophy-rays-turn 12s linear infinite,
+    game-menu-trophy-rays-enter 900ms ease both;
+}
+.game-menu-trophies[data-gold-celebration="true"] > .game-menu-trophy-slot {
+  z-index: 1;
+}
+.game-menu-trophy-slot {
+  inline-size: 3.9rem;
+  block-size: 4.5rem;
+  max-inline-size: 33%;
+  min-inline-size: 0;
+}
+.game-menu-trophy-item {
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  min-inline-size: 0;
+  transition: opacity 180ms ease;
+}
+.game-menu-trophy-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  inline-size: 100%;
+  block-size: 4.5rem;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+.game-menu-trophy-slot[data-trophy-tier="gold"]
+  > .game-menu-trophy-item:not([data-expanded="true"])
+  .game-menu-trophy {
+  inline-size: 125%;
+  max-inline-size: none;
+  block-size: 5.5rem;
+}
+.game-menu-detail[data-trophy-view="true"] {
+  overflow: hidden;
+  cursor: pointer;
+}
+.game-menu-detail[data-trophy-view="true"] .game-menu-intro,
+.game-menu-detail[data-trophy-view="true"]
+  .game-menu-trophy-slot:not([data-expanded="true"])
+  > .game-menu-trophy-item {
+  opacity: 0;
+  pointer-events: none;
+}
+.game-menu-trophy-item[data-expanded="true"] {
+  position: absolute;
+  z-index: 1;
+  inset: 0.45rem 0.25rem 0.75rem clamp(0.55rem, 4%, 1.5rem);
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-block-size: 0;
+  inline-size: auto;
+}
+.game-menu-trophy-item[data-expanded="true"] > .game-menu-trophy-stage {
+  align-self: stretch;
+  block-size: auto;
+  container-type: size;
+}
+.game-menu-trophy-ribbons {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  pointer-events: none;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 12%,
+    #000 94%,
+    transparent
+  );
+}
+.game-menu-trophy-item:has(> .game-menu-trophy-ribbons)
+  > :is(.game-menu-trophy-stage, .game-menu-trophy-caption) {
+  position: relative;
+  z-index: 1;
+}
+.game-menu-trophy-item[data-expanded="true"] .game-menu-trophy {
+  inline-size: max(
+    0px,
+    min(12.5rem, calc(100cqw - 8px), calc((100cqh - 16px) * 64 / 72))
+  );
+  block-size: auto;
+  max-block-size: 100%;
+  aspect-ratio: 64 / 72;
+}
+.game-menu-trophy-caption {
+  display: grid;
+  row-gap: 0.25rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding-block: 0.5rem 0.15rem;
+}
+body button.game-menu-trophy-minimize {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 0;
+  inset-inline-end: calc(var(--editor-gutter, 1.428571rem) - 0.25rem);
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ui-muted, var(--muted));
+}
+.game-menu-trophy-condition {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  color: color-mix(
+    in srgb,
+    var(--ui-muted, var(--muted)) 75%,
+    var(--ui-surface, var(--paper))
+  );
+  font-size: 0.7rem;
+  line-height: 1.4;
 }
 .game-menu-detail-divider {
   align-self: stretch;
   margin: 0.8rem 0 0;
   border: 0;
-  border-block-start: 1px solid color-mix(in srgb, var(--ui-muted, var(--muted)) 22%, transparent);
+  border-block-start: 1px solid
+    color-mix(in srgb, var(--ui-muted, var(--muted)) 22%, transparent);
 }
 .game-menu-trophy-note {
   align-content: center;
   min-block-size: 2rem;
   margin: 0;
-  color: color-mix(in srgb, var(--ui-muted, var(--muted)) 65%, var(--ui-surface, var(--paper)));
+  color: color-mix(
+    in srgb,
+    var(--ui-muted, var(--muted)) 65%,
+    var(--ui-surface, var(--paper))
+  );
   font-size: 0.75rem;
   text-align: center;
 }
@@ -163,15 +387,23 @@
   display: grid;
   place-items: center;
   min-inline-size: 0;
-  inline-size: 3.5rem;
-  max-inline-size: 33%;
-  block-size: 4rem;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  block-size: 4.5rem;
   padding: 0;
   border: 0;
   border-radius: var(--ui-radius);
   background: transparent;
   color: #9c582c;
   cursor: pointer;
+  transform-origin: top left;
+}
+body button.game-menu-trophy,
+body button.game-menu-trophy:is(:hover, :active, :focus-visible) {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  outline: none;
 }
 .game-menu-trophy[data-tier="silver"] {
   --trophy-light: #f1f8ff;
@@ -180,14 +412,13 @@
   color: #697c91;
 }
 .game-menu-trophy[data-tier="gold"] {
-  --trophy-light: #fff2b3;
-  --trophy-main: #eebd45;
-  --trophy-dark: #a67416;
+  --trophy-light: #fff0c2;
+  --trophy-main: #d5ac5d;
+  --trophy-dark: #a17b38;
   color: #a9770b;
 }
-.game-menu-trophy[data-unlocked="false"] > svg {
-  opacity: 0.32;
-  filter: grayscale(1);
+.game-menu-trophy[data-unlocked="false"] > .game-menu-trophy-art {
+  filter: grayscale(1) contrast(0.2) brightness(1.7);
 }
 .game-menu-trophy-art {
   display: block;
@@ -195,90 +426,40 @@
   block-size: 100%;
   position: relative;
 }
-.game-menu-trophy-sparkles {
-  display: none;
-  transform-box: fill-box;
-  transform-origin: center;
-}
-.game-menu-trophy-shine,
-.game-menu-trophy-dust {
-  display: none;
-  pointer-events: none;
-}
-.game-menu-trophy[data-unlocked="true"]:is([data-tier="silver"], [data-tier="gold"]) .game-menu-trophy-shine {
-  display: initial;
-  animation: game-trophy-shine 6.4s ease-in-out infinite;
-}
-.game-menu-trophy[data-unlocked="true"][data-tier="silver"] .game-menu-trophy-shine {
-  fill-opacity: 0.5;
-}
-.game-menu-trophy[data-unlocked="true"][data-tier="gold"] .game-menu-trophy-shine {
-  animation-duration: 4.8s;
-}
-.game-menu-trophy[data-unlocked="true"][data-tier="gold"] .game-menu-trophy-dust {
-  display: initial;
-  animation: game-trophy-dust 4.8s linear infinite;
-}
-@keyframes game-trophy-shine {
-  0% { opacity: 0; transform: translateX(0); }
-  6% { opacity: 1; }
-  28% { opacity: 1; transform: translateX(96px); }
-  34%, 100% { opacity: 0; transform: translateX(96px); }
-}
-@keyframes game-trophy-dust {
-  0% { opacity: 0; transform: translate(0, 5px); }
-  15% { opacity: 0.85; }
-  65% { opacity: 0.55; }
-  100% { opacity: 0; transform: translate(3px, -23px); }
-}
-.game-menu-trophy[data-unlocked="true"]:is([data-tier="silver"], [data-tier="gold"]) .game-menu-trophy-sparkles {
-  display: initial;
-  animation: game-trophy-sparkle 2.8s ease-in-out infinite;
-}
-.game-menu-trophy:not([data-tier="gold"]) .game-menu-trophy-gold-sparkles {
-  display: none;
-}
-.game-menu-trophy[data-unlocked="true"][data-tier="silver"] > svg {
-  filter: drop-shadow(0 0 3px #b7d8f180);
-}
-.game-menu-trophy[data-unlocked="true"][data-tier="gold"] > svg {
-  filter: drop-shadow(0 0 3px #fff0a8cc) drop-shadow(0 0 8px #efbc4980);
-}
-.game-menu-trophy[data-unlocked="true"][data-tier="gold"]::before {
-  content: "";
+.game-menu-trophy-art > :is(img, canvas) {
   position: absolute;
-  z-index: -1;
-  inset: -0.65rem -0.5rem;
-  border-radius: 50%;
-  background: radial-gradient(ellipse, #ffe89d99 0%, #f5c54e66 30%, #efb83d2e 52%, transparent 74%);
-  filter: blur(4px);
-  animation: game-trophy-aura 2.8s ease-in-out infinite;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
   pointer-events: none;
 }
-@keyframes game-trophy-sparkle {
-  0%, 100% { opacity: 0.35; transform: scale(0.88); }
-  50% { opacity: 1; transform: scale(1); }
+.game-menu-trophy-art > canvas {
+  opacity: 0;
 }
-@keyframes game-trophy-aura {
-  0%, 100% { opacity: 0.7; transform: scale(0.94); }
-  50% { opacity: 1; transform: scale(1.12); }
+.game-menu-trophy-art[data-ready="true"] > canvas {
+  opacity: 1;
 }
-.game-menu-trophy:focus-visible {
-  outline: 2px solid var(--ui-accent, var(--accent));
-  outline-offset: -2px;
+.game-menu-trophy-art[data-ready="true"] > img {
+  visibility: hidden;
+}
+/* Keep the play button height consistent across both menus. */
+body .game-menu-actions > button.ui-button.game-menu-play {
+  height: auto !important;
+  min-height: 30px !important;
+  max-height: none !important;
+  max-width: 100%;
+  padding-block: 0.25rem !important;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 body button.ui-button.primary.game-menu-play {
-  --control-height: 2rem;
   box-shadow: none;
+  padding-inline: 0.6rem;
   background: var(--ui-highlight, var(--accent-light));
   border-color: color-mix(in srgb, var(--ui-accent, var(--accent)) 18%, white);
   color: var(--ui-accent, var(--accent));
-  max-width: 100%;
-  height: auto !important;
-  max-height: none !important;
-  padding: 0.25rem 0.6rem !important;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 body button.ui-button.primary.game-menu-play:hover:not(:disabled) {
   background: color-mix(in srgb, var(--ui-accent, var(--accent)) 14%, white);
@@ -339,24 +520,36 @@ body button.ui-button.game-menu-entry {
   margin-inline-start: auto;
 }
 .game-menu-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   margin: 0.35rem 0 0.55rem;
-  block-size: 4.2em;
+  block-size: 2.8em;
   max-width: 38ch;
-  overflow: auto;
+  overflow: hidden;
   color: var(--ui-muted, var(--muted));
   font-size: var(--ui-font-size, var(--text-small));
   font-weight: 400;
   line-height: 1.4;
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
-body button.game-menu-entry:not([aria-pressed="true"]):is(:hover, :focus-visible) {
+body
+  button.game-menu-entry:not([aria-pressed="true"]):is(:hover, :focus-visible) {
   --game-menu-entry-background: var(--control-hover);
 }
 body button.ui-button.game-menu-entry:focus-visible {
   outline: none;
 }
 body button.ui-button.game-menu-entry[aria-pressed="true"] {
-  --game-menu-entry-background: var(--theme-surface-active, color-mix(in srgb, var(--ui-accent, var(--accent)) 16%, var(--ui-surface, var(--paper))));
+  --game-menu-entry-background: var(
+    --theme-surface-active,
+    color-mix(
+      in srgb,
+      var(--ui-accent, var(--accent)) 16%,
+      var(--ui-surface, var(--paper))
+    )
+  );
   --game-menu-entry-color: var(--ui-accent, var(--accent));
   color: var(--game-menu-entry-color);
   background: var(--game-menu-entry-background);

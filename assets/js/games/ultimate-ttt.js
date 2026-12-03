@@ -90,11 +90,15 @@ WorkTimeApp.games.register({
       element.append(svg);
     }
     const root = node(container, "section", "game-ultimate-ttt game-session");
-    const catalog = G.createLevelPage(root, "uttt-level-page", signal);
-    catalog.categories.removeAttribute("aria-labelledby");
-    const setup = node(catalog.entries, "section", "uttt-setup");
-    const heading = node(setup, "h3");
-    const intro = node(setup, "p", "uttt-muted");
+    const catalog = G.createGameSetup({
+      container: root,
+      id: "uttt-level-page",
+      signal,
+      visible: false,
+      actionAttribute: "data-uttt-action",
+      canInteract: () =>
+        !paused && !disposed && !covered && !matchHistory?.active,
+    });
     const buttons = [];
     function button(parent, action, key, callback) {
       const el = node(parent, "button", "game-button");
@@ -109,73 +113,6 @@ WorkTimeApp.games.register({
       );
       if (key) buttons.push({ el, key });
       return el;
-    }
-    const modes = ["ai", "local"].map((mode) => {
-      const control = button(catalog.categories, "mode-" + mode, mode, () => {
-        if (draft.mode !== mode) catalog.entries.scrollTop = 0;
-        draft.mode = mode;
-        if (mode === "local") cancel();
-        render();
-        if (mode === "ai") warm();
-      });
-      control.setAttribute("aria-controls", catalog.entries.id);
-      return { mode, control };
-    });
-    const difficulty = node(setup, "fieldset", "uttt-options");
-    const difficultyLabel = node(difficulty, "legend");
-    const difficultyRow = node(difficulty, "div", "uttt-actions");
-    const difficulties = ["easy", "normal", "hard"].map((value) => ({
-      value,
-      control: button(difficultyRow, "difficulty-" + value, value, () => {
-        draft.difficulty = value;
-        render();
-        warm();
-      }),
-    }));
-    const chainOption = node(setup, "div", "uttt-chain-option");
-    const chainLabel = node(chainOption, "label", "uttt-checkbox");
-    const check = node(chainLabel, "span", "uttt-check");
-    const chain = node(check, "input");
-    chain.type = "checkbox";
-    chain.dataset.utttOption = "chain";
-    chain.setAttribute("aria-describedby", "uttt-chain-note");
-    check.append(G.createIcon("check"));
-    const chainName = node(chainLabel, "span");
-    const chainNote = node(chainOption, "p", "uttt-muted");
-    chainNote.id = "uttt-chain-note";
-    chain.addEventListener(
-      "change",
-      () => {
-        draft.chain = chain.checked;
-      },
-      { signal },
-    );
-    const side = node(setup, "fieldset", "uttt-options");
-    const sideLabel = node(side, "legend");
-    const sideRow = node(side, "div", "uttt-actions uttt-start-row");
-    const localRow = node(setup, "div", "uttt-actions uttt-start-row");
-    const startCards = [
-      startCard(sideRow, "human-1", ["X"], "first", 1),
-      startCard(sideRow, "human--1", ["O"], "second", -1),
-      startCard(localRow, "start-local", ["X", "O"], "start"),
-    ];
-    const engineName = node(setup, "p", "uttt-muted");
-    function startCard(parent, action, marks, key, human) {
-      const control = button(parent, action, null, () => {
-        if (human !== undefined) draft.human = human;
-        if (active && state.path.length) prompt.open(control);
-        else startMatch();
-      });
-      control.classList.add("uttt-start-card");
-      const icons = node(control, "span", "uttt-start-icons");
-      icons.setAttribute("aria-hidden", "true");
-      for (const mark of marks) {
-        const icon = node(icons, "span");
-        icon.dataset.mark = mark;
-        paintMark(icon, mark);
-      }
-      const label = node(control, "span");
-      return { control, label, key };
     }
     function startMatch() {
       options = { ...draft, path: [] };
@@ -595,23 +532,89 @@ WorkTimeApp.games.register({
     }
     function render() {
       matchHistory?.render();
-      catalog.page.hidden = !setupOpen;
+      catalog.setVisible(setupOpen);
       play.hidden = setupOpen;
-      catalog.refresh();
-      catalog.setReturn(
-        active
-          ? () => {
-              setupOpen = false;
-              render();
-              advanceTurn();
-            }
-          : null,
-      );
-      catalog.categories.setAttribute("aria-label", t("mode"));
-      for (const { mode, control } of modes)
-        control.setAttribute("aria-pressed", String(draft.mode === mode));
-      heading.textContent = t(draft.mode);
-      intro.textContent = t("description");
+      if (setupOpen) {
+        const ai = draft.mode === "ai";
+        catalog.update({
+          title: WorkTimeApp.i18n.t("games.reversi.setup"),
+          categories: ["ai", "local"].map((id) => ({
+            id,
+            controlId: "mode-" + id,
+            label: t(id),
+          })),
+          selectedCategoryId: draft.mode,
+          onCategoryChange(mode) {
+            draft.mode = mode;
+            if (mode === "local") cancel();
+            render();
+            if (mode === "ai") warm();
+          },
+          introduction: t("description"),
+          notice: failed ? t("saveError") : "",
+          onReturn: active
+            ? () => {
+                setupOpen = false;
+                render();
+                advanceTurn();
+                cells[focus].focus();
+              }
+            : null,
+          sections: [
+            {
+              id: "match",
+              kind: "settings",
+              fields: [
+                ...(ai
+                  ? [
+                      {
+                        id: "difficulty",
+                        label: t("difficulty"),
+                        value: draft.difficulty,
+                        options: ["easy", "normal", "hard"].map((value) => ({
+                          id: "difficulty-" + value,
+                          value,
+                          label: t(value),
+                        })),
+                        onChange(value) {
+                          draft.difficulty = value;
+                          render();
+                          warm();
+                        },
+                      },
+                    ]
+                  : []),
+                {
+                  id: "chain",
+                  kind: "checkbox",
+                  label: t("chain"),
+                  description: t("chainRules"),
+                  controlAttribute: "data-uttt-option",
+                  value: draft.chain,
+                  onChange(value) {
+                    draft.chain = value;
+                    render();
+                  },
+                },
+              ],
+              actionLabel: ai ? t("side") : undefined,
+              actions: (ai ? [1, -1] : [0]).map((human) => ({
+                id: human ? "human-" + human : "start-local",
+                label: human ? t(human === 1 ? "first" : "second") : t("start"),
+                mark: human === 1 ? "×" : human === -1 ? "○" : "× ○",
+                run(source) {
+                  if (human) draft.human = human;
+                  if (active && state.path.length) prompt.open(source);
+                  else startMatch();
+                },
+              })),
+            },
+            ...(ai
+              ? [{ id: "engine", kind: "settings", description: t("engine") }]
+              : []),
+          ],
+        });
+      }
       for (const { el, key } of buttons) el.textContent = t(key);
       for (const [el, key, icon] of [
         [undo, "undo", "undo"],
@@ -622,27 +625,6 @@ WorkTimeApp.games.register({
         node(el, "span").textContent = t(key);
         el.setAttribute("aria-label", t(key));
       }
-      difficultyLabel.textContent = t("difficulty");
-      sideLabel.textContent = t("side");
-      for (const { value, control } of difficulties)
-        control.setAttribute(
-          "aria-pressed",
-          String(draft.difficulty === value),
-        );
-      for (const { control, label, key } of startCards) {
-        label.textContent = t("startShort");
-        control.setAttribute(
-          "aria-label",
-          key === "start" ? t(key) : t(key) + " · " + t("startShort"),
-        );
-      }
-      const aiMode = draft.mode === "ai";
-      difficulty.hidden = side.hidden = engineName.hidden = !aiMode;
-      localRow.hidden = aiMode;
-      chain.checked = draft.chain;
-      chainName.textContent = t("chain");
-      chainNote.textContent = t("chainRules");
-      engineName.textContent = t("engine");
       matchTitle.textContent = t(options.mode);
       detail.textContent = [
         options.mode === "ai" ? t(options.difficulty) : "",
@@ -694,7 +676,7 @@ WorkTimeApp.games.register({
       rulesText.textContent = t("shortRules");
       chainRules.textContent = t("shortChain");
       chainRules.hidden = !options.chain;
-      saveError.hidden = !failed;
+      saveError.hidden = setupOpen || !failed;
       saveError.textContent = t("saveError");
       board.setAttribute("aria-label", t("board"));
       board.setAttribute("aria-busy", String(thinking));
@@ -797,7 +779,7 @@ WorkTimeApp.games.register({
     signal.addEventListener("abort", cancel, { once: true });
     matchHistory = G.createCompletionHistory({
       root,
-      host: catalog.categories,
+      host: catalog.historyHost,
       playbackHost: controls,
       kind: "match",
       signal,

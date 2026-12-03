@@ -72,37 +72,21 @@ WorkTimeApp.games.register({
       return e;
     }
     const root = node(container, "section", "game-draughts game-session");
-    const catalog = G.createLevelPage(
-      root,
-      "draughts-setup",
+    const catalog = G.createLevelPicker({
+      container: root,
+      id: "draughts-setup",
       signal,
-      "games.reversi.setup",
-    );
-    const categories = ["ai", "local", ...groups].map((key) =>
-      button(catalog.categories, key, () => {
-        category = key;
-        render();
-      }),
-    );
-    const setup = node(catalog.entries, "div", "draughts-options");
-    const title = node(setup, "h3"),
-      description = node(setup, "p"),
-      levelLabel = node(setup, "h4");
-    const choices = node(setup, "div", "draughts-choices");
-    const levelButtons = difficulties.map((d) =>
-      button(choices, d, () => {
-        difficulty = d;
-        render();
-      }),
-    );
-    const starts = node(setup, "div", "draughts-choices"),
-      white = button(starts, "white", () => startMatch("ai", 1)),
-      black = button(starts, "black", () => startMatch("ai", -1)),
-      local = button(starts, "start-local", () => startMatch("local", 1));
-    const credit = node(setup, "small"),
-      resume = button(setup, "resume", () => openMatch());
-    const grid = node(setup, "div", "draughts-puzzles");
-    const puzzles = bank.map((l) => button(grid, l.id, () => startPuzzle(l)));
+      onCategoryChange(key) {
+        if (!paused && !signal.aborted) {
+          category = key;
+          render();
+        }
+      },
+      onSelectLevel(id) {
+        if (!paused && !signal.aborted)
+          startPuzzle(bank.find((entry) => entry.id === id));
+      },
+    });
     const play = node(root, "div", "draughts-play"),
       stage = node(play, "div", "draughts-stage"),
       board = node(stage, "div", "draughts-board");
@@ -193,7 +177,7 @@ WorkTimeApp.games.register({
       route = [];
       setupOpen = true;
       render();
-      catalog.back.focus();
+      catalog.focusCategory(category);
     });
     const retry = button(actions, "retry", () => {
       failed = false;
@@ -370,72 +354,114 @@ WorkTimeApp.games.register({
     }
     function render() {
       root.dataset.playing = String(!setupOpen);
-      catalog.page.hidden = !setupOpen;
+      catalog.setVisible(setupOpen);
       play.hidden = setupOpen;
       warning.hidden = !saveFailed;
       warning.textContent = saveFailed ? common("saveFailed") : "";
       history?.render();
       if (setupOpen) {
-        catalog.refresh();
-        catalog.setReturn(
-          match || level
-            ? () => {
-                setupOpen = false;
-                advance();
-                cells[focus].cell.focus();
-              }
-            : null,
-        );
-        const keys = ["ai", "local", ...groups];
         const practice = groups.includes(category);
-        categories.forEach((b, i) => {
-          b.textContent =
-            i === 0
-              ? common("ai")
-              : i === 1
-                ? disc("local")
-                : t("practice") + " · " + t(keys[i]);
-          b.setAttribute("aria-pressed", String(keys[i] === category));
-        });
-        catalog.selectCategory(category, keys.indexOf(category));
-        title.textContent =
-          category === "ai"
-            ? common("ai")
-            : category === "local"
-              ? disc("local")
-              : t(category);
-        description.textContent = t("description");
-        choices.hidden = levelLabel.hidden = credit.hidden = category !== "ai";
-        levelLabel.textContent = common("difficulty");
-        for (const [i, b] of levelButtons.entries()) {
-          b.textContent = common("ai" + difficulties[i]);
-          b.setAttribute(
-            "aria-pressed",
-            String(difficulty === difficulties[i]),
-          );
-        }
-        starts.hidden = practice;
-        white.hidden = black.hidden = category !== "ai";
-        local.hidden = category !== "local";
-        white.textContent = t("whiteFirst");
-        black.textContent = t("blackSecond");
-        local.textContent = common("startMatch");
-        credit.textContent = t("engine");
-        resume.hidden =
-          !match ||
-          match.mode !== category ||
-          R.restoreMatch(match)?.status !== "playing";
-        resume.textContent = t("resume");
-        grid.hidden = !practice;
-        puzzles.forEach((b, i) => {
-          b.hidden = groups[Math.floor(i / 4)] !== category;
-          b.textContent = [
-            String(i + 1).padStart(2, "0"),
-            goalText(bank[i]),
-            save.solved?.[bank[i].id] ? t("solved") : "",
-          ]
-            .filter(Boolean)
-            .join(" · ");
+        const resume =
+          match &&
+          match.mode === category &&
+          R.restoreMatch(match)?.status === "playing";
+        catalog.update({
+          title: disc("setup"),
+          selectedCategoryId: category,
+          currentLevelId: level?.id,
+          onReturn:
+            match || level
+              ? () => {
+                  setupOpen = false;
+                  advance();
+                  cells[focus].cell.focus();
+                }
+              : null,
+          categories: ["ai", "local", ...groups].map((key, i) => ({
+            id: key,
+            order: i,
+            label:
+              i === 0
+                ? common("ai")
+                : i === 1
+                  ? disc("local")
+                  : t("practice") + " · " + t(key),
+          })),
+          levels: bank.map((entry, i) => ({
+            id: entry.id,
+            categoryId: groups[Math.floor(i / 4)],
+            number: i + 1,
+            title: goalText(entry),
+            completed: !!save.solved?.[entry.id],
+          })),
+          sections: practice
+            ? undefined
+            : [
+                {
+                  id: "setup",
+                  kind: "settings",
+                  title: category === "ai" ? common("ai") : disc("local"),
+                  description: t("description"),
+                  fields:
+                    category === "ai"
+                      ? [
+                          {
+                            id: "difficulty",
+                            label: common("difficulty"),
+                            value: difficulty,
+                            options: difficulties.map((value) => ({
+                              value,
+                              label: common("ai" + value),
+                            })),
+                            onChange(value) {
+                              difficulty = value;
+                              render();
+                            },
+                          },
+                        ]
+                      : [],
+                  actions: [
+                    ...(category === "ai"
+                      ? [
+                          {
+                            id: "white",
+                            label: t("whiteFirst"),
+                            run() {
+                              startMatch("ai", 1);
+                            },
+                          },
+                          {
+                            id: "black",
+                            label: t("blackSecond"),
+                            run() {
+                              startMatch("ai", -1);
+                            },
+                          },
+                        ]
+                      : [
+                          {
+                            id: "local",
+                            label: common("startMatch"),
+                            run() {
+                              startMatch("local", 1);
+                            },
+                          },
+                        ]),
+                    ...(resume
+                      ? [
+                          {
+                            id: "resume",
+                            label: t("resume"),
+                            run() {
+                              openMatch();
+                            },
+                          },
+                        ]
+                      : []),
+                  ],
+                },
+              ],
+          notice: saveFailed ? common("saveFailed") : "",
         });
         return;
       }
@@ -528,7 +554,7 @@ WorkTimeApp.games.register({
     }
     history = G.createCompletionHistory({
       root,
-      host: catalog.categories,
+      host: catalog.historyHost,
       playbackHost: controls,
       kind: "match",
       signal,
@@ -593,6 +619,7 @@ WorkTimeApp.games.register({
         advance();
       },
       dispose() {
+        catalog.dispose();
         disposed = true;
         stop();
         history.dispose();

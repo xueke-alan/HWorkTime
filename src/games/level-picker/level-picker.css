@@ -1,0 +1,806 @@
+.game-level-picker {
+  --level-picker-surface: var(--ui-surface);
+  --level-picker-text: var(--ui-text);
+  --level-picker-border: var(--ui-border);
+  --level-picker-accent: var(--ui-accent);
+  --level-picker-muted: var(--ui-muted, var(--muted));
+  --level-picker-category-columns: 2;
+  --level-picker-category-width: 108px;
+  --level-picker-category-reserve: 44px;
+  --level-picker-card-width: 88px;
+  --level-picker-card-padding: 4px;
+  --level-picker-number-size: 20px;
+  --level-picker-number-line: 22px;
+  --level-picker-font-size: 11px;
+  --level-picker-status-height: 16px;
+  --level-picker-subtitle-line: 14px;
+  --level-picker-grid-gap: 8px;
+  --level-picker-max-grid-width: calc(
+    5 * var(--level-picker-card-width) + 4 * var(--level-picker-grid-gap)
+  );
+  --level-picker-main-width: calc(
+    var(--level-picker-max-grid-width) + 8px +
+      var(--level-picker-scrollbar-width, 16px)
+  );
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(100%, 58rem);
+  height: 100%;
+  min-height: 0;
+  margin-inline: auto;
+  color: var(--level-picker-text);
+  font: var(--ui-font-size, 14px) / 1.4 var(--font-ui);
+  container: level-picker / inline-size;
+}
+.game-level-picker[data-size="compact"] {
+  --level-picker-category-width: 100px;
+  --level-picker-card-width: 80px;
+  --level-picker-card-padding: 3px;
+  --level-picker-number-size: 18px;
+  --level-picker-number-line: 20px;
+  --level-picker-status-height: 14px;
+}
+.game-level-picker[data-size="comfortable"] {
+  --level-picker-category-width: 116px;
+  --level-picker-card-width: 96px;
+  --level-picker-card-padding: 6px;
+  --level-picker-number-size: 22px;
+  --level-picker-number-line: 24px;
+  --level-picker-font-size: 12px;
+  --level-picker-subtitle-line: 16px;
+}
+.game-level-picker[data-size="large"] {
+  --level-picker-category-width: 144px;
+  --level-picker-category-min-height: 80px;
+  --level-picker-category-font-size: 16px;
+  --level-picker-card-width: 120px;
+  --level-picker-card-padding: 8px;
+  --level-picker-number-size: 28px;
+  --level-picker-number-line: 32px;
+  --level-picker-font-size: 15px;
+  --level-picker-status-height: 18px;
+  --level-picker-subtitle-line: 20px;
+  --level-picker-best-time-size: 12px;
+}
+.game-level-picker[data-category-columns="1"] {
+  --level-picker-category-columns: 1;
+}
+.game-level-picker[data-level-columns="3"] {
+  --level-picker-max-grid-width: calc(
+    3 * var(--level-picker-card-width) + 2 * var(--level-picker-grid-gap)
+  );
+}
+.game-level-picker[hidden],
+.game-level-picker-history[hidden] {
+  display: none;
+}
+.game-session.game-level-picker-session:has(
+    > .game-level-picker:not([hidden])
+  ) {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.game-content:has(
+  > .game-level-picker-session > .game-level-picker:not([hidden])
+) {
+  padding: 24px;
+}
+.game-level-picker *,
+.game-level-picker *::before,
+.game-level-picker *::after {
+  box-sizing: border-box;
+}
+.game-level-picker h3,
+.game-level-picker h4,
+.game-level-picker p {
+  margin: 0;
+}
+.game-level-picker-header,
+.game-level-picker-heading,
+.game-level-picker-header-tools,
+.game-level-picker-actions,
+.game-level-picker-choices {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.game-level-picker-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  width: min(
+    100%,
+    calc(
+      var(--level-picker-content-width, var(--level-picker-max-grid-width)) +
+        8px
+    )
+  );
+  flex: none;
+  row-gap: 12px;
+  padding-inline: 4px;
+  min-height: 44px;
+}
+.game-level-picker-heading {
+  min-width: 0;
+}
+.game-level-picker-heading h3 {
+  font-size: 24px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.game-level-picker-header-tools {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  grid-column: 1 / -1;
+  width: 100%;
+}
+.game-level-picker-actions,
+.game-level-picker-choices {
+  flex-wrap: wrap;
+}
+.game-level-picker-actions:empty {
+  display: none;
+}
+.game-level-picker-body {
+  --level-picker-pane-gap: 20px;
+  --level-picker-category-track: calc(
+    var(--level-picker-category-width) * var(--level-picker-category-columns) +
+      var(--level-picker-grid-gap) *
+      (var(--level-picker-category-columns) - 1) +
+      var(--level-picker-category-reserve)
+  );
+  display: grid;
+  grid-template-columns: var(--level-picker-category-track) minmax(0, 1fr);
+  width: min(
+    100%,
+    calc(
+      var(--level-picker-category-track) + var(--level-picker-pane-gap) +
+        var(--level-picker-main-width)
+    )
+  );
+  max-height: 100%;
+  gap: var(--level-picker-pane-gap);
+  flex: 1 1 0px;
+  margin-inline: auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.game-level-picker-body[data-has-categories="false"] {
+  width: min(100%, var(--level-picker-main-width));
+  grid-template-columns: minmax(0, 1fr);
+}
+.game-level-picker-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+.game-level-picker-categories,
+.game-level-picker-entries {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  scrollbar-gutter: stable;
+}
+.game-level-picker-entries {
+  flex: 1;
+  container: level-entries / inline-size;
+}
+.game-level-picker-categories {
+  border-inline-end: var(--ui-stroke) solid var(--level-picker-border);
+  padding-inline-end: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.game-level-picker-pane-heading {
+  min-height: 48px;
+  display: grid;
+  align-content: start;
+  grid-template-rows: 24px 20px;
+  gap: 4px;
+}
+.game-level-picker-pane-heading h4 {
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 24px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.game-level-picker-pane-heading p {
+  color: var(--level-picker-muted);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.game-level-picker-entries > .game-level-picker-pane-heading {
+  margin-bottom: 12px;
+}
+.game-level-picker-category-group,
+.game-level-picker-section {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+}
+.game-level-picker-category-group {
+  flex: none;
+}
+.game-level-picker-category-separator {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: var(--ui-stroke) solid var(--level-picker-border);
+}
+.game-level-picker-category-grid {
+  display: grid;
+  grid-template-columns: repeat(
+    var(--level-picker-category-columns),
+    minmax(0, 1fr)
+  );
+  gap: var(--level-picker-grid-gap);
+}
+.game-level-picker-section + .game-level-picker-section {
+  margin-top: 24px;
+}
+.game-level-picker-section > h4 {
+  font-size: 15px;
+  line-height: 24px;
+}
+.game-level-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(
+      min(100%, var(--level-picker-card-width)),
+      var(--level-picker-card-width)
+    )
+  );
+  width: 100%;
+  max-width: var(--level-picker-max-grid-width);
+  gap: var(--level-picker-grid-gap);
+  align-items: start;
+}
+.game-level-picker .hw-btn.game-level-picker-card,
+.game-level-picker .hw-btn.game-level-picker-category,
+.game-level-picker .hw-btn.game-level-picker-action,
+.game-level-picker .hw-btn.game-level-picker-back,
+.game-level-picker .game-match-history .game-button {
+  color: var(--level-picker-text);
+  background: var(--level-picker-surface);
+  border: var(--ui-stroke) solid var(--level-picker-border);
+  border-radius: var(--ui-button-radius);
+  box-shadow: none;
+  min-width: 44px;
+  min-height: 44px;
+  height: auto;
+  padding: 8px 12px;
+  font: inherit;
+  line-height: 1.4;
+  white-space: normal;
+}
+/* Content-mode Btn renders its children directly. These wrappers own the layout. */
+.game-level-picker .hw-btn.game-level-picker-category {
+  width: 100%;
+  min-height: var(--level-picker-category-min-height, 56px);
+  padding: 10px 8px;
+}
+.game-level-picker-category-content {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+  text-align: center;
+  font-size: var(--level-picker-category-font-size, 13px);
+}
+.game-level-picker-category-content .game-level-picker-name {
+  font-weight: 650;
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.game-level-picker-category-content .game-level-picker-description {
+  -webkit-line-clamp: 1;
+}
+.game-level-picker-category-progress {
+  font-size: 11px;
+  line-height: 16px;
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+.game-level-picker .hw-btn.game-level-picker-card {
+  width: 100%;
+  aspect-ratio: 1;
+  padding: var(--level-picker-card-padding);
+  overflow: hidden;
+}
+.game-level-picker-card-content {
+  display: grid;
+  grid-template-rows:
+    var(--level-picker-status-height) minmax(0, 1fr)
+    var(--level-picker-status-height);
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  text-align: center;
+  font-size: var(--level-picker-font-size);
+}
+.game-level-picker-card-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  height: var(--level-picker-status-height);
+  gap: 2px;
+}
+.game-level-picker-card-status:has(.game-level-picker-best-time)
+  > .game-level-picker-draft[data-visible="false"] {
+  display: none;
+}
+.game-level-picker-card-status:has(.game-level-picker-best-time)
+  > .game-level-picker-badge[data-state="complete"] {
+  min-width: 12px;
+  padding-inline: 0;
+}
+.game-level-picker-best-time {
+  min-width: 0;
+  margin-inline-start: auto;
+  overflow: hidden;
+  font: 650 var(--level-picker-best-time-size, 10px) / 1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.game-level-picker-card-main {
+  display: grid;
+  grid-template-rows: var(--level-picker-number-line) var(
+      --level-picker-subtitle-line
+    );
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.game-level-picker-number {
+  display: block;
+  width: 100%;
+  font: 650 var(--level-picker-number-size) / var(--level-picker-number-line)
+    var(--font-numeric);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.game-level-picker-name,
+.game-level-picker-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  white-space: normal;
+  width: 100%;
+  line-height: 1.4;
+  text-align: center;
+}
+.game-level-picker-description {
+  color: inherit;
+  opacity: 0.72;
+  font-size: 0.88em;
+}
+/* Equal status/footer rows leave the number at the geometric card center. */
+.game-level-picker-grid[data-card-kind="standard"]
+  .game-level-picker-card[data-has-subtitle="false"]
+  .game-level-picker-card-main {
+  grid-template-rows: var(--level-picker-number-line);
+}
+.game-level-picker-card-main .game-level-picker-name {
+  line-height: var(--level-picker-subtitle-line);
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.game-level-picker-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: var(--level-picker-status-height);
+  padding-inline: 2px;
+  border-radius: var(--ui-button-radius);
+  color: var(--ui-badge-info-text);
+  background: var(--ui-badge-info-surface);
+  font-size: 10px;
+  line-height: 1;
+}
+.game-level-picker-badge:empty {
+  visibility: hidden;
+}
+.game-level-picker-badge[data-state="complete"] {
+  color: var(--ui-badge-success-text);
+  background: var(--ui-badge-success-surface);
+}
+.game-level-picker-badge[data-state="locked"] {
+  color: var(--level-picker-muted);
+  background: transparent;
+}
+.game-level-picker-draft {
+  display: flex;
+  align-items: center;
+  width: 16px;
+  height: var(--level-picker-status-height);
+  color: var(--level-picker-muted);
+}
+.game-level-picker-draft[data-visible="false"] {
+  visibility: hidden;
+}
+.game-level-picker-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--level-picker-status-height);
+  min-width: 0;
+}
+.game-level-picker-current {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: var(--level-picker-status-height);
+  max-width: 100%;
+  padding-inline: 4px;
+  border-radius: 999px;
+  color: var(--level-picker-accent);
+  background: var(--ui-highlight);
+  font-size: 10px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.game-level-picker-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.game-level-picker-card-status .game-level-picker-icon,
+.game-level-picker-current .game-level-picker-icon {
+  width: 12px;
+  height: 12px;
+}
+.game-level-picker .hw-btn.game-level-picker-back {
+  min-width: 112px;
+}
+.game-level-picker .hw-btn .hw-btn-label {
+  white-space: normal;
+}
+.game-level-picker .hw-btn:hover:not(:disabled) {
+  border-color: var(--level-picker-accent);
+  color: var(--level-picker-accent);
+  background: var(--ui-highlight);
+}
+.game-level-picker .hw-btn:active:not(:disabled),
+.game-level-picker .hw-btn[aria-pressed="true"] {
+  border-color: var(--level-picker-accent);
+  color: var(--ui-on-accent);
+  background: var(--level-picker-accent);
+}
+.game-level-picker .hw-btn[aria-current] {
+  border-color: var(--level-picker-accent);
+  background: color-mix(
+    in srgb,
+    var(--level-picker-accent) 3%,
+    var(--level-picker-surface)
+  );
+}
+.game-level-picker .hw-btn:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+.game-level-picker .hw-btn:disabled {
+  opacity: 1;
+  color: var(--level-picker-muted);
+  background: var(--theme-surface-subtle, var(--ui-surface));
+  cursor: default;
+}
+.game-level-picker-grid[data-card-kind="preview"] .game-level-picker-card-main {
+  height: 100%;
+  min-height: 0;
+  grid-template-columns: 24px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 16px;
+  gap: 2px;
+  align-content: stretch;
+}
+.game-level-picker-grid[data-card-kind="preview"] .game-level-picker-number {
+  font-size: 12px;
+  line-height: 16px;
+}
+.game-level-picker-grid[data-card-kind="preview"] .game-level-picker-name {
+  text-align: start;
+  line-height: 16px;
+}
+.game-level-picker-preview {
+  display: block;
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--ui-button-radius);
+}
+.game-level-picker-preview canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.game-level-picker-field {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.game-level-picker-field legend {
+  margin-bottom: 8px;
+}
+.game-level-picker-field select {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 12px;
+  font: inherit;
+  color: var(--level-picker-text);
+  background: var(--level-picker-surface);
+  border: var(--ui-stroke) solid var(--level-picker-border);
+  border-radius: var(--ui-button-radius);
+}
+.game-level-picker-notice,
+.game-level-picker-empty {
+  margin-block: 16px;
+  color: var(--level-picker-muted);
+}
+.game-level-picker-outgoing {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+  background: transparent;
+}
+.game-level-picker-history {
+  width: 100%;
+  margin: 8px auto 0;
+}
+.game-level-picker-history:empty {
+  display: none;
+}
+.game-level-picker-overlays {
+  display: contents;
+}
+.game-setup-page {
+  --level-picker-main-width: 34rem;
+}
+.game-setup-page .game-level-picker-body {
+  grid-template-rows: auto minmax(0, 1fr);
+  row-gap: 12px;
+}
+.game-setup-page .game-level-picker-body > header {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+.game-setup-page .game-level-picker-categories {
+  gap: 16px;
+}
+.game-setup-page .game-level-picker-history-slot:empty,
+.game-setup-page .game-level-picker-history-slot:has(> :empty) {
+  display: none;
+}
+.game-setup-page .game-level-picker-history {
+  margin: 0;
+}
+.game-setup-page .game-level-picker-category-content .game-level-picker-name,
+.game-setup-page .game-level-picker-pane-heading :is(h4, p) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.game-setup-page .game-level-picker-pane-heading {
+  min-height: 0;
+  grid-template-rows: none;
+  gap: 6px;
+}
+.game-setup-page .game-level-picker-entries > .game-level-picker-pane-heading {
+  margin-bottom: 20px;
+}
+.game-setup-page .game-level-picker-section {
+  gap: 16px;
+}
+.game-setup-page .game-level-picker-section > :is(p, a) {
+  color: var(--level-picker-muted);
+  overflow-wrap: anywhere;
+}
+.game-setup-page .game-level-picker-section a {
+  justify-self: start;
+  color: var(--level-picker-accent);
+}
+.game-setup-page
+  .game-level-picker-section
+  :is(.game-level-picker-actions, .game-level-picker-choices) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  align-items: stretch;
+}
+.game-setup-page .game-level-picker-actions:empty {
+  display: none;
+}
+.game-setup-page .game-level-picker-group-label {
+  grid-column: 1 / -1;
+}
+.game-setup-page :is(legend, .game-level-picker-group-label, summary) {
+  font-weight: 650;
+}
+.game-setup-page .game-level-picker-action {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.game-level-picker-action-content {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  min-width: 0;
+  text-align: center;
+}
+.game-level-picker-action-description,
+.game-level-picker-action-detail {
+  font-size: 12px;
+}
+.game-level-picker-action-detail {
+  opacity: 0.75;
+}
+.game-level-picker-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 24px;
+  font-size: 20px;
+  line-height: 1;
+}
+.game-level-picker-checkbox,
+.game-level-picker-disclosure {
+  border: var(--ui-stroke) solid var(--level-picker-border);
+  border-radius: var(--ui-button-radius);
+  background: var(--level-picker-surface);
+  overflow-wrap: anywhere;
+}
+.game-level-picker-checkbox label,
+.game-level-picker-disclosure summary {
+  padding: 10px 12px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.game-level-picker-checkbox label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 650;
+}
+.game-level-picker-checkbox input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--level-picker-accent);
+}
+.game-level-picker-checkbox p,
+.game-level-picker-disclosure p {
+  padding: 0 12px 12px;
+  color: var(--level-picker-muted);
+}
+.game-level-picker-disclosure summary:focus-visible,
+.game-level-picker-checkbox input:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+@container level-picker (width < 760px) {
+  .game-level-picker-body {
+    display: block;
+    overflow: auto;
+  }
+  .game-level-picker-categories,
+  .game-level-picker-entries {
+    overflow: visible;
+    scrollbar-gutter: auto;
+  }
+  .game-level-picker-categories {
+    border-inline-end: 0;
+    border-bottom: var(--ui-stroke) solid var(--level-picker-border);
+    padding-inline-end: 4px;
+    padding-bottom: 16px;
+    margin-bottom: 16px;
+  }
+  .game-level-picker-heading h3 {
+    font-size: 22px;
+  }
+  .game-level-picker-header-tools {
+    gap: 4px;
+  }
+  .game-setup-page .game-level-picker-body > header {
+    margin-bottom: 16px;
+  }
+}
+
+/* Keep long chapter lists usable within a 1080p desktop's application chrome. */
+@media (min-width: 851px) and (max-height: 1080px) {
+  .game-level-picker[data-size="standard"] {
+    --level-picker-card-width: 80px;
+    --level-picker-card-padding: 3px;
+    --level-picker-number-size: 18px;
+    --level-picker-number-line: 20px;
+    --level-picker-status-height: 14px;
+  }
+  .game-content:has(
+    > .game-level-picker-session > .game-level-picker:not([hidden])
+  ) {
+    padding: 16px;
+  }
+  .game-level-picker-categories,
+  .game-level-picker-category-group {
+    gap: 8px;
+  }
+  .game-level-picker-body {
+    --level-picker-category-reserve: 36px;
+    --level-picker-pane-gap: 16px;
+  }
+  .game-level-picker-categories {
+    padding-inline-end: 12px;
+  }
+  .game-level-picker .hw-btn.game-level-picker-category {
+    min-height: var(--level-picker-category-min-height, 52px);
+    padding-block: 8px;
+  }
+  .game-level-picker-main {
+    gap: 8px;
+  }
+  .game-level-picker-header {
+    min-height: 40px;
+  }
+  .game-level-picker-heading h3 {
+    font-size: 22px;
+  }
+  .game-level-picker-pane-heading {
+    min-height: 44px;
+    grid-template-rows: 22px 18px;
+  }
+  .game-level-picker-pane-heading h4 {
+    line-height: 22px;
+  }
+  .game-level-picker-pane-heading p {
+    line-height: 18px;
+  }
+  .game-level-picker-entries > .game-level-picker-pane-heading {
+    margin-bottom: 8px;
+  }
+  .game-level-picker-grid {
+    row-gap: 6px;
+  }
+}

@@ -1,4 +1,5 @@
 "use strict";
+const { setupDouble } = require("../../lib/level-picker-view-double.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -52,10 +53,6 @@ for (const file of [
 ])
   assert.ok(files.has(file) && fs.existsSync(path.join(root, file)), file);
 assert.match(read(entry.style), /\.checkers-board::before/);
-assert.match(
-  read(entry.style),
-  /\[data-checkers-action="start"\]\s*\{\s*justify-self:\s*start/,
-);
 assert.ok(read("index.html").includes('id="icon-game-chinese-checkers"'));
 for (const locale of ["zh-CN", "zh-TW", "zh-HK", "en", "ja", "ko"]) {
   load("assets/js/locales/runtime/" + locale + ".js");
@@ -311,14 +308,7 @@ function verifySession(path, chainIndex) {
         .replace("{count}", params?.count ?? ""),
   };
   Object.assign(G, {
-    createLevelPage: () => ({
-      page: el(),
-      back: el(),
-      categories: el(),
-      entries: el(),
-      refresh: noop,
-      setReturn: noop,
-    }),
+    createGameSetup: (options) => setupDouble(options, el),
     createRestartPrompt: (options) => {
       restart = options.onConfirm;
       return { isOpen: () => false };

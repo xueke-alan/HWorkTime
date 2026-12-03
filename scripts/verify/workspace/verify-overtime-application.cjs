@@ -961,10 +961,10 @@ async function formTests() {
         },
       },
       "./ocr": {
-        async recognizeScreenshot(image, signal) {
+        async recognizeScreenshot(image, signal, onProgress) {
           if (!deferOcr) return { text: "", filtered: false };
           return new Promise((resolve, reject) => {
-            ocrRequests.push({ image, signal, resolve, reject });
+            ocrRequests.push({ image, signal, onProgress, resolve, reject });
           });
         },
       },
@@ -1007,6 +1007,18 @@ async function formTests() {
     const child = Component();
     tree = child ? child.type(child.props) : null;
     if (!tree) return;
+    for (const className of ["overtime-form-content", "overtime-form-footer"]) {
+      const container = nodes().find(
+        (element) => element.props.className === className,
+      );
+      for (const row of container.props.children.flat().filter(Boolean)) {
+        assert.equal(
+          row.props["data-sidebar-motion-group"],
+          "",
+          `${className}: every visible section must join sidebar page motion`,
+        );
+      }
+    }
     const imageInput = nodes().find((element) =>
       element.props.accept?.startsWith("image/"),
     );
@@ -1311,7 +1323,18 @@ async function formTests() {
   assert.equal(ocrRequests.length, 1, "pasting starts OCR automatically");
   assert.equal(ocrRequests[0].image, screenshot);
   assert.equal(ocrButton().disabled, true);
-  assert.equal(ocrButton().children, "OCR");
+  assert.equal(ocrButton().children, undefined);
+  assert.equal(byClass("overtime-image-remove").props.variant, "outlined");
+  assert.equal(
+    byClass("overtime-ocr-status").props.children,
+    "overtime.ocrLoading",
+  );
+  ocrRequests[0].onProgress("recognizing");
+  render();
+  assert.equal(
+    byClass("overtime-ocr-status").props.children,
+    "overtime.ocrWorking",
+  );
   assert.equal(
     ocrButton().icon.props.children.props.href,
     "#icon-text-scan-ai",
@@ -1346,7 +1369,10 @@ async function formTests() {
   assert.equal(reasonValue(), "工单 A-123处理线上问题");
   assert.equal(reasonFocusCount, 2);
   assert.equal(ocrButton().disabled, false);
-  assert.equal(byClass("overtime-ocr-status"), undefined);
+  assert.equal(
+    byClass("overtime-ocr-status").props.children,
+    "overtime.ocrReady",
+  );
   assert(![...local.values()].join("").includes("工单 A-123"));
   change("overtimeContent", "private requirement");
   deferOcr = false;
@@ -1414,9 +1440,6 @@ async function formTests() {
   assert.equal(previewModal().props.open, false);
   assert.equal(byClass("overtime-image-view"), undefined);
   thumbnail.props.onClick({ detail: 1 });
-  render();
-  assert.equal(previewModal().props.open, false);
-  thumbnail.props.onDoubleClick();
   render();
   assert.equal(previewModal().props.open, true);
   assert.equal(previewModal().props.children.props.src, "blob:result");
@@ -1560,12 +1583,23 @@ async function formTests() {
   await settle();
   assert(originalOcr.signal.aborted);
   assert.equal(ocrRequests.at(-1).image, replacement);
+  originalOcr.onProgress("recognizing");
+  render();
+  assert.equal(
+    byClass("overtime-ocr-status").props.children,
+    "overtime.ocrLoading",
+    "stale progress must not update the replacement image",
+  );
   originalOcr.resolve({ text: "过期结果", filtered: false });
   await settle();
   assert.equal(ocrButton().loading, true);
   ocrRequests.at(-1).reject(Error("worker failed"));
   await settle();
   assert.equal(ocrButton()["aria-label"], "overtime.ocrRetry");
+  assert.equal(
+    byClass("overtime-ocr-status").props.children,
+    "overtime.ocrFailed",
+  );
   assert.equal(reasonValue(), "");
   ocrButton().onClick();
   await settle();
@@ -1602,6 +1636,7 @@ async function formTests() {
   removedOcr.resolve({ text: "已移除截图的结果", filtered: false });
   await settle();
   assert.equal(byClass("overtime-ocr-fill"), undefined);
+  assert.equal(byClass("overtime-ocr-status"), undefined);
   assert.equal(reasonValue(), "");
   deferOcr = false;
   assert.deepEqual(footerActions()[0], replaceTemplateAction);
@@ -1733,6 +1768,7 @@ async function storageTests() {
 }
 
 async function imageAndStateTests() {
+  const toolbar = [{ inert: false }, { inert: false }];
   const classes = new Set();
   const calendarClasses = new Set();
   const ui = {};
@@ -1761,6 +1797,13 @@ async function imageAndStateTests() {
       WorkTimeApp: { ui },
       document: {
         getElementById: (id) => (id === "calendar" ? calendar : null),
+        querySelectorAll: (selector) => {
+          assert.equal(
+            selector,
+            ".workspace-header .month-controls, .workspace-header .workspace-views",
+          );
+          return toolbar;
+        },
         querySelector: () => ({
           classList: {
             add: (name) => classes.add(name),
@@ -1775,6 +1818,7 @@ async function imageAndStateTests() {
   assert(classes.has("is-overtime-application-open"));
   assert(calendarClasses.has("is-overtime-applying"));
   assert.equal(calendar.inert, true);
+  assert(toolbar.every((element) => element.inert));
   assert(sourceCard.hasAttribute(marker));
   const previousCard = sourceCard;
   sourceCard = createCard();
@@ -1787,6 +1831,7 @@ async function imageAndStateTests() {
   assert(!classes.has("is-overtime-application-open"));
   assert(!calendarClasses.has("is-overtime-applying"));
   assert.equal(calendar.inert, false);
+  assert(toolbar.every((element) => !element.inert));
   assert(!sourceCard.hasAttribute(marker));
   state.open(
     applicationContext({ averageMinutes: null, averageSourceDate: null }),
@@ -1837,12 +1882,15 @@ async function imageAndStateTests() {
   state.close();
   ui.rightSidebarMotion = sidebarMotion;
   const cancelledOpen = state.open(applicationContext());
+  assert(toolbar.every((element) => element.inert));
   state.close();
+  assert(toolbar.every((element) => !element.inert));
   assert.equal(calendar.inert, false);
   assert(!calendarClasses.has("is-overtime-applying"));
   assert(!sourceCard.hasAttribute(marker));
   handoff();
   assert.equal(await cancelledOpen, false);
+  assert(toolbar.every((element) => !element.inert));
   assert(!classes.has("is-overtime-application-open"));
   const revoked = [];
   const image = loader(
@@ -1892,6 +1940,57 @@ async function imageAndStateTests() {
   await assert.rejects(
     image.readScreenshot({ type: "image/png", size: 21 * 1024 * 1024 }),
   );
+}
+
+async function ocrProgressTests() {
+  let finishLoading;
+  let initializations = 0;
+  const engine = {
+    async predict() {
+      return [{ items: [] }];
+    },
+  };
+  const { recognizeScreenshot } = loader(
+    {
+      "@paddleocr/paddleocr-js": {
+        PaddleOCR: {
+          create() {
+            initializations++;
+            return new Promise((resolve) => {
+              finishLoading = () => resolve(engine);
+            });
+          },
+        },
+      },
+      "./chat-screenshot": { filterChatScreenshot: () => ({ text: "" }) },
+    },
+    { URL, document: { baseURI: "https://example.test/HWorkTime/" } },
+  )("src/overtime/ocr.ts");
+  const phases = [];
+  const screenshot = { bytes: png };
+  const request = new AbortController();
+  const first = recognizeScreenshot(screenshot, request.signal, (phase) =>
+    phases.push(phase),
+  );
+  await new Promise(setImmediate);
+  assert.deepEqual(phases, ["loading"]);
+  finishLoading();
+  await first;
+  assert.deepEqual(phases, ["loading", "recognizing"]);
+  phases.length = 0;
+  await recognizeScreenshot(screenshot, request.signal, (phase) =>
+    phases.push(phase),
+  );
+  assert.equal(initializations, 1);
+  assert.deepEqual(phases, ["recognizing"], "reuse the loaded OCR engine");
+  phases.length = 0;
+  request.abort();
+  await assert.rejects(
+    recognizeScreenshot(screenshot, request.signal, (phase) =>
+      phases.push(phase),
+    ),
+  );
+  assert.deepEqual(phases, [], "aborted requests must not report progress");
 }
 
 async function publishedTests() {
@@ -1971,7 +2070,7 @@ async function publishedTests() {
     ),
   ]) {
     const ocrButtonStyles = styles.match(
-      /body \.editor \.overtime-ocr-fill\.ant-btn\s*\{([^}]*)\}/,
+      /body \.editor \.overtime-screenshot :is\(\.overtime-image-remove,\s*\.overtime-ocr-fill\)\.ant-btn\s*\{([^}]*)\}/,
     )?.[1];
     const ocrStatusStyles = styles.match(
       /\.overtime-ocr-status\s*\{([^}]*)\}/,
@@ -1983,10 +2082,13 @@ async function publishedTests() {
     assert.ok(ocrButtonStyles);
     assert.match(ocrButtonStyles, /position:\s*absolute/);
     assert.match(ocrButtonStyles, /inset-inline-end:\s*5px/);
-    assert.match(ocrButtonStyles, /inset-block-end:\s*5px/);
-    assert.match(ocrButtonStyles, /height:\s*44px/);
+    assert.match(
+      styles,
+      /body \.editor \.overtime-ocr-fill\.ant-btn\s*\{inset-block-end:\s*5px/,
+    );
+    assert.match(ocrButtonStyles, /height:\s*calc\(50% - 9px\)/);
+    assert.match(ocrButtonStyles, /--icon-size-button:\s*20px/);
     assert.match(ocrButtonStyles, /width:\s*44px/);
-    assert.match(ocrButtonStyles, /flex-direction:\s*column/);
     assert.match(ocrButtonStyles, /justify-content:\s*center/);
   }
   assert.match(
@@ -2036,7 +2138,7 @@ async function publishedTests() {
   );
   assert.match(
     css,
-    /\.overtime-image-remove\.ant-btn\{position:absolute;inset-inline-end:5px;inset-block-start:5px;inline-size:32px;--ant-btn-bg-color-hover:\s*color-mix\(/,
+    /\.overtime-image-remove\.ant-btn\{--icon-size-button:\s*18px;--ant-btn-border-color:\s*var\(--control-border\);inset-block-start:5px;--ant-btn-bg-color-hover:\s*color-mix\(/,
   );
   assert.match(css, /\.overtime-screenshot\{[^}]*block-size:96px/);
   assert.match(
@@ -2427,6 +2529,7 @@ function calendarWaveThemeTests() {
   applicationDefaultsTests();
   await navigationTests();
   chatScreenshotTests();
+  await ocrProgressTests();
   await formTests();
   await storageTests();
   await imageAndStateTests();

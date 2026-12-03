@@ -63,18 +63,19 @@ WorkTimeApp.games.register({
       return element;
     }
     const root = node(container, "section", "game-session game-nonogram");
-    const catalog = games.createLevelPage(root, "nonogram-levels", signal);
-    const groups = rules.sizes.map((size) => {
-      const b = button(catalog.categories, () => {
+    const catalog = games.createLevelPicker({
+      container: root,
+      id: "nonogram-levels",
+      signal,
+      onCategoryChange(size) {
         data.size = size;
         save();
         renderCatalog();
-      });
-      b.setAttribute("aria-controls", catalog.entries.id);
-      return b;
+      },
+      onSelectLevel(id) {
+        open(levels.find((entry) => entry.id === id));
+      },
     });
-    const grid = node(catalog.entries, "div", "game-level-grid");
-    const cards = levels.map((entry) => button(grid, () => open(entry)));
     const play = node(root, "div", "nonogram-play");
     const stage = node(play, "div", "nonogram-stage");
     const frame = node(stage, "div", "nonogram-frame");
@@ -196,36 +197,40 @@ WorkTimeApp.games.register({
     }
     function showWarning() {
       if (saveFailed) {
-        const host = choosing ? catalog.entries : controls;
+        const host = controls;
         if (warning.parentElement !== host) host.append(warning);
       }
       warning.textContent = saveFailed ? common("saveFailed") : "";
       warning.hidden = !saveFailed;
     }
     function renderCatalog() {
-      catalog.refresh();
-      catalog.selectCategory(data.size, data.size);
-      catalog.setReturn(level ? () => open(level) : null);
-      groups.forEach((b, i) => {
-        const size = rules.sizes[i];
-        const group = levels.filter((entry) => entry.rows.length === size);
-        const count = group.filter((entry) =>
-          Object.hasOwn(data.completed, entry.id),
-        ).length;
-        b.textContent = size + "×" + size + " · " + count + "/" + group.length;
-        b.setAttribute("aria-pressed", String(size === data.size));
-      });
-      cards.forEach((b, i) => {
-        const entry = levels[i];
-        b.hidden = entry.rows.length !== data.size;
-        if (!b.hidden)
-          games.paintLevelCard(b, {
-            number: i + 1,
-            label: common("level", { n: i + 1 }),
-            complete: Object.hasOwn(data.completed, entry.id),
-            draft: data.drafts[entry.id]?.cells.some(Boolean),
-            current: entry === level,
-          });
+      catalog.update({
+        selectedCategoryId: data.size,
+        currentLevelId: level?.id,
+        onReturn: level ? () => open(level) : null,
+        notice: saveFailed ? common("saveFailed") : "",
+        categories: rules.sizes.map((size) => {
+          const group = levels.filter((entry) => entry.rows.length === size);
+          return {
+            id: size,
+            order: size,
+            label: size + "×" + size,
+            progress: {
+              completed: group.filter((entry) =>
+                Object.hasOwn(data.completed, entry.id),
+              ).length,
+              total: group.length,
+            },
+          };
+        }),
+        levels: levels.map((entry, i) => ({
+          id: entry.id,
+          categoryId: entry.rows.length,
+          number: i + 1,
+          label: common("level", { n: i + 1 }),
+          completed: Object.hasOwn(data.completed, entry.id),
+          hasDraft: !!data.drafts[entry.id]?.cells.some(Boolean),
+        })),
       });
     }
     function chooseLevel() {
@@ -239,7 +244,7 @@ WorkTimeApp.games.register({
       clearReveal();
       save();
       render();
-      groups[rules.sizes.indexOf(data.size)].focus();
+      catalog.focusCategory(data.size);
     }
     function open(entry, reset = false) {
       finishStroke();
@@ -402,7 +407,7 @@ WorkTimeApp.games.register({
       undo.disabled = !history.length || !playable();
     }
     function render() {
-      catalog.page.hidden = !choosing;
+      catalog.setVisible(choosing);
       play.hidden = choosing;
       help.refresh();
       showWarning();
@@ -654,6 +659,7 @@ WorkTimeApp.games.register({
     on(window, "pageshow", syncClock);
     on(document, "worktime:languagechange", render);
     function dispose() {
+      catalog.dispose();
       if (disposed) return;
       disposed = true;
       checkpoint();

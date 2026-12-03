@@ -1,30 +1,10 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { createRequire } from "node:module";
 
-function livePreview() {
-  return {
-    name: "hworktime-live-preview",
-    configurePreviewServer(server) {
-      const workerPath = server.config.base + "service-worker.js";
-      const worker = `
-        self.addEventListener("install", (event) => {
-          event.waitUntil(self.skipWaiting());
-        });
-        self.addEventListener("activate", (event) => {
-          event.waitUntil(self.clients.claim());
-        });
-      `;
-      server.middlewares.use((request, response, next) => {
-        if (request.url?.split("?")[0] !== workerPath) return next();
-        // Replace any offline worker previously installed at the preview URL.
-        // Without a fetch handler, each preview navigation goes to the server.
-        response.setHeader("Content-Type", "text/javascript; charset=utf-8");
-        response.setHeader("Cache-Control", "no-store");
-        response.end(worker);
-      });
-    },
-  };
-}
+const { livePreview } = createRequire(import.meta.url)(
+  "./scripts/site/live-preview.cjs",
+);
 
 export default defineConfig({
   base: "./",

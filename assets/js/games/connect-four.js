@@ -41,12 +41,19 @@ WorkTimeApp.games.register({
       return element;
     }
     const root = node(container, "section", "game-connect-four game-session");
-    const catalog = G.createLevelPage(
-      root,
-      "connect-four-setup",
+    const catalog = G.createGameSetup({
+      container: root,
+      id: "connect-four-setup",
       signal,
-      "games.connectFour.setup",
-    );
+      visible: false,
+      actionAttribute: "data-connect-four-action",
+      canInteract: () =>
+        !paused &&
+        !disposed &&
+        !signal.aborted &&
+        !history?.active &&
+        !prompt.isOpen(),
+    });
     function button(parent, action, callback) {
       const element = node(parent, "button", "game-button");
       element.type = "button";
@@ -67,26 +74,7 @@ WorkTimeApp.games.register({
       );
       return element;
     }
-    const aiMode = button(catalog.categories, "ai", () =>
-      difficultyButtons[0].focus(),
-    );
-    aiMode.setAttribute("aria-controls", catalog.entries.id);
-    const setup = node(catalog.entries, "div", "gomoku-match-setup");
-    const setupHeading = node(setup, "h3", "gomoku-level-title");
-    const description = node(setup, "p", "gomoku-detail");
-    const difficultyLabel = node(setup, "h4", "gomoku-start-title");
-    const choices = node(setup, "div", "gomoku-difficulties");
     const levels = ["easy", "normal", "hard"];
-    const difficultyButtons = levels.map((level) =>
-      button(choices, level, () => {
-        difficulty = level;
-        render();
-      }),
-    );
-    const startLabel = node(setup, "h4", "gomoku-start-title");
-    const starts = node(setup, "div", "gomoku-start-options");
-    const first = button(starts, "start-first", () => start(1));
-    const second = button(starts, "start-second", () => start(2));
     const play = node(root, "div", "gomoku-play");
     const stage = node(play, "div", "gomoku-stage");
     const board = node(stage, "div", "connect-four-board");
@@ -157,7 +145,7 @@ WorkTimeApp.games.register({
       setupOpen = true;
       difficulty = match.difficulty;
       render();
-      catalog.back.focus();
+      catalog.focusReturn();
     });
     const actionLabels = [
       [undo, "undo"],
@@ -287,34 +275,61 @@ WorkTimeApp.games.register({
     }
     function render() {
       root.dataset.playing = String(!setupOpen);
-      catalog.page.hidden = !setupOpen;
+      catalog.setVisible(setupOpen);
       play.hidden = setupOpen;
       warning.hidden = !saveFailed;
       warning.textContent = shared("saveFailed");
-      (setupOpen ? setup : feedback).append(warning);
+      feedback.append(warning);
       history?.render();
       if (setupOpen) {
-        catalog.refresh();
-        catalog.setReturn(
-          match
+        catalog.update({
+          title: WorkTimeApp.i18n.t("games.reversi.setup"),
+          categories: [{ id: "ai", label: shared("ai") }],
+          selectedCategoryId: "ai",
+          introduction: t("description"),
+          notice: saveFailed ? shared("saveFailed") : "",
+          onReturn: match
             ? () => {
                 setupOpen = false;
                 advance();
                 columns[focus].button.focus();
               }
             : null,
-        );
-        aiMode.textContent = setupHeading.textContent = shared("ai");
-        aiMode.setAttribute("aria-pressed", "true");
-        description.textContent = t("description");
-        difficultyLabel.textContent = shared("difficulty");
-        for (const [i, el] of difficultyButtons.entries()) {
-          el.textContent = levelName(levels[i]);
-          el.setAttribute("aria-pressed", String(levels[i] === difficulty));
-        }
-        startLabel.textContent = shared("startMatch");
-        first.textContent = t("first") + " · " + sideName(1);
-        second.textContent = t("second") + " · " + sideName(2);
+          sections: [
+            {
+              id: "match",
+              kind: "settings",
+              fields: [
+                {
+                  id: "difficulty",
+                  label: shared("difficulty"),
+                  value: difficulty,
+                  options: levels.map((value) => ({
+                    value,
+                    label: levelName(value),
+                  })),
+                  onChange(value) {
+                    difficulty = value;
+                    render();
+                  },
+                },
+              ],
+              actionLabel: shared("startMatch"),
+              actions: [
+                {
+                  id: "start-first",
+                  label: t("first") + " · " + sideName(1),
+                  run: () => start(1),
+                },
+                {
+                  id: "start-second",
+                  label: t("second") + " · " + sideName(2),
+                  run: () => start(2),
+                },
+              ],
+            },
+          ],
+        });
         return;
       }
       heading.textContent = shared("ai") + " - " + levelName(match.difficulty);
@@ -367,7 +382,7 @@ WorkTimeApp.games.register({
     }
     history = G.createCompletionHistory({
       root,
-      host: catalog.categories,
+      host: catalog.historyHost,
       playbackHost: controls,
       kind: "match",
       signal,

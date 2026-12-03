@@ -170,10 +170,27 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
     null,
   );
   const [ocrAttempt, setOcrAttempt] = useState(0);
+  const [ocrProgress, setOcrProgress] = useState<{
+    image: Screenshot;
+    phase: "loading" | "recognizing";
+  } | null>(null);
   const ocrAvailable = !!loadOcr && globalThis.location?.protocol !== "file:";
   const ocrResult =
     screenshotText?.image === screenshot ? screenshotText : null;
   const ocrPending = ocrAvailable && !!screenshot && !ocrResult;
+  const ocrStatus = !ocrAvailable
+    ? "ocrNeedsSite"
+    : ocrPending
+      ? ocrProgress?.image === screenshot && ocrProgress.phase === "recognizing"
+        ? "ocrWorking"
+        : "ocrLoading"
+      : ocrResult?.status === "ready"
+        ? "ocrReady"
+        : ocrResult?.status === "failed"
+          ? "ocrFailed"
+          : ocrResult?.status === "filtered"
+            ? "ocrFiltered"
+            : "ocrEmpty";
   const ocrLabel = t(
     ocrPending
       ? "ocrWorking"
@@ -222,9 +239,12 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
     if (!screenshot || !ocrAvailable || !loadOcr) return;
     const request = new AbortController();
     const { signal } = request;
+    setOcrProgress({ image: screenshot, phase: "loading" });
     void loadOcr()
       .then(({ recognizeScreenshot }) =>
-        recognizeScreenshot(screenshot, signal),
+        recognizeScreenshot(screenshot, signal, (phase) => {
+          if (!signal.aborted) setOcrProgress({ image: screenshot, phase });
+        }),
       )
       .then(({ text, filtered }) => {
         if (signal.aborted) return;
@@ -526,10 +546,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
                       aria-label={t("previewImage")}
                       tabIndex={0}
                       draggable={false}
-                      onDoubleClick={() => setPreviewOpen(true)}
-                      onClick={(event) => {
-                        if (event.detail === 0) setPreviewOpen(true);
-                      }}
+                      onClick={() => setPreviewOpen(true)}
                       onKeyDown={(event) => {
                         if (event.key === "Enter" || event.key === " ") {
                           event.preventDefault();
@@ -542,10 +559,10 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
                       htmlType="button"
                       size="small"
                       color="danger"
-                      variant="filled"
+                      variant="outlined"
                       aria-label={t("removeImage")}
                       title={t("removeImage")}
-                      icon={<TrashIcon size={16} />}
+                      icon={<TrashIcon size={18} />}
                       onClick={() => {
                         imageGeneration.current++;
                         setImageLoading(false);
@@ -589,10 +606,6 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
               {screenshot && (
                 <Button
                   className="overtime-ocr-fill"
-                  classNames={{
-                    icon: "overtime-ocr-icon",
-                    content: "overtime-ocr-label",
-                  }}
                   htmlType="button"
                   aria-controls="overtime-overtimeContent"
                   aria-label={ocrLabel}
@@ -601,23 +614,16 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
                   disabled={imageLoading || !ocrAvailable || !ocrResult}
                   loading={ocrPending}
                   onClick={fillScreenshotText}
-                >
-                  OCR
-                </Button>
+                />
               )}
-              {ocrResult?.status !== "ready" && (
+              {screenshot && (
                 <p
                   className="overtime-ocr-status"
+                  data-status={ocrStatus}
                   role="status"
-                  hidden={
-                    imageLoading ||
-                    (!ocrResult && (ocrAvailable || !screenshot))
-                  }
+                  hidden={imageLoading}
                 >
-                  {!ocrAvailable && screenshot && t("ocrNeedsSite")}
-                  {ocrResult?.status === "failed" && t("ocrFailed")}
-                  {ocrResult?.status === "empty" && t("ocrEmpty")}
-                  {ocrResult?.status === "filtered" && t("ocrFiltered")}
+                  {t(ocrStatus)}
                 </p>
               )}
             </div>
@@ -650,6 +656,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
           </div>
           <Tabs
             id="overtime-details"
+            data-sidebar-motion-group=""
             className="overtime-detail-tabs"
             classNames={{ body: "overtime-detail-track" }}
             size="small"
@@ -727,6 +734,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
             <p
               className="warnings"
               role="alert"
+              data-sidebar-motion-group=""
               data-template-error={parseError || undefined}
               title={parseError ? footerError : undefined}
             >

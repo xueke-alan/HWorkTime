@@ -1,6 +1,9 @@
 body .editor.is-overtime-application-open .editor-content {
   display: none;
 }
+body .workspace-header :is(.month-controls, .workspace-views)[inert] {
+  opacity: 0.45;
+}
 .overtime-application {
   display: flex;
   flex-direction: column;
@@ -165,29 +168,27 @@ body .editor .overtime-period .time-input {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
-body .editor .overtime-ocr-fill.ant-btn {
+body
+  .editor
+  .overtime-screenshot
+  :is(.overtime-image-remove, .overtime-ocr-fill).ant-btn {
+  --icon-size-button: 20px;
   position: absolute;
   inset-inline-end: 5px;
-  inset-block-end: 5px;
   display: inline-flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   width: 44px;
-  height: 44px;
+  height: calc(50% - 9px);
   padding: 4px;
   gap: 2px;
 }
-.overtime-ocr-icon {
-  display: flex;
+body .editor .overtime-ocr-fill.ant-btn {
+  inset-block-end: 5px;
 }
-.overtime-ocr-icon svg {
+.overtime-ocr-fill .ui-icon {
   width: 20px;
   height: 20px;
-}
-.overtime-ocr-label {
-  font-size: 11px;
-  line-height: 12px;
 }
 .overtime-ocr-status {
   position: absolute;
@@ -202,6 +203,30 @@ body .editor .overtime-ocr-fill.ant-btn {
   font-size: 12px;
   line-height: 18px;
   pointer-events: none;
+}
+.overtime-ocr-status[data-status="ocrLoading"] {
+  background: var(--ui-badge-planned-surface);
+  color: var(--ui-badge-planned-text);
+}
+.overtime-ocr-status[data-status="ocrWorking"] {
+  background: var(--ui-badge-info-surface);
+  color: var(--ui-badge-info-text);
+}
+.overtime-ocr-status[data-status="ocrReady"] {
+  background: var(--ui-badge-success-surface);
+  color: var(--ui-badge-success-text);
+}
+.overtime-ocr-status:is([data-status="ocrEmpty"], [data-status="ocrFiltered"]) {
+  background: var(--ui-badge-warning-surface);
+  color: var(--ui-badge-warning-text);
+}
+.overtime-ocr-status[data-status="ocrFailed"] {
+  background: var(--ui-badge-danger-surface);
+  color: var(--ui-badge-danger-text);
+}
+.overtime-ocr-status[data-status="ocrNeedsSite"] {
+  background: var(--ui-badge-neutral-surface);
+  color: var(--ui-badge-neutral-text);
 }
 .overtime-form textarea.overtime-reason {
   resize: none;
@@ -321,11 +346,10 @@ body .editor .overtime-image-picker.ant-btn .ui-icon {
   display: flex;
   gap: 8px;
 }
-.overtime-screenshot .overtime-image-remove.ant-btn {
-  position: absolute;
-  inset-inline-end: 5px;
+body .editor .overtime-screenshot .overtime-image-remove.ant-btn {
+  --icon-size-button: 18px;
+  --ant-btn-border-color: var(--control-border);
   inset-block-start: 5px;
-  inline-size: 32px;
   --ant-btn-bg-color-hover: color-mix(
     in srgb,
     var(--ui-danger) 20%,

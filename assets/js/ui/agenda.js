@@ -3855,6 +3855,7 @@ WorkTimeApp.ui.createAgenda = function ({
     if (!transition) return;
     transition.instant = true;
     for (const effect of transition.cardEffects ?? []) effect.cancel();
+    for (const card of transition.outgoingCards ?? []) stopOutgoing(card);
     delete calendar.dataset.agendaContentPending;
     transition.cancelled ||= cancel && !transition.committed;
     if (transition.cancelled) transition.arrive(false);
@@ -3915,6 +3916,19 @@ WorkTimeApp.ui.createAgenda = function ({
     stopIncoming();
     const commitCalendar = () => {
       const before = target && !transition.instant && captureMonthModeCards();
+      const snapshots = new Map(
+        !target && !transition.instant
+          ? [calendar, ...dayCards()].map((card) => [
+              card,
+              captureContent(
+                card,
+                card === calendar
+                  ? ":scope > .agenda-week-layers:not(.agenda-content-outgoing)"
+                  : ":scope > .agenda-card-items:not(.agenda-content-outgoing)",
+              ),
+            ])
+          : [],
+      );
       setActive(target);
       if (!target)
         model.selected = model.calendarSelected =
@@ -3939,6 +3953,12 @@ WorkTimeApp.ui.createAgenda = function ({
           animateCalendarContent: false,
           deferEditor: transition.sidebarPending,
         });
+        // Keep the outgoing agenda visible after attendance hides its source.
+        transition.outgoingCards = [...snapshots.keys()];
+        for (const [card, content] of snapshots)
+          revealContent(card, content, 0, [], {
+            leaveDuration: calendarMotion.contentLeaveDuration,
+          });
         if (before) {
           const cardRects = transition.staging ? new Map() : undefined;
           const effects = (transition.cardEffects = animateMonthModeCards(
@@ -3956,12 +3976,12 @@ WorkTimeApp.ui.createAgenda = function ({
             )
             .finally(() => releaseMonthLock(transition));
         } else if (!transition.instant) {
-          transition.enter = revealIncoming(
-            calendar,
-            0,
-            false,
-            calendarMotion.contentDuration,
-            0.75,
+          transition.enter = Promise.all(
+            dayCards().flatMap((card) =>
+              visibleContent(card).map((element) =>
+                revealIncoming(element, 0, false),
+              ),
+            ),
           );
         }
         transition.arrive(true);

@@ -650,6 +650,13 @@ app.ui.native = {
 app.ui.animationCompat = { animate: () => ({ cancel() {} }) };
 load("assets/js/games/ui.js");
 app.games.createIcon = () => new Element("svg");
+app.games.createLevelPicker = (options) =>
+  require("../../lib/level-picker-view-double.cjs").pickerDouble(
+    options,
+    (tag) => new Element(tag),
+    (text) => Object.assign(new Element("#text"), { nodeValue: text }),
+  );
+
 app.i18n = {
   t: (key, args = {}) => {
     const label = app.data.locales.en[key];
@@ -810,7 +817,11 @@ function event(el, type, props = {}) {
 function namedCard(key, args) {
   const name = app.i18n.t("games.billiards." + key, args);
   return local.find(
-    (n) => n.tag === "button" && !n.hidden && n.firstChild?.nodeValue === name,
+    (n) =>
+      n.tag === "button" &&
+      !n.hidden &&
+      (n.firstChild?.nodeValue === name ||
+        n.firstChild?.nodeValue?.startsWith(name + " · ")),
   );
 }
 const settings = local.find((n) => n.id === "billiards-level-page");
@@ -825,8 +836,10 @@ assert.equal(ruleTitle.textContent, app.i18n.t("games.billiards.eight"));
 assert(settings.hidden && !stage.hidden);
 click("games.billiards.back");
 assert(!settings.hidden && stage.hidden);
-const categories = local.find((n) => n.className === "game-level-categories");
-const grid = local.find((n) => n.className?.includes("billiards-level-grid"));
+const categories = local.find(
+  (n) => n.className === "game-level-picker-categories",
+);
+const grid = local.find((n) => n.className === "game-level-picker-grid");
 assert.equal(categories.children.length, 4);
 for (const variant of ["bank", "eight", "nine", "snooker"]) {
   click("games.billiards." + variant);
@@ -943,7 +956,7 @@ click("games.billiards.back");
 assert.equal(frames.size, 0);
 click("games.billiards.eight");
 event(
-  local.find((n) => n.className?.includes("game-level-return")),
+  local.find((n) => n.className?.includes("game-level-picker-back")),
   "click",
 );
 fireNext(frames);
@@ -1020,7 +1033,11 @@ click("games.billiards.back");
 assert.equal(namedCard("levelN", { n: 3 }).dataset.levelStatus, "complete");
 assert.equal(namedCard("levelN", { n: 4 }).dataset.levelStatus, "draft");
 click("games.billiards.snooker");
-assert.equal(namedCard("doubles").dataset.levelStatus, "draft");
+assert(
+  namedCard("doubles").textContent.includes(
+    app.i18n.t("games.billiards.resumeMatch"),
+  ),
+);
 event(namedCard("doubles"), "click");
 assert.deepEqual(JSON.parse(storage.get(savedKey)).state, normal);
 local.close();
@@ -1120,7 +1137,7 @@ local = mount();
 canvas = local.find((n) => n.tag === "canvas");
 click("games.billiards.back");
 click("games.billiards.bank");
-assert(local.find((n) => n.className?.includes("billiards-mode-grid")).hidden);
+assert(!namedCard("duel"), "bank challenges have no normal match action");
 event(namedCard("levelN", { n: 1 }), "click");
 const bankLevels = C.levels.filter((l) => l.route);
 function playBank(l, angle, power) {

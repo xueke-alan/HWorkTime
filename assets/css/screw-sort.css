@@ -458,9 +458,6 @@
   background: var(--theme-accent-dark, #116d59);
   color: var(--ui-on-accent, white);
 }
-.screw-levels {
-  grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr));
-}
 .screw-controls {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(4.8rem, 100%), 1fr));

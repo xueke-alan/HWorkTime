@@ -1,19 +1,16 @@
 import Button from "antd/es/button";
 import Input from "antd/es/input";
-import Tooltip from "antd/es/tooltip";
-import {
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { mountView } from "../mount-view";
 import { useLanguage } from "../ApplicationTheme";
 import { MagnifyingGlassIcon, SpinnerIcon } from "../tabler-icons";
 import { WorkspaceReturnButton } from "../workspace/WorkspaceReturnButton";
 import { bindScroll } from "./menu-scroll";
 import { searchGames } from "./menu-search";
+import useDevelopmentEnabled from "../useDevelopmentEnabled";
+import type { TrophyAchievement } from "./trophy-development";
+import { RiveTrophy } from "./RiveTrophy";
+import type { createGoldTrophyRibbons } from "./gold-trophy-ribbons";
 export interface MenuEntry {
   id: string;
   nameKey: string;
@@ -41,92 +38,125 @@ function Artwork({ icon }: { icon: string }) {
     />
   );
 }
-function AchievementTrophy() {
-  const gradient = useId();
-  return (
-    <svg
-      className="game-menu-trophy-art"
-      viewBox="0 0 64 72"
-      fill="none"
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient
-          id={gradient}
-          x1="15"
-          y1="12"
-          x2="48"
-          y2="55"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop stopColor="var(--trophy-light)" />
-          <stop offset="0.38" stopColor="var(--trophy-main)" />
-          <stop offset="0.65" stopColor="var(--trophy-light)" />
-          <stop offset="1" stopColor="var(--trophy-dark)" />
-        </linearGradient>
-        <linearGradient id={`${gradient}-shine`}>
-          <stop stopColor="white" stopOpacity="0" />
-          <stop offset="0.5" stopColor="white" stopOpacity="0.85" />
-          <stop offset="1" stopColor="white" stopOpacity="0" />
-        </linearGradient>
-        <clipPath id={`${gradient}-clip`}>
-          <use href={`#${gradient}-body`} />
-        </clipPath>
-      </defs>
-      <g
-        id={`${gradient}-body`}
-        fill={`url(#${gradient})`}
-        stroke="var(--trophy-dark)"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      >
-        <path d="M18 17H8v9c0 9 6 15 15 16l2-6c-7 0-11-4-11-10v-3h5m27-6h10v9c0 9-6 15-15 16l-2-6c7 0 11-4 11-10v-3h-5" />
-        <path d="M27 43h10v10l7 5H20l7-5Z" />
-        <path d="M17 14h30l-2 17c-1 10-7 16-13 16s-12-6-13-16Z" />
-        <rect x="15" y="11" width="34" height="6" rx="3" />
-        <path d="M20 57h24l3 8H17Z" />
-        <rect x="14" y="64" width="36" height="5" rx="2" />
-      </g>
-      <path
-        d="m32 23 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9Z"
-        fill="var(--trophy-dark)"
-        opacity=".65"
-      />
-      <path
-        d="m22 21 1 9c.4 3.4 1.4 6 3 8"
-        stroke="var(--trophy-light)"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-      <g clipPath={`url(#${gradient}-clip)`}>
-        <path
-          className="game-menu-trophy-shine"
-          d="M-32 4h15l30 68H-2Z"
-          fill={`url(#${gradient}-shine)`}
-        />
-      </g>
-      <g className="game-menu-trophy-dust" fill="var(--trophy-light)">
-        <circle cx="8" cy="62" r="0.8" />
-        <circle cx="54" cy="55" r="1" />
-        <circle cx="16" cy="45" r="0.7" />
-        <circle cx="47" cy="66" r="0.65" />
-        <circle cx="57" cy="32" r="0.7" />
-      </g>
-      <g className="game-menu-trophy-sparkles" fill="var(--trophy-light)">
-        <path d="m9 8 1.5 4.5L15 14l-4.5 1.5L9 20l-1.5-4.5L3 14l4.5-1.5Z" />
-        <path d="m54 34 1.5 4.5L60 40l-4.5 1.5L54 46l-1.5-4.5L48 40l4.5-1.5Z" />
-        <g className="game-menu-trophy-gold-sparkles">
-          <path d="m51 3 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z" />
-          <path d="m11 45 1.5 4.5L17 51l-4.5 1.5L11 57l-1.5-4.5L5 51l4.5-1.5Z" />
-          <circle cx="33" cy="5" r="1.5" />
-          <circle cx="58" cy="57" r="1.5" />
-        </g>
-      </g>
-    </svg>
+function GameTrophies({
+  id,
+  selectedTier,
+  onSelect,
+  preview,
+}: {
+  id: string;
+  selectedTier?: string;
+  onSelect: (tier?: string) => void;
+  preview?: TrophyAchievement[];
+}) {
+  const group = useRef<HTMLDivElement>(null);
+  const previous = useRef<{ tier: string; bounds: DOMRect } | null>(null);
+  const transition = useRef<Animation | null>(null);
+  const [interaction, setInteraction] = useState(0);
+  const restoreTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  function cancelRestore() {
+    if (restoreTimer.current !== null) clearTimeout(restoreTimer.current);
+    restoreTimer.current = null;
+  }
+  useLayoutEffect(() => {
+    cancelRestore();
+    const origin = previous.current;
+    previous.current = null;
+    if (!origin) return;
+    const button = group.current?.querySelector<HTMLButtonElement>(
+      `[data-tier="${origin.tier}"]`,
+    );
+    if (!button) return;
+    const target = button.getBoundingClientRect();
+    if (!target.width || !target.height) return;
+    transition.current = button.animate(
+      [
+        {
+          transform: `translate(${origin.bounds.left - target.left}px, ${origin.bounds.top - target.top}px) scale(${origin.bounds.width / target.width}, ${origin.bounds.height / target.height})`,
+        },
+        { transform: "none" },
+      ],
+      { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+    );
+  }, [selectedTier]);
+  useLayoutEffect(
+    () => () => {
+      cancelRestore();
+      transition.current?.cancel();
+    },
+    [],
   );
-}
-function GameTrophies({ id }: { id: string }) {
-  const trophies = WorkTimeApp.services.gameArchive.achievements(id);
+  function selectTrophy(button: HTMLButtonElement, tier?: string) {
+    cancelRestore();
+    setInteraction(0);
+    previous.current = {
+      tier: button.dataset.tier!,
+      bounds: button.getBoundingClientRect(),
+    };
+    transition.current?.cancel();
+    onSelect(tier);
+  }
+  function idleCover() {
+    return group.current
+      ?.closest("#gamesPanel")
+      ?.querySelector(".game-idle-cover");
+  }
+  function scheduleRestore(delay: number) {
+    cancelRestore();
+    restoreTimer.current = setTimeout(() => {
+      restoreTimer.current = null;
+      const button = group.current?.querySelector<HTMLButtonElement>(
+        `[data-tier="${selectedTier}"]`,
+      );
+      if (button) selectTrophy(button);
+    }, delay);
+  }
+  useLayoutEffect(() => {
+    const cover = idleCover();
+    if (!selectedTier || !cover) return;
+    const observer = new MutationObserver(() => {
+      if (cover.classList.contains("is-visible")) scheduleRestore(100);
+      else cancelRestore();
+    });
+    observer.observe(cover, { attributes: true, attributeFilter: ["class"] });
+    return () => observer.disconnect();
+  }, [selectedTier]);
+  const trophyOrder = ["bronze", "gold", "silver"];
+  const trophies = [
+    ...(preview ?? WorkTimeApp.services.gameArchive.achievements(id)),
+  ].sort(
+    (left, right) =>
+      trophyOrder.indexOf(left.tier) - trophyOrder.indexOf(right.tier),
+  );
+  const goldCelebration =
+    !selectedTier &&
+    trophies.some(({ tier, unlocked }) => tier === "gold" && unlocked);
+  const [goldReady, setGoldReady] = useState(false);
+  const miniRibbons = useRef<ReturnType<typeof createGoldTrophyRibbons> | null>(
+    null,
+  );
+  useLayoutEffect(() => {
+    setGoldReady(false);
+    if (!goldCelebration || !group.current) return;
+    let valid = true;
+    void import("./gold-trophy-ribbons")
+      .then(({ createGoldTrophyRibbons }) => {
+        if (!valid || !group.current) return;
+        miniRibbons.current = createGoldTrophyRibbons(group.current, {
+          compact: true,
+        });
+        setGoldReady(true);
+      })
+      .catch((error) => console.warn("Cannot load trophy ribbons", error));
+    return () => {
+      valid = false;
+      miniRibbons.current?.dispose();
+      miniRibbons.current = null;
+    };
+  }, [id, goldCelebration]);
+  useLayoutEffect(() => {
+    if (goldCelebration && goldReady) miniRibbons.current?.start();
+  }, [goldCelebration, goldReady]);
   const { t } = WorkTimeApp.i18n;
   if (!trophies.length)
     return (
@@ -138,11 +168,20 @@ function GameTrophies({ id }: { id: string }) {
     );
   return (
     <div
+      ref={group}
       className="game-menu-trophies"
+      data-gold-celebration={goldCelebration && goldReady}
       role="group"
       aria-label={t("games.achievements.label")}
+      onPointerEnter={cancelRestore}
+      onPointerLeave={(event) => {
+        if (!selectedTier || event.pointerType !== "mouse") return;
+        // Follow the actual cover appearance, including a delayed sidebar exit.
+        // Hosts without an idle cover use its usual 300ms delay plus 100ms.
+        if (!idleCover()) scheduleRestore(400);
+      }}
     >
-      {trophies.map(({ tier, target, requirementKey, unlocked }) => {
+      {trophies.map(({ tier, target, requirementKey, unlocked, earnedAt }) => {
         const name = t("games.achievements." + tier);
         const state = t(
           unlocked
@@ -153,20 +192,106 @@ function GameTrophies({ id }: { id: string }) {
           tile: String(target),
           score: String(target),
         });
+        const shortKey = requirementKey + ".short";
+        const summary = t(shortKey, {
+          tile: String(target),
+          score: String(target),
+        });
         const hint = [name, state, requirement].join(" · ");
+        const date = earnedAt ? new Date(earnedAt) : null;
+        const earnedDate = date
+          ? `${date.getFullYear()}.${String(date.getMonth() + 1).padStart(2, "0")}.${String(date.getDate()).padStart(2, "0")}`
+          : "";
+        const status = t(
+          !unlocked
+            ? "games.achievements.notEarned"
+            : earnedDate
+              ? "games.achievements.earnedOn"
+              : "games.achievements.earnedUnknown",
+          { date: earnedDate },
+        );
         return (
-          <Tooltip key={tier} title={hint} trigger={["hover", "focus"]}>
-            <button
-              type="button"
-              className="game-menu-trophy"
-              data-tier={tier}
-              data-unlocked={unlocked}
-              aria-label={hint}
-              onClick={(event) => event.currentTarget.focus()}
+          <div
+            key={tier}
+            className="game-menu-trophy-slot"
+            data-trophy-tier={tier}
+            data-expanded={selectedTier === tier}
+            aria-hidden={!!selectedTier && selectedTier !== tier}
+            inert={!!selectedTier && selectedTier !== tier}
+          >
+            <div
+              className="game-menu-trophy-item"
+              data-expanded={selectedTier === tier}
             >
-              <AchievementTrophy />
-            </button>
-          </Tooltip>
+              <div className="game-menu-trophy-stage">
+                <button
+                  type="button"
+                  className="game-menu-trophy"
+                  data-tier={tier}
+                  data-unlocked={unlocked}
+                  aria-label={hint}
+                  aria-pressed={selectedTier === tier}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (selectedTier === tier) {
+                      cancelRestore();
+                      setInteraction((value) => value + 1);
+                      return;
+                    }
+                    // Read the current animated position before cancelling, so
+                    // quick reversals continue from the visible trophy.
+                    selectTrophy(
+                      event.currentTarget,
+                      selectedTier ? undefined : tier,
+                    );
+                  }}
+                >
+                  <RiveTrophy
+                    tier={tier}
+                    unlocked={unlocked}
+                    expanded={selectedTier === tier}
+                    interaction={interaction}
+                  />
+                </button>
+              </div>
+              {selectedTier === tier && (
+                <div className="game-menu-trophy-caption" role="status">
+                  <p className="game-menu-trophy-condition">{status}</p>
+                  <p className="game-menu-trophy-condition">
+                    {summary === shortKey ? requirement : summary}
+                  </p>
+                </div>
+              )}
+              {selectedTier === tier && (
+                <button
+                  type="button"
+                  className="game-menu-trophy-minimize"
+                  aria-label={t("games.achievements.minimize")}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    const button =
+                      group.current?.querySelector<HTMLButtonElement>(
+                        `[data-tier="${tier}"]`,
+                      );
+                    if (button) selectTrophy(button);
+                  }}
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="16"
+                    height="16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M5 12h14" />
+                  </svg>
+                </button>
+              )}
+            </div>
+          </div>
         );
       })}
     </div>
@@ -186,10 +311,24 @@ function GameMenu({
   choose: (id: string) => void;
 }) {
   useLanguage();
+  const development = useDevelopmentEnabled();
+  const [developmentAwards, setDevelopmentAwards] = useState<
+    Record<string, TrophyAchievement[]>
+  >({});
   const { t } = WorkTimeApp.i18n;
   const [query, setQuery] = useState("");
+  const [trophy, setTrophy] = useState<{ id: string; tier: string } | null>(
+    null,
+  );
   const matches = searchGames(entries, query, t);
   const active = matches.find((entry) => entry.id === selected) ?? matches[0];
+  const introKey = `games.menu.intro.${active?.id}`;
+  const intro = active
+    ? t(introKey) === introKey
+      ? t(active.descriptionKey)
+      : t(introKey)
+    : "";
+  const selectedTier = trophy?.id === active?.id ? trophy?.tier : undefined;
   const list = useRef<HTMLDivElement>(null),
     area = useRef<HTMLDivElement>(null),
     track = useRef<HTMLDivElement>(null),
@@ -209,7 +348,41 @@ function GameMenu({
     if (description.current) description.current.scrollTop = 0;
     if (detail.current) detail.current.scrollTop = 0;
   }, [active?.id]);
+  useLayoutEffect(() => {
+    if (!development) {
+      setDevelopmentAwards({});
+      return;
+    }
+    const id = active?.id;
+    const host = detail.current;
+    if (
+      !id ||
+      !host ||
+      !WorkTimeApp.services.gameArchive.achievements(id).length
+    )
+      return;
+    let cancelled = false;
+    let dispose: (() => void) | undefined;
+    void import("./trophy-development").then(
+      ({ bindDevelopmentTrophies, cycleDevelopmentTrophies }) => {
+        if (cancelled) return;
+        dispose = bindDevelopmentTrophies(document, host, () => {
+          setDevelopmentAwards((current) => ({
+            ...current,
+            [id]: cycleDevelopmentTrophies(
+              current[id] ?? WorkTimeApp.services.gameArchive.achievements(id),
+            ),
+          }));
+        });
+      },
+    );
+    return () => {
+      cancelled = true;
+      dispose?.();
+    };
+  }, [development, active?.id]);
   function selectEntry(id: string) {
+    setTrophy(null);
     choose(id);
     options.onSelect(id);
   }
@@ -331,28 +504,54 @@ function GameMenu({
             <section
               ref={detail}
               className="game-menu-detail"
+              data-trophy-view={!!selectedTier}
+              onClick={() => {
+                if (selectedTier)
+                  detail.current
+                    ?.querySelector<HTMLButtonElement>(
+                      '.game-menu-trophy[aria-pressed="true"]',
+                    )
+                    ?.click();
+              }}
               aria-label={t(active.nameKey)}
             >
-              <header className="game-menu-detail-header">
-                <Artwork icon={active.icon} />
-                <h3>{t(active.nameKey)}</h3>
-              </header>
-              <p
-                ref={description}
-                className="game-menu-description"
-                tabIndex={-1}
+              <div
+                className="game-menu-intro"
+                aria-hidden={!!selectedTier}
+                inert={!!selectedTier}
               >
-                {t(active.descriptionKey)}
-              </p>
-              <Button
-                aria-label={t("games.play") + " · " + t(active.nameKey)}
-                onClick={() => launchEntry(active.id)}
-                className="hw-button ui-button primary game-menu-play"
-              >
-                {t("games.play")}
-              </Button>
-              <hr className="game-menu-detail-divider" />
-              <GameTrophies key={active.id} id={active.id} />
+                <header className="game-menu-detail-header">
+                  <Artwork icon={active.icon} />
+                  <h3>{t(active.nameKey)}</h3>
+                </header>
+                <p
+                  ref={description}
+                  className="game-menu-description"
+                  title={intro}
+                  tabIndex={-1}
+                >
+                  {intro}
+                </p>
+                <div className="game-menu-actions">
+                  <Button
+                    aria-label={t("games.play") + " · " + t(active.nameKey)}
+                    onClick={() => launchEntry(active.id)}
+                    className="hw-button ui-button primary game-menu-play"
+                  >
+                    {t("games.play")}
+                  </Button>
+                </div>
+                <hr className="game-menu-detail-divider" />
+              </div>
+              <GameTrophies
+                key={active.id}
+                id={active.id}
+                selectedTier={selectedTier}
+                preview={development ? developmentAwards[active.id] : undefined}
+                onSelect={(tier) =>
+                  setTrophy(tier ? { id: active.id, tier } : null)
+                }
+              />
             </section>
           </>
         ) : (
@@ -369,13 +568,12 @@ export function renderGameMenu(
   options: GameMenuOptions,
 ) {
   const view = mountView(container);
-  const entries = WorkTimeApp.games.list();
-  let selected =
-    entries.find((entry) => entry.id === options.selectedId)?.id ??
-    entries[0]?.id ??
-    "";
+  let selected = options.selectedId ?? "";
   let loadingId = options.loadingId ?? null;
   function render() {
+    const entries = WorkTimeApp.games.list();
+    if (!entries.some((entry) => entry.id === selected))
+      selected = entries[0]?.id ?? "";
     view.render(
       <GameMenu
         {...{ options, entries, selected, loadingId }}
@@ -384,7 +582,7 @@ export function renderGameMenu(
     );
   }
   function select(id: string) {
-    if (selected === id || !entries.some((entry) => entry.id === id)) return;
+    if (selected === id) return;
     selected = id;
     render();
   }

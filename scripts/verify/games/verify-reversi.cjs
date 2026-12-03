@@ -1,4 +1,5 @@
 "use strict";
+const { setupDouble } = require("../../lib/level-picker-view-double.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -7,7 +8,12 @@ const { resolveObjectURL } = require("node:buffer");
 const { Worker } = require("node:worker_threads");
 const { randomUUID } = require("node:crypto");
 const root = path.resolve(__dirname, "../../..", process.argv[2] || ".");
-const app = { games: {}, services: {}, data: {} };
+const app = {
+  games: {},
+  services: {},
+  data: {},
+  isDevelopmentEnabled: () => false,
+};
 const context = vm.createContext({
   WorkTimeApp: app,
   window: { crypto: { randomUUID } },
@@ -199,14 +205,7 @@ function verifySession() {
   };
   Object.assign(G, {
     createIcon: element,
-    createLevelPage: () => ({
-      page: element(),
-      categories: element(),
-      entries: element(),
-      back: element(),
-      setReturn: noop,
-      refresh: noop,
-    }),
+    createGameSetup: (options) => setupDouble(options, element),
     createRestartPrompt(opts) {
       confirm = opts.onConfirm;
       return { isOpen: () => false, open: opts.onOpen };

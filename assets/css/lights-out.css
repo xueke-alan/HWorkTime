@@ -117,11 +117,6 @@
   min-width: 0;
   padding-inline: 0.25rem;
 }
-.game-lights-out .game-level-categories .game-button {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
 .lights-board {
   position: relative;
   border-radius: var(--ui-radius);

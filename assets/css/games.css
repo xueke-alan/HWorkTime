@@ -130,8 +130,14 @@ body .work-layout > .workspace.is-game-panel {
   grid-template-columns: minmax(0, 1fr);
 }
 body .work-layout > .workspace.is-game-panel > .editor,
-body .workspace.is-game-panel .work-body > :not(.workspace-header, .workspace-content),
-body .workspace.is-game-panel .workspace-header > :not(#gameToolbar, .workspace-page-toolbar, .workspace-header-divider) {
+body
+  .workspace.is-game-panel
+  .work-body
+  > :not(.workspace-header, .workspace-content),
+body
+  .workspace.is-game-panel
+  .workspace-header
+  > :not(#gameToolbar, .workspace-page-toolbar, .workspace-header-divider) {
   display: none;
 }
 .workspace.is-game-panel .work-body {
@@ -259,35 +265,72 @@ body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-action {
   box-shadow: none;
   cursor: pointer;
 }
-body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-action:is(:hover, :active):not(:disabled):where(:not(.workspace-toolbar-icon-button)) {
-  background: color-mix(in srgb, var(--ui-accent, var(--accent)) 5%, var(--ui-surface, var(--paper)));
+body
+  :is(.game-shell, .work-main)
+  .workspace-toolbar
+  .workspace-toolbar-action:is(:hover, :active):not(:disabled):where(
+    :not(.workspace-toolbar-icon-button)
+  ) {
+  background: color-mix(
+    in srgb,
+    var(--ui-accent, var(--accent)) 5%,
+    var(--ui-surface, var(--paper))
+  );
 }
 /* Match the shared workspace toolbar icon size and theme color. */
-body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-action :is(.ui-icon, .music-glyph, .reader-glyph) {
+body
+  :is(.game-shell, .work-main)
+  .workspace-toolbar
+  .workspace-toolbar-action
+  :is(.ui-icon, .music-glyph, .reader-glyph) {
   width: var(--icon-size);
   height: var(--icon-size);
   color: var(--toolbar-icon-color);
   shape-rendering: geometricPrecision;
 }
-body :is(.game-shell, .work-main) .workspace-toolbar button.workspace-toolbar-action.workspace-toolbar-icon-button {
+body
+  :is(.game-shell, .work-main)
+  .workspace-toolbar
+  button.workspace-toolbar-action.workspace-toolbar-icon-button {
   --icon-button-width: calc(var(--control-height) * sqrt(2));
   border: 0;
   color: var(--ink);
   /* Fade the button surface without repainting the SVG stroke in each frame. */
   transition: background-color var(--ui-motion, 150ms) ease-out;
 }
-body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-icon-button:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--ui-accent, var(--accent)) 10%, transparent);
+body
+  :is(.game-shell, .work-main)
+  .workspace-toolbar
+  .workspace-toolbar-icon-button:hover:not(:disabled) {
+  background-color: color-mix(
+    in srgb,
+    var(--ui-accent, var(--accent)) 10%,
+    transparent
+  );
 }
-body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-icon-button:is(:focus-visible, :active):not(:disabled) {
-  background-color: color-mix(in srgb, var(--ui-accent, var(--accent)) 22%, transparent);
+body
+  :is(.game-shell, .work-main)
+  .workspace-toolbar
+  .workspace-toolbar-icon-button:is(:focus-visible, :active):not(:disabled) {
+  background-color: color-mix(
+    in srgb,
+    var(--ui-accent, var(--accent)) 22%,
+    transparent
+  );
 }
-body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-icon-button > .hw-btn-leading {
+body
+  :is(.game-shell, .work-main)
+  .workspace-toolbar
+  .workspace-toolbar-icon-button
+  > .hw-btn-leading {
   color: inherit;
   pointer-events: none;
   shape-rendering: geometricPrecision;
 }
-body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-action:disabled {
+body
+  :is(.game-shell, .work-main)
+  .workspace-toolbar
+  .workspace-toolbar-action:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -351,7 +394,10 @@ body :is(.game-shell, .work-main) .workspace-toolbar .workspace-toolbar-action:d
   border-start-start-radius: inherit;
   border-start-end-radius: inherit;
 }
-body .workspace.is-game-panel-revealing .work-body > :is(.sidebar-brand, .workspace-header) {
+body
+  .workspace.is-game-panel-revealing
+  .work-body
+  > :is(.sidebar-brand, .workspace-header) {
   background: transparent;
 }
 .workspace-expansion-fill {
@@ -370,10 +416,13 @@ body .workspace.is-game-panel-revealing .work-body > :is(.sidebar-brand, .worksp
   border-end-start-radius: calc(var(--ui-radius) - var(--ui-stroke));
   border-end-end-radius: calc(var(--ui-radius) - var(--ui-stroke));
 }
-.workspace.has-expansion-backdrop:not(.is-game-panel-revealing) .workspace-header-divider {
+.workspace.has-expansion-backdrop:not(.is-game-panel-revealing)
+  .workspace-header-divider {
   visibility: hidden;
 }
-.workspace.has-expansion-backdrop > .game-shell:not([data-state="open"]) > :is(.game-surface, .workspace-footer) {
+.workspace.has-expansion-backdrop
+  > .game-shell:not([data-state="open"])
+  > :is(.game-surface, .workspace-footer) {
   visibility: hidden;
 }
 .workspace.has-expansion-backdrop > .game-shell > .workspace-footer {

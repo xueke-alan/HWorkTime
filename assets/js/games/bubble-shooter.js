@@ -127,25 +127,14 @@ WorkTimeApp.games.register({
     notice.setAttribute("role", "status");
     let choosing = true,
       hasSession = false;
-    const catalog = G.createLevelPage(root, "bubble-course-page", signal);
-    catalog.categories.hidden = true;
-    const endless = node("button", "game-button", catalog.header);
-    endless.type = "button";
-    listen(endless, "click", () => {
-      if (campaign.completed === courses.length) start(1, 0);
-    });
-    const grid = node(
-      "div",
-      "game-level-grid bubble-course-grid",
-      catalog.entries,
-    );
-    const cards = courses.map((definition, i) => {
-      const el = node("button", "game-button", grid);
-      el.type = "button";
-      listen(el, "click", () => {
-        if (i <= campaign.completed) start(i + 1, 0, definition);
-      });
-      return el;
+    const catalog = G.createLevelPicker({
+      container: root,
+      id: "bubble-course-page",
+      signal,
+      onSelectLevel(number) {
+        if (number - 1 <= campaign.completed)
+          start(number, 0, courses[number - 1]);
+      },
     });
     let state = rules.createLevel(courses[campaign.number - 1]),
       angle = 0,
@@ -216,29 +205,34 @@ WorkTimeApp.games.register({
       return t("names").split("|")[d.number - 1];
     }
     function renderCatalog() {
-      catalog.refresh();
-      endless.disabled = campaign.completed < courses.length;
-      endless.textContent = t(endless.disabled ? "endlessLocked" : "endless");
-      catalog.setReturn(
-        hasSession
+      catalog.update({
+        currentLevelId: campaign.number,
+        onReturn: hasSession
           ? () => {
               choosing = false;
               sync();
               canvas.focus({ preventScroll: true });
             }
           : null,
-      );
-      const names = t("names").split("|");
-      cards.forEach((el, i) => {
-        const label = String(i + 1).padStart(2, "0") + " · " + names[i];
-        G.paintLevelCard(el, {
+        actions: [
+          {
+            id: "endless",
+            label: t(
+              campaign.completed < courses.length ? "endlessLocked" : "endless",
+            ),
+            disabled: campaign.completed < courses.length,
+            run() {
+              if (campaign.completed === courses.length) start(1, 0);
+            },
+          },
+        ],
+        levels: courses.map((entry, i) => ({
+          id: i + 1,
           number: i + 1,
-          text: label,
-          label,
-          complete: i < campaign.completed,
+          title: t("names").split("|")[i],
+          completed: i < campaign.completed,
           locked: i > campaign.completed,
-          current: i + 1 === campaign.number,
-        });
+        })),
       });
     }
     function showChooser() {
@@ -246,7 +240,7 @@ WorkTimeApp.games.register({
       pointer = null;
       choosing = true;
       sync();
-      cards[campaign.number - 1].focus({ preventScroll: true });
+      catalog.focus(campaign.number);
     }
     function restartLevel() {
       const d = state.definition;
@@ -286,7 +280,7 @@ WorkTimeApp.games.register({
     }
     function sync() {
       layout.hidden = choosing;
-      catalog.page.hidden = !choosing;
+      catalog.setVisible(choosing);
       if (choosing) {
         renderCatalog();
         return;
@@ -769,6 +763,7 @@ WorkTimeApp.games.register({
         schedule();
       },
       dispose() {
+        catalog.dispose();
         stop();
         observer.disconnect();
         root.remove();

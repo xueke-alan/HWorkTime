@@ -163,7 +163,7 @@ WorkTimeApp.games.register({
       syncClock();
       save();
       render();
-      groupButtons.get(selectedGroup).focus();
+      catalog.focusCategory(selectedGroup);
     });
     const restart = button(sessionMeta, "restart", () => {
       confirming = true;
@@ -175,50 +175,20 @@ WorkTimeApp.games.register({
     const menuReplay = button(sessionMeta, "menu-replay", () =>
       openReplay(menuReplay),
     );
-    const catalog = WorkTimeApp.games.createLevelPage(
-      root,
-      "sudoku-level-page",
+    const catalog = WorkTimeApp.games.createLevelPicker({
+      container: root,
+      id: "sudoku-level-page",
       signal,
-    );
-    catalog.page.classList.add("sudoku-catalog");
-    const categoryList = catalog.categories;
-    categoryList.classList.add("sudoku-categories");
-    WorkTimeApp.ui.native.setGroup(categoryList);
-    const difficulties = node("div", "sudoku-difficulties", categoryList);
-    const variants = node("div", "sudoku-variants", categoryList);
-    const multiVariants = node(
-      "div",
-      "sudoku-variants sudoku-multi-variants",
-      categoryList,
-    );
-    const groupButtons = new Map(
-      groups.map((group, index) => {
-        const parent =
-          index < 4
-            ? difficulties
-            : group.puzzles[0]?.grids || group.puzzles[0]?.tenBox
-              ? multiVariants
-              : variants;
-        const b = button(parent, group.id, () => {
-          selectedGroup = group.id;
-          save();
-          render();
-        });
-        return [group.id, b];
-      }),
-    );
-    const levels = node(
-      "div",
-      "sudoku-levels game-level-grid",
-      catalog.entries,
-    );
-    const levelButtons = Array.from(
-      { length: Math.max(...groups.map((group) => group.puzzles.length)) },
-      (_, i) =>
-        button(levels, "level-" + (i + 1), () =>
-          open(groups.find((g) => g.id === selectedGroup).puzzles[i]),
-        ),
-    );
+      onCategoryChange(id) {
+        if (signal.aborted) return;
+        selectedGroup = id;
+        save();
+        render();
+      },
+      onSelectLevel(id) {
+        open(groups.flatMap((g) => g.puzzles).find((p) => p.id === id));
+      },
+    });
     const play = node("div", "sudoku-play", root);
     play.append(hud);
     const tools = node("div", "sudoku-tools", play);
@@ -748,7 +718,7 @@ WorkTimeApp.games.register({
         syncClock();
         save();
         render();
-        groupButtons.get(selectedGroup).focus();
+        catalog.focusCategory(selectedGroup);
       }
     }
     function input(digit) {
@@ -1250,55 +1220,56 @@ WorkTimeApp.games.register({
         });
       paintMeters();
       timerLabel.textContent = t("time");
-      for (const [id, b] of groupButtons) {
-        b.textContent = t(id);
-        b.setAttribute("aria-pressed", String(id === selectedGroup));
-      }
-      categoryList.setAttribute("aria-label", t("categories"));
-      catalog.setReturn(
-        current && state
-          ? () => {
-              selectedGroup = groups.find((group) =>
-                groupPuzzles(group).includes(current),
-              ).id;
-              choosing = false;
-              syncClock();
-              save();
-              render();
-              cells[selected].focus({ preventScroll: true });
-            }
-          : null,
-      );
-      catalog.refresh();
-      catalog.selectCategory(selectedGroup);
-      levelButtons.forEach((b, i) => {
-        const p = group.puzzles[i];
-        b.hidden = !p;
-        if (!p) {
-          b.querySelector(".sudoku-level-difficulty")?.remove();
-          return;
-        }
-        const record = completed[p.id];
-        WorkTimeApp.games.paintLevelCard(b, {
-          number: i + 1,
-          label:
-            t("level", { n: i + 1 }) +
-            (p.difficulty === "hard" ? " · " + t("hard") : "") +
-            (record ? " · " + time(record.elapsed) : ""),
-          complete: !!record,
-          draft: !!drafts[p.id],
-          current: p === current,
+      if (choosing) {
+        catalog.update({
+          selectedCategoryId: selectedGroup,
+          currentLevelId: current?.id,
+          categoryGroups: [
+            { id: "classic", separatorAfter: true },
+            { id: "variants", separatorAfter: true },
+            { id: "multi" },
+          ],
+          categories: groups.map((entry, i) => ({
+            id: entry.id,
+            label: t(entry.id),
+            order: i,
+            groupId:
+              i < 4
+                ? "classic"
+                : entry.puzzles[0]?.grids || entry.puzzles[0]?.tenBox
+                  ? "multi"
+                  : "variants",
+          })),
+          levels: groups.flatMap((entry) =>
+            entry.puzzles.map((p, i) => ({
+              id: p.id,
+              categoryId: entry.id,
+              number: i + 1,
+              description: p.difficulty === "hard" ? t("hard") : "",
+              label:
+                t("level", { n: i + 1 }) +
+                (p.difficulty === "hard" ? " · " + t("hard") : "") +
+                (completed[p.id] ? " · " + time(completed[p.id].elapsed) : ""),
+              completed: !!completed[p.id],
+              hasDraft: !!drafts[p.id],
+            })),
+          ),
+          onReturn:
+            current && state
+              ? () => {
+                  selectedGroup = groups.find((entry) =>
+                    groupPuzzles(entry).includes(current),
+                  ).id;
+                  choosing = false;
+                  syncClock();
+                  save();
+                  render();
+                  cells[selected].focus({ preventScroll: true });
+                }
+              : null,
         });
-        let difficulty = b.querySelector(".sudoku-level-difficulty");
-        if (p.difficulty === "hard") {
-          if (!difficulty) {
-            difficulty = node("span", "sudoku-level-difficulty", b);
-            difficulty.setAttribute("aria-hidden", "true");
-          }
-          difficulty.textContent = t("hard");
-        } else difficulty?.remove();
-      });
-      catalog.page.hidden = !choosing;
+      }
+      catalog.setVisible(choosing);
       hud.hidden = choosing;
       timerBox.hidden = choosing || !!replay;
       play.hidden = choosing;
@@ -1509,6 +1480,7 @@ WorkTimeApp.games.register({
         render();
       },
       dispose() {
+        catalog.dispose();
         if (disposed) return;
         disposed = true;
         celebration.dispose();

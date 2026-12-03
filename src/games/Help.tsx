@@ -9,6 +9,7 @@ interface Options {
   controls: HTMLElement;
   signal: AbortSignal;
   text: () => string;
+  trigger?: boolean;
   onChange?: (open: boolean) => void;
 }
 function Help({
@@ -16,25 +17,29 @@ function Help({
   opened,
   description,
   toggle,
+  trigger,
 }: {
   panel: HTMLElement;
   opened: boolean;
   description: string;
   toggle: (open: boolean) => void;
+  trigger: boolean;
 }) {
   useLanguage();
   const t = (key: string) => WorkTimeApp.i18n.t("games." + key);
   return (
     <>
-      <Button
-        className="game-button game-icon-button"
-        data-hint-text={t("help")}
-        aria-label={t("help")}
-        data-game-help=""
-        aria-expanded={opened}
-        onClick={() => toggle(true)}
-        icon={<QuestionIcon />}
-      />
+      {trigger && (
+        <Button
+          className="game-button game-icon-button"
+          data-hint-text={t("help")}
+          aria-label={t("help")}
+          data-game-help=""
+          aria-expanded={opened}
+          onClick={() => toggle(true)}
+          icon={<QuestionIcon />}
+        />
+      )}
       {createPortal(
         <>
           <h3>{t("help")}</h3>
@@ -58,6 +63,7 @@ export function createGameHelp({
   signal,
   text,
   onChange,
+  trigger = true,
 }: Options) {
   const host = document.createElement("span");
   host.style.display = "contents";
@@ -70,11 +76,14 @@ export function createGameHelp({
   panel.setAttribute("aria-modal", "true");
   root.append(panel);
   let opened = false;
+  let source: HTMLElement | undefined;
   let inert: [HTMLElement, boolean][] = [];
   function refresh() {
     if (signal.aborted) return;
     panel.setAttribute("aria-label", WorkTimeApp.i18n.t("games.help"));
-    view.render(<Help {...{ panel, opened, toggle }} description={text()} />);
+    view.render(
+      <Help {...{ panel, opened, toggle, trigger }} description={text()} />,
+    );
   }
   function restore() {
     for (const [child, wasInert] of inert) child.inert = wasInert;
@@ -95,9 +104,12 @@ export function createGameHelp({
     } else restore();
     onChange?.(value);
     refresh();
-    (value ? panel : host)
-      .querySelector("button")
-      ?.focus({ preventScroll: true });
+    const target = value
+      ? panel.querySelector("button")
+      : source?.isConnected
+        ? source
+        : host.querySelector("button");
+    target?.focus({ preventScroll: true });
   }
   panel.addEventListener(
     "keydown",
@@ -121,5 +133,12 @@ export function createGameHelp({
     { once: true },
   );
   refresh();
-  return { refresh, isOpen: () => opened };
+  return {
+    refresh,
+    isOpen: () => opened,
+    open(entry?: HTMLElement) {
+      source = entry;
+      toggle(true);
+    },
+  };
 }

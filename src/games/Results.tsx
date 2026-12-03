@@ -5,6 +5,7 @@ import {
 } from "../tabler-icons";
 import { useLanguage } from "../ApplicationTheme";
 import Button from "antd/es/button";
+import Rate from "antd/es/rate";
 import { createRef } from "react";
 import { mountView } from "../mount-view";
 
@@ -201,6 +202,18 @@ export function mountGameResult(host: HTMLElement, signal: AbortSignal) {
       host
         .querySelector<HTMLButtonElement>(`[data-${game}-action="${id}"]`)
         ?.focus({ preventScroll: true });
+    },
+  };
+}
+export function mountHanziSearchRating(host: HTMLElement, signal: AbortSignal) {
+  const view = mountView(host);
+  signal.addEventListener("abort", view.dispose, { once: true });
+  return {
+    update(stars: number) {
+      if (!signal.aborted)
+        view.render(
+          <Rate count={5} value={stars} disabled aria-hidden="true" />,
+        );
     },
   };
 }

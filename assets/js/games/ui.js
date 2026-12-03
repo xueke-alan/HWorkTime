@@ -372,207 +372,6 @@ WorkTimeApp.games.paintCounter = function (element, value) {
   if (element.style.fontSize !== size) element.style.fontSize = size;
   if (element.dataset.hintText !== text) element.dataset.hintText = text;
 };
-WorkTimeApp.games.createLevelPage = function (
-  root,
-  id,
-  signal,
-  titleKey = "games.levelStatus.choose",
-) {
-  function node(parent, tag, className) {
-    const element = WorkTimeApp.ui.native.createElement(tag);
-    element.className = className;
-    parent.append(element);
-    return element;
-  }
-  const page = node(root, "section", "game-level-page");
-  page.id = id;
-  const header = node(page, "header", "game-level-page-header");
-  const heading = node(header, "div", "game-level-page-heading");
-  const back = node(
-    heading,
-    "button",
-    "game-button game-icon-button game-level-return",
-  );
-  back.type = "button";
-  back.hidden = true;
-  back.append(WorkTimeApp.games.createIcon("chevron-left"));
-  let returnToGame = null;
-  back.addEventListener(
-    "click",
-    () => {
-      if (!signal?.aborted) returnToGame?.();
-    },
-    { signal },
-  );
-  const title = node(heading, "h3", "game-level-page-title");
-  title.id = id + "-title";
-  page.setAttribute("aria-labelledby", title.id);
-  const body = node(page, "div", "game-level-page-body");
-  const categories = node(body, "div", "game-level-categories");
-  WorkTimeApp.ui.native.setGroup(categories);
-  categories.setAttribute("aria-labelledby", title.id);
-  const entries = node(body, "div", "game-level-entries");
-  entries.id = id + "-entries";
-  // Match the header to the cards, including native/overlay scrollbar widths.
-  const alignHeader = new ResizeObserver(() => {
-    if (!entries.getClientRects().length) return;
-    const padding = parseFloat(getComputedStyle(entries).paddingInlineEnd) || 0;
-    page.style.setProperty(
-      "--game-level-content-end",
-      entries.offsetWidth - entries.clientWidth + padding + "px",
-    );
-  });
-  alignHeader.observe(entries);
-  signal?.addEventListener("abort", () => alignHeader.disconnect(), {
-    once: true,
-  });
-  const compat = WorkTimeApp.ui.animationCompat;
-  let selectedCategory, selectedOrder, animation;
-  signal?.addEventListener("abort", () => animation?.cancel(), { once: true });
-  function selectCategory(key, order) {
-    if (signal?.aborted) return;
-    const changed = selectedCategory !== undefined && selectedCategory !== key;
-    const direction =
-      Number.isFinite(selectedOrder) && Number.isFinite(order)
-        ? Math.sign(selectedOrder - order)
-        : 0;
-    selectedCategory = key;
-    selectedOrder = order;
-    entries.dataset.category = String(key);
-    if (!changed) return;
-    animation?.cancel();
-    entries.scrollTop = 0;
-    if (page.hidden || document.hidden) return;
-    animation = compat.animate(
-      entries,
-      [
-        { opacity: 0, transform: `translateX(${direction * 14}px)` },
-        { opacity: 1, transform: "translateX(0px)" },
-      ],
-      { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
-    );
-  }
-  // Games without named chapters use ranges without changing their level IDs.
-  function addRanges(grid, size = 10) {
-    const cards = [...grid.children];
-    const buttons = [];
-    function reveal(index) {
-      if (signal?.aborted) return;
-      const range = Math.floor(index / size);
-      buttons.forEach((button, i) => {
-        button.setAttribute("aria-pressed", String(i === range));
-      });
-      cards.forEach((card, i) => {
-        card.hidden = Math.floor(i / size) !== range;
-      });
-      selectCategory(range, range);
-    }
-    for (let start = 0; start < cards.length; start += size) {
-      const button = node(categories, "button", "game-button");
-      button.type = "button";
-      button.textContent =
-        String(start + 1).padStart(2, "0") +
-        "–" +
-        String(Math.min(start + size, cards.length)).padStart(2, "0");
-      button.setAttribute("aria-controls", entries.id);
-      button.addEventListener("click", () => reveal(start), { signal });
-      buttons.push(button);
-    }
-    reveal(0);
-    return { reveal };
-  }
-  return {
-    page,
-    header,
-    body,
-    categories,
-    entries,
-    selectCategory,
-    addRanges,
-    back,
-    setReturn(callback) {
-      returnToGame = callback;
-      back.hidden = !callback;
-    },
-    refresh() {
-      title.textContent = WorkTimeApp.i18n.t(titleKey);
-      const label = WorkTimeApp.i18n.t("games.levelStatus.returnGame");
-      back.dataset.hintText = label;
-      back.setAttribute("aria-label", label);
-    },
-  };
-};
-WorkTimeApp.games.paintLevelCard = function (
-  button,
-  {
-    number,
-    text: displayText,
-    label,
-    complete,
-    draft,
-    locked,
-    current,
-    stars = 0,
-  },
-) {
-  const status = locked
-    ? "locked"
-    : complete || stars
-      ? "complete"
-      : draft
-        ? "draft"
-        : "available";
-  const badgeState =
-    stars && !locked
-      ? "stars"
-      : current && status === "available"
-        ? "current"
-        : status;
-  const text = displayText ?? String(number).padStart(2, "0");
-  let badge = button.querySelector(".game-level-badge");
-  if (!badge) {
-    button.classList.add("game-level-card");
-    badge = WorkTimeApp.ui.native.createBadge();
-    badge.className = "game-level-badge";
-    badge.setAttribute("aria-hidden", "true");
-    button.replaceChildren(document.createTextNode(text), badge);
-  } else if (button.firstChild.nodeValue !== text) {
-    button.firstChild.nodeValue = text;
-  }
-  if (
-    badge.dataset.state !== badgeState ||
-    badge.dataset.stars !== String(stars)
-  ) {
-    badge.dataset.state = badgeState;
-    badge.dataset.stars = String(stars);
-    badge.hidden = badgeState === "available";
-    badge.replaceChildren();
-    if (badgeState === "stars")
-      for (let index = 0; index < stars; index++) {
-        const star = document.createElement("span");
-        star.textContent = "★";
-        badge.append(star);
-      }
-    if (badgeState === "complete" || badgeState === "draft")
-      badge.append(
-        WorkTimeApp.games.createIcon(
-          badgeState === "complete" ? "check" : "play-arrow",
-        ),
-      );
-    if (badgeState === "locked")
-      badge.replaceChildren(WorkTimeApp.games.createIcon("lock"));
-  }
-  const name =
-    label + " · " + WorkTimeApp.i18n.t("games.levelStatus." + status);
-  if (button.dataset.hintText !== name) {
-    button.dataset.hintText = name;
-    button.setAttribute("aria-label", name);
-  }
-  button.dataset.levelStatus = status;
-  if (current) button.setAttribute("aria-current", "step");
-  else button.removeAttribute("aria-current");
-  button.disabled = !!locked;
-};
 /** Match the site's settings picker, retaining a native select as the value owner. */
 WorkTimeApp.games.createSelect = (options) => {
   options.select.classList.add("game-native-select");
@@ -592,12 +391,12 @@ WorkTimeApp.games.createCelebration = function (signal) {
   let celebration = null,
     confettiMotions = [];
   function stop() {
-    confettiMotions.forEach((motion) => motion.cancel());
-    confettiMotions = [];
     celebration?.remove();
     celebration = null;
+    confettiMotions.forEach((motion) => motion.cancel());
+    confettiMotions = [];
   }
-  function play(target = null) {
+  function play(target = null, { singleBurst = false } = {}) {
     stop();
     if (document.hidden || signal.aborted) return;
     const bounds = target?.getBoundingClientRect();
@@ -628,7 +427,9 @@ WorkTimeApp.games.createCelebration = function (signal) {
     ];
     const width = bounds?.width || window.innerWidth,
       height = bounds?.height || window.innerHeight;
-    for (let i = 0; i < 120; i++) {
+    const startTime = singleBurst ? document.timeline?.currentTime : undefined;
+    const count = singleBurst ? 64 : 120;
+    for (let i = 0; i < count; i++) {
       const piece = document.createElement("i");
       piece.className = "game-confetti";
       layer.append(piece);
@@ -645,7 +446,7 @@ WorkTimeApp.games.createCelebration = function (signal) {
       const targetX =
         width *
         (bounds ? 0.35 + Math.random() * 0.3 : 0.08 + Math.random() * 0.84);
-      const startY = height * (0.7 + Math.random() * 0.2);
+      const startY = height * (singleBurst ? 0.83 : 0.7 + Math.random() * 0.2);
       const peakY = height * (0.02 + Math.random() * 0.28);
       const rotation = (Math.random() - 0.5) * 1440;
       const frames = Array.from({ length: 9 }, (_, step) => {
@@ -658,16 +459,23 @@ WorkTimeApp.games.createCelebration = function (signal) {
           ((startY + height + 40) / 2 - peakY) * 4 * p * (1 - p);
         return {
           transform: `translate3d(${x}px, ${y}px, 0) rotate(${rotation * p}deg) rotateY(${p * 720}deg)`,
-          opacity: p > 0.75 ? (1 - p) * 4 : 1,
+          opacity: singleBurst && step === 0 ? 0 : Math.min(1, (1 - p) * 4),
         };
       });
       confettiMotions.push(
-        compat.animate(piece, frames, {
-          duration: 2300 + Math.random() * 700,
-          delay: Math.floor(i / 40) * 220,
-          easing: "linear",
-          fill: "both",
-        }),
+        compat.animate(
+          piece,
+          frames,
+          {
+            duration: singleBurst
+              ? 1350 + Math.random() * 350
+              : 2300 + Math.random() * 700,
+            delay: singleBurst ? 0 : Math.floor(i / 40) * 220,
+            easing: "linear",
+            fill: "both",
+          },
+          startTime,
+        ),
       );
     }
     return Promise.all(confettiMotions.map((motion) => motion.finished)).then(

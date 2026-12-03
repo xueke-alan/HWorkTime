@@ -9,13 +9,6 @@
 :is(.game-gomoku, .game-reversi, .game-connect-four, .game-junqi, .game-chinese-checkers) [hidden] {
   display: none;
 }
-.game-gomoku .game-level-categories {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: 3.5rem auto 3rem;
-}
-.game-gomoku .game-level-categories .game-button {
-  white-space: pre-line;
-}
 :is(.game-gomoku, .game-reversi, .game-connect-four, .game-junqi, .game-chinese-checkers)[data-playing="false"] {
   height: auto;
 }
@@ -120,13 +113,7 @@
 .gomoku-board .gomoku-cell:hover {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
-
-:is(.game-reversi, .game-connect-four, .game-junqi, .game-chinese-checkers) .game-level-categories {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: max-content;
-}
-:is(.game-reversi, .game-connect-four, .game-junqi, .game-chinese-checkers) .gomoku-difficulties .game-button { aspect-ratio: 1; width: 100%; height: auto; }
-:is(.game-reversi, .game-connect-four, .game-junqi, .game-chinese-checkers) .gomoku-start-options .game-button { min-height: 4rem; }
+/* These setup primitives are still used by the four legacy board games. */
 .reversi-frame {
   position: relative;
   display: grid;
@@ -321,8 +308,7 @@
 .gomoku-result-wash { background-image: url("../images/xiangqi/ink-wash.svg"); }
 .gomoku-result-splash { background-image: url("../images/xiangqi/ink-splash.svg"); }
 @container gomoku-layout (width < 760px) {
-  :is(.game-gomoku, .game-reversi, .game-connect-four, .game-junqi, .game-chinese-checkers)[data-playing="true"],
-  .gomoku-play {
+  :is(.game-gomoku, .game-reversi, .game-connect-four, .game-junqi, .game-chinese-checkers)[data-playing="true"], .gomoku-play {
     height: auto;
   }
   .gomoku-play {
@@ -344,95 +330,6 @@
   .gomoku-feedback {
     min-height: 0;
   }
-}
-
-.gomoku-match-setup { display: grid; gap: 1.25rem; max-width: 30rem; margin-inline: auto; padding: 1rem; }
- .gomoku-category-divider { grid-column: 1 / -1; height: 1px; background: var(--line); margin-block: .75rem; }
-.game-gomoku .game-level-categories [data-gomoku-action="ai"] { grid-column: 1 / -1; width: 100%; height: 3rem; align-self: start; }
-.gomoku-difficulties { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; width: 100%; max-width: 17rem; }
-.game-gomoku .gomoku-difficulties .game-button { aspect-ratio: 1; width: 100%; height: auto; min-width: 0; padding: .3rem; justify-content: center; }
-.gomoku-start-title { margin: .5rem 0 0; font-size: var(--text-small); font-weight: 500; }
-.gomoku-start-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; width: 100%; max-width: 17rem; }
-.game-gomoku .gomoku-start-options .game-button { min-height: 4rem; padding: .6rem .3rem; justify-content: center; flex-direction: column; gap: .3rem; }
-.gomoku-start-heading { font-size: 1rem; font-weight: 700; line-height: 1.3; }
-.gomoku-start-side { font-size: var(--text-small); line-height: 1.3; }
-.game-gomoku [data-gomoku-action="start-red"] { --game-button-hover: #ad3539; --game-button-hover-ink: #fff; --game-button-edge: #ad3539; color: #ad3539; background: color-mix(in srgb, #ad3539 7%, var(--paper)); border-color: color-mix(in srgb, #ad3539 22%, var(--paper)); }
-.game-gomoku [data-gomoku-action="start-black"] { --game-button-hover: #25292e; --game-button-hover-ink: #fff; --game-button-edge: #25292e; color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, var(--paper)); border-color: color-mix(in srgb, var(--ink) 18%, var(--paper)); }
-.game-gomoku [data-gomoku-action="start-red"]:hover:not(:disabled) { color: #fff; background: #ad3539; border-color: #ad3539; }
-.game-gomoku [data-gomoku-action="start-black"]:hover:not(:disabled) { color: #fff; background: #25292e; border-color: #25292e; }
-
-@container gomoku-layout (width < 540px) {
-  .game-gomoku[data-category="ai"] .game-level-page-body,
-  :is(.game-reversi, .game-connect-four, .game-junqi, .game-chinese-checkers) .game-level-page-body {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-  .game-gomoku[data-category="ai"] .game-level-categories {
-    grid-template-rows: 3rem auto 3rem;
-    border-inline-end: 0;
-    padding-inline-end: 3px;
-  }
-  .gomoku-match-setup { padding: .5rem; gap: 1rem; }
-  :is(.game-reversi, .game-connect-four, .game-junqi, .game-chinese-checkers) .game-level-categories {
-    border-inline-end: 0;
-    padding-inline-end: 3px;
-  }
-}
-
-.gomoku-forbidden-option {
-  padding: 0.25rem 0.875rem 0.75rem;
-  border: var(--ui-stroke) solid var(--game-control-border);
-  border-radius: var(--ui-radius);
-  background: var(--theme-surface-subtle, var(--ui-surface, var(--paper)));
-}
-.gomoku-checkbox {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  min-height: 44px;
-  font-weight: 650;
-  cursor: pointer;
-}
-.gomoku-check {
-  display: grid;
-  place-items: center;
-  flex: none;
-}
-.gomoku-check > * {
-  grid-area: 1 / 1;
-}
-.gomoku-check input {
-  appearance: none;
-  width: 1.25rem;
-  height: 1.25rem;
-  margin: 0;
-  padding: 0;
-  border: var(--ui-stroke) solid var(--game-control-border);
-  border-radius: var(--ui-radius);
-  background: var(--game-control);
-  box-shadow: none;
-  cursor: inherit;
-}
-.gomoku-checkbox:hover input {
-  border-color: var(--ui-accent, var(--accent));
-}
-.gomoku-check input:checked {
-  border-color: var(--ui-accent, var(--accent));
-  background: var(--ui-accent, var(--accent));
-}
-.gomoku-check .ui-icon {
-  width: 1rem;
-  height: 1rem;
-  color: white;
-  pointer-events: none;
-  visibility: hidden;
-}
-.gomoku-check input:checked + .ui-icon {
-  visibility: visible;
-}
-
-.gomoku-forbidden-option {
-  text-align: start;
 }
 .checkers-frame {
   position: relative;
@@ -486,8 +383,6 @@
 .checkers-camp[data-seat="3"] { clip-path: polygon(75% 0,75% 33.333%,50% 16.667%); }
 .checkers-camp[data-seat="4"] { clip-path: polygon(100% 50%,75% 66.667%,75% 33.333%); }
 .checkers-camp[data-seat="5"] { clip-path: polygon(75% 100%,50% 83.333%,75% 66.667%); }
-.checkers-player-count { display: flex; gap: .4rem; flex-wrap: wrap; }
-.game-chinese-checkers [data-checkers-action="start"] { justify-self: start; }
 .checkers-board [data-stone]:not([data-stone="0"])::before {
   inset: 9%;
   background: radial-gradient(circle at 30% 24%, #fffa 0 8%, transparent 13%), radial-gradient(circle at 36% 30%, var(--marble) 20%, var(--shade) 90%);

@@ -30,6 +30,7 @@ function checkI18n() {
     "media",
     "oa",
     "additions",
+    "hanzi-search",
     "offline-applications",
     "twenty-four",
     "poker",

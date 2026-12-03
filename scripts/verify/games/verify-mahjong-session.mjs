@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { setupDouble } from "../../lib/level-picker-view-double.cjs";
 import fs from "node:fs/promises";
 import vm from "node:vm";
 import { createHash } from "node:crypto";
@@ -356,6 +357,8 @@ export async function verifySession(root) {
     await fs.readFile(root + "/assets/js/games/ui.js", "utf8"),
     context,
   );
+  games.createGameSetup = (options) =>
+    setupDouble(options, (tag) => new Element(tag));
   games.createIcon = (name) => {
     const icon = new Element("svg");
     icon.dataset.icon = name;
@@ -382,12 +385,17 @@ export async function verifySession(root) {
     signal: new AbortController().signal,
   });
   const stage = rootEl.children[0].children[0];
-  const picker = all(rootEl, "game-level-page")[0];
-  assert.equal(all(picker, "game-level-page-title")[0].textContent, "choose");
-  assert.equal(all(picker, "game-level-card").length, 5);
+  const picker = all(rootEl, "game-setup-page")[0];
+  assert.equal(
+    all(picker, "game-level-picker-heading")[0].textContent,
+    "choose",
+  );
+  assert.equal(all(picker, "game-level-picker-action").length, 5);
   const open = async (label) => {
     assert.equal(picker.hidden, false);
-    const card = all(picker, "mahjong-mode").find((n) => visit(n, label));
+    const card = all(picker, "game-level-picker-action").find((n) =>
+      visit(n, label),
+    );
     assert(card);
     card.onclick();
     await tick();
@@ -564,9 +572,14 @@ export async function verifySession(root) {
   controller.resume();
   assert.equal(save().tables.mcr.moves.length, 1);
   control("types").onclick();
-  const savedCard = all(picker, "mahjong-mode").find((n) => visit(n, "mcr"));
-  assert.equal(savedCard.dataset.levelStatus, "draft");
-  assert.equal(savedCard.querySelector(".game-level-badge").hidden, false);
+  const savedCard = all(picker, "game-level-picker-action").find((n) =>
+    visit(n, "mcr"),
+  );
+  assert(
+    savedCard.children.some((child) =>
+      child.textContent.startsWith("resume · "),
+    ),
+  );
   await open("riichi");
   assert(workers[0].terminated);
   workers[0].emit({ ...reply, move: [1, -1, -1, -1] });
@@ -832,7 +845,7 @@ export async function verifySession(root) {
     });
   let bloodUI = mount();
   async function openBlood() {
-    all(rootEl, "mahjong-mode")
+    all(rootEl, "game-level-picker-action")
       .find((n) => visit(n, "sichuan"))
       .onclick();
     await tick();
@@ -889,7 +902,7 @@ export async function verifySession(root) {
     "worker.mjs": new ArrayBuffer(1),
   });
   const hangUI = mount();
-  const hangCard = all(rootEl, "mahjong-mode").find((n) =>
+  const hangCard = all(rootEl, "game-level-picker-action").find((n) =>
     visit(n, "hangzhou"),
   );
   assert.equal(all(hangCard, "mahjong-god").length, 1);

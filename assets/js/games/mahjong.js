@@ -98,40 +98,20 @@ WorkTimeApp.games.register({
     racks[0].append(selfMelds, handGroup);
     board.append(field, ...racks, victory);
     let settlement;
-    const picker = WorkTimeApp.games.createLevelPage(
-      root,
-      "mahjong-level-page",
+    const picker = WorkTimeApp.games.createGameSetup({
+      container: root,
+      id: "mahjong-level-page",
       signal,
-      "games.mahjong.choose",
-    );
-    picker.categories.hidden = true;
-    const grid = el("div", "game-level-grid mahjong-mode-grid");
-    const rulesDetails = el("details", "mahjong-rules");
-    const ruleTitle = el("summary");
-    const ruleKeys = ["tileRules", "winRules", "birdRules", "kongRules"];
-    const ruleTexts = ruleKeys.map(() => el("p"));
-    rulesDetails.append(ruleTitle, ...ruleTexts);
-    const hangRules = el("details", "mahjong-rules"),
-      hangTitle = el("summary"),
-      hangText = el("p");
-    hangRules.append(hangTitle, hangText);
-    const sourceLink = el("a", "mahjong-sources");
-    sourceLink.href = "licenses/mahjong/NOTICE.txt";
-    sourceLink.target = "_blank";
-    sourceLink.rel = "noopener";
-    const bloodDetails = el("details", "mahjong-rules");
-    const bloodTitle = el("summary"),
-      bloodText = el("p"),
-      bloodScoring = el("p");
-    bloodDetails.append(bloodTitle, bloodText, bloodScoring);
-    picker.entries.append(
-      grid,
-      rulesDetails,
-      bloodDetails,
-      hangRules,
-      sourceLink,
-    );
-    const modeCards = new Map();
+      visible: false,
+      canInteract: () => screen === "menu" && !signal.aborted,
+    });
+    const samples = {
+      mcr: "1s",
+      riichi: "5pr",
+      hongzhong: "C",
+      sichuan: "8s",
+      hangzhou: "P",
+    };
     const btn = (where, label, fn, cls = "game-button") => {
       const b = el("button", cls, label);
       b.type = "button";
@@ -589,67 +569,68 @@ WorkTimeApp.games.register({
       settlement = null;
       controls.replaceChildren();
       root.dataset.screen = screen;
-      picker.page.hidden = screen !== "menu";
+      picker.setVisible(screen === "menu");
       if (screen === "menu") {
-        picker.refresh();
-        picker.setReturn(save ? () => start(save.mode, false) : null);
-        for (const mode of rules.modes) {
-          const info = t(mode + "Info");
-          const resource = isLocal(mode)
-            ? t("localAI")
-            : mode === "riichi" && !tables[mode]
-              ? "Mortal · TanyaoDojo"
-              : mb(bytes(mode));
-          const meta = (tables[mode] ? t("resume") + " · " : "") + resource;
-          let card = modeCards.get(mode);
-          if (!card) {
-            const button = btn(
-              grid,
-              "",
-              () => start(mode, false),
-              "game-button game-level-card mahjong-mode",
-            );
-            card = {
-              button,
-              detail: el("span", "mahjong-mode-info"),
-              meta: el("small"),
-            };
-            modeCards.set(mode, card);
-          }
-          WorkTimeApp.games.paintLevelCard(card.button, {
-            text: t(mode),
-            label: [t(mode), info, meta].join(" · "),
-            draft: !!tables[mode],
-          });
-          if (!card.detail.parentNode) {
-            const sample = el("span", "mahjong-sample");
-            sample.setAttribute("aria-hidden", "true");
-            sample.append(
-              tile(
+        picker.update({
+          title: t("choose"),
+          onReturn: save ? () => start(save.mode, false) : null,
+          notice: failedSave ? t("saveFailed") : "",
+          sections: [
+            {
+              id: "rulesets",
+              kind: "settings",
+              actions: rules.modes.map((mode) => {
+                const resource = isLocal(mode)
+                  ? t("localAI")
+                  : mode === "riichi" && !tables[mode]
+                    ? "Mortal · TanyaoDojo"
+                    : mb(bytes(mode));
+                return {
+                  id: mode,
+                  label: t(mode),
+                  description: t(mode + "Info"),
+                  detail: (tables[mode] ? t("resume") + " · " : "") + resource,
+                  decorate(host) {
+                    const sample = el("span", "mahjong-sample");
+                    sample.append(tile(samples[mode], null, mode));
+                    host.append(sample);
+                  },
+                  run: () => start(mode, false),
+                };
+              }),
+            },
+            {
+              id: "rules",
+              kind: "settings",
+              details: [
                 {
-                  mcr: "1s",
-                  riichi: "5pr",
-                  hongzhong: "C",
-                  sichuan: "8s",
-                  hangzhou: "P",
-                }[mode],
-                null,
-                mode,
-              ),
-            );
-            card.button.append(sample, card.detail, card.meta);
-          }
-          card.detail.textContent = info;
-          card.meta.textContent = meta;
-        }
-        hangTitle.textContent = t("hangzhou");
-        hangText.textContent = t("hangRules");
-        bloodTitle.textContent = t("sichuan");
-        bloodText.textContent = t("bloodRules");
-        bloodScoring.textContent = t("bloodScoring");
-        ruleTitle.textContent = t("hongzhongRules");
-        ruleTexts.forEach((p, i) => (p.textContent = t(ruleKeys[i])));
-        sourceLink.textContent = t("sources");
+                  id: "hongzhong",
+                  title: t("hongzhongRules"),
+                  paragraphs: [
+                    "tileRules",
+                    "winRules",
+                    "birdRules",
+                    "kongRules",
+                  ].map(t),
+                },
+                {
+                  id: "sichuan",
+                  title: t("sichuan"),
+                  paragraphs: [t("bloodRules"), t("bloodScoring")],
+                },
+                {
+                  id: "hangzhou",
+                  title: t("hangzhou"),
+                  paragraphs: [t("hangRules")],
+                },
+              ],
+              link: {
+                href: "licenses/mahjong/NOTICE.txt",
+                label: t("sources"),
+              },
+            },
+          ],
+        });
         return;
       }
       if (screen === "error" || screen === "loading") {

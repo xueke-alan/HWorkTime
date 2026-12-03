@@ -10,20 +10,7 @@
 }
 .game-dots [hidden] { display: none !important; }
 .game-dots h3, .game-dots p { margin: 0; }
-.dots-setup, .dots-controls { display: grid; align-content: start; gap: 1rem; }
-.dots-setup { max-width: 30rem; margin-inline: auto; padding: 1rem; }
-.dots-setup fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-.dots-setup legend { margin-bottom: .5rem; font-weight: 650; }
-.dots-options, .dots-starts {
-  max-width: 19rem;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: .5rem;
-}
-.dots-options .game-button { min-height: 44px; }
-.dots-starts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.dots-starts .game-button { flex-direction: column; height: auto; min-height: 4.5rem; }
-.dots-starts .game-button:last-child { grid-column: 1 / -1; }
+.dots-controls { display: grid; align-content: start; gap: 1rem; }
 .dots-mark { font: 700 1.5rem/1 system-ui; color: var(--dots-blue); }
 .dots-mark[data-side="-1"], .dots-score[data-side="-1"] .dots-mark { color: var(--dots-red); }
 .dots-play {
@@ -141,9 +128,9 @@
 .dots-column { transform: translate(-50%, -160%); }
 .dots-row { transform: translate(-200%, -50%); }
 .dots-controls { max-width: 100%; }
-.dots-controls > p, .dots-setup p { line-height: 1.6; }
+.dots-controls > p { line-height: 1.6; }
 .dots-guide { font-size: .8rem; }
-.dots-guide, .dots-controls > h3 + p, .dots-setup p { color: var(--muted); }
+.dots-guide, .dots-controls > h3 + p { color: var(--muted); }
 .dots-scores, .dots-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
 .dots-score {
   flex: 1;
@@ -159,7 +146,3 @@
 .dots-error { color: var(--dots-red); }
 .game-dots[data-compact="true"] .dots-play { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 12px; }
 .game-dots[data-compact="true"] .dots-controls { width: var(--dots-size); }
-@media (max-width: 640px) {
-  #dots-level-page .game-level-page-body { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
-  #dots-level-page .game-level-categories { border-inline-end: 0; }
-}

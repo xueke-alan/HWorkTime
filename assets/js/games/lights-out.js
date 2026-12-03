@@ -116,29 +116,20 @@ WorkTimeApp.games.register({
       "restart-alt",
     );
     const rulesText = node("p", "lights-rules", sidebar);
-    const catalog = WorkTimeApp.games.createLevelPage(
-      root,
-      "lights-level-page",
+    const catalog = WorkTimeApp.games.createLevelPicker({
+      container: root,
+      id: "lights-level-page",
       signal,
-    );
-    const chooser = catalog.page;
-    chooser.classList.add("lights-chooser");
-    const chapterButtons = rules.sizes.map((size, index) => {
-      const el = button(catalog.categories, "chapter-" + index, () => {
+      onCategoryChange(index) {
         tick();
         data.chapter = index;
         save();
         render();
-      });
-      el.dataset.lightsChapter = String(index);
-      el.setAttribute("aria-controls", catalog.entries.id);
-      return el;
+      },
+      onSelectLevel(id) {
+        if (!paused && !disposed) openLevel(id);
+      },
     });
-    const levelGrid = node(
-      "div",
-      "lights-levels game-level-grid",
-      catalog.entries,
-    );
     const boardHost = node("div", "lights-board-host", playLayout);
     const board = node("div", "lights-board", boardHost);
     const cells = node("div", "lights-cells", board);
@@ -207,7 +198,7 @@ WorkTimeApp.games.register({
       choosing = true;
       save();
       render();
-      chapterButtons[data.chapter].focus({ preventScroll: true });
+      catalog.focusCategory(data.chapter);
     }
     function openLevel(id) {
       tick();
@@ -287,21 +278,29 @@ WorkTimeApp.games.register({
       playLayout.hidden = choosing;
       header.hidden = choosing;
       actions.hidden = choosing;
-      catalog.refresh();
-      catalog.setReturn(
-        data.current
+      catalog.update({
+        selectedCategoryId: data.chapter,
+        currentLevelId: data.current,
+        onReturn: data.current
           ? () => {
               if (!paused && !disposed) openLevel(data.current);
             }
           : null,
-      );
-      catalog.selectCategory(data.chapter, data.chapter);
-      chapterButtons.forEach((el, i) => {
-        el.replaceChildren();
-        node("strong", "", el).textContent =
-          rules.sizes[i] + " × " + rules.sizes[i];
-        node("span", "", el).textContent = t("chapter" + i);
-        el.setAttribute("aria-pressed", String(i === data.chapter));
+        categories: rules.sizes.map((size, i) => ({
+          id: i,
+          order: i,
+          label: size + " × " + size,
+          description: t("chapter" + i),
+        })),
+        levels: levels.map((entry, i) => ({
+          id: entry.id,
+          categoryId: Math.floor(i / rules.perChapter),
+          number: i + 1,
+          label: t("level", { number: i + 1 }),
+          completed: !!data.completed[entry.id],
+          hasDraft: !!data.drafts[entry.id]?.started,
+        })),
+        notice: failed ? t("saveFailed") : "",
       });
       for (const [el, name] of [
         [choose, "choose"],
@@ -315,39 +314,11 @@ WorkTimeApp.games.register({
       undo.disabled = choosing || confirming || !state()?.path.length;
       restart.disabled = choosing || confirming;
       rulesText.textContent = t("help");
-      chooser.hidden = !choosing;
+      catalog.setVisible(choosing);
       boardHost.hidden = choosing;
       stats.hidden = choosing;
       warning.textContent = failed ? t("saveFailed") : "";
-      if (choosing) {
-        levelGrid.replaceChildren();
-        levels
-          .slice(
-            data.chapter * rules.perChapter,
-            data.chapter * rules.perChapter + rules.perChapter,
-          )
-          .forEach((entry, i) => {
-            const card = node("button", "lights-level game-button", levelGrid);
-            card.type = "button";
-            card.dataset.lightsLevel = entry.id;
-            const complete = !!data.completed[entry.id];
-            const draft = !!data.drafts[entry.id]?.started;
-            card.dataset.completed = String(complete);
-            card.dataset.draft = String(draft);
-            WorkTimeApp.games.paintLevelCard(card, {
-              number: data.chapter * rules.perChapter + i + 1,
-              label: t("level", {
-                number: data.chapter * rules.perChapter + i + 1,
-              }),
-              complete,
-              draft,
-              current: data.current === entry.id,
-            });
-            card.addEventListener("click", () => {
-              if (!paused && !disposed) openLevel(entry.id);
-            });
-          });
-      } else {
+      if (!choosing) {
         const size = level().size;
         cells.setAttribute("aria-label", t("board", { size }));
         cells.style.setProperty("--lights-n", String(size));
@@ -471,6 +442,7 @@ WorkTimeApp.games.register({
       if (state()?.started && !disposed) save();
     }, 1000);
     function dispose() {
+      catalog.dispose();
       if (disposed) return;
       tick();
       disposed = true;

@@ -33,6 +33,14 @@ const billiards = terms(["台球", "桌球"], "tai qiu", "zhuo qiu");
 
 // The first group holds title aliases; subsequent groups are shared categories.
 const catalog: Record<string, ReturnType<typeof terms>[]> = {
+  "game-hanzi-search": [
+    terms(
+      ["字里找字", "字裡找字", "找字", "形近字"],
+      "zi li zhao zi",
+      "xing jin zi",
+    ),
+    puzzle,
+  ],
   "game-mahjong": [terms(["麻将", "麻將"], "ma jiang"), puzzle],
   "game-2048": [terms(["2048"]), puzzle],
   "game-watermelon": [

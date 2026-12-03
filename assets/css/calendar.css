@@ -1548,9 +1548,9 @@ body .month-controls .month-title {
   gap: var(--month-title-gap);
   padding-inline: var(--month-title-padding);
 }
-/* Abbreviated word months keep one font-relative slot across all twelve months. */
+/* Fit the widest abbreviated month with a little room, keeping navigation stable. */
 body .month-controls .month-title.has-word-month {
-  --month-label-width: 3em;
+  --month-label-width: 2.1em;
 }
 .year-month-year {
   width: 4ch;

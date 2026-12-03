@@ -74,7 +74,7 @@ export async function loadFeature(
           id === "game-session"
             ? () =>
                 [
-                  "createLevelPage",
+                  "createCompletionHistory",
                   "createCelebration",
                   "createPauseCover",
                   "createRestartPrompt",

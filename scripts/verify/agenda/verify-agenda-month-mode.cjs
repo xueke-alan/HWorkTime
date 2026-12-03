@@ -43,6 +43,10 @@ const monthFunctions = functions("ui/agenda", [
   "monthCardStyleProperties",
   "captureMonthModeCards",
   "animateMonthModeCards",
+  "stopOutgoing",
+  "captureContent",
+  "revealContent",
+  "visibleContent",
   "stopIncoming",
   "revealIncoming",
   "releaseMonthLock",
@@ -79,6 +83,7 @@ function setup({
   cold = false,
   unprepared = false,
   weeks = 0,
+  lanes = false,
 } = {}) {
   const f = fixture();
   let time = 0,
@@ -92,7 +97,11 @@ function setup({
   };
   f.document.documentElement = new f.Node("html");
   f.document.defaultView = f.window;
-  f.window.getComputedStyle = vm.runInContext("getComputedStyle", f.context);
+  const computedStyle = vm.runInContext("getComputedStyle", f.context);
+  f.window.getComputedStyle = (node) => ({
+    ...computedStyle(node),
+    display: node.hidden ? "none" : node.style.display || "block",
+  });
   f.window.MutationObserver = class {
     observe() {}
     disconnect() {}
@@ -125,12 +134,35 @@ function setup({
   card.style.opacity = "0.4";
   const hours = add(card, { class: "dayhours" });
   hours.textContent = "8 h";
+  const times = add(card, { class: "daytime" });
+  times.textContent = "09:00 – 18:00";
+  const footer = add(card, { class: "day-footer" });
+  footer.textContent = "Average 8 h";
+  const attendanceContent = [times, hours, footer];
   const agenda = Array.from({ length: chips }, () =>
-    add(card, { class: "agenda-card-items" }),
+    add(lanes ? calendar : card, {
+      class: lanes ? "agenda-week-layers" : "agenda-card-items",
+    }),
   );
-  for (const host of agenda) host.hidden = true;
-  calendar.querySelectorAll = (selector) =>
-    selector.includes(".agenda-card-items:has(") ? agenda : [card];
+  for (const host of agenda) {
+    host.hidden = true;
+    host.textContent = "Event";
+    host.style.display = "flex";
+    host.scrollTop = 17;
+  }
+  calendar.classList.toggle("agenda-lane-view", lanes);
+  const cardQuery = card.querySelectorAll.bind(card);
+  card.querySelectorAll = (selector) =>
+    selector === ":scope > .agenda-card-items:not(.agenda-content-outgoing)"
+      ? lanes
+        ? []
+        : agenda
+      : cardQuery(selector);
+  calendar.querySelectorAll = (selector) => {
+    if (selector.includes(":has(")) return agenda;
+    if (selector.includes(".agenda-week-layers")) return lanes ? agenda : [];
+    return [card];
+  };
   const toolbarRegion = add(f.workspace);
   const toolbarSlot = add(toolbarRegion);
   const toolbarDivider = add(toolbarRegion);
@@ -220,10 +252,7 @@ function setup({
     captureWeekLayout: () => ({}),
     finishWeekNavigation() {},
     finishWeekTransition() {},
-    captureContent: () => [],
-    visibleContent: () => [],
-    revealContent() {},
-    contentSelector: ".dayhours",
+    contentSelector: ".daytime, .dayhours, .day-footer",
     animateWeekLayout(_layout, { revealTimetable }) {
       assert.equal(revealTimetable, false);
       assert.equal(calendar.dataset.agendaContentPending, "true");
@@ -260,7 +289,7 @@ function setup({
         }
         const active = readMode();
         log(active ? "agenda committed" : "attendance committed");
-        hours.hidden = active;
+        for (const field of attendanceContent) field.hidden = active;
         card.rect = active ? agendaRect : attendanceRect;
         card.style.opacity = active ? "1" : "0.4";
         for (const host of agenda) host.hidden = !active;
@@ -288,7 +317,7 @@ function setup({
       "let workdaysOnly = false, showAllForMode = false, preparingWeekLayout = false;" +
       "let monthModeTransition = null, monthModeWanted = null, monthModeTask = null, deferredAgendaSidebar = null, pendingWeekModeContent = null;" +
       "let toolbarShown, toolbarWanted, toolbarHandoff, toolbarTask, toolbarAnimation, toolbarDividerAnimation, toolbarStarted, toolbarSequence = 0;" +
-      "const toolbarStyles = new WeakMap(), incoming = new Map(), scope = new AbortController();" +
+      "const toolbarStyles = new WeakMap(), incoming = new Map(), outgoing = new Map(), snapshotScroll = new WeakMap(), scope = new AbortController();" +
       "let controller, requested, selection = Promise.resolve();",
     f.context,
   );
@@ -331,6 +360,7 @@ function setup({
     calendar,
     card,
     hours,
+    attendanceContent,
     menu,
     listRow,
     day,
@@ -364,6 +394,7 @@ async function verify() {
   verifyBootWarmup();
   verifyMonthLayout();
   verifyRetainedMonthCards();
+  await verifyMonthExit();
   const warm = setup();
   warm.hours.focus();
   const task = warm.request("agenda");
@@ -542,9 +573,13 @@ async function verify() {
     warm.tracks
       .filter(({ node }) => node === warm.calendar || node === warm.card)
       .map(({ at }) => at),
-    [0, switchBackAt],
+    [0],
   );
-  assert(!warm.tracks.some(({ node }) => node === warm.hours));
+  assert(
+    warm.tracks.some(
+      ({ node, at }) => node === warm.hours && at === switchBackAt,
+    ),
+  );
   assert.equal(warm.visible(), false);
   assert.equal(warm.calendar.inert, false);
 
@@ -630,6 +665,82 @@ async function verify() {
   console.log(
     "Startup preloading, immediate first-click morph, preparation during morph and sidebar-independent fade verified in Node.",
   );
+}
+
+async function verifyMonthExit() {
+  for (const lanes of [false, true]) {
+    for (const narrow of [false, true]) {
+      const f = setup({ lanes, narrow });
+      const opening = f.request("agenda");
+      await f.advance(1000);
+      await opening;
+      const closing = f.request("calendar");
+      await f.advance(1000);
+      assert.equal(f.visible(), false);
+      assert(f.agenda.every((node) => node.hidden));
+      const entries = f.tracks.filter(
+        ({ node, at }) => at === 1000 && f.attendanceContent.includes(node),
+      );
+      assert.equal(entries.length, f.attendanceContent.length);
+      for (const { frames, options } of entries) {
+        assert.deepEqual(
+          Array.from(frames, ({ opacity }) => opacity),
+          [0, 1],
+        );
+        assert(frames.every((frame) => frame.transform === undefined));
+        assert.equal(options.delay, 0);
+        assert.equal(options.duration, 300);
+        assert.equal(options.fill, "both");
+      }
+      assert(!f.tracks.some(({ node }) => node === f.calendar));
+      const exits = f.tracks.filter(({ node }) =>
+        node.classList.contains("agenda-content-outgoing"),
+      );
+      assert.equal(exits.length, f.agenda.length);
+      for (const { node, at, frames, options } of exits) {
+        assert.equal(at, 1000, "Agenda exit starts with the mode switch");
+        assert.deepEqual(
+          Array.from(frames, ({ opacity, transform }) => [opacity, transform]),
+          [
+            [1, "none"],
+            [0, "none"],
+          ],
+        );
+        assert.equal(options.duration, 200);
+        assert.equal(node.style.display, "flex");
+        assert.equal(node.scrollTop, 17);
+        assert.equal(node.inert, true);
+        assert.equal(node.getAttribute("aria-hidden"), "true");
+        assert.equal(f.calendar.contains(node), true);
+      }
+      await f.advance(1199);
+      assert(exits.every(({ node }) => f.calendar.contains(node)));
+      await f.advance(1200);
+      assert(exits.every(({ node }) => !f.calendar.contains(node)));
+      await f.advance(2000);
+      await closing;
+      assert.equal(f.calendar.inert, false);
+
+      const reopening = f.request("agenda");
+      await f.advance(3000);
+      await reopening;
+      const interrupted = f.request("calendar");
+      await f.advance(3025);
+      const interruptedExits = f.tracks.filter(
+        ({ node, at }) =>
+          at === 3000 && node.classList.contains("agenda-content-outgoing"),
+      );
+      assert.equal(interruptedExits.length, f.agenda.length);
+      const reversal = f.request("agenda");
+      await f.advance(3025);
+      assert(interruptedExits.every(({ node }) => !f.calendar.contains(node)));
+      await f.advance(4500);
+      await Promise.all([interrupted, reversal]);
+      assert.equal(f.visible(), true);
+      assert.equal(f.calendar.inert, false);
+      assert(f.effects.every(({ done }) => done));
+    }
+  }
 }
 
 function verifyBootWarmup() {

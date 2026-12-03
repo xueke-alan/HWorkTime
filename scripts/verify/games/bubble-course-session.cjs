@@ -81,19 +81,12 @@ module.exports = function verifyCourseSession(app, context, solutions) {
     paintCounter: (el, value) => {
       el.value = value;
     },
-    paintLevelCard: (el, options) => {
-      el.disabled = options.locked;
-      el.card = options;
-    },
-    createLevelPage: () => ({
-      page: element(),
-      header: element(),
-      entries: element(),
-      categories: element(),
-      refresh: noop,
-      setReturn: noop,
-      selectCategory: noop,
-    }),
+    createLevelPicker: (options) =>
+      require("../../lib/level-picker-view-double.cjs").pickerDouble(
+        options,
+        element,
+        (text) => Object.assign(element(), { nodeValue: text }),
+      ),
   });
   Object.assign(context, {
     window: element(),
@@ -134,7 +127,7 @@ module.exports = function verifyCourseSession(app, context, solutions) {
   }
   let game = mount();
   const records = () => JSON.parse(saved.get(key));
-  const grid = () => findClass("game-level-grid bubble-course-grid");
+  const grid = () => findClass("game-level-picker-grid");
   const endless = () =>
     elements.find(
       (el) =>
@@ -186,7 +179,7 @@ module.exports = function verifyCourseSession(app, context, solutions) {
   game.dispose();
   game = mount();
   assert.equal(endless().disabled, false);
-  assert.ok(grid().children.every((el) => el.card.complete));
+  assert.ok(grid().children.every((el) => el.card.completed));
   click(grid().children[19]);
   const initial = records().campaign;
   for (

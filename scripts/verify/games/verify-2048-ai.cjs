@@ -413,7 +413,7 @@ async function verify() {
     );
     assert.equal(
       await action("ai").locator("use").getAttribute("href"),
-      "#icon-robot-2",
+      "#icon-robot-face",
     );
     await action("ai").click();
     await action("confirm").click();

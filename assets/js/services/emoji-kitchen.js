@@ -116,5 +116,21 @@ WorkTimeApp.services.emojiKitchen = (() => {
     }
     return { items, complete: items.length === count };
   }
-  return Object.freeze({ get, describe, sample, starterOnly });
+  async function sampleLookalikes({ random = Math.random } = {}) {
+    if (!edition.hanziSearch) return [];
+    // These front-facing trios were reviewed for differences in facial features.
+    const { groups, starterCount } = edition.hanziSearch;
+    const count = (await starterOnly()) ? starterCount : groups.length;
+    if (!count) return [];
+    const group = groups[Math.floor(random() * count)];
+    const data = await index();
+    return group.map((number) => read(number, data));
+  }
+  return Object.freeze({
+    get,
+    describe,
+    sample,
+    sampleLookalikes,
+    starterOnly,
+  });
 })();

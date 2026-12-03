@@ -75,11 +75,21 @@ WorkTimeApp.games.register({
     const boardExtractions = new Map();
     const tracks = new Set();
     const root = node(container, "section", "game-session game-screw-sort");
-    const catalog = games.createLevelPage(root, "screw-sort-levels", signal);
-    const grid = node(catalog.entries, "div", "game-level-grid screw-levels");
-    const cards = levels.map((l) => button(grid, () => open(l)));
-    const ranges = catalog.addRanges(grid);
-    if (choosing) ranges.reveal(unlocked);
+    let selectedRange = Math.floor(
+      (choosing ? unlocked : levels.indexOf(level)) / 10,
+    );
+    const catalog = games.createLevelPicker({
+      container: root,
+      id: "screw-sort-levels",
+      signal,
+      onCategoryChange(index) {
+        selectedRange = index;
+        render();
+      },
+      onSelectLevel(id) {
+        if (!paused && !disposed) open(levels.find((entry) => entry.id === id));
+      },
+    });
     const play = node(root, "div", "screw-play");
     const court = node(play, "div", "screw-court");
     const stage = node(court, "div", "screw-stage");
@@ -133,8 +143,6 @@ WorkTimeApp.games.register({
     });
     const warning = node(side, "p", "screw-hint");
     warning.setAttribute("role", "status");
-    const catalogWarning = node(catalog.page, "p", "screw-hint");
-    catalogWarning.setAttribute("role", "status");
     function checkpoint() {
       if (started !== null) elapsed += Math.max(0, performance.now() - started);
       started = null;
@@ -181,7 +189,7 @@ WorkTimeApp.games.register({
       paintWarnings();
     }
     function paintWarnings() {
-      for (const el of [warning, catalogWarning]) {
+      for (const el of [warning]) {
         el.hidden = !failed;
         el.textContent = failed ? common("saveFailed") : "";
       }
@@ -215,9 +223,9 @@ WorkTimeApp.games.register({
       cancelMotion();
       choosing = true;
       save();
+      selectedRange = Math.floor(levels.indexOf(level) / 10);
       render();
-      ranges.reveal(levels.indexOf(level));
-      cards[levels.indexOf(level)]?.focus();
+      catalog.focus(level.id);
     }
     function focusPlay() {
       if (rules.won(level, state)) result.focus("screw-sort", "continue");
@@ -462,27 +470,27 @@ WorkTimeApp.games.register({
     function render() {
       help.refresh();
       paintWarnings();
-      catalog.page.hidden = !choosing;
+      catalog.setVisible(choosing);
       play.hidden = choosing;
       if (choosing) {
-        catalog.refresh();
-        catalog.setReturn(level ? () => open(level) : null);
-        Array.from(catalog.categories.children).forEach((el, i) => {
-          el.textContent =
-            10 * i + 1 + "–" + (10 * i + 10) + " · " + chapterName(i);
-        });
-        cards.forEach((el, i) => {
-          const l = levels[i],
-            name = levelName(l);
-          games.paintLevelCard(el, {
+        catalog.update({
+          selectedCategoryId: selectedRange,
+          currentLevelId: level?.id,
+          onReturn: level ? () => open(level) : null,
+          notice: failed ? common("saveFailed") : "",
+          categories: games
+            .levelRanges(levels.length)
+            .map((range, i) => ({ ...range, description: chapterName(i) })),
+          levels: levels.map((entry, i) => ({
+            id: entry.id,
+            categoryId: Math.floor(i / 10),
             number: i + 1,
-            text: i + 1 + " · " + name,
-            label: name,
-            complete: !!data.completed[l.id],
+            title: levelName(entry),
+            label: levelName(entry),
+            completed: !!data.completed[entry.id],
             locked: i > unlocked,
-            draft: !!data.drafts[l.id]?.path.length,
-            current: l === level,
-          });
+            hasDraft: !!data.drafts[entry.id]?.path.length,
+          })),
         });
         return;
       }
@@ -831,6 +839,7 @@ WorkTimeApp.games.register({
       if (started !== null) paintTime();
     }, 1000);
     function dispose() {
+      catalog.dispose();
       if (disposed) return;
       disposed = true;
       clearInterval(tick);

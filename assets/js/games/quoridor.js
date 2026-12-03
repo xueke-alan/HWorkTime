@@ -72,37 +72,14 @@ WorkTimeApp.games.register({
       return el;
     }
     const root = node(container, "section", "game-session game-quoridor");
-    const page = G.createLevelPage(root, "quoridor-level-page", signal);
-    const setup = node(page.entries, "section", "quoridor-setup");
-    const heading = node(setup, "h3"),
-      intro = node(setup, "p");
-    const modes = ["ai", "local"].map((mode) => {
-      const el = button(page.categories, () => {
-        draft.mode = mode;
-        render();
-      });
-      el.setAttribute("aria-controls", page.entries.id);
-      return { mode, el };
+    const page = G.createGameSetup({
+      container: root,
+      id: "quoridor-level-page",
+      signal,
+      visible: false,
+      canInteract: () =>
+        !paused && !signal.aborted && !history?.active && !prompt.isOpen(),
     });
-    const difficultyField = node(setup, "fieldset");
-    const difficultyLegend = node(difficultyField, "legend");
-    const difficultyRow = node(difficultyField, "div", "quoridor-options");
-    const levels = ["easy", "normal", "hard"].map((level) => {
-      const el = button(difficultyRow, () => {
-        draft.difficulty = level;
-        render();
-      });
-      return { level, el };
-    });
-    function paintDifficulty() {
-      difficultyField.hidden = draft.mode === "local";
-      difficultyLegend.textContent = common("difficulty");
-      for (const { level, el } of levels) {
-        el.textContent = difficultyName(level);
-        el.setAttribute("aria-pressed", String(draft.difficulty === level));
-      }
-    }
-    const starts = node(setup, "div", "quoridor-starts");
     function pawn(parent, player) {
       const piece = node(parent, "span", "quoridor-pawn");
       piece.dataset.side = player;
@@ -110,18 +87,6 @@ WorkTimeApp.games.register({
       node(piece, "i", "quoridor-cloak");
       return piece;
     }
-    const startButtons = [1, -1, 0].map((human) => {
-      const el = button(starts, () => {
-        draft.human = human || 1;
-        if (active && state.path.length && state.status === "playing")
-          prompt.open(el);
-        else start();
-      });
-      const mark = node(el, "span", "quoridor-mark");
-      for (const player of human ? [human] : [1, -1]) pawn(mark, player);
-      mark.setAttribute("aria-hidden", "true");
-      return { el, human, label: node(el, "span") };
-    });
     const play = node(root, "div", "quoridor-play");
     const stage = node(play, "div", "quoridor-stage");
     const board = node(stage, "div", "quoridor-board");
@@ -173,7 +138,7 @@ WorkTimeApp.games.register({
       draft = { ...config };
       setupOpen = true;
       render();
-      modes.find((item) => item.mode === draft.mode).el.focus();
+      page.focusCategory(draft.mode);
     });
     const guideTitle = button(actions, () => {
       guideText.hidden = !guideText.hidden;
@@ -564,35 +529,75 @@ WorkTimeApp.games.register({
       routes.setAttribute("aria-pressed", String(showRoutes));
     }
     function render() {
-      page.page.hidden = !setupOpen;
+      page.setVisible(setupOpen);
       play.hidden = setupOpen;
-      page.refresh();
-      page.setReturn(
-        active
-          ? () => {
-              setupOpen = false;
-              render();
-              focusBoard();
-              schedule();
-            }
-          : null,
-      );
-      page.selectCategory(draft.mode, draft.mode === "ai" ? 0 : 1);
-      heading.textContent = common(draft.mode);
-      intro.textContent = t("description");
-      for (const { mode, el } of modes) {
-        el.textContent = common(mode);
-        el.setAttribute("aria-pressed", String(draft.mode === mode));
-      }
-      paintDifficulty();
-      for (const { el, human, label } of startButtons) {
-        el.hidden = (draft.mode === "local") !== (human === 0);
-        label.textContent = human
-          ? t(human === 1 ? "first" : "second")
-          : common("start");
-      }
+      if (setupOpen)
+        page.update({
+          title: WorkTimeApp.i18n.t("games.reversi.setup"),
+          categories: ["ai", "local"].map((id, order) => ({
+            id,
+            order,
+            label: common(id),
+          })),
+          selectedCategoryId: draft.mode,
+          onCategoryChange(mode) {
+            draft.mode = mode;
+            render();
+          },
+          introduction: t("description"),
+          notice: failed ? common("saveError") : "",
+          onReturn: active
+            ? () => {
+                setupOpen = false;
+                render();
+                focusBoard();
+                schedule();
+              }
+            : null,
+          sections: [
+            {
+              id: "match",
+              kind: "settings",
+              fields: [
+                ...(draft.mode === "ai"
+                  ? [
+                      {
+                        id: "difficulty",
+                        label: common("difficulty"),
+                        value: draft.difficulty,
+                        options: ["easy", "normal", "hard"].map((value) => ({
+                          value,
+                          label: difficultyName(value),
+                        })),
+                        onChange(value) {
+                          draft.difficulty = value;
+                          render();
+                        },
+                      },
+                    ]
+                  : []),
+              ],
+              actions: (draft.mode === "ai" ? [1, -1] : [0]).map((human) => ({
+                id: "start-" + human,
+                label: human
+                  ? t(human === 1 ? "first" : "second")
+                  : common("start"),
+                decorate(host) {
+                  for (const player of human ? [human] : [1, -1])
+                    pawn(host, player);
+                },
+                run(source) {
+                  draft.human = human || 1;
+                  if (active && state.path.length && state.status === "playing")
+                    prompt.open(source);
+                  else start();
+                },
+              })),
+            },
+          ],
+        });
       history?.render();
-      error.hidden = !failed;
+      error.hidden = setupOpen || !failed;
       error.textContent = common("saveError");
       if (setupOpen) return;
       title.textContent = common(config.mode);
@@ -621,7 +626,7 @@ WorkTimeApp.games.register({
     }
     history = G.createCompletionHistory({
       root,
-      host: page.categories,
+      host: page.historyHost,
       playbackHost: controls,
       kind: "match",
       signal,

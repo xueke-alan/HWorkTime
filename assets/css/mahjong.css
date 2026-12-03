@@ -44,55 +44,12 @@
   box-shadow: none;
   color: var(--ui-text, var(--ink));
 }
-.mahjong-game[data-screen="menu"] > :is(.mahjong-stage, .mahjong-controls),
-.mahjong-game .game-level-page[hidden],
-.mahjong-game .game-level-categories[hidden] {
+.mahjong-game[data-screen="menu"] > :is(.mahjong-stage, .mahjong-controls) {
   display: none;
-}
-.mahjong-game .game-level-page-body {
-  grid-template-columns: minmax(0, 1fr);
-}
-.mahjong-mode-grid.game-level-grid {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-}
-.mahjong-mode-grid .game-button.mahjong-mode {
-  aspect-ratio: auto;
-  padding: 1rem 0.7rem;
-  grid-template-rows: auto auto 1fr auto;
-  align-items: start;
-  gap: 0.45rem;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  font: 600 1rem/1.35 var(--font-ui);
-}
-.mahjong-mode-info,
-.mahjong-mode > small {
-  font-size: var(--text-small, 0.875rem);
-  line-height: 1.45;
-  font-weight: 400;
-}
-.mahjong-mode > small {
-  font-variant-numeric: tabular-nums;
 }
 .mahjong-sample {
   order: -1;
   --tile-w: 32px;
-}
-.mahjong-rules {
-  margin-top: 1rem;
-  padding: 0.75rem 0;
-  border-top: 1px solid var(--line);
-}
-.mahjong-sources {
-  color: var(--ui-accent, var(--accent));
-  text-underline-offset: 0.18em;
-}
-.mahjong-rules summary {
-  cursor: pointer;
-}
-.mahjong-rules p {
-  margin-top: 0.55em;
-  line-height: 1.55;
 }
 .mahjong-stage progress {
   width: 100%;

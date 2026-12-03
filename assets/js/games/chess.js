@@ -57,40 +57,15 @@ WorkTimeApp.games.register({
       return el;
     }
     const root = node(container, "section", "game-session game-chess");
-    const page = G.createLevelPage(
-      root,
-      "chess-setup",
+    const page = G.createGameSetup({
+      container: root,
+      id: "chess-setup",
       signal,
-      "games.xiangqi.aiSettings",
-    );
-    const versus = button(page.categories, "versus", () =>
-      levelButtons[0].focus(),
-    );
-    versus.setAttribute("aria-pressed", "true");
-    const setup = node(page.entries, "div", "chess-setup");
-    const levelHeading = node(setup, "h3");
-    const levels = Object.keys(R.levels);
-    const levelGroup = node(setup, "div", "chess-choices");
-    const levelButtons = levels.map((level) =>
-      button(levelGroup, level, () => {
-        difficulty = level;
-        render();
-      }),
-    );
-    const sideHeading = node(setup, "h3");
-    const sides = node(setup, "div", "chess-choices");
-    const sideButtons = [1, 2].map((value) =>
-      button(sides, value === 1 ? "white" : "black", () => {
-        human = value;
-        render();
-      }),
-    );
-    const begin = button(setup, "start", () => {
-      if (match && state.status === "playing") {
-        setupPrompt.open(begin);
-      } else start();
+      visible: false,
+      actionAttribute: "data-chess-action",
+      canInteract: active,
     });
-    const engineName = node(setup, "small");
+    const levels = Object.keys(R.levels);
 
     const play = node(root, "div", "chess-play");
     const stage = node(play, "div", "chess-stage");
@@ -200,7 +175,7 @@ WorkTimeApp.games.register({
       human = match.human;
       difficulty = match.difficulty;
       render();
-      page.back.focus();
+      page.focusReturn();
     });
     const retry = button(actions, "retry", () => {
       failed = false;
@@ -220,7 +195,7 @@ WorkTimeApp.games.register({
       },
     });
     const setupPrompt = G.createRestartPrompt({
-      host: setup,
+      host: page.overlayHost,
       signal,
       onOpen: cancel,
       onCancel: render,
@@ -374,38 +349,68 @@ WorkTimeApp.games.register({
       render();
     }
     function render() {
-      page.page.hidden = !setupOpen;
+      page.setVisible(setupOpen);
       play.hidden = setupOpen;
       warning.textContent = tr("xiangqi.saveFailed");
-      warning.hidden = !saveFailed;
+      warning.hidden = setupOpen || !saveFailed;
       history?.render();
       if (setupOpen) {
-        page.refresh();
-        page.setReturn(
-          match
+        page.update({
+          title: tr("xiangqi.aiSettings"),
+          categories: [{ id: "versus", label: tr("xiangqi.aiVersus") }],
+          selectedCategoryId: "versus",
+          notice: saveFailed ? tr("xiangqi.saveFailed") : "",
+          onReturn: match
             ? () => {
                 setupOpen = false;
                 advance();
                 cells[focus].el.focus();
               }
             : null,
-        );
-        versus.textContent = tr("xiangqi.aiVersus");
-        levelHeading.textContent = tr("xiangqi.aiDifficulty");
-        sideHeading.textContent = tr("xiangqi.aiStartMatch");
-        levels.forEach((level, i) => {
-          levelButtons[i].textContent = t(level);
-          levelButtons[i].setAttribute(
-            "aria-pressed",
-            String(level === difficulty),
-          );
+          sections: [
+            {
+              id: "options",
+              kind: "settings",
+              fields: [
+                {
+                  id: "difficulty",
+                  label: tr("xiangqi.aiDifficulty"),
+                  value: difficulty,
+                  options: levels.map((value) => ({ value, label: t(value) })),
+                  onChange(value) {
+                    difficulty = value;
+                    render();
+                  },
+                },
+                {
+                  id: "side",
+                  label: tr("xiangqi.aiStartMatch"),
+                  value: human,
+                  options: [1, 2].map((value) => {
+                    const id = value === 1 ? "white" : "black";
+                    return { id, value, label: t(id) };
+                  }),
+                  onChange(value) {
+                    human = value;
+                    render();
+                  },
+                },
+              ],
+              actions: [
+                {
+                  id: "start",
+                  label: tr("xiangqi.aiStartButton"),
+                  run(source) {
+                    if (match && state.status === "playing")
+                      setupPrompt.open(source);
+                    else start();
+                  },
+                },
+              ],
+            },
+            { id: "engine", kind: "settings", description: t("engineName") },
+          ],
         });
-        sideButtons.forEach((el, i) => {
-          el.textContent = t(i ? "black" : "white");
-          el.setAttribute("aria-pressed", String(i + 1 === human));
-        });
-        begin.textContent = tr("xiangqi.aiStartButton");
-        engineName.textContent = t("engineName");
         return;
       }
       const game = state.game,
@@ -502,7 +507,7 @@ WorkTimeApp.games.register({
     }
     history = G.createCompletionHistory({
       root,
-      host: page.categories,
+      host: page.historyHost,
       playbackHost: panel,
       kind: "match",
       signal,

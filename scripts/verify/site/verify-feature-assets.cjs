@@ -120,7 +120,7 @@ async function verifyLoader() {
               throw Error("Settings runtime unavailable");
             if (file === secondaryRuntime && sessionHelpersReady)
               for (const name of [
-                "createLevelPage",
+                "createCompletionHistory",
                 "createCelebration",
                 "createPauseCover",
                 "createRestartPrompt",
@@ -243,7 +243,10 @@ async function verifyLoader() {
   await assert.rejects(load("game-session"), /failed to register/);
   sessionHelpersReady = true;
   await load("game-session");
-  assert.equal(typeof context.WorkTimeApp.games.createLevelPage, "function");
+  assert.equal(
+    typeof context.WorkTimeApp.games.createCompletionHistory,
+    "function",
+  );
 }
 
 function verifyArtifacts() {

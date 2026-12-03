@@ -8,8 +8,23 @@ const view = controllerState({
 let session = 0;
 let opening: ApplicationContext | null = null;
 let averageSourceCard: Element | null = null;
+const toolbarLocks = new Map<HTMLElement, boolean>();
 
 function syncCalendar(context: ApplicationContext | null) {
+  if (context) {
+    document
+      .querySelectorAll<HTMLElement>(
+        ".workspace-header .month-controls, .workspace-header .workspace-views",
+      )
+      .forEach((element) => {
+        if (!toolbarLocks.has(element))
+          toolbarLocks.set(element, element.inert);
+        element.inert = true;
+      });
+  } else {
+    for (const [element, inert] of toolbarLocks) element.inert = inert;
+    toolbarLocks.clear();
+  }
   const calendar = document.getElementById("calendar");
   if (calendar)
     calendar.inert =

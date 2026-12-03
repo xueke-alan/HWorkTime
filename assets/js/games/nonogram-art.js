@@ -443,6 +443,118 @@ WorkTimeApp.games.nonogramArt = (() => {
       Math.abs(x - 15) + Math.abs(y - 15) > 12 ? "gold" : "red",
     happyFace: (x, y) =>
       near(Math.abs(x - 15), y, 9, 16, 2) ? "pink" : "yellow",
+    plus: (x, y) => (x < 12 || y < 12 ? "cyan" : "teal"),
+    arrowUp: (x, y) => (y < 18 ? "green" : "forest"),
+    envelope: (x, y) => (y < 12 ? "ivory" : x < 12 ? "cream" : "sand"),
+    goblet: (x, y) => (y < 15 ? "gold" : y < 25 ? "yellow" : "copper"),
+    pennant: (x, y) => (y < 18 && x > 5 ? "red" : "wood"),
+    padlock: (x, y) => (y < 12 ? "silver" : y < 25 ? "gold" : "copper"),
+    pawPrint: (x, y) => (y < 12 ? "pink" : x < 15 ? "wood" : "brown"),
+    lightBulb: (x, y) => (y < 18 ? "yellow" : "steel"),
+    kite: (x, y) => (y > 23 ? "gold" : x < 15 ? "pink" : "purple"),
+    shovel: (x, y) => (y > 18 ? "steel" : y < 12 ? "wood" : "copper"),
+    acorn: (x, y) => (y < 18 ? "bark" : "copper"),
+    candle: (x, y) => (y < 13 ? "orange" : y > 26 ? "copper" : "cream"),
+    icePop: (x, y) => (y > 24 ? "wood" : y < 11 ? "pink" : "red"),
+    bowl: (x, y) => (y < 12 ? "ice" : y > 26 ? "navy" : "blue"),
+    mitten: (x, y) => (y > 24 ? "cream" : y > 16 && y < 20 ? "pink" : "red"),
+    paintBrush: (x, y) => (y > 22 ? "brown" : y > 16 ? "silver" : "teal"),
+    puzzlePiece: (x, y) => (y < 9 ? "yellow" : x > 19 ? "terra" : "orange"),
+    duck: (x, y) => (y > 19 ? "gold" : x > 24 && y < 14 ? "orange" : "yellow"),
+    cupcake: (x, y) => (y < 9 ? "red" : y > 20 ? "wood" : "pink"),
+    clover: (x, y) => (x < 15 && y < 16 ? "leaf" : y > 25 ? "forest" : "green"),
+    lemon: (x, y) => (y < 10 ? "green" : "yellow"),
+    pear: (x, y) => (y < 8 ? (x > 18 ? "forest" : "bark") : "leaf"),
+    ginkgoLeaf: (x, y) => (y > 20 ? "wood" : y < 9 ? "yellow" : "gold"),
+    chessPawn: (x, y) => (y < 14 ? "ivory" : y > 23 ? "copper" : "cream"),
+    chessRook: (x, y) => (y < 12 ? "silver" : y > 23 ? "navy" : "steel"),
+    quill: (x, y) => (y > 20 ? "wood" : x + y < 22 ? "ice" : "blue"),
+    necktie: (x, y) =>
+      y < 11 ? "purple" : band(x + y, 28, 3) ? "pink" : "navy",
+    baseballCap: (x, y) => (y > 19 ? "navy" : x < 13 ? "cyan" : "blue"),
+    saxophone: (x, y) => (y < 6 ? "brown" : x > 20 ? "copper" : "gold"),
+    pineCone: (x, y) => (y < 8 ? "bark" : y % 6 < 3 ? "copper" : "wood"),
+    bookStack: (x, y) =>
+      y + 0.35 * (x - 15) < 12
+        ? "red"
+        : y + 0.35 * (x - 15) < 20
+          ? "teal"
+          : "navy",
+    sandcastle: (x, y) => (y < 8 ? "red" : y > 24 ? "sand" : "gold"),
+    terrarium: (x, y) =>
+      y < 7
+        ? "wood"
+        : y > 22
+          ? "brown"
+          : x < 6 || x > 24 || y < 12
+            ? "ice"
+            : "leaf",
+    mokaPot: (x, y) =>
+      x > 23 || y < 6 ? "black" : y < 16 ? "silver" : "steel",
+    windChime: (x, y) =>
+      y < 13 ? "wood" : x < 12 ? "copper" : x < 19 ? "gold" : "silver",
+    craneBird: (x, y) =>
+      y > 20 || (x < 7 && y > 11)
+        ? "black"
+        : y < 6
+          ? x > 25
+            ? "gold"
+            : "red"
+          : "snow",
+    campfire: (x, y) =>
+      y > 23
+        ? "bark"
+        : Math.abs(x - 15) < 4 && y > 9
+          ? "yellow"
+          : y < 12
+            ? "coral"
+            : "orange",
+    cableCar: (x, y) => (y < 12 ? "steel" : y > 23 ? "navy" : "red"),
+    mantaRay: (x, y) =>
+      y > 20 ? "navy" : Math.abs(x - 15) < 5 ? "steel" : "blue",
+    conchShell: (x, y) =>
+      x < 15 && y > 16 ? "ivory" : x + y > 37 ? "terra" : "pink",
+    waterfall: (x, y) =>
+      y > 24 || (Math.abs(x - 15) < 3 && y > 8)
+        ? "cyan"
+        : y < 9
+          ? "forest"
+          : "steel",
+    observatory: (x, y) =>
+      x > 20 && y < 13
+        ? "steel"
+        : y < 17
+          ? "silver"
+          : y > 24
+            ? "navy"
+            : "cream",
+    pagoda: (x, y) =>
+      y > 26 ? "steel" : y < 6 ? "gold" : y % 8 > 5 ? "terra" : "red",
+    stoneArch: (x, y) => (y < 13 ? "silver" : x > 18 ? "steel" : "sand"),
+    paddleSteamer: (x, y) =>
+      y > 26 ? "blue" : y > 19 ? "wood" : y < 12 ? "black" : "ivory",
+    rooster: (x, y) =>
+      y < 5 || (y < 11 && x > 24)
+        ? "red"
+        : y > 23
+          ? "gold"
+          : x < 9
+            ? "forest"
+            : "copper",
+    kingfisher: (x, y) =>
+      y > 24
+        ? "bark"
+        : x > 21 && y < 12
+          ? "navy"
+          : y > 12 && x > 12
+            ? "orange"
+            : "cyan",
+    deepSeaDiver: (x, y) =>
+      y > 18 ? "wood" : near(x, y, 15, 10, 5) ? "ice" : "copper",
+    carousel: (x, y) =>
+      y > 24 ? "red" : y > 14 ? "gold" : x < 11 || x > 20 ? "red" : "cream",
+    sundial: (x, y) =>
+      y > 21 ? "steel" : x > 13 && y < 12 ? "copper" : "sand",
   };
   const cache = new WeakMap();
   function colors(level) {

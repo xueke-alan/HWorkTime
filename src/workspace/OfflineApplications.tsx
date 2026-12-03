@@ -2,6 +2,7 @@ import { useState } from "react";
 import Button from "antd/es/button";
 import { useLanguage } from "../ApplicationTheme";
 import Select from "../components/Select";
+import useDevelopmentEnabled from "../useDevelopmentEnabled";
 
 type Pack = {
   id: string;
@@ -29,12 +30,17 @@ async function request(action: string, id?: string): Promise<Reply> {
 
 export default function OfflineApplications() {
   useLanguage();
+  const development = useDevelopmentEnabled();
   const { t } = WorkTimeApp.i18n;
   const [packs, setPacks] = useState<Pack[]>([]);
   const [selected, select] = useState("emoji-kitchen");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
-  const pack = packs.find((entry) => entry.id === selected) ?? packs[0];
+  const visiblePacks = packs.filter(
+    (entry) => !entry.development || development,
+  );
+  const pack =
+    visiblePacks.find((entry) => entry.id === selected) ?? visiblePacks[0];
   async function update(action: string) {
     if (busy) return;
     setBusy(true);
@@ -44,11 +50,14 @@ export default function OfflineApplications() {
     try {
       if (action !== "offline:list" && pack) await request(action, pack.id);
       const { apps } = await request("offline:list");
-      const visiblePacks = (apps || []).filter(
-        (entry) => !entry.development || WorkTimeApp.isDevelopmentEnabled(),
+      setPacks(apps || []);
+      setStatus(
+        apps?.some(
+          (entry) => !entry.development || WorkTimeApp.isDevelopmentEnabled(),
+        )
+          ? ""
+          : "offline.unavailable",
       );
-      setPacks(visiblePacks);
-      setStatus(visiblePacks.length ? "" : "offline.unavailable");
     } catch (error) {
       setStatus(
         error instanceof Error && error.message === "offline.unavailable"
@@ -84,7 +93,7 @@ export default function OfflineApplications() {
             aria-labelledby="offlineApplicationLabel"
             disabled={busy}
             value={pack.id}
-            options={packs.map((entry) => ({
+            options={visiblePacks.map((entry) => ({
               value: entry.id,
               label: t(entry.nameKey),
             }))}

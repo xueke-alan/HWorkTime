@@ -201,7 +201,7 @@ WorkTimeApp.games.register({
       choosing = true;
       save();
       render();
-      chapterButtons[chapter].focus();
+      catalog.focusCategory(chapter);
     });
     const undo = toolbarButton(controls, "undo", "undo", () => {
       releaseKey();
@@ -214,26 +214,19 @@ WorkTimeApp.games.register({
       "restart-alt",
       requestRestart,
     );
-    const catalog = WorkTimeApp.games.createLevelPage(
-      root,
-      "sokoban-level-page",
+    const catalog = WorkTimeApp.games.createLevelPicker({
+      container: root,
+      id: "sokoban-level-page",
       signal,
-    );
-    catalog.page.classList.add("sokoban-catalog");
-    const chapters = catalog.categories;
-    WorkTimeApp.ui.native.setGroup(chapters);
-    const chapterNames = chaptersConfig.map((entry) => entry.id);
-    const chapterButtons = chapterNames.map((_, index) =>
-      button(chapters, "chapter-" + index, () => {
+      onCategoryChange(index) {
         chapter = index;
         save();
         render();
-      }),
-    );
-    const grid = node("div", "sokoban-levels game-level-grid", catalog.entries);
-    const levelButtons = Array.from({ length: 20 }, (_, index) =>
-      button(grid, "level-" + index, () => open(chapter * 20 + index)),
-    );
+      },
+      onSelectLevel(id) {
+        open(levels.findIndex((entry) => entry.id === id));
+      },
+    });
     const play = node("div", "sokoban-play", root);
     const sidebar = node("div", "sokoban-sidebar", play);
     sidebar.append(hud);
@@ -285,7 +278,7 @@ WorkTimeApp.games.register({
         choosing = true;
         save();
         render();
-        chapterButtons[chapter].focus();
+        catalog.focusCategory(chapter);
       }
     });
     // Keep level information above the controls in the shared game sidebar.
@@ -444,7 +437,7 @@ WorkTimeApp.games.register({
         root.dataset.skin =
           skins[choosing ? chapter : Math.floor(current / 20)];
         root.dataset.playing = String(!choosing);
-        catalog.page.hidden = !choosing;
+        catalog.setVisible(choosing);
         hud.hidden = choosing;
         play.hidden = choosing;
         choose.hidden = choosing;
@@ -453,39 +446,24 @@ WorkTimeApp.games.register({
           total: levels.length,
         });
         choose.actionLabel.textContent = t("choose");
-        catalog.setReturn(hasOpenGame ? () => open(current) : null);
-        catalog.refresh();
-        catalog.selectCategory(chapter);
-        chapters.setAttribute("aria-label", t("catalog"));
-        chapterButtons.forEach((element, index) => {
-          element.replaceChildren();
-          node("span", "sokoban-category-difficulty", element).textContent = t(
-            chapterNames[index],
-          );
-          node("span", "sokoban-category-scene", element).textContent = t(
-            chaptersConfig[index].skin,
-          );
-          element.setAttribute(
-            "aria-label",
-            t(chapterNames[index]) + " · " + t(chaptersConfig[index].skin),
-          );
-          element.setAttribute("aria-pressed", String(index === chapter));
-        });
-        const chapterLevels = levels.slice(chapter * 20, (chapter + 1) * 20);
-        levelButtons.forEach((element, index) => {
-          const number = chapter * 20 + index + 1;
-          const { id } = chapterLevels[index];
-          WorkTimeApp.games.paintLevelCard(element, {
-            number,
-            label: t("level", { n: number, total: levels.length }),
-            complete: !!completed[id],
-            draft: !!drafts[id]?.moves,
-            current: current === number - 1 && Object.hasOwn(drafts, id),
-          });
-          let motif = element.querySelector(".sokoban-card-motif");
-          if (!motif) motif = node("span", "sokoban-card-motif", element);
-          motif.replaceChildren();
-          sprite(motif, "goal");
+        catalog.update({
+          selectedCategoryId: chapter,
+          currentLevelId: hasOpenGame ? levels[current].id : null,
+          onReturn: hasOpenGame ? () => open(current) : null,
+          categories: chaptersConfig.map((entry, i) => ({
+            id: i,
+            order: i,
+            label: t(entry.id),
+            description: t(entry.skin),
+          })),
+          levels: levels.map((entry, i) => ({
+            id: entry.id,
+            categoryId: Math.floor(i / 20),
+            number: i + 1,
+            label: t("level", { n: i + 1, total: levels.length }),
+            completed: !!completed[entry.id],
+            hasDraft: !!drafts[entry.id]?.moves,
+          })),
         });
         undo.actionLabel.textContent = t("undo");
         restart.actionLabel.textContent = t("restart");
@@ -768,6 +746,7 @@ WorkTimeApp.games.register({
         stopMotion();
       },
       dispose() {
+        catalog.dispose();
         history.dispose();
         disposed = true;
         stopMotion();

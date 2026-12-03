@@ -356,10 +356,6 @@
   min-width: 8rem;
   width: 100%;
 }
-.tank-stage-page .game-level-page-header .tank-select {
-  width: 9rem;
-  flex: none;
-}
 .tank-stacked .tank-controls > .game-button {
   width: auto;
 }
@@ -408,22 +404,4 @@
   width: 100%;
   min-width: 0;
   padding-inline: 0;
-}
-.tank-stage-page .game-level-page-body {
-  grid-template-columns: minmax(0, 1fr);
-}
-.game-tank .tank-stage-grid {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-}
-.tank-stage-grid .tank-editor-card {
-  padding: 0.3rem;
-  font-family: inherit;
-  font-size: var(--ui-font-size, clamp(0.65rem, 1.6vw, 1rem));
-  line-height: 1.4;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.game-tank .tank-stage-page {
-  width: min(100%, 36rem);
 }

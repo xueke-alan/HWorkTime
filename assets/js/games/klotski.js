@@ -195,24 +195,19 @@ WorkTimeApp.games.register({
       if (index >= 0 && index < bank.length - 1) openLevel(bank[index + 1].id);
       else showChooser();
     }
-    const catalog = G.createLevelPage(root, "klotski-level-page", signal);
-    const chapterButtons = rules.groups.map((_, chapter) => {
-      const el = button(catalog.categories, "chapter-" + chapter, () => {
+    const catalog = G.createLevelPicker({
+      container: root,
+      id: "klotski-level-page",
+      signal,
+      onCategoryChange(chapter) {
         data.chapter = chapter;
         save();
         render();
-      });
-      el.dataset.klotskiChapter = String(chapter);
-      el.setAttribute("aria-controls", catalog.entries.id);
-      return el;
+      },
+      onSelectLevel(id) {
+        if (!paused && !disposed) openLevel(id);
+      },
     });
-    const filter = button(catalog.header, "classics", () => {
-      data.classics = !data.classics;
-      save();
-      render();
-    });
-    const progress = node("p", "klotski-progress", catalog.entries);
-    const grid = node("div", "klotski-levels game-level-grid", catalog.entries);
     const warning = node("p", "klotski-warning", root);
     warning.setAttribute("role", "status");
     const status = node("p", "game-sr-only", root);
@@ -446,7 +441,7 @@ WorkTimeApp.games.register({
       choosing = true;
       save();
       render();
-      chapterButtons[data.chapter].focus({ preventScroll: true });
+      catalog.focusCategory(data.chapter);
     }
     function openLevel(id) {
       tick();
@@ -617,73 +612,58 @@ WorkTimeApp.games.register({
     }
     function render() {
       playLayout.hidden = choosing;
-      catalog.page.hidden = !choosing;
+      catalog.setVisible(choosing);
       root.dataset.choosing = String(choosing);
-      catalog.refresh();
-      catalog.selectCategory(data.chapter + ":" + data.classics);
-      catalog.setReturn(
-        data.current
+      catalog.update({
+        selectedCategoryId: data.chapter,
+        currentLevelId: data.current,
+        onReturn: data.current
           ? () => {
               if (!paused && !disposed) openLevel(data.current);
             }
           : null,
-      );
-      chapterButtons.forEach((el, i) => {
-        el.replaceChildren();
-        node("strong", "", el).textContent = t("group", {
-          difficulty: t("difficulty" + rules.groups[i].difficulty),
-          number: rules.groups[i].part,
-        });
-        node("span", "", el).textContent = t("count", {
-          count: levels.filter((l) => l.chapter === i && data.completed[l.id])
-            .length,
-          total: levels.filter((l) => l.chapter === i).length,
-        });
-        el.setAttribute("aria-pressed", String(i === data.chapter));
-      });
-      filter.textContent = t("classics");
-      filter.setAttribute("aria-pressed", String(data.classics));
-      warning.textContent = failed ? t("saveFailed") : "";
-      if (choosing) {
-        const entries = levels.filter(
-          (l) =>
-            l.chapter === data.chapter &&
-            (!data.classics || l.classic !== undefined),
-        );
-        progress.textContent =
-          t("group", {
-            difficulty: t("difficulty" + rules.groups[data.chapter].difficulty),
-            number: rules.groups[data.chapter].part,
-          }) +
-          " · " +
-          t("count", {
-            count: entries.filter((l) => data.completed[l.id]).length,
-            total: entries.length,
-          });
-        grid.replaceChildren();
-        if (!entries.length)
-          node("p", "klotski-empty", grid).textContent = t("noClassics");
-        entries.forEach((entry) => {
-          const card = node("button", "game-button klotski-level", grid);
-          card.type = "button";
-          card.dataset.klotskiLevel = entry.id;
-          G.paintLevelCard(card, {
+        categories: rules.groups.map((group, i) => ({
+          id: i,
+          order: i,
+          label: t("group", {
+            difficulty: t("difficulty" + group.difficulty),
+            number: group.part,
+          }),
+          progress: {
+            completed: levels.filter(
+              (l) => l.chapter === i && data.completed[l.id],
+            ).length,
+            total: levels.filter((l) => l.chapter === i).length,
+          },
+        })),
+        levels: levels
+          .filter((entry) => !data.classics || entry.classic !== undefined)
+          .map((entry) => ({
+            id: entry.id,
+            categoryId: entry.chapter,
             number: levels.indexOf(entry) + 1,
+            title: entry.classic !== undefined ? title(entry) : "",
             label: title(entry),
-            complete: !!data.completed[entry.id],
-            draft: !!data.drafts[entry.id]?.started,
-            current: data.current === entry.id,
-          });
-          if (entry.classic !== undefined) {
-            node("span", "klotski-classic-name", card).textContent =
-              title(entry);
-          }
-          card.addEventListener("click", () => {
-            if (!paused && !disposed) openLevel(entry.id);
-          });
-        });
-        return;
-      }
+            completed: !!data.completed[entry.id],
+            hasDraft: !!data.drafts[entry.id]?.started,
+          })),
+        actions: [
+          {
+            id: "classics",
+            label: t("classics"),
+            pressed: data.classics,
+            run() {
+              data.classics = !data.classics;
+              save();
+              render();
+            },
+          },
+        ],
+        emptyText: t("noClassics"),
+        notice: failed ? t("saveFailed") : "",
+      });
+      warning.textContent = failed ? t("saveFailed") : "";
+      if (choosing) return;
       eyebrow.textContent = t("group", {
         difficulty: t("difficulty" + level().difficulty),
         number: rules.groups[level().chapter].part,
@@ -828,6 +808,7 @@ WorkTimeApp.games.register({
       if (state()?.started && !paused && visible && !drag) save();
     }, 1000);
     function dispose() {
+      catalog.dispose();
       if (disposed) return;
       tick();
       cancelDrag();

@@ -46,7 +46,21 @@
     "locale": "games",
     "style": "assets/css/game-menu.css",
     "runtime": "assets/js/ui/games-panel-runtime.min.js",
-    "scripts": ["assets/js/controllers/workspace-expansion.js"]
+    "scripts": ["assets/js/controllers/workspace-expansion.js"],
+    "offline": [
+      "assets/vendor/rive-trophy/bronze.riv",
+      "assets/vendor/rive-trophy/silver.riv",
+      "assets/vendor/rive-trophy/gold.riv",
+      "assets/vendor/rive-trophy/bronze.png",
+      "assets/vendor/rive-trophy/silver.png",
+      "assets/vendor/rive-trophy/gold.png",
+      "assets/vendor/rive-trophy/rive.wasm",
+      "assets/vendor/rive-trophy/file-data.js",
+      "licenses/rive-trophy.txt",
+      "licenses/rive-runtime.txt",
+      "licenses/canvas-confetti.txt",
+      "licenses/trophy-lettering-OFL.txt"
+    ]
   },
   "game-session": {
     "view": "src/games/session-views.ts",

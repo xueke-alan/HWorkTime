@@ -79,90 +79,27 @@ WorkTimeApp.games.register({
       return element;
     }
     const root = node(container, "section", "game-gomoku game-session");
-    const catalog = WorkTimeApp.games.createLevelPage(
-      root,
-      "gomoku-level-page",
-      signal,
-    );
-    const groups = ["easy", "medium", "hard", "ai"].map((name) => ({
-      name,
-      control: button(catalog.categories, name, () => {
-        group = name;
-        render();
-      }),
-      entries: node(catalog.entries, "div", "gomoku-levels game-level-grid"),
-    }));
-    const categoryDivider = node(
-      catalog.categories,
-      "div",
-      "gomoku-category-divider",
-    );
-    categoryDivider.setAttribute("role", "separator");
-    groups.find((entry) => entry.name === "ai").control.before(categoryDivider);
-    const levelButtons = levels.map((entry, index) =>
-      button(
-        groups.find(({ name }) => name === entry.group).entries,
-        entry.id,
-        (keyboard) => start(index, keyboard),
-      ),
-    );
-    const setup = groups.find((entry) => entry.name === "ai").entries;
-    setup.className = "gomoku-match-setup";
-    const setupTitle = node(setup, "h3", "gomoku-level-title");
     let selectedDifficulty = match.difficulty;
     let selectedForbidden = save.forbidden ?? false;
     let forbiddenNotice = null;
-    const difficultyOptions = node(setup, "div", "gomoku-difficulties");
-    WorkTimeApp.ui.native.setGroup(difficultyOptions);
-    const difficultyButtons = ["normal", "hard", "master"].map(
-      (difficulty) => ({
-        difficulty,
-        control: button(difficultyOptions, "difficulty-" + difficulty, () => {
-          selectedDifficulty = difficulty;
+    const catalog = WorkTimeApp.games.createLevelPicker({
+      container: root,
+      id: "gomoku-level-page",
+      signal,
+      onCategoryChange(name) {
+        if (!paused && !signal.aborted) {
+          group = name;
           render();
-        }),
-      }),
-    );
-    const forbiddenCard = node(setup, "div", "gomoku-forbidden-option");
-    const forbiddenLabel = node(forbiddenCard, "label", "gomoku-checkbox");
-    const check = node(forbiddenLabel, "span", "gomoku-check");
-    const forbidden = node(check, "input");
-    forbidden.type = "checkbox";
-    forbidden.dataset.gomokuOption = "forbidden";
-    forbidden.setAttribute("aria-describedby", "gomoku-forbidden-note");
-    check.append(WorkTimeApp.games.createIcon("check"));
-    const forbiddenName = node(forbiddenLabel, "span");
-    const forbiddenNote = node(forbiddenCard, "p", "gomoku-detail");
-    forbiddenNote.id = "gomoku-forbidden-note";
-    forbidden.addEventListener(
-      "change",
-      () => {
-        selectedForbidden = forbidden.checked;
-        save.forbidden = selectedForbidden;
-        persist();
-        render();
+        }
       },
-      { signal },
-    );
-    const startTitle = node(setup, "h4", "gomoku-start-title");
-    const startOptions = node(setup, "div", "gomoku-start-options");
-    const startButtons = [1, 2].map((human) => ({
-      human,
-      control: button(
-        startOptions,
-        human === 1 ? "start-black" : "start-red",
-        (keyboard) => {
-          match = {
-            difficulty: selectedDifficulty,
-            human,
-            forbidden: selectedForbidden,
-            path: [],
-          };
-          save.matchSession = archive.newMatchSession();
-          openMatch(keyboard);
-        },
-      ),
-    }));
+      onSelectLevel(id) {
+        if (!paused && !signal.aborted)
+          start(
+            levels.findIndex((entry) => entry.id === id),
+            true,
+          );
+      },
+    });
     function openMatch(keyboard) {
       settle();
       level = { id: "ai", group: "ai" };
@@ -176,7 +113,6 @@ WorkTimeApp.games.register({
       scheduleAI();
       if (keyboard) cells[focus].focus();
     }
-    const engineName = node(setup, "p", "gomoku-detail");
     const play = node(root, "div", "gomoku-play");
     const stage = node(play, "div", "gomoku-stage");
     const board = node(stage, "div", "gomoku-board");
@@ -339,9 +275,8 @@ WorkTimeApp.games.register({
       save.current = null;
       persist();
       render();
-      if (index < 0)
-        groups.find((entry) => entry.name === "ai").control.focus();
-      else levelButtons[index].focus();
+      if (index < 0) catalog.focusCategory("ai");
+      else catalog.focus(levels[index].id);
     });
     const warning = node(root, "p", "gomoku-warning");
     warning.setAttribute("role", "status");
@@ -679,15 +614,15 @@ WorkTimeApp.games.register({
       history?.render();
       matchHistory?.render();
       root.dataset.category = group;
-      catalog.setReturn(
-        returnLevel
+      catalog.update({
+        onReturn: returnLevel
           ? () =>
               returnLevel.id === "ai"
                 ? openMatch(true)
                 : start(levels.indexOf(returnLevel), true)
           : null,
-      );
-      catalog.page.hidden = !!level;
+      });
+      catalog.setVisible(!level);
       play.hidden = !level;
       root.dataset.playing = String(!!level);
       warning.hidden = !saveFailed && !forbiddenNotice;
@@ -696,46 +631,96 @@ WorkTimeApp.games.register({
         : t("saveFailed");
       (level ? feedback : root).append(warning);
       if (!level) {
-        setupTitle.textContent = t("ai");
-        forbidden.checked = selectedForbidden;
-        forbiddenName.textContent = t("forbidden");
-        forbiddenNote.textContent = t("forbiddenNote");
-        engineName.textContent = t("engineName");
-        difficultyOptions.setAttribute("aria-label", t("difficulty"));
-        difficultyButtons.forEach(({ difficulty, control }) => {
-          control.textContent = t("ai" + difficulty);
-          control.setAttribute(
-            "aria-pressed",
-            String(selectedDifficulty === difficulty),
-          );
-        });
-        startTitle.textContent = t("startMatch");
-        startButtons.forEach(({ human, control }) => {
-          control.replaceChildren();
-          const heading = node(control, "strong", "gomoku-start-heading");
-          heading.textContent = t("start");
-          const side = node(control, "span", "gomoku-start-side");
-          side.textContent = t(human === 1 ? "first" : "second");
-        });
-        catalog.refresh();
-        catalog.selectCategory(group);
-        catalog.categories.setAttribute("aria-label", t("categories"));
-        for (const entry of groups) {
-          entry.control.textContent = t(entry.name);
-          entry.control.setAttribute(
-            "aria-pressed",
-            String(entry.name === group),
-          );
-          entry.entries.hidden = entry.name !== group;
-        }
-        levelButtons.forEach((control, index) =>
-          WorkTimeApp.games.paintLevelCard(control, {
+        catalog.update({
+          selectedCategoryId: group,
+          currentLevelId: returnLevel?.id,
+          categories: ["easy", "medium", "hard", "ai"].map((name, i) => ({
+            id: name,
+            order: i,
+            label: t(name),
+          })),
+          levels: levels.map((entry, index) => ({
+            id: entry.id,
+            categoryId: entry.group,
             number: index + 1,
             label: t("level", { number: index + 1 }),
-            complete: Object.hasOwn(save.completed, levels[index].id),
-            draft: !!save.drafts[levels[index].id]?.path.length,
-          }),
-        );
+            completed: Object.hasOwn(save.completed, entry.id),
+            hasDraft: !!save.drafts[entry.id]?.path.length,
+          })),
+          sections:
+            group === "ai"
+              ? [
+                  {
+                    id: "ai",
+                    kind: "settings",
+                    title: t("ai"),
+                    description: t("engineName"),
+                    fields: [
+                      {
+                        id: "difficulty",
+                        label: t("difficulty"),
+                        value: selectedDifficulty,
+                        options: ["normal", "hard", "master"].map((value) => ({
+                          value,
+                          label: t("ai" + value),
+                        })),
+                        onChange(value) {
+                          selectedDifficulty = value;
+                          render();
+                        },
+                      },
+                      {
+                        id: "forbidden",
+                        kind: "toggle",
+                        label: t("forbidden"),
+                        value: selectedForbidden ? "on" : "off",
+                        options: [
+                          { value: "off", label: t("freestyle") },
+                          {
+                            value: "on",
+                            label: t("forbidden"),
+                            description: t("forbiddenNote"),
+                          },
+                        ],
+                        onChange(value) {
+                          selectedForbidden = value === "on";
+                          save.forbidden = selectedForbidden;
+                          persist();
+                          render();
+                        },
+                      },
+                    ],
+                  },
+                  {
+                    id: "start",
+                    kind: "settings",
+                    title: t("startMatch"),
+                    actions: [1, 2].map((human) => ({
+                      id: "start-" + human,
+                      label:
+                        t("start") +
+                        " · " +
+                        t(human === 1 ? "first" : "second"),
+                      run() {
+                        match = {
+                          difficulty: selectedDifficulty,
+                          human,
+                          forbidden: selectedForbidden,
+                          path: [],
+                        };
+                        save.matchSession = archive.newMatchSession();
+                        openMatch(true);
+                      },
+                    })),
+                  },
+                ]
+              : undefined,
+          notice: forbiddenNotice
+            ? t(forbiddenNotice)
+            : saveFailed
+              ? t("saveFailed")
+              : "",
+        });
         return;
       }
       title.textContent = t("level", { number: levels.indexOf(level) + 1 });
@@ -886,7 +871,7 @@ WorkTimeApp.games.register({
     signal.addEventListener("abort", settle, { once: true });
     matchHistory = WorkTimeApp.games.createCompletionHistory({
       root,
-      host: catalog.categories,
+      host: catalog.historyHost,
       playbackHost: controls,
       kind: "match",
       signal,
@@ -971,6 +956,7 @@ WorkTimeApp.games.register({
         scheduleAI();
       },
       dispose() {
+        catalog.dispose();
         history.dispose();
         matchHistory.dispose();
         settle();

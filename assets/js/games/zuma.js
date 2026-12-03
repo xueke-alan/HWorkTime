@@ -77,7 +77,7 @@ WorkTimeApp.games.register({
       chapter = state.design.chapter;
       stop();
       sync();
-      chapterButtons[chapter].focus({ preventScroll: true });
+      catalog.focusCategory(chapter);
     });
     stage.classList.add("zuma-stage");
     const warning = node(panel, "p");
@@ -150,53 +150,44 @@ WorkTimeApp.games.register({
         else schedule();
       },
     });
-    const catalog = G.createLevelPage(root, "zuma-levels", signal);
-    const chapterButtons = R.chapters.map((_, i) => {
-      const el = node(catalog.categories, "button", "game-button");
-      el.type = "button";
-      el.setAttribute("aria-controls", catalog.entries.id);
-      listen(el, "click", () => {
-        if (suspended || !selecting || chapter === i) return;
-        chapter = i;
+    const catalog = G.createLevelPicker({
+      container: root,
+      id: "zuma-levels",
+      signal,
+      onCategoryChange(index) {
+        if (suspended || !selecting || chapter === index) return;
+        chapter = index;
         renderCatalog();
-      });
-      return el;
-    });
-    const chapterHeading = node(catalog.entries, "h4", "zuma-course-heading");
-    const grid = node(catalog.entries, "div", "game-level-grid");
-    const cards = Array.from(
-      { length: Math.max(...R.chapters.map((c) => c.count)) },
-      (_, i) => {
-        const el = node(grid, "button", "game-button");
-        el.type = "button";
-        listen(el, "click", () => start(R.chapters[chapter].first + i));
-        return el;
       },
-    );
+      onSelectLevel(number) {
+        start(number);
+      },
+    });
     function renderCatalog() {
-      catalog.refresh();
-      catalog.setReturn(ready ? null : () => start("back"));
-      catalog.selectCategory(chapter, chapter);
-      chapterButtons.forEach((el, i) => {
-        const [name] = t("chapter" + i).split(" · ");
-        el.textContent =
-          name +
-          " · " +
-          t("range", { a: R.chapters[i].first, b: R.chapters[i].last });
-        el.setAttribute("aria-pressed", String(i === chapter));
-      });
-      chapterHeading.textContent = t("chapter" + chapter);
-      cards.forEach((el, i) => {
-        el.hidden = i >= R.chapters[chapter].count;
-        if (el.hidden) return;
-        const number = R.chapters[chapter].first + i;
-        G.paintLevelCard(el, {
-          number,
-          label: t("stage", { n: number }),
-          complete: number <= completed,
-          locked: number > nextLevel(),
-          current: number === (ready ? nextLevel() : state.level),
-        });
+      catalog.update({
+        selectedCategoryId: chapter,
+        currentLevelId: ready ? nextLevel() : state.level,
+        onReturn: ready ? null : () => start("back"),
+        categories: R.chapters.map((entry, i) => ({
+          id: i,
+          order: i,
+          label: t("chapter" + i).split(" · ")[0],
+          description: t("range", { a: entry.first, b: entry.last }),
+        })),
+        sections: [{ id: "levels", title: t("chapter" + chapter) }],
+        levels: R.chapters.flatMap((entry, i) =>
+          Array.from({ length: entry.count }, (_, index) => {
+            const number = entry.first + index;
+            return {
+              id: number,
+              number,
+              categoryId: i,
+              label: t("stage", { n: number }),
+              completed: number <= completed,
+              locked: number > nextLevel(),
+            };
+          }),
+        ),
       });
     }
     function makeRail(track, start = 0, end = track.length) {
@@ -257,7 +248,7 @@ WorkTimeApp.games.register({
         return;
       const fromCatalog = selecting;
       selecting = false;
-      catalog.page.hidden = true;
+      catalog.hide();
       layout.hidden = false;
       if (action !== "back") {
         if (typeof action === "number") reset(action, 0);
@@ -319,7 +310,7 @@ WorkTimeApp.games.register({
     }
     function sync() {
       layout.hidden = selecting;
-      catalog.page.hidden = !selecting;
+      catalog.setVisible(selecting);
       if (selecting) {
         renderCatalog();
         return;
@@ -923,6 +914,7 @@ WorkTimeApp.games.register({
         suspended = false;
       },
       dispose() {
+        catalog.dispose();
         disposed = true;
         stop();
         observer.disconnect();

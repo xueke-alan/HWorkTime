@@ -247,18 +247,21 @@ WorkTimeApp.games.register({
       return el;
     }
     const root = node(container, "section", "game-ball-sort game-session");
-    const catalog = games.createLevelPage(root, "ball-sort-levels", signal);
-    const chapters = Array.from({ length: rules.chapterCount }, (_, i) => {
-      const el = button(catalog.categories, () => {
+    const catalog = games.createLevelPicker({
+      container: root,
+      id: "ball-sort-levels",
+      signal,
+      onCategoryChange(i) {
+        if (paused || disposed) return;
         data.chapter = i;
         save();
         render();
-      });
-      el.setAttribute("aria-controls", catalog.entries.id);
-      return el;
+      },
+      onSelectLevel(id) {
+        if (!paused && !disposed)
+          openLevel(levels.find((entry) => entry.id === id));
+      },
     });
-    const grid = node(catalog.entries, "div", "game-level-grid");
-    const cards = levels.map((entry) => button(grid, () => openLevel(entry)));
     const play = node(root, "div", "ball-sort-play");
     const court = node(play, "div", "ball-sort-court");
     const scroller = node(court, "div", "ball-sort-scroller");
@@ -323,7 +326,7 @@ WorkTimeApp.games.register({
       selected = -1;
       save();
       render();
-      chapters[data.chapter].focus();
+      catalog.focusCategory(data.chapter);
     }
     function openLevel(entry) {
       stopFlight();
@@ -546,34 +549,33 @@ WorkTimeApp.games.register({
       help.refresh();
       warning.textContent = failed ? common("saveFailed") : "";
       warning.hidden = !failed;
-      catalog.page.hidden = !choosing;
+      catalog.setVisible(choosing);
       play.hidden = choosing;
       if (choosing) {
-        catalog.refresh();
-        catalog.setReturn(
-          level
+        catalog.update({
+          selectedCategoryId: data.chapter,
+          currentLevelId: level?.id,
+          onReturn: level
             ? () => {
                 if (!paused && !disposed) openLevel(level);
               }
             : null,
-        );
-        catalog.selectCategory(data.chapter, data.chapter);
-        chapters.forEach((el, i) => {
-          el.textContent = t("tier" + i);
-          el.setAttribute("aria-pressed", String(data.chapter === i));
-        });
-        cards.forEach((el, i) => {
-          el.hidden = rules.chapterFor(i) !== data.chapter;
-          if (el.hidden) return;
-          const id = levels[i].id,
-            draft = data.drafts[id];
-          games.paintLevelCard(el, {
+          categories: Array.from({ length: rules.chapterCount }, (_, i) => ({
+            id: i,
+            order: i,
+            label: t("tier" + i),
+          })),
+          levels: levels.map((entry, i) => ({
+            id: entry.id,
+            categoryId: rules.chapterFor(i),
             number: i + 1,
             label: common("level", { number: i + 1 }),
-            complete: !!data.completed[id],
-            draft: !!(draft?.path.length || draft?.revealed.length),
-            current: level?.id === id,
-          });
+            completed: !!data.completed[entry.id],
+            hasDraft: !!(
+              data.drafts[entry.id]?.path.length ||
+              data.drafts[entry.id]?.revealed.length
+            ),
+          })),
         });
         return;
       }
@@ -623,6 +625,7 @@ WorkTimeApp.games.register({
     }
     document.addEventListener("worktime:languagechange", render, { signal });
     function dispose() {
+      catalog.dispose();
       stopFlight();
       observer.disconnect();
       disposed = true;

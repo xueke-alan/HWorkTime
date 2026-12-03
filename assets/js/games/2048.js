@@ -386,7 +386,10 @@ WorkTimeApp.games.register({
         element.style.fontSize = counterSize;
       }
       root.dataset.mode = demonstrating ? "ai" : "manual";
-      WorkTimeApp.games.setIcon(ai, demonstrating ? "stop-circle" : "robot-2");
+      WorkTimeApp.games.setIcon(
+        ai,
+        demonstrating ? "stop-circle" : "robot-face",
+      );
       ai.dataset.hintText = t(demonstrating ? "aiStop" : "ai");
       ai.setAttribute("aria-label", t(demonstrating ? "aiStop" : "ai"));
       ai.setAttribute("aria-pressed", String(demonstrating));

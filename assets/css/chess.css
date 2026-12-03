@@ -10,40 +10,17 @@
 .game-chess [hidden] {
   display: none;
 }
-.chess-setup {
-  display: grid;
-  gap: 1rem;
-  max-width: 28rem;
-  margin: auto;
-  padding: 1rem;
-  position: relative;
-}
-.chess-setup h3,
 .chess-controls h3,
 .chess-status {
   margin: 0;
 }
-.chess-setup small,
 .chess-taken small {
   color: var(--muted);
 }
-.chess-choices,
 .chess-actions {
   display: flex;
   gap: 0.5rem;
   flex-wrap: wrap;
-}
-.chess-choices .game-button {
-  flex: 1;
-  min-height: 44px;
-}
-.chess-choices [aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--paper);
-}
-.chess-setup > .game-button {
-  justify-content: center;
-  min-height: 44px;
 }
 .chess-play {
   min-height: 100%;
@@ -220,8 +197,5 @@
   .chess-play {
     grid-template-columns: minmax(0, min(100%, 32rem));
     align-content: start;
-  }
-  .chess-setup {
-    padding: 0.5rem;
   }
 }

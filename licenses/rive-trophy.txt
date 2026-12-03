@@ -1,0 +1,13 @@
+Trophy Demonstration by HarrisonSimmonds
+https://rive.app/marketplace/8331-15961-trophy-demonstration/
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).
+https://creativecommons.org/licenses/by/4.0/
+
+Changes by HWorkTime: bronze, silver and gold palettes; matching particle
+colors; transparent artboard background; local playback and framing;
+replacement Copper / Silver / Gold vector lettering using Lilita One.
+Original artwork and animation remain credited to HarrisonSimmonds.
+
+Rive Canvas runtime (@rive-app/canvas 2.57.1) is MIT licensed.
+See rive-runtime.txt for its copyright and license notice.
+Lilita One outlines: see trophy-lettering-OFL.txt (SIL Open Font License).

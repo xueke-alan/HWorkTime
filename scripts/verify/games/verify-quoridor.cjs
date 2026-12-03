@@ -1,4 +1,5 @@
 "use strict";
+const { setupDouble } = require("../../lib/level-picker-view-double.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -234,17 +235,10 @@ function verifySession() {
     },
   };
   Object.assign(app.games, {
-    createLevelPage: () => ({
-      page: element(),
-      entries: element(),
-      categories: element(),
-      refresh: noop,
-      setReturn: noop,
-      selectCategory: noop,
-    }),
+    createGameSetup: (options) => setupDouble(options, element),
     createRestartPrompt(options) {
       prompt = options;
-      return { open: options.onOpen };
+      return { open: options.onOpen, isOpen: () => false };
     },
     createCompletionHistory(options) {
       playback = options;
@@ -270,7 +264,7 @@ function verifySession() {
   const resultImage = () => find("quoridor-result").children[0].children[0];
   const choose = (label) =>
     nodes
-      .find((el) => el.events.click && el.textContent === label)
+      .find((el) => el.events.click && !el.hidden && el.textContent === label)
       .events.click();
 
   const runTimer = () => {
@@ -282,7 +276,9 @@ function verifySession() {
   const click = (el) => el.events.click();
   let game = mount();
   choose("Hard");
-  click(find("quoridor-starts").children[1]);
+  click(
+    nodes.find((el) => el.dataset.pickerAction === "start--1" && !el.hidden),
+  );
   runTimer();
   const stale = latestWorker;
   click(find("quoridor-actions").children[0]);
@@ -299,7 +295,9 @@ function verifySession() {
   values.clear();
   game = mount();
   choose(app.data.locales.en["games.uttt.local"]);
-  click(find("quoridor-starts").children[2]);
+  click(
+    nodes.find((el) => el.dataset.pickerAction === "start-0" && !el.hidden),
+  );
   const slot = (i) => nodes.filter((el) => el.className === "quoridor-slot")[i];
   const cell = (i) => nodes.filter((el) => el.className === "quoridor-cell")[i];
   const placed = () => find("quoridor-walls").children;
@@ -461,7 +459,9 @@ function verifySession() {
   assert.equal(result.hidden, true);
 
   click(find("quoridor-actions").children[1]);
-  click(find("quoridor-starts").children[0]);
+  click(
+    nodes.find((el) => el.dataset.pickerAction === "start-1" && !el.hidden),
+  );
   winPath.forEach((action, turn) => {
     if (turn % 2 === 0) click(cell(action));
     else {

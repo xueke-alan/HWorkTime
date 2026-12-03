@@ -97,16 +97,16 @@ module.exports = function session(app, context, owner) {
     }),
   };
   Object.assign(app.games, {
-    createLevelPage: () => ({
-      page: element(),
-      entries: element(),
-      categories: element(),
-      refresh: noop,
-      setReturn: noop,
-      selectCategory: noop,
-    }),
-    paintLevelCard: (el, props) => {
-      el.card = props;
+    createLevelPicker: (options) => {
+      const picker =
+        require("../../lib/level-picker-view-double.cjs").pickerDouble(
+          options,
+          element,
+          (text) =>
+            Object.assign(element(), { textContent: text, nodeValue: text }),
+        );
+      cardGrid = picker.grid;
+      return picker;
     },
     createPauseCover: () => Object.assign(noop, { reset: noop }),
     createCelebration: () => ({ stop: noop, play: noop, dispose: noop }),
@@ -128,7 +128,6 @@ module.exports = function session(app, context, owner) {
       container: element(),
       signal: new AbortController().signal,
     });
-    cardGrid = byClass("game-level-grid");
     return game;
   }
   let game = mount();
@@ -313,11 +312,22 @@ module.exports = function session(app, context, owner) {
     assert.equal(cell(i).style["--reveal-color"] || "", "");
   click(byText("games.sudoku.choose"));
   const visibleCards = () => cardGrid.children.filter((card) => !card.hidden);
-  for (const n of [15, 20, 25]) {
-    click(byText(`${n}×${n} · 0/20`));
-    assert.equal(visibleCards().length, 20);
+  for (const [n, completed, total] of [
+    [5, 1, 15],
+    [10, 0, 15],
+    [15, 0, 30],
+    [20, 0, 30],
+    [25, 0, 30],
+  ]) {
+    click(byText(`${n}×${n} · ${completed}/${total}`));
+    assert.equal(visibleCards().length, total);
     assert.equal(save().size, n);
   }
+  click(visibleCards().at(-1));
+  assert.equal(save().current, "sundial");
+  assert.equal(board().children.length, 1 + 25 + 25 + 625);
+  event("keydown", 0, { key: "x" });
+  click(byText("games.sudoku.choose"));
   click(visibleCards()[0]);
   assert.equal(save().current, "octopus");
   assert.equal(board().children.length, 1 + 25 + 25 + 625);
@@ -355,6 +365,7 @@ module.exports = function session(app, context, owner) {
   assert.equal(save().current, "dragonfly");
   click(byText("games.sudoku.choose"));
   click(byText("30×30 · 0/30"));
+  assert.equal(visibleCards().length, 30);
   click(visibleCards()[0]);
   const mandala = app.data.nonogram.find((level) => level.id === "mandala");
   time += 1000;
@@ -363,7 +374,7 @@ module.exports = function session(app, context, owner) {
   assertPainting(mandala, false);
   assertRevealTiming(mandala);
   click(byText("games.sudoku.choose"));
-  click(byText("25×25 · 1/20"));
+  click(byText("25×25 · 1/30"));
   click(visibleCards()[1]);
   assert.equal(save().current, "dragonfly");
   game.dispose();

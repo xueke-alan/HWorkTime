@@ -593,7 +593,17 @@ async function unit() {
     return url.href;
   }
   failure = false;
-  assert.equal((await fetchAsset(detection)).status, 200);
+  const beforeModels = requests;
+  const warmed = await Promise.all([
+    fetchAsset(detection),
+    fetchAsset(detection),
+  ]);
+  assert(warmed.every((response) => response.status === 200));
+  assert.equal(
+    requests,
+    beforeModels + 1,
+    "Concurrent model requests share a download",
+  );
   const modelCache = stores.get("worktime-models-v1");
   assert(modelCache.has(modelKey(detection)));
   assert.equal(disk.size, 0);

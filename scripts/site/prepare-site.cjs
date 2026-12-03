@@ -4,11 +4,9 @@ const path = require("node:path");
 const { bundleSite } = require("./bundle-site.cjs");
 const { checkMotionPolicy } = require("./check-motion-policy.cjs");
 const { versionSite } = require("./version-site.cjs");
+const { createSiteStage, publishSite } = require("./publish-site.cjs");
 const root = path.resolve(__dirname, "../..");
-const site = path.join(root, "_site");
-// Only this fixed generated directory may be replaced.
-fs.rmSync(site, { recursive: true, force: true });
-fs.mkdirSync(site);
+const site = createSiteStage(root);
 for (const entry of [
   "index.html",
   "manifest.webmanifest",
@@ -75,4 +73,5 @@ fs.writeFileSync(
 );
 fs.writeFileSync(path.join(site, ".nojekyll"), "");
 checkMotionPolicy(site);
+publishSite(root, site);
 console.log("Prepared _site for GitHub Pages.");

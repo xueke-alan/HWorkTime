@@ -155,22 +155,7 @@ WorkTimeApp.games.register({
     });
     const controls = node("aside", "tank-controls game-controls", playfield);
     const stageHeading = node("h3", "tank-stage-title", controls);
-    const playerHost = node("div", "tank-select");
-    const playerLabel = node("label", "game-sr-only", playerHost);
-    playerLabel.id = "tank-players-label";
-    const players = node("select", "", playerHost);
-    players.id = "tank-players";
-    players.dataset.tankSelect = "players";
-    const solo = node("option", "", players);
-    solo.value = "1";
-    const duo = node("option", "", players);
-    duo.value = "2";
-    const playerPicker = WorkTimeApp.games.createSelect({
-      host: playerHost,
-      select: players,
-      label: playerLabel,
-      signal,
-    });
+    let playerCount = 1;
     function button(parent, key, fn, icon) {
       const el = node(
         "button",
@@ -191,41 +176,26 @@ WorkTimeApp.games.register({
         choosingStage = true;
         if (mode === "playing" && !paused) pause();
         sync();
-        stageButtons[selectedStage - 1].focus();
+        levels.focus(selectedStage);
       },
       "grid-4x4",
     );
     stagePicker.setAttribute("aria-controls", "tank-stage-page");
-    const levels = WorkTimeApp.games.createLevelPage(
-      root,
-      "tank-stage-page",
+    const stageCount = 35;
+    const levels = WorkTimeApp.games.createLevelPicker({
+      container: root,
+      id: "tank-stage-page",
       signal,
-    );
-    levels.header.append(playerHost);
-    const closeStages = levels.back;
-    closeStages.dataset.tankAction = "close-stages";
-    levels.setReturn(closeStagePage);
-    const stageGrid = node(
-      "div",
-      "game-level-grid tank-stage-grid",
-      levels.entries,
-    );
-    const stageButtons = Array.from({ length: 35 }, (_, index) => {
-      const number = index + 1;
-      return button(stageGrid, "stage-" + number, () => {
+      onReturn: closeStagePage,
+      onSelectLevel(number) {
         paintPauseCover.reset();
         selectedStage = number;
         mode = "ready";
         paused = false;
-        state = rules.create({
-          stage: selectedStage,
-          players: Number(players.value),
-        });
+        state = rules.create({ stage: selectedStage, players: playerCount });
         closeStagePage();
-      });
+      },
     });
-    levels.categories.remove();
-    levels.page.classList.add("tank-stage-page");
     function closeStagePage() {
       choosingStage = false;
       sync();
@@ -245,8 +215,6 @@ WorkTimeApp.games.register({
       sync();
     });
     sound.classList.add("game-icon-button");
-    const editor = button(stageGrid, "editor", openEditor);
-    editor.classList.add("tank-editor-card");
     const arena = node("div", "tank-arena", playfield);
     const board = node("div", "tank-board", arena);
     board.tabIndex = 0;
@@ -313,7 +281,7 @@ WorkTimeApp.games.register({
       mode = "ready";
       state = rules.create({
         stage: selectedStage,
-        players: Number(players.value),
+        players: playerCount,
       });
       sync();
     });
@@ -454,7 +422,7 @@ WorkTimeApp.games.register({
       clearInput();
       unlockAudio();
       state = rules.create({
-        players: Number(players.value),
+        players: playerCount,
         stage: selectedStage,
         custom: useCustom ? custom : null,
       });
@@ -471,7 +439,7 @@ WorkTimeApp.games.register({
       state = rules.next(state);
       mode = "playing";
       paused = false;
-      selectedStage = ((state.stage - 1) % stageButtons.length) + 1;
+      selectedStage = ((state.stage - 1) % stageCount) + 1;
       sync();
       tone("start");
       board.focus();
@@ -569,18 +537,11 @@ WorkTimeApp.games.register({
       if (signal.aborted) return;
       paintCounters();
       meters.forEach((m) => (m.label.textContent = t(m.key)));
-      const canSelect = mode === "ready" || mode === "over";
-      playerLabel.textContent = t("players");
-      solo.textContent = t("solo");
-      duo.textContent = t("duo");
-      players.disabled = !(canSelect || choosingStage);
-      playerPicker.sync();
       stagePicker.disabled = mode === "editor";
       stagePicker.setAttribute("aria-expanded", String(choosingStage));
-      levels.page.hidden = !choosingStage;
+      levels.setVisible(choosingStage);
       playfield.hidden = choosingStage;
       feedback.hidden = choosingStage;
-      levels.refresh();
       stageHeading.textContent = t("stageOption", { n: selectedStage });
       stagePicker.setAttribute(
         "aria-label",
@@ -589,17 +550,42 @@ WorkTimeApp.games.register({
           stageHeading.textContent,
       );
       stagePicker.dataset.hintText = stageHeading.textContent;
-      closeStages.setAttribute(
-        "aria-label",
-        WorkTimeApp.i18n.t("games.levelStatus.returnGame"),
-      );
-      stageButtons.forEach((element, index) => {
-        const number = index + 1;
-        WorkTimeApp.games.paintLevelCard(element, {
-          number,
-          label: t("stageOption", { n: number }),
-          current: number === selectedStage,
-        });
+      levels.update({
+        currentLevelId: selectedStage,
+        sections: [
+          {
+            id: "settings",
+            kind: "settings",
+            fields: [
+              {
+                id: "players",
+                label: t("players"),
+                value: playerCount,
+                options: [
+                  { value: 1, label: t("solo") },
+                  { value: 2, label: t("duo") },
+                ],
+                onChange(value) {
+                  changePlayers(value);
+                },
+              },
+            ],
+          },
+          { id: "levels" },
+        ],
+        actions: [
+          {
+            id: "editor",
+            label: t("editor"),
+            disabled: mode === "editor",
+            run: openEditor,
+          },
+        ],
+        levels: Array.from({ length: stageCount }, (_, index) => ({
+          id: index + 1,
+          number: index + 1,
+          label: t("stageOption", { n: index + 1 }),
+        })),
       });
       const isPaused = paused || suspended;
       pauseButton.disabled = mode !== "playing";
@@ -613,8 +599,6 @@ WorkTimeApp.games.register({
       sound.setAttribute("aria-label", sound.dataset.hintText);
       sound.setAttribute("aria-pressed", String(!muted));
       sound.innerHTML = `<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/>${muted ? '<path d="m16 9 5 6m0-6-5 6"/>' : '<path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>'}</g></svg>`;
-      editor.textContent = t("editor");
-      editor.disabled = mode === "editor";
       editorBar.hidden = mode !== "editor";
       touchBar.hidden = mode === "editor";
       brushes.forEach((b, i) => {
@@ -1220,17 +1204,18 @@ WorkTimeApp.games.register({
       if (mode === "playing" && !root.contains(e.relatedTarget)) pause();
     });
     listen(document, "worktime:languagechange", sync);
-    listen(players, "change", () => {
+    function changePlayers(value) {
+      playerCount = Number(value);
       if (choosingStage) {
         mode = "ready";
         paused = false;
       }
       state = rules.create({
-        players: Number(players.value),
+        players: playerCount,
         stage: selectedStage,
       });
       sync();
-    });
+    }
     listen(signal, "abort", () => {
       stop();
       clearInput();
@@ -1279,6 +1264,7 @@ WorkTimeApp.games.register({
         sync();
       },
       dispose() {
+        levels.dispose();
         if (disposed) return;
         save();
         disposed = true;

@@ -159,13 +159,40 @@ async function checkLayout(menu, context) {
         await trophies.evaluateAll((buttons) =>
           buttons.map((button) => button.dataset.tier),
         ),
-        ["bronze", "silver", "gold"],
+        ["bronze", "gold", "silver"],
       );
       assert.equal(await sidebar.locator('[data-unlocked="false"]').count(), 3);
       if (viewport.width === 320) {
-        const gold = trophies.last();
+        const gold = sidebar.locator('.game-menu-trophy[data-tier="gold"]');
         await gold.focus();
-        await page.getByRole("tooltip").filter({ hasText: "8192" }).waitFor();
+        await gold.hover();
+        assert.equal(await page.getByRole("tooltip").count(), 0);
+        await gold.click();
+        assert.equal(await trophies.count(), 3);
+        assert.equal(await gold.getAttribute("aria-pressed"), "true");
+        assert.equal(
+          await sidebar.locator(".game-menu-description").count(),
+          1,
+        );
+        assert.equal(await play.count(), 1);
+        assert.equal(
+          await sidebar.locator(".game-menu-intro").getAttribute("aria-hidden"),
+          "true",
+        );
+        assert.equal(
+          await sidebar
+            .locator(".game-menu-detail-header .game-menu-artwork")
+            .count(),
+          1,
+        );
+        assert.match(
+          await sidebar
+            .locator(".game-menu-trophy-condition")
+            .last()
+            .textContent(),
+          /8192/,
+        );
+        assert.equal(await sidebar.locator(".game-menu-detail h3").count(), 1);
         await page.evaluate(() => {
           const key = WorkTimeApp.services.gameArchive.keys["game-2048"];
           localStorage.setItem(
@@ -191,6 +218,15 @@ async function checkLayout(menu, context) {
           await sidebar.locator('[data-unlocked="true"]').count(),
           3,
         );
+        await gold.click();
+        assert.equal(await trophies.count(), 3);
+        await sidebar.locator('[data-game="game-2048"]').click();
+        assert.equal(await trophies.count(), 3);
+        assert.equal(
+          await sidebar.locator(".game-menu-trophy-condition").count(),
+          0,
+        );
+        assert.ok(await play.isVisible());
         await page.evaluate(() => {
           const key = WorkTimeApp.services.gameArchive.keys["game-2048"];
           localStorage.removeItem(key);

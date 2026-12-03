@@ -117,71 +117,27 @@ WorkTimeApp.games.register({
       return element;
     }
     const root = node(container, "section", "game-xiangqi game-session");
-    const catalog = WorkTimeApp.games.createLevelPage(
-      root,
-      "xiangqi-level-page",
+    const catalog = WorkTimeApp.games.createLevelPicker({
+      container: root,
+      id: "xiangqi-level-page",
       signal,
-    );
-    const categories = catalog.categories;
-    WorkTimeApp.ui.native.setGroup(categories);
-    const groups = [1, 2, 3, 4, 5, 6].map((group) => ({
-      group,
-      control: button(categories, "goal" + group, () => {
-        versus = false;
-        selectedGroup = group;
-        render();
-      }),
-      entries: node(catalog.entries, "div", "xiangqi-levels game-level-grid"),
-    }));
-    const levelButtons = levels.map((entry, index) =>
-      button(groups[groupFor(entry) - 1].entries, entry.id, (keyboard) =>
-        start(index, keyboard),
-      ),
-    );
-    groups.forEach(({ group, entries }) => {
-      entries.classList.toggle("xiangqi-named-levels", group >= 4);
+      onCategoryChange(id) {
+        if (paused || signal.aborted) return;
+        if (id === "ai") switchMode(true);
+        else {
+          versus = false;
+          selectedGroup = id;
+          render();
+        }
+      },
+      onSelectLevel(id) {
+        if (!paused && !signal.aborted)
+          start(
+            levels.findIndex((entry) => entry.id === id),
+            true,
+          );
+      },
     });
-    const divider = node(categories, "div", "xiangqi-category-divider");
-    divider.setAttribute("role", "separator");
-    const versusMode = button(categories, "versus", () => switchMode(true));
-    const setup = node(catalog.entries, "div", "xiangqi-versus-setup");
-    const setupTitle = node(setup, "h3", "xiangqi-setup-title");
-    const difficultyOptions = node(setup, "div", "xiangqi-difficulties");
-    WorkTimeApp.ui.native.setGroup(difficultyOptions);
-    const difficultyButtons = ["normal", "hard", "master"].map((value) => ({
-      value,
-      control: button(difficultyOptions, "difficulty-" + value, () => {
-        difficulty = value;
-        render();
-      }),
-    }));
-    const handicapSetup = node(setup, "div", "xiangqi-handicap-setup");
-    const handicapTitle = node(handicapSetup, "h4", "xiangqi-start-title");
-    const handicapOptions = node(handicapSetup, "div", "xiangqi-handicaps");
-    WorkTimeApp.ui.native.setGroup(handicapOptions);
-    const handicapButtons = ["R", "H", "C"].map((value) => ({
-      value,
-      control: button(handicapOptions, "handicap-" + value, () => {
-        if (handicaps.has(value)) handicaps.delete(value);
-        else handicaps.add(value);
-        render();
-      }),
-    }));
-    const handicapHint = node(handicapSetup, "p", "xiangqi-detail");
-    const startTitle = node(setup, "h4", "xiangqi-start-title");
-    const startOptions = node(setup, "div", "xiangqi-start-options");
-    const startButtons = [true, false].map((red) => ({
-      red,
-      control: button(
-        startOptions,
-        red ? "start-red" : "start-black",
-        (keyboard) => {
-          humanRed = red;
-          startVersus(keyboard);
-        },
-      ),
-    }));
-    const engineName = node(setup, "p", "xiangqi-detail");
     const play = node(root, "div", "xiangqi-play");
     const stage = node(play, "div", "xiangqi-stage");
     const captures = node(stage, "div", "xiangqi-captures");
@@ -291,7 +247,7 @@ WorkTimeApp.games.register({
         cancelSearch();
         level = null;
         render();
-        versusMode.focus();
+        catalog.focusCategory("ai");
         return;
       }
       cancelSearch();
@@ -301,7 +257,7 @@ WorkTimeApp.games.register({
       save.current = null;
       persist();
       render();
-      levelButtons[index].focus();
+      catalog.focus(levels[index].id);
     });
     const warning = node(root, "p", "xiangqi-warning");
     warning.setAttribute("role", "status");
@@ -915,38 +871,7 @@ WorkTimeApp.games.register({
       root.dataset.thinking = String(thinking || !!presentation?.waiting);
       root.dataset.plies = String(versus ? path.length : 0);
       root.dataset.category = versus ? "ai" : String(selectedGroup);
-      setupTitle.textContent = t("aiVersus");
-      engineName.textContent = t("engineName");
-      difficultyOptions.setAttribute("aria-label", t("aiDifficulty"));
-      difficultyButtons.forEach(({ value, control }) => {
-        control.textContent = t("ai" + value);
-        control.setAttribute("aria-pressed", String(difficulty === value));
-      });
-      handicapTitle.textContent = t("aiHandicap");
-      handicapOptions.setAttribute("aria-label", t("aiHandicap"));
-      handicapButtons.forEach(({ value, control }) => {
-        control.textContent = t("aiHandicap" + value);
-        control.setAttribute("aria-pressed", String(handicaps.has(value)));
-      });
-      handicapHint.textContent = t("aiHandicapHint", { limit: undoLimit });
-      startTitle.textContent = t("aiStartMatch");
-      startButtons.forEach(({ red, control }) => {
-        control.replaceChildren();
-        node(control, "strong", "xiangqi-start-heading").textContent =
-          t("aiStartButton");
-        node(control, "span", "xiangqi-start-side").textContent = t(
-          red ? "aiRed" : "aiBlack",
-        );
-      });
-      versusMode.textContent = t("aiVersus");
-      versusMode.setAttribute("aria-pressed", String(versus));
-      setup.hidden = !versus || !!level;
-      catalog.setReturn(
-        !versus && returnLevel
-          ? () => start(levels.indexOf(returnLevel), true)
-          : null,
-      );
-      catalog.page.hidden = !!level;
+      catalog.setVisible(!level);
       root.dataset.playing = String(!!level);
       play.hidden = !level;
       warning.hidden = !saveFailed;
@@ -958,28 +883,83 @@ WorkTimeApp.games.register({
         cancelCaptureAnimations();
         captureSource = null;
         captureHistory = [];
-        catalog.refresh();
-        catalog.selectCategory(versus ? "ai" : selectedGroup);
-        categories.setAttribute("aria-label", t("categories"));
-        for (const { group, control, entries } of groups) {
-          const active = !versus && group === selectedGroup;
-          control.textContent =
-            group >= 4
-              ? groupLabel(group).replace(/\s*([（(])/u, "\n$1")
-              : groupLabel(group);
-          control.setAttribute("aria-pressed", String(active));
-          entries.hidden = !active;
-        }
-        levelButtons.forEach((element, index) => {
-          const entry = levels[index];
-          const { id } = entry;
-          WorkTimeApp.games.paintLevelCard(element, {
+        catalog.update({
+          selectedCategoryId: versus ? "ai" : selectedGroup,
+          currentLevelId: returnLevel?.id,
+          onReturn:
+            !versus && returnLevel
+              ? () => start(levels.indexOf(returnLevel), true)
+              : null,
+          categories: [
+            ...[1, 2, 3, 4, 5, 6].map((group) => ({
+              id: group,
+              order: group,
+              label: groupLabel(group),
+            })),
+            { id: "ai", label: t("aiVersus") },
+          ],
+          levels: levels.map((entry, index) => ({
+            id: entry.id,
+            categoryId: groupFor(entry),
             number: index + 1,
-            text: entry.title,
+            title: entry.title,
             label: levelLabel(entry, index),
-            complete: Object.hasOwn(save.completed, id),
-            draft: !!save.drafts[id]?.path.length,
-          });
+            completed: Object.hasOwn(save.completed, entry.id),
+            hasDraft: !!save.drafts[entry.id]?.path.length,
+          })),
+          sections: versus
+            ? [
+                {
+                  id: "ai",
+                  kind: "settings",
+                  title: t("aiVersus"),
+                  description: t("engineName"),
+                  fields: [
+                    {
+                      id: "difficulty",
+                      label: t("aiDifficulty"),
+                      value: difficulty,
+                      options: ["normal", "hard", "master"].map((value) => ({
+                        value,
+                        label: t("ai" + value),
+                      })),
+                      onChange(value) {
+                        difficulty = value;
+                        render();
+                      },
+                    },
+                  ],
+                  actions: [
+                    ...["R", "H", "C"].map((value) => ({
+                      id: "handicap-" + value,
+                      label: t("aiHandicap" + value),
+                      pressed: handicaps.has(value),
+                      run() {
+                        if (handicaps.has(value)) handicaps.delete(value);
+                        else handicaps.add(value);
+                        render();
+                      },
+                    })),
+                  ],
+                },
+                {
+                  id: "start",
+                  kind: "settings",
+                  title: t("aiStartMatch"),
+                  description: t("aiHandicapHint", { limit: undoLimit }),
+                  actions: [true, false].map((red) => ({
+                    id: red ? "start-red" : "start-black",
+                    label:
+                      t("aiStartButton") + " · " + t(red ? "aiRed" : "aiBlack"),
+                    run() {
+                      humanRed = red;
+                      startVersus(true);
+                    },
+                  })),
+                },
+              ]
+            : undefined,
+          notice: saveFailed ? t("saveFailed") : "",
         });
         return;
       }
@@ -1397,7 +1377,7 @@ WorkTimeApp.games.register({
     );
     matchHistory = WorkTimeApp.games.createCompletionHistory({
       root,
-      host: categories,
+      host: catalog.historyHost,
       playbackHost: controls,
       kind: "match",
       signal,
@@ -1516,6 +1496,7 @@ WorkTimeApp.games.register({
         if (presentation) settle();
       },
       dispose() {
+        catalog.dispose();
         history.dispose();
         matchHistory.dispose();
         captureResize.disconnect();

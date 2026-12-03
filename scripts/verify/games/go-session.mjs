@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { setupDouble } from "../../lib/level-picker-view-double.cjs";
 // Drive the registered game with the same callbacks supplied by the game shell.
 export async function verifySession(app, context, load) {
   const noop = () => {};
@@ -54,15 +55,7 @@ export async function verifySession(app, context, load) {
     register(entry) {
       factory = entry;
     },
-    createLevelPage: () => ({
-      page: element(),
-      entries: element(),
-      categories: element(),
-      back: element(),
-      refresh: noop,
-      selectCategory: noop,
-      setReturn: noop,
-    }),
+    createGameSetup: (options) => setupDouble(options, element),
     createRestartPrompt: (opts) => ({
       isOpen: () => false,
       open() {

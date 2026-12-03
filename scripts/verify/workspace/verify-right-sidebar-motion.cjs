@@ -100,8 +100,16 @@ async function verify() {
   );
   overtimeContent.style.overflowY = "auto";
   const overtimeRow = add(overtimeContent, "", "field");
+  const overtimeDetails = add(
+    overtimeContent,
+    "overtime-details",
+    "overtime-detail-tabs",
+    300,
+    70,
+  );
   add(overtimeContent, "", "field", 425);
   const overtimeFooter = add(overtimeForm, "", "overtime-form-footer", 415, 80);
+  const overtimeError = add(overtimeFooter, "", "warnings", 420);
   const overtimeActions = add(overtimeFooter, "", "overtime-form-actions", 451);
   const agenda = add(content, "agendaEditor", "", 75, 420);
   const list = add(agenda, "agendaDayDetails", "", 75, 420);
@@ -138,6 +146,7 @@ async function verify() {
     scheduleRow,
     personalRow,
     ...overtimeContent.children,
+    overtimeError,
     overtimeActions,
     formRow,
   ])
@@ -337,12 +346,12 @@ async function verify() {
     personal,
     overtime,
     [personalRow, switcher],
-    [overtimeRow, overtimeActions],
+    [overtimeRow, overtimeDetails, overtimeError, overtimeActions],
   );
   await switchPage(
     overtime,
     schedule,
-    [overtimeRow, overtimeActions],
+    [overtimeRow, overtimeDetails, overtimeError, overtimeActions],
     [scheduleRow, switcher],
   );
   await switchPage(

@@ -31,11 +31,14 @@ let queue = Promise.resolve();
 export function recognizeScreenshot(
   screenshot: Screenshot,
   signal: AbortSignal,
+  onProgress?: (phase: "loading" | "recognizing") => void,
 ) {
   const task = queue.then(async () => {
     signal.throwIfAborted();
+    if (!engine) onProgress?.("loading");
     engine ??= await initialize();
     signal.throwIfAborted();
+    onProgress?.("recognizing");
     const image = new Blob([new Uint8Array(screenshot.bytes)], {
       type: "image/png",
     });

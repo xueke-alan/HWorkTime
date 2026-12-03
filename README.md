@@ -57,7 +57,7 @@
 
 通过 [HWorkTime 网站](https://xueke-alan.github.io/HWorkTime/) 访问。开发环境使用 pnpm，运行 `pnpm install --frozen-lockfile` 和 `pnpm run prepare:site` 构建 Pages 产物。
 
-构建后运行 `pnpm run preview:site` 预览 `_site/`。本地 Vite 预览每次刷新均读取当前构建，正式发布的站点支持离线打开。
+构建后运行 `pnpm run preview:site` 预览 `_site/`。构建先在 `.cache/site-build-*` 完成并检查，再替换 `_site/`，准备期间继续提供原站点；目录切换期间由 `.cache/preview-previous-site/` 提供脚本和样式。本地 Vite 预览每次刷新均读取当前构建；重建前的哈希模块和样式保留在本地 `.cache/preview-workspace/`，供仍打开的旧页面按需加载。这些缓存不随站点发布，关闭旧页面并停止预览后可删除。正式发布的站点支持离线打开。
 
 建议定期导出备份，更换浏览器或设备时通过备份迁移数据。
 
@@ -174,6 +174,8 @@ const { items, complete } = await kitchen.sample(6, { exclude: ["EK-00042"] });
 在「设置 → 常规 → 离线应用」中可下载或移除共享素材库。只下载记忆翻牌时，离线新局从随游戏提供的 24 张图中抽取。完整素材库按 63 个分卷下载、校验，并在重试时复用已完成的分卷。
 
 画稿来自 Google Emoji Kitchen。精选包内的「精选清单.csv」记录原图地址、组合键、编号及文件摘要。日常构建从仓库中的 WebP 生成下载分卷。可用 `python scripts/site/import-emoji-kitchen.py 精选包.zip --verify-site _site` 对照原清单校验发布产物。
+
+游戏奖杯使用 HarrisonSimmonds 的 [Trophy Demonstration](https://rive.app/marketplace/8331-15961-trophy-demonstration/)，按 CC BY 4.0 授权；本项目调整为金银铜配色、透明背景和本地交互播放。署名及改动说明见[奖杯许可](licenses/rive-trophy.txt)，Rive 运行时许可见 [MIT 许可](licenses/rive-runtime.txt)。命令行验证：`node scripts/verify/games/verify-rive-trophy.cjs`。
 
 ## 单词学习的本地词典
 

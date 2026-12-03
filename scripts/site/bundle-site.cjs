@@ -37,6 +37,7 @@ function bundleSite(root) {
       "assets/css",
       "assets/data",
       "assets/vendor/reader",
+      "assets/vendor/rive-trophy",
       "assets/vendor/pikafish",
       "assets/vendor/chess",
       "assets/vendor/planck",

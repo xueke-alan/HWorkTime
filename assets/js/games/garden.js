@@ -96,9 +96,9 @@ WorkTimeApp.games.register({
       stopMotion();
       confirming = false;
       choosing = true;
+      selectedRange = Math.floor(state.level / 10);
       render();
-      levelRanges.reveal(state.level);
-      levelButtons[state.level].focus();
+      levels.focus(state.level);
     });
     picker.setAttribute("aria-controls", "garden-level-page");
     const progress = node("div", "garden-progress game-sr-only", root);
@@ -108,28 +108,23 @@ WorkTimeApp.games.register({
     const board = node("div", "garden-board", stage);
     WorkTimeApp.ui.native.setGroup(board);
     const cover = node("section", "garden-cover", arena);
-    const levels = WorkTimeApp.games.createLevelPage(
-      root,
-      "garden-level-page",
+    let selectedRange = 0;
+    const levels = WorkTimeApp.games.createLevelPicker({
+      container: root,
+      id: "garden-level-page",
       signal,
-    );
-    const closeLevels = button(levels.header, "close-levels", closeLevelPage);
-    closeLevels.classList.add("game-icon-button");
-    closeLevels.append(WorkTimeApp.games.createIcon("close"));
-    const levelGrid = node(
-      "div",
-      "garden-level-grid game-level-grid",
-      levels.entries,
-    );
-    const levelButtons = Array.from({ length: rules.levelCount }, (_, level) =>
-      button(levelGrid, "level-" + level, () => {
-        if (level > unlocked()) return;
-        if (level === state.level && rules.phase(state, tiles) !== "won") {
+      onReturn: closeLevelPage,
+      onCategoryChange(index) {
+        selectedRange = index;
+        render();
+      },
+      onSelectLevel(level) {
+        if (paused || disposed || busy || level > unlocked()) return;
+        if (level === state.level && rules.phase(state, tiles) !== "won")
           closeLevelPage();
-        } else start(level, state.seed);
-      }),
-    );
-    const levelRanges = levels.addRanges(levelGrid);
+        else start(level, state.seed);
+      },
+    });
     function closeLevelPage() {
       choosing = false;
       render();
@@ -701,30 +696,30 @@ WorkTimeApp.games.register({
       picker.setAttribute("aria-expanded", String(choosing));
       root.dataset.choosing = String(choosing);
       play.hidden = choosing;
-      levels.page.hidden = !choosing;
+      levels.setVisible(choosing);
       header.hidden =
         field.hidden =
         trayBlock.hidden =
         footer.hidden =
           choosing;
-      levels.refresh();
-      closeLevels.setAttribute("aria-label", t("cancel"));
-      closeLevels.dataset.hintText = t("cancel");
+      levels.update({
+        selectedCategoryId: selectedRange,
+        currentLevelId: state.level,
+        categories: WorkTimeApp.games.levelRanges(rules.levelCount),
+        levels: Array.from({ length: rules.levelCount }, (_, level) => ({
+          id: level,
+          number: level + 1,
+          categoryId: Math.floor(level / 10),
+          label: t("levelLabel", { n: level + 1, stars: records[level] }),
+          locked: level > unlocked(),
+          hasDraft: level === state.level && phase !== "won" && !!removed.size,
+          stars: records[level],
+        })),
+      });
       picker.setAttribute(
         "aria-label",
         t("levelLabel", { n: state.level + 1, stars: records[state.level] }),
       );
-      const unlockedLevel = unlocked();
-      levelButtons.forEach((element, level) => {
-        WorkTimeApp.games.paintLevelCard(element, {
-          number: level + 1,
-          label: t("levelLabel", { n: level + 1, stars: records[level] }),
-          locked: level > unlockedLevel,
-          current: level === state.level,
-          draft: level === state.level && phase !== "won" && !!removed.size,
-          stars: records[level],
-        });
-      });
       progress.setAttribute("aria-label", t("progress"));
       progress.setAttribute("aria-valuemin", "0");
       progress.setAttribute("aria-valuemax", String(tiles.length));
@@ -942,6 +937,7 @@ WorkTimeApp.games.register({
         }
       },
       dispose() {
+        levels.dispose();
         if (disposed) return;
         stopMotion();
         save();

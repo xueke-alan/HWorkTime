@@ -68,12 +68,19 @@ WorkTimeApp.games.register({
       "section",
       "game-chinese-checkers game-session",
     );
-    const catalog = G.createLevelPage(
-      root,
-      "checkers-setup",
+    const catalog = G.createGameSetup({
+      container: root,
+      id: "checkers-setup",
       signal,
-      "games.reversi.setup",
-    );
+      visible: false,
+      actionAttribute: "data-checkers-action",
+      canInteract: () =>
+        !paused &&
+        !disposed &&
+        !signal.aborted &&
+        !history?.active &&
+        !prompt.isOpen(),
+    });
     function button(parent, action, callback) {
       const element = node(parent, "button", "game-button");
       element.type = "button";
@@ -94,37 +101,7 @@ WorkTimeApp.games.register({
       );
       return element;
     }
-    function selectMode(mode) {
-      setupMode = mode;
-      render();
-    }
-    const aiMode = button(catalog.categories, "ai", () => selectMode("ai"));
-    aiMode.setAttribute("aria-controls", catalog.entries.id);
-    const local = button(catalog.categories, "local", () =>
-      selectMode("local"),
-    );
-    const setup = node(catalog.entries, "div", "gomoku-match-setup");
-    const setupHeading = node(setup, "h3", "gomoku-level-title");
-    const description = node(setup, "p", "gomoku-detail");
-    const playerLabel = node(setup, "h4", "gomoku-start-title");
-    const playerChoices = node(setup, "div", "checkers-player-count");
-    const counts = [2, 3, 4, 5, 6];
-    const playerButtons = counts.map((n) =>
-      button(playerChoices, "players-" + n, () => {
-        players = n;
-        render();
-      }),
-    );
-    const difficultyLabel = node(setup, "h4", "gomoku-start-title");
-    const choices = node(setup, "div", "gomoku-difficulties");
     const levels = ["normal", "hard", "master"];
-    const difficultyButtons = levels.map((level) =>
-      button(choices, level, () => {
-        difficulty = level;
-        render();
-      }),
-    );
-    const startButton = button(setup, "start", () => start(setupMode));
     const play = node(root, "div", "gomoku-play");
     const stage = node(play, "div", "gomoku-stage");
     const frame = node(stage, "div", "checkers-frame");
@@ -274,7 +251,7 @@ WorkTimeApp.games.register({
       players = match.players ?? 2;
       setupMode = match.mode;
       render();
-      catalog.back.focus();
+      catalog.focusReturn();
     });
     const actionLabels = [
       [undo, "undo"],
@@ -462,42 +439,80 @@ WorkTimeApp.games.register({
       thinking.toggleAttribute("data-active", !!task);
       if (task) thinking.dataset.side = String(state.turn);
       root.dataset.playing = String(!setupOpen);
-      catalog.page.hidden = !setupOpen;
+      catalog.setVisible(setupOpen);
       play.hidden = setupOpen;
       warning.hidden = !saveFailed;
       warning.textContent = shared("saveFailed");
-      (setupOpen ? setup : feedback).append(warning);
+      feedback.append(warning);
       history?.render();
       if (setupOpen) {
-        catalog.refresh();
-        catalog.setReturn(
-          match
+        catalog.update({
+          title: WorkTimeApp.i18n.t("games.reversi.setup"),
+          categories: [
+            { id: "ai", label: shared("ai") },
+            { id: "local", label: t("local") },
+          ],
+          selectedCategoryId: setupMode,
+          onCategoryChange(mode) {
+            setupMode = mode;
+            render();
+          },
+          introduction: t("instructions"),
+          notice: saveFailed ? shared("saveFailed") : "",
+          onReturn: match
             ? () => {
                 setupOpen = false;
                 advance();
                 cells[focus].focus();
               }
             : null,
-        );
-        const ai = setupMode === "ai";
-        aiMode.textContent = shared("ai");
-        setupHeading.textContent = ai ? shared("ai") : t("local");
-        aiMode.setAttribute("aria-pressed", String(ai));
-        local.setAttribute("aria-pressed", String(!ai));
-        local.textContent = t("local");
-        description.textContent = t("instructions");
-        playerLabel.textContent = t("playerCount");
-        for (const [i, el] of playerButtons.entries()) {
-          el.textContent = t("players", { count: counts[i] });
-          el.setAttribute("aria-pressed", String(players === counts[i]));
-        }
-        difficultyLabel.hidden = choices.hidden = !ai;
-        difficultyLabel.textContent = shared("difficulty");
-        for (const [i, el] of difficultyButtons.entries()) {
-          el.textContent = shared("ai" + levels[i]);
-          el.setAttribute("aria-pressed", String(levels[i] === difficulty));
-        }
-        startButton.textContent = shared("startMatch");
+          sections: [
+            {
+              id: "match",
+              kind: "settings",
+              fields: [
+                {
+                  id: "players",
+                  label: t("playerCount"),
+                  value: players,
+                  options: [2, 3, 4, 5, 6].map((count) => ({
+                    id: "players-" + count,
+                    value: count,
+                    label: t("players", { count }),
+                  })),
+                  onChange(value) {
+                    players = value;
+                    render();
+                  },
+                },
+                ...(setupMode === "ai"
+                  ? [
+                      {
+                        id: "difficulty",
+                        label: shared("difficulty"),
+                        value: difficulty,
+                        options: levels.map((value) => ({
+                          value,
+                          label: shared("ai" + value),
+                        })),
+                        onChange(value) {
+                          difficulty = value;
+                          render();
+                        },
+                      },
+                    ]
+                  : []),
+              ],
+              actions: [
+                {
+                  id: "start",
+                  label: shared("startMatch"),
+                  run: () => start(setupMode),
+                },
+              ],
+            },
+          ],
+        });
         return;
       }
       const ai = match.mode === "ai";
@@ -568,7 +583,7 @@ WorkTimeApp.games.register({
     }
     history = G.createCompletionHistory({
       root,
-      host: catalog.categories,
+      host: catalog.historyHost,
       playbackHost: controls,
       kind: "match",
       signal,

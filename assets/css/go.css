@@ -10,29 +10,14 @@
 .game-go [hidden] {
   display: none;
 }
-.go-options,
 .go-controls {
   display: flex;
   flex-direction: column;
   gap: 1rem;
 }
-.go-options {
-  padding: 1rem;
-  max-width: 36rem;
-}
-.go-options p,
-.go-options h4,
 .go-controls h3,
 .go-controls p {
   margin: 0;
-}
-.go-options h4 {
-  margin-bottom: 0.4rem;
-}
-.go-options .game-button[aria-pressed="true"],
-.game-go .game-level-categories .game-button[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--paper);
 }
 .go-play {
   display: grid;

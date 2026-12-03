@@ -11,6 +11,7 @@ const postcss = require("postcss");
 const { extraGameAssets } = require("../lib/offline-resources.cjs");
 const root = path.resolve(__dirname, "../..");
 function prepareAssets({ check = false } = {}) {
+  require("../lib/trophy-rive.cjs").prepareTrophies(root, { check });
   function write(relative, source) {
     const file = path.join(root, relative);
     if (fs.existsSync(file) && fs.readFileSync(file, "utf8") === source) return;
@@ -195,6 +196,7 @@ function prepareAssets({ check = false } = {}) {
     "WorkTimeApp.games.goFileResources=" + JSON.stringify(fileGo) + ";\n",
   );
   const games = [
+    "hanzi-search",
     "mahjong",
     "2048",
     "twenty-four",
@@ -496,6 +498,7 @@ function prepareAssets({ check = false } = {}) {
         "services/emoji-kitchen",
         "auto-backup-folder-loader",
         "services/pwa-install",
+        "services/ocr-prefetch",
         "indexed-storage",
         "imports",
         "backup",
@@ -795,6 +798,7 @@ function prepareAssets({ check = false } = {}) {
     "media",
     "oa",
     "additions",
+    "hanzi-search",
     "offline-applications",
     "twenty-four",
     "gem-match",

@@ -27,13 +27,37 @@ declare global {
     games: {
       list(): import("./games/menu").MenuEntry[];
       createIcon(icon: string): Element;
+      createLevelPicker: typeof import("./games/level-picker/mount").createLevelPicker;
+      createGameSetup: typeof import("./games/level-picker/mount").createGameSetup;
+      levelRanges: typeof import("./games/level-picker/model").makeRanges;
     };
     ui: {
+      sidebarRowMotion: {
+        timing: {
+          distance: number;
+          headingDistance: number;
+          leave: number;
+          enter: number;
+          easing: string;
+        };
+        staggerDelay(index: number, count: number): number;
+        paintedPose(style: CSSStyleDeclaration): {
+          opacity: string;
+          translate: string;
+        };
+      };
       animationCompat?: {
         animate(
           element: HTMLElement,
           frames: Keyframe[],
           options: KeyframeAnimationOptions & { duration: number },
+          startTime?: number | null,
+        ): { finished: Promise<void>; cancel(): void };
+        animateHeld(
+          element: HTMLElement,
+          frames: Keyframe[],
+          options: KeyframeAnimationOptions & { duration: number },
+          startTime?: number | null,
         ): { finished: Promise<void>; cancel(): void };
       };
       revealSidebarRows?: (
@@ -79,6 +103,7 @@ declare global {
       mountPauseContent: typeof import("./games/Results").mountPauseContent;
       mountRestartContent: typeof import("./games/Results").mountRestartContent;
       mountGameResult: typeof import("./games/Results").mountGameResult;
+      mountHanziSearchRating: typeof import("./games/Results").mountHanziSearchRating;
       mountBrushResult: typeof import("./games/Results").mountBrushResult;
       createGameHelp: typeof import("./games/Help").createGameHelp;
       mountReplayHistory: typeof import("./games/ReplayHistory").mountReplayHistory;
@@ -117,7 +142,10 @@ declare global {
       mountTyping: typeof import("./typing/mount").mountTyping;
       renderGameMenu: typeof import("./games/menu").renderGameMenu;
     };
-    data: { locales: Record<string, Record<string, string>> };
+    data: {
+      locales: Record<string, Record<string, string>>;
+      trophyRive?: Record<string, string>;
+    };
     domain: {
       preferences: { themes: { id: string; name: string; color: string }[] };
     };
@@ -126,6 +154,9 @@ declare global {
         get(id: string): EmojiKitchenPicture;
         describe(id: string): Promise<EmojiKitchenDescription>;
         starterOnly(): Promise<boolean>;
+        sampleLookalikes(options?: {
+          random?: () => number;
+        }): Promise<EmojiKitchenDescription[]>;
         sample(
           count: number,
           options?: {
@@ -162,6 +193,7 @@ declare global {
           target: number;
           requirementKey: string;
           unlocked: boolean;
+          earnedAt?: number;
         }[];
       };
       backup: {
@@ -208,7 +240,7 @@ declare global {
       preference: string;
       language: string;
       readonly locale: string;
-      t(key: string, values?: Record<string, string>): string;
+      t(key: string, values?: Record<string, string | number>): string;
     };
   };
 }

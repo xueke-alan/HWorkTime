@@ -46,12 +46,14 @@ WorkTimeApp.games.register({
       return el;
     }
     const root = node(container, "section", "game-go game-session");
-    const setup = G.createLevelPage(
-      root,
-      "go-setup",
+    const setup = G.createGameSetup({
+      container: root,
+      id: "go-setup",
       signal,
-      "games.reversi.setup",
-    );
+      visible: false,
+      actionAttribute: "data-go-action",
+      canInteract: () => active() && !prompt.isOpen(),
+    });
     const labels = [];
     function label(el, key) {
       labels.push([el, key]);
@@ -70,58 +72,6 @@ WorkTimeApp.games.register({
       );
       return el;
     }
-    function choices(parent, values, key, current, update) {
-      return values.map((value) => {
-        const el = button(parent, String(value), key(value), () => {
-          update(value);
-          render();
-        });
-        return () =>
-          el.setAttribute("aria-pressed", String(value === current()));
-      });
-    }
-    const modeButtons = choices(
-      setup.categories,
-      ["ai", "local"],
-      (m) => (m === "ai" ? "gomoku.ai" : "reversi.local"),
-      () => setupMode,
-      (mode) => {
-        setupMode = mode;
-      },
-    );
-    const options = node(setup.entries, "div", "go-options");
-    label(node(options, "p"), "go.description");
-    label(node(options, "h4"), "go.size");
-    const sizes = choices(
-      node(options, "div", "go-actions"),
-      [19, 13, 9],
-      (s) => "go.size" + s,
-      () => size,
-      (s) => {
-        size = s;
-      },
-    );
-    const aiOptions = node(options, "div");
-    label(node(aiOptions, "h4"), "gomoku.difficulty");
-    const difficulties = choices(
-      node(aiOptions, "div", "go-actions"),
-      ["easy", "normal", "hard"],
-      (d) => "go." + d,
-      () => difficulty,
-      (d) => {
-        difficulty = d;
-      },
-    );
-    const starts = node(options, "div", "go-actions");
-    const startBlack = button(starts, "black", "gomoku.first", () =>
-      newMatch(1),
-    );
-    const startWhite = button(starts, "white", "gomoku.second", () =>
-      newMatch(2),
-    );
-    const startLocal = button(starts, "start", "gomoku.startMatch", () =>
-      newMatch(1),
-    );
     const play = node(root, "div", "go-play");
     const stage = node(play, "div", "go-stage");
     const board = node(stage, "div", "go-board");
@@ -177,7 +127,7 @@ WorkTimeApp.games.register({
       size = match.size;
       difficulty = match.difficulty;
       render();
-      setup.back.focus();
+      setup.focusReturn();
     });
     const warning = label(node(root, "p", "go-warning"), "gomoku.saveFailed");
     let pendingHuman;
@@ -188,16 +138,10 @@ WorkTimeApp.games.register({
       onCancel: advance,
       onConfirm: () => start(pendingHuman),
     });
-    function newMatch(human) {
+    function newMatch(human, source) {
       pendingHuman = human;
       if (match && state.status !== "won" && match.path.length)
-        prompt.open(
-          human === 2
-            ? startWhite
-            : setupMode === "local"
-              ? startLocal
-              : startBlack,
-        );
+        prompt.open(source);
       else start(human);
     }
     function start(human) {
@@ -359,30 +303,91 @@ WorkTimeApp.games.register({
     );
     function render() {
       for (const [el, key] of labels) el.textContent = tr(key);
-      warning.hidden = !saveFailed;
-      setup.page.hidden = !setupOpen;
+      warning.hidden = setupOpen || !saveFailed;
+      setup.setVisible(setupOpen);
       play.hidden = setupOpen;
       history?.render();
       if (setupOpen) {
-        setup.refresh();
-        setup.selectCategory(setupMode, Number(setupMode === "local"));
-        setup.setReturn(
-          match
+        setup.update({
+          title: tr("reversi.setup"),
+          categories: [
+            { id: "ai", label: tr("gomoku.ai"), order: 0 },
+            { id: "local", label: tr("reversi.local"), order: 1 },
+          ],
+          selectedCategoryId: setupMode,
+          onCategoryChange(mode) {
+            setupMode = mode;
+            render();
+          },
+          introduction: t("description"),
+          notice: saveFailed ? tr("gomoku.saveFailed") : "",
+          onReturn: match
             ? () => {
                 setupOpen = false;
                 advance();
                 cells[focus].focus();
               }
             : null,
-        );
-        [...modeButtons, ...sizes, ...difficulties].forEach((update) =>
-          update(),
-        );
-        aiOptions.hidden =
-          startBlack.hidden =
-          startWhite.hidden =
-            setupMode === "local";
-        startLocal.hidden = setupMode !== "local";
+          sections: [
+            {
+              id: "match",
+              kind: "settings",
+              fields: [
+                {
+                  id: "size",
+                  label: t("size"),
+                  value: size,
+                  options: [19, 13, 9].map((value) => ({
+                    value,
+                    label: t("size" + value),
+                  })),
+                  onChange(value) {
+                    size = value;
+                    render();
+                  },
+                },
+                ...(setupMode === "ai"
+                  ? [
+                      {
+                        id: "difficulty",
+                        label: tr("gomoku.difficulty"),
+                        value: difficulty,
+                        options: ["easy", "normal", "hard"].map((value) => ({
+                          value,
+                          label: t(value),
+                        })),
+                        onChange(value) {
+                          difficulty = value;
+                          render();
+                        },
+                      },
+                    ]
+                  : []),
+              ],
+              actions:
+                setupMode === "ai"
+                  ? [
+                      {
+                        id: "black",
+                        label: tr("gomoku.first"),
+                        run: (source) => newMatch(1, source),
+                      },
+                      {
+                        id: "white",
+                        label: tr("gomoku.second"),
+                        run: (source) => newMatch(2, source),
+                      },
+                    ]
+                  : [
+                      {
+                        id: "start",
+                        label: tr("gomoku.startMatch"),
+                        run: (source) => newMatch(1, source),
+                      },
+                    ],
+            },
+          ],
+        });
         return;
       }
       if (cells.length !== state.board.length) buildBoard(state.size);
@@ -472,7 +477,7 @@ WorkTimeApp.games.register({
     }
     history = G.createCompletionHistory({
       root,
-      host: setup.categories,
+      host: setup.historyHost,
       playbackHost: controls,
       kind: "match",
       signal,

@@ -68,10 +68,15 @@ WorkTimeApp.games.register({
       return el;
     };
     const root = node(container, "section", "game-jungle game-session");
-    const catalog = G.createLevelPage(root, "jungle-level-page", signal);
-    const setup = node(catalog.entries, "section", "jungle-setup");
-    const heading = node(setup, "h3", "jungle-heading");
-    const intro = node(setup, "p", "jungle-detail");
+    const catalog = G.createGameSetup({
+      container: root,
+      id: "jungle-level-page",
+      signal,
+      visible: false,
+      actionAttribute: "data-jungle-action",
+      returnControlId: "continue",
+      canInteract: () => !paused && !signal.aborted && !matchHistory?.active,
+    });
     const buttons = [];
     function button(parent, action, label, callback) {
       const el = node(parent, "button", "game-button");
@@ -88,56 +93,6 @@ WorkTimeApp.games.register({
       return el;
     }
     let draft = { ...options };
-    function choices(parent, label, values, field) {
-      const group = node(parent, "fieldset", "jungle-options");
-      const legend = node(group, "legend", "jungle-label");
-      const controls = node(group, "div", "jungle-choice-row");
-      const items = values.map(([value, name]) => ({
-        value,
-        control: button(controls, field + "-" + value, name, () => {
-          draft[field] = value;
-          if (field === "human") {
-            startMatch();
-            return;
-          }
-          render();
-        }),
-      }));
-      return { group, legend, label, items, field };
-    }
-    const modes = choices(
-      setup,
-      "mode",
-      [
-        ["ai", "ai"],
-        ["local", "local"],
-      ],
-      "mode",
-    );
-    for (const { control } of modes.items) catalog.categories.append(control);
-    modes.group.remove();
-    const difficulties = choices(
-      setup,
-      "difficulty",
-      [
-        ["easy", "easy"],
-        ["normal", "normal"],
-        ["hard", "hard"],
-      ],
-      "difficulty",
-    );
-    const sides = choices(
-      setup,
-      "side",
-      [
-        [1, "first"],
-        [-1, "second"],
-      ],
-      "human",
-    );
-    const engineLabel = node(setup, "p", "jungle-detail");
-    const setupActions = node(setup, "div", "jungle-actions");
-    button(setupActions, "start", "start", startMatch);
     function startMatch() {
       announcedTiers = [];
       matchSave.matchSession = archive.newMatchSession();
@@ -158,8 +113,6 @@ WorkTimeApp.games.register({
       render();
       scheduleAI();
     }
-    const back = catalog.back;
-    back.dataset.jungleAction = "continue";
     const play = node(root, "div", "jungle-play");
     const stage = node(play, "div", "jungle-stage");
     const board = node(stage, "div", "jungle-board");
@@ -817,15 +770,74 @@ WorkTimeApp.games.register({
     }
     function render() {
       matchHistory?.render();
-      catalog.page.hidden = !setupOpen || rulesOpen;
+      catalog.setVisible(setupOpen && !rulesOpen);
       play.hidden = setupOpen || rulesOpen;
       rulesDialog.hidden = !rulesOpen;
       root.dataset.rulesOpen = String(rulesOpen);
-      catalog.refresh();
-      catalog.setReturn(active ? returnToMatch : null);
-      if (setupOpen) catalog.selectCategory(draft.mode);
-      heading.textContent = t(draft.mode);
-      intro.textContent = t("intro");
+      if (setupOpen && !rulesOpen) {
+        const ai = draft.mode === "ai";
+        catalog.update({
+          title: t("settings"),
+          categories: ["ai", "local"].map((id) => ({
+            id,
+            controlId: "mode-" + id,
+            label: t(id),
+          })),
+          selectedCategoryId: draft.mode,
+          onCategoryChange(mode) {
+            draft.mode = mode;
+            render();
+          },
+          introduction: t("intro"),
+          notice: failed ? t("saveError") : "",
+          onReturn: active ? returnToMatch : null,
+          sections: [
+            {
+              id: "match",
+              kind: "settings",
+              fields: ai
+                ? [
+                    {
+                      id: "difficulty",
+                      label: t("difficulty"),
+                      value: draft.difficulty,
+                      options: ["easy", "normal", "hard"].map((value) => ({
+                        id: "difficulty-" + value,
+                        value,
+                        label: t(value),
+                      })),
+                      onChange(value) {
+                        draft.difficulty = value;
+                        render();
+                      },
+                    },
+                  ]
+                : [],
+              actionLabel: ai ? t("side") : undefined,
+              actions: ai
+                ? [1, -1].map((human) => ({
+                    id: "human-" + human,
+                    label: t(human === 1 ? "first" : "second"),
+                    description: t("startShort"),
+                    run() {
+                      draft.human = human;
+                      startMatch();
+                    },
+                  }))
+                : [{ id: "start", label: t("start"), run: startMatch }],
+            },
+            ...(ai
+              ? [
+                  {
+                    id: "engine",
+                    kind: "settings",
+                    description: t("engineName"),
+                  },
+                ]
+              : []),
+          ],
+        });
+      }
       for (const { el, label } of buttons) el.textContent = t(label);
       for (const [control, label, icon] of [
         [undo, "undo", "undo"],
@@ -844,35 +856,8 @@ WorkTimeApp.games.register({
       );
       rotate.setAttribute("aria-pressed", String(landscape));
       rotate.disabled = rotating;
-      for (const group of [modes, difficulties, sides]) {
-        group.legend.textContent = t(group.label);
-        for (const { value, control } of group.items)
-          control.setAttribute(
-            "aria-pressed",
-            String(draft[group.field] === value),
-          );
-      }
-      difficulties.group.hidden =
-        sides.group.hidden =
-        engineLabel.hidden =
-          draft.mode !== "ai";
-      engineLabel.textContent = t("engineName");
       engineFailure.hidden = !engineError;
       engineFailureText.textContent = t("engineError");
-      setupActions.hidden = draft.mode === "ai";
-      for (const { value, control } of sides.items) {
-        control.removeAttribute("aria-pressed");
-        control.replaceChildren();
-        node(control, "span", "jungle-start-side").textContent = t(
-          value === 1 ? "first" : "second",
-        );
-        node(control, "span", "jungle-start-label").textContent =
-          t("startShort");
-        control.setAttribute(
-          "aria-label",
-          t(value === 1 ? "first" : "second") + " · " + t("startShort"),
-        );
-      }
       matchTitle.textContent = t(options.mode);
       matchDetail.textContent =
         options.mode === "ai"
@@ -931,7 +916,7 @@ WorkTimeApp.games.register({
         el.setAttribute("aria-label", el.dataset.hintText);
         el.setAttribute("role", "img");
       });
-      error.hidden = !failed || rulesOpen;
+      error.hidden = !failed || setupOpen || rulesOpen;
       error.textContent = t("saveError");
       const flipped = options.mode === "ai" && options.human === -1;
       root.dataset.orientation = landscape ? "landscape" : "portrait";
@@ -1155,7 +1140,7 @@ WorkTimeApp.games.register({
     signal.addEventListener("abort", cancel, { once: true });
     matchHistory = G.createCompletionHistory({
       root,
-      host: catalog.categories,
+      host: catalog.historyHost,
       playbackHost: controls,
       kind: "match",
       signal,

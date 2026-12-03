@@ -88,6 +88,62 @@ async function unit() {
   const group = app.data.sudoku.groups[0],
     puzzle = group.puzzles[0];
 
+  {
+    const datesStorage = memory();
+    const datesOwner = S.create(() => datesStorage);
+    const key = S.keys["game-2048"];
+    const session = datesOwner.session();
+    const save = {
+      version: 1,
+      state: {
+        board: [2, 2, ...Array(14).fill(0)],
+        score: 0,
+        continued: false,
+      },
+      best: 0,
+      previous: null,
+      achievements: ["bronze"],
+    };
+    datesStorage.setItem(key, "{");
+    session.setItem(key, JSON.stringify(save));
+    const first = datesOwner.achievements("game-2048")[0].earnedAt;
+    assert.ok(
+      Number.isFinite(first) && first > 0,
+      "New trophies record their date",
+    );
+    session.setItem(key, JSON.stringify(save));
+    assert.equal(
+      datesOwner.achievements("game-2048")[0].earnedAt,
+      first,
+      "Repeated saves retain the first award date",
+    );
+    const saved = JSON.parse(datesStorage.getItem(key));
+    assert.equal(
+      S.normalize("game-2048", saved).achievementDates.bronze,
+      first,
+      "Backup normalization retains trophy dates",
+    );
+    delete saved.achievementDates;
+    datesStorage.setItem(key, JSON.stringify(saved));
+    assert.equal(
+      datesOwner.achievements("game-2048")[0].earnedAt,
+      undefined,
+      "Legacy awards do not receive invented dates",
+    );
+    const scoreKey = S.keys["game-watermelon"];
+    session.setItem(scoreKey, "1000");
+    const scoreDate = datesOwner.achievements("game-watermelon")[0].earnedAt;
+    assert.ok(
+      Number.isFinite(scoreDate),
+      "Score-only games record award dates",
+    );
+    session.setItem(scoreKey, "1100");
+    assert.equal(
+      datesOwner.achievements("game-watermelon")[0].earnedAt,
+      scoreDate,
+    );
+  }
+
   // Keep the v1 transport for all seven Sokoban chapters, including old saves.
   for (const chapter of [0, 1, 2, 3, 4, 5, 6]) {
     const level = app.data.sokoban.levels[chapter * 20 + 19];

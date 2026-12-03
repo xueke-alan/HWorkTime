@@ -1,4 +1,5 @@
 "use strict";
+const { setupDouble } = require("../../lib/level-picker-view-double.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -255,16 +256,11 @@ async function session() {
     }),
   };
   Object.assign(G, {
-    createLevelPage: () => ({
-      page: element(),
-      entries: element(),
-      categories: element(),
-      back: element(),
-      refresh: noop,
-      setReturn: (fn) => {
-        returnToMatch = fn;
-      },
-    }),
+    createGameSetup(options) {
+      const view = setupDouble(options, element);
+      returnToMatch = () => view.data.onReturn();
+      return view;
+    },
     createCompletionHistory: (opts) => {
       replay = opts;
       return { render: noop, dispose: noop, pause: noop };

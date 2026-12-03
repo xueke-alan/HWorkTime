@@ -138,25 +138,26 @@ module.exports = async function verifySession(app, context, load, solutions) {
     register: (entry) => {
       registered = entry;
     },
-    createLevelPage: () => ({
-      page: new Element("section"),
-      categories: new Element("div"),
-      entries: new Element("div"),
-      refresh: noop,
-      addRanges: (grid) => {
-        root.grid = grid;
-        return {
-          reveal: (index) => {
-            root.revealed = index;
-          },
-        };
-      },
-      setReturn: (fn) => {
-        returnToGame = fn;
-      },
-    }),
-    paintLevelCard: (card, { locked }) => {
-      card.disabled = locked;
+    levelRanges: (count) =>
+      Array.from({ length: Math.ceil(count / 10) }, (_, id) => ({
+        id,
+        label: String(id),
+      })),
+    createLevelPicker: (options) => {
+      const picker =
+        require("../../lib/level-picker-view-double.cjs").pickerDouble(
+          options,
+          (tag) => new Element(tag),
+          (text) => Object.assign(new Element("#text"), { nodeValue: text }),
+        );
+      root.grid = picker.grid;
+      const update = picker.update;
+      picker.update = (next) => {
+        update(next);
+        root.selectedRange = picker.data.selectedCategoryId;
+        returnToGame = picker.data.onReturn;
+      };
+      return picker;
     },
     createHelp: () => ({ refresh: noop }),
     createRestartPrompt: (o) => {
@@ -419,7 +420,7 @@ module.exports = async function verifySession(app, context, load, solutions) {
   completeThrough(49);
   session = mount();
   checkUnlocked(50);
-  assert.equal(root.revealed, 49);
+  assert.equal(root.selectedRange, 4);
   root.grid.children[49].events.click();
   assert.deepEqual(record().drafts[boundary.id], older.drafts[boundary.id]);
   for (const pin of solutions[boundary.id].slice(1)) {
@@ -431,7 +432,7 @@ module.exports = async function verifySession(app, context, load, solutions) {
   assert.equal(record().current, thirdBox.id);
   checkRack(thirdBox, app.games.screwSortRules.create(thirdBox));
   get("screw-panel-tools").children[0].events.click();
-  assert.equal(root.revealed, 50);
+  assert.equal(root.selectedRange, 5);
   checkUnlocked(51);
   session.dispose();
   completeThrough(99);

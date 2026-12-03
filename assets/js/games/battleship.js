@@ -61,20 +61,16 @@ WorkTimeApp.games.register({
       return el;
     }
     const root = node(container, "section", "game-session game-battleship");
-    const catalog = WorkTimeApp.games.createLevelPage(
-      root,
-      "battleship-settings",
+    const catalog = WorkTimeApp.games.createGameSetup({
+      container: root,
+      id: "battleship-settings",
       signal,
-      "games.battleship.settings",
-    );
-    const modes = ["ai", "local"].map((id) => {
-      const control = button(catalog.categories, id, t(id));
-      control.setAttribute("aria-controls", catalog.entries.id);
-      return control;
+      visible: false,
+      actionAttribute: "data-action",
+      returnControlId: "resume",
+      canInteract: active,
     });
-    const resumeMatch = () => {
-      if (active()) handle("resume");
-    };
+    const play = node(root, "div", "sea-play");
     function button(parent, action, label, pressed) {
       const el = node(parent, "button", "game-button", label);
       el.type = "button";
@@ -140,54 +136,70 @@ WorkTimeApp.games.register({
       schedule();
     }
     function settings() {
-      if (!root.contains(catalog.page)) root.replaceChildren(catalog.page);
-      catalog.refresh();
-      catalog.setReturn(
-        state && state.phase !== "finished" ? resumeMatch : null,
-      );
-      catalog.categories.setAttribute("aria-label", t("opponent"));
-      catalog.categories.removeAttribute("aria-labelledby");
-      for (const control of modes) {
-        control.textContent = t(control.dataset.action);
-        control.setAttribute(
-          "aria-pressed",
-          String(control.dataset.action === mode),
-        );
-      }
-      catalog.entries.replaceChildren();
-      const panel = node(catalog.entries, "section", "sea-settings");
-      node(panel, "h4", "", t(mode));
-      node(panel, "p", "", t("description"));
-      const sizes = node(
-        group(panel, t("boardSize")),
-        "div",
-        "sea-rule-choices",
-      );
-      for (const { size, ships } of R.boards.values())
-        button(
-          sizes,
-          "size-" + size,
-          t("boardOption", { size, count: ships.length }),
-          size === boardSize,
-        );
-      if (mode === "ai") {
-        const levels = group(panel, t("difficulty"));
-        const row = node(levels, "div", "sea-level-choices");
-        for (const id of ["easy", "normal", "hard"])
-          button(row, id, t(id), difficulty === id);
-      }
-      const turns = group(panel, t("turnRule"));
-      const row = node(turns, "div", "sea-rule-choices");
-      for (const id of ["single", "streak"])
-        button(row, id, t(id), rule === id);
-      const actions = node(panel, "div", "sea-actions");
-      button(
-        actions,
-        "start",
-        state && state.phase !== "finished" ? t("replace") : t("deploy"),
-      );
-      if (saveFailed) node(panel, "p", "sea-notice", t("saveFailed"));
-      catalog.selectCategory(mode, mode === "ai" ? 0 : 1);
+      const hasMatch = state && state.phase !== "finished";
+      catalog.update({
+        title: t("settings"),
+        categories: ["ai", "local"].map((id, order) => ({
+          id,
+          order,
+          label: t(id),
+        })),
+        selectedCategoryId: mode,
+        onCategoryChange: handle,
+        introduction: t("description"),
+        notice: saveFailed ? t("saveFailed") : "",
+        onReturn: hasMatch ? () => handle("resume") : null,
+        sections: [
+          {
+            id: "match",
+            kind: "settings",
+            fields: [
+              {
+                id: "size",
+                label: t("boardSize"),
+                value: boardSize,
+                options: Array.from(R.boards.values(), ({ size, ships }) => ({
+                  id: "size-" + size,
+                  value: size,
+                  label: t("boardOption", { size, count: ships.length }),
+                })),
+                onChange: (value) => handle("size-" + value),
+              },
+              ...(mode === "ai"
+                ? [
+                    {
+                      id: "difficulty",
+                      label: t("difficulty"),
+                      value: difficulty,
+                      options: ["easy", "normal", "hard"].map((value) => ({
+                        value,
+                        label: t(value),
+                      })),
+                      onChange: handle,
+                    },
+                  ]
+                : []),
+              {
+                id: "rule",
+                label: t("turnRule"),
+                value: rule,
+                options: ["single", "streak"].map((value) => ({
+                  value,
+                  label: t(value),
+                })),
+                onChange: handle,
+              },
+            ],
+            actions: [
+              {
+                id: "start",
+                label: t(hasMatch ? "replace" : "deploy"),
+                run: () => handle("start"),
+              },
+            ],
+          },
+        ],
+      });
     }
     function grid(parent, title, kind) {
       const size = state.boardSize;
@@ -320,7 +332,7 @@ WorkTimeApp.games.register({
       render("board");
     }
     function placement() {
-      const layout = node(root, "div", "sea-layout sea-placement");
+      const layout = node(play, "div", "sea-layout sea-placement");
       if (state.mode === "local")
         layout.dataset.player = String(state.turn + 1);
       const panel = node(layout, "div", "sea-card");
@@ -399,7 +411,7 @@ WorkTimeApp.games.register({
     function createBattleView() {
       const local = state.mode === "local";
       const layout = node(
-        root,
+        play,
         "div",
         local ? "sea-local-match" : "sea-layout",
       );
@@ -436,7 +448,7 @@ WorkTimeApp.games.register({
       const report = node(status, "span"),
         turn = node(status, "strong");
       button(footer, "setup", t(local ? "backToSetup" : "settings"));
-      const warning = node(root, "p", "sea-notice");
+      const warning = node(play, "p", "sea-notice");
       return (shot) => {
         warning.hidden = !saveFailed;
         warning.textContent = saveFailed ? t("saveFailed") : "";
@@ -483,7 +495,9 @@ WorkTimeApp.games.register({
       const nextFocus =
         focus ?? (old.cell !== undefined ? "board" : old.action);
       const inBattle = !setup && state.phase !== "placement";
-      if (!setup && (!inBattle || !battleView)) root.replaceChildren();
+      catalog.setVisible(setup);
+      play.hidden = setup;
+      if (!inBattle || !battleView) play.replaceChildren();
       if (!inBattle) battleView = null;
       if (setup) settings();
       else if (state.phase === "placement") placement();
@@ -492,15 +506,18 @@ WorkTimeApp.games.register({
         battleView(shot);
       }
       if (!setup && !inBattle && saveFailed)
-        node(root, "p", "sea-notice", t("saveFailed"));
+        node(play, "p", "sea-notice", t("saveFailed"));
       if (nextFocus && !paused && !document.hidden) {
-        const target =
-          setup && nextFocus === "resume"
-            ? catalog.back
-            : nextFocus === "board"
-              ? root.querySelector('[data-cell][tabindex="0"]')
-              : root.querySelector('[data-action="' + nextFocus + '"]');
-        target?.focus({ preventScroll: true });
+        if (setup && nextFocus === "resume") catalog.focusReturn();
+        else {
+          const target =
+            nextFocus === "board"
+              ? play.querySelector('[data-cell][tabindex="0"]')
+              : (setup ? root : play).querySelector(
+                  '[data-action="' + nextFocus + '"]',
+                );
+          target?.focus({ preventScroll: true });
+        }
       }
     }
     function handle(action) {
@@ -561,7 +578,7 @@ WorkTimeApp.games.register({
         if (!active() || (event.button !== undefined && event.button !== 0))
           return;
         const el = event.target.closest("button");
-        if (!el || !root.contains(el)) return;
+        if (!el || !play.contains(el)) return;
         if (el.dataset.action) return handle(el.dataset.action);
         if (el.dataset.cell === undefined || setup) return;
         const p = Number(el.dataset.cell);

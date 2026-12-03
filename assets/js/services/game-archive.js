@@ -10,9 +10,23 @@ WorkTimeApp.services.gameArchive = (() => {
   const JOURNAL = "worktime.games.archive.journal.v1";
   const BACKUP = "worktime.games.archive.before.v1";
   const retired = "game-tile-meld";
+  const retiredHanziLevels = new Set(
+    Object.entries({
+      easy: "日目 土士 人入 白百 王玉 千干 刀力 牛午 兔免 犬太",
+      medium: "摧催 拨拔 洒酒 折拆 戊戌 申甲 祸锅 眨贬 钓钩 评坪",
+      hard: "已己巳 未末朱 晴睛清 辩辨辫 峰锋蜂 俏悄峭 篮蓝监 涂途徐 锡踢惕 待侍持",
+      expert: "缘椽 誊誉 镜境 蓬篷 歉谦 驶使 楫辑 箱霜 措惜",
+      master: "瀚翰 焰馅陷 澡躁燥 赡瞻檐 踪棕综 碑牌脾 砺厉励 谴遣缱 概慨溉",
+      grandmaster:
+        "戍戌戊戎 荼茶余 狼狠很恨 限垠银眼 解懈邂蟹 濡孺儒嚅 辐幅福蝠 魄魂魁魏 簿薄博搏",
+    }).flatMap(([id, groups]) =>
+      groups.split(" ").map((group) => id + "-" + group),
+    ),
+  );
   const keys = Object.freeze(
     Object.fromEntries(
       [
+        "hanzi-search",
         "2048",
         "twenty-four",
         "gem-match",
@@ -68,7 +82,29 @@ WorkTimeApp.services.gameArchive = (() => {
   const clone = (v) => JSON.parse(JSON.stringify(v));
   const integer = (n, max = Number.MAX_SAFE_INTEGER) =>
     Number.isSafeInteger(n) && n >= 0 && n <= max;
+  const hanziTrophyLevels = {
+    bronze: ["expert-shake"],
+    silver: ["creative-number", "creative-letter", "creative-emoji"],
+    gold: ["grandmaster-shake"],
+  };
   const achievementDefinitions = {
+    "game-hanzi-search": [
+      {
+        tier: "bronze",
+        target: 8,
+        requirementKey: "games.hanziSearch.trophyBronze",
+      },
+      {
+        tier: "silver",
+        target: 5,
+        requirementKey: "games.hanziSearch.trophySilver",
+      },
+      {
+        tier: "gold",
+        target: 9,
+        requirementKey: "games.hanziSearch.trophyGold",
+      },
+    ],
     "game-jump": [
       { tier: "bronze", target: 100, requirementKey: "games.jump.trophy" },
       { tier: "silver", target: 300, requirementKey: "games.jump.trophy" },
@@ -163,6 +199,14 @@ WorkTimeApp.services.gameArchive = (() => {
           .map(({ tier }) => tier)
           .filter((tier) => value.includes(tier))
       : [];
+  }
+  function achievementDates(id, value) {
+    if (!plain(value)) return {};
+    return Object.fromEntries(
+      trophiesFor(id)
+        .map(({ tier }) => [tier, value[tier]])
+        .filter(([, date]) => integer(date, 8640000000000000) && date > 0),
+    );
   }
   function earnedAchievements(id, values) {
     if (id === "game-minesweeper")
@@ -284,11 +328,25 @@ WorkTimeApp.services.gameArchive = (() => {
         : []),
     ]);
   }
+  function hanziAchievements(bestTimes) {
+    if (!plain(bestTimes)) return [];
+    return trophiesFor("game-hanzi-search")
+      .filter(({ tier, target }) =>
+        hanziTrophyLevels[tier].every((level) =>
+          integer(bestTimes[level], target * 1000),
+        ),
+      )
+      .map(({ tier }) => tier);
+  }
   function readAchievementTiers(id, text) {
     try {
       const save = JSON.parse(text);
       if (id === "game-watermelon" || id === "game-jump")
         return integer(save) ? earnedAchievements(id, [save]) : [];
+      if (id === "game-hanzi-search")
+        return plain(save) && (save.version === undefined || save.version === 1)
+          ? hanziAchievements(save.bestTimes)
+          : [];
       return save?.version === 1
         ? achievementTiers(id, [
             ...(Array.isArray(save.achievements) ? save.achievements : []),
@@ -565,6 +623,9 @@ WorkTimeApp.services.gameArchive = (() => {
   }
   function normalize(id, input) {
     const result = normalizeBase(id, input);
+    if (trophiesFor(id).length && plain(input?.achievementDates))
+      result.achievementDates = achievementDates(id, input.achievementDates);
+    if (id === "game-hanzi-search") return result;
     if (trophiesFor(id).length && Object.hasOwn(input, "achievements")) {
       const achievements = achievementTiers(id, input.achievements);
       requireValue(
@@ -634,6 +695,21 @@ WorkTimeApp.services.gameArchive = (() => {
       fail("version", id);
     const G = WorkTimeApp.games;
     let result;
+    if (id === "game-hanzi-search") {
+      const { bestTimes } = input;
+      requireValue(plain(bestTimes), id);
+      const levelIds = new Set([
+        ...G.hanziSearchRules.levels.map((level) => level.id),
+        ...retiredHanziLevels,
+      ]);
+      requireValue(
+        Object.entries(bestTimes).every(
+          ([level, time]) => levelIds.has(level) && integer(time),
+        ),
+        id,
+      );
+      return { version: 1, bestTimes: { ...bestTimes } };
+    }
     if (id === "game-twenty-four") {
       result = G.twentyFourRules.restore(input);
       requireValue(result, id);
@@ -1279,16 +1355,28 @@ WorkTimeApp.services.gameArchive = (() => {
       const trophies = trophiesFor(id);
       if (!trophies.length) return [];
       let unlocked = [];
+      let dates = {};
       try {
         const storage = getStorage();
-        if (!storage.getItem(JOURNAL))
+        if (!storage.getItem(JOURNAL)) {
           unlocked = readAchievementTiers(id, storage.getItem(keys[id]));
+          const save = JSON.parse(storage.getItem(keys[id]));
+          dates = achievementDates(
+            id,
+            plain(save)
+              ? save.achievementDates
+              : JSON.parse(storage.getItem(keys[id] + ".achievement-dates")),
+          );
+        }
       } catch {
         // Restricted storage still allows the menu to show the requirements.
       }
       return trophies.map((trophy) => ({
         ...trophy,
         unlocked: unlocked.includes(trophy.tier),
+        ...(unlocked.includes(trophy.tier) && dates[trophy.tier]
+          ? { earnedAt: dates[trophy.tier] }
+          : {}),
       }));
     }
     function progressSummary(id) {
@@ -1311,6 +1399,14 @@ WorkTimeApp.services.gameArchive = (() => {
       if (!plain(save) || (save.version !== undefined && save.version !== 1))
         return { kind: "empty" };
       switch (id) {
+        case "game-hanzi-search":
+          return summary(
+            "completed",
+            Object.entries(plain(save.bestTimes) ? save.bestTimes : {}).filter(
+              ([level, time]) =>
+                !retiredHanziLevels.has(level) && integer(time),
+            ).length,
+          );
         case "game-zuma":
           return positive(save.completed)
             ? summary("completed", save.completed)
@@ -1723,6 +1819,7 @@ WorkTimeApp.services.gameArchive = (() => {
           const id = Object.keys(keys).find((id) => keys[id] === key);
           if (!id) fail("wrongType");
           let unlocked = [];
+          let scoreDates = null;
           if (id === "game-watermelon" || id === "game-jump") {
             const score = JSON.parse(text);
             requireValue(integer(score), id);
@@ -1733,6 +1830,41 @@ WorkTimeApp.services.gameArchive = (() => {
               (tier) => !existing.includes(tier),
             );
             text = String(best);
+            if (unlocked.length) {
+              try {
+                scoreDates = achievementDates(
+                  id,
+                  JSON.parse(storage.getItem(key + ".achievement-dates")),
+                );
+              } catch {
+                scoreDates = {};
+              }
+              const now = Date.now();
+              for (const tier of unlocked) scoreDates[tier] = now;
+            }
+          } else if (id === "game-hanzi-search") {
+            const update = normalize(id, JSON.parse(text));
+            let previous;
+            try {
+              previous = normalize(id, JSON.parse(storage.getItem(key)));
+            } catch {
+              // A missing or invalid saved result has no record to merge.
+            }
+            const bestTimes = previous?.bestTimes ?? {};
+            const existing = hanziAchievements(bestTimes);
+            for (const [level, time] of Object.entries(update.bestTimes))
+              bestTimes[level] = Math.min(bestTimes[level] ?? time, time);
+            unlocked = hanziAchievements(bestTimes).filter(
+              (tier) => !existing.includes(tier),
+            );
+            const dates = previous?.achievementDates ?? {};
+            const now = Date.now();
+            for (const tier of unlocked) dates[tier] = now;
+            text = JSON.stringify({
+              version: 1,
+              bestTimes,
+              ...(Object.keys(dates).length && { achievementDates: dates }),
+            });
           } else if (trophiesFor(id).length) {
             const save = JSON.parse(text);
             const incoming = achievementTiers(id, [
@@ -1750,10 +1882,29 @@ WorkTimeApp.services.gameArchive = (() => {
                 ...existing,
                 ...incoming,
               ]);
+              const dates = existing.length
+                ? achievementDates(
+                    id,
+                    JSON.parse(storage.getItem(key))?.achievementDates,
+                  )
+                : {};
+              const now = Date.now();
+              for (const tier of unlocked) dates[tier] = now;
+              if (Object.keys(dates).length) save.achievementDates = dates;
               text = JSON.stringify(save);
             }
           }
           storage.setItem(key, text);
+          if (scoreDates) {
+            try {
+              storage.setItem(
+                key + ".achievement-dates",
+                JSON.stringify(scoreDates),
+              );
+            } catch {
+              // Optional date metadata must not invalidate a saved score.
+            }
+          }
           notifySaved(id);
           return unlocked;
         },

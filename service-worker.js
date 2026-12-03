@@ -156,7 +156,22 @@ function modelResponse(file, body) {
     },
   });
 }
-async function loadModel(file, request, { pack, stream } = {}) {
+const MODEL_LOADING = new Map();
+function loadModel(file, request, options = {}) {
+  // Foreground OCR and idle warming may request the same model together.
+  // Streaming callers retain their own response/progress lifecycle.
+  if (options.stream) return readModel(file, request, options);
+  const key = file + (options.pack ? ":pack" : "");
+  let task = MODEL_LOADING.get(key);
+  if (!task) {
+    task = readModel(file, request, options).finally(() => {
+      MODEL_LOADING.delete(key);
+    });
+    MODEL_LOADING.set(key, task);
+  }
+  return task.then((response) => response.clone());
+}
+async function readModel(file, request, { pack, stream } = {}) {
   const { hash } = SHELL.resources[file];
   const url = absoluteUrl(file);
   const key = new URL(url);

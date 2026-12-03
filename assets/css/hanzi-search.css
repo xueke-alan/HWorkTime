@@ -1,0 +1,559 @@
+@font-face {
+  font-family: "HWorkTime Seven Segment";
+  src: url("../fonts/seven-segment.ttf") format("truetype");
+  font-weight: 500;
+  font-display: swap;
+}
+
+.hanzi-search {
+  --hanzi-green: #176655;
+  --hanzi-paper: var(--theme-surface-paper, var(--paper));
+  --hanzi-line: var(--theme-border, var(--line));
+  color: var(--ink);
+  display: grid;
+  min-height: 100%;
+  justify-items: center;
+  align-items: safe center;
+  padding: 0.5rem 0;
+  box-sizing: border-box;
+}
+
+.hanzi-search-view {
+  box-sizing: border-box;
+  width: min(100%, 32rem);
+  padding: clamp(0.75rem, 4vw, 2rem);
+  border: 1px solid var(--hanzi-line);
+  border-radius: var(--ui-radius);
+  background: var(--hanzi-paper);
+}
+
+.hanzi-search-view[hidden],
+.hanzi-search-prompt[hidden],
+.hanzi-search-panel[hidden],
+.hanzi-search-panel-header[hidden],
+.hanzi-search-waiting[hidden],
+.hanzi-search-board[hidden],
+.hanzi-search-panel-timing[hidden],
+.hanzi-search-stage-times[hidden],
+.hanzi-search-countdown[hidden],
+.hanzi-search-live-clock[hidden],
+.hanzi-search-next[hidden],
+.hanzi-search-record[hidden] {
+  display: none;
+}
+
+.hanzi-search-summary {
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  padding-block: clamp(1.75rem, 6vh, 3.5rem);
+  text-align: center;
+}
+
+.hanzi-search-summary h3 {
+  margin: 0;
+  font-size: clamp(1.1rem, 3.5vw, 1.45rem);
+  line-height: 1.5;
+  text-wrap: balance;
+}
+
+.hanzi-search .hanzi-search-action {
+  --game-button-edge: var(--hanzi-green);
+  --game-button-fill: var(--hanzi-green);
+  --game-button-hover: #104f42;
+  --game-button-hover-ink: white;
+  color: white;
+}
+
+.hanzi-search-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.hanzi-search-play .hanzi-search-actions {
+  justify-content: flex-end;
+  margin-top: 0.75rem;
+}
+
+.hanzi-search-result-remark {
+  margin: 0;
+  line-height: 1.5;
+  text-wrap: balance;
+}
+
+.hanzi-search-result .hanzi-search-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(100%, 22rem);
+}
+
+.hanzi-search-result .hanzi-search-actions:has(> .hanzi-search-next[hidden]) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, 14.5rem);
+}
+
+.hanzi-search-result .hanzi-search-actions > .game-button {
+  min-width: 0;
+  min-height: 2.75rem;
+  height: auto;
+  padding: 0.35rem 0.25rem;
+  white-space: normal;
+}
+
+.hanzi-search-result .hanzi-search-secondary {
+  --game-button-fill: transparent;
+}
+
+.hanzi-search-secondary {
+  min-height: 2.75rem;
+}
+
+.hanzi-search-glyph {
+  font-family:
+    "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "WenQuanYi Micro Hei",
+    sans-serif;
+}
+
+.hanzi-search-letters .hanzi-search-glyph {
+  font-family: var(--font-ui-medium);
+}
+
+.hanzi-search-numbers .hanzi-search-glyph {
+  font-family: "HWorkTime Seven Segment", monospace;
+}
+
+.hanzi-search-emoji .hanzi-search-glyph {
+  font-family:
+    "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+}
+
+.hanzi-search-art {
+  display: block;
+  inline-size: 84%;
+  block-size: 84%;
+  object-fit: contain;
+  object-position: center;
+  pointer-events: none;
+}
+
+.hanzi-search-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.hanzi-search-play {
+  --hanzi-view-padding: clamp(0.75rem, 2vw, 1.5rem);
+  --hanzi-panel-gap: clamp(0.5rem, 1.25vw, 1rem);
+  width: min(
+    100%,
+    calc(var(--hanzi-board-width) + 2 * var(--hanzi-view-padding) + 2px)
+  );
+  padding: var(--hanzi-view-padding);
+}
+
+.hanzi-search-trio {
+  width: min(
+    100%,
+    calc(
+      3 * var(--hanzi-panel-width) + 2 * var(--hanzi-panel-gap) + 2 *
+        var(--hanzi-view-padding) + 2px
+    )
+  );
+}
+
+.hanzi-search-trio > .hanzi-search-header {
+  grid-template-columns: 1fr;
+}
+
+.hanzi-search-trio .hanzi-search-indicator {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hanzi-search-prompt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.7rem;
+  font-weight: 650;
+}
+
+.hanzi-search-target {
+  display: grid;
+  place-items: center;
+  min-width: 1.45em;
+  min-height: 1.45em;
+  border-radius: 0.2em;
+  color: #124d3d;
+  background: #e1f1e9;
+  font-size: clamp(4rem, 14vw, 6rem);
+  font-weight: 500;
+  line-height: 1;
+}
+
+.hanzi-search-creative .hanzi-search-target {
+  inline-size: 1.45em;
+  block-size: 1.45em;
+}
+
+.hanzi-search-indicator {
+  display: grid;
+  justify-items: end;
+  gap: 0.45rem;
+  color: var(--theme-text-muted, var(--muted));
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.hanzi-search-live-clock {
+  color: var(--ink);
+  font-family: var(--font-numeric, sans-serif);
+  font-size: clamp(1rem, 4vw, 1.5rem);
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.hanzi-search-board {
+  display: grid;
+  container-type: inline-size;
+  grid-template-columns: repeat(var(--hanzi-columns, 5), minmax(0, 1fr));
+  gap: clamp(2px, 0.4vw, 6px);
+}
+
+.hanzi-search-creative .hanzi-search-board {
+  aspect-ratio: 1;
+  grid-template-rows: repeat(var(--hanzi-columns), minmax(0, 1fr));
+  gap: min(0.6%, 4px);
+}
+
+.hanzi-search-dense .hanzi-search-board {
+  gap: min(0.35%, 3px);
+}
+
+.hanzi-search-trio .hanzi-search-panels {
+  display: grid;
+  grid-template-columns: repeat(
+    3,
+    minmax(min(88%, calc(0.86 * var(--hanzi-panel-width))), 1fr)
+  );
+  gap: var(--hanzi-panel-gap);
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+}
+
+.hanzi-search-trio .hanzi-search-panel {
+  min-width: 0;
+  padding: 0.5rem;
+  border: 1px solid var(--hanzi-line);
+  border-radius: var(--ui-radius);
+}
+
+.hanzi-search-trio .hanzi-search-panel[data-status="current"] {
+  border-color: var(--accent);
+}
+
+.hanzi-search-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  font-size: var(--text-small);
+}
+
+.hanzi-search-panel-header .hanzi-search-target {
+  font-size: 3rem;
+}
+
+.hanzi-search-panel-header .hanzi-search-target:empty {
+  visibility: hidden;
+}
+
+.hanzi-search-countdown,
+.hanzi-search-waiting {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  box-sizing: border-box;
+  border: 1px solid var(--hanzi-line);
+  border-radius: 0.35rem;
+  color: var(--ink);
+  background: var(--theme-surface-subtle, var(--paper));
+}
+
+.hanzi-search-waiting {
+  color: var(--theme-text-muted, var(--muted));
+}
+
+.hanzi-search-panel-body {
+  position: relative;
+}
+
+.hanzi-search-panel-timing {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  border-radius: 0.35rem;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--hanzi-paper) 91%, transparent);
+  text-align: center;
+  font-size: var(--text-small);
+}
+
+.hanzi-search-panel-timing > strong {
+  overflow-wrap: anywhere;
+  font: 700 clamp(1.3rem, 2.7vw, 2.5rem) / 1.1 var(--font-numeric, sans-serif);
+  font-variant-numeric: tabular-nums;
+}
+
+.hanzi-search-countdown {
+  font-family: var(--font-numeric, sans-serif);
+  font-size: clamp(4rem, 16vw, 7rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.hanzi-search-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: 1;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--hanzi-line);
+  border-radius: 0.35rem;
+  color: var(--ink);
+  background: var(--theme-surface-subtle, var(--paper));
+  font-size: clamp(1.3rem, 6vw, 2.2rem);
+  font-size: clamp(0.875rem, calc(80cqw / var(--hanzi-columns, 5)), 3.25rem);
+  font-weight: 500;
+  line-height: 1;
+  user-select: none;
+}
+
+.hanzi-search-dense .hanzi-search-tile {
+  font-size: clamp(0.5rem, calc(75cqw / var(--hanzi-columns)), 2.5rem);
+}
+
+.hanzi-search-creative .hanzi-search-tile {
+  min-height: 0;
+  aspect-ratio: auto;
+  overflow: hidden;
+}
+
+.hanzi-search-emoji .hanzi-search-tile {
+  font-size: calc(70cqw / var(--hanzi-columns));
+}
+
+@media (min-width: 851px) {
+  .hanzi-search:has(> .hanzi-search-creative:not([hidden])) {
+    container-type: size;
+    height: 100%;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    padding-block: 0;
+  }
+
+  .hanzi-search-creative:not([hidden]) {
+    --hanzi-view-padding: clamp(0.5rem, 2cqh, 1rem);
+    display: grid;
+    height: 100%;
+    width: min(100%, max(24rem, 100cqh), var(--hanzi-board-width));
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .hanzi-search-creative .hanzi-search-header {
+    margin-bottom: clamp(0.25rem, 1cqh, 0.75rem);
+  }
+
+  .hanzi-search-creative .hanzi-search-target {
+    font-size: clamp(1.5rem, 7cqh, 3.5rem);
+  }
+
+  .hanzi-search-creative .hanzi-search-panels {
+    container-type: size;
+    display: grid;
+    place-items: center;
+    min-height: 0;
+  }
+
+  .hanzi-search-creative .hanzi-search-panel {
+    width: min(100cqw, 100cqh);
+    min-width: 0;
+  }
+}
+
+button.hanzi-search-tile {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.hanzi-search-moving-glyph {
+  display: block;
+  animation: hanzi-search-colors 4.2s linear infinite
+    var(--hanzi-color-phase, 0s);
+}
+
+@keyframes hanzi-search-colors {
+  0%,
+  100% {
+    color: color-mix(in srgb, #dc203e 85%, var(--ink));
+  }
+  14.28% {
+    color: color-mix(in srgb, #c94c09 85%, var(--ink));
+  }
+  28.57% {
+    color: color-mix(in srgb, #a07900 85%, var(--ink));
+  }
+  42.85% {
+    color: color-mix(in srgb, #188c25 85%, var(--ink));
+  }
+  57.14% {
+    color: color-mix(in srgb, #0c8493 85%, var(--ink));
+  }
+  71.42% {
+    color: color-mix(in srgb, #2457d6 85%, var(--ink));
+  }
+  85.71% {
+    color: color-mix(in srgb, #9a31c3 85%, var(--ink));
+  }
+}
+
+.hanzi-search-board[data-mode="shake"] .hanzi-search-moving-glyph {
+  animation:
+    hanzi-search-colors 4.2s linear infinite var(--hanzi-color-phase, 0s),
+    hanzi-search-shake 2.4s linear infinite;
+}
+
+.hanzi-search-moving-glyph[data-axis="x"] {
+  --hanzi-shake-x: var(--hanzi-shake-distance);
+}
+
+.hanzi-search-moving-glyph[data-axis="y"] {
+  --hanzi-shake-y: var(--hanzi-shake-distance);
+}
+
+.hanzi-search-panel[data-status="done"] .hanzi-search-moving-glyph {
+  animation-play-state: paused;
+}
+
+@keyframes hanzi-search-shake {
+  0%,
+  89%,
+  97%,
+  100% {
+    transform: none;
+  }
+  90%,
+  92%,
+  94%,
+  96% {
+    transform: translate(var(--hanzi-shake-x, 0px), var(--hanzi-shake-y, 0px));
+  }
+  91%,
+  93%,
+  95% {
+    transform: translate(
+      calc(-1 * var(--hanzi-shake-x, 0px)),
+      calc(-1 * var(--hanzi-shake-y, 0px))
+    );
+  }
+}
+
+@media (hover: hover) {
+  .hanzi-search-board button:hover:not([data-feedback]) {
+    border-color: var(--accent);
+  }
+}
+
+button.hanzi-search-tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.hanzi-search-tile[data-feedback="wrong"] {
+  border-color: #b43a36;
+  box-shadow: inset 0 0 0 2px #b43a36;
+}
+
+.hanzi-search-tile[data-feedback="correct"] {
+  border-color: var(--hanzi-green);
+  background: var(--ui-badge-success-surface);
+}
+
+.hanzi-search-stats {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  width: 100%;
+  margin: 0;
+}
+
+.hanzi-search-stats > dl {
+  margin: 0;
+  padding: 0.25rem;
+}
+
+.hanzi-search-stage-times {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.hanzi-search-stage-times > div {
+  padding: 0.5rem 0.15rem;
+  border-top: 1px solid var(--hanzi-line);
+  overflow-wrap: anywhere;
+}
+
+.hanzi-search-stats dt {
+  color: var(--theme-text-muted, var(--muted));
+  font-size: var(--text-small);
+}
+
+.hanzi-search-stats dd {
+  margin: 0.35rem 0 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.hanzi-search-time dd {
+  font-family: var(--font-numeric, sans-serif);
+  font-size: clamp(2.35rem, 10vw, 4.25rem);
+  line-height: 1.1;
+}
+
+.hanzi-search-trophy-notice {
+  margin: 0;
+}
+
+.hanzi-search-trophy-notice,
+.hanzi-search-record {
+  color: var(--accent);
+  font: 700 1rem / 1.4 var(--font-ui);
+}
+
+.hanzi-search-record {
+  display: block;
+  margin-top: 0.5rem;
+}

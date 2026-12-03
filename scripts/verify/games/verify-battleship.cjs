@@ -1,4 +1,5 @@
 "use strict";
+const { setupDouble } = require("../../lib/level-picker-view-double.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -279,7 +280,12 @@ class Element {
     const [, name, value] = selector.match(
       /^\[data-(action|cell)="([^"]+)"\]$/,
     );
-    return this.all().find((e) => e.dataset[name] === value);
+    return this.all().find((e) => {
+      if (e.dataset[name] !== value) return false;
+      for (let node = e; node; node = node.parent)
+        if (node.hidden) return false;
+      return true;
+    });
   }
 }
 let saved,
@@ -295,6 +301,8 @@ ctx.ResizeObserver = class {
   observe() {}
   disconnect() {}
 };
+app.games.createGameSetup = (options) =>
+  setupDouble(options, (tag) => new Element(tag));
 app.games.createIcon = () => new Element("svg");
 app.ui = {
   native: {
@@ -327,12 +335,7 @@ function mount() {
   const api = app.games.get(id).create({ container, signal: lifetime.signal });
   const root = container.children[0];
   const click = (kind, value) => {
-    const target =
-      kind === "action" && value === "resume"
-        ? root
-            .all()
-            .find((e) => e.className.includes("game-level-return") && !e.hidden)
-        : root.querySelector("[data-" + kind + '="' + value + '"]');
+    const target = root.querySelector("[data-" + kind + '="' + value + '"]');
     assert.ok(target, kind + " " + value);
     target.focus();
     target.events.click?.({ target });
@@ -351,7 +354,10 @@ function mount() {
   };
 }
 function checkDeployment(ui, side) {
-  assert.equal(ui.root.children[0].dataset.player, String(side));
+  const placement = ui.root
+    .all()
+    .find((el) => el.className.includes("sea-placement"));
+  assert.equal(placement.dataset.player, String(side));
   assert.ok(
     ui.root
       .all()
@@ -366,7 +372,11 @@ saved = JSON.stringify({
   state: R.encode(match("single", "ai", "placement")),
 });
 let ui = mount();
-assert.equal(ui.root.children[0].dataset.player, undefined);
+assert.equal(
+  ui.root.all().find((el) => el.className.includes("sea-placement")).dataset
+    .player,
+  undefined,
+);
 const squareButton = (p) => ui.root.querySelector('[data-cell="' + p + '"]');
 const preview = () =>
   ui.root.all().find((e) => e.className === "sea-preview-layer")
@@ -411,14 +421,12 @@ saved = null;
 ui = mount();
 const categories = ui.root
   .all()
-  .find((e) => e.className === "game-level-categories");
+  .find((e) => e.className === "game-level-picker-categories");
 assert.deepEqual(
   categories.children.map((e) => e.dataset.action),
   ["ai", "local"],
 );
-assert.ok(
-  ui.root.all().find((e) => e.className.includes("game-level-return")).hidden,
-);
+assert.equal(ui.root.querySelector('[data-action="resume"]'), undefined);
 ui.action("hard");
 ui.action("local");
 assert.equal(categories.children[1].getAttribute("aria-pressed"), "true");

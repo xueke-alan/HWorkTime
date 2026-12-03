@@ -76,6 +76,15 @@ function setup(immediate = false) {
   for (const name of ["ui", "sokoban-rules", "sokoban"])
     vm.runInContext(read(name), f.context);
   f.app.games.createIcon = () => new f.Node("svg");
+  let picker;
+  f.app.games.createLevelPicker = (options) => {
+    picker = require("../../lib/level-picker-view-double.cjs").pickerDouble(
+      options,
+      (tag) => new f.Node(tag),
+      (text) => Object.assign(new f.Node("text"), { nodeValue: text }),
+    );
+    return picker;
+  };
   f.app.games.createCompletionHistory = () => ({
     render() {},
     pause() {},
@@ -93,6 +102,10 @@ function setup(immediate = false) {
   const session = game.create({ container: f.root, signal: signal.signal });
   const scope = f.root.querySelector(".game-sokoban");
   const action = (name) => {
+    if (name === "level-0") {
+      picker.data.onSelectLevel("test-0", scope);
+      return;
+    }
     const button = scope
       .querySelectorAll("button")
       .find((button) => button.dataset.sokobanAction === name);

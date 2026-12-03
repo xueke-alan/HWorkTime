@@ -50,6 +50,7 @@ const gameEngines = {
 
 function extraGameAssets(root, name) {
   const extra = [];
+  if (name === "hanzi-search") extra.push("assets/fonts/seven-segment.ttf");
   if (name === "mahjong")
     extra.push(...files(root, "assets/vendor/mahjong/hangzhou", () => true));
   if (name === "gem-match") {
@@ -93,13 +94,20 @@ function extraGameAssets(root, name) {
       "assets/images/xiangqi/ink-wash.svg",
       "assets/images/xiangqi/ink-splash.svg",
     );
-  if (name === "memory") {
+  if (name === "memory" || name === "hanzi-search") {
     const { edition, picture } = require("./emoji-kitchen.cjs");
     const info = edition(root);
-    extra.push(
-      info.base + "index.js",
-      ...info.starter.map((n) => picture(n, info)),
-    );
+    const starter =
+      name === "memory"
+        ? info.starter
+        : [
+            ...new Set(
+              info.hanziSearch?.groups
+                .slice(0, info.hanziSearch.starterCount)
+                .flat(),
+            ),
+          ];
+    extra.push(info.base + "index.js", ...starter.map((n) => picture(n, info)));
   }
   if (name === "paodekuai" || name === "doudizhu")
     extra.push("assets/vendor/douzero/worker.mjs");
