@@ -56,6 +56,25 @@ for path in [*scripts, "styles.css", "themes.css",
         )
     if path == "src/App.js":
         code = code.replace(
+            '                App.displayConfirm(\n'
+            '                    `Welcome back!\\n<b>${App.petDefinition.name}</b> missed you in those <b>${message}</b> you were away`,',
+            '                const welcome = App.displayConfirm(\n'
+            '                    `Welcome back!\\n<b>◆</b> missed you in those <b>${message}</b> you were away`,',
+            1,
+        )
+        code = re.sub(
+            r'(const welcome = App\.displayConfirm\(\n.*?\n                \);)',
+            lambda match: match[0] + (
+                '\n                const petName = welcome.querySelector(".surface-stylized b");'
+                '\n                petName.classList.add("text-transform-none");'
+                '\n                petName.setAttribute("translate", "no");'
+                '\n                petName.textContent = App.petDefinition.name;'
+            ),
+            code,
+            count=1,
+            flags=re.S,
+        )
+        code = code.replace(
             '    displayMessageBubble: function (content, icon = "", pitch) {\n'
             '        let splitContent = content;\n'
             '        if (!containsHtmlTags(content)) {\n'
@@ -212,6 +231,18 @@ for path in [*scripts, "styles.css", "themes.css",
                             '                                "◆",\n'
                             '                                () => App.pet.petDefinition.name,\n'
                             '                            );', 1)
+        code = code.replace(
+            '        const genderButton = element.querySelector("#gender");',
+            '        const submit = element.querySelector(".buttons-container button");\n'
+            '        element.querySelector("input").addEventListener("keydown", (event) => {\n'
+            '            if (event.key !== "Enter" || event.isComposing || event.keyCode === 229 || event.repeat)\n'
+            '                return;\n'
+            '            event.preventDefault();\n'
+            '            submit.click();\n'
+            '        });\n'
+            '        const genderButton = element.querySelector("#gender");',
+            1,
+        )
         code = re.sub(r'        const validate = \(username\) => \{.*?\n        \};\n\n', '', code, count=1, flags=re.S)
         code = code.replace('username = (username || "").toString().toLowerCase();', 'username = username.trim();', 1)
         code = code.replace('if (!validate(username))', r'if (!/^[\p{L}\p{Nd}][\p{L}\p{M}\p{Nd}]*$/u.test(username))', 1)

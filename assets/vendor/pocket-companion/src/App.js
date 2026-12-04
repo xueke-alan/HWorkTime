@@ -397,8 +397,8 @@ const App = {
             App.awayTime = message;
 
             if (awaySeconds > 30 && App.ENV !== "dev") {
-                App.displayConfirm(
-                    `Welcome back!\n<b>${App.petDefinition.name}</b> missed you in those <b>${message}</b> you were away`,
+                const welcome = App.displayConfirm(
+                    `Welcome back!\n<b>◆</b> missed you in those <b>${message}</b> you were away`,
                     [
                         {
                             name: "ok",
@@ -406,6 +406,10 @@ const App = {
                         },
                     ],
                 );
+                const petName = welcome.querySelector(".surface-stylized b");
+                petName.classList.add("text-transform-none");
+                petName.setAttribute("translate", "no");
+                petName.textContent = App.petDefinition.name;
             }
         }
 

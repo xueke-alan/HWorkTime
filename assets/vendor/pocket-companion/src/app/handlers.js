@@ -247,6 +247,13 @@ App.handlers = {
             ],
             App.pet.petDefinition.name || "",
         );
+        const submit = element.querySelector(".buttons-container button");
+        element.querySelector("input").addEventListener("keydown", (event) => {
+            if (event.key !== "Enter" || event.isComposing || event.keyCode === 229 || event.repeat)
+                return;
+            event.preventDefault();
+            submit.click();
+        });
         const genderButton = element.querySelector("#gender");
         if (genderButton) {
             genderButton.onclick = cycleBetweenGenders;

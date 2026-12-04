@@ -312,6 +312,71 @@ function verifyRightClick({ window }) {
     assert.equal(dispatch(type, 2, "mouse"), false);
 }
 
+async function verifyEggNameRestore() {
+  const now = Date.now();
+  const chosenName = "团团 Sky <b>&amp;";
+  let saved;
+  await session(
+    { media: true, clock: { now }, data: { user_name: "小雨" } },
+    async (s) => {
+      const game = s.evaluate("App");
+      const generated = game.petDefinition.name;
+      assert.ok(game.pet.stats.is_egg);
+      game.handlers.show_set_pet_name_dialog();
+      const prompt = game.getCurrentDisplay();
+      const input = prompt.querySelector("input");
+      input.value = chosenName;
+      const enter = (options) =>
+        input.dispatchEvent(
+          new s.window.KeyboardEvent("keydown", {
+            key: "Enter",
+            bubbles: true,
+            cancelable: true,
+            ...options,
+          }),
+        );
+      for (const options of [
+        { isComposing: true },
+        { keyCode: 229 },
+        { repeat: true },
+      ]) {
+        const writes = s.writes;
+        assert.equal(enter(options), true);
+        assert.equal(game.petDefinition.name, generated);
+        assert.equal(s.writes, writes);
+        assert.ok(prompt.isConnected);
+      }
+      assert.equal(enter(), false);
+      assert.equal(prompt.isConnected, false);
+      assert.equal(s.data.pet.name, chosenName);
+      game.pet.handleEgg();
+      game.pet.hatchTime = now - 1;
+      game.pet.handleEgg();
+      assert.equal(game.pet.stats.is_egg, false);
+      s.frame.pocketGame.save();
+      saved = structuredClone(s.data);
+    },
+  );
+  await session(
+    { media: true, clock: { now: now + 7 * 60_000 }, data: saved },
+    async (s) => {
+      const game = s.evaluate("App");
+      assert.equal(game.petDefinition.name, chosenName);
+      assert.equal(game.pet.stats.is_egg, false);
+      const message = game
+        .getCurrentDisplay()
+        .querySelector(".surface-stylized");
+      const name = message.querySelector("b");
+      assert.equal(name.textContent, chosenName);
+      assert.ok(name.classList.contains("text-transform-none"));
+      assert.equal(
+        message.textContent.trim(),
+        `欢迎回来！${chosenName}想你啦！离开 7 分钟`,
+      );
+    },
+  );
+}
+
 async function verifyNaming({ window, evaluate }) {
   const game = evaluate("App");
   const submit = (prompt, value) => {
@@ -3874,6 +3939,7 @@ async function main() {
   await session({ media: true }, verifySceneTranslations);
   await session({ media: true }, verifyLuckyTicket);
   await session({ media: true }, verifySplitTranslations);
+  await verifyEggNameRestore();
   let saved, arcadeRoutes, adultSprite;
   await session({ media: true }, async (s) => {
     verifyRightClick(s);
