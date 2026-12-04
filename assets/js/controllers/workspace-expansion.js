@@ -489,6 +489,26 @@ WorkTimeApp.ui.createWorkspaceExpansion = function ({
   };
 };
 
+WorkTimeApp.ui.closeWorkspacePage = function (workspace) {
+  const expanded = () => workspace.classList.contains("is-game-expanded");
+  if (!expanded()) return;
+  const request = new Event("worktime:workspacepageclose", {
+    cancelable: true,
+  });
+  if (workspace.dispatchEvent(request) || !expanded()) return;
+  return new Promise((resolve) => {
+    const onChange = () => {
+      if (expanded()) return;
+      workspace.removeEventListener(
+        "worktime:workspaceexpansionchange",
+        onChange,
+      );
+      resolve();
+    };
+    workspace.addEventListener("worktime:workspaceexpansionchange", onChange);
+  });
+};
+
 /** Animate the panel's paint while its live views keep their layout. */
 WorkTimeApp.ui.createWorkspacePageTransition = function ({
   document,
@@ -1114,6 +1134,12 @@ WorkTimeApp.ui.createWorkspacePageTransition = function ({
       void (onEscape ?? transition.close)();
     }
   }
+  function onCloseRequested(event) {
+    if (state === "closed") return;
+    event.preventDefault();
+    if (state !== "closing") void (onEscape ?? transition.close)();
+  }
+  workspace.addEventListener("worktime:workspacepageclose", onCloseRequested);
   panel.addEventListener("keydown", keydown);
   document.addEventListener("focusin", focusin);
   document.addEventListener("visibilitychange", visibility);
@@ -1286,6 +1312,10 @@ WorkTimeApp.ui.createWorkspacePageTransition = function ({
       cancelQueuedOpen();
       restore(false);
       unlistenCompact();
+      workspace.removeEventListener(
+        "worktime:workspacepageclose",
+        onCloseRequested,
+      );
       panel.removeEventListener("keydown", keydown);
       if (shell) toolbar.remove();
       document.removeEventListener("focusin", focusin);

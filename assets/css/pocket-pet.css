@@ -1,50 +1,16 @@
 .pocket-pet-case {
-  position: relative;
   display: grid;
   place-items: center;
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
   container-type: size;
-  border-radius: 0;
-  background: linear-gradient(#f0e7f6, #e4d9ed 52%, #cdbbdc);
-  box-shadow:
-    inset 0 0 0 1px #a68eb7,
-    inset 0 3px #faf4ff,
-    inset 0 -3px #bca5cc;
-}
-.pocket-pet-case::before,
-.pocket-pet-case::after {
-  position: absolute;
-  top: 50%;
-  width: clamp(0px, calc((100cqw - 100cqmin) / 2 - 10px), 12px);
-  height: 17px;
-  transform: translateY(-50%);
-  background: repeating-linear-gradient(
-    #ac96bc 0 2px,
-    #f6edf9 2px 3px,
-    transparent 3px 7px
-  );
-  content: "";
-  pointer-events: none;
-}
-.pocket-pet-case::before {
-  left: 9px;
-}
-.pocket-pet-case::after {
-  right: 9px;
+  background: #000;
 }
 .pocket-pet-frame {
-  /* Scale the 192px screen and its 7px rim together. */
-  --screen-size: calc(100cqmin * 192 / 206);
   display: block;
-  width: var(--screen-size);
-  height: var(--screen-size);
+  width: 100cqmin;
+  height: 100cqmin;
   border: 0;
-  border-radius: 0;
-  background: #f2f6ed;
-  box-shadow:
-    0 0 0 1px #58455f,
-    0 0 0 3px #a28aad,
-    0 1px 0 4px #f7eefb;
+  background: #000;
 }

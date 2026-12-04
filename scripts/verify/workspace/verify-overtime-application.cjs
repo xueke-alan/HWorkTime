@@ -1226,7 +1226,7 @@ async function formTests() {
   assert.equal(average.props["aria-required"], "true");
   assert.equal(average.props.required, undefined);
   assert.equal(durationLabel(), "overtime.expectedHoursLabel 9.5");
-  assert.equal(node("overtime-overtimeContent").props.rows, 4);
+  assert.equal(node("overtime-overtimeContent").props.rows, 3);
   const ocrButton = () => byClass("overtime-ocr-fill").props;
   const reasonValue = () => node("overtime-overtimeContent").props.value;
   assert.equal(byClass("overtime-ocr-fill"), undefined);

@@ -619,7 +619,7 @@ async function verify() {
     ])
       assert.ok(catalog["editor." + key]);
   const chinese = catalogs.WorkTimeApp.data.locales["zh-CN"];
-  assert.equal(chinese["editor.clearMonth"], "清空整月记录");
+  assert.equal(chinese["editor.clearMonth"], "重置全月");
   assert.equal(chinese["editor.clearMonthTitle"], "清空全部手录数据？");
   assert.equal(
     chinese["editor.clearMonthDescription"],

@@ -32,7 +32,7 @@ for (const file of files.filter((file) =>
     true,
   );
   function visit(node) {
-    if (ts.isFunctionLike(node) && node.parameters.length === 4) {
+    if (ts.isFunctionLike(node) && node.parameters.length === 3) {
       const body = node.getText(tree);
       if (
         body.includes("is-scrolling") &&
@@ -104,7 +104,7 @@ function paint() {
     frame();
   }
 }
-let dispose = observe(container, track, original, true);
+let dispose = observe(container, track, original);
 paint();
 assert.equal(effects[0].keyframes.at(-1).transform, "translateX(-264px)");
 observers[0].callback();
@@ -127,7 +127,7 @@ assert.equal(effects.length, 2);
 const oldMeasurement = observers[0].callback;
 dispose();
 width = 24;
-dispose = observe(container, track, original, true);
+dispose = observe(container, track, original);
 oldMeasurement();
 paint();
 assert.equal(

@@ -37,16 +37,13 @@ const App = {
         backgroundColor: "#FFDEAD",
         backgroundPattern: "resources/img/ui/bg_pattern_01.png",
         notifications: false,
-        automaticAging: true,
-        sleepingHoursOffset: 0,
+        ...PocketPetOffline.restoreSettings,
         classicMainMenuUI: false,
-        isTester: false,
         theme: false,
         shellAdditionalSize: 0,
         showWantName: true,
         genderedPets: false,
         playMusic: true,
-        skillsAffectingEvolution: true,
         season: "auto",
         tapEffect: true,
         decorationOverlay: "leaves_01",
@@ -88,18 +85,11 @@ const App = {
         MAX_PLANTS: 8,
         MIN_REVIVE_GOLDS: 250,
         MAX_REVIVE_GOLDS: 1000,
-        SKILL_EVOLUTION_EFFECTIVENESS: {
-            bounds: 30,
-            ratings: {
-                endurance: 1,
-                logic: 2,
-                expression: 3,
-            },
-        },
-        SLEEP_START: 21,
-        SLEEP_END: 8,
-        PARENT_DAYCARE_START: 3,
-        PARENT_DAYCARE_END: 18,
+        SKILL_EVOLUTION_EFFECTIVENESS: PocketPetOffline.skills,
+        SLEEP_START: PocketPetOffline.sleepHours.start,
+        SLEEP_END: PocketPetOffline.sleepHours.end,
+        PARENT_DAYCARE_START: PocketPetOffline.daycareHours.start,
+        PARENT_DAYCARE_END: PocketPetOffline.daycareHours.end,
         MAX_SHELL_SHAPES: 7,
         AFTERNOON_TIME: [12, 18],
         EVENING_TIME: [18, 20],
@@ -113,10 +103,10 @@ const App = {
         MANUAL_AGE_HOURS_CHILD: 9,
         MANUAL_AGE_HOURS_TEEN: 12,
         MANUAL_AGE_HOURS_ADULT: 72,
-        AUTO_AGE_HOURS_BABY: 24,
-        AUTO_AGE_HOURS_CHILD: 36,
-        AUTO_AGE_HOURS_TEEN: 48,
-        AUTO_AGE_HOURS_ADULT: 336, // 14 days
+        AUTO_AGE_HOURS_BABY: PocketPetOffline.ageHours[0],
+        AUTO_AGE_HOURS_CHILD: PocketPetOffline.ageHours[1],
+        AUTO_AGE_HOURS_TEEN: PocketPetOffline.ageHours[2],
+        AUTO_AGE_HOURS_ADULT: PocketPetOffline.ageHours[3],
         WANT_TYPES: {
             food: "food",
             playdate: "playdate",
@@ -149,7 +139,7 @@ const App = {
             maxClassesPerDay: 10,
             resetTime: { hour: 7, minute: 0, second: 0 },
         },
-        MAX_OFFLINE_PROGRESSION_SECS: 604800, // 3600(secs in 1 hour) * 24(1 day) * 7(7 days) = 604800
+        MAX_OFFLINE_PROGRESSION_SECS: PocketPetOffline.maxOfflineSeconds,
         GENDERS: ["genderless", "mars", "venus", "transgender", "venus-mars"],
         UNDERWORLD_TREAT_CURRENCY: "spookandy",
         SPANS: {
@@ -355,37 +345,28 @@ const App = {
                 Object2d.animations.flip(me, me.flipSpeed);
             },
         });
+        const restored = PocketHost.host?.prepareRestore
+            ? await PocketHost.host.prepareRestore()
+            : await PocketPetOffline.restore(await App.getDBItems(), Date.now(), {
+                  offline: App.ENV !== "dev",
+              });
+        // The parent can retire this frame while it verifies the save.
+        if (!restored) return;
+
         App.petDefinition = new PetDefinition({
             name: getRandomName(),
             sprite: randomFromArray(PET_BABY_CHARACTERS),
         })
             .setStats({ is_egg: true })
-            .loadStats(loadedData.pet)
+            .loadStats(restored.pet ?? {})
             .loadAccessories(loadedData.accessories);
-
-        // check automatic age up
-        if (App.settings.automaticAging) {
-            while (
-                moment().isAfter(
-                    App.petDefinition.getNextAutomaticBirthdayDate(),
-                )
-            ) {
-                App.petDefinition.ageUp();
-                App.sendAnalytics("auto_age_up", App.petDefinition.lifeStage);
-            }
-        }
-
-        // put pet to sleep on start if is sleeping hour
-        if (!App.petDefinition.stats.is_sleeping && !App.isTester()) {
-            App.petDefinition.stats.is_sleeping =
-                App.isSleepHour() && !loadedData.pet?.stats?.is_egg;
-        }
 
         App.pet = App.createActivePet(App.petDefinition, {
             state: "",
         });
+        App.pet.isMainPet = true;
 
-        if (!loadedData.pet || !Object.keys(loadedData.pet).length) {
+        if (!restored.pet) {
             // first time
             setTimeout(() => {
                 Activities.playEggUfoAnimation(() =>
@@ -399,19 +380,14 @@ const App = {
         // check if in rabbit hole
         if (App.pet.stats.current_rabbit_hole.name) {
             Activities.goToCurrentRabbitHole(false);
-            App.petDefinition.stats.is_sleeping = false;
         }
 
-        // simulating offline progression
+        // The snapshot already includes the offline progression.
         if (loadedData.lastTime) {
-            let elapsedTime = Date.now() - loadedData.lastTime;
-
-            if (App.ENV !== "dev")
-                App.pet.simulateOfflineProgression(elapsedTime);
-
-            let awaySeconds = Math.round(elapsedTime / 1000);
-            let awayMinutes = Math.round(awaySeconds / 60);
-            let awayHours = Math.round(awayMinutes / 60);
+            const elapsedTime = Math.max(0, restored.asOf - loadedData.lastTime);
+            const awaySeconds = Math.round(elapsedTime / 1000);
+            const awayMinutes = Math.round(awaySeconds / 60);
+            const awayHours = Math.round(awayMinutes / 60);
 
             let message;
             if (awaySeconds < 60) message = `${awaySeconds} seconds`;
@@ -450,6 +426,7 @@ const App = {
         if (App.pet.stats.is_at_vacation) {
             Activities.seaVacation();
         }
+        if (restored.pet && !App.pet.stats.is_egg) App.pet.paintStats();
 
         /* // routing
         const historyIndex = window.history.length;
@@ -476,8 +453,10 @@ const App = {
 
         // hide loading
         setTimeout(() => {
-            UI.fadeOut(document.querySelector(".loading-text"));
+            App.startLiveOnNextFrame = true;
             App.loadingEnded = true;
+            App.publishPetStatus?.();
+            UI.fadeOut(document.querySelector(".loading-text"));
         }, 50);
 
         // periodic update
@@ -589,6 +568,13 @@ const App = {
 
         // key down
         document.addEventListener("keydown", (event) => {
+            if (
+                event.isComposing ||
+                event.keyCode === 229 ||
+                event.target?.matches?.("input, textarea") ||
+                event.target?.isContentEditable
+            ) return;
+
             switch (event.key) {
                 case "`":
                     App.takeScreenshot();
@@ -1058,7 +1044,9 @@ const App = {
             // everything here capped to targetFps
             // time and playtime
             App.time = time;
-            App.accurateDeltaTime = time - App.lastTime;
+            const firstLiveFrame = App.startLiveOnNextFrame;
+            App.accurateDeltaTime =
+                App.loadingEnded && !firstLiveFrame ? time - App.lastTime : 0;
             App.playTime += App.accurateDeltaTime;
             App.lastTime = time;
             App.fpsLastTime = App.fullTime - (fpsElapsedTime % App.fpsInterval);
@@ -1071,10 +1059,17 @@ const App = {
             // deltaTime
             App.deltaTime = clamp(App.accurateDeltaTime, 0, 100);
 
+            if (App.pet && !App.loadingEnded) return;
+            if (firstLiveFrame) {
+                App.startLiveOnNextFrame = false;
+                App.pet.nextThinkTime = time + 500;
+            }
+
             // drawing
             App.drawer?.draw();
             App.onDraw?.();
             App.registeredDrawEvents.forEach((fn) => fn?.());
+            if (App.loadingEnded) App.publishPetStatus?.();
         }
 
         // App.drawer.pixelate();
@@ -3058,11 +3053,18 @@ const App = {
 
         return list;
     },
-    displayMessageBubble: function (content, icon = "", pitch) {
+    displayMessageBubble: function (
+        content,
+        icon = "",
+        pitch,
+        { literal = false } = {},
+    ) {
         let splitContent = content;
         if (!containsHtmlTags(content)) {
-            splitContent = content
-                .split("")
+            // Translate the full phrase before building its animated characters.
+            if (!literal)
+                content = App.translateText?.(content, { protectExactName: false }) ?? content;
+            splitContent = [...content]
                 .map(
                     (letter, index) =>
                         `<span style="animation-delay: ${index * 0.05}s">${letter}</span>`,

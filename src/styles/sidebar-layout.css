@@ -178,6 +178,7 @@ body .editor .settings-option-bar {
 }
 body .editor .settings-option-switcher.ant-segmented {
   --toolbar-segmented-space: 6px;
+  --toolbar-segmented-label-padding: 2px;
   position: relative;
   width: 100%;
   height: calc(var(--control-height, 40px) + 5px);
@@ -195,19 +196,26 @@ body .editor .settings-option-switcher .ant-segmented-item {
   flex: 1 1 0;
   min-width: 0;
 }
-body .editor .settings-option-switcher .ant-segmented-item-label {
+body
+  .editor
+  .settings-option-switcher
+  .ant-segmented-item
+  .ant-segmented-item-label {
   width: 100%;
+  font-size: 13px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 body .editor .settings-option-switcher .ant-segmented-item::before,
 body .editor .settings-option-switcher .ant-segmented-item::after,
 body .editor .settings-option-switcher .ant-segmented-thumb::before {
-  inset: var(--toolbar-segmented-space);
+  inset: var(--toolbar-segmented-space) 2px;
 }
 body .editor .settings-option-switcher::after {
   content: "";
   position: absolute;
   inset: auto auto 0 0;
-  width: calc(100% / 3);
+  width: 25%;
   height: 1px;
   background: color-mix(in srgb, var(--ui-accent) 45%, transparent);
   pointer-events: none;
@@ -227,14 +235,19 @@ body
   ) {
   --settings-indicator-offset: 200%;
 }
+body
+  .editor
+  .settings-option-switcher:has(
+    .ant-segmented-item-selected-text:nth-child(4 of .ant-segmented-item)
+  ) {
+  --settings-indicator-offset: 300%;
+}
 body .editor > .sidebar-functions {
-  /* Keep the original content height; the synchronized Tabs height is extra. */
-  --sidebar-info-height: max(calc(18.514286rem + 1px), 29.166667%);
   --sidebar-tab-width: 40px;
   display: flex;
   flex-direction: column;
   flex-wrap: nowrap;
-  flex: 0 0 calc(var(--sidebar-info-height) + var(--sidebar-tabs-height, 32px));
+  flex: none;
   gap: 0;
   margin: 0;
   padding: 0;
@@ -247,6 +260,14 @@ body .editor .sidebar-functions > .date-info-area {
   height: auto;
   min-height: 0;
   max-height: none;
+}
+body .editor:not(.agenda-sidebar) > .sidebar-functions > .date-info-area {
+  /* The separator sits outside the square content area. */
+  box-sizing: content-box;
+  flex: none;
+  align-self: center;
+  inline-size: min(100%, var(--editor-sidebar-width));
+  aspect-ratio: 1;
 }
 body .editor .date-info-area > :is(#editorInfo, #dateInfoPanel, .tools-panel) {
   padding-inline: 15px;
@@ -280,6 +301,7 @@ body .editor .date-context-segmented .ant-segmented-item-label {
 body .editor .notification-tabs {
   flex: none;
   display: block;
+  height: var(--sidebar-tabs-height, 32px);
   min-height: 0;
   box-sizing: border-box;
   padding: 0;
@@ -504,8 +526,5 @@ body .editor.agenda-sidebar > .sidebar-functions {
   body .workspace > .editor {
     height: 80dvh;
     min-height: 600px;
-  }
-  body .editor > .sidebar-functions {
-    --sidebar-info-height: 260px;
   }
 }

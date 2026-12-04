@@ -5,7 +5,8 @@ import ToolbarSegmented from "./ToolbarSegmented";
 const items = [
   { key: "settingsGeneralTab", label: "settings.general" },
   { key: "settingsWorkTab", label: "settings.work" },
-  { key: "settingsPersonalTab", label: "copy.c241ef1b93" },
+  { key: "settingsPersonalTab", label: "settings.personal" },
+  { key: "settingsPageTab", label: "settings.page" },
 ] as const;
 
 type Setting = (typeof items)[number]["key"];
@@ -44,7 +45,7 @@ export default function SettingsSwitcher() {
       <ToolbarSegmented<Setting>
         className="settings-option-switcher"
         aria-labelledby="pageSettingsTitle"
-        aria-controls="pageSettingsPane settingsDialog personalSettingsPane"
+        aria-controls="pageSettingsPane settingsDialog personalSettingsPane pageDisplaySettingsPane"
         value={active}
         getValue={getSelectedSetting}
         options={items.map(({ key, label }) => ({

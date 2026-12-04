@@ -10,19 +10,14 @@
     calendar: "calendar",
   };
   const tabStorageKey = "worktime.dateInfo.activeTab";
-  const gamePinStorageKey = "worktime.games.pocket-pet.pinned.v1";
-  const pinnedGameId = "game-pocket-pet";
-  const pinnedGameTab = "pocket-pet";
   const { isDevelopmentEnabled } = WorkTimeApp;
   let date = "",
     active = "notifications",
-    tabController = null,
-    pocketPetPinned = false;
+    tabController = null;
   try {
     active = localStorage.getItem(tabStorageKey) || active;
-    pocketPetPinned = localStorage.getItem(gamePinStorageKey) === "1";
   } catch {}
-  if (active === pinnedGameTab && !pocketPetPinned) active = "games";
+  if (active === "pocket-pet") active = "games";
   const toolIds = ["typing", "vocabulary"];
   const developmentIds = ["reader", "typing"];
   const appIds = ["reader", ...toolIds, "games", "music"];
@@ -494,21 +489,13 @@
       active === "notifications" ||
       active === "tools" ||
       active === "games" ||
-      active === pinnedGameTab ||
       active === "music" ||
       active === "reader" ||
       active === "typing" ||
       active === "vocabulary";
     toolsPanel.hidden = active !== "tools" && active !== "typing";
     refreshTools();
-    gamesPanel.hidden = active !== "games" && active !== pinnedGameTab;
-    const shortcut = active === pinnedGameTab ? pinnedGameId : "";
-    if (gamesPanel.getAttribute("data-game-shortcut") !== shortcut)
-      gamesPanel.setAttribute("data-game-shortcut", shortcut);
-    gamesPanel.setAttribute(
-      "aria-labelledby",
-      "date-tab-" + (active === pinnedGameTab ? pinnedGameTab : "games"),
-    );
+    gamesPanel.hidden = active !== "games";
     musicPanel.hidden = active !== "music";
     typingPanel.hidden = active !== "typing";
     const grouped = dateViews.includes(active);
@@ -555,7 +542,6 @@
       active === "notifications" ||
       active === "tools" ||
       active === "games" ||
-      active === pinnedGameTab ||
       active === "music" ||
       active === "reader" ||
       active === "typing" ||
@@ -856,17 +842,27 @@
     const icon = symbols[WorkTimeApp.ui.weather?.iconFor(code)] || "cloud";
     use.setAttribute("href", "#icon-" + icon);
   }
-  function activateFunctionTab(id) {
-    if (!disposed) return sidebarApps.selectTab(id, showFunctionTab);
+  function activateFunctionTab(id, fromTab = false) {
+    if (disposed) return;
+    if (
+      fromTab &&
+      id === "games" &&
+      active === id &&
+      (functionTabMotion?.target ?? active) === id &&
+      !gamesPanel.dispatchEvent(
+        new Event("worktime:games-tab-reselect", { cancelable: true }),
+      )
+    )
+      return;
+    return sidebarApps.selectTab(id, showFunctionTab);
   }
-  function openPinnedGame(id) {
-    if (disposed || id !== pinnedGameId || !pocketPetPinned) return false;
-    if ((functionTabMotion?.target ?? active) !== pinnedGameTab)
-      void activateFunctionTab(pinnedGameTab);
-    return true;
+  function openGames(ready) {
+    if (!disposed)
+      return sidebarApps.selectTab("games", (tab) =>
+        showFunctionTab(tab, ready),
+      );
   }
-  function showFunctionTab(id) {
-    if (id === pinnedGameTab && !pocketPetPinned) return;
+  async function showFunctionTab(id, ready) {
     if (!requestAuxiliary(id)) return;
     if (id === "music") {
       const revision = ++navigationRevision;
@@ -879,11 +875,16 @@
     const showDrawer = drawerIsCollapsed()
       ? () => requestAuxiliary(id, true)
       : undefined;
-    navigate(id === "history" ? selectedDateView : id, () => {
-      showDrawer?.();
-      if (id === pinnedGameTab)
-        gamesPanel.dispatchEvent(new Event("worktime:game-shortcut"));
-    });
+    const navigation = navigate(
+      id === "history" ? selectedDateView : id,
+      showDrawer,
+    );
+    if (!ready) return navigation;
+    const revision = navigationRevision;
+    const valid = () =>
+      !disposed && active === id && revision === navigationRevision;
+    await navigation;
+    if (valid()) return ready(valid);
   }
   function refreshTabs() {
     if (disposed) return;
@@ -900,17 +901,11 @@
       { id: "music", label: WorkTimeApp.ui.musicText("title") },
       { id: "tools", label: WorkTimeApp.i18n.t("tools.title") },
     );
-    if (pocketPetPinned)
-      providers.push({
-        id: pinnedGameTab,
-        label: WorkTimeApp.i18n.t("games.pocketPet.shortcut"),
-      });
     const independentTabs = [
       "notifications",
       "countdown",
       "weather",
       "games",
-      pinnedGameTab,
       "music",
       "tools",
     ];
@@ -940,14 +935,12 @@
           {
             notifications: "editorInfo",
             games: "gamesPanel",
-            [pinnedGameTab]: "gamesPanel",
             music: "musicPanel",
             tools: sidebarApps.controls,
           }[p.id] || "dateInfoPanel",
         icon:
           {
             games: "brand-apple-arcade",
-            [pinnedGameTab]: "game-pocket-pet",
             history: "event-note",
             music: "music",
             tools: "apps",
@@ -968,7 +961,7 @@
     tabController = WorkTimeApp.ui.renderWorkspaceTabs(
       bar,
       tabs,
-      activateFunctionTab,
+      (id) => activateFunctionTab(id, true),
       functionTab(functionTabMotion?.target ?? active),
     );
     WorkTimeApp.ui.music.refresh();
@@ -984,41 +977,6 @@
     if (!document.hidden) updateWeatherTabIcon();
     if (active === "countdown" && !document.hidden) render();
     else synchronizeTimer();
-  }
-  function setPocketPetPinned(value, { persist = true } = {}) {
-    const pinned = !!value;
-    if (disposed || pocketPetPinned === pinned) return;
-    pocketPetPinned = pinned;
-    if (persist) {
-      try {
-        localStorage.setItem(gamePinStorageKey, pinned ? "1" : "0");
-      } catch {
-        /* Device preference can remain in memory. */
-      }
-    }
-    refreshPocketPetShortcut();
-  }
-  function refreshPocketPetShortcut() {
-    if (
-      !pocketPetPinned &&
-      (active === pinnedGameTab || functionTabMotion?.target === pinnedGameTab)
-    ) {
-      functionTabMotion?.finish();
-      navigate("games", refreshTabs, { instant: true });
-    } else refreshTabs();
-  }
-  function onGamePinStorage(event) {
-    if (event.key === gamePinStorageKey)
-      setPocketPetPinned(event.newValue === "1", { persist: false });
-    else if (event.key === null) {
-      try {
-        setPocketPetPinned(localStorage.getItem(gamePinStorageKey) === "1", {
-          persist: false,
-        });
-      } catch {
-        /* Keep the live preference when storage is unavailable. */
-      }
-    }
   }
   function synchronizeDevelopment() {
     if (disposed) return;
@@ -1130,7 +1088,6 @@
     events.listen(document, "worktime:failed", dispose);
     events.listen(g, "pagehide", dispose);
     events.listen(g, "hashchange", synchronizeDevelopment);
-    events.listen(g, "storage", onGamePinStorage);
     unsubscribeWeather = WorkTimeApp.services.weather.subscribe(onWeather);
     refreshTabs();
     synchronizeDevelopment();
@@ -1156,14 +1113,7 @@
     rememberTab();
   }
   WorkTimeApp.ui.dateInfo = {
-    isGamePinned: (id) => id === pinnedGameId && pocketPetPinned,
-    setGamePinned(id, value) {
-      if (id === pinnedGameId) setPocketPetPinned(value);
-    },
-    openPinnedGame,
-    showGameList() {
-      return navigate("games", () => requestAuxiliary("games", true));
-    },
+    openGames,
     isDevelopmentEnabled,
     syncAgendaDrawerLayout: sidebarApps.syncLayout,
     openDrawerMini() {
@@ -1189,7 +1139,7 @@
     },
     selectTab(id) {
       const button = bar.querySelector('[data-tab="' + id + '"]');
-      if (button && !disposed) button.click();
+      if (button) activateFunctionTab(id);
     },
     refreshLanguage,
     setDate(value) {
@@ -1202,7 +1152,6 @@
           "countdown",
           "notifications",
           "games",
-          pinnedGameTab,
           "music",
           "reader",
           "tools",

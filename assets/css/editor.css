@@ -202,10 +202,6 @@ body .notification-empty {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.time-template-chip .template-edit {
-  border-left: 1px solid var(--theme-border-soft, #d4e3d1);
-  color: var(--muted);
-}
 
 .batch-selection-count {
   margin: 0;
@@ -279,9 +275,6 @@ body .notification-empty {
 }
 .time-template-chip button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):hover {
   background: var(--theme-surface-soft, #dfefdf);
-}
-.time-template-chip .template-edit {
-  border-color: var(--theme-border-soft, #cee2d4);
 }
 .template-toolbar #addTimeTemplate {
   color: var(--accent);
@@ -410,9 +403,6 @@ body .notification-empty {
   max-width: 144px;
   padding: 6px 12px;
   text-align: center;
-}
-.time-template-chip .template-edit {
-  padding: 6px 7px;
 }
 .template-toolbar #addTimeTemplate {
   width: 34px;
@@ -566,58 +556,6 @@ body .editor #dayForm .day-action-row #dayLeaveArea { position: static; }
 #dayForm .day-action-row {
   margin-bottom: 12px;
 }
-#dayPreview {
-  margin-top: auto;
-  margin-bottom: 20px;
-  margin-inline: calc(-1 * var(--editor-gutter));
-  padding-inline: var(--editor-gutter);
-  border-left: 0;
-  border-right: 0;
-  border-radius: 0;
-  background: color-mix(in srgb, var(--accent) 4%, white);
-  border-color: color-mix(in srgb, var(--accent) 14%, white);
-  color: var(--muted);
-}
-#dayPreview strong {
-  color: var(--accent);
-}
-#dayPreview .preview-day {
-  min-height: 48px;
-  display: block;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-#dayPreview .preview-period {
-  margin-top: 9px;
-  padding-top: 8px;
-  border-top: 1px solid color-mix(in srgb, var(--accent) 14%, white);
-  font-size: 11px;
-  color: var(--muted);
-}
-#dayPreview .preview-totals {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 5px;
-}
-#dayPreview .preview-totals > span {
-  min-width: 0;
-  font-size: 11px;
-  line-height: 1.35;
-}
-#dayPreview .preview-totals strong {
-  display: block;
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-#dayPreview .preview-totals small {
-  display: block;
-  margin-top: 3px;
-  font-size: 10px;
-  font-weight: 400;
-  color: var(--muted);
-}
 .editor-info {
   padding: 0 18px 16px;
   border-top: 1px solid var(--theme-border-soft, #e1eae4);
@@ -765,14 +703,6 @@ body .editor #dayForm .day-action-row #dayLeaveArea { position: static; }
   align-items: center;
   justify-content: center;
 }
-.time-template-chip .template-edit.icon-only {
-  width: 30px;
-  min-width: 30px;
-}
-.time-template-chip .template-edit.icon-only .ui-icon {
-  width: 17px;
-  height: 17px;
-}
 .time-template-title {
   margin: 0 0 5px;
   color: var(--theme-text-muted, #637f70);
@@ -901,9 +831,6 @@ body .time-template-chip {
   border-radius: var(--ui-button-radius);
   overflow: hidden;
 }
-body .time-template-chip .template-edit.icon-only {
-  flex-basis: 30px;
-}
 .editor #batchForm .batch-calc-fields {
   gap: 8px;
   align-items: end;
@@ -1018,9 +945,6 @@ body .editor #dayForm .time-fields .clock-input:not(:where(.editor .ant-input,.e
   max-width: 144px;
   padding-inline: 12px;
 }
-.editor .time-template-area .template-edit {
-  flex-shrink: 0;
-}
 .editor .editor-actions.day-action-row {
   justify-content: flex-end;
   flex-wrap: wrap;
@@ -1067,12 +991,8 @@ body .editor .time-template-area .template-toolbar {
 body .editor .field {
   gap: 0.428571rem;
 }
-body #dayPreview,
 body .editor-info .notice {
   font-size: var(--ui-font-size, var(--text-small));
-}
-body #dayPreview .preview-totals small {
-  font-size: var(--text-small);
 }
 @media (min-width: 1151px) {
   body .editor .field {
@@ -1165,59 +1085,6 @@ body .editor #batchForm .batch-editor-actions .ui-icon {
     padding-top: 0.857143rem;
     flex: none;
   }
-  body .editor #dayPreview {
-    margin-top: 0;
-    flex: none;
-  }
-}
-body .editor #dayPreview {
-  margin-inline: 0;
-  margin-bottom: var(--editor-gutter);
-  padding: 0.857143rem;
-  border: 1px solid color-mix(in srgb, var(--accent) 14%, white);
-  border-radius: var(--ui-radius);
-  background: color-mix(in srgb, var(--accent) 4%, white);
-  box-shadow: 0 2px 8px rgba(var(--theme-rgb, 32, 59, 54), 0.019608);
-}
-body #dayPreview .preview-day {
-  height: 1.5rem;
-  min-height: 1.5rem;
-  max-height: 1.5rem;
-  font-size: 0.8rem;
-  line-height: 1.5rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-body #dayPreview .preview-period {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: baseline;
-  gap: 0;
-  font-size: var(--text-small);
-  line-height: 1.5rem;
-  margin-top: 0.571429rem;
-  padding-top: 0.571429rem;
-}
-body #dayPreview .preview-totals {
-  margin-top: 0.571429rem;
-  gap: 0;
-}
-body #dayPreview .preview-totals > span {
-  padding: 0.142857rem 0.571429rem;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-body #dayPreview .preview-totals > span:first-child {
-  padding-inline-start: 0;
-}
-body #dayPreview .preview-totals > span:last-child {
-  padding-inline-end: 0;
-}
-body #dayPreview .preview-totals > span + span {
-  border-inline-start: 0;
 }
 body .editor #dayForm .time-fields {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--input-height);
@@ -1252,14 +1119,6 @@ body .editor .time-template-chip button:not(:where(.editor .ant-input,.editor .a
 body .editor .time-template-chip .template-fill {
   flex: 1 1 auto;
 }
-body .editor .time-template-chip .template-edit.icon-only {
-  width: var(--control-height) !important;
-  min-width: var(--control-height) !important;
-  max-width: var(--control-height) !important;
-  flex: 0 0 var(--control-height);
-  padding: 0;
-  border-left: 1px solid var(--theme-border-soft, #cee2d4);
-}
 body .editor .time-template-chip button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):hover:not(:disabled) {
   background: var(--theme-surface-soft, #dfefdf);
 }
@@ -1276,29 +1135,6 @@ body .editor #dayForm .day-action-row #dayLeaveArea {
   align-self: center;
   line-height: 1;
 }
-#dayPreview .preview-employment {
-  grid-column: 3;
-  margin-inline-start: 0;
-  text-align: left;
-  font-size: var(--text-small);
-  color: var(--muted);
-}
-#dayPreview .preview-employment strong {
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-}
-body #dayPreview .preview-employment {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25em;
-  line-height: inherit;
-}
-body #dayPreview .preview-employment strong {
-  display: inline-flex;
-  align-items: center;
-}
-body #dayPreview .preview-period > span { white-space: nowrap; }
-body #dayPreview .preview-period > span:first-child { grid-column: span 2; }
 /* Calculation settings replace the right editor without covering the calendar. */
 body .workspace > .editor .settings-view-hidden { display: none !important; }
 body .workspace > .editor.is-settings-open { overflow: hidden; }
@@ -1481,18 +1317,6 @@ body .editor .settings-content-divider {
 }
 
 /* Equal-width expected attendance, recorded attendance and average overtime. */
-body #dayPreview .preview-day.has-daily-metrics { display: flex; align-items: baseline; justify-content: flex-start; gap: 0; font-size: 0.75rem; line-height: 1.4; text-align: left; }
-body #dayPreview .preview-day.has-daily-metrics > span { display: inline-flex; align-items: baseline; justify-content: flex-start; min-width: 0; padding-inline: 0; gap: 0.428571rem; white-space: nowrap; }
-body #dayPreview .preview-day.has-daily-metrics strong { font-size: 0.9rem; font-weight: 650; font-variant-numeric: tabular-nums; }
-body #dayPreview .preview-totals { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-body #dayPreview .preview-totals > span { padding-inline: 0; font-size: 0.85rem; }
-body #dayPreview .preview-values { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.2rem; margin-top: 0.15rem; white-space: nowrap; }
-body #dayPreview .preview-totals strong { font-size: 0.95rem; white-space: nowrap; overflow-wrap: normal; }
-body #dayPreview #expectedHours { flex: 0 0 4.6ch; width: 4.6ch; }
-body #dayPreview #workedHours { flex: 0 0 auto; width: auto; }
-body #dayPreview .preview-values > small { flex: 0 0 4.8ch; width: 4.8ch; font-size: 0.8rem; margin-top: 0; white-space: nowrap; }
-body #dayPreview .preview-values > :is(strong, small) { line-height: 1; }
-body #dayPreview #expectedDays { flex-basis: 3.4ch; width: 3.4ch; }
 
 /* Shared rhythm for calculation settings and batch editing. */
 body .editor :is(#settingsForm, #batchForm) {
@@ -1583,7 +1407,6 @@ body .editor #dayForm .template-toolbar { gap: var(--row-spacing); }
 /* Compact template slots keep three per row, with the add action in the heading. */
 body .editor .time-template-area {
   --template-control-height: var(--action-control-height);
-  --template-edit-width: 1.428571rem;
 }
 body .editor .time-template-header {
   display: flex;
@@ -1657,10 +1480,6 @@ body .editor .time-template-area .template-fill .button-label {
   text-overflow: ellipsis;
 }
 
-body .editor .time-template-area .template-edit.icon-only .ui-icon {
-  width: 1rem;
-  height: 1rem;
-}
 body .editor .time-template-list .template-empty {
   grid-column: 1 / -1;
 }
@@ -1703,8 +1522,6 @@ body .editor #dayForm .day-action-row :is(#dayLeaveArea, #plannedOvertimeArea):i
 body .editor #dayForm .day-action-row > button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
   transition: opacity 180ms ease;
 }
-body #dayPreview .preview-totals strong small { display: inline; margin: 0; font-size: 0.75em; }
-body #dayPreview #previewAverage { margin-top: 0.15rem; }
 
 /* Accessible appearance picker, using the existing sidebar's scrolling body. */
 

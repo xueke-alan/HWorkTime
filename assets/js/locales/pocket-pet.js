@@ -2,7 +2,7 @@
 (() => {
   // Columns: simplified Chinese, traditional Chinese, English, Japanese, Korean.
   const labels = {
-    shortcut: [
+    footerName: [
       "口袋宝贝",
       "口袋寶貝",
       "Pocket Pet",
@@ -24,20 +24,58 @@
       "알에서 키워 학교와 오락실을 방문하고 모험을 떠나세요",
     ],
     back: ["返回列表", "返回列表", "Back to games", "一覧に戻る", "목록으로"],
-    retry: ["重试", "重試", "Retry", "再試行", "다시 시도"],
-    pin: [
-      "固定到功能标签",
-      "固定到功能標籤",
-      "Pin to tabs",
-      "タブに固定",
-      "탭에 고정",
+    footerHunger: ["饱食度", "飽食度", "Fullness", "満腹度", "포만감"],
+    footerMood: ["心情", "心情", "Mood", "ごきげん", "기분"],
+    footerSleep: [
+      "睡眠状态",
+      "睡眠狀態",
+      "Sleep status",
+      "睡眠状態",
+      "수면 상태",
     ],
-    unpin: [
-      "取消固定快捷入口",
-      "取消固定快捷入口",
-      "Unpin from tabs",
-      "タブの固定を解除",
-      "탭 고정 해제",
+    footerAsleep: ["睡眠中", "睡眠中", "Asleep", "睡眠中", "수면 중"],
+    footerAwake: ["清醒", "清醒", "Awake", "起きている", "깨어 있음"],
+    footerEgg: ["孵化中", "孵化中", "Hatching", "ふ化中", "부화 중"],
+    footerStageBaby: ["幼年", "幼年", "Baby", "幼年期", "유아기"],
+    footerStageChild: ["儿童", "兒童", "Child", "子ども期", "어린이"],
+    footerStageTeen: ["少年", "少年", "Teen", "思春期", "청소년"],
+    footerStageAdult: ["成年", "成年", "Adult", "成体", "성체"],
+    footerStageElder: ["老年", "老年", "Elder", "老年期", "노년기"],
+    footerDetails: [
+      "查看伙伴信息",
+      "查看夥伴資訊",
+      "View companion details",
+      "ともだちの情報を見る",
+      "친구 정보 보기",
+    ],
+    footerOpen: [
+      "打开口袋伙伴",
+      "開啟口袋夥伴",
+      "Open Pocket Companion",
+      "ポケットのともだちを開く",
+      "포켓 친구 열기",
+    ],
+    footerEmpty: [
+      "暂无伙伴信息",
+      "暫無夥伴資訊",
+      "No companion details available",
+      "ともだちの情報はまだありません",
+      "표시할 친구 정보가 없어요",
+    ],
+    retry: ["重试", "重試", "Retry", "再試行", "다시 시도"],
+    showFooterStatus: [
+      "在外部显示状态",
+      "在外部顯示狀態",
+      "Show status outside",
+      "ゲーム外に状態を表示",
+      "외부에 상태 표시",
+    ],
+    hideFooterStatus: [
+      "取消外部显示状态",
+      "取消外部顯示狀態",
+      "Hide status outside",
+      "ゲーム外の状態を非表示",
+      "외부 상태 표시 끄기",
     ],
     returnToGames: [
       "返回游戏列表",
@@ -46,6 +84,22 @@
       "ゲーム一覧に戻る",
       "게임 목록으로 돌아가기",
     ],
+    leaveTitle: [
+      "要走了吗？",
+      "要走了嗎？",
+      "Leaving already?",
+      "もう行っちゃうの？",
+      "이제 가는 거야?",
+    ],
+    leaveMessage: [
+      "我会一直想你",
+      "我會一直想你",
+      "I’ll be thinking of you",
+      "ずっときみのことを思ってるよ",
+      "계속 네 생각을 할 거야",
+    ],
+    leaveYes: ["是", "是", "Yes", "はい", "예"],
+    leaveNo: ["否", "否", "No", "いいえ", "아니요"],
     loading: [
       "正在打开口袋伙伴…",
       "正在開啟口袋夥伴…",

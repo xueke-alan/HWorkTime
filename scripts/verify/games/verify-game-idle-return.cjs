@@ -454,6 +454,22 @@ async function verify({
       ?.get(type)
       ?.forEach((handler) => handler({ type, ...event }));
   }
+  function rightClickMenuCanceled(target) {
+    let canceled = false;
+    const event = {
+      target,
+      button: 2,
+      pointerType: "mouse",
+      preventDefault: () => (canceled = true),
+      stopPropagation: () => assert.fail("Preserve right-click propagation"),
+      stopImmediatePropagation: () =>
+        assert.fail("Preserve game right-click listeners"),
+    };
+    for (let current = target; current; current = current.parentElement)
+      emit(current, "contextmenu", event);
+    emit(document, "contextmenu", event);
+    return canceled;
+  }
   assert.equal(visible(), hover && !background, "Initialize the restored tab");
   if (background) {
     assert.equal(timers.size, 0);
@@ -807,6 +823,7 @@ async function verify({
   if (narrow) assert.deepEqual(scroll, ["panel"]);
 
   const { frame, container, signal } = session;
+  assert.equal(rightClickMenuCanceled(frame), true);
   function pressEscape() {
     const unexpected = () => assert.fail("Game navigation intercepted Escape");
     const event = {
@@ -910,6 +927,7 @@ async function verify({
   );
   assert.equal(gameShell.hidden, true);
   assert.equal(calendarBody.inert, false);
+  assert.equal(rightClickMenuCanceled(calendarBody), false);
   assert.equal(document.documentElement.style.scrollbarGutter, undefined);
   assert.equal(workspace.classList.contains("is-game-panel-revealing"), false);
   assert.deepEqual(workspace.children, [panel, editor]);

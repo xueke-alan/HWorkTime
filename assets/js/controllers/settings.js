@@ -149,6 +149,7 @@ WorkTimeApp.ui.secondary.settings = function ({
       editingSchedule || savingSchedule;
     $("settingsGeneralTab").disabled = editingSchedule;
     $("settingsPersonalTab").disabled = editingSchedule;
+    $("settingsPageTab").disabled = editingSchedule;
   }
   function endScheduleEdit(render = true, focus = false) {
     editingSchedule = false;

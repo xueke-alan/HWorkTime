@@ -27,7 +27,7 @@ WorkTimeApp.ui.createGamesController = function ({
   idleTime.className = "game-idle-time";
   const idleMotto = document.createElement("div");
   idleMotto.className = "game-idle-motto";
-  const idleMottos = Array.from({ length: 4 }, (_, index) => {
+  const idleMottos = Array.from({ length: 5 }, (_, index) => {
     const item = document.createElement("div");
     item.className = "game-idle-motto-item";
     item.textContent = WorkTimeApp.i18n.t(
@@ -208,10 +208,6 @@ WorkTimeApp.ui.createGamesController = function ({
   sidebar.append(menuHost, miniHost);
   let miniId = null,
     miniPaused = true;
-  let requestedShortcut,
-    shortcutOwned = false,
-    shortcutGeneration = 0,
-    deferShortcut = false;
   let loadGeneration = 0;
   const recentGameKey = "worktime.games.recent.v1";
   let recentGame;
@@ -234,6 +230,7 @@ WorkTimeApp.ui.createGamesController = function ({
     viewport,
     titleId: "gameTitle",
     closeSettings,
+    onEscape: exit,
     returnFocus() {
       WorkTimeApp.ui.dateInfo.selectTab("games");
       return document.getElementById("date-tab-games");
@@ -346,64 +343,66 @@ WorkTimeApp.ui.createGamesController = function ({
         selectedId = id;
         warmSelection(id);
       },
-      onLaunch(id) {
-        if (!WorkTimeApp.ui.dateInfo.openPinnedGame?.(id)) return launch(id);
-      },
+      onLaunch: launch,
       storageNotice: () => storageNotice,
     });
     sidebar.append(idleCover);
     if (idleVisible) updateIdleClock();
   }
-  function miniIsVisible(allowSettings = false) {
-    if (document.hidden || sidebar.hidden || state !== "closed") return false;
+  function miniIsVisible() {
+    if (document.hidden || state !== "closed") return false;
     for (
       let element = sidebar;
       element && element !== workspace;
       element = element.parentElement
     ) {
-      if (element.hidden || element.inert) return false;
-      if (element.classList.contains("editor")) {
-        if (
-          !allowSettings &&
-          (element.classList.contains("is-settings-open") ||
-            element.classList.contains("is-page-settings-open") ||
-            element.classList.contains("is-overtime-application-open"))
-        )
-          return false;
-        if (
-          element.classList.contains("agenda-sidebar") &&
-          (!element.classList.contains("agenda-auxiliary-open") ||
-            element.classList.contains("agenda-auxiliary-closing"))
-        )
-          return false;
-      }
+      if (element.hidden) return false;
+      if (
+        element.classList.contains("agenda-sidebar") &&
+        (!element.classList.contains("agenda-auxiliary-open") ||
+          element.classList.contains("agenda-auxiliary-closing"))
+      )
+        return false;
+    }
+    return true;
+  }
+  // Upper sidebar pages and transition input locks can leave a mini game visible.
+  function canLaunchMini() {
+    if (!miniIsVisible()) return false;
+    for (
+      let element = sidebar;
+      element && element !== workspace;
+      element = element.parentElement
+    ) {
+      if (element.inert) return false;
+      if (
+        element.classList.contains("editor") &&
+        (element.classList.contains("is-settings-open") ||
+          element.classList.contains("is-page-settings-open") ||
+          element.classList.contains("is-overtime-application-open"))
+      )
+        return false;
     }
     return true;
   }
   function syncMiniVisibility() {
     if (!miniId || disposed) return;
     const visible = miniIsVisible();
-    if (!visible && loadingId) {
+    if (loadingId && !canLaunchMini()) {
       releaseGame();
-      if (shortcutOwned) deferShortcutRefresh();
       refreshIdleCover();
       return;
     }
     if (!instance || miniPaused === !visible) return;
     miniPaused = !visible;
-    call(visible ? "resume" : "pause");
-    if (visible) notifySize();
-  }
-  function deferShortcutRefresh() {
-    requestedShortcut = undefined;
-    shortcutGeneration++;
-    deferShortcut = !miniIsVisible();
+    if (visible) {
+      call("resume");
+      notifySize();
+    } else {
+      call("pause", { retainFrame: true });
+    }
   }
   function returnFromMini() {
-    if (WorkTimeApp.ui.dateInfo.isActive?.("pocket-pet")) {
-      WorkTimeApp.ui.dateInfo.showGameList();
-      return;
-    }
     const id = miniId;
     call("pause");
     releaseGame();
@@ -414,71 +413,14 @@ WorkTimeApp.ui.createGamesController = function ({
       ?.focus({ preventScroll: true });
     refreshIdleCover();
   }
-  function syncShortcut() {
-    if (disposed) return;
-    if (document.hidden || sidebar.hidden || state !== "closed") {
-      requestedShortcut = undefined;
-      shortcutGeneration++;
-      return;
-    }
-    const id = sidebar.getAttribute("data-game-shortcut") || "";
-    if (!id) deferShortcut = false;
-    if (requestedShortcut !== undefined && requestedShortcut !== id) {
-      requestedShortcut = undefined;
-      shortcutGeneration++;
-    }
-    if (!miniIsVisible(!deferShortcut)) return;
-    deferShortcut = false;
-    if (requestedShortcut === id) return;
-    requestedShortcut = id;
-    const generation = ++shortcutGeneration;
-    if (!id) {
-      if (shortcutOwned) {
-        shortcutOwned = false;
-        if (miniId || loadingId) returnFromMini();
-      }
-      return;
-    }
-    if (WorkTimeApp.games.get(id)?.presentation !== "mini") return;
-    shortcutOwned = true;
-    if (miniId === id && instance && miniIsVisible()) {
-      syncMiniVisibility();
-      return;
-    }
-    void archiveInitialization
-      .then(() => {
-        if (
-          disposed ||
-          generation !== shortcutGeneration ||
-          document.hidden ||
-          sidebar.hidden ||
-          state !== "closed" ||
-          sidebar.getAttribute("data-game-shortcut") !== id
-        )
-          return;
-        return launch(id, {
-          valid: () =>
-            generation === shortcutGeneration &&
-            sidebar.getAttribute("data-game-shortcut") === id &&
-            !document.hidden &&
-            !sidebar.hidden &&
-            state === "closed",
-        });
-      })
-      .finally(() => {
-        if (generation === shortcutGeneration && !miniId && !loadingId)
-          requestedShortcut = undefined;
-      })
-      .catch((error) => console.error("Game shortcut failed", error));
-  }
   async function launchMini(id, validRequest = () => true) {
     releaseGame();
     const token = loadGeneration;
+    const ownsLoad = () => !disposed && token === loadGeneration;
     const valid = () =>
-      !disposed &&
+      ownsLoad() &&
       validRequest() &&
       !!WorkTimeApp.games.get(id) &&
-      token === loadGeneration &&
       !sidebar.hidden &&
       state === "closed";
     const closed = await closeSettings?.({
@@ -492,11 +434,7 @@ WorkTimeApp.ui.createGamesController = function ({
     refreshIdleCover();
     try {
       const entry = await WorkTimeApp.games.load(id);
-      if (!valid() || miniId !== id) return;
-      if (!miniIsVisible()) {
-        releaseGame();
-        return;
-      }
+      if (!valid() || !canLaunchMini()) return;
       abort = new window.AbortController();
       instance = entry.create({
         container: miniContent,
@@ -544,16 +482,33 @@ WorkTimeApp.ui.createGamesController = function ({
       miniBack.focus({ preventScroll: true });
       console.error("Mini game startup failed", error);
     } finally {
-      if (valid() && miniId === id) setLoading(null);
+      if (ownsLoad() && loadingId === id) {
+        if (valid() && !miniHost.hidden) setLoading(null);
+        else releaseGame();
+      }
     }
   }
   events.listen(miniBack, "click", returnFromMini);
-  events.listen(sidebar, "worktime:game-shortcut", () => {
-    deferShortcut = false;
-    requestedShortcut = undefined;
-    shortcutGeneration++;
-    syncShortcut();
+  events.listen(sidebar, "worktime:games-tab-reselect", (event) => {
+    if (miniPaused || !canLaunchMini()) return;
+    if (
+      instance?.requestLeave?.(() => {
+        document
+          .getElementById("date-tab-games")
+          ?.focus({ preventScroll: true });
+      })
+    )
+      event.preventDefault();
   });
+  const preventRightClickMenu = (event) => {
+    if (
+      event.button === 2 &&
+      (event.pointerType === "mouse" || event.pointerType === undefined)
+    )
+      event.preventDefault();
+  };
+  events.listen(content, "contextmenu", preventRightClickMenu, true);
+  events.listen(miniContent, "contextmenu", preventRightClickMenu, true);
   async function prepareGame(id, nameKey) {
     releaseGame();
     const token = loadGeneration;
@@ -739,7 +694,6 @@ WorkTimeApp.ui.createGamesController = function ({
     window.queueMicrotask(refreshIdleCover);
   });
   const refreshSurfaces = () => {
-    syncShortcut();
     syncMiniVisibility();
     refreshIdleCover();
   };
@@ -747,7 +701,7 @@ WorkTimeApp.ui.createGamesController = function ({
   const idleObserver = new window.MutationObserver(refreshSurfaces);
   idleObserver.observe(sidebar, {
     attributes: true,
-    attributeFilter: ["hidden", "inert", "data-game-shortcut"],
+    attributeFilter: ["hidden", "inert"],
   });
   for (
     let element = sidebar.parentElement;
@@ -806,12 +760,7 @@ WorkTimeApp.ui.createGamesController = function ({
       const id = miniId;
       releaseGame();
       renderSidebarMenu();
-      if (shortcutOwned) {
-        deferShortcutRefresh();
-        syncShortcut();
-        return;
-      }
-      if (miniIsVisible()) void launch(id, { valid: () => !shortcutOwned });
+      if (canLaunchMini()) void launch(id);
       return;
     }
     if (!currentId) {
@@ -842,9 +791,19 @@ WorkTimeApp.ui.createGamesController = function ({
   contentObserver.observe(miniContent);
   refreshLanguage();
   refreshIdleCover();
-  syncShortcut();
   if (selectedId && selectedId === recentGame) warmSelection(selectedId);
   return {
+    async open(id, valid) {
+      await archiveInitialization;
+      if (disposed || !valid()) return;
+      if (miniId === id && instance) {
+        syncMiniVisibility();
+        if (canLaunchMini())
+          instance?.focusTarget?.()?.focus({ preventScroll: true });
+        return;
+      }
+      await launch(id, { valid });
+    },
     dispose() {
       if (disposed) return;
       disposed = true;

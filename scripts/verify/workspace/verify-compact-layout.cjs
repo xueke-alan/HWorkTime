@@ -53,12 +53,7 @@ async function verify() {
         buffer: Buffer.from(backup),
       });
       await page.locator("#confirmRestore").click();
-      await page.waitForSelector("#dayPreview .has-daily-metrics");
-      assert.equal(await page.locator(".preview-day > span").count(), 1);
-      assert.equal(
-        await page.locator(".preview-day strong").textContent(),
-        "1 d",
-      );
+      await page.locator("#restoreDialog").waitFor({ state: "hidden" });
       for (const width of [390, 850, 1150, 1280, 1440, 1920, 2560]) {
         await page.setViewportSize({
           width,
@@ -114,24 +109,6 @@ async function verify() {
             if (text.left < host.left - 1 || text.right > host.right + 1)
               issues.push("outside: " + node.textContent);
           }
-          const figures = [
-            ...document.querySelectorAll(
-              ".preview-day.has-daily-metrics > span",
-            ),
-          ];
-          const dailyBox = document
-            .querySelector(".preview-day.has-daily-metrics")
-            .getBoundingClientRect();
-          for (const [index, node] of figures.entries()) {
-            const text = rect(node),
-              box = node.getBoundingClientRect();
-            if (text.left < box.left - 1 || text.right > box.right + 1)
-              issues.push("daily outside: " + node.textContent);
-            if (rect(node.querySelector("strong")).bottom > dailyBox.bottom + 1)
-              issues.push("daily value clipped: " + node.textContent);
-            if (index && rect(figures[index - 1]).right > text.left + 1)
-              issues.push("daily overlap: " + node.textContent);
-          }
           for (const card of document.querySelectorAll(".card")) {
             const label = card.querySelector(".card-label"),
               metric = card.querySelector(".metric");
@@ -142,11 +119,6 @@ async function verify() {
             )
               issues.push("card overlap: " + label.textContent);
           }
-          const period = document.querySelector(".preview-period"),
-            text = rect(period),
-            host = period.getBoundingClientRect();
-          if (text.right > host.right + 1)
-            issues.push("period outside: " + period.textContent);
           if (document.documentElement.scrollWidth > innerWidth + 1)
             issues.push("page overflow");
           return issues;
@@ -157,7 +129,7 @@ async function verify() {
       await context.close();
       console.log(
         language +
-          ": populated summary, negative overtime and employment preview fit seven viewport widths, including 1080p and 1440p.",
+          ": populated summary and negative overtime fit seven viewport widths, including 1080p and 1440p.",
       );
     }
   } finally {

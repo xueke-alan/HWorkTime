@@ -223,6 +223,7 @@ for (const file of [
     "state",
     "calendar",
     "records",
+    "observations",
     "schedule",
     "batch",
     "statistics",
@@ -274,7 +275,6 @@ const metricKeys = [
   "leaveDays",
   "leaveHours",
   "restOvertimeDays",
-  "weekendOvertimeDays",
   "holidayOvertimeDays",
 ];
 const paints = new Map();
@@ -834,6 +834,14 @@ function checkAttendance(card, label, color) {
   assert.deepEqual(badge?.slice(1), [color, label], card);
   assert.ok(card.match(/aria-label="([^"]*)"/)[1].includes(label));
 }
+function checkPendingAttendance(card) {
+  checkAttendance(card);
+  assert.match(
+    card,
+    /class="pill amber"><span class="pill-text">待录入<\/span>/,
+  );
+  assert.match(card, /aria-label="[^"]*待录入/);
+}
 const manual = (start, end, nextDay = false) => ({
   draft: { start, end, nextDay },
 });
@@ -937,12 +945,24 @@ checkAttendance(
   "疑似旷工",
   "red",
 );
-for (const day of [oa("08:00", ""), { ...oa("", "18:00"), kind: "rest" }])
+for (const day of [oa("08:00", ""), { ...oa("", "18:00"), kind: "rest" }]) {
+  checkPendingAttendance(
+    attendanceCard("2026-07-01", { "2026-07-01": day }, "2026-07-02"),
+  );
   checkAttendance(
-    attendanceCard("2026-07-01", { "2026-07-01": day }),
+    attendanceCard("2026-07-01", {
+      "2026-07-01": day,
+      "2026-08-01": oa("08:00", ""),
+    }),
     "考勤异常",
     "red",
   );
+}
+const historicalSinglePunch = attendanceCard("2026-07-31", {
+  "2026-07-31": oa("08:00", ""),
+});
+assert.match(historicalSinglePunch, /data-attendance-status="pending"/);
+assert.doesNotMatch(historicalSinglePunch, /待录入|考勤异常/);
 for (const day of [
   manual("08:00", ""),
   { ...manual("", "18:00"), kind: "rest" },
@@ -955,13 +975,14 @@ for (const day of [
   checkAttendance(attendanceCard(workday, { [workday]: day }));
 const singlePunch = { [workday]: oa("08:00", "") };
 assert.match(attendanceCard(workday, singlePunch, workday), />等下班<\/span>/);
-checkAttendance(attendanceCard(workday, singlePunch, workday, "19:00"));
+checkPendingAttendance(attendanceCard(workday, singlePunch, workday, "19:00"));
 checkAttendance(attendanceCard(workday, singlePunch, "2026-11-12"));
 const manuallyFilled = { ...singlePunch[workday], ...manual("", "18:00") };
 for (const sourcePriority of ["oa", "manual"])
   checkAttendance(
     attendanceCard(workday, {
       [workday]: { ...manuallyFilled, sourcePriority },
+      "2026-11-14": oa("08:00", ""),
     }),
     "考勤异常",
     "red",
@@ -975,6 +996,47 @@ assert.match(
   attendanceCard(workday, { [workday]: manual("20:00", "02:00") }),
   /class="pill red"><span class="pill-text">异常<\/span>/,
 );
+
+state = app.domain.state.defaultState();
+const { parseText, applyObservation, deleteImport } = app.domain.observations;
+const decemberToday = "2026-12-04";
+const decemberCard = (date) => attendanceCard(date, state.days, decemberToday);
+function importDecember(id, raw) {
+  const { records, warnings } = parseText(raw, 2026);
+  assert.equal(warnings.length, 0);
+  for (const record of records) applyObservation(state, record, id);
+  state.imports.push({ id, records });
+  revision++;
+}
+importDecember(
+  "morning",
+  "12/1\n周二\n08:00\n17:30\n12/2\n周三\n08:00\n17:30\n12/3\n周四\n08:00",
+);
+const third = "2026-12-03";
+for (const date of ["2026-12-01", "2026-12-02"])
+  assert.match(decemberCard(date), /data-attendance-status="oa"/);
+const morningCard = decemberCard(third);
+checkPendingAttendance(morningCard);
+assert.match(morningCard, /08:00.*H:M/);
+checkPendingAttendance(decemberCard(decemberToday));
+importDecember("blank", "12/4\n周五\n--");
+checkPendingAttendance(decemberCard(third));
+state.days[decemberToday].draft = manual("08:00", "17:30").draft;
+revision++;
+checkPendingAttendance(decemberCard(third));
+importDecember("future", "12/5\n周六\n08:00");
+checkPendingAttendance(decemberCard(third));
+importDecember("next-day", "12/4\n周五\n08:00");
+checkAttendance(decemberCard(third), "考勤异常", "red");
+assert.equal(deleteImport(state, "next-day").restored, 1);
+revision++;
+checkPendingAttendance(decemberCard(third));
+importDecember("clock-out", "12/3\n周四\n08:00\n17:30");
+const completedCard = decemberCard(third);
+assert.match(completedCard, /data-attendance-status="oa"/);
+assert.match(completedCard, /08:00.*17:30/);
+assert.doesNotMatch(completedCard, /待录入|考勤异常/);
+
 for (const language of languages) {
   app.i18n.language = language;
   assert.notEqual(

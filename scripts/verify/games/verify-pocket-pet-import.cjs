@@ -97,7 +97,7 @@ async function main() {
       },
     },
   });
-  const fileName = "resources/img/sprite.png";
+  const fileName = "resources/img/character/sprite.png";
   const bytes = Buffer.from("test sprite bytes");
   const manifest = {
     [fileName]: createHash("sha1")
@@ -126,6 +126,11 @@ async function main() {
   const first = media();
   assert.equal(await first.open(), null);
   if (fixture) {
+    assert.equal(await first.readPortrait(fileName), null);
+    assert.equal(
+      await first.readPortrait("https://example.test/sprite.png"),
+      null,
+    );
     await assert.rejects(
       first.importZip(new Blob([await archive(fileName, "wrong hash")])),
       /invalidPack/,
@@ -165,6 +170,9 @@ async function main() {
   installed.release();
   await assert.rejects(fetch(url));
   if (fixture) {
+    const portrait = await first.readPortrait(fileName);
+    assert.equal(portrait.type, "image/png");
+    assert.deepEqual(Buffer.from(await portrait.arrayBuffer()), bytes);
     const bundledBytes = "release sprite bytes";
     bundle = new Blob([
       await new Zip()
@@ -172,6 +180,10 @@ async function main() {
         .file("extra.txt", "unused")
         .generateAsync({ type: "nodebuffer" }),
     ]);
+    assert.equal(
+      await (await first.readPortrait(fileName)).text(),
+      bundledBytes,
+    );
     const preferred = await first.open();
     assert.equal(
       await (await fetch(preferred.url(fileName))).text(),
@@ -192,6 +204,10 @@ async function main() {
     available = true;
 
     bundle = new Blob([await archive("other.png", bytes)]);
+    assert.deepEqual(
+      Buffer.from(await (await first.readPortrait(fileName)).arrayBuffer()),
+      bytes,
+    );
     const fallback = await first.open();
     assert.equal(discarded, 1);
     assert.deepEqual(

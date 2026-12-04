@@ -41,6 +41,15 @@ if (process.argv.includes("--published")) {
 }
 
 const f = fixture();
+const matches = f.Node.prototype.matches;
+f.Node.prototype.matches = function (selector) {
+  return selector.split(",").some((part) => {
+    const name = part.trim();
+    return name === ":disabled"
+      ? this.hasAttribute("disabled")
+      : matches.call(this, name);
+  });
+};
 Object.defineProperties(f.Node.prototype, {
   id: {
     get() {
@@ -65,6 +74,10 @@ f.Node.prototype.before = function (node) {
 f.Node.prototype.replaceWith = function (node) {
   this.before(node);
   this.remove();
+};
+f.Node.prototype.replaceChildren = function (...nodes) {
+  for (const child of [...this.children]) child.remove();
+  this.append(...nodes);
 };
 const body = new f.Node("body");
 body.append(f.workspace);
@@ -98,8 +111,10 @@ Object.assign(f.context, {
       this.callback = callback;
       observers.push(this);
     }
-    observe() {
+    observe(target, options) {
       this.active = true;
+      this.target = target;
+      this.options = options;
     }
     disconnect() {
       this.active = false;
@@ -187,6 +202,225 @@ assert.equal(body.querySelector(".pop-arrow"), null);
 assert.equal(f.document.activeElement, a);
 assert(tracks.every((effect) => effect.cancelled));
 api.destroy();
-console.log(
-  "Popover motion verified with narrow-edge geometry, stale hints, hidden anchors, shared menu-arrow timing and focus restoration.",
-);
+
+async function verifyPetHint() {
+  const requests = [];
+  const actions = [];
+  f.app.ui.createElements = () => ({ icon: (id) => `#icon-${id}` });
+  f.app.services = {
+    appBridge: { dispatch: (...args) => actions.push(args) },
+  };
+  f.app.games = {
+    pocketPetMedia: {
+      readPortrait(sprite) {
+        const request = Promise.withResolvers();
+        requests.push({ sprite, ...request });
+        return request.promise;
+      },
+    },
+  };
+  const released = [];
+  f.context.URL = {
+    createObjectURL: () => "blob:portrait",
+    revokeObjectURL: (url) => released.push(url),
+  };
+  const createElement = f.document.createElement;
+  let sleepPixel = 255;
+  f.document.createElement = (tag) => {
+    const node = createElement(tag);
+    if (tag === "canvas")
+      node.getContext = () => ({
+        drawImage: (_image, ...args) =>
+          assert.deepEqual(args, [72, 72, 24, 24, 0, 0, 24, 24]),
+        getImageData: () => ({
+          data: new Uint8ClampedArray([0, 0, 0, sleepPixel]),
+        }),
+      });
+    return node;
+  };
+  const awake = "Mood\t81%\nFullness\t96%\nSleep status\tAwake";
+  const awakeRows = ["Mood", "81%", "Fullness", "96%", "Sleep status", "Awake"];
+  const readRows = (details) =>
+    details.firstElementChild.children.map((item) => item.textContent);
+  const pet = anchor(awake, 60, 110);
+  pet.setAttribute("data-hint-trigger", "click");
+  pet.setAttribute("aria-label", "View companion details");
+  pet.setAttribute("aria-expanded", "false");
+  Object.assign(pet.dataset, {
+    hintPetName: "<Mochi>",
+    hintPetOpenLabel: "Open Pocket Companion",
+    hintPetGrowth: "Child",
+    hintPetSprite: "first.png",
+    hintPetFrameSize: "24",
+    hintPetPose: "awake",
+  });
+  fire("pointerover", pet);
+  fire("focusin", pet);
+  runTimers();
+  assert.equal(requests.length, 0);
+  assert(hint.hidden);
+  fire("click", pet);
+  assert.equal(requests[0].sprite, "first.png");
+  const [header, details] = hint.children;
+  const [identity, tile, action] = header.children;
+  const [name, growth] = identity.children;
+  const frame = tile.firstElementChild;
+  assert.equal(name.tagName, "STRONG");
+  assert.equal(name.textContent, "<Mochi>");
+  assert.equal(growth.textContent, "Child");
+  assert.equal(growth.hidden, false);
+  assert.deepEqual(readRows(details), awakeRows);
+  assert(!tile.hidden);
+  assert(frame.hidden);
+  assert.equal(frame.dataset.pose, "awake");
+  assert.equal(pet.getAttribute("aria-expanded"), "true");
+  assert.equal(pet.getAttribute("aria-describedby"), null);
+  assert.equal(hint.getAttribute("role"), "region");
+  assert.equal(hint.getAttribute("aria-label"), "View companion details");
+  assert.equal(action.tagName, "BUTTON");
+  assert.equal(action.getAttribute("aria-label"), "Open Pocket Companion");
+  assert.equal(action.innerHTML, "#icon-arrow-up-right");
+  f.document.dispatchEvent({ type: "keydown", key: "Tab", target: pet });
+  assert.equal(f.document.activeElement, action);
+  f.document.dispatchEvent({
+    type: "keydown",
+    key: "Tab",
+    shiftKey: true,
+    target: action,
+  });
+  assert.equal(f.document.activeElement, pet);
+
+  const observer = observers.find(
+    (observer) =>
+      observer.active &&
+      observer.target === pet &&
+      observer.options.attributeFilter.includes("data-hint-pet-name"),
+  );
+  assert.ok(observer);
+  const refresh = (attributeName) =>
+    observer.callback([{ target: pet, attributeName }]);
+  pet.dataset.hintPetName = "Bun";
+  refresh("data-hint-pet-name");
+  assert.equal(name.textContent, "Bun");
+  pet.dataset.hintPetGrowth = "Teen";
+  assert(observer.options.attributeFilter.includes("data-hint-pet-growth"));
+  refresh("data-hint-pet-growth");
+  assert.equal(growth.textContent, "Teen");
+  assert.equal(requests.length, 1);
+  const asleep = "Mood\t81%\nFullness\t96%\nSleep status\tAsleep";
+  pet.dataset.hintText = asleep;
+  pet.dataset.hintPetPose = "asleep";
+  refresh("data-hint-text");
+  assert.deepEqual(readRows(details), [...awakeRows.slice(0, -1), "Asleep"]);
+  assert.equal(frame.dataset.pose, "asleep");
+  assert.equal(requests.length, 1);
+
+  pet.dataset.hintPetSprite = "second.png";
+  refresh("data-hint-pet-sprite");
+  assert.equal(requests[1].sprite, "second.png");
+  assert(!tile.hidden);
+  assert(frame.hidden);
+  requests[0].resolve(new Blob());
+  await new Promise(setImmediate);
+  assert.equal(frame.firstElementChild, null);
+  requests[1].resolve(new Blob());
+  await new Promise(setImmediate);
+  const image = frame.firstElementChild;
+  assert.equal(image.src, "blob:portrait");
+  assert.equal(image.alt, "");
+  Object.assign(image, { naturalWidth: 96, naturalHeight: 96 });
+  image.onload();
+  assert.equal(image.style.width, "400%");
+  assert.equal(tile.hidden, false);
+  assert.equal(frame.hidden, false);
+  assert(frame.classList.contains("has-second-frame"));
+  assert(frame.classList.contains("has-sleep-frame"));
+  sleepPixel = 0;
+  image.onload();
+  assert(!frame.classList.contains("has-sleep-frame"));
+  assert.equal(frame.dataset.pose, "asleep");
+  pet.dataset.hintText = awake;
+  pet.dataset.hintPetPose = "awake";
+  refresh("data-hint-pet-pose");
+  assert.equal(frame.dataset.pose, "awake");
+  assert.equal(frame.firstElementChild, image);
+  assert.equal(requests.length, 2);
+  fire("pointerout", pet);
+  fire("pointerover", a);
+  fire("pointerdown", name);
+  fire("click", name);
+  assert.equal(hint.hidden, false);
+  fire("pointerdown", pet);
+  assert.equal(hint.hidden, false);
+  fire("click", pet);
+  assert(hint.hidden);
+  assert.equal(pet.getAttribute("aria-expanded"), "false");
+  assert.equal(hint.getAttribute("role"), "tooltip");
+  assert.deepEqual(released, ["blob:portrait"]);
+
+  fire("click", pet);
+  requests[2].resolve(null);
+  await new Promise(setImmediate);
+  const missingTile = hint.children[0].children[1];
+  assert(!missingTile.hidden);
+  assert(missingTile.firstElementChild.hidden);
+  assert.deepEqual(readRows(hint.children[1]), awakeRows);
+  f.document.dispatchEvent({ type: "keydown", key: "Escape", target: pet });
+  assert(hint.hidden);
+  assert.equal(pet.getAttribute("aria-expanded"), "false");
+
+  Object.assign(pet.dataset, {
+    hintText: "Hatching",
+    hintPetGrowth: "",
+    hintPetPose: "egg",
+    hintPetSprite: "egg.png",
+    hintPetFrameSize: "16",
+  });
+  fire("click", pet);
+  assert.equal(requests[3].sprite, "egg.png");
+  requests[3].resolve(new Blob());
+  await new Promise(setImmediate);
+  const eggTile = hint.children[0].children[1];
+  assert(hint.children[0].children[0].children[1].hidden);
+  const eggFrame = eggTile.firstElementChild;
+  const eggImage = eggFrame.firstElementChild;
+  Object.assign(eggImage, { naturalWidth: 32, naturalHeight: 16 });
+  eggImage.onload();
+  assert.equal(eggFrame.dataset.pose, "egg");
+  assert(eggFrame.classList.contains("has-second-frame"));
+  assert(!eggFrame.classList.contains("has-sleep-frame"));
+  assert.equal(hint.children[1].textContent, "Hatching");
+  fire("pointerdown", a);
+  assert(hint.hidden);
+  assert.equal(pet.getAttribute("aria-expanded"), "false");
+
+  const empty = anchor("No companion details available", 60, 110);
+  empty.setAttribute("data-hint-trigger", "click");
+  empty.dataset.hintPetName = "Pocket Pet";
+  empty.dataset.hintPetOpenLabel = "Open Pocket Companion";
+  fire("click", empty);
+  assert.equal(hint.children[1].textContent, "No companion details available");
+  const emptyTile = hint.children[0].children[1];
+  assert(!emptyTile.hidden);
+  assert(emptyTile.firstElementChild.hidden);
+  assert.equal(requests.length, 4);
+  hint.children[0].children[2].onclick();
+  assert(hint.hidden);
+  assert.equal(f.document.activeElement, empty);
+  assert.deepEqual(actions, [["game-pocket-pet", "open"]]);
+  fire("focusin", a);
+  runTimers();
+  assert.equal(empty.getAttribute("aria-expanded"), "false");
+  assert.equal(hint.textContent, "A");
+}
+
+verifyPetHint()
+  .then(() => {
+    console.log(
+      "Popover motion, focus restoration, and live pet hints with deferred portraits verified.",
+    );
+  })
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });

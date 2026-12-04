@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DeviceDesktopDownIcon } from "../tabler-icons";
 import { oaActions, useOAActions } from "./views";
 import { useLanguage } from "../ApplicationTheme";
+import SummaryPet from "./pixelpets/SummaryPet";
 import {
   ImportRows,
   ImportHistory,
@@ -126,6 +127,7 @@ export default function SummarySidebar() {
             tabIndex={0}
             data-i18n-aria-label="copy.370463779d"
           />
+          <SummaryPet summary={cards} />
           <div className="sidebar-oa-workspace">
             <dialog
               id="importDialog"

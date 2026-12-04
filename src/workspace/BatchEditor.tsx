@@ -10,6 +10,7 @@ import Card from "antd/es/card";
 import { SidebarHeader } from "./SidebarLayout";
 import ToolbarSegmented from "./ToolbarSegmented";
 import { batchInputMode, useBatchInputMode } from "./batch-input-mode";
+import { TimeTemplateEditToggle } from "./views/TimeTemplates";
 import "../styles/batch-editor.css";
 
 const actionIcon = (href: string) => (
@@ -58,16 +59,14 @@ export default function BatchEditor() {
           className="calc-preview editor-preview batch-preview-card"
         >
           <div className="batch-preview-heading">
-            <div role="status" aria-live="polite" aria-atomic="true">
-              <span id="batchSelectionCount">已选 0 天</span>
-            </div>
+            <span id="batchModeLabel">{t("batch.method")}</span>
             <ToolbarSegmented
               key={revision}
               controlRef={modeControl}
               id="batchMode"
               name="batchMode"
               size="small"
-              aria-label={t("batch.method")}
+              aria-labelledby="batchModeLabel"
               aria-controls="batchInputSection"
               value={mode}
               getValue={() => batchInputMode.value}
@@ -88,6 +87,9 @@ export default function BatchEditor() {
             />
           </div>
           <div className="batch-preview-details">
+            <div role="status" aria-live="polite" aria-atomic="true">
+              <span id="batchSelectionCount">已选 0 天</span>
+            </div>
             <strong id="batchPreviewTime" className="batch-preview-time" />
             <div
               id="batchPreviewStatus"
@@ -211,9 +213,15 @@ export default function BatchEditor() {
                   >
                     <use href="#icon-keyframes" />
                   </svg>
-                  <span data-i18n-text='{"0":"copy.a4de4da184"}'>打卡模板</span>
+                  <span
+                    id="batchTimeTemplateSectionTitle"
+                    data-i18n-text='{"0":"copy.a4de4da184"}'
+                  >
+                    打卡模板
+                  </span>
                 </h3>
                 <div className="template-header-actions" data-ui="toolbar">
+                  <TimeTemplateEditToggle batch />
                   <Button
                     id="batchAddTimeTemplate"
                     type="text"

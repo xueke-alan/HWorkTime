@@ -1,4 +1,3 @@
-import Compact from "antd/es/space/Compact";
 import Button from "antd/es/button";
 export interface TemplateItem {
   id: string;
@@ -7,26 +6,41 @@ export interface TemplateItem {
   end: string;
   nextDay: boolean;
 }
+
+export function TimeTemplateEditToggle({ batch = false }: { batch?: boolean }) {
+  return (
+    <Button
+      id={batch ? "batchEditTimeTemplates" : "editTimeTemplates"}
+      type="text"
+      htmlType="button"
+      aria-controls={batch ? "batchTimeTemplateList" : "timeTemplateList"}
+      aria-pressed={false}
+      aria-label="编辑模板"
+      data-hint-text="编辑模板"
+      data-i18n-aria-label="settings.editTemplate"
+      data-i18n-hint-text="settings.editTemplate"
+      className="hw-button ui-button icon-only"
+    >
+      <svg className="ui-icon" aria-hidden="true">
+        <use href="#icon-edit" />
+      </svg>
+    </Button>
+  );
+}
+
 export default function TimeTemplates({
   items,
   batch,
-  edit,
   nextDay,
 }: {
   items: TemplateItem[];
   batch: boolean;
-  edit: string;
   nextDay: string;
 }) {
   return items.map((item) => (
-    <Compact
-      key={item.id}
-      size="middle"
-      className="time-template-chip"
-      data-ui="group"
-      role="group"
-    >
+    <div key={item.id} className="time-template-chip">
       <Button
+        htmlType="button"
         data-ui="button"
         data-batch-template={batch ? item.id : undefined}
         data-template-fill={batch ? undefined : item.id}
@@ -42,18 +56,6 @@ export default function TimeTemplates({
       >
         <span className="button-label">{item.name}</span>
       </Button>
-      <Button
-        data-ui="button"
-        data-batch-template-edit={batch ? item.id : undefined}
-        data-template-edit={batch ? undefined : item.id}
-        aria-label={edit + " " + item.name}
-        data-hint-text={edit}
-        className="hw-button ui-button template-edit icon-only"
-      >
-        <svg className="ui-icon" aria-hidden="true">
-          <use href="#icon-more-horiz" />
-        </svg>
-      </Button>
-    </Compact>
+    </div>
   ));
 }

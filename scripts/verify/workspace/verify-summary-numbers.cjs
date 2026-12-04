@@ -840,7 +840,7 @@ const rows = [
   { label: "first", value: "13 min" },
   { label: "second", value: "3.58 h" },
 ];
-sidebarView = { observationMetrics: [], choices: [], scope: rows, focus: null };
+sidebarView = { observationMetrics: [], choices: [], focus: null };
 const emptySlots = sidebarSlots();
 assert.equal(nextDayMarkers, 0);
 assert.equal(emptySlots.filter((value) => value === "—").length, 8);

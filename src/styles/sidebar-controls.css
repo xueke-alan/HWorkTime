@@ -358,7 +358,6 @@ body .editor .theme-save-notice:empty {
 }
 body .editor .time-template-area {
   --template-control-height: 32px;
-  --template-edit-width: 24px;
   margin-top: 16px;
   padding-top: 16px;
   border-top: 1px solid var(--line);
@@ -557,13 +556,14 @@ body .editor .day-imported-clock .number-roll-down {
 }
 body .editor .template-header-actions {
   --template-header-height: 28px;
-  --template-header-width: 28px;
+  --template-header-width: calc(var(--template-header-height) * 1.414213562);
   --icon-size: 16px;
   /* Match the visible center of the baseline-aligned template title. */
   position: relative;
   top: 4px;
 }
 body .editor .template-header-actions .ant-btn {
+  --ant-btn-text-color: var(--muted);
   width: var(--template-header-width);
   min-width: var(--template-header-width);
   height: var(--template-header-height);
@@ -573,7 +573,12 @@ body
   .editor
   .time-template-header
   .template-header-actions
-  :is(#addTimeTemplate, #batchAddTimeTemplate)
+  :is(
+    #editTimeTemplates,
+    #batchEditTimeTemplates,
+    #addTimeTemplate,
+    #batchAddTimeTemplate
+  )
   > .ui-icon {
   width: var(--icon-size);
   height: var(--icon-size);
@@ -601,21 +606,26 @@ body .editor .time-template-area .time-template-chip {
   border-radius: 4px;
   box-shadow: none;
   background: transparent;
+  overflow: visible;
 }
-body .editor .time-template-chip .ant-btn {
+body .editor .time-template-chip > .template-fill.ant-btn {
+  width: 100%;
   height: var(--template-control-height);
+  padding-inline: 4px;
 }
-body .editor .time-template-chip .template-edit.icon-only {
-  width: var(--template-edit-width) !important;
-  min-width: var(--template-edit-width) !important;
-  max-width: var(--template-edit-width) !important;
-  flex: 0 0 var(--template-edit-width);
+body
+  .editor
+  :is(#timeTemplateList, #batchTimeTemplateList)[data-editing]
+  .template-fill:not(:hover, :focus-visible) {
+  --ant-btn-text-color: var(--muted);
+  border-color: color-mix(in srgb, var(--muted) 30%, transparent);
 }
-body .editor .time-template-chip .template-fill {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+body
+  .editor
+  :is(#timeTemplateList, #batchTimeTemplateList)[data-editing]
+  .template-fill:is(:hover, :focus-visible) {
+  color: #000;
+  border-color: #000;
 }
 body
   .editor

@@ -515,10 +515,6 @@ body button.ui-button.game-menu-entry {
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
-.game-menu-spinner {
-  flex: none;
-  margin-inline-start: auto;
-}
 .game-menu-description {
   display: -webkit-box;
   -webkit-box-orient: vertical;

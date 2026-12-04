@@ -204,7 +204,7 @@ function walk(node) {
 }
 walk(exportsObject.default());
 assert.equal(cards.length, 3, "Annual report contains exactly three cards");
-assert.equal(metrics.length, 11);
+assert.equal(metrics.length, 10);
 assert.equal(
   paragraphs.length,
   0,
@@ -222,7 +222,6 @@ assert.deepEqual(
     "leaveDays",
     "leaveHours",
     "restOvertimeDays",
-    "weekendOvertimeDays",
     "holidayOvertimeDays",
   ],
   "The three cards display the requested metrics in order",

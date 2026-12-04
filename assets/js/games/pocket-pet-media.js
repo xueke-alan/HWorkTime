@@ -133,18 +133,27 @@ WorkTimeApp.games.pocketPetMedia = (() => {
       stream.resume();
     });
   }
-  async function readZip(file, verifyUpstream) {
+  async function openZip(file) {
     if (!file.size || file.size > maxZipBytes) throw invalid();
-    const { manifest } = await data();
     await assets.script(directory + "zip-runtime.js");
-    let archive;
     try {
-      archive = await globalThis.PocketPetZip.loadAsync(
-        await file.arrayBuffer(),
-      );
+      return await globalThis.PocketPetZip.loadAsync(await file.arrayBuffer());
     } catch {
       throw invalid();
     }
+  }
+  function zipEntry(archive, name) {
+    const entry = archive.file(name);
+    if (
+      !entry ||
+      (entry.unsafeOriginalName && entry.unsafeOriginalName !== name)
+    )
+      throw invalid();
+    return entry;
+  }
+  async function readZip(file, verifyUpstream) {
+    const { manifest } = await data();
+    const archive = await openZip(file);
     const names = Object.keys(manifest);
     if (
       verifyUpstream &&
@@ -156,13 +165,7 @@ WorkTimeApp.games.pocketPetMedia = (() => {
     const contents = new Map();
     // Only the expected artwork, audio and fonts are readable from the release ZIP.
     for (const name of names) {
-      const entry = archive.file(name);
-      if (
-        !entry ||
-        (entry.unsafeOriginalName && entry.unsafeOriginalName !== name)
-      )
-        throw invalid();
-      const blob = await unpack(entry, budget);
+      const blob = await unpack(zipEntry(archive, name), budget);
       if (!blob.size) throw invalid();
       if (verifyUpstream) {
         const gitBlob = new Blob(["blob " + blob.size + "\0", blob]);
@@ -178,6 +181,41 @@ WorkTimeApp.games.pocketPetMedia = (() => {
       contents.set(name, blob);
     }
     return contents;
+  }
+  async function readPortrait(name) {
+    const { manifest, edition, resources } = await data();
+    if (
+      !/^resources\/img\/(?:character\/[\w-]+|misc\/egg_(?:normal|angel|devil)_01)\.png$/.test(
+        name,
+      ) ||
+      !Object.hasOwn(manifest, name)
+    )
+      return null;
+    const pack = WorkTimeApp.services.pocketPetPack;
+    const file = await pack?.get("low").catch(() => null);
+    if (file) {
+      try {
+        const archive = await openZip(file);
+        const portrait = await unpack(zipEntry(archive, name), {
+          remaining: maxEntryBytes,
+        });
+        if (portrait.size) return portrait.slice(0, portrait.size, "image/png");
+      } catch {
+        // The runtime directory can provide the portrait if the pack cannot.
+      }
+    }
+    const local = await runtime()
+      ?.withLocalFiles?.(async (root) => {
+        const media = await mediaFolder(root).catch(missing);
+        if (!media || (await readText(media, "edition")) !== edition)
+          return null;
+        const handle = await fileAt(media, name).catch(missing);
+        return handle && (await handle.getFile());
+      })
+      .catch(() => null);
+    if (local?.size && local.size <= maxEntryBytes)
+      return local.slice(0, local.size, "image/png");
+    return resources["media.json"].ready ? assets.url(directory + name) : null;
   }
   async function open() {
     const pack = WorkTimeApp.services.pocketPetPack;
@@ -207,5 +245,5 @@ WorkTimeApp.games.pocketPetMedia = (() => {
     });
     if (!installed) throw Error("needsFolder");
   }
-  return { data, words, open, openSave, importZip, directory };
+  return { data, words, open, openSave, importZip, readPortrait, directory };
 })();

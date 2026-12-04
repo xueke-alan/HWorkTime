@@ -124,6 +124,9 @@ body .editor #batchPreview .batch-preview-details {
   font-size: 14px;
   line-height: 1.5;
 }
+body .editor #batchPreview #batchSelectionCount {
+  color: var(--muted);
+}
 body .editor #batchPreview .batch-preview-time {
   display: block;
   margin: 0;

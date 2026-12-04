@@ -26,6 +26,11 @@ async function verify() {
     write(stage, "index.html", `<title>build ${generation}</title>`);
     write(
       stage,
+      ".worktime-installed-version",
+      JSON.stringify({ version: `1.2.${generation}` }),
+    );
+    write(
+      stage,
       `workspace/assets/style-${generation}.css`,
       `body{--build:${generation}}`,
     );
@@ -67,8 +72,16 @@ async function verify() {
     const chess = base + "assets/js/games/chess.js?v=269006a2727182dd";
     const incomplete = createSiteStage(root);
     write(incomplete, "index.html", "incomplete build");
+    const versionUrl = () => base + ".worktime-installed-version";
+    fs.writeFileSync(
+      path.join(root, "package.json"),
+      JSON.stringify({ version: "1.2.9" }),
+    );
     assert.equal(await (await fetch(chess)).text(), "// chess build 1");
     assert.equal(await (await fetch(base)).text(), "<title>build 1</title>");
+    assert.deepEqual(await (await fetch(versionUrl())).json(), {
+      version: "1.2.1",
+    });
     assert.throws(
       () => publishSite(root, path.join(root, "_site")),
       /Unexpected staging/,
@@ -79,6 +92,9 @@ async function verify() {
     const duringSwap = await fetch(chess);
     assert.equal(duringSwap.status, 200);
     assert.equal(await duringSwap.text(), "// chess build 1");
+    assert.deepEqual(await (await fetch(versionUrl())).json(), {
+      version: "1.2.1",
+    });
     fs.renameSync(previousPreviewSite(root), site);
     for (const generation of [2, 3]) {
       rebuild(generation);
@@ -90,6 +106,9 @@ async function verify() {
         await (await fetch(base)).text(),
         `<title>build ${generation}</title>`,
       );
+      assert.deepEqual(await (await fetch(versionUrl())).json(), {
+        version: `1.2.${generation}`,
+      });
       for (let previous = 1; previous <= generation; previous++) {
         for (const [file, type, content] of [
           [`style-${previous}.css`, "text/css", `body{--build:${previous}}`],
@@ -125,7 +144,7 @@ async function verify() {
       200,
       "Archive survives a preview restart",
     );
-    const version = await fetch(base + ".worktime-installed-version");
+    const version = await fetch(versionUrl());
     assert.equal(version.status, 200);
     assert.equal(version.headers.get("cache-control"), "no-store");
     assert.deepEqual(await version.json(), { version: "1.2.3" });

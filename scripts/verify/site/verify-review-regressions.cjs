@@ -198,12 +198,28 @@ async function music() {
   assert.equal(race.urls.size, 0);
 
   const cycles = musicFixture();
+  cycles.library.scan = async () => ({
+    tracks: [track("initial"), track("cycle")],
+    index: new Map(),
+  });
   for (let cycle = 0; cycle < 20; cycle++) {
     const instance = cycles.create();
     await instance.ready;
-    instance.select(track("cycle"));
+    assert.equal(cycles.urls.size, 2, "the first track loads audio and cover");
+    const firstUrls = [...cycles.urls];
+    const selected = instance.snapshot().tracks[1];
+    instance.select(selected);
     await tick();
-    assert.equal(cycles.urls.size, 2);
+    assert.equal(instance.snapshot().current, selected);
+    assert.deepEqual(
+      cycles.urls,
+      new Set([cycles.audio.at(-1).src, instance.snapshot().coverURL]),
+    );
+    assert.equal(cycles.urls.size, 2, "the selected track owns two media URLs");
+    assert.ok(
+      firstUrls.every((url) => !cycles.urls.has(url)),
+      "switching tracks must release both previous URLs",
+    );
     instance.dispose();
     instance.dispose();
     await tick();
@@ -391,6 +407,7 @@ async function main() {
   );
   context.WorkTimeApp.ui.createSiteFooter = () => () => {};
   const workspace = context.WorkTimeApp.ui.createWorkspace({
+    model: { state: {}, revision: 0 },
     document: {
       querySelector: (selector) =>
         selector === ".calendar-footer" ? footer : tabs,

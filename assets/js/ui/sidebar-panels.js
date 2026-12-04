@@ -87,8 +87,17 @@ WorkTimeApp.ui.createSidebarPanels = function ({
     settings = document.getElementById("settingsPane"),
     settingsButton = document.getElementById("pageSettingsOpen"),
     tablist = settings.querySelector(".settings-tabs"),
-    tabs = [...tablist.querySelectorAll("[data-settings-command]")];
+    tabs = [...tablist.querySelectorAll("[data-settings-command]")],
+    moreTab = tabs.find((tab) => tab.id === "settingsPageTab"),
+    moreTablist = settings.querySelector("[data-more-settings-tabs]"),
+    moreTabs = [
+      ...(moreTablist?.querySelectorAll("[data-more-settings-tab]") || []),
+    ];
   let activeTab = tabs[0];
+  let activeMoreTab = moreTabs[0];
+  const controls = (tab) => tab?.getAttribute("aria-controls");
+  const settingsPage = (tab, subtab = activeMoreTab) =>
+    (tab === moreTab && controls(subtab)) || controls(tab);
   const changeSidebar = (page, commit, options) =>
     WorkTimeApp.ui.rightSidebarMotion?.run(page, commit, options) ?? commit();
   const isOvertimeApplicationOpen = () =>
@@ -128,22 +137,35 @@ WorkTimeApp.ui.createSidebarPanels = function ({
       .getElementById("personalSettingsPane")
       .dispatchEvent(new Event("personal-settings-close"));
   }
-  function selectTab(tab, focus = false, animate = true) {
+  function selectTab(
+    tab,
+    focus = false,
+    animate = true,
+    subtab = activeMoreTab,
+  ) {
     if (tab.disabled) return;
     const commit = () => {
-      if (tab !== activeTab) hidePopovers();
+      if (tab !== activeTab || subtab !== activeMoreTab) hidePopovers();
       activeTab = tab;
       for (const item of tabs) {
         const selected = item === tab;
         item.setAttribute("aria-selected", String(selected));
         item.tabIndex = selected ? 0 : -1;
-        document.getElementById(item.getAttribute("aria-controls")).hidden =
-          !selected;
+        document.getElementById(controls(item)).hidden = !selected;
+      }
+      if (tab === moreTab) {
+        activeMoreTab = subtab;
+        for (const item of moreTabs) {
+          const selected = item === subtab;
+          item.setAttribute("aria-selected", String(selected));
+          item.tabIndex = selected ? 0 : -1;
+          document.getElementById(controls(item)).hidden = !selected;
+        }
       }
       if (focus) tab.focus({ preventScroll: true });
     };
     if (animate && !settings.hidden)
-      return changeSidebar(tab.getAttribute("aria-controls"), commit);
+      return changeSidebar(settingsPage(tab, subtab), commit);
     commit();
   }
   function closeSettingsPanel(options = {}) {
@@ -178,7 +200,7 @@ WorkTimeApp.ui.createSidebarPanels = function ({
     });
   }
   function openSettings(tab = activeTab) {
-    if (disposed) return;
+    if (disposed || tab.disabled) return false;
     if (
       WorkTimeApp.ui.secondaryControllers?.deferSettings(() =>
         openSettings(tab),
@@ -206,11 +228,11 @@ WorkTimeApp.ui.createSidebarPanels = function ({
       }
       selectTab(tab, false, false);
     };
-    return changeSidebar(tab.getAttribute("aria-controls"), commit);
+    return changeSidebar(settingsPage(tab), commit);
   }
   function isOpeningSettings() {
     const target = WorkTimeApp.ui.rightSidebarMotion?.target;
-    return tabs.some((tab) => tab.getAttribute("aria-controls") === target);
+    return [...tabs, ...moreTabs].some((tab) => controls(tab) === target);
   }
   function toggleSettings() {
     if (isOvertimeApplicationOpen())
@@ -225,6 +247,29 @@ WorkTimeApp.ui.createSidebarPanels = function ({
   function tabClick(event) {
     const tab = event.target.closest("[data-settings-command]");
     if (tabs.includes(tab)) selectTab(tab);
+  }
+  function moreTabClick(event) {
+    const tab = event.target.closest("[data-more-settings-tab]");
+    if (activeTab === moreTab && moreTabs.includes(tab))
+      selectTab(moreTab, false, true, tab);
+  }
+  function moreTabKeydown(event) {
+    const index = moreTabs.indexOf(event.target);
+    if (index < 0) return;
+    const offsets = { ArrowLeft: -1, ArrowRight: 1 };
+    const next =
+      event.key === "Home"
+        ? moreTabs[0]
+        : event.key === "End"
+          ? moreTabs.at(-1)
+          : moreTabs[
+              (index + (offsets[event.key] ?? 0) + moreTabs.length) %
+                moreTabs.length
+            ];
+    if (next === event.target && !["Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    next.focus({ preventScroll: true });
+    selectTab(moreTab, false, true, next);
   }
   function selectSettingsTab(id) {
     const tab = tabs.find((item) => item.id === id);
@@ -241,6 +286,8 @@ WorkTimeApp.ui.createSidebarPanels = function ({
   settingsButtonObserver.observe(editor, { attributeFilter: ["class"] });
   settingsButton.addEventListener("click", toggleSettings);
   tablist.addEventListener("click", tabClick);
+  moreTablist?.addEventListener("click", moreTabClick);
+  moreTablist?.addEventListener("keydown", moreTabKeydown);
 
   selectTab(activeTab);
   function render(entries = headerStack) {
@@ -558,6 +605,8 @@ WorkTimeApp.ui.createSidebarPanels = function ({
       delete WorkTimeApp.ui.revealSidebarRows;
     settingsButton.removeEventListener("click", toggleSettings);
     tablist.removeEventListener("click", tabClick);
+    moreTablist?.removeEventListener("click", moreTabClick);
+    moreTablist?.removeEventListener("keydown", moreTabKeydown);
     if (WorkTimeApp.ui.selectSettingsTab === selectSettingsTab)
       delete WorkTimeApp.ui.selectSettingsTab;
 

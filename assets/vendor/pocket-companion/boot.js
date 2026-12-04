@@ -3,36 +3,43 @@ const PocketHost = (() => {
   const host = window.frameElement?.pocketHost;
   const locales = ["zh-CN", "zh-TW", "zh-HK", "en", "ja", "ko"];
   const locale = locales.includes(host?.language) ? host.language : "zh-CN";
+  const loading = document.querySelector(".loading-text");
   const notice = document.querySelector("#notice");
+  const gameError = document.querySelector("#game-error");
   const status = notice.querySelector("p");
-  const back = notice.querySelector("button");
+  let mediaReady = false;
   document.documentElement.lang = locale;
   if (host) {
+    document.addEventListener(
+      "contextmenu",
+      (event) => {
+        if (
+          event.button === 2 &&
+          (event.pointerType === "mouse" || event.pointerType === undefined)
+        )
+          event.preventDefault();
+      },
+      true,
+    );
     document.title = host.t("name");
-    status.textContent = host.t("loading");
-    back.textContent = host.t("returnToGames");
-    back.onclick = () => host.exit();
+    loading
+      .querySelector(".loading-spinner")
+      .setAttribute("aria-label", host.t("loading"));
+    for (const panel of [notice, gameError]) {
+      const back = panel.querySelector("button");
+      back.textContent = host.t("returnToGames");
+      back.onclick = () => host.exit();
+    }
   } else {
-    back.hidden = true;
+    notice.querySelector("button").hidden = true;
   }
-  notice.hidden = false;
   const fail = (error) => {
-    notice.hidden = false;
-    status.textContent = String(error?.message || error);
-    if (host) back.focus();
+    const panel = mediaReady ? gameError : notice;
+    panel.querySelector("p").textContent = String(error?.message || error);
+    loading.hidden = true;
+    panel.hidden = false;
+    if (host) panel.querySelector("button").focus();
   };
-  const pin = notice.querySelector("#pin");
-  if (host) {
-    const label = () => {
-      pin.textContent = host.t(host.pinned() ? "unpin" : "pin");
-    };
-    pin.hidden = false;
-    label();
-    pin.onclick = () => {
-      host.togglePin();
-      label();
-    };
-  }
   const folder = notice.querySelector("#folder");
   const importButton = notice.querySelector("#import");
   const input = notice.querySelector("#media-zip");
@@ -135,6 +142,7 @@ const PocketHost = (() => {
       showImport();
       throw Error(translateError(error, "folderFailed"));
     }
+    mediaReady = Boolean(localMedia);
     offline = host.offline || (localMedia && (await host.offlineData()));
     const media = await resource("media.json").catch((error) => {
       if (!localMedia) showImport();
@@ -150,6 +158,7 @@ const PocketHost = (() => {
         ),
       );
     }
+    mediaReady = true;
     if (!localMedia && media.menuIcons) {
       document.documentElement.classList.add("pocket-sprite-menu");
       document.documentElement.style.setProperty(
@@ -240,7 +249,6 @@ const PocketHost = (() => {
       clear: async () => commit({}),
     };
     PocketHost.words = words;
-    notice.hidden = true;
     for (const file of scripts) {
       await new Promise((resolve, reject) => {
         const script = document.createElement("script");

@@ -35,6 +35,7 @@ function livePreview() {
       const root = server.config.root;
       const site = path.resolve(root, server.config.build.outDir);
       const archive = previewArchive(root);
+      const previous = previousPreviewSite(root);
       archivePreviewWorkspace(site, archive);
       const base = server.config.base;
       const worker = `
@@ -65,20 +66,27 @@ function livePreview() {
         if (pathname === base + "service-worker.js")
           return send("text/javascript; charset=utf-8", worker);
         if (pathname === base + ".worktime-installed-version") {
-          const { version } = JSON.parse(
-            fs.readFileSync(path.join(root, "package.json"), "utf8"),
-          );
-          return send(
-            "application/json; charset=utf-8",
-            JSON.stringify({ version }),
-          );
+          // Report the last complete build while a newer one is in progress.
+          for (const directory of [site, previous]) {
+            try {
+              return send(
+                "application/json; charset=utf-8",
+                fs.readFileSync(
+                  path.join(directory, ".worktime-installed-version"),
+                ),
+              );
+            } catch (error) {
+              if (error.code !== "ENOENT") throw error;
+            }
+          }
+          response.statusCode = 404;
+          return send("application/json; charset=utf-8", "{}");
         }
         // Read script/style bytes synchronously with the directory lookup. The
         // static middleware opens them later and can otherwise race a rebuild.
         // The previous complete site also covers the brief directory swap.
         if (pathname.startsWith(base) && /\.(?:m?js|css)$/.test(pathname)) {
           const relative = pathname.slice(base.length);
-          const previous = previousPreviewSite(root);
           for (const directory of [site, previous]) {
             const file = path.resolve(directory, relative);
             if (!file.startsWith(path.resolve(directory) + path.sep)) continue;

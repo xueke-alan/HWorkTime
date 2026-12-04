@@ -279,34 +279,35 @@ function wav() {
         await page.evaluate(() => WorkTimeApp.ui.musicText("next")),
       );
     }
-    // Exercise bridge teardown, clearing, and remounting without another audio instance.
+    // Exercise publication and removal from an already mounted footer.
     const lifecycle = await page.evaluate(() => {
-      const listeners = new Set();
-      const state = { tracks: [{}], current: { title: "Test" }, paused: false };
-      const disconnect = WorkTimeApp.ui.footerPlayback.connect({
-        snapshot: () => state,
-        subscribe: (fn) => {
-          listeners.add(fn);
-          return () => listeners.delete(fn);
-        },
-      });
+      const bridge = WorkTimeApp.services.appBridge;
+      const publisher = bridge.register("footer-test", { toggle() {} });
+      const status = {
+        kind: "playback",
+        title: "Test",
+        paused: false,
+        canControl: true,
+      };
+      publisher.publishFooter(status);
       const host = document.createElement("section");
       document.body.append(host);
       const dispose = WorkTimeApp.ui.createSiteFooter(host, true);
-      const appeared = !host.querySelector(".site-music-controls").hidden;
-      state.tracks = [];
-      state.current = null;
-      for (const fn of listeners) fn();
-      const cleared = host.querySelector(".site-music-controls").hidden;
+      const item = () => host.querySelector('[data-hint-text="Test"]');
+      const appeared = Boolean(item());
+      publisher.publishFooter(null);
+      const cleared = !item();
+      publisher.publishFooter(status);
+      publisher.dispose();
+      const unregistered = !item() && !bridge.dispatch("footer-test", "toggle");
       dispose();
-      disconnect();
       host.remove();
-      return { appeared, cleared, unsubscribed: listeners.size === 0 };
+      return { appeared, cleared, unregistered };
     });
     assert.deepEqual(lifecycle, {
       appeared: true,
       cleared: true,
-      unsubscribed: true,
+      unregistered: true,
     });
     assert.deepEqual(errors, []);
     console.log(

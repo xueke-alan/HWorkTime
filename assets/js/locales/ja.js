@@ -371,16 +371,6 @@ WorkTimeApp.data.locales["ja"] = {
   "copy.40f72eec32":
     '</strong></span><span data-hint-text="出勤日数">出勤日数 <strong>',
   "copy.1b7f2b55c6": " 日</strong></span>",
-  "copy.50aa76c3d6":
-    '勤続 <strong id="employmentDays" data-number-motion></strong> 日目',
-  "copy.832d2d0de2":
-    '勤務開始まで <strong id="employmentDays" data-number-motion></strong> 日',
-  "copy.d7021307fb":
-    '</div><div class="preview-period"><span>月初からの累計： ',
-  "copy.b56be66296": "  月 ",
-  "copy.a9f1b3b8b8": " </span>",
-  "copy.6b11e50b8e":
-    '</div><div class="preview-totals"><span>予定<span class="preview-values"><strong id="expectedHours" data-number-motion></strong></span></span><span>実績<span class="preview-values"><strong id="workedHours" data-number-motion></strong></span></span><span>平均残業<strong id="previewAverage" data-number-motion></strong></span></div>',
   "copy.8912376175": "終日休暇",
   "copy.7697b2ac1b": "休暇を追加",
   "copy.8ba84f76ec": " 時間。クリックして編集。",
@@ -864,9 +854,6 @@ WorkTimeApp.data.locales["ja"] = {
   "copy.5cb9bad7c9": "勤務記録",
   "copy.18f4734a91":
     "で「復元」を使って変換後のバックアップを取り込んでください。記録・スケジュール・取込履歴を確認するまで元ファイルを保管してください。",
-  "editor.through": "月初からの累計：{date}",
-  "editor.anniversary": "勤続{count}日目",
-  "editor.startsIn": "勤務開始まで{count}日",
   "summary.planned": "残業予定：{count}日",
   "calendar.summary": "今月：完了{complete}日・未完了{pending}日",
   "import.summary": "記録{records}件・警告{warnings}件・競合{conflicts}件",

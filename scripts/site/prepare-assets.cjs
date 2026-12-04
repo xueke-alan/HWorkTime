@@ -716,6 +716,7 @@ function prepareAssets({ check = false } = {}) {
         "games/registry",
         "games/catalog",
         "services/game-archive",
+        "services/pocket-pet-status",
         "ui/media-text-runtime.min",
         "music",
         "reader",
@@ -904,6 +905,12 @@ function prepareAssets({ check = false } = {}) {
     gameLabels.add("games.watermelon." + stat);
   function languageModule(key) {
     const parts = key.split(".");
+    if (
+      parts[0] === "games" &&
+      parts[1] === "pocketPet" &&
+      parts[2].startsWith("footer")
+    )
+      return "core";
     if (sharedLabels.has(parts.at(-1)) || gameLabels.has(key)) return "core";
     if (parts[0] === "media" && ["reader", "music"].includes(parts[1]))
       return parts[1];

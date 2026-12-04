@@ -1172,7 +1172,7 @@ async function verify() {
     scheduleHtml,
     /currentSchedule|scheduleRangeDate|editScheduleTitle|修改排班时间/,
   );
-  assert.equal((scheduleHtml.match(/<h3\b/g) ?? []).length, 3);
+  assert.equal((scheduleHtml.match(/<h3\b/g) ?? []).length, 2);
   assert.match(scheduleHtml, /<fieldset id="scheduleEditFields" disabled=""/);
   assert.match(
     scheduleHtml,
@@ -1218,10 +1218,12 @@ async function verify() {
     scheduleHtml,
     /class="schedule-apply-row">.*<button id="scheduleRangeChoice" role="combobox"[^>]*aria-labelledby="scheduleRangeChoiceLabel"[^>]*>.*?仅该日.*?<\/button>.*?<button[^>]*id="scheduleConfirm"/,
   );
-  assert.match(
-    scheduleHtml,
-    /<button(?=[^>]*id="scheduleConfirm")(?=[^>]*type="submit")[^>]*class="[^"]*\bhw-btn\b[^"]*"[^>]*>.*?href="#icon-check".*?确认.*?<\/button>/,
-  );
+  const scheduleConfirm = scheduleHtml.match(
+    /<button(?=[^>]*id="scheduleConfirm")(?=[^>]*type="submit")[^>]*class="[^"]*\bhw-btn\b[^"]*"[^>]*>(.*?)<\/button>/,
+  )?.[1];
+  assert.ok(scheduleConfirm);
+  assert.match(scheduleConfirm, /确认/);
+  assert.doesNotMatch(scheduleConfirm, /<svg\b/);
 
   // Run the daily page's actual focus handoff with real TimeInput handlers.
   const dailyPage = load("src/workspace/DayEditor.tsx", {
@@ -1238,6 +1240,7 @@ async function verify() {
     "../tabler-icons": load("src/tabler-icons.tsx"),
     "./DayActions": { default: () => null, DayResetButton: () => null },
     "./SidebarLayout": { SidebarHeader: () => null },
+    "./views/TimeTemplates": { TimeTemplateEditToggle: () => null },
     "antd/es/button": { default: () => null },
     "antd/es/card": { default: () => null },
   });

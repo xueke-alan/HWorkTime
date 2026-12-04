@@ -483,14 +483,14 @@ function GameMenu({
                     onDoubleClick={() => launchEntry(entry.id)}
                     className="hw-button ui-button game-menu-entry"
                   >
-                    <Artwork icon={entry.icon} />
-                    <span className="game-menu-name">{t(entry.nameKey)}</span>
-                    {loadingId === entry.id && (
-                      <SpinnerIcon
-                        size="1rem"
-                        className="game-menu-spinner tabler-spinner"
-                      />
+                    {loadingId === entry.id ? (
+                      <span className="game-menu-artwork" aria-hidden="true">
+                        <SpinnerIcon className="ui-icon tabler-spinner" />
+                      </span>
+                    ) : (
+                      <Artwork icon={entry.icon} />
                     )}
+                    <span className="game-menu-name">{t(entry.nameKey)}</span>
                   </Button>
                 ))}
               </div>

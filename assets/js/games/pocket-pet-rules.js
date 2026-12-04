@@ -93,5 +93,41 @@ WorkTimeApp.games.pocketPetRules = (() => {
       return null;
     return value;
   }
-  return { key, restore, legacy };
+  function unpackSave(text) {
+    if (text === null) return null;
+    try {
+      const save = restore(JSON.parse(text));
+      if (save) return save.data;
+    } catch {
+      // The caller keeps the original save available for recovery.
+    }
+    throw Error("invalidSave");
+  }
+  async function readSave(storage, media) {
+    const disk = await media.openSave().catch(() => null);
+    let browserText = null;
+    let browserAvailable = true;
+    try {
+      browserText = storage.getItem(key);
+    } catch (error) {
+      if (!disk) throw error;
+      browserAvailable = false;
+    }
+    const folderText = disk ? await disk.readSave() : null;
+    const browser = unpackSave(browserText);
+    const folder = unpackSave(folderText);
+    const fromFolder =
+      !!folder &&
+      (!browser || (folder.last_time || 0) > (browser.last_time || 0));
+    return {
+      disk,
+      browserAvailable,
+      browserText,
+      folderText,
+      fromFolder,
+      text: fromFolder ? folderText : browserText,
+      data: (fromFolder ? folder : browser) || {},
+    };
+  }
+  return { key, restore, legacy, readSave };
 })();

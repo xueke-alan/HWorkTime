@@ -627,26 +627,25 @@ async function verify(url) {
       }
     }
     await page.evaluate(() => {
-      let listener;
       const state = {
-        tracks: [{}],
-        current: { title: "Footer playback check" },
+        kind: "playback",
+        title: "Footer playback check",
         paused: false,
+        canControl: true,
       };
-      const dispose = WorkTimeApp.ui.footerPlayback.connect({
-        snapshot: () => state,
-        subscribe(fn) {
-          listener = fn;
-          return () => {};
+      const publisher = WorkTimeApp.services.appBridge.register(
+        "footer-release-check",
+        {
+          toggle() {
+            state.paused = !state.paused;
+            publisher.publishFooter(state);
+          },
         },
-        toggle() {
-          state.paused = !state.paused;
-          listener();
-        },
-        previous() {},
-        next() {},
+      );
+      publisher.publishFooter(state);
+      window.addEventListener("pagehide", () => publisher.dispose(), {
+        once: true,
       });
-      window.addEventListener("pagehide", dispose, { once: true });
     });
     const playback = page.locator(".calendar-footer .site-music-controls");
     await playback.waitFor();

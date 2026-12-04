@@ -183,35 +183,14 @@ async function verify() {
       "The declaration value fits inside its card",
     );
     const button = view.locator("#plannedOvertimeToggle");
-    const preview = view.locator("#dayPreview .preview-day");
-    for (const date of [
-      "2026-10-11",
-      "2026-10-01",
-      "2026-10-25",
-      "2026-10-24",
-    ]) {
-      await card(date).click();
-      assert.equal(
-        await preview.textContent(),
-        "加班",
-        date + " overtime preview",
-      );
-    }
     await card("2026-10-24").click();
+    assert.equal(await button.getAttribute("aria-pressed"), "true");
     await button.click();
-    await view.waitForFunction(
-      () =>
-        document.querySelector("#dayPreview .preview-day").textContent ===
-        "休息日",
-    );
-    assert.equal(await preview.textContent(), "休息日");
+    await view
+      .locator('#plannedOvertimeToggle[aria-pressed="false"]')
+      .waitFor();
     await button.click();
-    await view.waitForFunction(
-      () =>
-        document.querySelector("#dayPreview .preview-day").textContent ===
-        "加班",
-    );
-    assert.equal(await preview.textContent(), "加班");
+    await view.locator('#plannedOvertimeToggle[aria-pressed="true"]').waitFor();
     for (const date of ["2026-10-11", "2026-10-01"]) {
       await card(date).click();
       assert.equal(await button.isDisabled(), true);

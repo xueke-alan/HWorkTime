@@ -137,7 +137,7 @@ declare global {
       mountVocabularyPage: typeof import("./vocabulary/Pages").mountVocabularyPage;
       mountVocabularyNavigation: typeof import("./vocabulary/mount").mountVocabularyNavigation;
       createSelect: typeof import("./workspace/select").createWorkspaceSelect;
-      mountPlayback: typeof import("./music/playback").mountPlayback;
+      mountFooterApps: typeof import("./workspace/footer-apps").mountFooterApps;
       mountToolDirectory: typeof import("./tools/mount").mountToolDirectory;
       mountTyping: typeof import("./typing/mount").mountTyping;
       renderGameMenu: typeof import("./games/menu").renderGameMenu;
@@ -150,6 +150,9 @@ declare global {
       preferences: { themes: { id: string; name: string; color: string }[] };
     };
     services: {
+      appBridge: ReturnType<
+        typeof import("./workspace/app-bridge").createAppBridge
+      >;
       emojiKitchen: {
         get(id: string): EmojiKitchenPicture;
         describe(id: string): Promise<EmojiKitchenDescription>;

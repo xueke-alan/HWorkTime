@@ -60,7 +60,7 @@ App.handlers = {
 
                             ${
                                 hole.skillDescription
-                                    ? `<small class="marquee opacity-07 font-small">${hole.skillDescription}</small>`
+                                    ? `<small class="marquee opacity-07 font-small">${App.translateText?.(hole.skillDescription) ?? hole.skillDescription}</small>`
                                     : ""
                             }
                         </div>
@@ -97,7 +97,7 @@ App.handlers = {
             [
                 ...list,
                 {
-                    name: `Working takes real-time minutes ${App.getIcon("clock", true)}, you can close the game while your pet is at work and come back later.`,
+                    name: `${App.getIcon("clock", true)} Work progresses in real time. You can close the game while your pet is at work and come back later.`,
                     type: "info",
                 },
                 {
@@ -232,11 +232,16 @@ App.handlers = {
                     onclick: (value) => {
                         if (!value) return false;
 
-                        App.pet.petDefinition.name = value.slice(0, 32);
+                        App.pet.petDefinition.name = [...value].slice(0, 32).join("");
                         App.save();
-                        App.displayPopup(
-                            `Name set to "${App.pet.petDefinition.name}"`,
+                        const popup = App.displayPopup(
+                            '<span translate="no" style="white-space: pre-wrap; overflow-wrap: anywhere"></span>',
                         );
+                        popup.querySelector("span").textContent =
+                            App.translateText('Name set to "◆"').replace(
+                                "◆",
+                                () => App.pet.petDefinition.name,
+                            );
                     },
                 },
             ],
@@ -248,26 +253,16 @@ App.handlers = {
         }
     },
     show_set_username_dialog: function () {
-        const validate = (username) => {
-            if (!username) return false;
-            const regex = /^[a-zA-Z0-9]+$/;
-            return username.match(regex) !== null;
-        };
-
         App.displayPrompt(`Set your username`, [
             {
                 name: "set",
                 onclick: (username) => {
-                    username = (username || "").toString().toLowerCase();
-                    if (!validate(username))
+                    username = username.trim();
+                    if (!/^[\p{L}\p{Nd}][\p{L}\p{M}\p{Nd}]*$/u.test(username))
                         return App.displayPopup(
-                            "Username is not valid. Please use A-Z letters and numbers.",
+                            "Use letters or numbers in your username.",
                         );
-                    if (username.length < 5)
-                        return App.displayPopup(
-                            "Your username cannot have less than 5 characters.",
-                        );
-                    if (username.length > 18)
+                    if ([...username].length > 18)
                         return App.displayPopup(
                             "Your username cannot have more than 18 characters.",
                         );
@@ -1860,6 +1855,14 @@ App.handlers = {
         );
     },
     open_stats: function () {
+        const evolutionBranch = PocketPetOffline.evolutionBranch(App.petDefinition, App.settings, {
+            stage: App.petDefinition.lifeStage,
+        });
+        const { ratings } = PocketPetOffline.skills;
+        const evolutionMark = (skill) =>
+            ratings[skill] === evolutionBranch
+                ? '<span class="pocket-evolution-mark" role="img" aria-label="Current evolution branch" title="Current evolution branch"></span>'
+                : "";
         const getCareRatingIcons = (
             current = App.pet.stats.current_care,
             max = App.pet.stats.max_care,
@@ -1881,7 +1884,7 @@ App.handlers = {
         const list = UI.genericListContainer();
         const content = UI.empty();
         content.innerHTML = `
-            <div class="tabs">
+            <div class="tabs pocket-status-tabs">
                 <div class="tab-titles">
                     <button for="tab-1" class="tab-title">${App.getIcon("bar-chart", true)}</button>
                     <button for="tab-2" class="tab-title">${App.getIcon("star", true)}</button>
@@ -1889,7 +1892,7 @@ App.handlers = {
                 <div class="tab-contents">
                     <div id="tab-1" class="tab">
                         <div class="tab-content">
-                            <div class="inner-padding b-radius-10 flex-gap-2 flex flex-dir-col m mt-6">
+                            <div class="pocket-status-summary">
                                 <div class="relative flex flex-dir-row align-center flex-gap-1">
                                     <div class="stats-label">Money</div>
                                     <b class="outlined-icon flex flex-center" style="width: 18px;">${App.getIcon("special:gold", true)}</b>
@@ -1911,7 +1914,7 @@ App.handlers = {
                                     ${App.createProgressbar((App.pet.stats.current_sleep / App.pet.stats.max_sleep) * 100).node.outerHTML}
                                 </div>
                                 <div class="relative flex flex-dir-row align-center flex-gap-1">
-                                    <div class="stats-label">Discipline</div>
+                                    <div class="stats-label">Discipline level</div>
                                     <b class="outlined-icon flex flex-center" style="width: 18px;">${App.getIcon("special:discipline", true)}</b>
                                     ${App.createProgressbar((App.pet.stats.current_discipline / App.pet.stats.max_discipline) * 100).node.outerHTML}
                                 </div>
@@ -1920,24 +1923,26 @@ App.handlers = {
                     </div>
                     <div id="tab-2" class="tab">
                         <div class="tab-content">
-                            <div class="inner-padding b-radius-10 flex-gap-2 flex flex-dir-col m mt-6">
+                            <div class="pocket-status-summary pocket-skill-stats">
                                 <div class="relative flex flex-dir-row align-center flex-gap-1">
-                                    <div class="stats-label">Expression</div>
+                                    <div class="stats-label">Expression${evolutionMark("expression")}</div>
                                     <b class="outlined-icon flex flex-center" style="width: 18px;">${App.getIcon("special:expression", true)}</b>
                                     ${App.createProgressbar((App.pet.stats.current_expression / 100) * 100).node.outerHTML}
                                 </div>
                                 <div class="relative flex flex-dir-row align-center flex-gap-1">
-                                    <div class="stats-label">Logic</div>
+                                    <div class="stats-label">Logic${evolutionMark("logic")}</div>
                                     <b class="outlined-icon flex flex-center" style="width: 18px;">${App.getIcon("special:logic", true)}</b>
                                     ${App.createProgressbar((App.pet.stats.current_logic / 100) * 100).node.outerHTML}
                                 </div>
                                 <div class="relative flex flex-dir-row align-center flex-gap-1">
-                                    <div class="stats-label">Endurance</div>
+                                    <div class="stats-label">Endurance${evolutionMark("endurance")}</div>
                                     <b class="outlined-icon flex flex-center" style="width: 18px;">${App.getIcon("special:endurance", true)}</b>
                                     ${App.createProgressbar((App.pet.stats.current_endurance / 100) * 100).node.outerHTML}
                                 </div>
-                                <div class="flex-between align-center">
-                                    <b>CARE:</b> <div style="display: inline-flex; gap: 1px">${getCareRatingIcons()}</div>
+                                <div class="flex flex-dir-row align-center">
+                                    <div class="stats-label">CARE:</div>
+                                    <b class="outlined-icon flex flex-center" style="width: 18px;">${App.getIcon("heart", true)}</b>
+                                    <div class="pocket-status-stars" role="img" aria-label="${App.pet.stats.current_care} / ${App.pet.stats.max_care}">${getCareRatingIcons()}</div>
                                 </div>
                             </div>
                             <div class="inner-padding b-radius-10 uppercase list-text surface-stylized ${!App.settings.skillsAffectingEvolution ? "hidden" : ""}">
@@ -4116,6 +4121,7 @@ App.handlers = {
             [
                 {
                     name: `Enter Underworld`,
+                    ellipsisLength: 16,
                     onclick: () => {
                         const ownedTickets =
                             App.pet.inventory.misc["underworld tickets"] || 0;
@@ -4304,7 +4310,7 @@ App.handlers = {
 
         if (!friends.length && !additionalButtons.length) {
             App.displayPopup(
-                `${App.petDefinition.name} doesn't have any friends right now<br><br><small>Visit the park to find new friends<small>`,
+                `${App.petDefinition.name} doesn't have any friends right now<br><br><small>Visit the park to find new friends</small>`,
                 4000,
             );
             return;
@@ -4432,7 +4438,7 @@ App.handlers = {
             }));
 
             return {
-                name: `${icon} <span class="ellipsis overflow-hidden">${name}</span>`,
+                name: `${icon} <span class="ellipsis overflow-hidden"${friendDef.name ? ' translate="no"' : ""}>${name}</span>`,
                 onclick: () => {
                     const isMonsterGhost =
                         friendDef.stats.is_ghost ===
@@ -4453,7 +4459,7 @@ App.handlers = {
                                                 <div class="flex align-center">
                                                     ${icon}
                                                     <div class="flex flex-dir-col overflow-hidden">
-                                                        <span class="ellipsis overflow-hidden">${friendDef.name}</span>
+                                                        <span class="ellipsis overflow-hidden" translate="no">${friendDef.name}</span>
                                                         <small class="font-x-small">(${friendDef.getLifeStageLabel()})</small>
                                                     </div>
                                                 </div>
@@ -5217,6 +5223,12 @@ App.handlers = {
         if (!App.temp.seenSocialMediaPosts) {
             App.temp.seenSocialMediaPosts = 0;
         }
+        const displayName = (name) => {
+            const label = document.createElement("span");
+            label.setAttribute("translate", "no");
+            label.textContent = name;
+            return label;
+        };
         function showPost(petDefinition, noMood, isSelfPost) {
             if (!isSelfPost) {
                 App.temp.seenSocialMediaPosts += 1;
@@ -5244,7 +5256,8 @@ App.handlers = {
                 96,
                 96,
             );
-            let postText = post.querySelector(".post-text");
+            const postText = post.querySelector(".post-text");
+            let caption;
 
             setTimeout(() => postDrawer.draw());
             const close = () => {
@@ -5301,7 +5314,7 @@ App.handlers = {
                 y: 55 + (petDefinition.spritesheet.offsetY * 2 || 0),
             });
 
-            post.querySelector(".post-header").innerHTML = petDefinition.name;
+            post.querySelector(".post-header").replaceChildren(displayName(petDefinition.name));
 
             switch (App.pet.state) {
                 default:
@@ -5311,7 +5324,7 @@ App.handlers = {
                         backgroundImg,
                         backgroundSpritesheetDef,
                     ] = randomFromArray(App.definitions.tweets.generic);
-                    postText.innerHTML = text; // text
+                    caption = text;
                     if (pose) character.spritesheet.cellNumber = pose; // pose
                     if (backgroundImg) background.setImg(backgroundImg); // background
                     if (backgroundSpritesheetDef)
@@ -5320,30 +5333,32 @@ App.handlers = {
 
             if (!noMood) {
                 if (App.pet.hasMoodlet("hungry")) {
-                    postText.innerHTML = "Can go for a bite #hungy";
+                    caption = "Can go for a bite #hungy";
                     character.spritesheet.cellNumber = 4;
                     background.setImg(homeBackground);
                 }
                 if (App.pet.hasMoodlet("sleepy")) {
-                    postText.innerHTML = "battery low, need a nap!";
+                    caption = "battery low, need a nap!";
                     character.spritesheet.cellNumber = 4;
                     background.setImg(homeBackground);
                 }
                 if (App.pet.hasMoodlet("bored")) {
-                    postText.innerHTML = "Anyone wanna talk? #bored";
+                    caption = "Anyone wanna talk? #bored";
                     character.spritesheet.cellNumber = 4;
                     background.setImg(homeBackground);
                 }
                 if (App.pet.hasMoodlet("sick")) {
-                    postText.innerHTML = "Not feeling too good... #tummyache";
+                    caption = "Not feeling too good... #tummyache";
                     if (App.pet.stats.has_toothache) {
-                        postText.innerHTML =
+                        caption =
                             "Ate way too much snacks... #toothache";
                     }
                     character.spritesheet.cellNumber = 4;
                     background.setImg(homeBackground);
                 }
             }
+            postText.setAttribute("translate", "no");
+            postText.textContent = App.translateText(caption, { protectExactName: false });
         }
 
         const showRandomPost = () => {
@@ -5403,8 +5418,9 @@ App.handlers = {
                                 name: `${otherPetDef.getFullCSprite()}`,
                                 class: "bg-bef-1",
                                 onclick: () => {
+                                    const recipient = displayName(otherPetDef.name).outerHTML;
                                     App.displayConfirm(
-                                        `Send a friend request to this pet?<br><b>${otherPetDef.getCSprite()} ${otherPetDef.name}</b>`,
+                                        `Send a friend request to this pet?<br><b>${otherPetDef.getCSprite()} ${recipient}</b>`,
                                         [
                                             {
                                                 name: "yes",
@@ -5426,11 +5442,12 @@ App.handlers = {
                                                             Boolean(
                                                                 random(0, 3),
                                                             );
+                                                    const sender = displayName(App.petDefinition.name).outerHTML;
                                                     if (
                                                         !willAcceptFriendRequest
                                                     ) {
                                                         App.displayPopup(
-                                                            `${otherPetDef.name} <b style="color: #ff6e74">declined</b> ${App.petDefinition.name}'s friend request.`,
+                                                            `${recipient} <b style="color: #ff6e74">declined</b> ${sender}'s friend request.`,
                                                         );
                                                         return;
                                                     }
@@ -5440,12 +5457,12 @@ App.handlers = {
                                                         );
                                                     if (state) {
                                                         App.displayPopup(
-                                                            `${otherPetDef.name} <b style="color: #87cf00">accepted</b> ${App.petDefinition.name}'s friend request.`,
+                                                            `${recipient} <b style="color: #87cf00">accepted</b> ${sender}'s friend request.`,
                                                         );
                                                         App.pet.stats.current_expression += 2;
                                                     } else
                                                         App.displayPopup(
-                                                            `${App.petDefinition.name} is already friends with ${otherPetDef.name}!`,
+                                                            `${sender} is already friends with ${recipient}!`,
                                                         );
                                                 },
                                             },
@@ -5503,11 +5520,16 @@ App.handlers = {
                                             );
                                         else friendDef.increaseFriendship(10);
 
-                                        App.displayConfirm(
+                                        const dialog = App.displayConfirm(
                                             ...GenericUIDef.singleConfirm(
                                                 `${UIComponent.PetDefMessageHead({ friendDef })}
-                                                    <q>${answer}</q>`,
+                                                    <q class="pocket-message-answer"></q>`,
                                             ),
+                                        );
+                                        App.renderStoryText(
+                                            dialog.querySelector(".pocket-message-answer"),
+                                            answer,
+                                            { sentence: true, protectedText: [value], speakers: [friendDef.name] },
                                         );
                                     },
                                 },
@@ -5947,7 +5969,7 @@ App.handlers = {
                 _disable: !hasPendingLuckyTicket,
                 onclick: () => {
                     App.displayPopup(
-                        `Scratch a <div class="bold whitespace-no-wrap">${App.getIcon("ticket", true)} lucky ticket</div> once a day for free!`,
+                        `<div class="bold whitespace-no-wrap">${App.getIcon("ticket", true)} Lucky Ticket</div>One free scratch per day!`,
                         3000,
                         () =>
                             Activities.openScratchCard({

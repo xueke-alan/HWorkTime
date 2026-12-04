@@ -164,9 +164,11 @@ async function verify() {
     await page.locator('.analysis-range[data-date="2026-10-29"]').click();
     await page.locator(".analysis-metrics").hover();
     assert.match(await detail.textContent(), /未来手录计划.*不纳入已发生统计/s);
-    assert.match(
-      await page.locator("#analysisSidebarScope").textContent(),
-      /有效记录4 d/,
+    assert.equal(
+      await page
+        .locator("#analysisSidebar > .analysis-sidebar-section")
+        .count(),
+      2,
     );
     await page.locator('.analysis-range[data-date="2026-10-03"]').click();
     assert.match(await detail.textContent(), /10\/3.*18:15/s);
@@ -402,10 +404,6 @@ async function verify() {
     assert.equal(
       await restOnly.page.locator("[data-analysis-focus]").count(),
       1,
-    );
-    assert.match(
-      await restOnly.page.locator("#analysisSidebarScope").textContent(),
-      /有效记录1 d/,
     );
     await restOnly.context.close();
     assert.deepEqual(errors, []);

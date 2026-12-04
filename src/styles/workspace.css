@@ -1,6 +1,6 @@
 :where([data-ui="workspace"]) {
   --summary-sidebar-width: 236px;
-  --editor-sidebar-width: 300px;
+  --editor-sidebar-width: 290px;
   --workspace-panel-radius: var(--ui-radius);
   --workspace-divider-thickness: 2px;
   --workspace-divider-length: 90%;
@@ -58,11 +58,21 @@ html.app-revealing .work-layout > .workspace > .editor {
 }
 @media (min-width: 1151px) {
   :where([data-ui="workspace"]) {
+    --editor-sidebar-width: min(
+      clamp(300px, calc(3.125vw + 250px), 320px),
+      clamp(280px, calc(100dvh - 390px), 320px),
+      var(--editor-sidebar-width-limit, 320px)
+    );
     flex: 1;
     min-height: 0;
   }
   :where([data-ui="workspace"]) > .panel {
     min-height: 0;
+  }
+}
+@media (1150px < width <= 1920px) {
+  :where([data-ui="workspace"]) {
+    --editor-sidebar-width-limit: 290px;
   }
 }
 @media (max-width: 1150px) {
@@ -110,6 +120,19 @@ body .work-main > .calendar-footer * {
   display: grid;
   grid-template-columns: var(--summary-sidebar-width) minmax(0, 1fr);
   min-height: 0;
+}
+.summary-pet {
+  --workspace-pet-fade: 240ms;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity var(--workspace-pet-fade) cubic-bezier(0.3, 0.1, 0.35, 1),
+    visibility 0s;
+}
+.workspace.is-game-expanded .summary-pet {
+  opacity: 0;
+  visibility: hidden;
+  transition-delay: 0s, var(--workspace-pet-fade);
 }
 .workspace-column-divider {
   position: absolute;

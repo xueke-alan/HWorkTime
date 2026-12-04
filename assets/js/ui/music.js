@@ -81,7 +81,6 @@ WorkTimeApp.ui.music = (() => {
   document.addEventListener("visibilitychange", musicVisibility);
   const updateRange = WorkTimeApp.ui.native.updateSlider;
   const controller = WorkTimeApp.ui.createMusicController();
-  const disconnectFooter = WorkTimeApp.ui.footerPlayback.connect(controller);
   const dialog = document.createElement("section");
   dialog.id = "musicDialog";
   dialog.className = "music-dialog";
@@ -1527,7 +1526,32 @@ WorkTimeApp.ui.music = (() => {
         render();
       }, 80);
   }
-  const unsubscribe = controller.subscribe(scheduleRender);
+  const footerConnection = WorkTimeApp.services.appBridge.register("music", {
+    previous: () => controller.previous(),
+    toggle: () => controller.toggle(),
+    next: () => controller.next(),
+  });
+  let playbackStarted = false;
+  function publishPlayback() {
+    const { current, tracks, paused, needsAccess } = controller.snapshot();
+    if (!tracks.length) playbackStarted = false;
+    else if (current && !paused) playbackStarted = true;
+    footerConnection.publishFooter(
+      playbackStarted && current
+        ? {
+            kind: "playback",
+            title: current.title || current.name || "",
+            paused,
+            canControl: !needsAccess,
+          }
+        : null,
+    );
+  }
+  const unsubscribe = controller.subscribe(() => {
+    publishPlayback();
+    scheduleRender();
+  });
+  publishPlayback();
   const unsubscribeRuntime = runtime.subscribe(scheduleRender);
   function language() {
     // Dynamic list buttons are rebuilt below; static nodes keep their identity/focus.
@@ -1592,7 +1616,7 @@ WorkTimeApp.ui.music = (() => {
     if (scrollFrame) cancelAnimationFrame(scrollFrame);
     unsubscribe();
     unsubscribeRuntime();
-    disconnectFooter();
+    footerConnection.dispose();
     importer.dispose();
     unlanguage();
     expansion.dispose();

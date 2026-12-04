@@ -348,15 +348,6 @@ WorkTimeApp.data.locales["zh-CN"] = {
   "copy.40f72eec32":
     '</strong></span><span data-hint-text="折算出勤">出勤 <strong>',
   "copy.1b7f2b55c6": " 天</strong></span>",
-  "copy.50aa76c3d6":
-    '入职第 <strong id="employmentDays" data-number-motion></strong> 天',
-  "copy.832d2d0de2":
-    '距离入职还有 <strong id="employmentDays" data-number-motion></strong> 天',
-  "copy.d7021307fb": '</div><div class="preview-period"><span>本月截至 ',
-  "copy.b56be66296": " 月 ",
-  "copy.a9f1b3b8b8": " 日</span>",
-  "copy.6b11e50b8e":
-    '</div><div class="preview-totals"><span>应出勤<span class="preview-values"><strong id="expectedHours" data-number-motion></strong></span></span><span>已出勤<span class="preview-values"><strong id="workedHours" data-number-motion></strong></span></span><span>平均加班<strong id="previewAverage" data-number-motion></strong></span></div>',
   "copy.8912376175": "全天休假",
   "copy.7697b2ac1b": "计划请假",
   "copy.8ba84f76ec": " 小时，点击修改",
@@ -810,9 +801,6 @@ WorkTimeApp.data.locales["zh-CN"] = {
   "copy.5cb9bad7c9": "工作记录页面",
   "copy.18f4734a91":
     "，使用“恢复”导入新版备份。请保留旧文件直至核对记录、排班及导入历史。",
-  "editor.through": "本月截至 {date}",
-  "editor.anniversary": "入职第 {count} 天",
-  "editor.startsIn": "距离入职还有 {count} 天",
   "summary.planned": "计划本月加班 {count} 天",
   "calendar.summary": "本月 {complete} 天完整记录 · {pending} 天待录入",
   "import.summary": "已解析 {records} 条 · {warnings} 提示 · {conflicts} 冲突",

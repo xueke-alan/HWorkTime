@@ -260,6 +260,16 @@ body .editor :is(#dayForm, #batchForm) .day-editor-footer {
   gap: 12px;
   margin-top: auto;
 }
+body .editor #dayForm .day-editor-footer {
+  gap: 0;
+}
+#dayValidationMessage {
+  margin: 0;
+  color: var(--ui-danger-text, #8d302d);
+}
+#dayValidationMessage:not(:empty) {
+  margin-top: 12px;
+}
 body .editor :is(#dayForm, #batchForm) .day-editor-footer .day-action-row {
   --day-action-gap: 8px;
   --day-action-columns: minmax(0, 4fr) repeat(2, minmax(0, 3fr));
@@ -380,7 +390,7 @@ body .editor #dayLeavePanel .number-input-native {
 body .editor #dayLeavePanel .number-input-unit {
   grid-area: 1 / 3;
 }
-body .editor :is(#dayForm, #batchForm) :is(#dayPreview, #batchPreview) {
+body .editor #batchForm #batchPreview {
   box-sizing: border-box;
   block-size: auto;
   min-block-size: var(--editor-preview-height, 110px);
@@ -396,65 +406,6 @@ body .editor :is(#dayForm, #batchForm) :is(#dayPreview, #batchPreview) {
     color-mix(in srgb, var(--accent) 3%, var(--ui-surface))
   );
 }
-body .editor :is(#dayPreview, #batchPreview) .ant-card-body {
+body .editor #batchPreview .ant-card-body {
   padding: 12px 15px;
-}
-body .editor #dayForm #dayPreview .preview-period {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px 6px;
-  margin-top: 0;
-  padding-top: 0;
-  padding-bottom: 10px;
-  border-top: 0;
-  border-bottom: 1px solid var(--line);
-  font-size: 12px;
-  line-height: 1.5;
-}
-body .editor #dayPreview .preview-period > span {
-  white-space: normal;
-}
-body .editor #dayPreview .preview-range {
-  color: var(--theme-accent-deep);
-  white-space: nowrap;
-  font-size: 14px;
-  font-weight: 700;
-}
-body .editor #dayPreview #previewYear {
-  margin-inline-end: 5px;
-}
-body .editor #dayPreview .preview-range .summary-number {
-  vertical-align: baseline;
-}
-body .editor #dayPreview .preview-totals {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  margin-top: 10px;
-}
-body .editor #dayPreview .preview-totals > span {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 4px;
-  padding: 0;
-  color: var(--ui-muted, var(--muted));
-  font-size: 12px;
-  line-height: 1.5;
-}
-body .editor #dayPreview .preview-values {
-  margin: 0;
-}
-body .editor #dayPreview .preview-totals strong {
-  width: auto;
-  flex-basis: auto;
-  color: var(--ui-text);
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.25;
-  font-variant-numeric: tabular-nums;
-}
-body .editor #dayPreview #previewAverage {
-  margin: 0;
-  color: var(--ui-accent);
 }

@@ -2848,9 +2848,10 @@ App.definitions = (() => {
                 getReward: () => {
                     const [rewardFoodName, rewardFoodInfo] = shuffleArray(Object.entries(App.definitions.food))
                         .find( ([_, info]) => info.cookableOnly );
+                    const rewardAmount = 10;
                     App.pet.stats.gold += 200;
-                    App.addNumToObject(App.pet.inventory.food, rewardFoodName, 10);
-                    App.displayPopup(`You've received $200 and <br>${App.getFoodCSprite(rewardFoodInfo.sprite)}<br> <b>${rewardFoodName}</b> <small>x5</small>`);
+                    App.addNumToObject(App.pet.inventory.food, rewardFoodName, rewardAmount);
+                    App.displayPopup(`You've received $200 and <br>${App.getFoodCSprite(rewardFoodInfo.sprite)}<br> <b>${rewardFoodName}</b> <small>x${rewardAmount}</small>`);
                 }
             },
             camera_cook_x_times: {
@@ -2861,9 +2862,10 @@ App.definitions = (() => {
                 getReward: () => {
                     const [rewardFoodName, rewardFoodInfo] = shuffleArray(Object.entries(App.definitions.food))
                         .find( ([_, info]) => info.cookableOnly );
+                    const rewardAmount = 5;
                     App.pet.stats.gold += 200;
-                    App.addNumToObject(App.pet.inventory.food, rewardFoodName, 5);
-                    App.displayPopup(`You've received $200 and <br>${App.getFoodCSprite(rewardFoodInfo.sprite)}<br> <b>${rewardFoodName}</b> <small>x5</small>`);
+                    App.addNumToObject(App.pet.inventory.food, rewardFoodName, rewardAmount);
+                    App.displayPopup(`You've received $200 and <br>${App.getFoodCSprite(rewardFoodInfo.sprite)}<br> <b>${rewardFoodName}</b> <small>x${rewardAmount}</small>`);
                 }
             },
             reach_max_skill_expression: {
@@ -3452,197 +3454,7 @@ App.definitions = (() => {
         },
 
         /* TRAITS */
-        traits: {
-            charismatic: {
-                name: 'Charismatic',
-                description: 'Will build up friendships way faster and is more likely to want to visit friends.',
-                opposite: ['introvert'],
-                icon: 0,
-            },
-            introvert: {
-                name: 'Introvert',
-                description: 'Has harder time building up friendships and is unlikely they want to visit friends.',
-                opposite: ['charismatic'],
-                icon: 1,
-            },
-            lucky: {
-                name: 'Lucky',
-                description: 'Has a chance to get more rewards from winning mini-games.',
-                icon: 2,
-            },
-            hardWorker: {
-                name: 'Hard Worker',
-                description: 'Earns more money from work.',
-                icon: 3,
-            },
-            athletic: {
-                name: 'Athletic',
-                description: 'Excels in Endurance classes.',
-                icon: 4,
-            },
-            artistic: {
-                name: 'Artistic',
-                description: 'Excels in Expression classes.',
-                icon: 5,
-            },
-            logical: {
-                name: 'Logical',
-                description: 'Excels in Logic classes.',
-                icon: 6,
-            },
-            /* computerWhiz: {
-                name: 'Computer Whiz',
-                description: 'Has a chance of making money when using the computer.',
-            }, */
-            treasurer: {
-                name: 'Treasurer',
-                description: 'Constantly wants to play with their items and gets higher happiness boost from playing with them.',
-                icon: 7,
-            },
-            shopaholic: {
-                name: 'Shopaholic',
-                description: 'Gets a huge happiness boost from buying stuff.',
-                icon: 8,
-            },
-            moneySaver: {
-                name: 'Money Saver',
-                description: 'Has chance of saving some money when spending it.',
-                icon: 9,
-            },
-            romantic: {
-                name: 'Romantic',
-                description: 'Has a very high chance of succeeding on dates and can go on dates with anyone even if their friendship is not high.',
-                icon: 10,
-            },
-            slowLearner: {
-                name: 'Slow Learner',
-                description: 'Has harder time learning in class.',
-                icon: 11,
-            },
-            botanist: {
-                name: 'Botanist',
-                description: 'Their plants take a way longer time to die.',
-                icon: 12,
-            },
-            plentyHarvest: {
-                name: 'Plenty Harvest',
-                description: 'Have a chance to get more drops when harvesting plants.',
-                icon: 27,
-            },
-            grumpy: {
-                name: 'Grumpy',
-                description: 'Is more reactive to having their needs not met.',
-                icon: 13,
-            },
-            proper: {
-                name: 'Proper',
-                description: 'Never misbehaves.',
-                icon: 14,
-            },
-            naturalChef: {
-                name: 'Natural Chef',
-                description: 'Has a chance of creating more food when cooking.',
-                icon: 15,
-            },
-            germGuardian: {
-                name: 'Germ Guardian',
-                description: 'Gets sick way less often.',
-                icon: 16,
-            },
-            playBurnout: {
-                name: 'Play Burnout',
-                description: 'Fun need drops way faster.',
-                opposite: ['chill'],
-                icon: 17,
-            },
-            chill: {
-                name: 'Chill',
-                description: 'Fun need drops slower.',
-                opposite: ['playBurnout'],
-                icon: 18,
-            },
-            voraciousHunger: {
-                name: 'Voracious Hunger',
-                description: 'Hunger need drops way faster.',
-                opposite: ['lightEater'],
-                icon: 19,
-            },
-            lightEater: {
-                name: 'Light Eater',
-                description: 'Hunger need drops slower.',
-                opposite: ['voraciousHunger'],
-                icon: 20,
-            },
-            restless: {
-                name: 'Restless',
-                description: 'Sleep need drops way faster.',
-                opposite: ['deepSleeper'],
-                icon: 21,
-            },
-            deepSleeper: {
-                name: 'Deep Sleeper',
-                description: 'Sleep need drops slower.',
-                opposite: ['restless'],
-                icon: 22,
-            },
-            tinyTank: {
-                name: 'Tiny Tank',
-                description: 'Bladder need drops way faster.',
-                opposite: ['ironBladder'],
-                icon: 23,
-            },
-            ironBladder: {
-                name: 'Iron Bladder',
-                description: 'Bladder need drops slower.',
-                opposite: ['tinyTank'],
-                icon: 24,
-            },
-            dustMagnet: {
-                name: 'Dust Magnet',
-                description: 'Cleanliness need drops way faster.',
-                opposite: ['selfCleaning'],
-                icon: 25,
-            },
-            selfCleaning: {
-                name: 'Self-Cleaning',
-                description: 'Cleanliness need drops slower.',
-                opposite: ['dustMagnet'],
-                icon: 26,
-            },
-            ambitious: {
-                name: 'Ambitious',
-                description: 'Earns more from skill jobs and loses less fun from them.',
-                icon: 28,
-            },
-            haggler: {
-                name: 'Haggler',
-                description: 'Sells food for more money.',
-                icon: 29,
-            },
-            gamer: {
-                name: 'Gamer',
-                description: 'Wants to play mini-games more often and gets more fun from them.',
-                icon: 30,
-            },
-            independent: {
-                name: 'Independent',
-                description: `Needs drop slower while you are away.`,
-                opposite: ['clingy'],
-                icon: 31,
-            },
-            clingy: {
-                name: 'Clingy',
-                description: `Needs drop faster while you are away.`,
-                opposite: ['independent'],
-                icon: 32,
-            },
-            depressed: {
-                name: 'Depressed',
-                description: 'Perpetually sad.',
-                icon: 33,
-                noRandomDevelopment: true,
-            }
-        },
+        traits: PocketPetOffline.traits,
 
         /* POOLS */
         pools: {

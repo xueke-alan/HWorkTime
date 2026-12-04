@@ -29,7 +29,22 @@ export default function WorkWorkspace({ stage }: { stage: number }) {
             <footer className="calendar-footer">
               <div id="calendarFoot" className="calendar-foot"></div>
               <span className="site-meta">
-                <span>HWorkTime</span> <span id="siteVersion">{version}</span>
+                <button
+                  className="site-update-button"
+                  type="button"
+                  aria-label={`HWorkTime ${version}`}
+                >
+                  <span className="site-update-sizer" aria-hidden="true">
+                    HWorkTime <span id="siteVersion">{version}</span>
+                  </span>
+                  <span className="site-update-label" aria-hidden="true">
+                    HWorkTime {version}
+                  </span>
+                </button>
+                <span
+                  className="site-update-status summary-number-accessible"
+                  role="status"
+                />
                 <span className="site-copyright">
                   ©
                   <a

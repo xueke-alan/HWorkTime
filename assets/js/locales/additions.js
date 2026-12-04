@@ -1,4 +1,154 @@
 "use strict";
+(() => {
+  const keys = [
+    "check",
+    "checking",
+    "current",
+    "reloading",
+    "blocked",
+    "offline",
+    "failed",
+    "local",
+    "unsupported",
+  ];
+  const labels = {
+    "zh-CN": [
+      "检查更新",
+      "正在检查更新…",
+      "已是最新版本",
+      "正在更新页面…",
+      "发现新版本。请保存改动或结束当前操作后重试。",
+      "当前离线。请联网后重试。",
+      "无法检查更新，请重试。",
+      "请打开站点地址检查更新。",
+      "请在支持应用更新的浏览器中打开本站。",
+    ],
+    "zh-TW": [
+      "檢查更新",
+      "正在檢查更新…",
+      "已是最新版本",
+      "正在更新頁面…",
+      "有新版本。請儲存變更或結束目前的操作後再試。",
+      "目前離線。請連線後再試。",
+      "無法檢查更新，請再試一次。",
+      "請開啟網站網址以檢查更新。",
+      "請使用支援應用程式更新的瀏覽器開啟本站。",
+    ],
+    "zh-HK": [
+      "檢查更新",
+      "正在檢查更新…",
+      "已是最新版本",
+      "正在更新頁面…",
+      "有新版本。請儲存變更或結束目前的操作後再試。",
+      "目前離線。請連線後再試。",
+      "無法檢查更新，請再試一次。",
+      "請開啟網站網址以檢查更新。",
+      "請使用支援應用程式更新的瀏覽器開啟本站。",
+    ],
+    en: [
+      "Check for updates",
+      "Checking for updates…",
+      "You're up to date",
+      "Updating the page…",
+      "An update is ready. Save your changes or finish what you're doing, then try again.",
+      "You're offline. Reconnect and try again.",
+      "Couldn't check for updates. Try again.",
+      "Open the website to check for updates.",
+      "Open this site in a browser that supports app updates.",
+    ],
+    ja: [
+      "更新を確認",
+      "更新を確認中…",
+      "最新バージョンです",
+      "ページを更新中…",
+      "新しいバージョンがあります。変更を保存するか、操作を終了してから再試行してください。",
+      "オフラインです。接続してから再試行してください。",
+      "更新を確認できませんでした。再試行してください。",
+      "ウェブサイトを開いて更新を確認してください。",
+      "アプリの更新に対応したブラウザーでこのサイトを開いてください。",
+    ],
+    ko: [
+      "업데이트 확인",
+      "업데이트 확인 중…",
+      "최신 버전입니다",
+      "페이지 업데이트 중…",
+      "새 버전이 있습니다. 변경 사항을 저장하거나 작업을 마친 뒤 다시 시도하세요.",
+      "오프라인 상태입니다. 연결한 뒤 다시 시도하세요.",
+      "업데이트를 확인할 수 없습니다. 다시 시도하세요.",
+      "웹사이트를 열어 업데이트를 확인하세요.",
+      "앱 업데이트를 지원하는 브라우저에서 이 사이트를 여세요.",
+    ],
+  };
+  const shortLabels = {
+    "zh-CN": [
+      "正在检查更新",
+      "已是最新版本",
+      "正在更新页面",
+      "有新版待更新",
+      "当前离线",
+      "检查失败",
+      "请打开站点",
+      "暂不支持更新",
+    ],
+    "zh-TW": [
+      "正在檢查更新",
+      "已是最新版本",
+      "正在更新頁面",
+      "有新版待更新",
+      "目前離線",
+      "檢查失敗",
+      "請開啟網站",
+      "暫不支援更新",
+    ],
+    "zh-HK": [
+      "正在檢查更新",
+      "已是最新版本",
+      "正在更新頁面",
+      "有新版待更新",
+      "目前離線",
+      "檢查失敗",
+      "請開啟網站",
+      "暫不支援更新",
+    ],
+    en: [
+      "Checking…",
+      "Up to date",
+      "Updating…",
+      "Update ready",
+      "Offline",
+      "Check failed",
+      "Open the site",
+      "Unavailable",
+    ],
+    ja: [
+      "更新を確認中…",
+      "最新版です",
+      "更新中…",
+      "新バージョンあり",
+      "オフライン",
+      "確認できません",
+      "サイトを開く",
+      "更新に未対応",
+    ],
+    ko: [
+      "업데이트 확인 중",
+      "최신 버전",
+      "업데이트 중…",
+      "새 버전 있음",
+      "오프라인",
+      "확인 실패",
+      "사이트 열기",
+      "업데이트 미지원",
+    ],
+  };
+  for (const [language, copy] of Object.entries(labels))
+    keys.forEach((key, index) => {
+      const catalog = WorkTimeApp.data.locales[language];
+      catalog["siteUpdate." + key] = copy[index];
+      if (index > 0)
+        catalog["siteUpdate.short." + key] = shortLabels[language][index - 1];
+    });
+})();
 for (const [language, label] of Object.entries({
   "zh-CN": "缩小奖杯",
   "zh-TW": "縮小獎盃",
@@ -550,7 +700,7 @@ for (const [language, labels] of Object.entries({
   ];
   const labels = {
     "zh-CN": [
-      "清空整月记录",
+      "重置全月",
       "清空全部手录数据？",
       "将清空当月手录的上下班时间、次日标记和草稿。",
       "确认清空",
@@ -1887,36 +2037,42 @@ for (const [language, labels] of Object.entries({
     "不清楚、不了解、不知道、不是我\n上班直接睡、下班直接走",
     "上班三要素\n把电冲绿、把尿喝白、把事办黄",
     "大事办不成\n小事办成大事",
+    "宝刀先钝 快马先死\n良木先伐 能者多劳",
   ],
   "zh-TW": [
     "多幹多錯、少幹少錯\n不幹不錯、不錯不錯",
     "不清楚、不瞭解、不知道、不是我\n上班直接睡、下班直接走",
     "上班三要素\n把電衝綠、把尿喝白、把事辦黃",
     "大事辦不成\n小事辦成大事",
+    "寶刀先鈍 快馬先死\n良木先伐 能者多勞",
   ],
   "zh-HK": [
     "多幹多錯、少幹少錯\n不幹不錯、不錯不錯",
     "不清楚、不了解、不知道、不是我\n上班直接睡、下班直接走",
     "上班三要素\n把電衝綠、把尿喝白、把事辦黃",
     "大事辦不成\n小事辦成大事",
+    "寶刀先鈍 快馬先死\n良木先伐 能者多勞",
   ],
   en: [
     "Do more, err more. Do less, err less.\nDo nothing, make no mistakes. All good!",
     "Not sure. No idea. Don't know. Wasn't me.\nClock in, sleep. Clock out, leave.",
     "Three essentials of work\nCharge till green, drink till clear, mess things up.",
     "Big tasks go nowhere.\nSmall tasks become big problems.",
+    "Fine blades dull first, fast horses die first.\nGood trees are felled first, capable hands get more work.",
   ],
   ja: [
     "働くほどミス、減らせばミスも減る\n手を出さなければミスもなし、よしよし",
     "不明、理解不能、知らない、私じゃない\n出勤したら寝る、退勤したら帰る",
     "仕事の三要素\n充電は緑まで、水分は尿が透明になるまで、仕事は台無しに",
     "大仕事は片付かず\n小仕事は大ごとに",
+    "名刀は先に鈍り、駿馬は先に死ぬ\n良木は先に伐られ、できる人ほど仕事が増える",
   ],
   ko: [
     "많이 하면 실수도 많고, 적게 하면 실수도 적다\n안 하면 실수도 없다, 좋아 좋아",
     "불분명, 이해 못 함, 모름, 나 아님\n출근하면 자고, 퇴근하면 간다",
     "직장 생활의 세 가지 요소\n배터리는 초록까지, 물은 소변이 맑아질 때까지, 일은 망칠 때까지",
     "큰일은 못 끝내고\n작은 일은 큰일로 만든다",
+    "명검은 먼저 무뎌지고, 빠른 말은 먼저 죽는다\n좋은 나무가 먼저 베이고, 유능한 사람은 더 많은 일을 맡는다",
   ],
 }))
   labels.forEach((label, index) => {
@@ -2105,7 +2261,6 @@ for (const [language, labels] of Object.entries({
     "作息解读",
     "本月观察",
     "关注日期",
-    "数据范围",
     "{value} 分钟",
     "上班时间相差 {start}\n下班时间相差 {end}。",
     "仅有一天记录，暂不足以比较作息差异。",
@@ -2123,8 +2278,6 @@ for (const [language, labels] of Object.entries({
     "不纳入已发生统计",
     "已扣除休息时段",
     "暂无可查看的完整记录",
-    "有效记录",
-    "休息日",
     "已纳入",
     "未纳入",
     "比较范围：{current} ↔ {previous}",
@@ -2133,7 +2286,6 @@ for (const [language, labels] of Object.entries({
     "作息解讀",
     "本月觀察",
     "關注日期",
-    "資料範圍",
     "{value} 分鐘",
     "上班時間相差 {start}\n下班時間相差 {end}。",
     "僅有一天紀錄，暫不足以比較作息差異。",
@@ -2151,8 +2303,6 @@ for (const [language, labels] of Object.entries({
     "不納入已發生統計",
     "已扣除休息時段",
     "暫無可查看的完整紀錄",
-    "有效紀錄",
-    "休息日",
     "已納入",
     "未納入",
     "比較範圍：{current} ↔ {previous}",
@@ -2161,7 +2311,6 @@ for (const [language, labels] of Object.entries({
     "作息解讀",
     "本月觀察",
     "關注日期",
-    "資料範圍",
     "{value} 分鐘",
     "上班時間相差 {start}\n下班時間相差 {end}。",
     "僅有一天記錄，暫不足以比較作息差異。",
@@ -2179,8 +2328,6 @@ for (const [language, labels] of Object.entries({
     "不納入已發生統計",
     "已扣除休息時段",
     "暫無可查看的完整記錄",
-    "有效記錄",
-    "休息日",
     "已納入",
     "未納入",
     "比較範圍：{current} ↔ {previous}",
@@ -2189,7 +2336,6 @@ for (const [language, labels] of Object.entries({
     "Routine insights",
     "This month",
     "Focus",
-    "Data scope",
     "{value} min",
     "Arrivals span {start}\nDepartures span {end}.",
     "One record is not enough to compare routines.",
@@ -2207,8 +2353,6 @@ for (const [language, labels] of Object.entries({
     "Excluded from observed totals",
     "Breaks deducted",
     "No complete records to inspect",
-    "Valid records",
-    "Rest days",
     "Included",
     "Excluded",
     "Compare: {current} ↔ {previous}",
@@ -2217,7 +2361,6 @@ for (const [language, labels] of Object.entries({
     "勤務リズム",
     "今月の傾向",
     "注目日",
-    "集計範囲",
     "{value} 分",
     "出勤時刻の幅は {start}\n退勤時刻の幅は {end}。",
     "1日分のみのため、時刻の差は比較できません。",
@@ -2235,8 +2378,6 @@ for (const [language, labels] of Object.entries({
     "実績集計から除外",
     "休憩時間を控除済み",
     "確認できる完全な記録はありません",
-    "有効記録",
-    "休日",
     "含む",
     "含まない",
     "比較範囲：{current} ↔ {previous}",
@@ -2245,7 +2386,6 @@ for (const [language, labels] of Object.entries({
     "근무 패턴",
     "이번 달",
     "주요 날짜",
-    "집계 범위",
     "{value}분",
     "출근 시각 차이 {start}\n퇴근 시각 차이 {end}.",
     "기록이 하루뿐이라 패턴을 비교하기 어렵습니다.",
@@ -2263,8 +2403,6 @@ for (const [language, labels] of Object.entries({
     "실적 집계 제외",
     "휴식 시간 차감",
     "조회할 완전한 기록이 없습니다",
-    "유효 기록",
-    "휴일",
     "포함",
     "제외",
     "비교 범위: {current} ↔ {previous}",
@@ -2274,7 +2412,6 @@ for (const [language, labels] of Object.entries({
     "sidebarTitle",
     "sidebarObservation",
     "sidebarFocus",
-    "sidebarScope",
     "sidebarMinutes",
     "sidebarSpread",
     "sidebarOneRecord",
@@ -2292,8 +2429,6 @@ for (const [language, labels] of Object.entries({
     "sidebarExcluded",
     "sidebarBreaksDeducted",
     "sidebarNoFocus",
-    "sidebarValidDays",
-    "sidebarRestDays",
     "sidebarIncluded",
     "sidebarNotIncluded",
     "sidebarComparisonRange",
@@ -3809,9 +3944,6 @@ for (const [language, value] of Object.entries({
     "short.preview.hours",
     "short.preview.ot",
     "short.preview.attendance",
-    "short.preview.through",
-    "short.preview.employment",
-    "short.preview.starts",
     "summary.leaveHours",
     "summary.workOvertimeRequirement",
   ];
@@ -3828,9 +3960,6 @@ for (const [language, value] of Object.entries({
       "工时",
       "加班",
       "出勤",
-      "本月至 {date}",
-      "入职 {count} 天",
-      "距入职 {count} 天",
       "请假时长",
       "工作日加班要求",
     ],
@@ -3846,9 +3975,6 @@ for (const [language, value] of Object.entries({
       "工時",
       "加班",
       "出勤",
-      "本月至 {date}",
-      "到職 {count} 天",
-      "距到職 {count} 天",
       "請假時長",
       "工作日加班要求",
     ],
@@ -3864,9 +3990,6 @@ for (const [language, value] of Object.entries({
       "工時",
       "加班",
       "出勤",
-      "本月至 {date}",
-      "入職 {count} 天",
-      "距入職 {count} 天",
       "請假時長",
       "工作日加班要求",
     ],
@@ -3882,9 +4005,6 @@ for (const [language, value] of Object.entries({
       "Hours",
       "OT",
       "Attendance",
-      "Through {date}",
-      "Day {count} at work",
-      "Starts in {count} days",
       "Leave hours",
       "Required weekday OT",
     ],
@@ -3900,9 +4020,6 @@ for (const [language, value] of Object.entries({
       "근무",
       "초과",
       "출근",
-      "이달 {date}까지",
-      "입사 {count}일째",
-      "입사까지 {count}일",
       "휴가 시간",
       "평일 초과근무 목표",
     ],
@@ -3918,9 +4035,6 @@ for (const [language, value] of Object.entries({
       "勤務",
       "残業",
       "出勤",
-      "今月{date}まで",
-      "勤続{count}日目",
-      "開始まで{count}日",
       "休暇時間",
       "平日残業の必要時間",
     ],
@@ -5836,15 +5950,31 @@ for (const [language, label] of Object.entries({
   WorkTimeApp.data.locales[language]["backup.preparing"] = label;
 
 for (const [language, labels] of Object.entries({
-  "zh-CN": ["常规", "工作时间"],
-  "zh-TW": ["一般", "工作時間"],
-  "zh-HK": ["一般", "工作時間"],
-  en: ["General", "Work hours"],
-  ja: ["一般", "勤務時間"],
-  ko: ["일반", "근무 시간"],
+  "zh-CN": ["基础", "工时", "个人", "更多"],
+  "zh-TW": ["基礎", "工時", "個人", "更多"],
+  "zh-HK": ["基礎", "工時", "個人", "更多"],
+  en: ["Basics", "Work hours", "Personal", "More"],
+  ja: ["基本", "勤務時間", "個人", "その他"],
+  ko: ["기본", "근무 시간", "개인", "더 보기"],
 })) {
   WorkTimeApp.data.locales[language]["settings.general"] = labels[0];
   WorkTimeApp.data.locales[language]["settings.work"] = labels[1];
+  WorkTimeApp.data.locales[language]["settings.personal"] = labels[2];
+  WorkTimeApp.data.locales[language]["settings.page"] = labels[3];
+}
+
+for (const [language, labels] of Object.entries({
+  "zh-CN": ["通用", "宠物", "左下角宠物"],
+  "zh-TW": ["一般", "寵物", "左下角寵物"],
+  "zh-HK": ["一般", "寵物", "左下角寵物"],
+  en: ["General", "Pets", "Bottom-left pet"],
+  ja: ["一般", "ペット", "左下のペット"],
+  ko: ["일반", "반려동물", "왼쪽 아래 반려동물"],
+})) {
+  const locale = WorkTimeApp.data.locales[language];
+  locale["settings.moreGeneral"] = labels[0];
+  locale["settings.pets"] = labels[1];
+  locale["settings.summaryPet"] = labels[2];
 }
 
 for (const [language, label] of Object.entries({
@@ -6213,14 +6343,7 @@ for (const [language, labels] of Object.entries({
 
 // Batch selection, mutually exclusive fill modes, and independent clearing.
 for (const [key, values] of Object.entries({
-  method: [
-    "填写方式",
-    "填寫方式",
-    "填寫方式",
-    "Fill method",
-    "入力方法",
-    "입력 방식",
-  ],
+  method: ["模式", "模式", "模式", "Mode", "モード", "모드"],
   direct: [
     "打卡时间",
     "打卡時間",
@@ -6844,6 +6967,17 @@ for (const [language, labels] of Object.entries({
   });
 }
 
+for (const [language, title] of Object.entries({
+  "zh-CN": "编辑打卡模板",
+  "zh-TW": "編輯打卡模板",
+  "zh-HK": "編輯打卡模板",
+  en: "Edit time templates",
+  ja: "時刻テンプレートを編集",
+  ko: "시간 템플릿 편집",
+})) {
+  WorkTimeApp.data.locales[language]["editor.editTimeTemplates"] = title;
+}
+
 // Shared level picker messages follow the game locale module.
 for (const [language, labels] of Object.entries({
   "zh-CN": ["暂无可选关卡", "操作未完成，请重试。", "当前关卡"],
@@ -6868,6 +7002,287 @@ for (const [language, labels] of Object.entries({
   ["empty", "error", "current"].forEach((key, index) => {
     WorkTimeApp.data.locales[language]["games.levelPicker." + key] =
       labels[index];
+  });
+}
+
+for (const [language, [labels, coats]] of Object.entries({
+  "zh-CN": [
+    [
+      "像素猫",
+      "猫咪毛色",
+      "点击抚摸，拖动换位置。按住或按 Shift+Enter 投喂小鱼干。",
+      "点击抚摸，拖动换位置。按住或按 Shift+Enter 丢网球。",
+    ],
+    [
+      "橘色虎斑",
+      "银灰虎斑",
+      "棕色虎斑",
+      "暹罗",
+      "黑白猫",
+      "黑色",
+      "灰色",
+      "白色",
+      "奶油色",
+      "玳瑁",
+      "三花",
+      "石板灰",
+      "巧克力色",
+      "俄罗斯蓝猫",
+    ],
+  ],
+  "zh-TW": [
+    [
+      "像素貓",
+      "貓咪毛色",
+      "點擊撫摸，拖曳換位置。按住或按 Shift+Enter 餵小魚乾。",
+      "點擊撫摸，拖曳換位置。按住或按 Shift+Enter 丟網球。",
+    ],
+    [
+      "橘色虎斑",
+      "銀灰虎斑",
+      "棕色虎斑",
+      "暹羅",
+      "黑白貓",
+      "黑色",
+      "灰色",
+      "白色",
+      "奶油色",
+      "玳瑁",
+      "三花",
+      "石板灰",
+      "巧克力色",
+      "俄羅斯藍貓",
+    ],
+  ],
+  "zh-HK": [
+    [
+      "像素貓",
+      "貓咪毛色",
+      "點擊撫摸，拖曳換位置。按住或按 Shift+Enter 餵小魚乾。",
+      "點擊撫摸，拖曳換位置。按住或按 Shift+Enter 拋網球。",
+    ],
+    [
+      "橘色虎斑",
+      "銀灰虎斑",
+      "棕色虎斑",
+      "暹羅",
+      "黑白貓",
+      "黑色",
+      "灰色",
+      "白色",
+      "忌廉色",
+      "玳瑁",
+      "三花",
+      "石板灰",
+      "朱古力色",
+      "俄羅斯藍貓",
+    ],
+  ],
+  en: [
+    [
+      "Pixel cat",
+      "Cat coat",
+      "Click to pet or drag to move. Press and hold or press Shift+Enter to give a fish.",
+      "Click to pet or drag to move. Press and hold or press Shift+Enter to throw a ball.",
+    ],
+    [
+      "Orange Tabby",
+      "Mackerel Tabby",
+      "Brown Tabby",
+      "Siamese",
+      "Tuxedo",
+      "Black",
+      "Gray",
+      "White",
+      "Cream",
+      "Tortoiseshell",
+      "Calico",
+      "Slate",
+      "Chocolate",
+      "Russian Blue",
+    ],
+  ],
+  ja: [
+    [
+      "ドット絵の猫",
+      "猫の毛色",
+      "クリックでなでる、ドラッグで移動。長押しまたは Shift+Enter で魚をあげます。",
+      "クリックでなでる、ドラッグで移動。長押しまたは Shift+Enter でボールを投げます。",
+    ],
+    [
+      "茶トラ",
+      "サバトラ",
+      "キジトラ",
+      "シャム",
+      "白黒",
+      "黒",
+      "灰色",
+      "白",
+      "クリーム",
+      "サビ",
+      "三毛",
+      "スレート",
+      "チョコレート",
+      "ロシアンブルー",
+    ],
+  ],
+  ko: [
+    [
+      "픽셀 고양이",
+      "고양이 털 색깔",
+      "클릭해서 쓰다듬고 드래그해서 옮깁니다. 길게 누르거나 Shift+Enter를 눌러 생선을 줍니다.",
+      "클릭해서 쓰다듬고 드래그해서 옮깁니다. 길게 누르거나 Shift+Enter를 눌러 공을 던집니다.",
+    ],
+    [
+      "주황 줄무늬",
+      "은회색 줄무늬",
+      "갈색 줄무늬",
+      "샴",
+      "턱시도",
+      "검정",
+      "회색",
+      "흰색",
+      "크림색",
+      "카오스",
+      "삼색",
+      "슬레이트",
+      "초콜릿색",
+      "러시안 블루",
+    ],
+  ],
+})) {
+  const locale = WorkTimeApp.data.locales[language];
+  ["cat", "coat", "catGestures", "dogGestures"].forEach((key, index) => {
+    locale["pixelpets." + key] = labels[index];
+  });
+  coats.forEach((label, index) => {
+    locale["pixelpets.coat." + index] = label;
+  });
+}
+
+for (const [language, labels] of Object.entries({
+  "zh-CN": ["放下小鱼干", "宠物", "小狗"],
+  "zh-TW": ["放下小魚乾", "寵物", "小狗"],
+  "zh-HK": ["放下小魚乾", "寵物", "小狗"],
+  en: ["Place the fish", "Pet", "Dog"],
+  ja: ["魚を置く", "ペット", "子犬"],
+  ko: ["생선 내려놓기", "반려동물", "강아지"],
+})) {
+  const locale = WorkTimeApp.data.locales[language];
+  ["drop", "species", "dog"].forEach((key, index) => {
+    locale["pixelpets." + key] = labels[index];
+  });
+}
+
+// Dog breeds are listed in PixelPets v0.3.0 order.
+for (const [language, [label, ...breeds]] of Object.entries({
+  "zh-CN": [
+    "品种",
+    "金毛寻回犬",
+    "柴犬",
+    "柯基",
+    "比格犬",
+    "西伯利亚哈士奇",
+    "斑点犬",
+    "德国牧羊犬",
+    "边境牧羊犬",
+    "腊肠犬",
+    "巴哥犬",
+    "黑色拉布拉多",
+    "贵宾犬",
+    "澳大利亚牧羊犬",
+    "吉娃娃",
+  ],
+  "zh-TW": [
+    "品種",
+    "黃金獵犬",
+    "柴犬",
+    "柯基",
+    "米格魯",
+    "西伯利亞哈士奇",
+    "大麥町",
+    "德國牧羊犬",
+    "邊境牧羊犬",
+    "臘腸犬",
+    "巴哥犬",
+    "黑色拉布拉多",
+    "貴賓犬",
+    "澳洲牧羊犬",
+    "吉娃娃",
+  ],
+  "zh-HK": [
+    "品種",
+    "金毛尋回犬",
+    "柴犬",
+    "哥基",
+    "比高犬",
+    "西伯利亞雪橇犬",
+    "斑點狗",
+    "德國牧羊犬",
+    "邊境牧羊犬",
+    "臘腸犬",
+    "巴哥犬",
+    "黑色拉布拉多",
+    "貴婦狗",
+    "澳洲牧羊犬",
+    "芝娃娃",
+  ],
+  en: [
+    "Breed",
+    "Golden Retriever",
+    "Shiba Inu",
+    "Corgi",
+    "Beagle",
+    "Siberian Husky",
+    "Dalmatian",
+    "German Shepherd",
+    "Border Collie",
+    "Dachshund",
+    "Pug",
+    "Black Lab",
+    "Poodle",
+    "Australian Shepherd",
+    "Chihuahua",
+  ],
+  ja: [
+    "犬種",
+    "ゴールデン・レトリーバー",
+    "柴犬",
+    "コーギー",
+    "ビーグル",
+    "シベリアン・ハスキー",
+    "ダルメシアン",
+    "ジャーマン・シェパード",
+    "ボーダー・コリー",
+    "ダックスフント",
+    "パグ",
+    "黒のラブラドール",
+    "プードル",
+    "オーストラリアン・シェパード",
+    "チワワ",
+  ],
+  ko: [
+    "견종",
+    "골든 리트리버",
+    "시바견",
+    "코기",
+    "비글",
+    "시베리안 허스키",
+    "달마시안",
+    "저먼 셰퍼드",
+    "보더 콜리",
+    "닥스훈트",
+    "퍼그",
+    "검은색 래브라도",
+    "푸들",
+    "오스트레일리안 셰퍼드",
+    "치와와",
+  ],
+})) {
+  const locale = WorkTimeApp.data.locales[language];
+  locale["pixelpets.breed"] = label;
+  breeds.forEach((breed, index) => {
+    locale["pixelpets.breed." + index] = breed;
   });
 }
 

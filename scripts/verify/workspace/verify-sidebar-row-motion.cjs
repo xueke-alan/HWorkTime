@@ -777,6 +777,21 @@ async function verifyPanels() {
   tab.setAttribute("aria-controls", "workSettingsPane");
   node(settings, "section", "workSettingsPane");
   node(settings, "section", "personalSettingsPane");
+  const more = node(tabs, "button", "settingsPageTab");
+  more.setAttribute("data-settings-command", "");
+  more.setAttribute("aria-controls", "pageDisplaySettingsPane");
+  const moreSettings = node(settings, "section", "pageDisplaySettingsPane");
+  const subtabs = node(moreSettings, "div", "moreTabs");
+  subtabs.setAttribute("data-more-settings-tabs", "");
+  const generalTab = node(subtabs, "button", "moreGeneralSettingsTab");
+  generalTab.setAttribute("data-more-settings-tab", "general");
+  generalTab.setAttribute("aria-controls", "moreGeneralSettings");
+  const petTab = node(subtabs, "button", "morePetSettingsTab");
+  petTab.setAttribute("data-more-settings-tab", "pets");
+  petTab.setAttribute("aria-controls", "morePetSettings");
+  const generalSettings = node(moreSettings, "section", "moreGeneralSettings");
+  const petSettings = node(moreSettings, "section", "morePetSettings");
+  petSettings.hidden = true;
   let notifyEditorChange;
   f.window.MutationObserver = class {
     constructor(callback) {
@@ -983,9 +998,52 @@ async function verifyPanels() {
   assert.equal(settings.hidden, true);
   assert.equal(f.app.ui.reader.isMini, true);
   assert.equal(miniActivations, 2);
-  delete f.app.ui.rightSidebarMotion;
   delete f.app.ui.dateInfo;
   delete f.app.ui.reader;
+  delete f.app.ui.sidebarApps;
+
+  const settingsPages = [];
+  f.app.ui.rightSidebarMotion = {
+    run(page, commit) {
+      settingsPages.push(page);
+      commit();
+      return Promise.resolve(true);
+    },
+  };
+  settingsButton.dispatchEvent({ type: "click" });
+  await f.app.ui.selectSettingsTab(more.id);
+  assert.equal(settingsPages.at(-1), generalSettings.id);
+  assert.equal(generalTab.getAttribute("aria-selected"), "true");
+  assert.equal(generalSettings.hidden, false);
+  assert.equal(petSettings.hidden, true);
+  subtabs.dispatchEvent({
+    type: "keydown",
+    key: "ArrowRight",
+    target: generalTab,
+    preventDefault() {},
+  });
+  assert.equal(settingsPages.at(-1), petSettings.id);
+  assert.equal(f.document.activeElement, petTab);
+  assert.equal(petTab.getAttribute("aria-selected"), "true");
+  assert.equal(petSettings.hidden, false);
+  assert.equal(generalSettings.hidden, true);
+  subtabs.dispatchEvent({ type: "click", target: generalTab });
+  assert.equal(settingsPages.at(-1), generalSettings.id);
+  await f.app.ui.selectSettingsTab(tab.id);
+  assert.equal(moreSettings.hidden, true);
+  await f.app.ui.selectSettingsTab(more.id);
+  assert.equal(moreSettings.hidden, false);
+  subtabs.dispatchEvent({ type: "click", target: petTab });
+  assert.equal(petSettings.hidden, false);
+  settingsButton.dispatchEvent({ type: "click" });
+  settingsButton.dispatchEvent({ type: "click" });
+  assert.equal(
+    settingsPages.at(-1),
+    petSettings.id,
+    "Opening settings remembers the selected subtab",
+  );
+  settingsButton.dispatchEvent({ type: "click" });
+  delete f.app.ui.rightSidebarMotion;
 
   const hiddenPages = [];
   const onHidden = () =>

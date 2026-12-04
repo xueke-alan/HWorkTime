@@ -5,7 +5,8 @@ import { calendarCells } from "./workspace/CalendarGrid";
 import { renderYearCalendar } from "./workspace/YearCalendar";
 import { mountTimetable } from "./agenda/Timetable";
 import { mountView } from "./mount-view";
-import { mountPlayback } from "./music/playback";
+import { createAppBridge } from "./workspace/app-bridge";
+import { mountFooterApps } from "./workspace/footer-apps";
 import { mountToolDirectory } from "./tools/mount";
 import { renderAnalysisSidebar } from "./analysis/sidebar";
 import { renderAnalysisHover, positionAnalysisHover } from "./analysis/hover";
@@ -17,6 +18,7 @@ import { workspaceViews } from "./workspace/views";
 import { overtimeApplication } from "./overtime/state";
 import { loadFeature } from "./features/load";
 export async function mountWorkspace(signal?: AbortSignal) {
+  WorkTimeApp.services.appBridge = createAppBridge();
   WorkTimeApp.ui.overtimeApplication = overtimeApplication;
   WorkTimeApp.ui.loadFeature = loadFeature;
   WorkTimeApp.ui.calendarCells = calendarCells;
@@ -33,7 +35,7 @@ export async function mountWorkspace(signal?: AbortSignal) {
   WorkTimeApp.ui.confirmations = confirmations;
   WorkTimeApp.ui.importRecords = records;
   WorkTimeApp.ui.holdImportRecords = holdImportRecords;
-  WorkTimeApp.ui.mountPlayback = mountPlayback;
+  WorkTimeApp.ui.mountFooterApps = mountFooterApps;
   WorkTimeApp.ui.mountToolDirectory = mountToolDirectory;
   const host = document.getElementById("worktime-app");
   if (!host) throw new Error("Missing workspace container");

@@ -24,28 +24,39 @@ async function startupUpdate() {
     assert.ok(core.includes('updateViaCache:"none"'), "Worker cache mode");
     assert.ok(core.includes(".update()"), "Worker update check");
     assert.ok(core.includes('"controllerchange"'), "Worker takeover listener");
+    assert.match(core, /\.pwaInstall\.checkForUpdate\(/, "Footer wiring");
     assert.ok(startup.includes("pwaInstall.initialize("), "Startup wiring");
   }
+  const tick = () => new Promise(setImmediate);
   async function start({
     first = false,
     result,
-    canReload = true,
+    allowReload = true,
     version = "4.1.0",
+    nextVersion = "4.1.1",
+    protocol = "https:",
+    online = true,
+    secure = true,
   } = {}) {
-    const previous = new EventTarget();
+    const previous = Object.assign(new EventTarget(), {
+      state: "activated",
+      version,
+    });
     const candidate = new EventTarget();
     const workers = new EventTarget();
     const window = new EventTarget();
-    const navigator = { serviceWorker: workers };
+    const navigator = { serviceWorker: workers, onLine: online };
     const WorkTimeApp = { services: {} };
     let updates = 0,
-      reloads = 0;
+      reloads = 0,
+      timeout;
     const registration = {
       active: first ? null : previous,
+      installing: first ? candidate : null,
       waiting: result === "waiting" ? candidate : null,
       async update() {
         updates++;
-        if (result === "offline") throw Error("offline");
+        if (result === "networkError") throw Error("Update request failed");
         if (result === "installing") this.installing = candidate;
       },
     };
@@ -56,7 +67,7 @@ async function startupUpdate() {
       return registration;
     };
     window.navigator = navigator;
-    window.isSecureContext = true;
+    window.isSecureContext = secure;
     const document = new EventTarget();
     document.getElementById = (id) => {
       assert.equal(id, "siteVersion");
@@ -67,31 +78,64 @@ async function startupUpdate() {
       window,
       navigator,
       document,
-      location: { protocol: "https:", reload: () => reloads++ },
+      AbortController,
+      setTimeout(callback) {
+        timeout = callback;
+        return 1;
+      },
+      clearTimeout() {
+        timeout = null;
+      },
+      location: { protocol, reload: () => reloads++ },
       fetch: async (url, options) => {
         assert.equal(url, "./.worktime-installed-version");
         assert.equal(options.cache, "no-store");
-        return Response.json({ version });
+        return Response.json({
+          version: workers.controller === candidate ? nextVersion : version,
+        });
       },
     });
-    WorkTimeApp.services.pwaInstall.initialize({ canReload: () => canReload });
-    await new Promise(setImmediate);
+    const { initialize, checkForUpdate } = WorkTimeApp.services.pwaInstall;
+    initialize({ canReload: () => allowReload });
+    await tick();
     return {
-      updates,
+      checkForUpdate,
+      get updates() {
+        return updates;
+      },
       get reloads() {
         return reloads;
       },
+      allowReload() {
+        allowReload = true;
+      },
+      recoverNetwork() {
+        result = undefined;
+        navigator.onLine = true;
+      },
+      expire() {
+        timeout();
+      },
       state(value) {
         candidate.state = value;
+        if (value === "redundant") {
+          registration.installing = null;
+          registration.waiting = null;
+        }
         candidate.dispatchEvent(new Event("statechange"));
       },
       claim() {
+        registration.active = candidate;
+        registration.installing = null;
+        registration.waiting = null;
         workers.controller = candidate;
         workers.dispatchEvent(new Event("controllerchange"));
       },
     };
   }
   const update = await start({ result: "installing" });
+  const manual = update.checkForUpdate();
+  assert.equal(update.checkForUpdate(), manual, "Share the startup check");
   assert.equal(update.updates, 1);
   update.state("installed");
   update.state("activating");
@@ -100,18 +144,38 @@ async function startupUpdate() {
   assert.equal(update.reloads, 0, "Wait for activation to finish after claim");
   update.state("activated");
   update.claim();
+  assert.equal(await manual, "reloading");
+  assert.equal(await update.checkForUpdate(), "reloading");
   assert.equal(update.reloads, 1, "Reload once after the new shell takes over");
 
   const waiting = await start({ result: "waiting" });
+  const waitingCheck = waiting.checkForUpdate();
   assert.equal(waiting.updates, 0);
   waiting.state("activated");
+  await tick();
+  assert.equal(waiting.reloads, 0, "Activation alone does not grant control");
   waiting.claim();
+  assert.equal(await waitingCheck, "reloading");
   assert.equal(waiting.reloads, 1);
 
   const failed = await start({ result: "installing" });
+  const failedCheck = failed.checkForUpdate();
   failed.state("redundant");
-  failed.claim();
+  assert.equal(await failedCheck, "failed");
   assert.equal(failed.reloads, 0);
+  failed.recoverNetwork();
+  assert.equal(await failed.checkForUpdate(), "current");
+
+  const timedOut = await start({ result: "installing" });
+  const timedCheck = timedOut.checkForUpdate();
+  timedOut.expire();
+  assert.equal(await timedCheck, "failed");
+  timedOut.state("activated");
+  timedOut.claim();
+  await tick();
+  assert.equal(timedOut.reloads, 0, "Late activation cannot reload the page");
+  assert.equal(await timedOut.checkForUpdate(), "reloading");
+  assert.equal(timedOut.reloads, 1);
 
   const alreadyActive = await start({ version: "4.1.1" });
   assert.equal(
@@ -120,20 +184,233 @@ async function startupUpdate() {
     "Recover a stale page after early activation",
   );
 
-  for (const options of [
-    {},
-    { first: true },
-    { result: "offline" },
-    { result: "installing", canReload: false },
-  ]) {
-    const unchanged = await start(options);
-    unchanged.state("activated");
-    unchanged.claim();
-    assert.equal(unchanged.reloads, 0);
+  const unchanged = await start();
+  assert.equal(await unchanged.checkForUpdate(), "current");
+  assert.equal(unchanged.reloads, 0);
+
+  for (const first of [true, false]) {
+    const sameRelease = await start({
+      first,
+      result: "installing",
+      nextVersion: "4.1.0",
+    });
+    const sameCheck = sameRelease.checkForUpdate();
+    sameRelease.state("activated");
+    sameRelease.claim();
+    assert.equal(await sameCheck, "current");
+    assert.equal(sameRelease.reloads, 0);
   }
+
+  const blocked = await start({ result: "installing", allowReload: false });
+  const blockedCheck = blocked.checkForUpdate();
+  blocked.state("activated");
+  blocked.claim();
+  assert.equal(await blockedCheck, "blocked");
+  assert.equal(blocked.reloads, 0);
+  blocked.recoverNetwork();
+  blocked.allowReload();
+  assert.equal(await blocked.checkForUpdate(), "reloading");
+  assert.equal(blocked.reloads, 1);
+
+  const offline = await start({ online: false });
+  assert.equal(await offline.checkForUpdate(), "offline");
+  assert.equal(offline.updates, 0);
+  offline.recoverNetwork();
+  assert.equal(await offline.checkForUpdate(), "current");
+  const networkError = await start({ result: "networkError" });
+  assert.equal(await networkError.checkForUpdate(), "failed");
+  const invalidVersion = await start({ version: "invalid" });
+  assert.equal(await invalidVersion.checkForUpdate(), "failed");
+  assert.equal(invalidVersion.reloads, 0);
+  const local = await start({ protocol: "file:" });
+  assert.equal(await local.checkForUpdate(), "local");
+  const unsupported = await start({ secure: false });
+  assert.equal(await unsupported.checkForUpdate(), "unsupported");
+}
+async function footerUpdate() {
+  const { JSDOM } = require("jsdom");
+  const dom = new JSDOM(
+    `<footer class="calendar-footer"><span class="site-meta">
+      <button class="site-update-button" type="button">
+        <span class="site-update-sizer">HWorkTime <span id="siteVersion">4.1.0</span></span>
+        <span class="site-update-label" aria-hidden="true">HWorkTime 4.1.0</span>
+      </button>
+      <span class="site-update-status summary-number-accessible" role="status"></span>
+    </span></footer><section></section>`,
+    { pretendToBeVisual: true },
+  );
+  const { document } = dom.window;
+  const timers = new Map();
+  let time = 0,
+    nextTimer = 0;
+  function advance(ms) {
+    const end = time + ms;
+    for (;;) {
+      const next = [...timers.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next || next[1].at > end) break;
+      const [id, { at, run }] = next;
+      time = at;
+      timers.delete(id);
+      run();
+    }
+    time = end;
+  }
+  let language = "en";
+  let checks = 0,
+    finish;
+  const WorkTimeApp = {
+    i18n: { t: (key) => language + ":" + key, decimalSeparator: "." },
+    services: {
+      pwaInstall: {
+        checkForUpdate() {
+          checks++;
+          return new Promise((resolve) => {
+            finish = resolve;
+          });
+        },
+      },
+    },
+    ui: {},
+  };
+  const context = vm.createContext({
+    WorkTimeApp,
+    document,
+    Element: dom.window.Element,
+    performance: { now: () => time },
+    setTimeout(run, ms) {
+      const id = ++nextTimer;
+      timers.set(id, { at: time + ms, run });
+      return id;
+    },
+    clearTimeout(id) {
+      timers.delete(id);
+    },
+  });
+  for (const file of ["summary-numbers.js", "ui/workspace.js"])
+    vm.runInContext(
+      fs.readFileSync(path.join(root, "assets/js", file), "utf8"),
+      context,
+    );
+  WorkTimeApp.ui.mountFooterApps = () => () => {};
+  const footer = document.querySelector("footer");
+  const expanded = document.querySelector("section");
+  const disposeMain = WorkTimeApp.ui.createSiteFooter(footer);
+  let disposeExpanded = WorkTimeApp.ui.createSiteFooter(expanded, true);
+  try {
+    const button = expanded.querySelector("button");
+    const status = expanded.querySelector('[role="status"]');
+    const display = button.querySelector(".site-update-label");
+    const sizer = button.querySelector(".site-update-sizer");
+    const text = () =>
+      display.querySelector(".summary-number-accessible").textContent;
+    const displayed = (state) => language + ":siteUpdate.short." + state;
+    assert.equal(document.querySelectorAll("#siteVersion").length, 1);
+    assert.equal(text(), "HWorkTime 4.1.0");
+    assert.equal(display.querySelector(".summary-number-outgoing"), null);
+    assert.match(
+      button.getAttribute("aria-label"),
+      /4\.1\.0.*siteUpdate.check/,
+    );
+    button.click();
+    button.click();
+    assert.equal(checks, 1);
+    assert.equal(button.getAttribute("aria-disabled"), "true");
+    assert.equal(status.textContent, "en:siteUpdate.checking");
+    assert.equal(text(), displayed("checking"));
+    assert.equal(sizer.textContent, "HWorkTime 4.1.0");
+    assert.equal(
+      display.querySelector(".summary-number-outgoing").textContent,
+      "HWorkTime 4.1.0",
+    );
+    assert.equal(display.querySelectorAll(".summary-number-word").length, 1);
+    finish("failed");
+    await new Promise(setImmediate);
+    advance(599);
+    assert.equal(text(), displayed("checking"));
+    advance(1);
+    assert.equal(button.getAttribute("aria-disabled"), "false");
+    assert.equal(status.textContent, "en:siteUpdate.failed");
+    assert.equal(button.dataset.hintText, status.textContent);
+    assert.equal(text(), displayed("failed"));
+
+    advance(1600);
+    button.click();
+    advance(400);
+    assert.equal(text(), displayed("checking"), "Retry cancels the old reset");
+    finish("current");
+    await new Promise(setImmediate);
+    advance(200);
+    assert.equal(checks, 2);
+    assert.equal(status.textContent, "en:siteUpdate.current");
+    assert.equal(text(), displayed("current"));
+    language = "zh-CN";
+    document.dispatchEvent(new dom.window.Event("worktime:languagechange"));
+    assert.equal(status.textContent, "zh-CN:siteUpdate.current");
+    assert.equal(text(), displayed("current"));
+    advance(1999);
+    assert.equal(text(), displayed("current"));
+    advance(1);
+    assert.equal(text(), "HWorkTime 4.1.0");
+    assert.equal(status.textContent, "");
+    assert.equal(button.dataset.hintText, "zh-CN:siteUpdate.check");
+
+    button.click();
+    finish("offline");
+    await new Promise(setImmediate);
+    disposeExpanded();
+    disposeExpanded = null;
+    assert.equal(timers.size, 0, "Disposal clears pending display and roll");
+    advance(3000);
+    assert.equal(text(), displayed("checking"));
+  } finally {
+    disposeExpanded?.();
+    disposeMain();
+    WorkTimeApp.ui.numbers.dispose();
+    dom.window.close();
+  }
+  const css = require("postcss").parse(
+    fs.readFileSync(
+      path.join(
+        root,
+        "assets/css",
+        process.argv.includes("--published")
+          ? "site-runtime.css"
+          : "layout.css",
+      ),
+      "utf8",
+    ),
+  );
+  function declarations(selector) {
+    const properties = {};
+    css.walkRules((rule) => {
+      if (rule.selectors.includes(selector))
+        rule.walkDecls((decl) => (properties[decl.prop] = decl.value));
+    });
+    return properties;
+  }
+  assert.equal(declarations(".site-update-sizer").visibility, "hidden");
+  assert.equal(declarations(".site-update-sizer").position, undefined);
+  const button = declarations(".site-update-button");
+  const label = declarations(".site-update-label");
+  assert.equal(button["--site-update-inline-padding"], "8px");
+  assert.equal(button.padding, "0 var(--site-update-inline-padding)");
+  assert.equal(label["inset-inline"], "var(--site-update-inline-padding)");
+  assert.equal(label.position, "absolute");
+  assert.equal(label["place-items"], "center");
+  assert.equal(label.overflow, "hidden");
+  // The outgoing and incoming rows both center against the full text area.
+  assert.equal(
+    declarations(".site-update-label .summary-number-word").flex,
+    "1",
+  );
+  assert.equal(
+    declarations(".site-update-label .summary-number-digit")["text-align"],
+    "center",
+  );
 }
 async function unit() {
   await startupUpdate();
+  await footerUpdate();
   if (process.argv.includes("--published")) {
     const { version } = require("../../../package.json");
     const { offlineShell } = require("../../lib/offline-shell.cjs");
@@ -143,6 +420,37 @@ async function unit() {
       offlineShell(root, { published: true, version }),
       "Published cache must match the release version and actual asset bytes",
     );
+    assert.deepEqual(
+      JSON.parse(
+        fs.readFileSync(path.join(root, ".worktime-installed-version"), "utf8"),
+      ),
+      { version },
+    );
+    const manifest = require(path.join(root, "workspace/.vite/manifest.json"));
+    const fileLoader = fs.readFileSync(
+      path.join(root, "assets/js/ui/workspace-file.min.js"),
+      "utf8",
+    );
+    const fileEntry = fileLoader.match(/\.fileChunks\.load\("([\da-f]+)"\)/)[1];
+    const workspaceEntry = manifest["src/workspace-entry.ts"];
+    for (const files of [
+      [`assets/js/ui/file-chunks/${fileEntry}.js`],
+      [
+        workspaceEntry.file,
+        ...workspaceEntry.imports.map((entry) => manifest[entry].file),
+      ].map((file) => "workspace/" + file),
+    ]) {
+      assert.ok(
+        files.some((file) => {
+          const workspace = fs.readFileSync(path.join(root, file), "utf8");
+          return (
+            workspace.includes("site-update-button") &&
+            workspace.includes(version)
+          );
+        }),
+        "Footer button displays the release version",
+      );
+    }
     for (const entryPath of ["index.html", "tools/convert-backup.html"]) {
       const html = fs.readFileSync(path.join(root, entryPath), "utf8");
       assert.equal(html, versionHtml(html, root, { entryPath }), entryPath);

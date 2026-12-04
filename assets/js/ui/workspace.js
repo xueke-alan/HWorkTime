@@ -1,42 +1,4 @@
 "use strict";
-/** One lazy player supplies every footer; mounting a footer never loads audio. */
-WorkTimeApp.ui.footerPlayback = (() => {
-  const views = new Set();
-  let controller = null,
-    started = false;
-  function refresh() {
-    const state = controller?.snapshot();
-    if (!state?.tracks.length) started = false;
-    if (state?.current && !state.paused) started = true;
-    for (const view of views) view.refresh(state, started);
-  }
-  return {
-    connect(player) {
-      controller = player;
-      started = false;
-      const unsubscribe = player.subscribe(refresh);
-      refresh();
-      return () => {
-        unsubscribe();
-        if (controller !== player) return;
-        controller = null;
-        started = false;
-        refresh();
-      };
-    },
-    mount(host) {
-      const view = WorkTimeApp.ui.mountPlayback(host, (action) =>
-        controller?.[action](),
-      );
-      views.add(view);
-      refresh();
-      return () => {
-        views.delete(view);
-        view.dispose();
-      };
-    },
-  };
-})();
 /** Shared identity and live activity for the calendar and expanded workspaces. */
 WorkTimeApp.ui.createSiteFooter = function (host, expanded = false) {
   const source = document.querySelector(".calendar-footer .site-meta");
@@ -56,9 +18,66 @@ WorkTimeApp.ui.createSiteFooter = function (host, expanded = false) {
     meta.before(status);
     status.append(meta);
   }
-  const disposePlayback = WorkTimeApp.ui.footerPlayback.mount(status);
+  const disposeApps = WorkTimeApp.ui.mountFooterApps(status);
+  const update = meta.querySelector(".site-update-button");
+  const display = update.querySelector(".site-update-label");
+  const version = update.querySelector(".site-update-sizer").textContent.trim();
+  const feedback = meta.querySelector(".site-update-status");
+  const numbers = WorkTimeApp.ui.numbers;
+  let updateState = "",
+    timer,
+    disposed = false;
+  function renderUpdate() {
+    const { t } = WorkTimeApp.i18n;
+    const label = t("siteUpdate.check");
+    const description = updateState ? t("siteUpdate." + updateState) : "";
+    update.dataset.hintText = description || label;
+    update.setAttribute("aria-label", version + " · " + label);
+    numbers.set(
+      display,
+      updateState ? t("siteUpdate.short." + updateState) : version,
+      { animateWhole: true, animateInitial: false },
+    );
+    update.setAttribute(
+      "aria-disabled",
+      String(updateState === "checking" || updateState === "reloading"),
+    );
+    if (feedback.textContent !== description)
+      feedback.textContent = description;
+  }
+  async function checkForUpdate() {
+    if (update.getAttribute("aria-disabled") === "true") return;
+    clearTimeout(timer);
+    const started = performance.now();
+    updateState = "checking";
+    renderUpdate();
+    const result = await WorkTimeApp.services.pwaInstall.checkForUpdate();
+    if (disposed) return;
+    function showResult() {
+      updateState = result;
+      renderUpdate();
+      if (result !== "reloading")
+        timer = setTimeout(() => {
+          updateState = "";
+          renderUpdate();
+        }, 2000);
+    }
+    // A fast response still leaves time for the 400 ms roll and its label.
+    const remaining = 600 - (performance.now() - started);
+    if (remaining > 0 && result !== "reloading")
+      timer = setTimeout(showResult, remaining);
+    else showResult();
+  }
+  update.addEventListener("click", checkForUpdate);
+  document.addEventListener("worktime:languagechange", renderUpdate);
+  renderUpdate();
   return () => {
-    disposePlayback();
+    disposed = true;
+    clearTimeout(timer);
+    numbers.settle(display);
+    update.removeEventListener("click", checkForUpdate);
+    document.removeEventListener("worktime:languagechange", renderUpdate);
+    disposeApps();
     if (expanded) footer.remove();
     else status.replaceWith(meta);
   };

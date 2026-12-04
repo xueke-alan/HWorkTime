@@ -3,6 +3,7 @@
   "resources/data/CharacterDefinitions.js",
   "resources/data/SoundDefinitions.js",
   "resources/data/GrowthChart.js",
+  "src/OfflinePet.js",
   "src/libs/noise.js",
   "src/libs/profanity-cleaner-0.0.3.js",
   "src/libs/moment.js",

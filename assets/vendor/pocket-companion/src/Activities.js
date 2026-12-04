@@ -86,8 +86,9 @@ class Activities {
             App.pet.stopScriptedState();
             App.toggleGameplayControls(true);
             Missions.done(Missions.TYPES.scratch_lucky_ticket);
+            const result = `You matched <b>${matchingPrizes}</b> of <b>${prizeSlots.length}</b> symbols.`;
             App.displayPopup(
-                `You got <b>${matchingPrizes}</b>/<b>${prizeSlots.length}</b> right!`,
+                App.translateText?.(result) ?? result,
                 3000,
                 () => {
                     Activities.task_winMoney({
@@ -265,18 +266,16 @@ class Activities {
             const updateButtons = () => {
                 const lastWord = text.split(' ').at(-1);
                 const words = generator.getRandomNextWords(lastWord, 6);
-                buttonsContainer.innerHTML = words.map((word, i) => `
-                    <div class="word-option cursor-pointer click-sound" id="${i}">
-                        ${word}
-                    </div>
+                buttonsContainer.innerHTML = words.map((_, i) => `
+                    <div class="word-option cursor-pointer click-sound" id="${i}"></div>
                 `).join('');
                 const buttons = [...buttonsContainer.querySelectorAll('.word-option')];
                 buttons.forEach((button, i) => {
+                    App.renderStoryText(button, words[i]);
                     button.onclick = () => {
                         const nextWord = words[i];
                         text = `${text} ${nextWord}`;
-                        const preview = `${text}.`;
-                        textContainer.textContent = App.translateText?.(preview, { letter: true }) ?? preview;
+                        App.renderStoryText(textContainer, `${text}.`, { sentence: true });
                         updateButtons();
                         if(text.split(' ').length > 3){
                             sendButton.disabled = false;
@@ -698,13 +697,9 @@ class Activities {
             resolvePromise = resolve;
         })
 
-        const WORDS_PER_SCREEN = 8;
-
-        const cleaned = text.trim().replace(/\s+/g, ' ');
-
-        let currentWordPointer = 0;
-        const textWords = cleaned.split(' ');
-        let activeText = '';
+        const pages = App.getDialogPages(text);
+        let pageIndex = 0;
+        let activeText = [];
         let currentLetterPointer = 0;
 
         const screen = UI.empty();
@@ -715,7 +710,7 @@ class Activities {
                     ${speakerPetDef.getFullCSprite()}
                 </div>
                 <div class="dialog_textContainer">
-                    <span class="dialog_text"></span>
+                    <span class="dialog_text" translate="no"></span>
                     <span style="display: none" class="dialog_indicator"> … </span>
                 </div>
             </div>
@@ -731,10 +726,10 @@ class Activities {
             } else {
                 UI.hide(dialogIndicatorElement);
             }
-            const nextString = activeText.slice(0, currentLetterPointer);
-            if(dialogTextElement.innerHTML !== nextString){
-                App.playSpeechSound(nextString.slice(-1));
-                dialogTextElement.innerHTML = nextString;
+            const nextString = activeText.slice(0, currentLetterPointer).join('');
+            if(dialogTextElement.textContent !== nextString){
+                App.playSpeechSound(activeText[Math.min(currentLetterPointer, activeText.length) - 1]);
+                dialogTextElement.textContent = nextString;
             }
         }, 50);
 
@@ -743,10 +738,10 @@ class Activities {
                 currentLetterPointer = 999;
                 return;
             }
-            const nextSetOfWords = textWords.slice(currentWordPointer, currentWordPointer + WORDS_PER_SCREEN).join(' ');
-            activeText = nextSetOfWords;
+            const nextPage = pages[pageIndex++];
+            activeText = nextPage ? [...nextPage] : [];
             currentLetterPointer = 0;
-            if(!nextSetOfWords){
+            if(!nextPage){
                 screen.remove();
                 clearInterval(textAnimationHandler);
                 App.toggleGameplayControls(
@@ -756,7 +751,6 @@ class Activities {
                 );
                 resolvePromise();
             }
-            currentWordPointer += WORDS_PER_SCREEN;
         }
         progressDialog();
 
@@ -1005,7 +999,7 @@ class Activities {
                     <div class="display inner-padding height-100p flex flex-dir-col justify-between menu-animation">
                         <div class="message-bubble m-0 text-center">
                             <small>
-                            <b>${otherPetDef.name}</b>
+                            <b translate="no">${otherPetDef.name}</b>
                             is...
                             </small>
                         </div>
@@ -2491,17 +2485,17 @@ class Activities {
         if(isAlreadyEnded) return;
 
         App.toggleGameplayControls(false, () => {
+            const duration = humanizeExactDuration(moment(currentRabbitHole.endTime).diff(moment()));
+            const name = App.petDefinition.name;
+            const status = hasVisualizer
+                ? `${name} will be done in <b>${duration}</b>.`
+                : `${name} will be back in <b>${duration}</b>.`;
             App.displayConfirm(`
                 <div style="font-size: x-small;" class="solid-surface-stylized b-radius-10">
                     <i  class="fa-solid fa-clock" style="margin-right: 2px;"></i>
                     <span>${rabbitHoleLabel}</span>
                 </div>
-                ${App.petDefinition.name}
-                will be ${hasVisualizer ? "done" : "back"}
-                <b>in ${humanizeExactDuration(
-                    moment(currentRabbitHole.endTime)
-                        .diff(moment())
-                )}</b>
+                ${App.translateText?.(status) ?? status}
                 `, [
                 {
                     name: 'end early',

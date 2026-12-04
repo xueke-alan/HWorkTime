@@ -6,21 +6,14 @@ import {
   PlayIcon,
 } from "../tabler-icons";
 import { useLayoutEffect, useRef } from "react";
-import { mountView } from "../mount-view";
 import { useLanguage } from "../ApplicationTheme";
-export type PlaybackAction = "previous" | "toggle" | "next";
-export interface PlaybackSnapshot {
-  current?: { title?: string; name?: string };
-  tracks: unknown[];
-  paused: boolean;
-  needsAccess: boolean;
-}
+import type { PlaybackFooterStatus } from "../workspace/app-bridge";
+type PlaybackAction = "previous" | "toggle" | "next";
 
 function observeScrollingName(
   container: HTMLElement,
   track: HTMLElement,
   original: HTMLElement,
-  visible: boolean,
 ) {
   const document = container.ownerDocument;
   const window = document.defaultView!;
@@ -33,7 +26,6 @@ function observeScrollingName(
     if (!active) return;
     const width = original.getBoundingClientRect().width;
     const scrolling =
-      visible &&
       !document.hidden &&
       container.isConnected &&
       container.clientWidth > 0 &&
@@ -82,25 +74,14 @@ function observeScrollingName(
   };
 }
 
-function ScrollingName({
-  title,
-  visible,
-}: {
-  title: string;
-  visible: boolean;
-}) {
+function ScrollingName({ title }: { title: string }) {
   const name = useRef<HTMLSpanElement>(null);
   const track = useRef<HTMLSpanElement>(null);
   const original = useRef<HTMLSpanElement>(null);
   useLayoutEffect(
     () =>
-      observeScrollingName(
-        name.current!,
-        track.current!,
-        original.current!,
-        visible,
-      ),
-    [title, visible],
+      observeScrollingName(name.current!, track.current!, original.current!),
+    [title],
   );
   return (
     <span ref={name} className="site-music-name" data-hint-text={title}>
@@ -111,78 +92,107 @@ function ScrollingName({
     </span>
   );
 }
-function FooterPlayback({
+export function FooterPlayback({
+  appId,
   state,
-  started,
+  closing,
+  onClosed,
   action,
 }: {
-  state?: PlaybackSnapshot;
-  started: boolean;
+  appId: string;
+  state: Readonly<PlaybackFooterStatus>;
+  closing: boolean;
+  onClosed: (appId: string) => void;
   action: (value: PlaybackAction) => void;
 }) {
   useLanguage();
+  const slot = useRef<HTMLSpanElement>(null);
+  const content = useRef<HTMLSpanElement>(null);
+  const motion = useRef<Animation>(undefined);
+  useLayoutEffect(() => {
+    return () => {
+      motion.current?.cancel();
+      motion.current = undefined;
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const shell = slot.current!;
+    const row = content.current!;
+    const from =
+      motion.current || closing ? shell.getBoundingClientRect().width : 0;
+    function reset() {
+      motion.current?.cancel();
+      motion.current = undefined;
+      shell.classList.remove("is-moving");
+      row.style.removeProperty("inline-size");
+    }
+    reset();
+    const width = shell.getBoundingClientRect().width;
+    const to = closing ? 0 : width;
+    if (from === to || typeof shell.animate !== "function") {
+      if (closing)
+        queueMicrotask(() => {
+          if (slot.current === shell && shell.hasAttribute("inert"))
+            onClosed(appId);
+        });
+      return;
+    }
+
+    // Keep the controls full size as their right-aligned slot opens or closes.
+    row.style.inlineSize = `${width}px`;
+    shell.classList.add("is-moving");
+    const animation = shell.animate(
+      [{ inlineSize: `${from}px` }, { inlineSize: `${to}px` }],
+      {
+        duration: 240 * (Math.abs(to - from) / Math.max(width, from)),
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        fill: "both",
+      },
+    );
+    motion.current = animation;
+    animation.onfinish = () => {
+      if (motion.current !== animation) return;
+      reset();
+      if (closing) onClosed(appId);
+    };
+  }, [appId, closing, onClosed]);
   const { t } = WorkTimeApp.i18n;
-  const visible = started && !!state?.current;
-  const title = state?.current?.title || state?.current?.name || "";
   const buttons = [
     { action: "previous", glyph: "previous", icon: SkipBackIcon },
     {
       action: "toggle",
-      glyph: state?.paused ? "play" : "pause",
-      icon: state?.paused ? PlayIcon : PauseIcon,
+      glyph: state.paused ? "play" : "pause",
+      icon: state.paused ? PlayIcon : PauseIcon,
     },
     { action: "next", glyph: "next", icon: SkipForwardIcon },
   ] as const;
   return (
-    <span
-      className="site-music-controls"
-      hidden={!visible}
-      role="group"
-      data-ui="group"
-      aria-label={t("media.music.title")}
-    >
-      <ScrollingName title={title} visible={visible} />
-      {buttons.map(({ action: id, glyph, icon: Icon }) => (
-        <Button
-          key={id}
-          data-music-action={id}
-          data-glyph={glyph}
-          disabled={!state?.tracks.length || state.needsAccess}
-          data-hint-text={t("media.music." + glyph)}
-          aria-label={t("media.music." + glyph)}
-          onClick={() => action(id)}
-          className="hw-button site-music-button"
+    <span ref={slot} className="site-music-slot" inert={closing}>
+      <span ref={content} className="site-music-slot-content">
+        <span
+          className="site-music-controls"
+          role="group"
+          data-ui="group"
+          aria-label={t("media.music.title")}
         >
-          <Icon size={14} className="ui-icon" aria-hidden="true" />
-        </Button>
-      ))}
-      <svg
-        className="site-audio-divider"
-        viewBox="0 0 16 16"
-        aria-hidden="true"
-      >
-        <path d="M8 4v8" />
-      </svg>
+          <ScrollingName title={state.title} />
+          {buttons.map(({ action: id, glyph, icon: Icon }) => (
+            <Button
+              key={id}
+              data-music-action={id}
+              data-glyph={glyph}
+              disabled={!state.canControl}
+              data-hint-text={t("media.music." + glyph)}
+              aria-label={t("media.music." + glyph)}
+              onClick={() => action(id)}
+              className="hw-button site-music-button"
+            >
+              <Icon size={14} className="ui-icon" aria-hidden="true" />
+            </Button>
+          ))}
+        </span>
+        <span className="site-footer-divider" aria-hidden="true" />
+      </span>
     </span>
   );
-}
-export function mountPlayback(
-  host: HTMLElement,
-  action: (value: PlaybackAction) => void,
-) {
-  const mount = document.createElement("span");
-  mount.style.display = "contents";
-  host.prepend(mount);
-  const view = mountView(mount);
-  function refresh(state: PlaybackSnapshot | undefined, started: boolean) {
-    view.render(<FooterPlayback {...{ state, started, action }} />);
-  }
-  refresh(undefined, false);
-  return {
-    refresh,
-    dispose() {
-      view.dispose();
-      mount.remove();
-    },
-  };
 }

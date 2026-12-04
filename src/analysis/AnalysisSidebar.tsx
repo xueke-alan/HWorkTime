@@ -51,7 +51,7 @@ function Rows({
   rows,
   className = "",
 }: {
-  rows: SidebarView["scope"];
+  rows: SidebarView["observationMetrics"];
   className?: string;
 }) {
   return (
@@ -170,18 +170,6 @@ export default function AnalysisSidebar() {
               {focus.source}
             </p>
           )}
-        </div>
-      </Card>
-      <Card
-        className="analysis-sidebar-section"
-        data-sidebar-motion-group=""
-        size="small"
-        role="region"
-        aria-labelledby="analysisScopeTitle"
-      >
-        <h3 id="analysisScopeTitle">{t("analysis.sidebarScope")}</h3>
-        <div id="analysisSidebarScope" className="analysis-sidebar-scope">
-          {view && <Rows rows={view.scope} />}
         </div>
       </Card>
     </section>

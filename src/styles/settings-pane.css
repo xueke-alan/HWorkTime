@@ -121,16 +121,59 @@ body .editor #appInstallButton {
   }
 }
 
-body .editor .work-other-settings-row {
+body .editor .page-setting-switch {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
-body .editor .work-other-settings-row > label {
+body .editor .page-setting-switch > label {
   min-width: 0;
   line-height: 22px;
 }
-body .editor #workOtherSettingsTitle > svg {
+
+body .editor .more-settings-tabs {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-inline: var(--editor-gutter);
+  padding-block-start: 5px;
+}
+body .editor .more-settings-tabs > button[role="tab"] {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  gap: 6px;
+  padding: 2px 12px 4px 2px;
+  border: 0;
+  border-block-end: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   color: var(--muted);
+  font: 400 12px/18px var(--font-ui-medium);
+  cursor: pointer;
+}
+body .editor .more-settings-tabs > button[role="tab"][aria-selected="true"] {
+  border-block-end-color: var(--ui-badge-success-text, var(--accent));
+  color: var(--ink);
+}
+.more-settings-tabs .ui-icon {
+  inline-size: 16px;
+  block-size: 16px;
+  color: var(--ui-badge-success-text, var(--accent));
+}
+.summary-pet-preferences {
+  display: grid;
+  gap: 10px;
+}
+.summary-pet-pickers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.summary-pet-preferences > h3 {
+  margin: 0;
+  font-size: inherit;
 }

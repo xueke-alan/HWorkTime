@@ -5,8 +5,36 @@ WorkTimeApp.ui.createTemplateController = function (options) {
   const { model, element: $, actions, core: C, application } = options;
   const templateLimit = WorkTimeApp.domain.state.TIME_TEMPLATE_LIMIT;
   const dialog = WorkTimeApp.ui.workspaceViews.timeTemplateDialog;
+  const templateHeaders = {
+    timeTemplateList: {
+      button: "editTimeTemplates",
+      title: "timeTemplateSectionTitle",
+    },
+    batchTimeTemplateList: {
+      button: "batchEditTimeTemplates",
+      title: "batchTimeTemplateSectionTitle",
+    },
+  };
   let disposed = false,
-    formVersion = 0;
+    formVersion = 0,
+    editingList = null;
+  function updateTemplateEditMode(list, editing) {
+    const { button, title } = templateHeaders[list];
+    if (editing) $(list).dataset.editing = "true";
+    else delete $(list).dataset.editing;
+    $(button).setAttribute("aria-pressed", String(editing));
+    const label = $(title);
+    const key = editing ? "editor.editTimeTemplates" : "copy.a4de4da184";
+    label.dataset.i18nText = JSON.stringify({ 0: key });
+    label.textContent = WorkTimeApp.i18n.t(key);
+  }
+
+  function setEditingList(next) {
+    if (editingList) updateTemplateEditMode(editingList, false);
+    editingList = next;
+    if (next) updateTemplateEditMode(next, true);
+  }
+
   function updateTemplateLimit() {
     const full = model.state.timeTemplates.length >= templateLimit;
     for (const id of ["addTimeTemplate", "batchAddTimeTemplate"]) {
@@ -81,7 +109,6 @@ WorkTimeApp.ui.createTemplateController = function (options) {
     WorkTimeApp.ui.workspaceViews.TimeTemplates(host, {
       items: model.state.timeTemplates,
       batch,
-      edit: WorkTimeApp.i18n.t("settings.editTemplate"),
       nextDay: WorkTimeApp.i18n.t("copy.c751037c58"),
     });
   }
@@ -103,20 +130,18 @@ WorkTimeApp.ui.createTemplateController = function (options) {
     if (bound) return;
     bound = true;
     disposed = false;
+    for (const [list, { button }] of Object.entries(templateHeaders))
+      events.listen($(button), "click", () => {
+        if (!dialog.open) setEditingList(editingList === list ? null : list);
+      });
     events.handler($("addTimeTemplate"), "onclick", (event) =>
       openTimeTemplate(null, event),
     );
     events.handler($("timeTemplateList"), "onclick", async (e) => {
-      const fill = e.target.closest("[data-template-fill]"),
-        edit = e.target.closest("[data-template-edit]"),
-        id = fill
-          ? fill.dataset.templateFill
-          : edit
-            ? edit.dataset.templateEdit
-            : null;
+      const id = e.target.closest("[data-template-fill]")?.dataset.templateFill;
       const template = model.state.timeTemplates.find((t) => t.id === id);
       if (!template) return;
-      if (edit) {
+      if (editingList === "timeTemplateList") {
         openTimeTemplate(template, e);
         return;
       }
@@ -132,17 +157,11 @@ WorkTimeApp.ui.createTemplateController = function (options) {
       openTimeTemplate(null, event),
     );
     events.handler($("batchTimeTemplateList"), "onclick", (e) => {
-      const fill = e.target.closest("[data-batch-template]"),
-        edit = e.target.closest("[data-batch-template-edit]"),
-        id = fill
-          ? fill.dataset.batchTemplate
-          : edit
-            ? edit.dataset.batchTemplateEdit
-            : null;
-      if (!id) return;
+      const id = e.target.closest("[data-batch-template]")?.dataset
+        .batchTemplate;
       const template = model.state.timeTemplates.find((item) => item.id === id);
       if (!template) return;
-      if (edit) {
+      if (editingList === "batchTimeTemplateList") {
         openTimeTemplate(template, e);
         return;
       }
@@ -175,8 +194,10 @@ WorkTimeApp.ui.createTemplateController = function (options) {
       if (disposed) return;
       templateEditingId = template.id;
       renderTimeTemplates();
-      if (saved) dialog.open = false;
-      else dialog.error = WorkTimeApp.i18n.t("copy.61e356982e");
+      if (saved) {
+        if (dialog.request.template) setEditingList(null);
+        dialog.open = false;
+      } else dialog.error = WorkTimeApp.i18n.t("copy.61e356982e");
       actions.saveFeedback(saved, WorkTimeApp.i18n.t("copy.8d44bed273"));
     } catch (error) {
       if (!disposed)
@@ -196,6 +217,7 @@ WorkTimeApp.ui.createTemplateController = function (options) {
         .persisted;
       if (disposed) return;
       renderTimeTemplates();
+      if (saved) setEditingList(null);
       dialog.open = false;
       actions.saveFeedback(saved, WorkTimeApp.i18n.t("copy.ea6b072dea"));
     } catch (error) {
@@ -209,6 +231,7 @@ WorkTimeApp.ui.createTemplateController = function (options) {
   }
   function dispose() {
     disposed = true;
+    setEditingList(null);
     dialog.open = false;
     dialog.busy = false;
     dialog.request = null;

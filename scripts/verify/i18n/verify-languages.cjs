@@ -54,7 +54,6 @@ function auditLayout() {
     ".weather-heading",
     ".weather-hour",
     ".weather-day",
-    ".preview-period > span",
     ".notification-body",
     "#status",
     "main > p",
@@ -773,7 +772,7 @@ async function verify() {
       });
       await capture("restore-populated");
       await page.locator("#confirmRestore").click();
-      await page.waitForSelector("#dayPreview .has-daily-metrics");
+      await page.locator("#restoreDialog").waitFor({ state: "hidden" });
       await capture("populated-negative");
       await page.locator('.calendar [data-date="2026-10-20"]').click();
       await capture("populated-overnight");

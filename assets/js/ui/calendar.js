@@ -1962,7 +1962,6 @@ WorkTimeApp.ui.createCalendar = function (options) {
       "attendance",
       "leaveDays",
       "restOvertimeDays",
-      "weekendOvertimeDays",
       "holidayOvertimeDays",
     ]);
     for (const row of $("yearAnalysisCards").querySelectorAll(

@@ -130,9 +130,8 @@ body footer {
     gap: 0.857143rem;
   }
   body .workspace {
-    /* Keep 1080p widths; grow gently up to 320px / 360px at 2560px. */
+    /* The summary column grows to 320px on wider viewports. */
     --summary-sidebar-width: clamp(288px, calc(5vw + 192px), 320px);
-    --editor-sidebar-width: clamp(320px, calc(6.25vw + 200px), 360px);
     grid-template-columns: var(--summary-sidebar-width) minmax(0, 1fr) var(--editor-sidebar-width);
     gap: 1.142857rem;
     --column-header-height: 4.857143rem;
@@ -166,6 +165,57 @@ body .wrap > footer {
   gap: 0.35em;
   white-space: nowrap;
 }
+.site-update-button {
+  --site-update-inline-padding: 8px;
+  position: relative;
+  flex: none;
+  border: 0;
+  padding: 0 var(--site-update-inline-padding);
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  text-align: center;
+  cursor: pointer;
+}
+.site-update-button[aria-disabled="true"] { cursor: wait; }
+.site-update-button:not([aria-disabled="true"]):hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.site-update-button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.site-update-sizer { visibility: hidden; }
+.site-update-label {
+  position: absolute;
+  inset-block: 0;
+  inset-inline: var(--site-update-inline-padding);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  overflow: hidden;
+}
+.site-update-label :is(.summary-number, .summary-number-visual) {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+.site-update-label .summary-number {
+  display: block;
+  font-variant-numeric: inherit;
+  letter-spacing: inherit;
+}
+.site-update-label .summary-number-visual { display: flex; }
+.site-update-label .summary-number-word {
+  flex: 1;
+  min-inline-size: 0;
+}
+.site-update-label .summary-number-digit {
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+}
 /* Shared footer stays outside each workspace's scrolling content. */
 .workspace-footer {
   position: relative;
@@ -195,7 +245,6 @@ body .wrap > footer {
   flex-wrap: nowrap;
   align-items: center;
   justify-content: safe flex-end;
-  gap: 6px 10px;
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
@@ -203,6 +252,51 @@ body .wrap > footer {
 }
 .site-footer-status::-webkit-scrollbar { display: none; }
 .site-footer-status .site-meta { flex: none; max-width: 100%; }
+.site-footer-divider {
+  flex: none;
+  inline-size: 1px;
+  block-size: .8em;
+  margin-inline: 6px;
+  background: currentColor;
+  opacity: .35;
+}
+.site-app-status {
+  flex: 0 1 auto;
+  min-width: 4em;
+  max-width: 16em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.site-app-status-button {
+  appearance: none;
+  padding: 0 0.25em;
+  border: 0;
+  border-radius: var(--ui-button-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.site-app-status-button:hover { color: var(--ui-accent, var(--accent)); }
+.site-app-status-button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.site-pet-status,
+.site-pet-hunger { display: inline-flex; align-items: center; }
+.site-pet-status { flex: none; justify-content: center; gap: .45em; }
+.site-pet-hunger { gap: .2em; font-variant-numeric: tabular-nums; }
+.site-pet-hunger > svg { transform: translateY(-1px); }
+.site-music-slot,
+.site-music-slot-content {
+  display: inline-flex;
+  align-items: center;
+}
+.site-music-slot.is-moving {
+  flex: none;
+  min-inline-size: 0;
+  overflow: clip;
+}
+.site-music-slot.is-moving > .site-music-slot-content { flex: none; }
 .site-music-controls {
   display: inline-flex;
   align-items: center;
@@ -268,7 +362,6 @@ body .site-music-controls .site-music-button .ui-icon {
 }
 .site-audio-activity[hidden] { display: none; }
 .site-meta .site-audio-activity .ui-icon { width: 16px; height: 16px; }
-.site-audio-divider { width: 10px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1; stroke-linecap: round; opacity: .45; }
 .site-audio-activity.is-busy .site-audio-spinner { animation: site-audio-spin 1s linear infinite; }
 
 @keyframes site-audio-spin { to { transform: rotate(360deg); } }

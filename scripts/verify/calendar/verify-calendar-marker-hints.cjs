@@ -440,17 +440,18 @@ const legacy = {
   WorkTimeApp: { ui: { popover: {} } },
   close() {},
   target: null,
+  openedByClick: false,
   setTimeout() {
     legacyTimers++;
   },
 };
-vm.runInNewContext(
-  popover.slice(
-    popover.indexOf("  function open(element, immediate = false)"),
-    popover.indexOf("  const hintTrigger ="),
-  ),
-  legacy,
+const legacyOpenStart = popover.indexOf("  const clickTrigger =");
+const legacyOpenEnd = popover.indexOf(
+  "  WorkTimeApp.ui.popover.dismissHint",
+  legacyOpenStart,
 );
+assert(legacyOpenStart >= 0 && legacyOpenEnd > legacyOpenStart);
+vm.runInNewContext(popover.slice(legacyOpenStart, legacyOpenEnd), legacy);
 legacy.open({
   matches: (selector) => selector.split(",").includes(".date-markers"),
 });

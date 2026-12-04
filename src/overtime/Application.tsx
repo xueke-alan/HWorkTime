@@ -653,7 +653,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
                 {...fieldValidation(reasonComplete)}
                 autoComplete="off"
                 ref={reasonInput}
-                rows={4}
+                rows={3}
                 value={fields.overtimeContent}
                 onChange={(event) =>
                   change("overtimeContent", event.target.value)

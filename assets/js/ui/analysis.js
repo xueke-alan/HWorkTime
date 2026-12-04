@@ -211,7 +211,6 @@ WorkTimeApp.ui.createAnalysis = function ({
   function renderSidebar(previewDate = null) {
     if (!currentData) return;
     const metrics = currentData.workdayMetrics,
-      days = currentData.days,
       focus =
         currentData.chartDays.find((day) => day.date === previewDate) ||
         currentData.chartDays.find((day) => day.date === pinnedDate),
@@ -320,20 +319,6 @@ WorkTimeApp.ui.createAnalysis = function ({
       })),
       pinned: pinnedDate,
       focus: detail,
-      scope: [
-        {
-          label: t("sidebarValidDays"),
-          value: number(days.length) + " d",
-        },
-        {
-          label: t("sidebarWorkday") + " / " + t("sidebarRestDays"),
-          value:
-            number(metrics.count) +
-            " / " +
-            number(days.filter((day) => !day.work).length) +
-            " d",
-        },
-      ],
     });
   }
   events.listen($("analysisFocusDates"), "click", (event) => {

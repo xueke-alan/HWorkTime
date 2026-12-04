@@ -16,7 +16,6 @@ const groups = [
   ],
   [
     ["restOvertimeDays", "short.restOT", "yearView.restDaysHint"],
-    ["weekendOvertimeDays", "yearView.weekendOvertime"],
     ["holidayOvertimeDays", "yearView.holidayOvertime"],
   ],
 ];

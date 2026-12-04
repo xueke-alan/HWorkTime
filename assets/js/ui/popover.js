@@ -357,10 +357,12 @@ WorkTimeApp.ui.popover = (() => {
   let target = null,
     text = "",
     description = null,
+    openedByClick = false,
     timer = null,
     motion = null,
     wordMotion = null,
     scrollMotion = null,
+    portrait = null,
     revision = 0;
   const anchorObserver = new MutationObserver(() => {
     if (!target?.isConnected || !target.getClientRects().length) close();
@@ -375,11 +377,145 @@ WorkTimeApp.ui.popover = (() => {
       });
       return;
     }
-    const label = target.dataset.dateMarkerHint;
-    if (!label || label === text) return;
+    const label = hintLabel(target);
+    if (!label) return close();
+    if (
+      label === text &&
+      !target.dataset.hintPetName &&
+      !hint.classList.contains("site-pet-hint")
+    )
+      return;
     text = label;
     if (!hint.hidden) show(false);
   });
+  function clearPortrait() {
+    if (portrait?.objectURL) URL.revokeObjectURL(portrait.objectURL);
+    portrait = null;
+  }
+  function hasSleepFrame(image, size) {
+    if (image.naturalWidth < 4 * size || image.naturalHeight < 4 * size)
+      return false;
+    // The last cell is the sleeping pose. Some character sheets leave it empty.
+    try {
+      const sample = document.createElement("canvas");
+      sample.width = sample.height = size;
+      const context = sample.getContext("2d");
+      if (!context) return false;
+      context.drawImage(
+        image,
+        3 * size,
+        3 * size,
+        size,
+        size,
+        0,
+        0,
+        size,
+        size,
+      );
+      const { data } = context.getImageData(0, 0, size, size);
+      return data.some((value, index) => index % 4 === 3 && value > 0);
+    } catch {
+      return false;
+    }
+  }
+  async function loadPortrait(frame, request) {
+    try {
+      const resource = await WorkTimeApp.games?.pocketPetMedia?.readPortrait(
+        request.sprite,
+      );
+      if (!resource || portrait !== request) return;
+      const image = document.createElement("img");
+      image.alt = "";
+      image.onload = () => {
+        if (portrait !== request || !target?.isConnected || hint.hidden) return;
+        const { naturalWidth, naturalHeight } = image;
+        const { frameSize } = request;
+        if (naturalWidth < frameSize || naturalHeight < frameSize) return;
+        image.style.width = `${(100 * naturalWidth) / frameSize}%`;
+        frame.classList.toggle(
+          "has-second-frame",
+          naturalWidth >= 2 * frameSize,
+        );
+        frame.classList.toggle(
+          "has-sleep-frame",
+          hasSleepFrame(image, frameSize),
+        );
+        frame.hidden = false;
+      };
+      if (typeof resource !== "string")
+        request.objectURL = URL.createObjectURL(resource);
+      image.src = request.objectURL || resource;
+      frame.append(image);
+    } catch {
+      // The name and status remain available without the image.
+    }
+  }
+  function showPetHint(name) {
+    if (!hint.classList.contains("site-pet-hint")) {
+      const header = document.createElement("div");
+      header.className = "site-pet-hint-header";
+      const identity = document.createElement("div");
+      identity.className = "site-pet-hint-identity";
+      const title = document.createElement("strong");
+      const growth = document.createElement("span");
+      growth.className = "site-pet-hint-growth";
+      identity.append(title, growth);
+      const tile = document.createElement("span");
+      tile.className = "site-pet-hint-portrait";
+      const frame = document.createElement("span");
+      frame.className = "site-pet-hint-frame";
+      tile.append(frame);
+      const action = document.createElement("button");
+      action.type = "button";
+      action.className = "site-pet-hint-open";
+      action.innerHTML = WorkTimeApp.ui
+        .createElements(document)
+        .icon("arrow-up-right");
+      action.onclick = () => {
+        const anchor = target;
+        close();
+        anchor.focus({ preventScroll: true });
+        WorkTimeApp.services.appBridge.dispatch("game-pocket-pet", "open");
+      };
+      header.append(identity, tile, action);
+      const details = document.createElement("div");
+      details.className = "site-pet-hint-details";
+      hint.replaceChildren(header, details);
+    }
+    const [header, details] = hint.children;
+    const [identity, tile, action] = header.children;
+    const [title, growth] = identity.children;
+    const frame = tile.firstElementChild;
+    title.textContent = name;
+    const openLabel = target.dataset.hintPetOpenLabel || "";
+    action.hidden = !openLabel;
+    action.setAttribute("aria-label", openLabel);
+    growth.textContent = target.dataset.hintPetGrowth || "";
+    growth.hidden = !growth.textContent;
+    frame.dataset.pose = target.dataset.hintPetPose || "awake";
+    if (text.includes("\t")) {
+      const stats = document.createElement("dl");
+      for (const line of text.split("\n")) {
+        const [label, value] = line.split("\t");
+        const term = document.createElement("dt");
+        const definition = document.createElement("dd");
+        term.textContent = label;
+        definition.textContent = value;
+        stats.append(term, definition);
+      }
+      details.replaceChildren(stats);
+    } else details.textContent = text;
+    const sprite = target.dataset.hintPetSprite;
+    const frameSize = Number(target.dataset.hintPetFrameSize);
+    if (portrait?.sprite === sprite && portrait?.frameSize === frameSize)
+      return;
+    clearPortrait();
+    frame.hidden = true;
+    frame.replaceChildren();
+    if (!sprite || ![16, 24, 32].includes(frameSize)) return;
+    portrait = { sprite, frameSize, objectURL: null };
+    void loadPortrait(frame, portrait);
+  }
   function close() {
     revision++;
     anchorObserver.disconnect();
@@ -392,12 +528,25 @@ WorkTimeApp.ui.popover = (() => {
     wordMotion = null;
     scrollMotion?.cancel();
     scrollMotion = null;
+    clearPortrait();
+    if (hint.classList.contains("site-pet-hint")) {
+      hint.replaceChildren();
+      hint.classList.remove("site-pet-hint");
+    }
     if (native && !hint.hidden) hint.hidePopover();
     hint.hidden = true;
     WorkTimeApp.ui.popover.clearPointer(hint);
     if (target) {
-      if (description === null) target.removeAttribute("aria-describedby");
+      if (openedByClick) target.setAttribute("aria-expanded", "false");
+      else if (description === null) target.removeAttribute("aria-describedby");
       else target.setAttribute("aria-describedby", description);
+    }
+    if (openedByClick) {
+      if (hint.parentElement !== document.body) document.body.append(hint);
+      hint.classList.remove("site-hint-click");
+      hint.setAttribute("role", "tooltip");
+      hint.removeAttribute("aria-label");
+      openedByClick = false;
     }
     target = null;
   }
@@ -410,6 +559,7 @@ WorkTimeApp.ui.popover = (() => {
     )
       return close();
     const audioHint = target.matches(".site-audio-activity");
+    const petName = target.dataset.hintPetName;
     let wordChanged = false;
     if (audioHint) {
       if (!hint.classList.contains("site-audio-hint")) {
@@ -439,9 +589,20 @@ WorkTimeApp.ui.popover = (() => {
             { duration: 180, easing: "ease-out" },
           );
       }
-    } else hint.textContent = text;
+    } else if (petName) showPetHint(petName);
+    else {
+      clearPortrait();
+      hint.textContent = text;
+    }
     hint.classList.toggle("site-audio-hint", audioHint);
-    if (!native) (target.closest("dialog[open]") || document.body).append(hint);
+    hint.classList.toggle("site-pet-hint", !!petName);
+    if (!native || openedByClick) {
+      const selector = openedByClick
+        ? 'dialog[open],[aria-modal="true"]'
+        : "dialog[open]";
+      const host = target.closest(selector) || document.body;
+      if (hint.parentElement !== host) host.append(hint);
+    }
     hint.hidden = false;
     if (native) hint.showPopover();
     if (audioHint && (wordChanged || animate)) {
@@ -467,6 +628,18 @@ WorkTimeApp.ui.popover = (() => {
           },
         );
     }
+    positionHint();
+    if (animate)
+      motion = WorkTimeApp.ui.animationCompat.animate(
+        hint,
+        [
+          { opacity: 0, transform: "translateY(3px)" },
+          { opacity: 1, transform: "none" },
+        ],
+        { duration: 160, easing: "ease-out" },
+      );
+  }
+  function positionHint() {
     const rect = target.getBoundingClientRect(),
       box = hint.getBoundingClientRect();
     const inset = 10,
@@ -492,17 +665,20 @@ WorkTimeApp.ui.popover = (() => {
             ),
       ) + "px";
     WorkTimeApp.ui.popover.point(hint, target);
-    if (animate)
-      motion = WorkTimeApp.ui.animationCompat.animate(
-        hint,
-        [
-          { opacity: 0, transform: "translateY(3px)" },
-          { opacity: 1, transform: "none" },
-        ],
-        { duration: 160, easing: "ease-out" },
-      );
   }
-  function open(element, immediate = false) {
+  function hintLabel(
+    element,
+    action = element.getAttribute("data-action-hint"),
+  ) {
+    return action
+      ? WorkTimeApp.i18n.t(action)
+      : action === ""
+        ? element.getAttribute("aria-label")?.trim()
+        : (element.dataset.dateMarkerHint || element.dataset.hintText)?.trim();
+  }
+  const clickTrigger = '[data-hint-trigger="click"]';
+  function open(element, { immediate = false, click = false } = {}) {
+    if (!click && (openedByClick || element?.matches(clickTrigger))) return;
     if (element === target) {
       if (immediate && timer !== null) {
         clearTimeout(timer);
@@ -519,23 +695,17 @@ WorkTimeApp.ui.popover = (() => {
     )
       return;
     const action = element.getAttribute("data-action-hint");
-    const label = action
-      ? WorkTimeApp.i18n.t(action)
-      : action === ""
-        ? element.getAttribute("aria-label")?.trim()
-        : (element.dataset.dateMarkerHint || element.dataset.hintText)?.trim();
+    const label = hintLabel(element, action);
     if (!label) return;
     target = element;
-    if (element.matches(".site-audio-activity"))
-      detailObserver.observe(element, {
-        attributes: true,
-        attributeFilter: ["data-date-marker-hint", "hidden"],
-      });
     text = label;
     description = target.getAttribute("aria-describedby");
     // Bottom navigation never opens hints, including clipped or status labels.
     if (element.closest(".editor .notification-tabs")) return;
-    if (action !== null && element.matches(':disabled,[aria-disabled="true"]'))
+    if (
+      (click || action !== null) &&
+      element.matches(':disabled,[aria-disabled="true"]')
+    )
       return;
     // Labels and routine action descriptions should never float over the layout,
     // even when their wording differs from the visible or accessible name.
@@ -553,16 +723,43 @@ WorkTimeApp.ui.popover = (() => {
       )
     )
       return;
-    target.setAttribute(
-      "aria-describedby",
-      [description, hint.id].filter(Boolean).join(" "),
-    );
+    if (click) {
+      openedByClick = true;
+      target.setAttribute("aria-expanded", "true");
+      hint.setAttribute("role", "region");
+      const accessibleName = target.getAttribute("aria-label");
+      if (accessibleName) hint.setAttribute("aria-label", accessibleName);
+      hint.classList.add("site-hint-click");
+    } else
+      target.setAttribute(
+        "aria-describedby",
+        [description, hint.id].filter(Boolean).join(" "),
+      );
+    if (
+      element.dataset.hint === "detail" ||
+      element.matches(".site-audio-activity")
+    )
+      detailObserver.observe(element, {
+        attributes: true,
+        attributeFilter: [
+          "data-hint-text",
+          "data-date-marker-hint",
+          "data-hint-pet-name",
+          "data-hint-pet-open-label",
+          "data-hint-pet-growth",
+          "data-hint-pet-sprite",
+          "data-hint-pet-frame-size",
+          "data-hint-pet-pose",
+          "hidden",
+        ],
+      });
     anchorObserver.observe(document.body, {
       childList: true,
       subtree: true,
       attributes: true,
       attributeFilter: ["hidden", "class"],
     });
+    if (click) return show();
     const request = revision;
     timer = setTimeout(
       () => {
@@ -579,17 +776,42 @@ WorkTimeApp.ui.popover = (() => {
       open(event.target.closest?.(hintTrigger));
   });
   document.addEventListener("pointerout", (event) => {
-    if (target && !target.contains(event.relatedTarget)) close();
+    if (target && !openedByClick && !target.contains(event.relatedTarget))
+      close();
   });
-  document.addEventListener("focusin", (event) =>
-    open(event.target.closest?.(hintTrigger), true),
+  document.addEventListener("focusin", (event) => {
+    if (
+      openedByClick &&
+      !target.contains(event.target) &&
+      !hint.contains(event.target)
+    )
+      close();
+    open(event.target.closest?.(hintTrigger), { immediate: true });
+  });
+  document.addEventListener("focusout", () => {
+    if (!openedByClick) close();
+  });
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (
+        !openedByClick ||
+        (!target.contains(event.target) && !hint.contains(event.target))
+      )
+        close();
+    },
+    true,
   );
-  document.addEventListener("focusout", close);
-  document.addEventListener("pointerdown", close, true);
   document.addEventListener(
     "click",
     (event) => {
-      if (
+      const button = event.target.closest?.(clickTrigger);
+      if (button) {
+        if (button === target && openedByClick) close();
+        else open(button, { click: true });
+      } else if (openedByClick) {
+        if (!hint.contains(event.target)) close();
+      } else if (
         target?.hasAttribute("data-action-hint") &&
         target.contains(event.target)
       )
@@ -602,12 +824,29 @@ WorkTimeApp.ui.popover = (() => {
       event.target.closest?.(".site-audio-activity") ||
       (event.pointerType === "touch" && event.target.closest?.(".date-markers"))
     )
-      open(event.target.closest(".date-markers,.site-audio-activity"), true);
+      open(event.target.closest(".date-markers,.site-audio-activity"), {
+        immediate: true,
+      });
   });
   document.addEventListener(
     "keydown",
     (event) => {
-      if (event.key === "Escape") close();
+      if (event.key === "Escape") {
+        const anchor =
+          openedByClick && hint.contains(event.target) ? target : null;
+        close();
+        anchor?.focus({ preventScroll: true });
+      } else if (event.key === "Tab" && openedByClick) {
+        const action = hint.querySelector(".site-pet-hint-open");
+        if (!action || action.hidden) return;
+        if (event.target === target && !event.shiftKey) {
+          event.preventDefault();
+          action.focus({ preventScroll: true });
+        } else if (event.target === action && event.shiftKey) {
+          event.preventDefault();
+          target.focus({ preventScroll: true });
+        }
+      }
     },
     true,
   );

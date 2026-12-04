@@ -150,7 +150,7 @@ WorkTimeApp.ui.createDayPresentation = function (options) {
       ? { start: r.start, end: r.end }
       : null;
   }
-  function isBetweenImportedPunches(days, date, today) {
+  function getImportedPunchRange(days, today) {
     const revision = getRevision();
     if (
       !importedPunchRange ||
@@ -169,8 +169,7 @@ WorkTimeApp.ui.createDayPresentation = function (options) {
       }
       importedPunchRange = { days, today, revision, first, last };
     }
-    const { first, last } = importedPunchRange;
-    return first !== null && first < date && date < last;
+    return importedPunchRange;
   }
   function stateLabel(day = {}, r = null, k = null) {
     const state = getState();
@@ -179,17 +178,21 @@ WorkTimeApp.ui.createDayPresentation = function (options) {
     const past = k && k < today,
       hasImportedStart = C.timeMin(oa?.start) !== null,
       hasImportedEnd = C.timeMin(oa?.end) !== null;
-    if (past && hasImportedStart !== hasImportedEnd) return "missingPunch";
+    if (past && hasImportedStart !== hasImportedEnd) {
+      const { last } = getImportedPunchRange(state.days, today);
+      if (last !== null && k < last) return "missingPunch";
+    }
     if (timeAnomaly(day, r || oa)) return "anomaly";
     if (
       past &&
       !hasImportedStart &&
       !hasImportedEnd &&
       !day.leaveMinutes &&
-      C.calendarInfo(k, day).work &&
-      isBetweenImportedPunches(state.days, k, today)
-    )
-      return "suspectedLeave";
+      C.calendarInfo(k, day).work
+    ) {
+      const { first, last } = getImportedPunchRange(state.days, today);
+      if (first !== null && first < k && k < last) return "suspectedLeave";
+    }
     if (r && C.complete(r)) return r.manual ? "manual" : "oa";
     if (
       k === today &&

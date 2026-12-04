@@ -140,8 +140,6 @@ function verifyPetMenuActions() {
 function environment({
   corrupt = false,
   unavailable = false,
-  shortcut = false,
-  pinned = shortcut,
   settingsMotion = false,
   development = true,
 } = {}) {
@@ -150,7 +148,7 @@ function environment({
     instanceCount = 0,
     workspaceLaunches = 0,
     menuDisposed = 0;
-  let activeTab = shortcut ? "pocket-pet" : "games";
+  let activeTab = "games";
   const timers = new Map(),
     observers = new Set(),
     values = new Map(),
@@ -382,8 +380,6 @@ function environment({
   editor.append(footer);
   footer.append(area, trigger);
   area.append(sidebar);
-  if (shortcut) sidebar.setAttribute("data-game-shortcut", "game-pocket-pet");
-  if (pinned) values.set("worktime.games.pocket-pet.pinned.v1", "1");
   work.append(viewport, toolbar);
   viewport.append(content);
   toolbar.append(exit);
@@ -427,12 +423,6 @@ function environment({
     dateInfo: {
       selectTab() {},
       isActive: (id) => activeTab === id,
-      openPinnedGame(id) {
-        if (!pinned || id !== "game-pocket-pet") return false;
-        selectView("pocket-pet");
-        return true;
-      },
-      showGameList: () => selectView("games"),
     },
     createEventScope() {
       const cleanup = [];
@@ -548,6 +538,7 @@ function environment({
     "assets/js/games/catalog.js",
     "assets/js/locales/pocket-pet.js",
     "assets/js/services/game-archive.js",
+    "assets/js/services/pocket-pet-status.js",
   ])
     evaluate(file);
   app.games.register({
@@ -587,13 +578,7 @@ function environment({
   });
   function selectView(id) {
     activeTab = id;
-    sidebar.hidden = id !== "games" && id !== "pocket-pet";
-    sidebar.setAttribute(
-      "data-game-shortcut",
-      id === "pocket-pet" ? "game-pocket-pet" : "",
-    );
-    if (id === "pocket-pet")
-      sidebar.dispatchEvent(new Event("worktime:game-shortcut"));
+    sidebar.hidden = id !== "games";
   }
   return {
     app,
@@ -680,6 +665,15 @@ async function run() {
   const shell = f.el(".pocket-pet-case");
   assert.ok(shell && frame.parentElement === shell);
   assert.equal(frame.pocketGame, undefined);
+  for (const [target, canceled] of [
+    [f.el(".game-mini-content"), true],
+    [f.el(".game-menu-host"), false],
+  ]) {
+    const event = new Event("contextmenu", { cancelable: true });
+    Object.assign(event, { button: 2, pointerType: "mouse" });
+    target.dispatchEvent(event);
+    assert.equal(event.defaultPrevented, canceled);
+  }
   const pet = {
     name: "小安",
     sprite: "resources/img/character/chara_01.png",
@@ -688,25 +682,66 @@ async function run() {
   const progress = { pet, last_time: 1000, mods: [] };
   const host = frame.pocketHost;
   assert.deepEqual(Object.keys(await host.read()), []);
+  let saves = 0;
   frame.pocketGame = {
     save() {
+      saves++;
       host.write(progress);
     },
   };
-  for (const flag of ["is-settings-open", "agenda-sidebar"]) {
+  for (const flag of [
+    "is-settings-open",
+    "is-page-settings-open",
+    "is-overtime-application-open",
+  ]) {
     f.editor.classList.add(flag);
-
     await flush();
-    assert.equal(f.el("iframe"), null);
-    assert.equal(f.el(".pocket-pet-case"), null);
-    f.editor.classList.remove(flag, "agenda-auxiliary-open");
+    assert.equal(f.el("iframe"), frame, `${flag} must keep the live game`);
+    f.editor.classList.remove(flag);
     await flush();
-    assert.equal(f.el("iframe").parentElement, shell);
-    assert.deepEqual(
-      JSON.parse(JSON.stringify(await f.el("iframe").pocketHost.read())),
-      progress,
-    );
+    assert.equal(f.el("iframe"), frame);
   }
+  f.sidebar.parentElement.inert = true;
+  await flush();
+  assert.equal(f.el("iframe"), frame, "Input locks must keep the live game");
+  f.sidebar.parentElement.inert = false;
+  await flush();
+  assert.equal(f.el("iframe"), frame);
+  assert.equal(saves, 0);
+
+  f.selectView("weather");
+  await flush();
+  assert.equal(f.el("iframe"), frame);
+  assert.equal(host.isPaused(), true);
+  assert.equal(saves, 1);
+  f.selectView("games");
+  await flush();
+  assert.equal(f.el("iframe"), frame);
+  assert.equal(host.isPaused(), false);
+
+  f.editor.classList.add("agenda-sidebar", "agenda-auxiliary-open");
+  await flush();
+  assert.equal(host.isPaused(), false);
+  f.editor.classList.add("agenda-auxiliary-closing");
+  await flush();
+  assert.equal(host.isPaused(), true);
+  assert.equal(f.el("iframe"), frame);
+  assert.equal(f.el(".pocket-pet-case"), shell);
+  assert.equal(saves, 2);
+  f.editor.classList.remove(
+    "agenda-auxiliary-open",
+    "agenda-auxiliary-closing",
+  );
+  await flush();
+  assert.equal(f.el("iframe"), frame);
+  assert.equal(saves, 2);
+  f.editor.classList.add("agenda-auxiliary-open");
+  await flush();
+  assert.equal(host.isPaused(), false);
+  assert.equal(f.el("iframe"), frame);
+  assert.deepEqual(JSON.parse(JSON.stringify(await host.read())), progress);
+  f.editor.classList.remove("agenda-sidebar", "agenda-auxiliary-open");
+  await flush();
   const beforeLanguageChange = f.el("iframe");
   beforeLanguageChange.focus();
   f.app.i18n.locale = "ja";
@@ -786,74 +821,125 @@ async function run() {
   importedFrame.pocketGame = {
     save: () => bridge.write({ ...progress, last_time: 6000 }),
   };
-  portable.editor.classList.add("is-settings-open");
+  portable.editor.classList.add("agenda-sidebar");
   await flush();
   assert.equal(JSON.parse(disk).data.last_time, 6000);
+  assert.equal(released, 0);
+  assert.equal(portable.el("iframe"), importedFrame);
+  portable.editor.classList.add("agenda-auxiliary-open");
+  await flush();
+  assert.equal(portable.el("iframe"), importedFrame);
+  portable.document.hidden = true;
+  portable.document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(bridge.isPaused(), true);
+  assert.equal(portable.el("iframe"), importedFrame);
+  portable.window.dispatchEvent(new Event("pagehide"));
+  await flush();
   assert.equal(released, 1);
+  assert.equal(portable.el("iframe"), null);
   portable.values.delete(key);
-  portable.editor.classList.remove("is-settings-open");
+  portable.document.hidden = false;
+  portable.window.dispatchEvent(new Event("pageshow"));
   await flush();
   const restoredBridge = portable.el("iframe").pocketHost;
   await restoredBridge.openMedia();
   assert.equal((await restoredBridge.read()).last_time, 6000);
   portable.controller.dispose();
 
-  const pinnedMenu = environment({ pinned: true });
+  const footerLaunch = environment({ development: false });
+  await footerLaunch.controller.open(id, () => false);
+  assert.equal(footerLaunch.el("iframe"), null);
+  await footerLaunch.controller.open(id, () => true);
+  const footerFrame = footerLaunch.el("iframe");
+  assert.ok(footerFrame);
+  await footerLaunch.controller.open(id, () => true);
+  assert.equal(footerLaunch.el("iframe"), footerFrame);
+  assert.equal(footerLaunch.document.activeElement, footerFrame);
+  await footerLaunch.launch("game-test");
   await flush();
-  const pendingPinnedGame = pinnedMenu.deferSource();
-  const launchFromMenu = pinnedMenu.launch();
-  assert.equal(pinnedMenu.activeTab, "pocket-pet");
-  pendingPinnedGame.resolve();
-  await launchFromMenu;
-  await flush();
-  assert.ok(pinnedMenu.el("iframe"));
-  assert.equal(pinnedMenu.workspaceLaunches, 0);
-  pinnedMenu.el("iframe").pocketHost.exit();
-  await flush();
-  assert.equal(pinnedMenu.activeTab, "games");
-  await pinnedMenu.launch("game-test");
-  assert.equal(pinnedMenu.activeTab, "games");
-  assert.equal(pinnedMenu.workspaceLaunches, 1);
-  pinnedMenu.controller.dispose();
+  assert.equal(footerLaunch.workspaceLaunches, 1);
+  assert.equal(footerLaunch.el("iframe"), null);
+  assert.equal(footerFrame.pocketHost, null);
+  footerLaunch.controller.dispose();
 
-  const quick = environment({ shortcut: true, development: false });
+  const quick = environment({ development: false });
+  await quick.controller.open(id, () => true);
   await flush();
-  await flush();
-  assert.ok(quick.el("iframe"));
+  const quickFrame = quick.el("iframe");
+  assert.ok(quickFrame);
+  const reselectGames = () =>
+    quick.sidebar.dispatchEvent(
+      new Event("worktime:games-tab-reselect", { cancelable: true }),
+    );
+  assert.equal(reselectGames(), true, "The iframe is still loading");
+  const lifecycle = [];
+  let cancelLeave;
+  quickFrame.pocketGame = {
+    pause: () => lifecycle.push("pause"),
+    save: () => lifecycle.push("save"),
+    resume: () => lifecycle.push("resume"),
+    requestLeave(restoreFocus) {
+      cancelLeave = restoreFocus;
+      return true;
+    },
+  };
+  assert.equal(reselectGames(), false, "The open game handles the reselect");
+  cancelLeave();
+  assert.equal(quick.document.activeElement.id, "date-tab-games");
+  assert.equal(quick.el("iframe"), quickFrame);
+  assert.deepEqual(lifecycle, []);
   quick.selectView("weather");
   await flush();
-  assert.equal(quick.el("iframe"), null);
-  quick.selectView("pocket-pet");
+  assert.equal(quick.sidebar.hidden, true);
+  assert.equal(quick.el("iframe"), quickFrame);
+  assert.equal(quickFrame.pocketHost.isPaused(), true);
+  assert.deepEqual(lifecycle, ["pause", "save"]);
+  assert.equal(reselectGames(), true, "The hidden game ignores reselects");
+  quick.selectView("games");
   await flush();
   await flush();
-  quick.el("iframe").pocketHost.exit();
+  assert.equal(quick.el("iframe"), quickFrame);
+  assert.equal(quickFrame.pocketHost.isPaused(), false);
+  assert.deepEqual(lifecycle, ["pause", "save", "resume"]);
+  quick.editor.classList.add("agenda-sidebar", "agenda-auxiliary-open");
+  await flush();
+  quick.editor.classList.remove("agenda-auxiliary-open");
+  await flush();
+  assert.equal(quick.el("iframe"), quickFrame);
+  assert.equal(quickFrame.pocketHost.isPaused(), true);
+  quick.editor.classList.add("agenda-auxiliary-open");
+  await flush();
+  assert.equal(quick.el("iframe"), quickFrame);
+  assert.deepEqual(lifecycle, [
+    "pause",
+    "save",
+    "resume",
+    "pause",
+    "save",
+    "resume",
+  ]);
+  quickFrame.pocketHost.exit();
   await flush();
   assert.equal(quick.activeTab, "games");
+  assert.equal(quick.el("iframe"), null);
+  assert.equal(quickFrame.pocketHost, null);
+  assert.equal(lifecycle.at(-1), "save");
+  assert.equal(reselectGames(), true, "The game list has no exit confirmation");
   quick.controller.dispose();
-  const covered = environment({ shortcut: true });
-  const delayed = covered.deferSource();
+  const interrupted = environment();
+  const source = interrupted.deferSource();
+  let valid = true;
+  const launchPending = interrupted.controller.open(id, () => valid);
   await flush();
-  covered.editor.classList.add("is-settings-open");
-  await flush();
-  assert.equal(covered.el("iframe"), null);
-  covered.editor.classList.remove("is-settings-open");
-  await flush();
-  delayed.resolve();
-  await flush();
-  assert.ok(covered.el("iframe"), "Resume a shortcut canceled while loading");
-
-  covered.editor.classList.add("is-settings-open");
-  await flush();
-  covered.window.dispatchEvent(new Event("worktime:gamearchive"));
-  await flush();
-  assert.ok(covered.editor.classList.contains("is-settings-open"));
-  assert.equal(covered.el("iframe"), null);
-  covered.editor.classList.remove("is-settings-open");
-  await flush();
-  assert.ok(covered.el("iframe"), "Resume a pinned game after archive changes");
-  covered.controller.dispose();
+  valid = false;
+  source.resolve();
+  await launchPending;
+  assert.equal(interrupted.el("iframe"), null);
+  await interrupted.controller.open(id, () => true);
+  assert.ok(interrupted.el("iframe"), "A canceled launch can be retried");
+  interrupted.controller.dispose();
   console.log(
-    "Pocket pet standard mode visibility, focus, pause, archive, shortcut and return passed.",
+    "Pocket pet standard mode visibility, focus, pause, archive, footer launch and return passed.",
   );
 }
 run().catch((error) => {

@@ -1,0 +1,70 @@
+.summary-pet {
+  position: absolute;
+  /* Keep the cat above the divider between the summary and calendar. */
+  z-index: 10;
+  pointer-events: none;
+}
+
+.summary-pet[hidden] {
+  display: none;
+}
+
+body .summary-pet .summary-pet-trigger {
+  position: absolute;
+  display: block;
+  width: 0;
+  height: 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  pointer-events: none;
+}
+
+body .summary-pet .summary-pet-placement {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  pointer-events: auto;
+}
+
+.summary-pet canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.summary-pet-hearts {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.summary-pet-hearts > span {
+  position: absolute;
+  color: #d9567a;
+  font-size: 14px;
+  line-height: 1;
+  animation: summary-pet-heart 680ms ease-out both;
+}
+
+@keyframes summary-pet-heart {
+  from {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(0.8);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -20px) scale(1.1);
+  }
+}

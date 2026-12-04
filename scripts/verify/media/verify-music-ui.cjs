@@ -173,10 +173,20 @@ async function verify() {
   let trackView,
     lyricView,
     footerView,
+    footerStatus,
+    footerActions,
+    controllerCreations = 0,
     accessRequests = 0;
+  const controllerListeners = new Set();
+  function notifyController() {
+    for (const listener of controllerListeners) listener();
+  }
   const controller = {
     snapshot: () => state,
-    subscribe: () => () => {},
+    subscribe(listener) {
+      controllerListeners.add(listener);
+      return () => controllerListeners.delete(listener);
+    },
     trackId: (track) => `${track.path}|fixture`,
     async changeCollection(action, { name, listId, trackId }) {
       const { lists, later } = state.collections;
@@ -205,9 +215,19 @@ async function verify() {
     seek: (position) => {
       state.position = position;
     },
-    toggle: () => {
+    toggle() {
       state.paused = !state.paused;
+      notifyController();
     },
+    previous() {
+      state.current = state.tracks.at(-1);
+      notifyController();
+    },
+    next() {
+      state.current = state.tracks[0];
+      notifyController();
+    },
+    dispose() {},
   };
   const runtime = {
     state: { status: "available", supported: true, name: "Fixture" },
@@ -217,6 +237,22 @@ async function verify() {
   let miniOpens = 0;
   const app = {
     services: {
+      appBridge: {
+        register(appId, actions) {
+          assert.equal(appId, "music");
+          assert.equal(footerActions, undefined);
+          footerActions = actions;
+          return {
+            publishFooter(status) {
+              footerStatus = status && { ...status };
+            },
+            dispose() {
+              footerActions = undefined;
+              footerStatus = null;
+            },
+          };
+        },
+      },
       assets: { style: async () => {} },
       musicStorage: {
         readPresentation: () => presentation.promise,
@@ -230,12 +266,9 @@ async function verify() {
       native: { createElement: document.createElement, updateSlider() {} },
       musicText: (key) => key,
       runtimeFolderText: (key) => key,
-      createMusicController: () => controller,
-      footerPlayback: {
-        connect(player) {
-          assert.equal(player, controller);
-          return () => {};
-        },
+      createMusicController() {
+        controllerCreations++;
+        return controller;
       },
       createMediaSelectGroup: () => ({ add() {}, sync() {}, dispose() {} }),
       mountMusicToolbar(header, activate) {
@@ -364,6 +397,8 @@ async function verify() {
     assert.ok(validate());
   };
   runSource("music.js");
+  assert.equal(controllerCreations, 0, "Music remains lazy");
+  assert.equal(footerActions, undefined);
   let selected = true;
   const abandoned = app.ui.music.open({ mini: true, valid: () => selected });
   selected = false;
@@ -391,6 +426,8 @@ async function verify() {
   );
   assert.equal(full.hidden, true);
   await firstOpen;
+  assert.equal(controllerCreations, 1);
+  assert.equal(footerStatus, null);
   assert.equal(
     miniOpens,
     1,
@@ -471,6 +508,8 @@ async function verify() {
     duration: 30,
     coverURL: "blob:cover",
   });
+  notifyController();
+  assert.equal(footerStatus, null, "Import alone leaves the footer empty");
   redraw();
   assert.equal(find(".music-onboarding").hidden, true);
   assert.equal(
@@ -483,6 +522,13 @@ async function verify() {
   assert.equal(find(".music-mini-transport").hidden, false);
   assert.equal(footerView.paused, true);
   Object.assign(state, { paused: false, position: 12 });
+  notifyController();
+  assert.deepEqual(footerStatus, {
+    kind: "playback",
+    title: "Beta",
+    paused: false,
+    canControl: true,
+  });
   mini.hidden = true;
   redraw();
   assert(launcher.classList.contains("is-playing"));
@@ -494,7 +540,15 @@ async function verify() {
     "A different compact tab leaves playback running",
   );
   mini.hidden = false;
-  Object.assign(state, { paused: true, position: 0 });
+  footerActions.toggle();
+  assert.equal(footerStatus.paused, true, "The footer pauses the same player");
+  footerActions.previous();
+  assert.equal(state.current, alpha);
+  assert.equal(footerStatus.title, "Alpha");
+  footerActions.next();
+  assert.equal(state.current, beta);
+  assert.equal(footerStatus.title, "Beta");
+  state.position = 0;
   redraw();
   assert(!launcher.classList.contains("is-playing"));
 
@@ -617,6 +671,11 @@ async function verify() {
   state.position = 7;
   app.ui.music.minimize();
   find("#musicMiniPlay").click();
+  assert.equal(
+    footerStatus.paused,
+    false,
+    "The mini player updates the footer",
+  );
   await app.ui.music.expand();
   redraw();
   assert.equal(state.position, 7);
@@ -679,6 +738,8 @@ async function verify() {
 
   state.needsAccess = true;
   runtime.state.status = "permission";
+  notifyController();
+  assert.equal(footerStatus.canControl, false);
   redraw();
   assert.equal(find("#musicMiniPlay").disabled, true);
   assert.equal(find(".music-mini-progress").hidden, true);
@@ -687,8 +748,24 @@ async function verify() {
   const miniAccess = find(".music-mini-feedback").children.at(-1);
   miniAccess.click();
   assert.equal(accessRequests, 1);
+  Object.assign(state, { tracks: [], current: null, paused: true });
+  notifyController();
+  assert.equal(footerStatus, null, "Emptying the library clears the footer");
+  Object.assign(state, { tracks: [alpha], current: alpha, needsAccess: false });
+  notifyController();
+  assert.equal(
+    footerStatus,
+    null,
+    "The first-play latch resets with the library",
+  );
+  footerActions.toggle();
+  assert.equal(footerStatus.title, "Alpha");
+  app.ui.music.dispose();
+  assert.equal(footerStatus, null);
+  assert.equal(footerActions, undefined);
+  assert.equal(controllerListeners.size, 0);
   console.log(
-    "Music UI: library rail, playlist editing, missing songs, listen later, filtered playback, lyric following and authorization passed.",
+    "Music UI: library rail, playlist editing, filtered playback, lyrics, authorization and footer communication passed.",
   );
 }
 

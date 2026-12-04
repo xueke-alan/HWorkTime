@@ -275,6 +275,7 @@ async function verify() {
   assert.equal(element("overtimeRequirementsFields").disabled, true);
   assert.equal(element("settingsGeneralTab").disabled, true);
   assert.equal(element("settingsPersonalTab").disabled, true);
+  assert.equal(element("settingsPageTab").disabled, true);
   assert.equal(element("editIcon").attributes.get("href"), "#icon-close");
   assert.equal(element("scheduleEditToggle").dataset.editing, "true");
   assert.equal(
@@ -308,6 +309,7 @@ async function verify() {
   assert.equal(element("overtimeRequirementsFields").disabled, false);
   assert.equal(element("settingsGeneralTab").disabled, false);
   assert.equal(element("settingsPersonalTab").disabled, false);
+  assert.equal(element("settingsPageTab").disabled, false);
   assert.equal(element("standardStart").value, "08:30");
   assert.equal(duration.value, "8.3");
   assert.equal(element("scheduleEditToggle").focused, true);

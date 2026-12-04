@@ -295,6 +295,11 @@ async function verify() {
         app.data.locales[language]["games.hanziSearch." + key],
         `${language} ${key}`,
       );
+    assert.match(
+      app.data.locales[language]["games.hanziSearch.trophySilver.short"],
+      /< \{score\}/,
+      language,
+    );
     for (const tier of remarkTiers) {
       const lines = Array.from(
         { length: 15 },
@@ -361,13 +366,15 @@ async function verify() {
         "expert-shake": 8001,
         "expert-gradient": 200,
         "grandmaster-shake": 9000,
-        "creative-number": 4999,
-        "creative-letter": 5000,
-        "creative-emoji": 5001,
+        "creative-number": 2999,
+        "creative-letter": 2999,
+        "creative-emoji": 3001,
       },
+      achievementDates: { silver: 1 },
     }),
   );
   assert.deepEqual(trophyTiers(), ["gold"]);
+  assert.equal(trophyState().find(({ tier }) => tier === "silver").target, 3);
   assert.equal(trophyState().at(-1).earnedAt, undefined);
   app.ui.loadFeature = async (name) => loads.push(name);
   const entry = app.games.list().find((game) => game.id === id);
@@ -384,18 +391,20 @@ async function verify() {
         ),
     );
   assert.deepEqual(saveTrophyTime("expert-shake", 8000), ["bronze"]);
-  assert.deepEqual(saveTrophyTime("creative-emoji", 5000), ["silver"]);
+  assert.deepEqual(saveTrophyTime("creative-emoji", 3000), []);
+  assert.deepEqual(trophyTiers(), ["bronze", "gold"]);
+  assert.deepEqual(saveTrophyTime("creative-emoji", 2999), ["silver"]);
   assert.deepEqual(trophyTiers(), ["bronze", "silver", "gold"]);
   const awardedDates = trophyState().map((trophy) => trophy.earnedAt);
   assert.ok(awardedDates.slice(0, 2).every((date) => date > 0));
   assert.deepEqual(saveTrophyTime("expert-shake", 7600), []);
-  assert.deepEqual(saveTrophyTime("creative-emoji", 5100), []);
+  assert.deepEqual(saveTrophyTime("creative-emoji", 3000), []);
   assert.deepEqual(
     trophyState().map((trophy) => trophy.earnedAt),
     awardedDates,
   );
   const exported = archive.validate(trophyArchive.snapshot()).games[id];
-  assert.equal(exported.bestTimes["creative-emoji"], 5000);
+  assert.equal(exported.bestTimes["creative-emoji"], 2999);
   assert.equal(exported.achievementDates.bronze, awardedDates[0]);
   assert.equal(exported.achievementDates.silver, awardedDates[1]);
   assert.deepEqual(loads, ["game-session", entry.style]);

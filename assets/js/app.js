@@ -747,29 +747,29 @@ WorkTimeApp.services.bootstrap.run(
           typeof WorkTimeApp.ui.createGamesController === "function",
       });
     let games, openingGames;
-    async function openGamesPanel() {
-      if (gamesPanel.hidden || games || openingGames || lifecycle.closed)
-        return;
-      openingGames = true;
+    function openGamesPanel() {
+      if (gamesPanel.hidden || games || lifecycle.closed) return;
+      if (openingGames) return openingGames;
       gameMenuWarmup.abort();
-      try {
-        await loadGamesMenu();
-        if (!gamesPanel.hidden && !lifecycle.closed)
-          games = WorkTimeApp.ui.createGamesController({
-            document,
-            window,
-            ...workspaceSettingsNavigation,
-          });
-      } catch (error) {
-        if (lifecycle.closed) return;
-        const retry = document.createElement("button");
-        retry.textContent = WorkTimeApp.i18n.t("copy.e2d53a6d3a");
-        retry.dataset.hintText = error.message;
-        retry.onclick = openGamesPanel;
-        gamesPanel.replaceChildren(retry);
-      } finally {
-        openingGames = false;
-      }
+      openingGames = loadGamesMenu()
+        .then(() => {
+          if (!gamesPanel.hidden && !lifecycle.closed)
+            games = WorkTimeApp.ui.createGamesController({
+              document,
+              window,
+              ...workspaceSettingsNavigation,
+            });
+        })
+        .catch((error) => {
+          if (lifecycle.closed) return;
+          const retry = document.createElement("button");
+          retry.textContent = WorkTimeApp.i18n.t("copy.e2d53a6d3a");
+          retry.dataset.hintText = error.message;
+          retry.onclick = openGamesPanel;
+          gamesPanel.replaceChildren(retry);
+        })
+        .finally(() => (openingGames = null));
+      return openingGames;
     }
     const gameVisibility = new MutationObserver(openGamesPanel);
     gameVisibility.observe(gamesPanel, {
@@ -782,8 +782,21 @@ WorkTimeApp.services.bootstrap.run(
       games?.dispose();
     });
     await openGamesPanel();
+    if (lifecycle.closed) return;
     if (!gameMenuWarmup.signal.aborted)
       void loadGamesMenu(gameMenuWarmup.signal).catch(() => {});
+    lifecycle.defer(
+      WorkTimeApp.services.pocketPetStatus.start(async (id) => {
+        await WorkTimeApp.ui.closeWorkspacePage?.(
+          gamesPanel.closest(".workspace"),
+        );
+        if (lifecycle.closed) return;
+        return WorkTimeApp.ui.dateInfo.openGames(async (valid) => {
+          await openGamesPanel();
+          await games?.open(id, valid);
+        });
+      }),
+    );
     function refreshLanguage() {
       const errors = WorkTimeApp.ui.fieldErrors.snapshot();
       const focusId = document.activeElement?.id;

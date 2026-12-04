@@ -5,7 +5,7 @@ import WorkScheduleSettings from "./WorkScheduleSettings";
 import { SidebarHeader } from "./SidebarLayout";
 import Button from "antd/es/button";
 import PreferenceFields from "./PreferenceFields";
-import OfflineApplications from "./OfflineApplications";
+import PageDisplaySettings from "./PageDisplaySettings";
 import "../styles/settings-pane.css";
 export default function SettingsPane() {
   return (
@@ -33,7 +33,7 @@ export default function SettingsPane() {
             className="hw-button settings-tab"
             data-settings-command=""
           >
-            常规
+            基础
           </Button>
           <Button
             id="settingsWorkTab"
@@ -45,7 +45,7 @@ export default function SettingsPane() {
             className="hw-button settings-tab"
             data-settings-command=""
           >
-            工作时间
+            工时
           </Button>
           <Button
             id="settingsPersonalTab"
@@ -53,11 +53,23 @@ export default function SettingsPane() {
             aria-controls="personalSettingsPane"
             aria-selected="false"
             tabIndex={-1}
-            data-i18n-text='{"0":"copy.c241ef1b93"}'
+            data-i18n-text='{"0":"settings.personal"}'
             className="hw-button settings-tab"
             data-settings-command=""
           >
-            个人信息
+            个人
+          </Button>
+          <Button
+            id="settingsPageTab"
+            htmlType="button"
+            aria-controls="pageDisplaySettingsPane"
+            aria-selected="false"
+            tabIndex={-1}
+            data-i18n-text='{"0":"settings.page"}'
+            className="hw-button settings-tab"
+            data-settings-command=""
+          >
+            更多
           </Button>
         </div>
         <SettingsSwitcher />
@@ -120,7 +132,6 @@ export default function SettingsPane() {
                 }
               />
             </div>
-            <OfflineApplications />
           </div>
         </section>
         <section
@@ -191,6 +202,14 @@ export default function SettingsPane() {
               </div>
             </form>
           </div>
+        </section>
+        <section
+          id="pageDisplaySettingsPane"
+          className="settings-tab-panel"
+          hidden
+          aria-labelledby="settingsPageTabLabel"
+        >
+          <PageDisplaySettings />
         </section>
       </section>
     </>

@@ -13,8 +13,7 @@ WorkTimeApp.ui.createEditor = function (options) {
     numbers,
   } = options;
 
-  let previewMarkup = null,
-    editorDateParts = null,
+  let editorDateParts = null,
     paintedDate = null,
     paintedSignature = null,
     paintedHasData = false,
@@ -27,8 +26,7 @@ WorkTimeApp.ui.createEditor = function (options) {
     const state = getState(),
       { selected, today } = getView(),
       day = state.days[selected] || {},
-      record = C.effectiveRecord(day, true) || day.oa || {},
-      start = selected.slice(0, 7) + "-01";
+      record = C.effectiveRecord(day, true) || day.oa || {};
     return JSON.stringify([
       selected,
       today,
@@ -51,10 +49,6 @@ WorkTimeApp.ui.createEditor = function (options) {
       !!day.plannedOvertime,
       C.calendarInfo(selected, day).work,
       C.scheduleForDate(state, selected),
-      state.personal.employmentDate,
-      C.attendanceHoursThrough(state, start, selected),
-      C.cumulativeAverageOvertime(state, start, selected)[selected]
-        .averageMinutes,
     ]);
   }
   function stopEditorUpdate() {
@@ -148,56 +142,6 @@ WorkTimeApp.ui.createEditor = function (options) {
       fill: "forwards",
     });
     void pending.animation.finished.then(reveal);
-  }
-  function updatePreview(html) {
-    const next = document.createElement("template");
-    next.innerHTML = html;
-    const previous = document.createElement("template");
-    previous.innerHTML = previewMarkup || "";
-    function sync(current, before, after) {
-      if (before?.isEqualNode(after)) return;
-      if (
-        !before ||
-        before.nodeType !== after.nodeType ||
-        before.nodeName !== after.nodeName
-      ) {
-        current.replaceWith(after.cloneNode(true));
-        return;
-      }
-      if (after.nodeType === 3) {
-        current.nodeValue = after.nodeValue;
-        return;
-      }
-      if (after.hasAttribute?.("data-number-motion")) {
-        return;
-      }
-      if (after.nodeType === Node.ELEMENT_NODE) {
-        for (const attribute of before.attributes)
-          if (!after.hasAttribute(attribute.name))
-            current.removeAttribute(attribute.name);
-        for (const attribute of after.attributes)
-          if (before.getAttribute(attribute.name) !== attribute.value)
-            current.setAttribute(attribute.name, attribute.value);
-      }
-      const oldChildren = [...before.childNodes],
-        newChildren = [...after.childNodes];
-      for (let index = 0; index < newChildren.length; index++) {
-        if (current.childNodes[index])
-          sync(
-            current.childNodes[index],
-            oldChildren[index],
-            newChildren[index],
-          );
-        else current.append(newChildren[index].cloneNode(true));
-      }
-      while (current.childNodes.length > newChildren.length)
-        current.lastChild.remove();
-    }
-    sync($("dayPreviewBody"), previous.content, next.content);
-  }
-  function updateText(id, text) {
-    const element = $(id);
-    if (element.textContent !== text) element.textContent = text;
   }
   function updateResetDayButton(day) {
     const monthClear = WorkTimeApp.ui.workspaceViews.monthManualClear;
@@ -522,103 +466,20 @@ WorkTimeApp.ui.createEditor = function (options) {
       "aria-pressed",
       String($("dayNext").checked),
     );
+    let message = "";
     try {
-      const day = formDay(),
-        anomaly = timeAnomaly(day),
-        totals = C.attendanceHoursThrough(
-          state,
-          selected.slice(0, 7) + "-01",
-          selected,
-          day,
-        ),
-        average = C.cumulativeAverageOvertime(
-          state,
-          selected.slice(0, 7) + "-01",
-          selected,
-          day,
-        )[selected].averageMinutes;
+      const day = formDay();
       updateSourceBadge(day);
-      WorkTimeApp.ui.workspaceViews.setTimeError($("dayEnd"), !!anomaly);
-      let employment = "",
-        employmentDays = null;
-      const progress = C.employmentDay(state.personal.employmentDate, selected);
-      if (progress) {
-        employmentDays = progress.days;
-        employment =
-          '<span class="preview-employment" data-hint-text="' +
-          esc(
-            WorkTimeApp.i18n.t(
-              progress.started ? "editor.anniversary" : "editor.startsIn",
-              { count: WorkTimeApp.i18n.number(employmentDays) },
-            ),
-          ) +
-          '">' +
-          WorkTimeApp.i18n.t(
-            progress.started
-              ? "short.preview.employment"
-              : "short.preview.starts",
-            {
-              count: '<strong id="employmentDays" data-number-motion></strong>',
-            },
-          ) +
-          "</span>";
-      }
-      const html =
-        '<div class="preview-period"><span class="preview-range" data-hint-text="' +
-        esc(
-          WorkTimeApp.i18n.t("editor.through", {
-            date: WorkTimeApp.i18n.date(selected),
-          }),
-        ) +
-        '"><span id="previewYear" data-number-motion></span> ' +
-        '<span id="previewStartMonth" data-number-motion></span>/1 - ' +
-        '<span id="previewEndMonth" data-number-motion></span>/' +
-        '<span id="previewEndDay" data-number-motion></span></span>' +
-        employment +
-        WorkTimeApp.i18n.t("copy.6b11e50b8e");
-      if (previewMarkup !== html) {
-        updatePreview(html);
-        previewMarkup = html;
-      }
-      const [year, month, date] = selected.split("-");
-      for (const [id, value] of [
-        ["previewYear", Number(year)],
-        ["previewStartMonth", Number(month)],
-        ["previewEndMonth", Number(month)],
-        ["previewEndDay", Number(date)],
-      ])
-        numbers.set($(id), value, {
-          animateInitial: false,
-          animateWholeOnLengthChange: true,
-        });
-      for (const [id, value, format] of [
-        [
-          "expectedHours",
-          totals.expectedMinutes / 60,
-          { decimals: 2, suffix: " h" },
-        ],
-        [
-          "workedHours",
-          totals.workedMinutes / 60,
-          { decimals: 2, suffix: " h" },
-        ],
-        [
-          "previewAverage",
-          average === null ? 0 : average / 60,
-          { decimals: 2, suffix: " h" },
-        ],
-      ])
-        numbers.set($(id), value, { ...format, key: id });
-      if (employment) {
-        numbers.set($("employmentDays"), employmentDays, {
-          key: "employmentDays",
-        });
-      }
-    } catch (e) {
+      WorkTimeApp.ui.workspaceViews.setTimeError(
+        $("dayEnd"),
+        !!timeAnomaly(day),
+      );
+    } catch (error) {
       updateSourceBadge(state.days[selected] || {});
-      previewMarkup = null;
-      updateText("dayPreviewBody", WorkTimeApp.i18n.message(e.message));
+      message = WorkTimeApp.i18n.message(error.message);
     }
+    const validation = $("dayValidationMessage");
+    if (validation.textContent !== message) validation.textContent = message;
   }
   function setLeavePanel(open, focus = false, instant = false) {
     const panel = $("dayLeavePanel"),

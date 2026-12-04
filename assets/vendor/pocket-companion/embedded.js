@@ -1,6 +1,187 @@
 "use strict";
+// Give the embedded game a clock that excludes time spent on another tab.
+function installPocketClock() {
+  const nativeTimeout = window.setTimeout.bind(window);
+  const nativeClear = window.clearTimeout.bind(window);
+  const nativeFrame = window.requestAnimationFrame.bind(window);
+  const nativeCancelFrame = window.cancelAnimationFrame.bind(window);
+  const timers = new Map();
+  const frames = new Map();
+  let nextId = 0;
+  let pausedAt = null;
+  let pausedDuration = 0;
+  const now = () => (pausedAt ?? performance.now()) - pausedDuration;
+
+  const scheduleTimer = (id, timer) => {
+    timer.handle = nativeTimeout(() => {
+      if (pausedAt !== null || !timers.has(id)) return;
+      if (timer.repeat) {
+        timer.due = now() + timer.delay;
+        scheduleTimer(id, timer);
+      } else timers.delete(id);
+      timer.callback.apply(window, timer.args);
+    }, Math.max(0, timer.due - now()));
+  };
+  const addTimer = (repeat, callback, delay, args) => {
+    const id = ++nextId;
+    delay = Math.max(0, Number(delay) || 0);
+    const timer = { repeat, callback, delay, args, due: now() + delay };
+    timers.set(id, timer);
+    if (pausedAt === null) scheduleTimer(id, timer);
+    return id;
+  };
+  const removeTimer = (id) => {
+    const timer = timers.get(id);
+    if (timer) nativeClear(timer.handle);
+    timers.delete(id);
+  };
+  const scheduleFrame = (id, frame) => {
+    frame.handle = nativeFrame((time) => {
+      if (pausedAt === null && frames.delete(id))
+        frame.callback(Math.max(0, time - pausedDuration));
+    });
+  };
+  window.setTimeout = (callback, delay, ...args) =>
+    addTimer(false, callback, delay, args);
+  window.setInterval = (callback, delay, ...args) =>
+    addTimer(true, callback, delay, args);
+  window.clearTimeout = window.clearInterval = removeTimer;
+  window.requestAnimationFrame = (callback) => {
+    const id = ++nextId;
+    const frame = { callback };
+    frames.set(id, frame);
+    if (pausedAt === null) scheduleFrame(id, frame);
+    return id;
+  };
+  window.cancelAnimationFrame = (id) => {
+    const frame = frames.get(id);
+    if (frame) nativeCancelFrame(frame.handle);
+    frames.delete(id);
+  };
+  return {
+    pause() {
+      if (pausedAt !== null) return;
+      pausedAt = performance.now();
+      for (const timer of timers.values()) nativeClear(timer.handle);
+      for (const frame of frames.values()) nativeCancelFrame(frame.handle);
+    },
+    resume() {
+      if (pausedAt === null) return;
+      pausedDuration += performance.now() - pausedAt;
+      pausedAt = null;
+      for (const [id, timer] of timers) scheduleTimer(id, timer);
+      for (const [id, frame] of frames) scheduleFrame(id, frame);
+    },
+  };
+}
+
+function createClassroomBoard() {
+  // 宠、物、教、室, drawn at the classroom background's native pixel size.
+  const lettering = [
+    ".....#......  ..#....#....  ..#...#..#..  .....#......",
+    ".##########.  #.#....#....  #####.#..#..  .##########.",
+    ".#........#.  #.###..#####  ..#..#...###  .#........#.",
+    ".....#...#..  #.#...#..#.#  #######.#.#.  ..########..",
+    "..########..  ..#...#.##.#  ....#...#.#.  ....#.......",
+    ".....#.#....  #####..#.#.#  ...####..##.  ...#...#....",
+    "....#..#..#.  ..#...#..#.#  ..#...#..##.  ..########..",
+    "....#..#.#..  ..#..#..#..#  .#..##...#..  .....#......",
+    "...#...##...  ..#....#...#  ..#####..#..  ..########..",
+    "..#....#...#  ..#...#....#  ....#...#.#.  .....#......",
+    ".#.....#...#  ..#..#...##.  ....#..#...#  .##########.",
+    "........###.  ..#.........  ..##..#.....  ............",
+  ];
+  const board = document.createElement("canvas");
+  board.width = 66;
+  board.height = lettering.length;
+  const context = board.getContext("2d");
+  context.fillStyle = "#31d76b";
+  context.fillRect(0, 0, board.width, board.height);
+  context.fillStyle = "#ffffff";
+  lettering.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      if (row[x] === "#") context.fillRect(x + 6, y, 1, 1);
+    }
+  });
+  return board;
+}
+
 (() => {
   const host = PocketHost.host;
+  const clock = installPocketClock();
+  const advancedAudio = new Set();
+  const pausedMedia = new Set();
+  let paused = false;
+  let pausedAnimations = [];
+  let suspendedAudio;
+  let pendingPoopClick;
+  let leaveDialog;
+  function clearPoopClick() {
+    window.clearTimeout(pendingPoopClick?.timer);
+    pendingPoopClick = undefined;
+  }
+  const playAdvancedSound = App.playAdvancedSound;
+  App.playAdvancedSound = function (config) {
+    const sound = playAdvancedSound.call(this, config);
+    const { element } = sound;
+    advancedAudio.add(element);
+    const release = () => {
+      advancedAudio.delete(element);
+      pausedMedia.delete(element);
+      element.removeEventListener("ended", release);
+      element.removeEventListener("emptied", release);
+    };
+    element.addEventListener("ended", release);
+    element.addEventListener("emptied", release);
+    if (paused) {
+      pausedMedia.add(element);
+      element.pause();
+    }
+    return sound;
+  };
+  function pause() {
+    if (paused) return;
+    paused = true;
+    leaveDialog?.close();
+    clearPoopClick();
+    clock.pause();
+    App.mouse.isDown = App.mouse.isInBounds = false;
+    pausedAnimations = (document.getAnimations?.() ?? []).filter(
+      (animation) => animation.playState === "running",
+    );
+    for (const animation of pausedAnimations) animation.pause();
+    for (const media of [
+      ...advancedAudio,
+      ...document.querySelectorAll("video"),
+    ]) {
+      if (media.paused || media.ended) continue;
+      pausedMedia.add(media);
+      media.pause();
+    }
+    const audio = App.audioChannel?.audioContext;
+    if (audio?.state === "running") {
+      suspendedAudio = audio;
+      void audio.suspend().catch(() => {});
+    }
+  }
+  function resume() {
+    if (!paused) return;
+    paused = false;
+    clock.resume();
+    for (const animation of pausedAnimations) {
+      if (animation.playState === "paused") animation.play();
+    }
+    pausedAnimations = [];
+    for (const media of pausedMedia) {
+      if (advancedAudio.has(media) || media.isConnected)
+        media.play()?.catch?.(() => {});
+    }
+    pausedMedia.clear();
+    if (suspendedAudio) {
+      void suspendedAudio.resume().catch(() => {});
+      suspendedAudio = null;
+    }
+  }
   const locale = PocketHost.locale;
   const chinese = locale.startsWith("zh-");
   const simplified = locale === "zh-CN";
@@ -12,7 +193,39 @@
           () => [App.userName, App.petDefinition?.name],
           locale,
         );
+  const translateMarkup =
+    locale === "en"
+      ? translate
+      : PocketLanguage.translator(
+          {
+            reviewed: Object.fromEntries(
+              Object.entries(PocketHost.words.reviewed ?? {}).filter(([text]) =>
+                /<[a-z]/i.test(text),
+              ),
+            ),
+          },
+          undefined,
+          locale,
+        );
   App.translateText = translate;
+  App.renderStoryText = PocketLanguage.storyRenderer(
+    PocketHost.words.reviewed,
+    () => [App.userName, App.petDefinition?.name],
+    locale,
+  );
+  App.getDialogPages = (text) => PocketLanguage.dialogPages(text, translate);
+  const loadClassroom = App.scene.classroom.onLoad;
+  let classroomBoard;
+  App.scene.classroom.onLoad = () => {
+    loadClassroom();
+    classroomBoard ??= createClassroomBoard();
+    new Object2d({
+      parent: App.currentSceneObject,
+      z: App.constants.BACKGROUND_Z + 0.1,
+      invisible: true,
+      onDraw: () => App.drawer.context.drawImage(classroomBoard, 15, 34),
+    });
+  };
   App.setShellBackground = function (value) {
     this.shellBackground = value;
   };
@@ -24,10 +237,180 @@
   resize();
   window.addEventListener("resize", resize);
   const save = () => App.save();
-  window.frameElement.pocketGame = { save };
+  function requestLeave(restoreFocus) {
+    if (
+      !host ||
+      paused ||
+      !App.loadingEnded ||
+      !document.querySelector("#game-error").hidden
+    )
+      return false;
+    if (leaveDialog?.isConnected) {
+      leaveDialog.querySelector(".back-btn").focus({ preventScroll: true });
+      return true;
+    }
+
+    const cancel = () => {
+      dialog.close();
+      restoreFocus();
+    };
+    const dialog = App.displayConfirm(
+      `<strong id="pocket-leave-title">${host.t("leaveTitle")}</strong><br><span id="pocket-leave-message">${host.t("leaveMessage")}</span>`,
+      [
+        {
+          name: host.t("leaveYes"),
+          onclick() {
+            dialog.close();
+            host.exit();
+            return true;
+          },
+        },
+        {
+          name: host.t("leaveNo"),
+          class: "back-btn",
+          onclick() {
+            cancel();
+            return true;
+          },
+        },
+      ],
+    );
+    leaveDialog = dialog;
+    const close = dialog.close;
+    dialog.close = () => {
+      close();
+      leaveDialog = undefined;
+    };
+    dialog.style.zIndex = "4";
+    dialog.setAttribute("role", "alertdialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.setAttribute("aria-labelledby", "pocket-leave-title");
+    dialog.setAttribute("aria-describedby", "pocket-leave-message");
+    const [yes, no] = dialog.querySelectorAll("button");
+    dialog.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" && event.key !== "Tab") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "Escape") cancel();
+      else
+        (document.activeElement === yes ? no : yes).focus({ preventScroll: true });
+    });
+    no.focus({ preventScroll: true });
+    const audio = App.audioChannel?.audioContext;
+    if (App.settings.playSound && audio?.state === "suspended")
+      void audio.resume().catch(() => {});
+    App.playSound("resources/sounds/ui_click_06.ogg", true);
+    return true;
+  }
+  window.frameElement.pocketGame = { save, pause, resume, requestLeave };
+  if (host?.isPaused?.()) pause();
   window.addEventListener("pagehide", save);
-  document.querySelector("[data-open-main-menu]").onclick = () =>
+  let previousPetStatus;
+  App.publishPetStatus = () => {
+    if (!host?.publishPetStatus) return;
+    const next = PocketPetOffline.status(App.pet?.petDefinition);
+    if (
+      previousPetStatus === next ||
+      (previousPetStatus &&
+        next &&
+        previousPetStatus.hunger === next.hunger &&
+        previousPetStatus.mood === next.mood &&
+        previousPetStatus.moodLevel === next.moodLevel &&
+        previousPetStatus.egg === next.egg &&
+        previousPetStatus.name === next.name &&
+        previousPetStatus.sprite === next.sprite &&
+        previousPetStatus.frameSize === next.frameSize &&
+        previousPetStatus.stage === next.stage &&
+        previousPetStatus.ageHours === next.ageHours &&
+        previousPetStatus.sleeping === next.sleeping)
+    )
+      return;
+    previousPetStatus = next;
+    host.publishPetStatus(next);
+  };
+  const canvas = document.querySelector("[data-open-main-menu]");
+  const doubleClickMs = 400;
+  const canUseCanvas = () =>
+    !paused &&
+    !App.disableGameplayControls &&
+    !App.preventNextGameplayControl &&
+    !App.haveAnyDisplays();
+  const canCleanRoom = () =>
+    canUseCanvas() &&
+    App.currentScene === App.scene.home &&
+    App.pet?.stats.has_poop_out > 0 &&
+    !App.pet.isDuringScriptedState();
+  canvas.onclick = (event) => {
+    const previous = pendingPoopClick;
+    clearPoopClick();
+    if (event.detail > 0 && event.button === 0 && canUseCanvas()) {
+      const rect = canvas.getBoundingClientRect();
+      const x = ((event.clientX - rect.left) * canvas.width) / rect.width;
+      const y = ((event.clientY - rect.top) * canvas.height) / rect.height;
+      const camera = App.drawer.cameraPosition;
+      const hits = (object) => {
+        if (
+          object.isRemoved ||
+          object.hidden ||
+          object.absHidden ||
+          object.invisible
+        )
+          return false;
+        const box = object.getBoundingBox();
+        const left =
+          box.x + (object.static ? 0 : camera.x) + (object.positionOffset?.x ?? 0);
+        const top =
+          box.y + (object.static ? 0 : camera.y) + (object.positionOffset?.y ?? 0);
+        return (
+          x >= left && x < left + box.width && y >= top && y < top + box.height
+        );
+      };
+      const bubble = App.pet?.activeBubble;
+      if (
+        bubble?.openWantName &&
+        bubble.opacity > 0.05 &&
+        hits(bubble) &&
+        bubble.openWantName()
+      )
+        return;
+
+      const poop =
+        canCleanRoom() &&
+        !hits(App.pet) &&
+        App.drawer.selectObjects("poop").find(hits);
+      if (poop) {
+        const room = App.currentSceneObject;
+        if (
+          previous?.poop === poop &&
+          previous.room === room &&
+          previous.pointerType === event.pointerType &&
+          event.timeStamp - previous.time <= doubleClickMs
+        ) {
+          App.handlers.clean();
+          return;
+        }
+        // A single click on the sprite still opens the menu after the gesture window.
+        const timer = window.setTimeout(() => {
+          pendingPoopClick = undefined;
+          if (
+            App.currentSceneObject === room &&
+            canCleanRoom() &&
+            !poop.isRemoved
+          )
+            App.handlers.open_main_menu();
+        }, doubleClickMs);
+        pendingPoopClick = {
+          poop,
+          room,
+          pointerType: event.pointerType,
+          time: event.timeStamp,
+          timer,
+        };
+        return;
+      }
+    }
     App.handlers.open_main_menu();
+  };
   document.querySelector("[data-close-error]").onclick = () =>
     UI.hide(document.querySelector(".error-container"));
   const excluded = new Set([
@@ -107,9 +490,15 @@
       if (isSettings)
         visible.push(
           {
-            name: host.t(host.pinned() ? "unpin" : "pin"),
-            onclick: () => {
-              host.togglePin();
+            _mount: (button) => {
+              button.textContent = host.t(
+                host.isFooterVisible() ? "hideFooterStatus" : "showFooterStatus",
+              );
+            },
+            onclick: (button) => {
+              host.setFooterVisible(!host.isFooterVisible());
+              button._mount();
+              return true;
             },
           },
           { name: host.t("returnToGames"), onclick: host.exit },
@@ -118,6 +507,8 @@
         for (const item of visible) {
           if (args[1] === "Care" && item.name === "pet")
             item.name = translate("Pet the pet");
+          if (item.type === "info" && item.name?.includes("<"))
+            item.name = translateMarkup(item.name);
           const { name, ellipsisLength = 15 } = item;
           if (name === "past generations") {
             item.class = [item.class, "pocket-menu-single-line"]
@@ -150,6 +541,15 @@
     if (element?.hasAttribute("data-rewards")) Missions.openRewardsMenu();
   });
   if (locale !== "en") {
+    for (const method of ["displayConfirm", "displayPopup", "displayPrompt"]) {
+      const original = App[method];
+      App[method] = function (content, ...args) {
+        // Only reviewed whole messages can replace a dialog's markup.
+        if (typeof content === "string" && content.includes("<"))
+          content = translateMarkup(content);
+        return original.call(this, content, ...args);
+      };
+    }
     if (chinese)
       moment.defineLocale(locale.toLowerCase(), {
         parentLocale: "en",

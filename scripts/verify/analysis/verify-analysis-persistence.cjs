@@ -142,10 +142,6 @@ async function verify() {
           .count(),
         1,
       );
-      assert.match(
-        await page.locator("#analysisSidebarScope").textContent(),
-        /有效记录1 d/,
-      );
       await page.reload();
       await ready(page);
       await analysis(page, true);

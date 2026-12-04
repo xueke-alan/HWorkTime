@@ -13,7 +13,8 @@ body {
 body {
   background: #f2f6ed;
 }
-#notice {
+#notice,
+#game-error {
   position: absolute;
   inset: 0;
   z-index: 10000;
@@ -30,13 +31,20 @@ body {
     sans-serif;
   text-align: center;
 }
-#notice[hidden] {
+#game-error {
+  background: #74654e;
+  color: white;
+}
+#notice[hidden],
+#game-error[hidden] {
   display: none;
 }
-#notice p {
+#notice p,
+#game-error p {
   margin: 0;
 }
-#notice button {
+#notice button,
+#game-error button {
   padding: 4px 10px;
   font: inherit;
   cursor: pointer;
@@ -56,7 +64,37 @@ body .root {
   height: 100%;
 }
 body .loading-text {
+  position: absolute;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  background: var(--bg-color, #74654e);
   border-radius: 0;
+}
+body .loading-text[hidden] {
+  display: none;
+}
+body .loading-text .loading-spinner {
+  position: static;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  border: 4px solid white;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: pocket-loading-spin 1s linear infinite;
+}
+body .loading-text #loading-error {
+  position: absolute;
+  inset: calc(50% + 26px) 8px auto;
+  margin-inline: auto;
+  font-size: small;
+}
+@keyframes pocket-loading-spin {
+  to {
+    transform: rotate(1turn);
+  }
 }
 body .graphics-wrapper,
 body .graphics-wrapper.fullscreen {
@@ -107,6 +145,22 @@ body .screen-wrapper .graphics-canvas {
   height: 100%;
   display: block;
   image-rendering: pixelated;
+}
+.classic-main-menu__container {
+  height: auto;
+  flex-wrap: nowrap;
+}
+.classic-main-menu__item {
+  width: 12.5%;
+}
+.classic-main-menu__item > i {
+  font-size: 14px;
+}
+.classic-main-menu__item::before {
+  width: 18px;
+  height: 18px;
+  inset: 0;
+  margin: auto;
 }
 .theme-pardis .pocket-main-menu {
   --key-theme-face: #e5f3f8;
@@ -288,8 +342,98 @@ body .screen-wrapper .pocket-list-with-header {
 .pocket-menu-two-columns .pocket-menu-scroll > .pocket-menu-single-line {
   white-space: nowrap;
 }
+.pocket-status-tabs {
+  margin-top: 0;
+}
+.pocket-status-tabs .tab-title {
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 6px;
+}
+.pocket-status-summary {
+  display: grid;
+  gap: 3px;
+  padding: 6px 8px;
+}
+.pocket-status-summary > div {
+  min-height: 18px;
+  gap: 4px;
+}
+.pocket-status-summary .outlined-icon {
+  order: -1;
+  flex-shrink: 0;
+  height: auto;
+  font-size: 14px;
+  line-height: 16px;
+}
+.pocket-status-summary .stats-label {
+  position: static;
+  flex: 0 0 68px;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+.pocket-skill-stats .stats-label {
+  flex-basis: 84px;
+}
+.pocket-evolution-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin-inline-start: 4px;
+  border-radius: 3px;
+  background: #4e36d3;
+  color: #fff;
+  vertical-align: middle;
+}
+.pocket-evolution-mark::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  background:
+    linear-gradient(currentColor 0 0) left top / 3px 3px,
+    linear-gradient(currentColor 0 0) right top / 3px 3px,
+    linear-gradient(currentColor 0 0) left bottom / 3px 3px,
+    linear-gradient(currentColor 0 0) 1px 0 / 1px 10px,
+    linear-gradient(currentColor 0 0) 8px 0 / 1px 6px,
+    linear-gradient(currentColor 0 0) 1px 5px / 8px 1px;
+  background-repeat: no-repeat;
+}
+.pocket-status-summary .progressbar-background {
+  height: 10px;
+  background: #e3e3e3 !important;
+}
+.pocket-status-summary .progressbar-rod {
+  border-right: 0;
+}
+.pocket-status-stars {
+  display: flex;
+  gap: 2px;
+}
+.pocket-status-stars img {
+  width: 14px;
+}
 .pocket-menu-scroll.menu-animation > * {
   animation-delay: calc(0.025s * var(--child-index, 1)) !important;
+}
+.pocket-story-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pocket-story-word-meaning {
+  font-size: 0.85em;
+}
+.pocket-story-sentence {
+  display: block;
+  margin-block-start: 0.35em;
+}
+.letter .word-option.pocket-story-text {
+  white-space: nowrap;
+}
+.letter .word-option .pocket-story-word-meaning {
+  display: block;
 }
 body .background-canvas,
 body .bg-pattern,

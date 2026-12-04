@@ -229,112 +229,7 @@ class PetDefinition {
             frameTime: 250,
         }
     }
-    stats = {
-        speed: 0.01,
-        // hunger
-        max_hunger: 100,
-        hunger_satisfaction: 85, // note: when reaching this they won't want anymore food
-        hunger_min_desire: 40, // note: when below this number they desire it
-        hunger_depletion_rate: 0.0145,
-        activity_hunger_depletion: 0.5,
-        // sleep
-        max_sleep: 100,
-        sleep_satisfaction: 70,
-        sleep_min_desire: 20,
-        sleep_depletion_rate: 0.0034,
-        sleep_replenish_rate: 0.1,
-        light_sleepiness: 0.01,
-        activity_sleep_depletion: 0.3,
-        // fun
-        max_fun: 100,
-        fun_min_desire: 35,
-        fun_satisfaction: 70,
-        fun_depletion_rate: 0.0235,
-        // bladder
-        max_bladder: 100,
-        bladder_depletion_rate: 0.015,
-        // health
-        max_health: 100,
-        health_depletion_mult: 0.5, // from 0 to 1, 0 means immune to all health risks
-        health_depletion_rate: 0.0055,
-        // cleanliness
-        max_cleanliness: 100,
-        cleanliness_depletion_mult: 20,
-        cleanliness_depletion_rate: 0.0115,
-        // death ticker
-        max_death_tick: 100, // ~ 54 hours
-        baby_max_death_tick: 44, // ~ 24 hours
-        child_max_death_tick: 60, // ~ ?? hours
-        teen_max_death_tick: 74, // ~ 40 hours
-        death_tick_rate: 0.000289,
-        // care
-        max_care: 3,
-        // wander (sec)
-        wander_min: 0.5,
-        wander_max: 4,
-
-        // discipline
-        max_discipline: 100,
-        discipline_depletion_rate: 0.00009, // 154 hours
-        is_misbehaving: false,
-        last_time_praise_given: 0,
-        last_time_misbehave_attempted: Date.now(),
-
-        // current
-        current_hunger: 40 || 80,
-        current_sleep: 70,
-        current_fun: 10,
-        current_bladder: 10,
-        current_health: 90,
-        current_cleanliness: 50,
-        current_death_tick: 100,
-        current_care: 1,
-        current_discipline: random(5, 20),
-
-        // gold
-        gold: 15,
-
-        // other stats
-        is_sleeping: false,
-        has_poop_out: false,
-        is_egg: false,
-        is_player_family: false,
-        is_at_parents: false,
-        is_dead: false,
-        is_at_vacation: false,
-        current_want: {
-            type: null,
-            item: null,
-            appearTime: null,
-            pendingFulfilled: null,
-            next_refresh_ms: new Date().getTime() + random(5000, 30000),
-        },
-        should_care_increase: true,
-        used_toilet: 0,
-        is_potty_trained: false,
-        current_rabbit_hole: {
-            name: false,
-            endTime: false,
-        },
-        is_revived_once: false,
-        is_ghost: false,
-        last_eaten: [],
-        has_toothache: false,
-        favorites: {},
-
-        // skill points
-        current_expression: 0,
-        current_logic: 0,
-        current_endurance: 0,
-
-        // school class visits
-        schoolClassesToday: 0,
-        lastSchoolClassLimitReset: Date.now(),
-        has_received_school_invite: false,
-
-        // gender
-        gender: randomFromArray(App.constants.GENDERS.slice(0, 3)),
-    }
+    stats = PocketPetOffline.createStats(Date.now(), random, App.constants.GENDERS);
     friends = [];
     family = [];
     deceasedPredecessors = [];
@@ -563,40 +458,8 @@ class PetDefinition {
     }
 
     getNextAutomaticBirthdayDate(){
-        const getLifeStageTotalHours = (lifeStage) => {
-            const autoAgeHours = {
-                [PetDefinition.LIFE_STAGE.baby]: App.constants.AUTO_AGE_HOURS_BABY,
-                [PetDefinition.LIFE_STAGE.child]: App.constants.AUTO_AGE_HOURS_CHILD,
-                [PetDefinition.LIFE_STAGE.teen]: App.constants.AUTO_AGE_HOURS_TEEN,
-                [PetDefinition.LIFE_STAGE.adult]: App.constants.AUTO_AGE_HOURS_ADULT
-            };
-
-            const lifeStages = [
-                PetDefinition.LIFE_STAGE.baby,
-                PetDefinition.LIFE_STAGE.child,
-                PetDefinition.LIFE_STAGE.teen,
-                PetDefinition.LIFE_STAGE.adult,
-            ];
-
-            let total = 0;
-            for(const code of lifeStages){
-                const hours = autoAgeHours[code];
-                if(!hours) break;
-                total += hours;
-                if(code === lifeStage) break;
-            }
-            return total;
-        }
-
-        const m = moment(this.birthday);
-        switch(this.lifeStage){
-            case PetDefinition.LIFE_STAGE.baby:
-            case PetDefinition.LIFE_STAGE.child:
-            case PetDefinition.LIFE_STAGE.teen:
-            case PetDefinition.LIFE_STAGE.adult:
-                return m.add(getLifeStageTotalHours(this.lifeStage), 'hours');
-        }
-        return false;
+        const birthday = PocketPetOffline.nextBirthday(this.lifeStage, this.birthday);
+        return birthday === false ? false : moment(birthday);
     }
 
     ageUp(isNpc){
@@ -624,54 +487,13 @@ class PetDefinition {
     }
 
     getPossibleEvolutions(isNpc, returnAll){
-        const { bounds, ratings } = App.constants.SKILL_EVOLUTION_EFFECTIVENESS;
-
-        const careRating = !isNpc ? this.stats.current_care : random(1, 3);
-        let possibleEvolutions = GROWTH_CHART[this.sprite];
-        if(!possibleEvolutions) { // get random pet def's evolution in the same life stage
-            const randomSameAgePet = App?.getRandomPetDef?.(this.lifeStage);
-            possibleEvolutions = GROWTH_CHART[randomSameAgePet?.sprite];
-        }
-        if(!possibleEvolutions) { // fallback to fully random character evolution
-            possibleEvolutions = GROWTH_CHART[randomFromArray(Object.keys(GROWTH_CHART))]
-        }
-
-        if(returnAll) return possibleEvolutions;
-
-        const skills =  {
-            endurance: this.stats.current_endurance,
-            logic: this.stats.current_logic,
-            expression: this.stats.current_expression,
-        }
-        const topSkill = Object.entries(skills).reduce((best, [key, value]) => {
-            if (value <= bounds) return best;
-            return !best || value > best[1] ? [key, value] : best;
-        }, null)?.[0];
-
-        let finalRating = careRating;
-        if(careRating > 1 && App.settings.skillsAffectingEvolution){
-            const topSkillRating = ratings[topSkill];
-            if(topSkillRating) finalRating = topSkillRating;
-        }
-
-        switch(this.lifeStage){
-            case PetDefinition.LIFE_STAGE.adult:
-                // prevent npcs from aging up to elders when unless player is an elder
-                if(
-                    isNpc &&
-                    App.petDefinition?.getLifeStage() !== PetDefinition.LIFE_STAGE.elder
-                ) return false;
-                return [possibleEvolutions[0]];
-            case PetDefinition.LIFE_STAGE.baby:
-            case PetDefinition.LIFE_STAGE.child:
-            case PetDefinition.LIFE_STAGE.teen:
-                switch(finalRating){
-                    case 1: return [possibleEvolutions[0]]; // low care, endurance skill
-                    case 3: return [possibleEvolutions[2]]; // high care, expression skill
-                    default: return [possibleEvolutions[1]]; // default medium care, logic skill
-                }
-            default: return false;
-        }
+        return PocketPetOffline.evolveChoices(this, App.settings, random, {
+            npc: Boolean(isNpc),
+            playerStage: App.petDefinition?.getLifeStage(),
+            all: Boolean(returnAll),
+            stage: this.lifeStage,
+            fallbackSprite: () => App.getRandomPetDef(this.lifeStage)?.sprite,
+        });
     }
 
     addFriend(friendDef, friendship){
@@ -843,9 +665,7 @@ class PetDefinition {
         return "Unknown";
     }
     adjustCare(add){
-        if(add) this.stats.current_care += 1;
-        else this.stats.current_care -= 1;
-        this.stats.current_care = clamp(this.stats.current_care, 1, this.stats.max_care);
+        PocketPetOffline.adjustCare(this.stats, add ? 1 : -1);
     }
     getCharHash(){
         const sprite = this.sprite.split('/').at(-1) || this.sprite;
@@ -855,40 +675,13 @@ class PetDefinition {
         return this?.traits?.includes?.(key)
     }
     developTrait(traitKey, ignoreCountLimitation){
-        if(!this) return;
+        const trait = traitKey || PocketPetOffline.chooseTrait(
+            this.traits, random, ignoreCountLimitation, App.definitions.traits
+        );
+        if(!trait) return console.warn('Could not generate new trait:', traitKey || trait);
 
-        const traitKeys = Object.keys(App.definitions.traits);
-
-        const currentTraitsDefinitions = this.traits.map(trait => App.definitions.traits[trait]);
-
-        const incompatibleTraits = currentTraitsDefinitions
-            .filter(trait => trait.opposite)
-            .flatMap(trait => trait.opposite);
-
-        const getRandomTrait = () => {
-            if(!ignoreCountLimitation && this.traits.length >= 5) return false;
-
-            for(let i = 0; i < 9999; i++){
-                const randomTrait = randomFromArray(traitKeys);
-
-                const traitDefinition = App.definitions.traits[randomTrait];
-                if(traitDefinition.noRandomDevelopment) continue;
-
-                if(
-                    !this.hasTrait(randomTrait) &&
-                    !incompatibleTraits.includes(randomTrait)
-                ) return randomTrait;
-            }
-            return false;
-        }
-
-        const randomTrait = getRandomTrait();
-        if(!randomTrait) return console.warn('Could not generate new trait.');
-
-
-        this.traits.push(traitKey || randomTrait);
-
-        console.log(this, 'Developed new trait:', traitKey || randomTrait);
+        this.traits.push(trait);
+        console.log(this, 'Developed new trait:', trait);
     }
     removeTrait(traitName){
         const traitIndex = this.traits?.indexOf(traitName);
@@ -1007,11 +800,7 @@ class PetDefinition {
     }
 
     static getLifeStage(sprite){
-        if(PET_BABY_CHARACTERS.some(char => char === sprite)) return PetDefinition.LIFE_STAGE.baby;
-        else if(PET_TEEN_CHARACTERS.some(char => char === sprite)) return PetDefinition.LIFE_STAGE.teen;
-        else if(PET_CHILD_CHARACTERS.some(char => char === sprite)) return PetDefinition.LIFE_STAGE.child;
-        else if(PET_ELDER_CHARACTERS.some(char => char === sprite)) return PetDefinition.LIFE_STAGE.elder;
-        return PetDefinition.LIFE_STAGE.adult;
+        return PocketPetOffline.getLifeStage(sprite);
     }
     static getLifeStageLabel(lifeStage){
         let age;
@@ -1057,13 +846,7 @@ class PetDefinition {
         return current;
     }
 
-    static LIFE_STAGE = {
-        baby: 0,
-        child: 0.5,
-        teen: 1,
-        adult: 2,
-        elder: 3,
-    }
+    static LIFE_STAGE = PocketPetOffline.lifeStages;
 
     static GHOST_TYPE = {
         angel: 1,

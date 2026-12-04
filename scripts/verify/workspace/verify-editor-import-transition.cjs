@@ -199,8 +199,15 @@ async function main() {
   f.editor.renderEditor({ animateUpdate: true });
   assert.equal(f.animations.length, 2, "Evidence-only changes remain still");
 
-  // Earlier imported dates can change cumulative card totals without changing clocks.
   f.setEnd("20:40", "2026-11-19");
+  f.editor.renderEditor({ animateUpdate: true });
+  assert.equal(
+    f.animations.length,
+    2,
+    "Changes to earlier dates leave the current editor still",
+  );
+
+  f.setEnd("21:10");
   f.editor.renderEditor({ animateUpdate: true });
   assert.equal(f.animations.length, 3);
   const cancelled = f.animations.at(-1);
@@ -275,7 +282,7 @@ async function main() {
   );
   assert.match(read("assets/js/app.js"), /lifecycle\.defer\(disposeEditor\)/);
   console.log(
-    "Editor import fade verified: content changes, cumulative totals, no-op imports, outgoing/incoming phases, navigation, rapid imports, hidden views and disposal without a browser.",
+    "Editor import fade verified: content changes, earlier dates, no-op imports, outgoing/incoming phases, navigation, rapid imports, hidden views and disposal without a browser.",
   );
 }
 main().catch((error) => {

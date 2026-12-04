@@ -365,15 +365,6 @@ WorkTimeApp.data.locales["ko"] = {
   "copy.40f72eec32":
     '</strong></span><span data-hint-text="출근일수">출근일수 <strong>',
   "copy.1b7f2b55c6": " 일</strong></span>",
-  "copy.50aa76c3d6":
-    '입사 <strong id="employmentDays" data-number-motion></strong> 일째',
-  "copy.832d2d0de2":
-    '입사까지 <strong id="employmentDays" data-number-motion></strong> 일',
-  "copy.d7021307fb": '</div><div class="preview-period"><span>이달 누계: ',
-  "copy.b56be66296": "  월 ",
-  "copy.a9f1b3b8b8": " </span>",
-  "copy.6b11e50b8e":
-    '</div><div class="preview-totals"><span>예정<span class="preview-values"><strong id="expectedHours" data-number-motion></strong></span></span><span>실제<span class="preview-values"><strong id="workedHours" data-number-motion></strong></span></span><span>평균 초과<strong id="previewAverage" data-number-motion></strong></span></div>',
   "copy.8912376175": "종일 휴가",
   "copy.7697b2ac1b": "휴가 추가",
   "copy.8ba84f76ec": " 시간. 클릭하여 편집.",
@@ -858,9 +849,6 @@ WorkTimeApp.data.locales["ko"] = {
   "copy.5cb9bad7c9": "근무 기록",
   "copy.18f4734a91":
     "에서 ‘복원’으로 변환된 백업을 가져오세요. 기록, 일정, 가져오기 내역을 확인할 때까지 원본을 보관하세요.",
-  "editor.through": "이달 누계: {date}",
-  "editor.anniversary": "입사 {count}일째",
-  "editor.startsIn": "입사까지 {count}일",
   "summary.planned": "초과근무 예정: {count}일",
   "calendar.summary": "이번 달: 완료 {complete}일 · 미완료 {pending}일",
   "import.summary": "기록 {records}개 · 경고 {warnings}개 · 충돌 {conflicts}개",

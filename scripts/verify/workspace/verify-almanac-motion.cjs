@@ -160,8 +160,6 @@ function setup() {
     disposed: false,
     date: "2027-01-01",
     active: "almanac",
-    pinnedGameTab: "pocket-pet",
-    pinnedGameId: "game-pocket-pet",
     selectedDateView: "almanac",
     defaultDateView: "festivals",
     dateViews: ["festivals", "history", "almanac"],

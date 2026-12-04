@@ -19,7 +19,6 @@ export interface SidebarView {
     rows: Row[];
     source: string;
   };
-  scope: Row[];
 }
 export const sidebar = controllerState<{ value?: SidebarView }>({});
 export function renderAnalysisSidebar(view: SidebarView) {

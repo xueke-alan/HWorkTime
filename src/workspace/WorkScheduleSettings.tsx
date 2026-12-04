@@ -7,7 +7,7 @@ import Select from "../components/Select";
 import TimeInput, { type TimeInputHandle } from "../components/TimeInput";
 import TimeRange from "../components/TimeRange";
 import { useTimeRange } from "../components/time-range";
-import { AdjustmentsPlusIcon, CheckIcon, ClockEditIcon } from "../tabler-icons";
+import { AdjustmentsPlusIcon, ClockEditIcon } from "../tabler-icons";
 import { NumberField } from "./number-field";
 import {
   scheduleRangeChoice,
@@ -15,13 +15,6 @@ import {
   type ScheduleRangeChoice,
 } from "./schedule-range-choice";
 import BreakFields from "./views/BreakFields";
-import { usePreference } from "./PreferenceFields";
-import { SwitchField } from "./SwitchField";
-import { SettingsCheckIcon } from "../tabler-icons";
-
-const currentOvertimeApplication = () =>
-  WorkTimeApp.services.preferences.page.state.overtimeApplicationEnabled !==
-  false;
 
 const requirements = [
   ["0天", "copy.2c342e954b"],
@@ -34,11 +27,6 @@ const requirements = [
 export default function WorkScheduleSettings() {
   useLanguage();
   const { t } = WorkTimeApp.i18n;
-  const application = usePreference(
-    "overtimeApplicationEnabled",
-    currentOvertimeApplication,
-    WorkTimeApp.services.preferences.page.saveOvertimeApplicationEnabled,
-  );
   const { value: range, disabled: rangeDisabled } = useScheduleRangeChoice();
   const form = useRef<HTMLFormElement>(null);
   const startTime = useRef<TimeInputHandle>(null);
@@ -150,7 +138,6 @@ export default function WorkScheduleSettings() {
               type="primary"
               size="large"
               autoInsertSpace={false}
-              icon={<CheckIcon />}
             >
               {t("settings.confirmSchedule")}
             </Btn>
@@ -202,34 +189,6 @@ export default function WorkScheduleSettings() {
         </fieldset>
         <div id="overtimeRequirementsError" className="warnings" role="alert" />
       </form>
-      <hr className="settings-content-divider" data-sidebar-motion-group="" />
-      <section
-        aria-labelledby="workOtherSettingsTitle"
-        data-sidebar-motion-group=""
-      >
-        <h3 id="workOtherSettingsTitle">
-          <SettingsCheckIcon size={20} />
-          <span>{t("settings.other")}</span>
-        </h3>
-        <div className="work-other-settings-row">
-          <label
-            id="overtimeApplicationEnabledLabel"
-            htmlFor="overtimeApplicationEnabledSwitch"
-          >
-            {t("settings.overtimeApplicationEnabled")}
-          </label>
-          <SwitchField
-            id="overtimeApplicationEnabled"
-            labelId="overtimeApplicationEnabledLabel"
-            checked={application.value}
-            disabled={application.busy}
-            onChange={(value) => void application.save(value)}
-          />
-        </div>
-        <p className="warnings" role="status">
-          {application.failed && t("copy.121c73541e")}
-        </p>
-      </section>
     </div>
   );
 }

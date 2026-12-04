@@ -907,140 +907,41 @@ class Pet extends Object2d {
     statsManager(isOfflineProgression, hour = App.hour){
         if(!this.isMainPet || this.stats.is_dead) return;
 
-        let stats = this.stats;
-        const previousStats = Object.assign({}, this.stats);
-        const { hasTrait } = this.petDefinition;
-
-        let depletion_mult = 1, offlineAndIsNight = false;
-        if(isOfflineProgression){
-            depletion_mult = 0.25;
-
-            if(App.isSleepHour(hour)){
-                offlineAndIsNight = true;
-                depletion_mult = 0.05;
+        const { stats, petDefinition } = this;
+        const previousStats = !isOfflineProgression && { ...stats };
+        if(!isOfflineProgression) this.attemptMisbehave();
+        const effects = PocketPetOffline.step(
+            stats, (name) => petDefinition.hasTrait(name), petDefinition.lifeStage, hour, {
+                offline: Boolean(isOfflineProgression),
+                offset: App.settings.sleepingHoursOffset,
+                atHome: () => App.currentScene === App.scene.home,
+                useToilet: !isOfflineProgression
+                    ? () => App.queueEvent(() => Activities.poop(true), 'poop')
+                    : undefined,
+                leftDaycare: !isOfflineProgression ? () => Activities.stayAtParents(true) : undefined,
+                afterNeeds: (needs) => {
+                    App.temp.sessionCareRatingReduceCooldownTicks ??= 0;
+                    if(!previousStats) return;
+                    for(const name of needs){
+                        if(previousStats[name] !== 0 && stats[name] === 0){
+                            App.temp.sessionCareRatingReduceCooldownTicks--;
+                            if(App.temp.sessionCareRatingReduceCooldownTicks <= 0){
+                                App.temp.sessionCareRatingReduceCooldownTicks = 2;
+                                petDefinition.adjustCare(false);
+                                stats.current_discipline -= random(2, 5);
+                            }
+                        }
+                    }
+                },
             }
-
-            if(hasTrait('independent')) depletion_mult *= 0.8;
-            if(hasTrait('clingy')) depletion_mult *= 1.2;
-        } else {
-            this.attemptMisbehave();
-        }
-
-        switch(this.petDefinition.lifeStage){
-            case PetDefinition.LIFE_STAGE.baby: depletion_mult *= 1.65; break;
-            case PetDefinition.LIFE_STAGE.child: depletion_mult *= 1.46; break;
-            case PetDefinition.LIFE_STAGE.teen: depletion_mult *= 1.3; break;
-        }
-
-        if(this.stats.is_at_parents){
-            if((hour < App.constants.PARENT_DAYCARE_START || hour >= App.constants.PARENT_DAYCARE_END)){
-                if(!isOfflineProgression) {
-                    Activities.stayAtParents(true);
-                }
-                this.stats.is_at_parents = false;
-            }
-        }
-        if(!offlineAndIsNight && this.stats.is_at_parents) depletion_mult = -0.1;
-
-        if(this.stats.is_at_vacation) depletion_mult = -0.1;
-
-        let hunger_depletion_rate = stats.hunger_depletion_rate * depletion_mult;
-        if(hasTrait('lightEater')) hunger_depletion_rate *= 0.5;
-        if(hasTrait('voraciousHunger')) hunger_depletion_rate *= 1.5;
-
-        let sleep_depletion_rate = stats.sleep_depletion_rate * depletion_mult;
-        if(hasTrait('deepSleeper')) sleep_depletion_rate *= 0.5;
-        if(hasTrait('restless')) sleep_depletion_rate *= 1.5;
-
-        let fun_depletion_rate = stats.fun_depletion_rate * depletion_mult;
-        if(hasTrait('chill')) fun_depletion_rate *= 0.5;
-        if(hasTrait('playBurnout')) fun_depletion_rate *= 1.5;
-
-        let bladder_depletion_rate = stats.bladder_depletion_rate * depletion_mult;
-        if(hasTrait('ironBladder')) bladder_depletion_rate *= 0.5;
-        if(hasTrait('tinyTank')) bladder_depletion_rate *= 1.5;
-
-        let health_depletion_rate = stats.health_depletion_rate * depletion_mult;
-        if(hasTrait('germGuardian')) health_depletion_rate *= 0.5;
-
-        let cleanliness_depletion_rate = stats.cleanliness_depletion_rate * depletion_mult;
-        if(hasTrait('selfCleaning')) cleanliness_depletion_rate *= 0.5;
-        if(hasTrait('dustMagnet')) cleanliness_depletion_rate *= 1.5;
-
-        let discipline_depletion_rate = this.stats.is_at_vacation ? 0 : stats.discipline_depletion_rate;
-        let max_death_tick = stats.max_death_tick;
-        switch(this.petDefinition.lifeStage){
-            case PetDefinition.LIFE_STAGE.baby:
-                max_death_tick = stats.baby_max_death_tick;
-                break;
-            case PetDefinition.LIFE_STAGE.child:
-                max_death_tick = stats.child_max_death_tick;
-                break;
-            case PetDefinition.LIFE_STAGE.teen:
-                max_death_tick = stats.teen_max_death_tick;
-                break;
-        }
-
-        if(isOfflineProgression){
-            // health_depletion_rate = 0;
-            sleep_depletion_rate /= 2;
-        }
-
-        // sleeping case
-        if(this.stats.is_sleeping || offlineAndIsNight){
-            // fun_depletion_rate = 0;
-            // hunger_depletion_rate = 0;
-
-            // health_depletion_rate = 0;
-
-            let sleepAdditionalDepletionMult = 1;
-            if(offlineAndIsNight) sleepAdditionalDepletionMult = 2;
-            sleep_depletion_rate = -stats.sleep_replenish_rate * sleepAdditionalDepletionMult;
-        }
-
-        // clamping between 0 and max
-        stats.current_hunger = clamp(stats.current_hunger, 0, stats.max_hunger);
-        stats.current_sleep = clamp(stats.current_sleep, 0, stats.max_sleep);
-        stats.current_fun = clamp(stats.current_fun, 0, stats.max_fun);
-        stats.current_bladder = clamp(stats.current_bladder, 0, stats.max_bladder);
-        stats.current_health = clamp(stats.current_health, 0, stats.max_health);
-        stats.current_cleanliness = clamp(stats.current_cleanliness, 0, stats.max_cleanliness);
-        stats.current_discipline = clamp(stats.current_discipline, 0, stats.max_discipline);
-
-        // depletion
-        stats.current_hunger -= hunger_depletion_rate;
-        if(stats.current_hunger <= 0){
-            stats.current_hunger = 0;
-            // console.log('dead?');
-        }
-        stats.current_sleep -= sleep_depletion_rate;
-        if(stats.current_sleep <= 0){
-            stats.current_sleep = 0;
-            if(App.currentScene === App.scene.home){
-                this.stats.is_sleeping = true;
-            }
-        }
-        stats.current_fun -= fun_depletion_rate;
-        if(stats.current_fun <= 0){
-            stats.current_fun = 0;
-            // console.log('All my friends no fun?');
-        }
-        if(hasTrait('depressed')){
-            stats.current_fun = 0;
-        }
-        stats.current_bladder -= bladder_depletion_rate;
-        if(stats.current_bladder <= 0){
-            stats.current_bladder = stats.max_bladder;
-            if(!stats.is_potty_trained){
-                if(!this.stats.has_poop_out) this.stats.has_poop_out = 1;
-                else this.stats.has_poop_out += 1;
-            }
-            else if(!isOfflineProgression) {
-                App.queueEvent(() => {
-                    Activities.poop(true);
-                }, 'poop');
-            }
-        }
+        );
+        this.paintStats(effects);
+    }
+    paintStats(effects){
+        const { stats, petDefinition } = this;
+        const hasTrait = (name) => petDefinition.hasTrait(name);
+        const dirty = effects?.dirty ?? stats.current_cleanliness <= 25;
+        const maxDeathTick = effects?.maxDeathTick ?? PocketPetOffline.deathLimit(stats, petDefinition.lifeStage);
         // spawning poop objects
         const spawnedPoopObjects = App.drawer.selectObjects('poop');
         const poopObjectsToBeSpawned = this.stats.has_poop_out - spawnedPoopObjects.length;
@@ -1065,87 +966,8 @@ class Pet extends Object2d {
         }
 
         this.needsToiletOverlay.hidden = stats.current_bladder > stats.max_bladder / 4;
-        stats.current_cleanliness -= cleanliness_depletion_rate;
-        if(stats.current_cleanliness <= 0){
-            stats.current_cleanliness = 0;
-        }
-        if(stats.current_cleanliness <= 25){
-            this.dirtyOverlay.hidden = false;
-        } else {
-            this.dirtyOverlay.hidden = true;
-        }
-        if(this.stats.has_poop_out || !this.dirtyOverlay.hidden){ // gradually decrease health if poop is nearby or dirty
-            stats.current_health -= health_depletion_rate * stats.health_depletion_mult;
-            stats.current_cleanliness -= cleanliness_depletion_rate * stats.cleanliness_depletion_mult;
-        }
-        if(stats.current_health <= 0){
-            stats.current_health = 0;
-            // console.log('dead of sickness?');
-        }
-
-        stats.current_discipline -= discipline_depletion_rate;
-        if(stats.current_discipline <= 0){
-            stats.current_discipline = 0;
-            if(!this.petDefinition.hasTrait('proper')){
-                stats.is_misbehaving = true;
-            }
-        }
-
-        if(stats.current_health <= 0 &&
-            stats.current_cleanliness <= 0 &&
-            stats.current_fun <= 0 &&
-            stats.current_hunger <= 0 &&
-            !stats.is_ghost
-        ) stats.current_death_tick -= stats.death_tick_rate;
-        else stats.current_death_tick = max_death_tick;
-
-        if(stats.current_death_tick <= 0){
-            App.pet.stats.is_dead = true;
-        }
-        this.sicknessOverlay.hidden = stats.current_death_tick >= max_death_tick / 2;
-
-        // care rating check
-        if(App.temp.sessionCareRatingReduceCooldownTicks == null){
-            App.temp.sessionCareRatingReduceCooldownTicks = 0;
-        }
-        const careAffectingStats = [
-            'current_health',
-            'current_fun',
-            'current_hunger',
-            'current_cleanliness',
-        ]
-        careAffectingStats.forEach(statName => {
-            // decreasing
-            if(
-                previousStats[statName] != 0
-                && this.stats[statName] == 0
-                && !isOfflineProgression
-            ) {
-                App.temp.sessionCareRatingReduceCooldownTicks--;
-                if(App.temp.sessionCareRatingReduceCooldownTicks <= 0){
-                    App.temp.sessionCareRatingReduceCooldownTicks = 2;
-                    this.petDefinition.adjustCare(false);
-                    stats.current_discipline -= random(2, 5);
-                }
-            }
-        })
-        const areAllStatsEmpty = careAffectingStats.every(statName => this.stats[statName] <= 0);
-        if(areAllStatsEmpty){
-            this.stats.current_care = 1;
-            this.petDefinition.adjustCare(false);
-        }
-        // increasing
-        const careIncreaseThreshold = this.stats.hunger_satisfaction || 85; // this value is based on lowest satisfaction stat
-        const eligibleForCareIncrease = careAffectingStats.every(statName => this.stats[statName] > careIncreaseThreshold);
-        const shouldResetCareIncreaseFlag = careAffectingStats.some(statName => this.stats[statName] < 65);
-        if(eligibleForCareIncrease){
-            if(this.stats.should_care_increase){
-                this.stats.should_care_increase = false;
-                this.petDefinition.adjustCare(true);
-            }
-        } else if(shouldResetCareIncreaseFlag) {
-            this.stats.should_care_increase = true;
-        }
+        this.dirtyOverlay.hidden = !dirty;
+        this.sicknessOverlay.hidden = stats.current_death_tick >= maxDeathTick / 2;
 
         // moodlets
         const hasGrumpyTrait = hasTrait('grumpy');
@@ -1155,9 +977,6 @@ class Pet extends Object2d {
 
         let sleep_min_desire = stats.sleep_min_desire;
         if(hasGrumpyTrait) sleep_min_desire *= 2;
-
-        let fun_min_desire = stats.fun_min_desire;
-        if(hasGrumpyTrait) fun_min_desire *= 1.8;
 
         this.triggerMoodlet(
             stats.current_hunger,
@@ -1169,11 +988,11 @@ class Pet extends Object2d {
             sleep_min_desire, 'sleepy',
             stats.sleep_satisfaction, 'rested'
         );
-        this.triggerMoodlet(
-            stats.current_fun,
-            fun_min_desire, 'bored',
-            stats.fun_satisfaction, 'amused'
-        );
+        const mood = PocketPetOffline.moodLevel(stats, hasTrait);
+        if(mood === 'bored') this.addMoodlet('bored');
+        else this.removeMoodlet('bored');
+        if(mood === 'amused') this.addMoodlet('amused');
+        else this.removeMoodlet('amused');
         if(stats.has_toothache) {
             this.addMoodlet('sick');
         } else {
@@ -1458,32 +1277,6 @@ class Pet extends Object2d {
             this.statsManager();
         }
     }
-    simulateOfflineProgression(elapsedTime){
-        this.isMainPet = true;
-        // getting caught up with the stats simulation
-        // since pets call statsManager twice each seconds
-        // we are going to simulate that by approximating
-        // deprecated: (max offline progression is 12 hours)
-        // (max offline progression is 7 days)
-
-        const { MAX_OFFLINE_PROGRESSION_SECS } = App.constants;
-
-        const startTime = Date.now();
-        let iterations = Math.floor(clamp(elapsedTime / 1000, 0, MAX_OFFLINE_PROGRESSION_SECS) * 2);
-        for(let i = 0; i < iterations; i++){
-            elapsedTime -= 500;
-            let date = new Date(startTime - elapsedTime);
-            let hour = date.getHours();
-
-            // supplying hour because from 22:00 to 9:00 the starts will
-            // drop much slower and pet will get sleep
-            if(this.stats.is_egg){
-                this.handleEgg();
-                continue;
-            }
-            this.statsManager(true, hour);
-        }
-    }
     ageUp(){
         this.petDefinition.ageUp()
         this.recreateAsMainPet();
@@ -1537,14 +1330,31 @@ class Pet extends Object2d {
         App.petDefinition.maxStats();
     }
     showCurrentWant(withName){
-        if(this.stats.current_want.type){
-            this.showThought(this.stats.current_want.type, this.stats.current_want.item);
+        const { type, item } = this.stats.current_want;
+        if (!type) return;
 
-            if(withName){
-                const display = App.displayMessageBubble(this.petDefinition.getWantName());
-                setTimeout(() => display.close(), 3500);
-            }
-        }
+        const bubble = this.showThought(type, item);
+        bubble.openWantName = () => {
+            const want = this.stats.current_want;
+            if (want.type !== type || want.item !== item) return false;
+
+            const previous = this.wantNameDisplay;
+            if (previous?.display.isConnected && previous.type === type && previous.item === item)
+                return true;
+
+            previous?.display.remove();
+            const friendName = type === App.constants.WANT_TYPES.playdate
+                && this.petDefinition.friends?.at(item)?.name;
+            const display = App.displayMessageBubble(this.petDefinition.getWantName(), "", undefined, {
+                literal: Boolean(friendName),
+            });
+            this.wantNameDisplay = { type, item, display };
+            setTimeout(() => {
+                if (display.isConnected) display.close();
+            }, 3500);
+            return true;
+        };
+        if (withName) bubble.openWantName();
     }
     showThought(type, item, disappearDelay = 5000){
         const bubble = new Object2d({
@@ -1695,6 +1505,7 @@ class Pet extends Object2d {
             bubble.shouldFadeout = true;
             setTimeout(() => bubble.removeObject(), 1000);
         }, disappearDelay);
+        return bubble;
     }
     setLocalZBasedOnSelf(otherObject, matchBase = true){
         // @deprecated

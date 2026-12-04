@@ -1,16 +1,20 @@
 "use strict";
 const PocketLanguage = (() => {
   const normalize = (text) => text.trim().replace(/\s+/g, " ").toLowerCase();
+  const storyWordPrefix = "story.word.";
+  const storyPhrasePrefix = "story.phrase.";
+  const storySentencePrefix = "story.sentence.";
+  const escape = (s) => s.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, "\\$&");
   function translator(
     { dictionary = {}, reviewed = {} },
     names = () => [],
     locale = "zh-CN",
   ) {
     const entries = new Map();
-    const chinese = locale.startsWith("zh-");
     for (const source of [dictionary, reviewed]) {
       const preserveValues = source === reviewed;
       for (const [label, entry] of Object.entries(source)) {
+        if (label.startsWith("story.")) continue;
         const translation = entry?.replace(/▁/g, "");
         if (
           !translation ||
@@ -33,7 +37,6 @@ const PocketLanguage = (() => {
         !parts.some((p) => /\b[a-z]{2,}\b/.test(p))
       )
         continue;
-      const escape = (s) => s.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, "\\$&");
       patterns.push({
         parts,
         re: new RegExp("^" + parts.map(escape).join("(.+?)") + "$", "i"),
@@ -49,9 +52,10 @@ const PocketLanguage = (() => {
       ja: { d: "日", h: "時間", m: "分", s: "秒" },
       ko: { d: "일", h: "시간", m: "분", s: "초" },
     }[locale];
-    return (value, { letter = false } = {}) => {
+    return (value, { protectExactName = true } = {}) => {
       const text = value.trim().replace(/\s+/g, " ");
-      if (!/[a-z]/i.test(text) || names().includes(text)) return value;
+      if (!/[a-z]/i.test(text) || (protectExactName && names().includes(text)))
+        return value;
       let result = words.get(normalize(text));
       const mission = /^(.*?) (\d+) times?\.$/i.exec(text);
       if (!result && mission && words.has(normalize(mission[1]))) {
@@ -110,32 +114,207 @@ const PocketLanguage = (() => {
           break;
         }
       }
-      // StoryGen composes letters from a Markov word chain. Leave the chain
-      // and scoring in English and render its vocabulary only at display time.
-      if (letter && chinese && !result && /^[a-z][a-z ’',.!?-]+$/i.test(text)) {
-        const tokens = text.match(/[a-z]+(?:[’'][a-z]+)*/gi) || [];
-        if (
-          tokens.length > 1 &&
-          tokens.every((t) => words.has(normalize(t)) || names().includes(t))
-        )
-          result = text
-            .replace(/[a-z]+(?:[’'][a-z]+)*/gi, (t) =>
-              names().includes(t) ? t : words.get(normalize(t)),
-            )
-            .replace(/ +/g, "");
-      }
       return result ? value.replace(value.trim(), () => result) : value;
     };
   }
+
+  function storyInterpreter(phrases, frames, glossary, locale) {
+    const slot = /\{(who|thing|place|clause)\}/g;
+    const rules = [...frames]
+      .map(([pattern, translation]) => ({
+        pattern: new RegExp(
+          "^" +
+            pattern
+              .split(slot)
+              .map((part, i) => (i % 2 ? `(?<${part}>.+?)` : escape(part)))
+              .join("") +
+            "$",
+          "di",
+        ),
+        translation,
+        specificity: pattern.replace(slot, "").length,
+      }))
+      .sort((a, b) => b.specificity - a.specificity);
+    const phrasePattern = new RegExp(
+      `(?<![\\p{L}\\p{N}_’'-])(?:${[...phrases.keys()]
+        .sort((a, b) => b.length - a.length)
+        .map(escape)
+        .join("|")})(?![\\p{L}\\p{N}_’'-])`,
+      "giu",
+    );
+    const pronouns = new Set(["i", "you", "he", "she", "we", "they", "it"]);
+    const ending =
+      locale.startsWith("zh-") || locale === "ja"
+        ? { ".": "。", "?": "？", "!": "！" }
+        : {};
+
+    return (line, names) => {
+      const original = line.trim();
+      const tokens = original.replace(/[’]/g, "'").replace(/\s+/g, " ");
+      const [, body, mark] = /^(.*?)([.?!]?)$/u.exec(tokens);
+      const protectedPhrase = (value) =>
+        names.some(({ contains }) => contains.test(value));
+      const resolvePhrase = (value) => {
+        const key = normalize(value);
+        return protectedPhrase(value) ? value : phrases.get(key);
+      };
+      const translate = (value, depth = 0) => {
+        for (const rule of rules) {
+          const match = rule.pattern.exec(value);
+          if (!match) continue;
+          // Leave the literal part of the template alone if it matches a name.
+          const fixed = [
+            ...Object.values(match.indices.groups ?? {}),
+          ].reduceRight(
+            (rest, [start, end]) =>
+              rest.slice(0, start) + " " + rest.slice(end),
+            value,
+          );
+          if (protectedPhrase(fixed)) continue;
+          const values = {};
+          for (const [role, capture] of Object.entries(match.groups ?? {})) {
+            const key = normalize(capture);
+            const phrase = resolvePhrase(capture);
+            if (role === "who") {
+              values[role] = names.some(({ whole }) => whole.test(capture))
+                ? capture
+                : pronouns.has(key)
+                  ? glossary.get(key)?.split("／")[0]
+                  : undefined;
+            } else if (role === "clause") {
+              values[role] = depth === 0 ? translate(capture, 1) : phrase;
+            } else {
+              values[role] =
+                phrase ?? glossary.get(key.replace(/^(?:an? |the )/, ""));
+            }
+          }
+          if (Object.values(values).some((part) => !part)) continue;
+          return rule.translation.replace(
+            /\{(\w+)(?::([^/}]+)\/([^}]+))?\}/g,
+            (_, role, closed, open) => {
+              const part = values[role];
+              if (!closed) return part;
+              const code = part.charCodeAt(part.length - 1) - 0xac00;
+              return (
+                part + (code >= 0 && code < 11172 && code % 28 ? closed : open)
+              );
+            },
+          );
+        }
+        return resolvePhrase(value);
+      };
+      const full = translate(body);
+      if (full && full !== body) return full + (ending[mark] ?? mark);
+      const protectedRanges = names.flatMap(({ contains }) =>
+        Array.from(tokens.matchAll(new RegExp(contains, "giu")), (match) => [
+          match.index,
+          match.index + match[0].length,
+        ]),
+      );
+      const partial = tokens.replace(phrasePattern, (phrase, index) =>
+        protectedRanges.some(
+          ([start, end]) => index < end && index + phrase.length > start,
+        )
+          ? phrase
+          : phrases.get(normalize(phrase)),
+      );
+      return partial === tokens ? original : partial;
+    };
+  }
+
+  function storyRenderer(reviewed = {}, names = () => [], locale = "en") {
+    const entries = Object.entries(reviewed);
+    const select = (prefix) =>
+      new Map(
+        entries
+          .filter(([key]) => key.startsWith(prefix))
+          .map(([key, meaning]) => [key.slice(prefix.length), meaning]),
+      );
+    const glossary = select(storyWordPrefix);
+    const phrases = select(storyPhrasePrefix);
+    const frames = select(storySentencePrefix);
+    const interpret =
+      frames.size || phrases.size
+        ? storyInterpreter(phrases, frames, glossary, locale)
+        : null;
+    const storyWord = /([\p{L}\p{M}\p{N}_]+(?:[’'\-][\p{L}\p{M}\p{N}_]+)*)/gu;
+    return (
+      element,
+      value,
+      { sentence = false, protectedText = [], speakers = [] } = {},
+    ) => {
+      const text = String(value);
+      const characters = [...names(), ...speakers].filter(Boolean).map(String);
+      element.setAttribute("translate", "no");
+      element.classList.add("pocket-story-text");
+      element.replaceChildren();
+      if (sentence && interpret) {
+        const protectedNames = characters.map((name) => {
+          const pattern = escape(name.replaceAll("’", "'"));
+          return {
+            contains: new RegExp(
+              `(?<![\\p{L}\\p{N}_])${pattern}(?![\\p{L}\\p{N}_])`,
+              "iu",
+            ),
+            whole: new RegExp(`^${pattern}$`, "iu"),
+          };
+        });
+        const lines = text.split(/\r?\n/u);
+        const translated = lines.map((line) => interpret(line, protectedNames));
+        if (translated.some((line, index) => line !== lines[index].trim())) {
+          element.append(text);
+          const meaning = element.ownerDocument.createElement("small");
+          meaning.className = "pocket-story-sentence";
+          meaning.lang = locale;
+          meaning.textContent = translated.join("\n");
+          element.append(meaning);
+          return;
+        }
+      }
+      const protectedWords = new Set(
+        [...characters, ...protectedText]
+          .filter(Boolean)
+          .flatMap((entry) => String(entry).match(storyWord) ?? [])
+          .map(normalize),
+      );
+      for (const [index, part] of text.split(storyWord).entries()) {
+        element.append(part);
+        if (index % 2 === 0) continue;
+        const key = normalize(part);
+        const meaning = glossary.get(key);
+        if (!meaning || protectedWords.has(key)) continue;
+        const hint = element.ownerDocument.createElement("small");
+        hint.className = "pocket-story-word-meaning";
+        hint.textContent = ` (${meaning})`;
+        element.append(hint);
+      }
+    };
+  }
+
+  function dialogPages(text, translate) {
+    const paragraph = document.createElement("template");
+    return text.split(/<br\s*\/?>/i).flatMap((line) => {
+      paragraph.innerHTML = translate(line);
+      const label = paragraph.content.textContent.trim().replace(/\s+/g, " ");
+      // Unspaced East Asian text needs a character limit to fit the dialog.
+      if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(label))
+        return label.match(/.{1,28}/gu) ?? [];
+      return label.match(/\S+(?: \S+){0,7}/g) ?? [];
+    });
+  }
+
   function install(translate) {
     const attributes = ["title", "aria-label", "placeholder"];
     const updateAttribute = (node, attribute) => {
+      if (node.closest('[translate="no"]')) return;
       const original = node.getAttribute(attribute);
       if (original === null) return;
       const translated = translate(original);
       if (translated !== original) node.setAttribute(attribute, translated);
     };
     const update = (node) => {
+      const element = node.nodeType === 1 ? node : node.parentElement;
+      if (element?.closest('[translate="no"]')) return;
       if (node.nodeType === 3) {
         const value = translate(node.nodeValue);
         if (value !== node.nodeValue) node.nodeValue = value;
@@ -163,5 +342,5 @@ const PocketLanguage = (() => {
       attributeFilter: attributes,
     });
   }
-  return { translator, install };
+  return { translator, storyRenderer, dialogPages, install };
 })();

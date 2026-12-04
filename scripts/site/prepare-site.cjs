@@ -1,6 +1,7 @@
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
+const { version } = require("../../package.json");
 const { bundleSite } = require("./bundle-site.cjs");
 const { checkMotionPolicy } = require("./check-motion-policy.cjs");
 const { versionSite } = require("./version-site.cjs");
@@ -99,8 +100,12 @@ function prepareSite(site) {
     path.join(site, "offline-shell.js"),
     require("../lib/offline-shell.cjs").offlineShell(site, {
       published: true,
-      version: require("../../package.json").version,
+      version,
     }),
+  );
+  fs.writeFileSync(
+    path.join(site, ".worktime-installed-version"),
+    JSON.stringify({ version }) + "\n",
   );
   fs.writeFileSync(path.join(site, ".nojekyll"), "");
   checkMotionPolicy(site);

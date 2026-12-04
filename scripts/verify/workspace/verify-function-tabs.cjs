@@ -134,6 +134,12 @@ for (const active of orderedIds) {
 const css = postcss.parse(
   fs.readFileSync(path.join(root, "src/styles/sidebar-layout.css"), "utf8"),
 );
+const workspace = postcss.parse(
+  fs.readFileSync(path.join(root, "src/styles/workspace.css"), "utf8"),
+);
+const pageLayout = postcss.parse(
+  fs.readFileSync(path.join(root, "assets/css/layout.css"), "utf8"),
+);
 const notices = postcss.parse(
   fs.readFileSync(path.join(root, "src/styles/notifications.css"), "utf8"),
 );
@@ -159,6 +165,41 @@ const drawerStrip = "body .editor.agenda-sidebar .agenda-drawer-grip";
 const drawerShadow = drawerStrip + "::before";
 const drawerBorder =
   "body .editor.agenda-sidebar .agenda-drawer-content-border";
+const sidebarWidths = [];
+workspace.walkDecls(/^--editor-sidebar-width(?:-limit)?$/, (decl) => {
+  sidebarWidths.push([
+    decl.prop,
+    decl.parent.parent.params,
+    decl.value.replace(/\s+/g, ""),
+  ]);
+});
+assert.deepEqual(sidebarWidths, [
+  ["--editor-sidebar-width", undefined, "290px"],
+  [
+    "--editor-sidebar-width",
+    "(min-width: 1151px)",
+    "min(clamp(300px,calc(3.125vw+250px),320px),clamp(280px,calc(100dvh-390px),320px),var(--editor-sidebar-width-limit,320px))",
+  ],
+  ["--editor-sidebar-width-limit", "(1150px < width <= 1920px)", "290px"],
+]);
+pageLayout.walkDecls("--editor-sidebar-width", () => {
+  assert.fail("The legacy layout must use the shared right sidebar width");
+});
+const squareArea =
+  "body .editor:not(.agenda-sidebar) > .sidebar-functions > .date-info-area";
+assert.equal(declaration(squareArea, "aspect-ratio"), "1");
+assert.equal(declaration(squareArea, "box-sizing"), "content-box");
+assert.equal(declaration(squareArea, "flex"), "none");
+assert.equal(declaration(squareArea, "align-self"), "center");
+assert.equal(
+  declaration(squareArea, "inline-size"),
+  "min(100%, var(--editor-sidebar-width))",
+);
+assert.equal(declaration("body .editor > .sidebar-functions", "flex"), "none");
+assert.equal(
+  declaration("body .editor .notification-tabs", "height"),
+  "var(--sidebar-tabs-height, 32px)",
+);
 assert.equal(
   declaration(drawerArea, "height", agenda),
   "0",
@@ -317,7 +358,7 @@ const drawerIsCollapsed = body.find(
   (node) => node.id?.name === "drawerIsCollapsed",
 );
 const tabActivation = body.filter((node) =>
-  ["showFunctionTab", "activateFunctionTab", "openPinnedGame"].includes(
+  ["showFunctionTab", "activateFunctionTab", "openGames"].includes(
     node.id?.name,
   ),
 );
@@ -326,9 +367,8 @@ const functionTab = body
   .flatMap((node) => node.declarations)
   .find((node) => node.id.name === "functionTab");
 assert.ok(refreshTabs && functionTab);
-const run = (saved, { date = "", target, pinned = false } = {}) => {
+const run = (saved, { date = "", target } = {}) => {
   const frames = [];
-  const storedPins = new Map();
   const providers = [
     "notifications",
     "countdown",
@@ -341,14 +381,6 @@ const run = (saved, { date = "", target, pinned = false } = {}) => {
     disposed: false,
     navigationRevision: 0,
     active: saved,
-    pocketPetPinned: pinned,
-    pinnedGameId: "game-pocket-pet",
-    pinnedGameTab: "pocket-pet",
-    gamePinStorageKey: "worktime.games.pocket-pet.pinned.v1",
-    localStorage: {
-      setItem: (key, value) => storedPins.set(key, value),
-      getItem: (key) => storedPins.get(key) ?? null,
-    },
     rememberTab() {},
     previousMusicView: "notifications",
     date,
@@ -357,6 +389,8 @@ const run = (saved, { date = "", target, pinned = false } = {}) => {
     selectedDateView: saved,
     icons: { calendar: "calendar" },
     bar: {},
+    Event,
+    gamesPanel: new EventTarget(),
     editor: { classList: { contains: () => false } },
     sidebarApps: {
       selectTab: (id, select) => select(id),
@@ -410,123 +444,38 @@ const run = (saved, { date = "", target, pinned = false } = {}) => {
     ...tabActivation,
     refreshTabs,
     navigate,
-    ...body.filter((node) =>
-      [
-        "setPocketPetPinned",
-        "onGamePinStorage",
-        "refreshPocketPetShortcut",
-      ].includes(node.id?.name),
-    ),
   ])
     vm.runInContext(controller.slice(node.start, node.end), context);
   context.refreshTabs();
   return {
     context,
     frames,
-    storedPins,
   };
 };
-// The saved shortcut restores on the very first Tabs render, with the same
-// game panel and icon. Removing it while selected falls back to the game list.
-const pinnedView = run("pocket-pet", { pinned: true });
-const pinnedTab = pinnedView.frames[0].tabs.find(
-  (tab) => tab.id === "pocket-pet",
-);
-assert.equal(pinnedView.frames[0].selected, "pocket-pet");
-assert.equal(pinnedTab.controls, "gamesPanel");
-assert.equal(pinnedTab.icon, "game-pocket-pet");
-assert.equal(pinnedTab.label, "games.pocketPet.shortcut");
-pinnedView.context.setPocketPetPinned(false);
-assert.equal(pinnedView.context.active, "games");
-assert.equal(
-  pinnedView.storedPins.get("worktime.games.pocket-pet.pinned.v1"),
-  "0",
-);
-assert.ok(
-  !pinnedView.frames.at(-1).tabs.some((tab) => tab.id === "pocket-pet"),
-);
-pinnedView.frames.at(-1).activate("pocket-pet");
-assert.equal(pinnedView.context.active, "games");
-pinnedView.context.onGamePinStorage({
-  key: "worktime.games.pocket-pet.pinned.v1",
-  newValue: "1",
-});
-assert.ok(pinnedView.frames.at(-1).tabs.some((tab) => tab.id === "pocket-pet"));
-assert.equal(
-  pinnedView.storedPins.get("worktime.games.pocket-pet.pinned.v1"),
-  "0",
-  "External pin changes are not written back",
-);
-const pinAction = run("games");
-const quickActivation = run("games", { pinned: true });
-const shortcutEvents = [];
-quickActivation.context.Event = Event;
-quickActivation.context.gamesPanel = {
-  dispatchEvent: (event) => shortcutEvents.push(event.type),
-};
-quickActivation.frames[0].activate("pocket-pet");
-assert.equal(quickActivation.context.active, "pocket-pet");
-assert.deepEqual(shortcutEvents, ["worktime:game-shortcut"]);
-const fromMenu = run("games", { pinned: true });
-fromMenu.context.Event = Event;
-fromMenu.context.gamesPanel = quickActivation.context.gamesPanel;
-assert.equal(pinAction.context.openPinnedGame("game-pocket-pet"), false);
-assert.equal(fromMenu.context.openPinnedGame("game-test"), false);
-assert.equal(fromMenu.context.active, "games");
-assert.equal(fromMenu.context.openPinnedGame("game-pocket-pet"), true);
-assert.equal(fromMenu.context.active, "pocket-pet");
-assert.equal(fromMenu.context.openPinnedGame("game-pocket-pet"), true);
-assert.deepEqual(shortcutEvents, [
-  "worktime:game-shortcut",
-  "worktime:game-shortcut",
-]);
-pinAction.context.setPocketPetPinned(true);
-pinAction.context.setPocketPetPinned(true);
-assert.equal(
-  pinAction.frames.at(-1).tabs.filter((tab) => tab.id === "pocket-pet").length,
-  1,
-);
-assert.equal(
-  pinAction.storedPins.get("worktime.games.pocket-pet.pinned.v1"),
-  "1",
-);
-assert.equal(
-  pinAction.context.active,
-  "games",
-  "Pinning does not launch the game",
-);
 const bootEnd = body.find(
   (node) =>
     node.type === "VariableDeclaration" &&
     node.declarations.some((decl) => decl.id.name === "toolIds"),
 ).start;
-for (const [pinned, development] of [
-  [true, true],
-  [false, true],
-  [true, false],
-  [false, false],
-]) {
+for (const development of [true, false]) {
   const boot = vm.runInNewContext(
-    controller.slice(body[0].start, bootEnd) +
-      "\n({ active, pocketPetPinned });",
+    controller.slice(body[0].start, bootEnd) + "\nactive;",
     {
       WorkTimeApp: {
         isDevelopmentEnabled: () => development,
         ui: { createEventScope: () => ({}) },
       },
       localStorage: {
-        getItem: (key) =>
-          key === "worktime.dateInfo.activeTab"
-            ? "pocket-pet"
-            : pinned
-              ? "1"
-              : "0",
+        getItem(key) {
+          assert.equal(key, "worktime.dateInfo.activeTab");
+          return "pocket-pet";
+        },
       },
     },
   );
-  assert.equal(boot.active, pinned ? "pocket-pet" : "games");
-  assert.equal(boot.pocketPetPinned, pinned);
+  assert.equal(boot, "games");
 }
+
 for (const saved of [
   ...orderedIds,
   "festivals",
@@ -574,6 +523,31 @@ assert.equal(
   "Refreshing keeps an in-flight navigation target selected",
 );
 assert.equal(run("tools", { target: "reader" }).frames[0].selected, "tools");
+const gameEntry = run("weather");
+let gameReselects = 0;
+gameEntry.context.gamesPanel.addEventListener(
+  "worktime:games-tab-reselect",
+  (event) => {
+    gameReselects++;
+    event.preventDefault();
+  },
+);
+gameEntry.frames[0].activate("games");
+assert.equal(gameEntry.context.active, "games");
+assert.equal(gameReselects, 0, "Entering Games does not request an exit");
+const beforeGameReselect = gameEntry.context.navigationRevision;
+gameEntry.frames[0].activate("games");
+assert.equal(gameReselects, 1);
+assert.equal(gameEntry.context.navigationRevision, beforeGameReselect);
+gameEntry.context.activateFunctionTab("games");
+assert.equal(
+  gameReselects,
+  1,
+  "Programmatic selection does not request an exit",
+);
+gameEntry.context.functionTabMotion = { target: "weather" };
+gameEntry.frames[0].activate("games");
+assert.equal(gameReselects, 1, "A quick return to Games stays a tab switch");
 const { context: tools } = run("tools");
 const musicEntry = run("countdown");
 assert.equal(
@@ -1120,7 +1094,46 @@ async function verifySidebarTabHandoff() {
   );
 }
 
+async function verifyGameFooterHandoff() {
+  const { context, frames } = run("weather");
+  const activate = frames[0].activate;
+  const gameReady = Promise.withResolvers();
+  let launchValid;
+  context.navigate = (id) => {
+    context.navigationRevision++;
+    context.active = id;
+    if (id === "games") return gameReady.promise;
+  };
+  const pending = context.openGames((valid) => {
+    launchValid = valid;
+  });
+  assert.equal(context.active, "games");
+  assert.equal(launchValid, undefined);
+  gameReady.resolve();
+  await pending;
+  assert.equal(launchValid(), true);
+  await activate("weather", { type: "click" });
+  assert.equal(launchValid(), false);
+
+  const interrupted = Promise.withResolvers();
+  let launched = false;
+  context.navigate = (id) => {
+    context.navigationRevision++;
+    context.active = id;
+    if (id === "games") return interrupted.promise;
+  };
+  const stale = context.openGames(() => {
+    launched = true;
+  });
+  await activate("weather");
+  interrupted.resolve();
+  await stale;
+  assert.equal(launched, false);
+  assert.ok(!frames[0].tabs.some((tab) => tab.id === "pocket-pet"));
+}
+
 verifySidebarTabHandoff()
+  .then(verifyGameFooterHandoff)
   .then(verifyDrawerEntry)
   .then(verifyDrawerExit)
   .catch((error) => {

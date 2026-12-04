@@ -66,7 +66,7 @@ const { chromium } = require("playwright");
             e.checkVisibility({ checkVisibilityCSS: true }) &&
             e.getBoundingClientRect().width > 0;
           for (const e of document.querySelectorAll(
-            "button,label,h2,h3,.card-label,.card-foot,.daykind,.preview-period,.target-result,dt,dd",
+            "button,label,h2,h3,.card-label,.card-foot,.daykind,.target-result,dt,dd",
           )) {
             if (!visible(e) || e.closest("svg")) continue;
             const b = e.getBoundingClientRect();

@@ -5,8 +5,8 @@ import { useTimeRange } from "../components/time-range";
 import DayActions, { DayResetButton } from "./DayActions";
 import Button from "antd/es/button";
 import { SidebarHeader } from "./SidebarLayout";
-import Card from "antd/es/card";
 import { CirclesRelationIcon } from "../tabler-icons";
+import { TimeTemplateEditToggle } from "./views/TimeTemplates";
 import "../styles/day-editor.css";
 
 export default function DayEditor() {
@@ -211,9 +211,15 @@ export default function DayEditor() {
                 >
                   <use href="#icon-keyframes" />
                 </svg>
-                <span data-i18n-text='{"0":"copy.a4de4da184"}'>打卡模板</span>
+                <span
+                  id="timeTemplateSectionTitle"
+                  data-i18n-text='{"0":"copy.a4de4da184"}'
+                >
+                  打卡模板
+                </span>
               </h3>
               <div className="template-header-actions" data-ui="toolbar">
+                <TimeTemplateEditToggle />
                 <Button
                   id="addTimeTemplate"
                   type="text"
@@ -237,15 +243,7 @@ export default function DayEditor() {
 
           <div className="day-editor-footer">
             <DayActions />
-            <Card
-              id="dayPreview"
-              data-sidebar-motion-group=""
-              size="small"
-              className="calc-preview editor-preview"
-              aria-live="polite"
-            >
-              <div id="dayPreviewBody" />
-            </Card>
+            <p id="dayValidationMessage" role="status" />
           </div>
         </div>
       </form>

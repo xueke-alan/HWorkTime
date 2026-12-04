@@ -510,11 +510,11 @@ WorkTimeApp.ui.createSidebarApps = function ({
     stopMotion,
     async selectTab(id, select) {
       if (tabAfterCollapse) {
-        tabAfterCollapse.id = id;
+        Object.assign(tabAfterCollapse, { id, select });
         return;
       }
       if (this.expanded || this.opening) {
-        const target = (tabAfterCollapse = { id });
+        const target = (tabAfterCollapse = { id, select });
         try {
           if (
             !(await this.collapse({ focus: false })) ||
@@ -523,6 +523,7 @@ WorkTimeApp.ui.createSidebarApps = function ({
           )
             return;
           id = target.id;
+          select = target.select;
         } catch (error) {
           console.error(error);
           return;

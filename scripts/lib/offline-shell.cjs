@@ -96,6 +96,11 @@ function offlineShell(root, { published = false, version, fileModules } = {}) {
     "assets/css/analysis.css",
     "assets/css/agenda-details.css",
     "assets/js/ui/agenda-feature.min.js",
+    "assets/js/games/pocket-pet-rules.js",
+    "assets/js/games/pocket-pet-media.js",
+    "assets/vendor/pocket-companion/resources/data/CharacterDefinitions.js",
+    "assets/vendor/pocket-companion/resources/data/GrowthChart.js",
+    "assets/vendor/pocket-companion/src/OfflinePet.js",
   ])
     entries.add(versioned(file));
 

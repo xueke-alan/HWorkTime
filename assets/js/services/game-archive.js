@@ -111,7 +111,7 @@ WorkTimeApp.services.gameArchive = (() => {
       },
       {
         tier: "silver",
-        target: 5,
+        target: 3,
         requirementKey: "games.hanziSearch.trophySilver",
       },
       {
@@ -368,11 +368,12 @@ WorkTimeApp.services.gameArchive = (() => {
   function hanziAchievements(bestTimes) {
     if (!plain(bestTimes)) return [];
     return trophiesFor("game-hanzi-search")
-      .filter(({ tier, target }) =>
-        hanziTrophyLevels[tier].every((level) =>
-          integer(bestTimes[level], target * 1000),
-        ),
-      )
+      .filter(({ tier, target }) => {
+        const maxTime = target * 1000 - (tier === "silver" ? 1 : 0);
+        return hanziTrophyLevels[tier].every((level) =>
+          integer(bestTimes[level], maxTime),
+        );
+      })
       .map(({ tier }) => tier);
   }
   function readAchievementTiers(id, text) {

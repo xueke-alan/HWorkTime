@@ -361,15 +361,6 @@ WorkTimeApp.data.locales["en"] = {
   "copy.40f72eec32":
     '</strong></span><span data-hint-text="Attendance">Attendance <strong>',
   "copy.1b7f2b55c6": " days</strong></span>",
-  "copy.50aa76c3d6":
-    'Day <strong id="employmentDays" data-number-motion></strong> at work',
-  "copy.832d2d0de2":
-    'Starts in <strong id="employmentDays" data-number-motion></strong> days',
-  "copy.d7021307fb": '</div><div class="preview-period"><span>Month to date: ',
-  "copy.b56be66296": "  month ",
-  "copy.a9f1b3b8b8": " </span>",
-  "copy.6b11e50b8e":
-    '</div><div class="preview-totals"><span>Expected<span class="preview-values"><strong id="expectedHours" data-number-motion></strong></span></span><span>Worked<span class="preview-values"><strong id="workedHours" data-number-motion></strong></span></span><span>Avg. OT<strong id="previewAverage" data-number-motion></strong></span></div>',
   "copy.8912376175": "Full-day leave",
   "copy.7697b2ac1b": "Add leave",
   "copy.8ba84f76ec": " h. Click to edit.",
@@ -854,9 +845,6 @@ WorkTimeApp.data.locales["en"] = {
   "copy.5cb9bad7c9": "Time Tracker",
   "copy.18f4734a91":
     "， and use Restore to import the converted backup. Keep the original until you have checked your records, schedules and import history.",
-  "editor.through": "Month to date: {date}",
-  "editor.anniversary": "Day {count} at work",
-  "editor.startsIn": "Starts in {count} days",
   "summary.planned": "Planned OT: {count} days",
   "calendar.summary": "This month: {complete} complete · {pending} pending",
   "import.summary":

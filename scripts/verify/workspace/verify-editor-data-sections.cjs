@@ -153,8 +153,6 @@ $("dayDefaultActions").children = [
   $("clearMonthManual"),
 ];
 context.document = $("document");
-context.document.createElement = () => ({ content: { childNodes: [] } });
-$("dayPreviewBody").childNodes = [];
 $("editorDate").querySelectorAll = () => [{}, {}, {}];
 context.Event = Event;
 W.i18n = {
@@ -241,7 +239,6 @@ const signature = vm.runInNewContext(
   scope,
 );
 for (const name of [
-  "updateText",
   "setLeavePanel",
   "openLeavePanel",
   "closeLeavePanel",
@@ -687,6 +684,14 @@ async function main() {
       C.calculate(model.selected, day, state.settings, true).minutes,
     );
   }
+  select({ oa });
+  $("dayStart").value = "25:00";
+  editor.previewDay();
+  assert.equal($("dayValidationMessage").textContent, "copy.f311d6abc7");
+  $("dayStart").value = "08:00";
+  editor.previewDay();
+  assert.equal($("dayValidationMessage").textContent, "");
+
   select({ oa, actual: manual });
   const beforeManual = signature();
   state.days[model.selected].actual = { ...manual, end: "20:00" };
@@ -824,16 +829,20 @@ async function main() {
     },
   ];
   let batchPunches;
+  let templateSaveSucceeds = false;
   W.ui
     .createTemplateController({
       model,
       element: $,
       core: C,
       application: {
-        async saveTemplate() {
-          return { persisted: true };
+        async saveTemplate(template, editing) {
+          assert.equal(template.id, "start-only");
+          assert.equal(editing, true);
+          return { persisted: templateSaveSucceeds };
         },
-        async removeTemplate() {
+        async removeTemplate(id) {
+          assert.equal(id, "start-only");
           return { persisted: true };
         },
       },
@@ -871,38 +880,89 @@ async function main() {
   assert.deepEqual({ ...templateState.request.origin }, { x: 123, y: 456 });
   await fire($("batchAddTimeTemplate"), "click", { ...clickPoint, detail: 0 });
   assert.equal(templateState.request.origin, undefined);
-  await fire($("timeTemplateList"), "click", {
-    ...clickPoint,
-    target: {
-      closest: (selector) =>
-        selector === "[data-template-edit]"
-          ? { dataset: { templateEdit: "start-only" } }
-          : null,
-    },
-  });
+  templateState.open = false;
+  function clickTemplate(id, batch = false, event = {}) {
+    const key = batch ? "batchTemplate" : "templateFill";
+    const selector = batch ? "[data-batch-template]" : "[data-template-fill]";
+    return fire(
+      $(batch ? "batchTimeTemplateList" : "timeTemplateList"),
+      "click",
+      {
+        ...event,
+        target: {
+          closest: (query) =>
+            query === selector ? { dataset: { [key]: id } } : null,
+        },
+      },
+    );
+  }
+  const templateSections = [
+    ["editTimeTemplates", "timeTemplateList", "timeTemplateSectionTitle"],
+    [
+      "batchEditTimeTemplates",
+      "batchTimeTemplateList",
+      "batchTimeTemplateSectionTitle",
+    ],
+  ];
+  for (const [button, , title] of templateSections) {
+    $(button).setAttribute("aria-pressed", "false");
+    $(title).textContent = "copy.a4de4da184";
+    $(title).dataset.i18nText = '{"0":"copy.a4de4da184"}';
+  }
+  function checkTemplateMode(day, batch) {
+    for (const [index, [button, list, title]] of templateSections.entries()) {
+      const editing = index === 0 ? day : batch;
+      const label = editing ? "editor.editTimeTemplates" : "copy.a4de4da184";
+      assert.equal($(button).getAttribute("aria-pressed"), String(editing));
+      assert.equal($(list).dataset.editing, editing ? "true" : undefined);
+      assert.equal($(title).textContent, label);
+      assert.equal(JSON.parse($(title).dataset.i18nText)[0], label);
+    }
+  }
+  await fire($("editTimeTemplates"), "click");
+  checkTemplateMode(true, false);
+  const previousStart = $("dayStart").value;
+  await clickTemplate("start-only", false, clickPoint);
   const editRequest = templateState.request;
+  assert.equal(editRequest.template.id, "start-only");
+  assert.equal($("dayStart").value, previousStart);
   assert.deepEqual({ ...editRequest.origin }, { x: 123, y: 456 });
-  await editRequest.save({
+  const templateChanges = {
     name: "Start only",
     start: "09:00",
     end: "",
     nextDay: false,
-  });
+  };
+  await editRequest.save(templateChanges);
+  assert.equal(templateState.open, true);
+  assert.equal(templateState.error, "copy.61e356982e");
+  checkTemplateMode(true, false);
+  templateSaveSucceeds = true;
+  await editRequest.save(templateChanges);
   assert.equal(templateState.open, false, "Saving starts the leave animation");
   assert.equal(
     templateState.request,
     editRequest,
     "Keep the form for the leave",
   );
-  await fire($("batchTimeTemplateList"), "click", {
-    ...clickPoint,
-    target: {
-      closest: (selector) =>
-        selector === "[data-batch-template-edit]"
-          ? { dataset: { batchTemplateEdit: "start-only" } }
-          : null,
-    },
-  });
+  checkTemplateMode(false, false);
+  await fire($("batchEditTimeTemplates"), "click");
+  checkTemplateMode(false, true);
+  await clickTemplate("start-only", true, { ...clickPoint, detail: 0 });
+  assert.equal(templateState.request.template.id, "start-only");
+  assert.equal(templateState.request.origin, undefined);
+  assert.equal(batchPunches, undefined);
+  templateState.open = false;
+  checkTemplateMode(false, true);
+  await fire($("batchEditTimeTemplates"), "click");
+  checkTemplateMode(false, false);
+  await fire($("batchEditTimeTemplates"), "click");
+  await clickTemplate("start-only", true, clickPoint);
+  await templateState.request.save(templateChanges);
+  checkTemplateMode(false, false);
+  assert.equal(templateState.open, false);
+  await fire($("batchEditTimeTemplates"), "click");
+  await clickTemplate("start-only", true, clickPoint);
   const deleteRequest = templateState.request;
   await deleteRequest.remove();
   assert.equal(
@@ -911,20 +971,7 @@ async function main() {
     "Deleting starts the leave animation",
   );
   assert.equal(templateState.request, deleteRequest);
-  function clickTemplate(id, batch = false) {
-    const key = batch ? "batchTemplate" : "templateFill";
-    const selector = batch ? "[data-batch-template]" : "[data-template-fill]";
-    return fire(
-      $(batch ? "batchTimeTemplateList" : "timeTemplateList"),
-      "click",
-      {
-        target: {
-          closest: (query) =>
-            query === selector ? { dataset: { [key]: id } } : null,
-        },
-      },
-    );
-  }
+  checkTemplateMode(false, false);
   await clickTemplate("end-only");
   paint();
   assert.equal(
@@ -1057,6 +1104,8 @@ async function main() {
             );
           if (name.endsWith("sidebar-theme"))
             return { SidebarTheme: container };
+          if (name === "./views/TimeTemplates")
+            return loadEditorComponent("src/workspace/views/TimeTemplates.tsx");
           if (name.endsWith("/TimeRange"))
             return loadEditorComponent("src/components/TimeRange.tsx");
           if (name.endsWith("/Btn")) return { default: btn };
@@ -1139,6 +1188,28 @@ async function main() {
       loadEditorComponent("src/workspace/WorkEditor.tsx").default,
     ),
   ).replace(/ data-sidebar-motion-group="[^"]*"/g, "");
+  const TimeTemplates = loadEditorComponent(
+    "src/workspace/views/TimeTemplates.tsx",
+  ).default;
+  for (const [batch, templateAttr] of [
+    [false, "data-template-fill"],
+    [true, "data-batch-template"],
+  ]) {
+    const markup = renderToStaticMarkup(
+      React.createElement(TimeTemplates, {
+        items: state.timeTemplates.slice(0, 1),
+        batch,
+        nextDay: " next day",
+      }),
+    );
+    assert.match(
+      markup,
+      /^<div class="time-template-chip"><button\b.*<\/button><\/div>$/,
+      "Each slot contains one button for applying or editing the template",
+    );
+    assert.equal(markup.match(/<button\b/g).length, 1);
+    assert(markup.includes(`${templateAttr}="end-only"`));
+  }
   const dayForm = html.slice(
     html.indexOf('id="dayForm"'),
     html.indexOf("</form>", html.indexOf('id="dayForm"')),
@@ -1146,6 +1217,31 @@ async function main() {
   const batchForm = html.slice(
     html.indexOf('id="batchForm"'),
     html.indexOf("</form>", html.indexOf('id="batchForm"')),
+  );
+  for (const [form, edit, add, list] of [
+    [dayForm, "editTimeTemplates", "addTimeTemplate", "timeTemplateList"],
+    [
+      batchForm,
+      "batchEditTimeTemplates",
+      "batchAddTimeTemplate",
+      "batchTimeTemplateList",
+    ],
+  ]) {
+    const header = form.match(
+      /class="template-header-actions"[^>]*>(.*?)<\/div>/,
+    )?.[1];
+    assert(header);
+    assert.match(
+      header,
+      new RegExp(
+        `<button[^>]*id="${edit}"[^>]*aria-controls="${list}"[^>]*aria-pressed="false"[^>]*>[^]*?href="#icon-edit"[^]*?<button[^>]*id="${add}"`,
+      ),
+    );
+  }
+  assert.match(dayForm, /id="timeTemplateSectionTitle"[^>]*>打卡模板<\/span>/);
+  assert.match(
+    batchForm,
+    /id="batchTimeTemplateSectionTitle"[^>]*>打卡模板<\/span>/,
   );
   const sidebar = html.slice(
     html.indexOf('id="sidebarContent"'),
@@ -1286,8 +1382,9 @@ async function main() {
   );
   const batchOrder = [
     "batchPreview",
-    "batchSelectionCount",
+    "batchModeLabel",
     "batchMode",
+    "batchSelectionCount",
     "batchPreviewTime",
     "batchPreviewStatus",
     "batchInputSection",
@@ -1316,12 +1413,16 @@ async function main() {
     batchForm.indexOf('class="batch-preview-heading"'),
     batchForm.indexOf('class="batch-preview-details"'),
   );
-  assert.match(batchHeading, /id="batchSelectionCount"/);
+  assert.match(batchHeading, /<span id="batchModeLabel">batch\.method<\/span>/);
+  assert.match(
+    batchForm,
+    /class="batch-preview-details"><div role="status" aria-live="polite" aria-atomic="true"><span id="batchSelectionCount">/,
+  );
   const [batchModeControl] = batchHeading.match(
     /<div\b[^>]*id="batchMode"[^>]*>/,
   );
   assert.match(batchModeControl, /class="[^"]*toolbar-segmented/);
-  assert.match(batchModeControl, /aria-label="batch\.method"/);
+  assert.match(batchModeControl, /aria-labelledby="batchModeLabel"/);
   assert.match(batchModeControl, /aria-controls="batchInputSection"/);
   assert.match(batchHeading, /role="radiogroup"/);
   const modeItems = [
@@ -1442,7 +1543,7 @@ async function main() {
     "dayManualTitle",
     "timeTemplateList",
     "dayLeaveArea",
-    "dayPreview",
+    "dayValidationMessage",
   ];
   let previous = -1;
   for (const id of order) {
@@ -1450,6 +1551,8 @@ async function main() {
     assert(index > previous, "Section order: " + id);
     previous = index;
   }
+  assert.doesNotMatch(dayForm, /\bid="dayPreview(?:Body)?"/);
+  assert.match(dayForm, /<p id="dayValidationMessage" role="status"><\/p>/);
   const imported = dayForm.slice(0, dayForm.indexOf("</section>"));
   assert(
     !/<(?:input|select|textarea)\b/.test(imported),
@@ -1850,6 +1953,46 @@ async function main() {
     rules.get("body .editor .time-template-area .time-template-chip").width,
     "100%",
   );
+  function verifyTemplateButtonStyles(css) {
+    const normalize = (selector) => selector.replace(/\s+/g, "");
+    function rule(selector) {
+      let match;
+      css.walkRules((candidate) => {
+        if (normalize(candidate.selector) === normalize(selector))
+          match = candidate;
+      });
+      assert(match, `Missing template button rule: ${selector}`);
+      return match;
+    }
+    const value = (rule, prop) =>
+      rule.nodes.find((node) => node.type === "decl" && node.prop === prop)
+        ?.value;
+    const header = rule("body .editor .template-header-actions");
+    assert.equal(
+      normalize(value(header, "--template-header-width")),
+      "calc(var(--template-header-height)*1.414213562)",
+    );
+    const fill = rule(
+      "body .editor .time-template-chip > .template-fill.ant-btn",
+    );
+    assert.equal(value(fill, "width"), "100%");
+    assert.equal(value(fill, "padding-inline"), "4px");
+    const quiet = rule(
+      "body .editor :is(#timeTemplateList, #batchTimeTemplateList)[data-editing] .template-fill:not(:hover, :focus-visible)",
+    );
+    assert.equal(value(quiet, "--ant-btn-text-color"), "var(--muted)");
+    assert.match(value(quiet, "border-color"), /var\(--muted\)/);
+    assert.deepEqual(
+      quiet.nodes.map(({ prop }) => prop),
+      ["--ant-btn-text-color", "border-color"],
+    );
+    const highlighted = rule(
+      "body .editor :is(#timeTemplateList, #batchTimeTemplateList)[data-editing] .template-fill:is(:hover, :focus-visible)",
+    );
+    for (const prop of ["color", "border-color"])
+      assert.match(value(highlighted, prop), /^(?:#000|black)$/);
+  }
+  verifyTemplateButtonStyles(css);
   assert(
     !rules.has("body .editor .day-imported-data.is-empty .day-imported-clocks"),
     "Empty clocks remain visible",
@@ -1921,10 +2064,18 @@ async function main() {
       .filter((file) => /\.(js|css)$/.test(file))
       .map((file) => fs.readFileSync(file, "utf8"))
       .join("\n");
+    const workspaceManifest = JSON.parse(
+      read("_site/workspace/.vite/manifest.json"),
+    );
+    const localWorkspaceStyles = read(
+      "_site/assets/js/ui/workspace-file.min.css",
+    );
     for (const output of [
-      built,
-      read("_site/assets/js/ui/workspace-file.min.css"),
-    ]) {
+      read("_site/workspace/" + workspaceManifest["style.css"].file),
+      localWorkspaceStyles,
+    ])
+      verifyTemplateButtonStyles(postcss.parse(output));
+    for (const output of [built, localWorkspaceStyles]) {
       assert.match(
         output,
         /\.sidebar-modal-zoom-leave-active\s*\{[^}]*animation:\s*sidebar-modal-collapse/,
@@ -1953,6 +2104,9 @@ async function main() {
       assert.match(output, /maskTransitionName:\s*"sidebar-modal-mask"/);
       for (const id of ["timeTemplateDialog", "clearMonthManualDialog"])
         assert(output.includes(id), "Published workspace contains " + id);
+      assert.match(output, /"batchEditTimeTemplates"/);
+      assert.match(output, /"editTimeTemplates"/);
+      assert.doesNotMatch(output, /data-(?:batch-)?template-edit/);
       assert.match(output, /id:\s*"batchFillStart",\s*placeholder:\s*"00:00"/);
       assert.doesNotMatch(output, /batchCutoffDate/);
     }
