@@ -63,7 +63,22 @@ WorkTimeApp.games.pocketPetMedia = (() => {
         if (failure) throw failure.reason;
       });
   }
-  async function open() {
+  function mediaView() {
+    const urls = new Map();
+    return {
+      add(name, blob) {
+        const type = types[name.split(".").pop()];
+        if (type)
+          urls.set(name, URL.createObjectURL(blob.slice(0, blob.size, type)));
+      },
+      url: (name) => urls.get(name),
+      release() {
+        urls.forEach((url) => URL.revokeObjectURL(url));
+        urls.clear();
+      },
+    };
+  }
+  async function openLocal() {
     const folder = runtime();
     if (!folder?.withLocalFiles) return null;
     await folder.initialize();
@@ -72,39 +87,33 @@ WorkTimeApp.games.pocketPetMedia = (() => {
     return folder.withLocalFiles(async (root) => {
       const media = await mediaFolder(root).catch(missing);
       if (!media || (await readText(media, "edition")) !== edition) return null;
-      const urls = new Map();
-      const release = () => urls.forEach((url) => URL.revokeObjectURL(url));
+      const view = mediaView();
       try {
         await inBatches(Object.keys(manifest), async (name) => {
-          const type = types[name.split(".").pop()];
-          const file = await (await fileAt(media, name)).getFile();
-          if (type)
-            urls.set(name, URL.createObjectURL(file.slice(0, file.size, type)));
+          view.add(name, await (await fileAt(media, name)).getFile());
         });
-        return {
-          url: (name) => urls.get(name),
-          release,
-          readSave: () => readText(root, "saves/pocket-pet.json"),
-          async writeSave(previous, next) {
-            const save = async () => {
-              if ((await readText(root, "saves/pocket-pet.json")) !== previous)
-                throw Error("saveConflict");
-              await write(
-                await fileAt(root, "saves/pocket-pet.json", true),
-                next,
-              );
-            };
-            await (navigator.locks
-              ? navigator.locks.request("worktime-pocket-pet-save", save)
-              : save());
-          },
-        };
+        return view;
       } catch (error) {
-        release();
+        view.release();
         if (error.name === "NotFoundError") throw Error("missingFiles");
         throw error;
       }
     });
+  }
+  async function openSave() {
+    return runtime()?.withLocalFiles?.((root) => ({
+      readSave: () => readText(root, "saves/pocket-pet.json"),
+      async writeSave(previous, next) {
+        const save = async () => {
+          if ((await readText(root, "saves/pocket-pet.json")) !== previous)
+            throw Error("saveConflict");
+          await write(await fileAt(root, "saves/pocket-pet.json", true), next);
+        };
+        await (navigator.locks
+          ? navigator.locks.request("worktime-pocket-pet-save", save)
+          : save());
+      },
+    }));
   }
   function unpack(entry, budget) {
     return new Promise((resolve, reject) => {
@@ -124,9 +133,9 @@ WorkTimeApp.games.pocketPetMedia = (() => {
       stream.resume();
     });
   }
-  async function importZip(file) {
+  async function readZip(file, verifyUpstream) {
     if (!file.size || file.size > maxZipBytes) throw invalid();
-    const { edition, manifest } = await data();
+    const { manifest } = await data();
     await assets.script(directory + "zip-runtime.js");
     let archive;
     try {
@@ -137,31 +146,57 @@ WorkTimeApp.games.pocketPetMedia = (() => {
       throw invalid();
     }
     const names = Object.keys(manifest);
-    const entries = Object.values(archive.files).filter((entry) => !entry.dir);
     if (
-      entries.length !== names.length ||
-      entries.some(
-        ({ name, unsafeOriginalName }) =>
-          !Object.hasOwn(manifest, name) ||
-          (unsafeOriginalName && unsafeOriginalName !== name),
-      )
+      verifyUpstream &&
+      Object.values(archive.files).filter((entry) => !entry.dir).length !==
+        names.length
     )
       throw invalid();
     const budget = { remaining: maxMediaBytes };
-    const verified = new Map();
+    const contents = new Map();
+    // Only the expected artwork, audio and fonts are readable from the release ZIP.
     for (const name of names) {
-      const blob = await unpack(archive.file(name), budget);
-      const gitBlob = new Blob(["blob " + blob.size + "\0", blob]);
-      const hash = await crypto.subtle.digest(
-        "SHA-1",
-        await gitBlob.arrayBuffer(),
-      );
-      const hex = Array.from(new Uint8Array(hash), (byte) =>
-        byte.toString(16).padStart(2, "0"),
-      ).join("");
-      if (hex !== manifest[name]) throw invalid();
-      verified.set(name, blob);
+      const entry = archive.file(name);
+      if (
+        !entry ||
+        (entry.unsafeOriginalName && entry.unsafeOriginalName !== name)
+      )
+        throw invalid();
+      const blob = await unpack(entry, budget);
+      if (!blob.size) throw invalid();
+      if (verifyUpstream) {
+        const gitBlob = new Blob(["blob " + blob.size + "\0", blob]);
+        const hash = await crypto.subtle.digest(
+          "SHA-1",
+          await gitBlob.arrayBuffer(),
+        );
+        const hex = Array.from(new Uint8Array(hash), (byte) =>
+          byte.toString(16).padStart(2, "0"),
+        ).join("");
+        if (hex !== manifest[name]) throw invalid();
+      }
+      contents.set(name, blob);
     }
+    return contents;
+  }
+  async function open() {
+    const pack = WorkTimeApp.services.pocketPetPack;
+    const file = await pack?.get().catch(() => null);
+    if (!file) return openLocal();
+    const view = mediaView();
+    try {
+      for (const [name, blob] of await readZip(file, false))
+        view.add(name, blob);
+      return view;
+    } catch {
+      view.release();
+      await pack.discard(file);
+      return openLocal();
+    }
+  }
+  async function importZip(file) {
+    const verified = await readZip(file, true);
+    const { edition } = await data();
     const installed = await runtime().withLocalFiles(async (root) => {
       const media = await mediaFolder(root, true);
       await inBatches([...verified], async ([name, blob]) =>
@@ -172,5 +207,5 @@ WorkTimeApp.games.pocketPetMedia = (() => {
     });
     if (!installed) throw Error("needsFolder");
   }
-  return { data, words, open, importZip, directory };
+  return { data, words, open, openSave, importZip, directory };
 })();

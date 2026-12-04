@@ -10,10 +10,12 @@ Tamaweb 1.15.3 固定在 `7b4efb3ec7bb83b414c246a083d805949f81ecfa`。从本机�
 
 ## 素材和运行
 
-素材授权状态见 `licenses/pocket-pet.txt`。获得本机使用许可后，在口袋伙伴小窗里选择运行文件夹，再点「导入素材包」并选择 ZIP。默认站点构建提供导入入口。网页按 `asset-list.json` 校验完整素材，安装到运行文件夹的 `game/pocket-pet/media/1.15.3/`。下次用同一浏览器打开网页时，仍有文件夹访问权限即可继续玩。若浏览器提示重新授权，选回原文件夹即可。
+站点随版本发布获准分发的 `pocket-pet-media-1.15.3.zip`，并在网页闲时缓存。打开游戏时优先使用该 ZIP。替换发布包时使用新的文件名，并同步下载服务和发布检查中的路径，以更新缓存。
 
-本地素材文件齐备时，运行 `pnpm run pack:pocket-pet` 生成 `.cache/pocket-pet-media-1.15.3.zip`。ZIP 及本机原版图像、音效和字体留在本机。开发时也可设置 `HWORKTIME_POCKET_LOCAL_MEDIA=1` 构建包含本地素材的 HTTP 测试站点，公开部署沿用默认构建。
+发布素材和此前导入的素材均不可用时，在小窗选择运行文件夹，再点「导入素材包」并选择兼容的 ZIP。网页校验手动导入的素材，并安装到 `game/pocket-pet/media/1.15.3/`。若浏览器提示重新授权，选回原文件夹即可。素材授权见 `licenses/pocket-pet.txt`。
 
-新版进度使用 `worktime.games.tamaweb.v1`。游戏使用已导入的素材时，会同时将进度写入运行文件夹的 `saves/pocket-pet.json`。打开游戏时会恢复两处存档中较新的进度。旧版记录继续独立保存在 `worktime.games.pocket-pet.v1`。导入仅含旧宠物的整站备份会保留当前新版进度。关闭或切换小窗时保存并销毁子页面，恢复时由原版计算离线成长。
+本地素材文件齐备时，可运行 `pnpm run pack:pocket-pet` 生成 `.cache/pocket-pet-media-1.15.3.zip` 供手动导入，或设置 `HWORKTIME_POCKET_LOCAL_MEDIA=1` 构建包含散装素材的 HTTP 测试站点。
+
+新版进度使用 `worktime.games.tamaweb.v1`。运行文件夹已授权时，游戏也将进度写入其中的 `saves/pocket-pet.json`。打开游戏时会恢复两处存档中较新的进度。旧版记录继续独立保存在 `worktime.games.pocket-pet.v1`。导入仅含旧宠物的整站备份会保留当前新版进度。关闭或切换小窗时保存并销毁子页面，恢复时由原版计算离线成长。
 
 验证运行 `pnpm run check:pocket-pet`、`pnpm run prepare:site` 和 `pnpm run check:pocket-pet:artifacts`。Node 测试在 jsdom 中启动真实脚本，图像使用测试替身，并单独检查发布包的实际素材状态。

@@ -515,6 +515,7 @@ function prepareAssets({ check = false } = {}) {
         "auto-backup-folder-loader",
         "services/pwa-install",
         "services/ocr-prefetch",
+        "services/pocket-pet-pack",
         "indexed-storage",
         "imports",
         "backup",

@@ -24,6 +24,14 @@ try {
 }
 
 function prepareSite(site) {
+  const pocketPack =
+    "assets/vendor/pocket-pet-media/pocket-pet-media-1.15.3.zip";
+  if (
+    !fs
+      .statSync(path.join(root, pocketPack), { throwIfNoEntry: false })
+      ?.isFile()
+  )
+    throw Error("Missing Pocket Companion release pack: " + pocketPack);
   const includeMedia = pocketMediaFilter(root);
   for (const entry of [
     "index.html",

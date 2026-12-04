@@ -443,6 +443,9 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(Response.json({ version: SHELL.version }));
     return;
   }
+  // The shared Pocket Companion downloader stores the archive once per edition.
+  if (url.href.startsWith(absoluteUrl("assets/vendor/pocket-pet-media/")))
+    return;
   const petFile = petFiles.get(url.origin + url.pathname);
   if (petFile && (!url.search || petFile === url.href)) {
     event.respondWith(applicationResponse(petFile).catch(() => undefined)

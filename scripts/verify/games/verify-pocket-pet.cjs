@@ -42,6 +42,7 @@ async function session(
     failedFile,
     data = {},
     direct = false,
+    bundled = false,
   },
   run,
 ) {
@@ -56,6 +57,7 @@ async function session(
     return local(absolute);
   };
   let pinned = false;
+  let bootWindow;
   const host = {
     language,
     t: (key, values = {}) =>
@@ -75,10 +77,12 @@ async function session(
     exit() {
       exits++;
     },
+    folderState: () => ({ supported: true, status: "available" }),
+    importZip: async () => true,
   };
   const virtualConsole = new VirtualConsole();
   virtualConsole.on("jsdomError", (error) => {
-    if (direct && error.type === "css parsing") {
+    if ((direct || bundled) && error.type === "css parsing") {
       require("postcss").parse(error.detail);
       return;
     }
@@ -87,18 +91,23 @@ async function session(
   const frame = { pocketHost: host };
   const offline = { WorkTimeApp: { games: {} } };
   const directBase = "file:///offline/pocket/";
-  if (direct) {
+  if (direct || bundled) {
     vm.runInNewContext(read("offline-data.js"), offline);
     vm.runInNewContext(read("offline-" + language + ".js"), offline);
-    host.offline = offline.WorkTimeApp.games.pocketOfflineData;
+    const offlineData = offline.WorkTimeApp.games.pocketOfflineData;
+    if (direct) host.offline = offlineData;
+    host.offlineData = () => offlineData;
     host.words = () => offline.WorkTimeApp.games.pocketOfflineWords[language];
-    host.codeURL = (file) => directBase + file;
-    host.openMedia = () => ({
-      url: (name) =>
-        Object.hasOwn(host.offline.manifest, name)
-          ? "blob:" + directBase + name
-          : undefined,
-    });
+    host.codeURL = (file) => (direct ? directBase : base) + file;
+    host.openMedia = () => {
+      assert.ok(bootWindow.document.querySelector("#import").hidden);
+      return {
+        url: (name) =>
+          Object.hasOwn(offlineData.manifest, name)
+            ? "blob:" + (direct ? directBase : base) + name
+            : undefined,
+      };
+    };
   }
   const resources = direct
     ? new (class extends ResourceLoader {
@@ -116,6 +125,7 @@ async function session(
     runScripts: "dangerously",
     virtualConsole,
     beforeParse(window) {
+      bootWindow = window;
       Object.defineProperty(window, "frameElement", { value: frame });
       Object.defineProperty(window.navigator, "onLine", { value: online });
       window.fetch = async (url) => {
@@ -182,7 +192,7 @@ async function session(
     const booted = () =>
       evaluate('typeof App !== "undefined" && App.loadingEnded');
     const status = () => window.document.querySelector("#notice p").textContent;
-    const wantsGame = media && !failedFile;
+    const wantsGame = (media || bundled) && !failedFile;
     for (let n = 0; n < 160; n++) {
       if (failure) throw failure;
       if (wantsGame ? booted() : status() === unavailable) break;
@@ -988,9 +998,22 @@ async function main() {
     );
   await session({ media: false }, async (s) => {
     assert.deepEqual(s.requested, ["media.json"]);
+    assert.equal(s.window.document.querySelector("#import").hidden, false);
     s.window.document.querySelector("#notice button").click();
     assert.equal(s.exits, 1);
     assert.equal(s.writes, 0);
+  });
+  await session({ media: false, failedFile: "media.json" }, async (s) => {
+    assert.equal(s.window.document.querySelector("#import").hidden, false);
+  });
+  await session({ media: false, bundled: true }, async (s) => {
+    assert.equal(s.window.document.querySelector("#notice").hidden, true);
+    assert.equal(s.window.document.querySelector("#import").hidden, true);
+    assert.deepEqual(s.requested, []);
+    assert.match(
+      s.window.document.querySelector("img[src*='tap_01']").src,
+      /^blob:/,
+    );
   });
   await session({ media: true, direct: true }, async (s) => {
     assert.deepEqual(s.requested, []);

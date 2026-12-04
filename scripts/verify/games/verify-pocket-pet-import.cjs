@@ -48,6 +48,8 @@ class MemoryDirectory {
 async function main() {
   const savedFiles = new MemoryDirectory();
   let available = true;
+  let bundle = null;
+  let discarded = 0;
   const context = vm.createContext({
     ArrayBuffer,
     Blob,
@@ -83,6 +85,14 @@ async function main() {
           },
           withLocalFiles: async (action) =>
             available ? action(savedFiles) : null,
+        },
+        pocketPetPack: {
+          get: async () => bundle,
+          async discard(file) {
+            assert.equal(file, bundle);
+            bundle = null;
+            discarded++;
+          },
         },
       },
     },
@@ -151,18 +161,57 @@ async function main() {
     format: "tamaweb-1.15.3",
     data: { last_time: 100 },
   });
-  await installed.writeSave(null, save);
+  await (await first.openSave()).writeSave(null, save);
   installed.release();
   await assert.rejects(fetch(url));
+  if (fixture) {
+    const bundledBytes = "release sprite bytes";
+    bundle = new Blob([
+      await new Zip()
+        .file(fileName, bundledBytes)
+        .file("extra.txt", "unused")
+        .generateAsync({ type: "nodebuffer" }),
+    ]);
+    const preferred = await first.open();
+    assert.equal(
+      await (await fetch(preferred.url(fileName))).text(),
+      bundledBytes,
+    );
+    assert.equal(preferred.url("extra.txt"), undefined);
+    assert.equal(await (await first.openSave()).readSave(), save);
+    preferred.release();
+
+    available = false;
+    const noFolder = await first.open();
+    assert.equal(await first.openSave(), null);
+    assert.equal(
+      await (await fetch(noFolder.url(fileName))).text(),
+      bundledBytes,
+    );
+    noFolder.release();
+    available = true;
+
+    bundle = new Blob([await archive("other.png", bytes)]);
+    const fallback = await first.open();
+    assert.equal(discarded, 1);
+    assert.deepEqual(
+      Buffer.from(await (await fetch(fallback.url(fileName))).arrayBuffer()),
+      bytes,
+    );
+    fallback.release();
+  }
   available = false;
   assert.equal(await media().open(), null);
   available = true;
-  const reopened = await media().open();
+  const reopened = await media().openSave();
   assert.equal(await reopened.readSave(), save);
   await assert.rejects(reopened.writeSave(null, "stale"), /saveConflict/);
   assert.equal(await reopened.readSave(), save);
-  reopened.release();
   if (published) {
+    const pack = "assets/vendor/pocket-pet-media/pocket-pet-media-1.15.3.zip";
+    const sourcePack = fs.statSync(path.join(root, pack));
+    assert.equal(sourcePack.size, 12_332_512);
+    assert.equal(fs.statSync(path.join(site, pack)).size, sourcePack.size);
     const media = JSON.parse(
       fs.readFileSync(path.join(site, directory, "media.json")),
     );

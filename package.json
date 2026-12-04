@@ -1,11 +1,11 @@
 {
   "name": "hworktime",
-  "version": "4.37.0",
+  "version": "4.38.0",
   "private": true,
   "description": "HWorkTime on GitHub Pages",
   "scripts": {
-    "check:pocket-pet:artifacts": "node scripts/verify/games/verify-pocket-pet.cjs --published && node scripts/verify/games/verify-pocket-pet-import.cjs --published && node scripts/verify/games/verify-mini-games.cjs --published",
-    "check:pocket-pet": "node scripts/verify/games/verify-pocket-pet.cjs && node scripts/verify/games/verify-pocket-pet-import.cjs && node scripts/verify/games/verify-mini-games.cjs",
+    "check:pocket-pet:artifacts": "node scripts/verify/games/verify-pocket-pet.cjs --published && node scripts/verify/games/verify-pocket-pet-import.cjs --published && node scripts/verify/games/verify-mini-games.cjs --published && node scripts/verify/startup/verify-pocket-pet-prefetch.cjs --published",
+    "check:pocket-pet": "node scripts/verify/games/verify-pocket-pet.cjs && node scripts/verify/games/verify-pocket-pet-import.cjs && node scripts/verify/games/verify-mini-games.cjs && node scripts/verify/startup/verify-pocket-pet-prefetch.cjs",
     "pack:pocket-pet": "node scripts/pocket-pet/pack-media.cjs",
     "check:mine-survey": "node scripts/verify/games/verify-mine-survey.cjs",
     "check:minesweeper": "node scripts/verify/games/verify-minesweeper-achievements.cjs",

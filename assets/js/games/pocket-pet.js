@@ -54,7 +54,7 @@ WorkTimeApp.games.register({
       );
       let lastRead;
       let diskText;
-      let localMedia;
+      let disk;
       let browserAvailable = true;
       const writeBrowser = (next) => {
         if (!browserAvailable) return;
@@ -62,7 +62,7 @@ WorkTimeApp.games.register({
           storage.setItem(rules.key, next);
         } catch (error) {
           if (
-            !localMedia ||
+            !disk ||
             !["SecurityError", "QuotaExceededError"].includes(error.name)
           )
             throw error;
@@ -73,7 +73,7 @@ WorkTimeApp.games.register({
         saveQueue = saveQueue
           .then(async () => {
             if (diskText !== next) {
-              await localMedia.writeSave(diskText, next);
+              await disk.writeSave(diskText, next);
               diskText = next;
             }
             view.contentWindow?.PocketHostStatus?.("");
@@ -108,7 +108,7 @@ WorkTimeApp.games.register({
             local?.release();
             return null;
           }
-          if (local) view.pocketMedia = localMedia = local;
+          if (local) view.pocketMedia = local;
           return local;
         },
         chooseFolder() {
@@ -127,7 +127,9 @@ WorkTimeApp.games.register({
           resume();
           frame?.focus();
         },
-        read(local) {
+        async read() {
+          disk = await media.openSave().catch(() => null);
+          if (frame !== view) return {};
           const prepare = (text, folderText) => {
             lastRead = text;
             diskText = folderText;
@@ -147,11 +149,11 @@ WorkTimeApp.games.register({
               lastRead = folderText;
               return folderSave;
             }
-            if (local && text !== null && text !== folderText)
+            if (disk && text !== null && text !== folderText)
               queueDiskSave(text);
             return browserSave || {};
           };
-          if (!local) return prepare(storage.getItem(rules.key), null);
+          if (!disk) return prepare(storage.getItem(rules.key), null);
           return saveQueue.then(async () => {
             let text = null;
             try {
@@ -159,7 +161,7 @@ WorkTimeApp.games.register({
             } catch {
               browserAvailable = false;
             }
-            return prepare(text, await local.readSave());
+            return prepare(text, await disk.readSave());
           });
         },
         write(data) {
@@ -171,7 +173,7 @@ WorkTimeApp.games.register({
           const text = JSON.stringify(save);
           writeBrowser(text);
           lastRead = text;
-          if (localMedia) queueDiskSave(text);
+          if (disk) queueDiskSave(text);
         },
         exit() {
           if (frame === view) onReturn();

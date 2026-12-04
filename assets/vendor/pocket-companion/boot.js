@@ -136,7 +136,10 @@ const PocketHost = (() => {
       throw Error(translateError(error, "folderFailed"));
     }
     offline = host.offline || (localMedia && (await host.offlineData()));
-    const media = await resource("media.json");
+    const media = await resource("media.json").catch((error) => {
+      if (!localMedia) showImport();
+      throw error;
+    });
     if (!localMedia && (host.offline || !media.ready)) {
       showImport();
       throw Error(
@@ -154,7 +157,7 @@ const PocketHost = (() => {
         'url("main-menu-icons.png")',
       );
     }
-    const data = await host.read(localMedia);
+    const data = await host.read();
     const [markup, scripts, words] = await Promise.all([
       resource("screen.html", false),
       resource("scripts.json"),

@@ -687,7 +687,7 @@ async function run() {
   };
   const progress = { pet, last_time: 1000, mods: [] };
   const host = frame.pocketHost;
-  assert.deepEqual(Object.keys(host.read()), []);
+  assert.deepEqual(Object.keys(await host.read()), []);
   frame.pocketGame = {
     save() {
       host.write(progress);
@@ -703,7 +703,7 @@ async function run() {
     await flush();
     assert.equal(f.el("iframe").parentElement, shell);
     assert.deepEqual(
-      JSON.parse(JSON.stringify(f.el("iframe").pocketHost.read())),
+      JSON.parse(JSON.stringify(await f.el("iframe").pocketHost.read())),
       progress,
     );
   }
@@ -716,7 +716,7 @@ async function run() {
   assert.equal(localized.pocketHost.language, "ja");
   assert.equal(f.document.activeElement, localized);
   assert.deepEqual(
-    JSON.parse(JSON.stringify(localized.pocketHost.read())),
+    JSON.parse(JSON.stringify(await localized.pocketHost.read())),
     progress,
   );
   const currentHost = localized.pocketHost;
@@ -726,7 +726,7 @@ async function run() {
     /Quota/,
   );
   f.failWrites(false);
-  assert.equal(currentHost.read().last_time, 1000);
+  assert.equal((await currentHost.read()).last_time, 1000);
   const archive = f.app.services.gameArchive;
   const snapshot = archive.snapshot();
   assert.deepEqual(
@@ -751,7 +751,7 @@ async function run() {
   assert.equal(archive.snapshot().games["game-jump"], 12);
   const staleFrame = f.el("iframe");
   const staleBridge = staleFrame.pocketHost;
-  staleBridge.read();
+  await staleBridge.read();
   const key = "worktime.games.tamaweb.v1";
   const current = JSON.parse(f.values.get(key));
   current.data.last_time = 5000;
@@ -764,12 +764,14 @@ async function run() {
   await portable.app.games.prepareArchive(["game-tamaweb"]);
   let disk = JSON.stringify({ format: "tamaweb-1.15.3", data: progress });
   let released = 0;
-  portable.app.games.pocketPetMedia.open = async () => ({
+  portable.app.games.pocketPetMedia.openSave = async () => ({
     readSave: async () => disk,
     async writeSave(previous, next) {
       assert.equal(previous, disk);
       disk = next;
     },
+  });
+  portable.app.games.pocketPetMedia.open = async () => ({
     release() {
       released++;
     },
@@ -778,7 +780,8 @@ async function run() {
   await flush();
   const importedFrame = portable.el("iframe");
   const bridge = importedFrame.pocketHost;
-  assert.equal((await bridge.read(await bridge.openMedia())).pet.name, "小安");
+  await bridge.openMedia();
+  assert.equal((await bridge.read()).pet.name, "小安");
   assert.equal(JSON.parse(portable.values.get(key)).data.last_time, 1000);
   importedFrame.pocketGame = {
     save: () => bridge.write({ ...progress, last_time: 6000 }),
@@ -791,10 +794,8 @@ async function run() {
   portable.editor.classList.remove("is-settings-open");
   await flush();
   const restoredBridge = portable.el("iframe").pocketHost;
-  assert.equal(
-    (await restoredBridge.read(await restoredBridge.openMedia())).last_time,
-    6000,
-  );
+  await restoredBridge.openMedia();
+  assert.equal((await restoredBridge.read()).last_time, 6000);
   portable.controller.dispose();
 
   const pinnedMenu = environment({ pinned: true });

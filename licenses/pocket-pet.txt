@@ -12,8 +12,8 @@ The adaptation removes the upstream online hub, friend codes, analytics, the
 install worker and inline fallback images.
 The upstream code snapshot can be reproduced with scripts/pocket-pet/import-source.py.
 The resource list contains upstream paths and Git object IDs. Original game
-artwork, branding and sounds are subject to separate permissions. No original
-game artwork or sound is included in the initial code-only distribution.
+artwork, branding and sounds are subject to separate permissions. The site
+distributes the separately authorized pocket-pet-media-1.15.3.zip archive.
 HWorkTime is an independent adaptation.
 
 Chinese display dictionary produced locally from upstream code and content with
