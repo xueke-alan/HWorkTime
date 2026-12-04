@@ -130,7 +130,10 @@ async function verifyFooters() {
   const bridge = createAppBridge();
   const WorkTimeApp = {
     i18n: { t: (key) => key },
-    services: { appBridge: bridge },
+    services: {
+      appBridge: bridge,
+      pwaInstall: { subscribeUpdate: () => () => {} },
+    },
     ui: { numbers: { set() {}, settle() {} } },
   };
   const playbackView = loadSource(

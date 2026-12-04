@@ -6,8 +6,33 @@ WorkTimeApp.services.pwaInstall = (() => {
   let canReload = () => false;
   let pendingUpdate = null;
   let reloadRequested = false;
+  let updateStatus = null;
+  let checkingSince = 0;
+  let statusTimer;
   const listeners = new Set();
+  const updateListeners = new Set();
   const notify = () => listeners.forEach((listener) => listener());
+  function publishUpdate(phase, version) {
+    clearTimeout(statusTimer);
+    if (updateStatus?.phase === phase && updateStatus?.version === version)
+      return;
+    updateStatus = phase ? { phase, version } : null;
+    updateListeners.forEach((listener) => listener(updateStatus));
+  }
+  function showUpdateResult(result) {
+    if (!updateStatus || result === "blocked" || result === "reloading") return;
+    function show() {
+      publishUpdate(result);
+      statusTimer = setTimeout(() => publishUpdate(), 2000);
+    }
+    // Let the existing footer roll settle for a quick check result.
+    const remaining =
+      updateStatus.phase === "checking"
+        ? 600 - (performance.now() - checkingSince)
+        : 0;
+    if (remaining > 0) statusTimer = setTimeout(show, remaining);
+    else show();
+  }
   const standalone = () =>
     window.matchMedia?.("(display-mode: standalone)")?.matches ||
     window.navigator.standalone === true;
@@ -47,23 +72,55 @@ WorkTimeApp.services.pwaInstall = (() => {
       finish();
     });
   }
-  async function applyUpdate(signal) {
+  function waitToReload(signal) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(finish, 600);
+      function finish() {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", finish);
+        resolve();
+      }
+      signal.addEventListener("abort", finish, { once: true });
+      if (signal.aborted) finish();
+    });
+  }
+  async function applyUpdate(signal, clearDeadline) {
     const workers = navigator.serviceWorker;
     const previous = workers.controller;
     const registration = await workers.register("./service-worker.js", {
       updateViaCache: "none",
     });
     signal.throwIfAborted();
-    if (
-      previous &&
-      workers.controller === previous &&
-      !registration.installing &&
-      !registration.waiting
-    )
-      await registration.update();
-    signal.throwIfAborted();
+    const existing = previous || registration.active;
+    let replacement;
+    function detectReplacement() {
+      const worker =
+        registration.installing || registration.waiting || registration.active;
+      if (existing && worker && worker !== existing) {
+        replacement = worker;
+        publishUpdate("preparing");
+      }
+    }
+    // An update request can remain pending while the new worker prepares its cache.
+    registration.addEventListener("updatefound", detectReplacement, { signal });
+    try {
+      if (
+        previous &&
+        workers.controller === previous &&
+        !registration.installing &&
+        !registration.waiting
+      )
+        await registration.update();
+      signal.throwIfAborted();
+      detectReplacement();
+    } finally {
+      registration.removeEventListener("updatefound", detectReplacement);
+    }
     const candidate =
-      registration.installing || registration.waiting || registration.active;
+      replacement ||
+      registration.installing ||
+      registration.waiting ||
+      registration.active;
     if (!candidate) return "failed";
     await waitForControl(workers, candidate, signal);
     // The controller may already be newer than the page when the check starts.
@@ -83,25 +140,48 @@ WorkTimeApp.services.pwaInstall = (() => {
     )
       return "failed";
     if (version === pageVersion) return "current";
-    if (!canReload()) return "blocked";
-    location.reload();
-    reloadRequested = true;
-    return "reloading";
+    clearDeadline();
+    if (canReload()) {
+      publishUpdate("reloading", version);
+      await waitToReload(signal);
+      signal.throwIfAborted();
+      if (workers.controller !== candidate) return "failed";
+      if (canReload()) {
+        location.reload();
+        reloadRequested = true;
+        return "reloading";
+      }
+    }
+    publishUpdate("blocked", version);
+    return "blocked";
   }
   const updatesSupported = () =>
     /^https?:$/.test(location.protocol) &&
     window.isSecureContext &&
     "serviceWorker" in navigator;
-  function checkForUpdate() {
+  function updateUnavailable() {
+    if (location.protocol === "file:") return "local";
+    if (!updatesSupported()) return "unsupported";
+    if (navigator.onLine === false) return "offline";
+  }
+  function checkForUpdate({ background = false } = {}) {
     if (reloadRequested) return Promise.resolve("reloading");
+    if (!background && (!pendingUpdate || !updateStatus)) {
+      checkingSince = performance.now();
+      publishUpdate("checking");
+    }
     if (pendingUpdate) return pendingUpdate;
-    if (location.protocol === "file:") return Promise.resolve("local");
-    if (!updatesSupported()) return Promise.resolve("unsupported");
-    if (navigator.onLine === false) return Promise.resolve("offline");
+
+    const reason = updateUnavailable();
+    if (reason) {
+      showUpdateResult(reason);
+      return Promise.resolve(reason);
+    }
 
     const controller = new AbortController();
     const stop = () => controller.abort();
     const timer = setTimeout(stop, 30000);
+    const clearDeadline = () => clearTimeout(timer);
     window.addEventListener("pagehide", stop, { once: true });
     // Registration and its update request do not accept abort signals.
     const interrupted = new Promise((resolve) => {
@@ -109,10 +189,17 @@ WorkTimeApp.services.pwaInstall = (() => {
         once: true,
       });
     });
-    pendingUpdate = Promise.race([applyUpdate(controller.signal), interrupted])
+    pendingUpdate = Promise.race([
+      applyUpdate(controller.signal, clearDeadline),
+      interrupted,
+    ])
       .catch(() => (navigator.onLine === false ? "offline" : "failed"))
+      .then((result) => {
+        showUpdateResult(result);
+        return result;
+      })
       .finally(() => {
-        clearTimeout(timer);
+        clearDeadline();
         window.removeEventListener("pagehide", stop);
         pendingUpdate = null;
       });
@@ -121,7 +208,7 @@ WorkTimeApp.services.pwaInstall = (() => {
   function initialize({ canReload: mayReload }) {
     canReload = mayReload;
     if (standalone()) installed = true;
-    if (updatesSupported()) void checkForUpdate();
+    if (updatesSupported()) void checkForUpdate({ background: true });
     notify();
   }
   async function prompt() {
@@ -143,6 +230,11 @@ WorkTimeApp.services.pwaInstall = (() => {
   return {
     initialize,
     checkForUpdate,
+    subscribeUpdate(listener) {
+      updateListeners.add(listener);
+      listener(updateStatus);
+      return () => updateListeners.delete(listener);
+    },
     prompt,
     get state() {
       return {

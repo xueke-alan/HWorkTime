@@ -24,56 +24,40 @@ WorkTimeApp.ui.createSiteFooter = function (host, expanded = false) {
   const version = update.querySelector(".site-update-sizer").textContent.trim();
   const feedback = meta.querySelector(".site-update-status");
   const numbers = WorkTimeApp.ui.numbers;
-  let updateState = "",
-    timer,
-    disposed = false;
+  const service = WorkTimeApp.services.pwaInstall;
+  let updateStatus;
   function renderUpdate() {
     const { t } = WorkTimeApp.i18n;
+    const phase = updateStatus?.phase;
     const label = t("siteUpdate.check");
-    const description = updateState ? t("siteUpdate." + updateState) : "";
+    const description = phase
+      ? t("siteUpdate." + phase, { version: updateStatus.version })
+      : "";
     update.dataset.hintText = description || label;
     update.setAttribute("aria-label", version + " · " + label);
-    numbers.set(
-      display,
-      updateState ? t("siteUpdate.short." + updateState) : version,
-      { animateWhole: true, animateInitial: false },
-    );
+    numbers.set(display, phase ? t("siteUpdate.short." + phase) : version, {
+      animateWhole: true,
+      animateInitial: false,
+    });
     update.setAttribute(
       "aria-disabled",
-      String(updateState === "checking" || updateState === "reloading"),
+      String(["checking", "preparing", "reloading"].includes(phase)),
     );
     if (feedback.textContent !== description)
       feedback.textContent = description;
   }
-  async function checkForUpdate() {
-    if (update.getAttribute("aria-disabled") === "true") return;
-    clearTimeout(timer);
-    const started = performance.now();
-    updateState = "checking";
-    renderUpdate();
-    const result = await WorkTimeApp.services.pwaInstall.checkForUpdate();
-    if (disposed) return;
-    function showResult() {
-      updateState = result;
-      renderUpdate();
-      if (result !== "reloading")
-        timer = setTimeout(() => {
-          updateState = "";
-          renderUpdate();
-        }, 2000);
-    }
-    // A fast response still leaves time for the 400 ms roll and its label.
-    const remaining = 600 - (performance.now() - started);
-    if (remaining > 0 && result !== "reloading")
-      timer = setTimeout(showResult, remaining);
-    else showResult();
+  function checkForUpdate() {
+    if (update.getAttribute("aria-disabled") !== "true")
+      void service.checkForUpdate();
   }
+  const unsubscribe = service.subscribeUpdate((status) => {
+    updateStatus = status;
+    renderUpdate();
+  });
   update.addEventListener("click", checkForUpdate);
   document.addEventListener("worktime:languagechange", renderUpdate);
-  renderUpdate();
   return () => {
-    disposed = true;
-    clearTimeout(timer);
+    unsubscribe();
     numbers.settle(display);
     update.removeEventListener("click", checkForUpdate);
     document.removeEventListener("worktime:languagechange", renderUpdate);
