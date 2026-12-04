@@ -137,21 +137,11 @@ function composeTypeFront(B) {
 // ---- ported paint functions (ctx passed explicitly as `g`) -----------------
 
 const HALO_ALPHA = 0.55;
-// Frame clock the live hero shares with drawCat's whiskers; the render loop sets it
+// Frame clock the live hero shares with the cat's whiskers; the render loop sets it
 // to the frame time and the static/reduced-motion frame pins it to 0 (whiskers at rest).
 let whiskT = 0;
 
-function drawCat(g, sp, palRGB, o, whiskers = true) {
-  const {
-    bob = 0,
-    blinking = false,
-    look = { x: 0, y: 0 },
-    eyeMode = "open",
-    blush = false,
-    dilate = 1,
-    eyeSquint = 0,
-  } = o;
-  const closed = blinking || eyeMode === "happy";
+function drawCoat(g, sp, palRGB, closed, bob = 0) {
   const grid = sp.grid,
     COLS = sp.COLS,
     ROWS = sp.ROWS;
@@ -173,6 +163,18 @@ function drawCat(g, sp, palRGB, o, whiskers = true) {
       g.fillRect(c * CELL, r * CELL + bob, CELL, CELL);
     }
   g.globalAlpha = 1;
+}
+
+function drawFace(g, sp, palRGB, o, whiskers) {
+  const {
+    bob = 0,
+    blinking = false,
+    look = { x: 0, y: 0 },
+    eyeMode = "open",
+    blush = false,
+    dilate = 1,
+    eyeSquint = 0,
+  } = o;
   // living whiskers in whole pixels, the same pass as the app (cat-sprite.js);
   // whiskT==0 is the static/reduced-motion frame, so they sit at rest there
   if (whiskers) drawWhiskers(g, sp, bob, whiskT || null);
@@ -994,6 +996,7 @@ export function createCat(canvas, options = {}) {
 
   // Track the visible body under the same transform used to draw each pose.
   const spriteBounds = new WeakMap();
+  const coatBitmaps = new WeakMap();
   let lastHit;
   function boundsFor(sprite) {
     let bounds = spriteBounds.get(sprite);
@@ -1017,8 +1020,32 @@ export function createCat(canvas, options = {}) {
     return bounds;
   }
 
+  function drawSprite(target, sprite, pose) {
+    const bob = pose.bob || 0;
+    const closed = Boolean(pose.blinking || pose.eyeMode === "happy");
+    let bitmaps = coatBitmaps.get(sprite);
+    if (!bitmaps) {
+      bitmaps = {};
+      coatBitmaps.set(sprite, bitmaps);
+    }
+    const key = closed ? "closed" : "open";
+    if (!(key in bitmaps)) {
+      const bitmap = canvas.ownerDocument.createElement("canvas");
+      bitmap.width = sprite.SW;
+      bitmap.height = sprite.SH;
+      const bitmapContext = bitmap.getContext("2d");
+      // Rasterize adjacent cells on integer pixels before scaling them together.
+      if (bitmapContext) drawCoat(bitmapContext, sprite, palRGB, closed);
+      bitmaps[key] = bitmapContext ? bitmap : null;
+    }
+    const bitmap = bitmaps[key];
+    if (bitmap) target.drawImage(bitmap, 0, bob);
+    else drawCoat(target, sprite, palRGB, closed, bob);
+    drawFace(target, sprite, palRGB, pose, !dog);
+  }
+
   function drawPet(sprite, pose) {
-    drawCat(ctx, sprite, palRGB, pose, !dog);
+    drawSprite(ctx, sprite, pose);
     const bounds = boundsFor(sprite);
     const bob = pose.bob || 0;
     reportHit(bounds.left, bounds.top + bob, bounds.right, bounds.bottom + bob);
@@ -1165,7 +1192,7 @@ export function createCat(canvas, options = {}) {
         dragCanvas.height = SH;
       }
       dragContext.clearRect(0, 0, SW, SH);
-      drawCat(dragContext, sitSprite, palRGB, { eyeMode: "happy" }, !dog);
+      drawSprite(dragContext, sitSprite, { eyeMode: "happy" });
       const stretched = SH * scale + pull.lift;
       const length = Math.hypot(stretched, pull.lean) / scale;
       const head = (dog ? 16 : 11) * CELL,

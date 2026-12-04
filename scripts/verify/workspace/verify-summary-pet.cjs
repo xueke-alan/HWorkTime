@@ -159,6 +159,9 @@ async function verifyPet() {
   const ballFrames = [];
   let dogDraws = 0;
   let breedPixels;
+  let coatBlits = 0;
+  let stageCoatCells = 0;
+  const coatPixels = new WeakMap();
   let snowDraws = 0;
   let mochiMiddle;
   const capturedPointers = new WeakMap();
@@ -226,7 +229,8 @@ async function verifyPet() {
   window.HTMLCanvasElement.prototype.getContext = function () {
     const canvas = this;
     const onStage = canvas.parentElement?.classList.contains("summary-pet");
-    let matrix;
+    const identity = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+    let matrix = identity;
     const stack = [];
     function multiply(aa, bb, cc, dd, ee, ff) {
       const { a, b, c, d, e, f } = matrix;
@@ -259,28 +263,47 @@ async function verifyPet() {
       },
       {
         get(target, name) {
-          if (name === "clearRect") return () => draws++;
+          if (name === "clearRect")
+            return () => {
+              draws++;
+              coatPixels.delete(canvas);
+            };
           if (name === "drawImage")
-            return (
-              _,
-              x,
-              y,
-              width,
-              height,
-              destX,
-              destY,
-              destWidth,
-              destHeight,
-            ) => {
+            return (source, ...args) => {
+              if (onStage && args.length === 2) {
+                const pixels = coatPixels.get(source);
+                assert(
+                  pixels?.length,
+                  "The coat bitmap contains rasterized cells",
+                );
+                assert.equal(target.imageSmoothingEnabled, false);
+                coatBlits++;
+                if (pixels.some((pixel) => pixel.endsWith(":rgb(22,24,28)")))
+                  dogDraws++;
+                if (breedPixels) breedPixels.push(...pixels);
+              }
+              const [, y, , height, , , destWidth, destHeight] = args;
               if (y === 44 && height === 48)
                 mochiMiddle = { width: destWidth, height: destHeight };
             };
           if (name === "fillRect")
             return (x, y, width, height) => {
               if (target.fillStyle === "#7d97ad") snowDraws++;
-              if (onStage && target.fillStyle === "rgb(22,24,28)") dogDraws++;
-              if (onStage && width === 4 && height === 4)
-                breedPixels?.push(`${x},${y}:${target.fillStyle}`);
+              if (width === 4 && height === 4) {
+                const isCoatCell =
+                  x % 4 === 0 &&
+                  y % 4 === 0 &&
+                  target.fillStyle?.startsWith("rgb(");
+                if (!isCoatCell) return;
+                if (onStage) {
+                  stageCoatCells++;
+                } else {
+                  assert.deepEqual(matrix, identity);
+                  const pixels = coatPixels.get(canvas) ?? [];
+                  pixels.push(`${x},${y}:${target.fillStyle}`);
+                  coatPixels.set(canvas, pixels);
+                }
+              }
             };
           if (name === "arc")
             return (x, y, radius) => {
@@ -601,6 +624,8 @@ async function verifyPet() {
       "A wider drag track preserves the original cat size",
     );
     assert(draws > 0, "The original Canvas renderer painted the initial cat");
+    assert(coatBlits > 0, "The stage draws the cat coat as one bitmap");
+    assert.equal(stageCoatCells, 0, "Coat cells bypass the scaled stage");
     assert(
       center() > 135 && center() < 165,
       "A new cat still starts below the summary cards",
