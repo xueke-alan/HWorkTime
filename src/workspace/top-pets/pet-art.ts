@@ -1,4 +1,5 @@
 import type { PetKind } from "./pet-catalog";
+import { withTopPetAtlas } from "./pet-media";
 import sprites from "./sprite-catalog.json";
 
 interface Atlas {
@@ -76,21 +77,20 @@ export function loadPetAtlas(canvas: HTMLCanvasElement, url: string) {
   if (!ViewImage) return;
   const image = new ViewImage();
   atlases.set(url, image);
-  image.addEventListener(
-    "error",
-    () => {
-      // Retry on the next use after connectivity is restored.
-      canvas.ownerDocument.defaultView?.addEventListener(
-        "online",
-        () => {
-          if (atlases.get(url) === image) atlases.delete(url);
-        },
-        { once: true },
-      );
-    },
-    { once: true },
-  );
-  image.src = url;
+  const view = canvas.ownerDocument.defaultView;
+  if (/^https?:$/.test(view?.location?.protocol ?? "")) {
+    withTopPetAtlas(url, (blob) => {
+      const source = URL.createObjectURL(blob);
+      const release = () => {
+        image.removeEventListener("load", release);
+        image.removeEventListener("error", release);
+        URL.revokeObjectURL(source);
+      };
+      image.addEventListener("load", release);
+      image.addEventListener("error", release);
+      image.src = source;
+    });
+  } else image.src = url;
   return image;
 }
 

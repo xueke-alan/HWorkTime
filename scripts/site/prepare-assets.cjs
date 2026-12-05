@@ -9,8 +9,14 @@ const { minify_sync: minify } = require("terser");
 const CleanCSS = require("clean-css");
 const postcss = require("postcss");
 const { extraGameAssets } = require("../lib/offline-resources.cjs");
+const topPetCatalog = require("../../src/workspace/top-pets/sprite-catalog.json");
+const {
+  prepareAtlasFiles,
+  readAtlasPack,
+} = require("../top-pets/atlas-pack.cjs");
 const root = path.resolve(__dirname, "../..");
 function prepareAssets({ check = false } = {}) {
+  readAtlasPack(root, topPetCatalog);
   require("../pocket-pet/prepare-media.cjs").prepareMedia(root, check);
   require("../lib/trophy-rive.cjs").prepareTrophies(root, { check });
   function write(relative, source) {
@@ -989,6 +995,14 @@ function prepareAssets({ check = false } = {}) {
     require("../lib/offline-shell.cjs").offlineShell(root, { fileModules }),
   );
 }
-if (require.main === module)
-  prepareAssets({ check: process.argv.includes("--check") });
+if (require.main === module) {
+  const check = process.argv.includes("--check");
+  (async () => {
+    if (!check) await prepareAtlasFiles(root, topPetCatalog);
+    prepareAssets({ check });
+  })().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}
 module.exports = { prepareAssets };

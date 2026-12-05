@@ -63,7 +63,10 @@ function fileWorkspaceBundle(root, write, check) {
     const deps = {},
       info = outputs[relative];
     const rewrittenImports = new Set();
-    let source = file.text;
+    let source = file.text.replace(
+      /\/\*! Bundled license information:[\s\S]*?\*\/\s*$/,
+      (license) => license.replace(/[ \t]+$/gm, ""),
+    );
     for (const { path: target, kind } of info.imports) {
       const spec = "./" + path.posix.basename(target);
       const id = names.get(target);

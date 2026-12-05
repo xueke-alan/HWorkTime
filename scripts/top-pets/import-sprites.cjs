@@ -7,10 +7,13 @@ const path = require("node:path");
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
 const { Converter } = require("opencc-js");
 const { packs, colors, creativeColors } = require("./sources.cjs");
+const {
+  atlasDirectory: assetPath,
+  writeAtlasPack,
+} = require("./atlas-pack.cjs");
 
 const root = path.resolve(__dirname, "../..");
-const assetPath = "assets/images/top-pets";
-const manifestPath = "src/workspace/top-pets/sprite-catalog.json";
+const previousCatalog = require("../../src/workspace/top-pets/sprite-catalog.json");
 const columns = 8;
 const creativeColorsPerPet = 3;
 const expectedCount =
@@ -349,7 +352,7 @@ async function importSprites(source, creativeSource, contactFile) {
         .digest("hex")
         .slice(0, 16);
       const asset = `${assetPath}/${type}/${color}.png`;
-      atlases.set(path.join(root, asset), bytes);
+      atlases.set(asset, bytes);
       variants[color] = {
         url: `${asset}?v=${revision}`,
         layout: layoutIds.get(key),
@@ -382,14 +385,10 @@ async function importSprites(source, creativeSource, contactFile) {
   const defaults = { cat: "orange-tabby", fox: "red-fox" };
   const manifest = { columns, defaults, pets, colorLabels, layouts };
   assert.equal(count, expectedCount);
-  for (const [file, bytes] of atlases) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    if (!fs.existsSync(file) || !fs.readFileSync(file).equals(bytes))
-      fs.writeFileSync(file, bytes);
-  }
-  fs.writeFileSync(
-    path.join(root, manifestPath),
-    JSON.stringify(manifest) + "\n",
+  await writeAtlasPack(
+    root,
+    { ...manifest, pack: previousCatalog.pack },
+    (file) => atlases.get(file),
   );
   if (contact) fs.writeFileSync(contactFile, contact.toBuffer("image/png"));
   console.log(

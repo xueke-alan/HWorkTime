@@ -11,6 +11,10 @@ const {
   publishSite,
 } = require("./publish-site.cjs");
 const { pocketMediaFilter } = require("../pocket-pet/assets.cjs");
+const { atlasDirectory, packPath } = require("../top-pets/atlas-pack.cjs");
+const {
+  pack: topPetPack,
+} = require("../../src/workspace/top-pets/sprite-catalog.json");
 const root = path.resolve(__dirname, "../..");
 const site = createSiteStage(root);
 try {
@@ -50,8 +54,11 @@ function prepareSite(site) {
       recursive: true,
       filter: (file) => {
         const relative = path.relative(root, file);
+        const webPath = relative.split(path.sep).join("/");
         if (relative === path.join("assets", "vendor", "top-pets"))
           return false;
+        if (webPath === atlasDirectory) return false;
+        if (packPath.test(webPath)) return webPath === topPetPack.file;
         return includeMedia(relative) || fs.lstatSync(file).isDirectory();
       },
     });

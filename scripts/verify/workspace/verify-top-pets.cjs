@@ -7,6 +7,11 @@ const { runInThisContext } = require("node:vm");
 const { createHash } = require("node:crypto");
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
 const ts = require("typescript");
+const {
+  packPath,
+  readAtlasPack,
+  unpackAtlasPack,
+} = require("../../top-pets/atlas-pack.cjs");
 
 const root = path.resolve(__dirname, "../../..");
 const source = path.join(root, "src/workspace/top-pets");
@@ -141,13 +146,14 @@ assert.equal(colorLabel("gold-eyed-black", "zh-HK"), "黑毛金眼");
 assert.equal(colorLabel("warm-brown", "unknown"), "Warm brown");
 const assetsRoot = path.join(root, published ? "_site" : "");
 async function verifySpriteSheets() {
+  const atlases = await unpackAtlasPack(assetsRoot, sprites);
   const usedAtlases = new Set();
   for (const [type, { variants }] of Object.entries(sprites.pets)) {
     for (const [color, variant] of Object.entries(variants)) {
       const layout = sprites.layouts[variant.layout];
       const [file, version] = variant.url.split("?v=");
       assert.equal(file, `assets/images/top-pets/${type}/${color}.png`);
-      const bytes = fs.readFileSync(path.join(assetsRoot, file));
+      const bytes = atlases.get(file);
       assert.equal(
         createHash("sha256").update(bytes).digest("hex").slice(0, 16),
         version,
@@ -187,6 +193,224 @@ async function verifySpriteSheets() {
     }
   }
   assert.equal(usedAtlases.size, 220);
+  const images = path.join(assetsRoot, "assets/images");
+  assert.deepEqual(
+    fs
+      .readdirSync(images)
+      .map((file) => `assets/images/${file}`)
+      .filter((file) => packPath.test(file)),
+    [sprites.pack.file],
+  );
+}
+
+async function verifyPetMedia() {
+  const { pack } = sprites;
+  const zip = readAtlasPack(assetsRoot, sprites);
+  const assets = {
+    url: (relative) =>
+      new URL(relative, "https://example.test/HWorkTime/").href,
+  };
+  const base = "assets/images/top-pets/";
+  const marker = assets.url(base + ".complete");
+  const variant = sprites.pets.cat.variants["orange-tabby"].url;
+  const imagePath = variant.split("?")[0];
+  const imageKey = assets.url(imagePath);
+  const images = new Map();
+  const cache = {
+    match: async (key) => images.get(key)?.clone(),
+    put: async (key, value) => {
+      images.set(key, value.clone());
+    },
+    delete: async (key) => images.delete(key),
+  };
+
+  const messages = new Set();
+  const directories = new Set([""]);
+  const files = new Map();
+  let failWrite = false;
+  const missing = () => new DOMException("Missing entry", "NotFoundError");
+  function folder(prefix) {
+    const child = (name) => (prefix ? `${prefix}/${name}` : name);
+    return {
+      async getDirectoryHandle(name, { create } = {}) {
+        const key = child(name);
+        if (create) directories.add(key);
+        if (!directories.has(key)) throw missing();
+        return folder(key);
+      },
+      async getFileHandle(name, { create } = {}) {
+        const key = child(name);
+        if (!create && !files.has(key)) throw missing();
+        return {
+          getFile: async () => files.get(key),
+          async createWritable() {
+            let contents;
+            return {
+              async write(blob) {
+                if (failWrite && name === "orange-tabby.png")
+                  throw Error("Write failed");
+                contents = blob;
+              },
+              async close() {
+                files.set(key, contents);
+              },
+              async abort() {},
+            };
+          },
+        };
+      },
+      async removeEntry(name) {
+        if (!files.delete(child(name))) throw missing();
+      },
+    };
+  }
+  const status = { status: "permission", busy: false, revision: 0 };
+  const folderService = {
+    state: status,
+    withLocalFiles: async (action) =>
+      status.status === "available" ? action(folder("")) : null,
+    subscribe(listener) {
+      messages.add(listener);
+      return () => messages.delete(listener);
+    },
+  };
+  const changeFolder = (value) => {
+    status.status = value;
+    status.revision++;
+    messages.forEach((listener) => listener());
+  };
+
+  let fetches = 0;
+  let network = zip;
+  let queue = Promise.resolve();
+  const window = Object.assign(new EventTarget(), {
+    location: { protocol: "https:" },
+  });
+  const document = Object.assign(new EventTarget(), {
+    documentElement: { dataset: { appState: "initializing" } },
+  });
+  const globals = {
+    window,
+    document,
+    WorkTimeApp: { services: { assets, runtimeFolder: folderService } },
+    navigator: {
+      locks: {
+        request(_name, action) {
+          const task = queue.then(action);
+          queue = task.catch(() => {});
+          return task;
+        },
+      },
+    },
+    caches: { open: async () => cache },
+    async fetch(url, options) {
+      assert.equal(url, assets.url(pack.file));
+      assert.equal(options.cache, "no-store");
+      fetches++;
+      if (!network) throw Error("Offline");
+      return new Response(network);
+    },
+  };
+  const previous = Object.getOwnPropertyDescriptors(globalThis);
+  try {
+    for (const [key, value] of Object.entries(globals)) {
+      Object.defineProperty(globalThis, key, {
+        value,
+        configurable: true,
+        writable: true,
+      });
+    }
+    const first = loader()("pet-media");
+    const otherTab = loader()("pet-media");
+    const stop = first.watchTopPetMedia();
+    let received;
+    first.withTopPetAtlas(variant, (blob) => {
+      received = blob;
+    });
+    assert.equal(
+      fetches,
+      0,
+      "mounting before the runtime folder service is ready does not fetch",
+    );
+    document.documentElement.dataset.appState = "ready";
+    document.dispatchEvent(new Event("worktime:ready"));
+    await Promise.all([
+      first.prepareTopPetMedia(),
+      otherTab.prepareTopPetMedia(),
+    ]);
+    assert.equal(fetches, 1, "one archive fetch across two cold tabs");
+    assert.equal(received.type, "image/png");
+    assert.equal(images.size, 221);
+    assert.equal(await images.get(marker).clone().text(), pack.hash);
+
+    network = undefined;
+    const offline = loader()("pet-media");
+    offline.withTopPetAtlas(variant, (blob) => {
+      received = blob;
+    });
+    await offline.prepareTopPetMedia();
+    assert.equal(fetches, 1, "a new offline tab uses extracted cache files");
+    assert.equal(
+      createHash("sha256")
+        .update(Buffer.from(await received.arrayBuffer()))
+        .digest("hex")
+        .slice(0, 16),
+      variant.split("?v=")[1],
+    );
+
+    const folderPath = `assets/top-pets/${pack.hash.slice(0, 16)}/`;
+    failWrite = true;
+    changeFolder("available");
+    await first.prepareTopPetMedia();
+    assert(
+      !files.has(folderPath + ".complete"),
+      "partial writes cannot mark a folder complete",
+    );
+    failWrite = false;
+    changeFolder("available");
+    await first.prepareTopPetMedia();
+    assert.equal(files.size, 221);
+    assert.equal(await files.get(folderPath + ".complete").text(), pack.hash);
+    assert.equal(fetches, 1, "authorizing a folder reuses the browser cache");
+    stop();
+
+    images.clear();
+    await loader()("pet-media").prepareTopPetMedia();
+    assert.equal(
+      fetches,
+      1,
+      "an authorized folder can restore the missing browser cache offline",
+    );
+    assert.equal(images.size, 221);
+
+    // A bad extracted file and a wrong archive of the same length cannot become ready.
+    changeFolder("permission");
+    images.set(imageKey, new Response("broken"));
+    network = Buffer.from(zip);
+    network[0] ^= 1;
+    const recovering = loader()("pet-media");
+    let recovered = false;
+    recovering.withTopPetAtlas(variant, () => {
+      recovered = true;
+    });
+    await recovering.prepareTopPetMedia();
+    assert(!recovered);
+    assert(!images.has(marker));
+
+    network = zip;
+    const stopRecovery = recovering.watchTopPetMedia();
+    window.dispatchEvent(new Event("online"));
+    await recovering.prepareTopPetMedia();
+    assert(recovered);
+    assert.equal(fetches, 3, "a validated retry repairs a corrupt cache");
+    assert.equal(await images.get(marker).clone().text(), pack.hash);
+    stopRecovery();
+  } finally {
+    for (const key of Object.keys(globals)) {
+      if (previous[key]) Object.defineProperty(globalThis, key, previous[key]);
+      else delete globalThis[key];
+    }
+  }
 }
 const catFrame = (pose, time) =>
   petSpriteFrame("cat", "orange-tabby", pose, time);
@@ -1498,15 +1722,15 @@ if (published) {
     scope,
   );
   const coreSprites = scope.self.WORKTIME_SHELL.assets.filter((url) =>
-    url.startsWith("assets/images/top-pets/"),
+    url.startsWith("assets/images/top-pets"),
   );
-  assert.deepEqual(
-    Array.from(coreSprites),
-    [
-      ...pets.map(({ type, color }) => petSpriteFrame(type, color, "idle").url),
-      petSpriteFrame("cat", pets[0].color, "walk").url,
-    ].sort(),
+  assert.equal(
+    coreSprites.length,
+    0,
+    "top pet media is prepared outside the core shell",
   );
+  assert(!fs.existsSync(path.join(assetsRoot, "assets/images/top-pets")));
+  assert(bundle.includes(sprites.pack.file));
 }
 
 async function verifyControls() {
@@ -2176,6 +2400,7 @@ async function verifyControls() {
 }
 
 verifySpriteSheets()
+  .then(verifyPetMedia)
   .then(verifyControls)
   .then(() => {
     console.log(

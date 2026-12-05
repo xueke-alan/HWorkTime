@@ -12,6 +12,7 @@ import { isOverPet, isPetBackground } from "../pet-pointer";
 import { paintPetSprite, petSpriteFrame } from "./pet-art";
 import { colorLabel, petLabel, type PetKind } from "./pet-catalog";
 import { usePetCopy } from "./pet-copy";
+import { watchTopPetMedia } from "./pet-media";
 import {
   canCross,
   PetScene,
@@ -137,6 +138,8 @@ export default function TopPets({
   const active = enabled && pets.length > 0;
   const selected =
     active && !expanded && menu && pets.find((pet) => pet.id === menu.pet.id);
+
+  useEffect(watchTopPetMedia, []);
 
   const finishPress = useCallback(() => {
     if (press.current) window.clearTimeout(press.current.timer);

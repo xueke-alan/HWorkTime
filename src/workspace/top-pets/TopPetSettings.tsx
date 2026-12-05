@@ -86,7 +86,7 @@ function PetPreview({
       paintPetSprite(canvas, first);
       if (playing) frame = requestAnimationFrame(tick);
     };
-    if (image.complete) start();
+    if (image.complete && image.naturalWidth) start();
     else image.addEventListener("load", start, { once: true });
     return () => {
       image.removeEventListener("load", start);

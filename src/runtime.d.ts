@@ -194,6 +194,13 @@ declare global {
       backgroundActivity: {
         whenIdle(options?: { signal?: AbortSignal }): Promise<void>;
       };
+      runtimeFolder?: {
+        withLocalFiles<T>(
+          action: (root: FileSystemDirectoryHandle) => Promise<T>,
+        ): Promise<T | null>;
+        readonly state: { status: string; busy: boolean; revision: number };
+        subscribe(listener: () => void): () => void;
+      };
       gameArchive: {
         achievements(id: string): {
           tier: string;

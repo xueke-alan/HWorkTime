@@ -446,6 +446,12 @@ self.addEventListener("fetch", (event) => {
   // The shared Pocket Companion downloader stores the archive once per edition.
   if (url.href.startsWith(absoluteUrl("assets/vendor/pocket-pet-media/")))
     return;
+  // Top pets persist the validated PNGs after unpacking the download.
+  const scopedPath = url.href
+    .slice(self.registration.scope.length)
+    .split("?")[0];
+  if (/^assets\/images\/top-pets-[a-f0-9]{16}\.zip$/.test(scopedPath))
+    return;
   const petFile = petFiles.get(url.origin + url.pathname);
   if (petFile && (!url.search || petFile === url.href)) {
     event.respondWith(applicationResponse(petFile).catch(() => undefined)

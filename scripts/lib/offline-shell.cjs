@@ -35,12 +35,6 @@ function offlineShell(root, { published = false, version, fileModules } = {}) {
     "manifest.webmanifest",
     "assets/icons/hworktime-wordmark.svg",
   ]);
-  const topPetSprites = require("../../src/workspace/top-pets/sprite-catalog.json");
-  for (const [type, color] of Object.entries(topPetSprites.defaults))
-    entries.add(topPetSprites.pets[type].variants[color].url);
-  entries.add(
-    topPetSprites.pets["cat-extra"].variants[topPetSprites.defaults.cat].url,
-  );
   for (const page of ["index.html", "tools/convert-backup.html"]) {
     entries.add(page);
     for (const match of read(page)

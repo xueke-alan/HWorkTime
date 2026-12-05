@@ -110,6 +110,7 @@ Thumbs.db
 !/tsconfig.json
 !/pnpm-lock.yaml
 /assets/emoji-kitchen/*/pack/
+/assets/images/top-pets/
 
 # Pocket Companion's original media stays local until redistribution is authorized.
 /assets/vendor/pocket-companion/resources/img/
