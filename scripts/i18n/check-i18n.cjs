@@ -32,6 +32,7 @@ function checkI18n() {
     "additions",
     "hanzi-search",
     "pocket-pet",
+    "zoo-ranch",
     "mine-survey",
     "offline-applications",
     "twenty-four",

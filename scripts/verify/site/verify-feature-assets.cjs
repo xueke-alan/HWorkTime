@@ -268,7 +268,8 @@ function verifyArtifacts() {
     );
     const view = "workspace/" + vite[definition.view].file;
     assert(!defaultPaths.has(view), id + " view is outside the default cache");
-    const packId = id.startsWith("game-") ? "game-2048" : id;
+    const packId =
+      definition.gameId ?? (id.startsWith("game-") ? "game-2048" : id);
     const app = apps.find((pack) => pack.id === packId);
     assert(app.files.includes(view), id + " view is in its offline package");
     assert(app.files.some((url) => url.split("?")[0] === definition.style));

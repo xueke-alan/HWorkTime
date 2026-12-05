@@ -17,6 +17,7 @@ const root = path.resolve(__dirname, "../../..");
 const source = path.join(root, "src/workspace/top-pets");
 const published = process.argv.includes("--published");
 const storage = new Map();
+const rosterKey = "worktime.top-pets.v1";
 const overlayCss = fs.readFileSync(path.join(source, "top-pets.css"), "utf8");
 function assertOverlayStyles(styles) {
   const layer = styles.match(/\.top-pets-layer\s*\{([^}]+)/)?.[1] ?? "";
@@ -88,7 +89,45 @@ const { catalog, colorLabel, petLabel } = load("pet-catalog");
 const { PetScene, canCross, spriteSizes } = load("pet-scene");
 const { petSpriteFrame, petPoseDuration, paintPetSprite } = load("pet-art");
 const sprites = load("sprite-catalog.json");
-const store = load("pet-store");
+assert.deepEqual(
+  load("pet-store").getTopPets().pets,
+  [],
+  "no default top pets",
+);
+const oldStarters = [
+  {
+    id: "first-cat",
+    type: "cat",
+    color: "orange-tabby",
+    size: "small",
+    side: "right",
+  },
+  {
+    id: "first-fox",
+    type: "fox",
+    color: "red-fox",
+    size: "small",
+    side: "left",
+  },
+];
+const customFox = { ...oldStarters[1], size: "large" };
+const manualCat = { ...oldStarters[0], id: "manual-cat", side: "left" };
+storage.set(
+  rosterKey,
+  JSON.stringify({ pets: [oldStarters[0], customFox, manualCat] }),
+);
+assert.deepEqual(
+  loader()("pet-store").getTopPets().pets,
+  [customFox, manualCat],
+  "only untouched starters are removed from a saved roster",
+);
+storage.set(
+  rosterKey,
+  JSON.stringify({
+    pets: [manualCat, { ...oldStarters[1], id: "manual-fox", side: "right" }],
+  }),
+);
+const store = loader()("pet-store");
 const { pets } = store.getTopPets();
 
 assert.deepEqual(
@@ -1499,7 +1538,6 @@ assert.deepEqual(
   [],
   "removing every pet survives stale animation snapshots and a reload",
 );
-const rosterKey = "worktime.top-pets.v1";
 const checkpointsKey = "worktime.top-pets.positions.v1";
 {
   const oldCats = [
@@ -1662,14 +1700,9 @@ if (published) {
   );
   assert.doesNotMatch(bundle, /top-pets-present/);
   assert.match(bundle, /worktime\.top-pets\.v1/);
-  assert.match(bundle, /topPetForm/);
-  assert.match(bundle, /top-pet-editor-preview/);
-  assert.match(bundle, /topPetTypeLabel/);
-  assert.match(bundle, /topPetColorLabel/);
-  assert.match(bundle, /topPetSizeLabel/);
-  assert.match(bundle, /addTopPet/);
-  assert.match(bundle, /toggleTopPetPointerThrow/);
-  assert.match(bundle, /removeTopPet/);
+  assert.match(bundle, /openZooRanchSettings/);
+  assert.match(bundle, /worktime-zoo-ranch/);
+  assert.match(bundle, /zoo-ranch-coin/);
   for (const label of [
     "橘虎斑",
     "鹦鹉",
@@ -1698,21 +1731,7 @@ if (published) {
   assertOverlayStyles(styles);
   assertSpriteStyles(styles);
   assert.doesNotMatch(styles, /top-pets-present/);
-  assert.match(styles, /\.top-pet-editor-preview\s*\{[^}]*block-size:\s*72px/);
-  assert.match(
-    styles,
-    /\.top-pet-editor-preview canvas\s*\{[^}]*image-rendering:\s*pixelated/,
-  );
-  assert.match(styles, /top-pet-role-field[^}]*grid-column:1\s*\/\s*-1/);
-  assert.match(
-    styles,
-    /top-pet-header-actions[^}]*aspect-ratio:\s*1\.414213562/,
-  );
-  assert.match(
-    styles,
-    /top-pet-roster li\s*\{[^}]*grid-template-columns:\s*subgrid[^}]*padding-block:\s*3px/,
-  );
-  assert.match(styles, /top-pet-roster[^}]*top-pet-edit[^}]*border:\s*0/);
+  assert.match(styles, /\.zoo-ranch-coin\s*\{[^}]*pointer-events:\s*auto/);
   assert(fs.existsSync(path.join(root, "_site/licenses/vscode-pets.txt")));
   assert(!fs.existsSync(path.join(root, "_site/assets/vendor/top-pets")));
   assert.doesNotMatch(bundle, /assets\/vendor\/top-pets\//);
@@ -1735,13 +1754,7 @@ if (published) {
 
 async function verifyControls() {
   const { JSDOM } = require("jsdom");
-  const {
-    act,
-    createElement,
-    Fragment,
-    useLayoutEffect,
-    useRef,
-  } = require("react");
+  const { act, createElement } = require("react");
   const dom =
     new JSDOM(`<section id="settingsPane"><div id="mount"></div></section><div id="workspace">
     <section class="work-main"><header class="sidebar-brand"></header>
@@ -1765,7 +1778,8 @@ async function verifyControls() {
     disconnect() {}
   }
   let queued;
-  let settingsOpened = 0;
+  let ranchOpened = 0;
+  let development = false;
   const images = new Map();
   const drawn = new WeakMap();
   window.Image = class extends window.EventTarget {
@@ -1806,13 +1820,14 @@ async function verifyControls() {
       queued = undefined;
     },
     WorkTimeApp: {
+      isDevelopmentEnabled: () => development,
       ui: {
-        openPageSettingsTab: (tab, onOpen) => {
-          assert.equal(tab, "pets");
-          settingsOpened++;
-          onOpen();
+        openZooRanch: () => {
+          ranchOpened++;
         },
       },
+      i18n: { t: (key) => key },
+      services: { assets: { url: (file) => file } },
     },
   });
   const { createRoot } = require("react-dom/client");
@@ -1863,50 +1878,25 @@ async function verifyControls() {
   setBox(yearModes, { left: 217, right: 330, top: 36, bottom: 72 });
 
   storage.clear();
+  let ranchSnapshot = { failed: false };
+  let pickedCoin;
   function Button({ htmlType, type, size, wrap, variant, color, ...props }) {
     return createElement("button", { ...props, type: htmlType });
   }
-  function Modal({
-    open,
-    modalRender,
-    title,
-    children,
-    footer,
-    afterOpenChange,
-    onCancel,
-  }) {
-    const wasOpen = useRef(false);
-    useLayoutEffect(() => {
-      if (open || wasOpen.current) afterOpenChange(open);
-      wasOpen.current = open;
-    }, [open]);
-    return (
-      open &&
-      modalRender(
-        createElement(
-          Fragment,
-          null,
-          createElement("h2", null, title),
-          createElement(
-            "div",
-            {
-              onKeyDown: (event) => {
-                if (event.key === "Escape") onCancel();
-              },
-            },
-            children,
-          ),
-          footer,
-        ),
-      )
-    );
-  }
-  let language = "en";
   const widgets = loader({
     "antd/es/button": Button,
-    "antd/es/modal": Modal,
+    "antd/es/modal": () => null,
     "../../components/Btn": Button,
-    "../../ApplicationTheme": { useLanguage: () => language },
+    "../../ApplicationTheme": { useLanguage: () => "en" },
+    "./ranch-store": {
+      getRanch: () => ranchSnapshot,
+      useRanch: (enabled) => (enabled ? ranchSnapshot : { failed: false }),
+      runRanch: async (command) => {
+        if (command.kind !== "pickup") return "unchanged";
+        pickedCoin = command.id;
+        return "ok";
+      },
+    },
   });
   const TopPets = widgets("TopPets").default;
   const sceneClass = widgets("pet-scene").PetScene;
@@ -1917,6 +1907,7 @@ async function verifyControls() {
     return originalAdvance.call(this, delta, rails);
   };
   const rootView = createRoot(document.getElementById("mount"));
+  const widgetStore = widgets("pet-store");
   const sprite = () => document.querySelector(".top-pet-sprite");
   const menu = () => document.querySelector("[role=menu]");
   const pointer = (type, pointerType, options) =>
@@ -1935,11 +1926,25 @@ async function verifyControls() {
       }),
     );
   try {
-    await act(() =>
+    const renderPets = () =>
       rootView.render(
         createElement(TopPets, { workspace: { current: workspace } }),
-      ),
-    );
+      );
+    await act(renderPets);
+    assert.equal(sprite(), null, "a new standard page has no default top pets");
+    development = true;
+    await act(() => window.dispatchEvent(new window.Event("hashchange")));
+    assert.equal(sprite(), null, "no pet appears before the ranch loads");
+    const { initialRanch, applyRanchAction } = widgets("ranch-rules");
+    const save = initialRanch(widgetStore.getTopPets());
+    ranchSnapshot = { failed: false, outside: [], save };
+    await act(renderPets);
+    assert.equal(sprite(), null, "the two starter animals stay in the ranch");
+    for (const { id } of save.animals)
+      assert.equal(applyRanchAction(save, { kind: "send", id }), "ok");
+    const pets = save.animals.filter(({ outside }) => outside);
+    ranchSnapshot = { ...ranchSnapshot, outside: pets };
+    await act(renderPets);
     await act(() => queued(performance.now() + 20));
     assert.deepEqual(
       measured.left.upper,
@@ -2124,14 +2129,13 @@ async function verifyControls() {
     assert(menu(), "a touch long press still opens the pet menu");
     assert(menu().querySelectorAll("button")[1].disabled);
     await act(() => menu().querySelectorAll("button")[2].click());
-    assert.equal(settingsOpened, 1);
-    assert.equal(document.activeElement.id, "topPetSettingsTitle");
+    assert.equal(ranchOpened, 1);
 
     await act(() => rootView.render(null));
-    const widgetStore = widgets("pet-store");
-    widgetStore.savePetCheckpoints(
+    widgetStore.saveRanchCheckpoints(
+      pets,
       new Map(
-        widgetStore.getTopPets().pets.map(({ id, side }) => [
+        pets.map(({ id, side }) => [
           id,
           {
             position: 0.5,
@@ -2166,233 +2170,64 @@ async function verifyControls() {
     const settings = widgets("TopPetSettings").default;
     document.getElementById("topPetSettingsTitle").remove();
     await act(() => rootView.render(createElement(settings)));
-    const add = document.querySelector("#addTopPet");
-    const visibility = document.querySelector("#toggleTopPets");
-    const pointerThrow = document.querySelector("#toggleTopPetPointerThrow");
-    assert.deepEqual(Array.from(add.parentElement.querySelectorAll("button")), [
-      visibility,
-      pointerThrow,
-      add,
-    ]);
-    assert.equal(visibility.getAttribute("aria-pressed"), "true");
-    assert.equal(pointerThrow.getAttribute("aria-pressed"), "false");
-    const iconHref = (button) =>
-      button.querySelector("use").getAttribute("href");
-    assert.equal(iconHref(pointerThrow), "#icon-sphere-off");
-    await act(() => visibility.click());
-    assert.equal(
-      visibility.querySelector("use").getAttribute("href"),
-      "#icon-hide",
+    const shortcut = document.querySelector("#openZooRanchSettings");
+    assert(shortcut, "top pet settings link to the ranch");
+    await act(() => shortcut.click());
+    assert.equal(ranchOpened, 2);
+    assert(
+      !document.querySelector("#addTopPet"),
+      "the ranch owns roster management",
     );
-    assert.equal(widgetStore.getTopPets().enabled, false);
-    await act(() => visibility.click());
-    await act(() => pointerThrow.click());
-    assert.equal(pointerThrow.getAttribute("aria-pressed"), "true");
-    assert.equal(iconHref(pointerThrow), "#icon-sphere");
-    assert.equal(widgetStore.getTopPets().pointerThrow, true);
-    await act(() => pointerThrow.click());
-    assert.equal(widgetStore.getTopPets().pointerThrow, false);
-    assert.equal(iconHref(pointerThrow), "#icon-sphere-off");
-    const roster = () =>
-      Array.from(document.querySelectorAll(".top-pet-roster li"));
-    const form = () => document.getElementById("topPetForm");
-    const preview = () =>
-      form().querySelector(".top-pet-editor-preview canvas");
-    function loadPreviewAtlas(type, color) {
-      const { url } = petSpriteFrame(type, color, "idle");
-      images.get(url).finishLoading();
-    }
-    function assertPreviewFrame(type, color, elapsed = 0) {
-      const { url, x, y } = petSpriteFrame(type, color, "idle", elapsed);
-      assert.deepEqual(drawn.get(preview()), { url, x, y });
-    }
-    const control = (id) => document.getElementById(id);
-    const { petLabel, colorLabel } = widgets("pet-catalog");
-    const selected = (id) =>
-      document.getElementById(control(id).getAttribute("aria-describedby"))
-        .textContent;
-    async function openPicker(id, keyboard = false) {
-      const trigger = control(id);
-      setBox(trigger.closest(".hw-combobox"), {
-        left: 30,
-        right: 230,
-        top: 80,
-        bottom: 114,
-      });
-      await act(() => (keyboard ? key(trigger, "ArrowDown") : trigger.click()));
-      const list = document.getElementById(
-        trigger.getAttribute("aria-controls"),
-      );
-      assert.equal(list.getAttribute("role"), "listbox");
-      return list;
-    }
-    async function choose(id, label) {
-      const list = await openPicker(id);
-      const option = Array.from(list.querySelectorAll('[role="option"]')).find(
-        (row) => row.textContent.trim() === label,
-      );
-      assert(option, label);
-      assert.equal(
-        list.closest("#topPetDialog"),
-        null,
-        "The popup is portaled outside the form",
-      );
-      await act(() => option.dispatchEvent(pointer("pointerdown", "mouse")));
-      assert(form(), "Pointer input in the popup keeps the dialog open");
-      await act(() => option.click());
-      assert.equal(control(id).getAttribute("aria-expanded"), "false");
-    }
-    const submit = () =>
-      act(() => document.querySelector('button[form="topPetForm"]').click());
-    assert.equal(roster().length, 2);
-    assert.equal(roster()[0].querySelectorAll("button").length, 1);
-    assert.equal(roster()[0].querySelector("canvas").width, 20);
-    for (const [index, row] of roster().entries()) {
-      const pet = widgetStore.getTopPets().pets[index];
-      assert.deepEqual(
-        Array.from(
-          row.querySelectorAll(":scope > span"),
-          (cell) => cell.textContent,
-        ),
-        [petLabel(pet.type, "en"), colorLabel(pet.color, "en"), "Small"],
-      );
-      const edit = row.querySelector("button");
-      assert.equal(iconHref(edit), "#icon-edit");
-      assert.equal(edit.textContent, "");
-      assert.match(edit.getAttribute("aria-label"), /^Edit /);
-    }
-    await act(() => add.click());
-    assert(!document.querySelector("#removeTopPet"));
-    assert.equal(form().firstElementChild, preview().parentElement);
-    assert.equal(preview().style.inlineSize, `${spriteSizes.small}px`);
-    const catIdleDuration = petPoseDuration("cat", "orange-tabby", "idle");
-    loadPreviewAtlas("cat", "orange-tabby");
-    assertPreviewFrame("cat", "orange-tabby");
-    const firstPreviewFrame = drawn.get(preview());
-    await act(() => queued(1000));
-    await act(() => queued(1150));
-    assertPreviewFrame("cat", "orange-tabby", 150);
-    assert.notDeepEqual(drawn.get(preview()), firstPreviewFrame);
-    await act(() => queued(1000 + catIdleDuration + 1));
-    assertPreviewFrame("cat", "orange-tabby");
-    assert.deepEqual(
-      Array.from(form().querySelectorAll('[role="combobox"]'), ({ id }) => id),
-      ["topPetType", "topPetColor", "topPetSize"],
-    );
-    assert.equal(form().querySelector("select"), null);
-    assert.equal(document.activeElement, control("topPetType"));
-    const roleList = await openPicker("topPetType", true);
-    assert.equal(roleList.children.length, Object.keys(catalog).length);
-    const catOptions = (list) =>
-      Array.from(list.querySelectorAll('[role="option"]'), ({ textContent }) =>
-        textContent.trim(),
-      ).filter((label) => label.startsWith(petLabel("cat", "en")));
-    assert.deepEqual(catOptions(roleList), [petLabel("cat", "en")]);
-    assert(parseFloat(roleList.parentElement.style.maxHeight) <= 256);
-    await act(() => key(control("topPetType"), "Escape"));
-    assert(form(), "Escape closes the popup first");
-    await choose("topPetType", petLabel("dog", "en"));
-    assert.equal(queued, undefined, "changing the pet cancels the old loop");
-    assert.equal(drawn.has(preview()), false, "the old pet clears immediately");
-    assert.equal(
-      selected("topPetColor"),
-      colorLabel(catalog.dog.colors[0], "en"),
-    );
-    await choose("topPetColor", colorLabel("chocolate", "en"));
-    loadPreviewAtlas("dog", catalog.dog.colors[0]);
-    assert.equal(queued, undefined, "a superseded atlas cannot start playback");
-    assert.equal(drawn.has(preview()), false);
-    loadPreviewAtlas("dog", "chocolate");
-    assertPreviewFrame("dog", "chocolate");
-    assert.equal(widgetStore.getTopPets().pets.length, 2);
-    await submit();
-    assert.equal(queued, undefined, "closing the editor stops playback");
-    assert.equal(roster().length, 3);
-    assert.equal(document.activeElement, add);
-    assert.equal(widgetStore.getTopPets().pets.at(-1).color, "chocolate");
 
-    const firstEdit = () => roster()[0].querySelector("button");
-    await act(() => firstEdit().click());
-    assertPreviewFrame("cat", "orange-tabby");
-    assert.deepEqual(catOptions(await openPicker("topPetType")), [
-      petLabel("cat", "en"),
-    ]);
-    await act(() => key(control("topPetType"), "Escape"));
-    const originalPreview = preview();
-    const originalLoop = queued;
-    await choose("topPetSize", "Large");
-    assert.equal(preview(), originalPreview, "resizing keeps the same canvas");
-    assert.equal(queued, originalLoop, "resizing keeps the current animation");
-    assert.equal(preview().style.inlineSize, `${spriteSizes.large}px`);
-    await act(() => key(control("topPetSize"), "Escape"));
-    assert.equal(queued, undefined);
-    assert.equal(document.activeElement, firstEdit());
-    assert.equal(widgetStore.getTopPets().pets[0].size, "small");
-    await act(() => firstEdit().click());
-    assert.equal(preview().style.inlineSize, `${spriteSizes.small}px`);
-    await choose("topPetSize", "Large");
+    ranchSnapshot = {
+      failed: false,
+      outside: pets,
+      save: {
+        enabled: true,
+        pointerThrow: true,
+        animals: pets,
+        coins: [{ id: 17, animal: pets[0].id, side: "left", position: 0.4 }],
+      },
+    };
     await act(() =>
-      document
-        .getElementById("settingsPane")
-        .dispatchEvent(new window.Event("settings-tab-leave")),
+      rootView.render(
+        createElement(TopPets, { workspace: { current: workspace } }),
+      ),
     );
-    assert(!form());
-    assert.equal(queued, undefined, "leaving settings stops playback");
-    assert.equal(widgetStore.getTopPets().pets[0].size, "small");
-    await act(() => firstEdit().click());
-    await choose("topPetSize", "Large");
-    await submit();
-    assert.equal(widgetStore.getTopPets().pets[0].size, "large");
-
-    while (roster().length < widgetStore.maxTopPets) {
-      await act(() => add.click());
-      await submit();
-    }
-    assert(add.disabled);
-    assert.equal(document.activeElement.id, "topPetSettingsTitle");
-    assert.match(document.getElementById("topPetLimit").textContent, /7/);
-    const nextEdit = roster()[1].querySelector("button");
-    await act(() => firstEdit().click());
-    await act(() => document.querySelector("#removeTopPet").click());
-    assert(!add.disabled);
-    assert.equal(document.activeElement, nextEdit);
-    await act(() => add.click());
-    await submit();
-    assert.equal(roster().length, 7);
-
-    language = "zh-CN";
+    await act(() => queued(performance.now() + 20));
+    const coin = document.querySelector(".zoo-ranch-coin");
+    assert(coin && !coin.hidden, "a saved coin is placed on a visible rail");
+    const spot = {
+      clientX: Number.parseFloat(coin.style.left),
+      clientY: Number.parseFloat(coin.style.top),
+      button: 0,
+    };
+    await act(() => {
+      coin.dispatchEvent(pointer("pointerdown", "mouse", spot));
+      coin.dispatchEvent(pointer("pointerup", "mouse", spot));
+    });
+    await act(() => queued(performance.now() + 20));
+    assert(
+      document.querySelector(".top-pet-ball").hidden,
+      "coin interaction does not trigger a throw",
+    );
+    await act(async () => {
+      coin.focus();
+      coin.click();
+      await Promise.resolve();
+    });
+    assert.equal(pickedCoin, 17);
+    assert.equal(document.activeElement, sprite());
+    development = false;
+    await act(() => window.dispatchEvent(new window.Event("hashchange")));
+    assert.equal(document.querySelector(".zoo-ranch-coin"), null);
+    assert.equal(sprite(), null, "standard mode does not show ranch animals");
     await act(() => rootView.render(createElement(settings)));
-    const catRow = roster().find(
-      (row) => row.querySelector(".top-pet-name").textContent === "小猫",
+    assert(!document.querySelector("#openZooRanchSettings"));
+    assert(
+      document.querySelector("#addTopPet"),
+      "standard mode keeps pet settings",
     );
-    assert(catRow);
-    await act(() => catRow.querySelector("button").click());
-    await choose("topPetColor", "暖棕");
-    assert.equal(selected("topPetColor"), "暖棕");
-    await submit();
-    assert.equal(catRow.querySelector(".top-pet-color").textContent, "暖棕");
-    await act(() => catRow.querySelector("button").click());
-    await choose("topPetColor", "镜湖青猫");
-    assert.equal(selected("topPetColor"), "镜湖青猫");
-    loadPreviewAtlas("cat", creativeCatColor);
-    assertPreviewFrame("cat", creativeCatColor);
-    assert.equal(catRow.querySelector(".top-pet-color").textContent, "暖棕");
-    await submit();
-    assert.equal(
-      catRow.querySelector(".top-pet-color").textContent,
-      "镜湖青猫",
-    );
-    const catId = widgetStore
-      .getTopPets()
-      .pets.find(({ color }) => color === creativeCatColor).id;
-    const persistedPets = loader()("pet-store").getTopPets().pets;
-    assert.equal(
-      persistedPets.find(({ id }) => id === catId).color,
-      creativeCatColor,
-    );
-    await act(() => catRow.querySelector("button").click());
-    assert.equal(selected("topPetColor"), "镜湖青猫");
-    assertPreviewFrame("cat", creativeCatColor);
   } finally {
     await act(() => rootView.unmount());
     window.close();

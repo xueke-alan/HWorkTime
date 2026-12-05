@@ -98,6 +98,8 @@ declare global {
         moreTab?: "general" | "pets",
         onOpen?: () => void,
       ) => void | Promise<boolean>;
+      openZooRanch?: () => Promise<void>;
+      mountZooRanch?: typeof import("./games/zoo-ranch/entry").mountZooRanch;
       selectWorkspaceView?: (
         view: import("./workspace/WorkspaceMenubar").WorkspaceView,
       ) => Promise<void>;

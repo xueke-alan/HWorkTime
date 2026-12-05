@@ -67,6 +67,14 @@ function pocketCompanionAssets(root) {
 function extraGameAssets(root, name) {
   const extra = [];
   if (name === "hanzi-search") extra.push("assets/fonts/seven-segment.ttf");
+  if (name === "zoo-ranch")
+    extra.push(
+      "assets/fonts/fusion-pixel-12px.woff2",
+      "licenses/fusion-pixel-font.txt",
+      ...files(root, "assets/images/zoo-ranch", (file) =>
+        file.endsWith(".png"),
+      ),
+    );
   if (name === "pocket-pet")
     extra.push(
       ...pocketCompanionAssets(root),
@@ -161,6 +169,11 @@ function extraGameAssets(root, name) {
 }
 
 const definitions = require("../../src/features/manifest.json");
+const gameViews = new Map(
+  Object.values(definitions)
+    .filter(({ gameId }) => gameId)
+    .map((entry) => [entry.gameId, entry]),
+);
 
 function featureAssets(entry) {
   return [
@@ -210,20 +223,25 @@ function offlineResources(root) {
         ],
       })),
     ...games.map(
-      ({ id, nameKey, development, rules, source, style, offline }) => ({
-        id,
-        nameKey,
-        development,
-        views: [menu.view, session.view],
-        assets: [
-          ...featureAssets(menu),
-          ...featureAssets(session),
-          ...rules,
-          source,
-          style,
-          ...offline,
-        ],
-      }),
+      ({ id, nameKey, development, rules, source, style, offline }) => {
+        const gameView = gameViews.get(id) ?? session;
+        return {
+          id,
+          nameKey,
+          development,
+          views: [menu.view, gameView.view],
+          assets: [
+            ...new Set([
+              ...featureAssets(menu),
+              ...featureAssets(gameView),
+              ...rules,
+              source,
+              style,
+              ...offline,
+            ]),
+          ],
+        };
+      },
     ),
   ];
 }

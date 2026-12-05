@@ -86,13 +86,15 @@ async function unpackAtlasPack(root, catalog) {
 }
 
 async function prepareAtlasFiles(root, catalog) {
-  for (const [file, bytes] of await unpackAtlasPack(root, catalog)) {
+  const atlases = await unpackAtlasPack(root, catalog);
+  for (const [file, bytes] of atlases) {
     const target = path.join(root, file);
     if (fs.existsSync(target) && fs.readFileSync(target).equals(bytes))
       continue;
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, bytes);
   }
+  return atlases;
 }
 
 module.exports = {

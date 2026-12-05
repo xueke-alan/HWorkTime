@@ -7,6 +7,7 @@ interface ButtonPlatform {
   left: number;
   right: number;
   top: number;
+  bottom?: number;
 }
 
 export interface Rail {

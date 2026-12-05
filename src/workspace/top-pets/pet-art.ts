@@ -100,7 +100,7 @@ export function paintPetSprite(
 ) {
   const { url, index, x, y, size } = frame;
   const last = painted.get(canvas);
-  if (last?.url === url && last.index === index) return;
+  if (last?.url === url && last.index === index) return true;
   const image = loadPetAtlas(canvas, url);
   if (!image?.complete || !image.naturalWidth) return;
   if (canvas.width !== size || canvas.height !== size) {
@@ -112,4 +112,5 @@ export function paintPetSprite(
   context.clearRect(0, 0, size, size);
   context.drawImage(image, x, y, size, size, 0, 0, size, size);
   painted.set(canvas, { url, index });
+  return true;
 }

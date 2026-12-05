@@ -1,4 +1,5 @@
 import Button from "antd/es/button";
+import useDevelopmentEnabled from "../../useDevelopmentEnabled";
 import Modal from "antd/es/modal";
 import {
   useCallback,
@@ -38,6 +39,7 @@ import {
   type TopPetDraft,
 } from "./pet-store";
 import { loadPetAtlas, paintPetSprite, petSpriteFrame } from "./pet-art";
+import { runRanch, useRanch } from "./ranch-store";
 
 const kinds = Object.keys(catalog) as PetKind[];
 const defaultPet: TopPetDraft = {
@@ -105,7 +107,7 @@ function PetPreview({
   );
 }
 
-export default function TopPetSettings() {
+function LegacyTopPetSettings() {
   const { text, language } = usePetCopy();
   const { enabled, pointerThrow, pets } = useTopPets();
   const [editor, setEditor] = useState<Editor>();
@@ -180,38 +182,10 @@ export default function TopPetSettings() {
             {text.title}
           </h3>
           <div className="top-pet-header-actions">
-            <Button
-              id="toggleTopPets"
-              type="text"
-              htmlType="button"
-              className="hw-button ui-button icon-only"
-              aria-label={text.show}
-              aria-pressed={enabled}
-              data-hint-text={text.show}
-              onClick={() => setTopPetPreferences({ enabled: !enabled })}
-            >
-              <svg className="ui-icon" aria-hidden="true">
-                <use href={enabled ? "#icon-show" : "#icon-hide"} />
-              </svg>
-            </Button>
-            <Button
-              id="toggleTopPetPointerThrow"
-              type="text"
-              htmlType="button"
-              className="hw-button ui-button icon-only"
-              aria-label={text.pointer}
-              aria-pressed={pointerThrow}
-              data-hint-text={text.pointer}
-              onClick={() =>
-                setTopPetPreferences({ pointerThrow: !pointerThrow })
-              }
-            >
-              <svg className="ui-icon" aria-hidden="true">
-                <use
-                  href={pointerThrow ? "#icon-sphere" : "#icon-sphere-off"}
-                />
-              </svg>
-            </Button>
+            <PetPreferenceButtons
+              {...{ enabled, pointerThrow }}
+              change={setTopPetPreferences}
+            />
             <Button
               id="addTopPet"
               type="text"
@@ -466,4 +440,91 @@ export default function TopPetSettings() {
       </Modal>
     </>
   );
+}
+
+function PetPreferenceButtons({
+  enabled,
+  pointerThrow,
+  change,
+}: {
+  enabled: boolean;
+  pointerThrow: boolean;
+  change(changes: { enabled?: boolean; pointerThrow?: boolean }): void;
+}) {
+  const { text } = usePetCopy();
+  return (
+    <>
+      <Button
+        id="toggleTopPets"
+        type="text"
+        htmlType="button"
+        className="hw-button ui-button icon-only"
+        aria-label={text.show}
+        aria-pressed={enabled}
+        data-hint-text={text.show}
+        onClick={() => change({ enabled: !enabled })}
+      >
+        <svg className="ui-icon" aria-hidden="true">
+          <use href={enabled ? "#icon-show" : "#icon-hide"} />
+        </svg>
+      </Button>
+      <Button
+        id="toggleTopPetPointerThrow"
+        type="text"
+        htmlType="button"
+        className="hw-button ui-button icon-only"
+        aria-label={text.pointer}
+        aria-pressed={pointerThrow}
+        data-hint-text={text.pointer}
+        onClick={() => change({ pointerThrow: !pointerThrow })}
+      >
+        <svg className="ui-icon" aria-hidden="true">
+          <use href={pointerThrow ? "#icon-sphere" : "#icon-sphere-off"} />
+        </svg>
+      </Button>
+    </>
+  );
+}
+
+function RanchShortcut() {
+  const { text } = usePetCopy();
+  const { save, failed } = useRanch();
+  return (
+    <section
+      className="top-pet-settings"
+      aria-labelledby="topPetSettingsTitle"
+      data-sidebar-motion-group=""
+    >
+      <div className="top-pet-settings-header">
+        <h3 id="topPetSettingsTitle" tabIndex={-1}>
+          <svg className="ui-icon" aria-hidden="true">
+            <use href="#icon-heart" />
+          </svg>
+          {text.title}
+        </h3>
+        <div className="top-pet-header-actions">
+          {save && !failed && (
+            <PetPreferenceButtons
+              enabled={save.enabled}
+              pointerThrow={save.pointerThrow}
+              change={(changes) =>
+                void runRanch({ kind: "preferences", changes })
+              }
+            />
+          )}
+          <Button
+            id="openZooRanchSettings"
+            onClick={() => void WorkTimeApp.ui.openZooRanch?.()}
+          >
+            {WorkTimeApp.i18n.t("games.zooRanch.open")}
+          </Button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export default function TopPetSettings() {
+  const development = useDevelopmentEnabled();
+  return development ? <RanchShortcut /> : <LegacyTopPetSettings />;
 }

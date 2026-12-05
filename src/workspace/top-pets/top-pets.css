@@ -13,6 +13,62 @@
   display: none !important;
 }
 
+body .top-pets-layer .zoo-ranch-coin {
+  position: fixed;
+  z-index: 13;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-width: 0;
+  min-height: 0;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  pointer-events: auto;
+  cursor: pointer;
+  animation: zoo-ranch-coin-drop 240ms ease-out both;
+}
+
+.zoo-ranch-coin > span,
+.zoo-ranch-spark {
+  display: block;
+  width: 16px;
+  height: 16px;
+  background-image: var(--ranch-sprite);
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.zoo-ranch-coin > span {
+  animation: zoo-ranch-coin-shine 1500ms steps(4, end) infinite;
+}
+
+.zoo-ranch-spark {
+  position: fixed;
+  z-index: 13;
+  translate: -50% -50%;
+  animation: zoo-ranch-coin-shine 320ms steps(4, end) both;
+}
+
+@keyframes zoo-ranch-coin-shine {
+  to {
+    background-position-x: -64px;
+  }
+}
+
+@keyframes zoo-ranch-coin-drop {
+  from {
+    transform: translateY(-8px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
 body .top-pets-layer .top-pet-sprite {
   --top-pet-size: 36px;
   inset: 0 auto auto 0;

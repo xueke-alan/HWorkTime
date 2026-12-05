@@ -37,26 +37,19 @@ interface PetState {
 
 const storageKey = "worktime.top-pets.v1";
 const checkpointKey = "worktime.top-pets.positions.v1";
+const ranchCheckpointKey = "worktime.zoo-ranch.positions.v1";
+const legacyStarters = new Map<string, Pick<TopPet, "type" | "color">>([
+  ["first-cat", { type: "cat", color: defaultCatColor }],
+  ["first-fox", { type: "fox", color: defaultFoxColor }],
+]);
 const defaults: PetState = {
   enabled: true,
   pointerThrow: false,
-  pets: [
-    {
-      id: "first-cat",
-      type: "cat",
-      color: defaultCatColor,
-      size: "small",
-      side: "left",
-    },
-    {
-      id: "first-fox",
-      type: "fox",
-      color: defaultFoxColor,
-      size: "small",
-      side: "right",
-    },
-  ],
+  pets: [],
 };
+
+export const isStarterTopPet = (id: string) => legacyStarters.has(id);
+
 const checkpoints = new Map<string, PetCheckpoint>();
 const listeners = new Set<() => void>();
 let current: PetState | undefined;
@@ -160,6 +153,14 @@ function readState(): PetState {
       try {
         const pet = { ...parsePet(value, index), id: value.id };
         ids.add(pet.id);
+        const starter = legacyStarters.get(pet.id);
+        // Movement could save the old starters even without a settings edit.
+        if (
+          starter?.type === pet.type &&
+          starter.color === pet.color &&
+          pet.size === "small"
+        )
+          continue;
         pets.push(pet);
         updated ||=
           value.type !== pet.type ||
@@ -184,12 +185,17 @@ function readState(): PetState {
 export function getTopPets() {
   if (current) return current;
   current = readState();
+  for (const [id, checkpoint] of readCheckpoints(current.pets, checkpointKey))
+    checkpoints.set(id, checkpoint);
+  return current;
+}
+
+function readCheckpoints(pets: readonly TopPet[], key: string) {
+  const values = new Map<string, PetCheckpoint>();
   try {
-    const saved: unknown = JSON.parse(
-      localStorage.getItem(checkpointKey) ?? "null",
-    );
-    if (!object(saved)) return current;
-    for (const pet of current.pets) {
+    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+    if (!object(saved)) return values;
+    for (const pet of pets) {
       const checkpoint = saved[pet.id];
       if (
         !object(checkpoint) ||
@@ -199,7 +205,7 @@ export function getTopPets() {
         !Number.isFinite(checkpoint.position)
       )
         continue;
-      checkpoints.set(pet.id, {
+      values.set(pet.id, {
         position: Math.max(0, Math.min(1, checkpoint.position)),
         action:
           typeof checkpoint.action === "string"
@@ -216,7 +222,36 @@ export function getTopPets() {
   } catch {
     // A missing checkpoint leaves the pet at its starting position.
   }
-  return current;
+  return values;
+}
+
+export function readRanchCheckpoints(pets: readonly TopPet[]) {
+  return new Map([
+    ...readCheckpoints(pets, checkpointKey),
+    ...readCheckpoints(pets, ranchCheckpointKey),
+  ]);
+}
+
+export function saveRanchCheckpoints(
+  pets: readonly TopPet[],
+  values: ReadonlyMap<string, PetCheckpoint>,
+) {
+  const saved = readRanchCheckpoints(pets);
+  try {
+    localStorage.setItem(
+      ranchCheckpointKey,
+      JSON.stringify(
+        Object.fromEntries(
+          pets.flatMap(({ id, type, side }) => {
+            const point = values.get(id) ?? saved.get(id);
+            return point ? [[id, { ...point, type, side }]] : [];
+          }),
+        ),
+      ),
+    );
+  } catch {
+    // Animation positions can fall back to the starting positions.
+  }
 }
 
 function persist(state: PetState) {

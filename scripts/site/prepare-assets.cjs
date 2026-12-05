@@ -14,9 +14,17 @@ const {
   prepareAtlasFiles,
   readAtlasPack,
 } = require("../top-pets/atlas-pack.cjs");
+const {
+  coversCurrent,
+  prepareCovers,
+} = require("../zoo-ranch/prepare-covers.cjs");
 const root = path.resolve(__dirname, "../..");
 function prepareAssets({ check = false } = {}) {
   readAtlasPack(root, topPetCatalog);
+  assert(
+    coversCurrent(root, topPetCatalog),
+    "Stale Zoo Ranch covers; run pnpm run prepare:assets",
+  );
   require("../pocket-pet/prepare-media.cjs").prepareMedia(root, check);
   require("../lib/trophy-rive.cjs").prepareTrophies(root, { check });
   function write(relative, source) {
@@ -210,6 +218,7 @@ function prepareAssets({ check = false } = {}) {
   const games = [
     "hanzi-search",
     "pocket-pet",
+    "zoo-ranch",
     "mine-survey",
     "mahjong",
     "2048",
@@ -275,6 +284,7 @@ function prepareAssets({ check = false } = {}) {
             "descriptionKey",
             "icon",
             "presentation",
+            "feature",
             "development",
           ].includes(node.key.name),
         )
@@ -342,7 +352,8 @@ function prepareAssets({ check = false } = {}) {
           (part) => "assets/js/games/poker-" + part + ".js",
         ),
       );
-    else rules.push("assets/js/games/" + id + "-rules.js");
+    else if (id !== "zoo-ranch")
+      rules.push("assets/js/games/" + id + "-rules.js");
     if (id === "pocket-pet") rules.push("assets/js/games/pocket-pet-media.js");
     if (id === "uno")
       rules.push(
@@ -824,6 +835,7 @@ function prepareAssets({ check = false } = {}) {
     "additions",
     "hanzi-search",
     "pocket-pet",
+    "zoo-ranch",
     "mine-survey",
     "offline-applications",
     "twenty-four",
@@ -905,6 +917,8 @@ function prepareAssets({ check = false } = {}) {
     entries.flatMap((entry) => [entry.nameKey, entry.descriptionKey]),
   );
   gameLabels.add("games.pocketPet.shortcut");
+  gameLabels.add("games.zooRanch.open");
+  gameLabels.add("games.zooRanch.pickup");
   for (const mode of ["casual", "challenge", "relay", "rainbow"])
     gameLabels.add("games.memory." + mode);
   for (const stat of ["score", "best"])
@@ -998,7 +1012,10 @@ function prepareAssets({ check = false } = {}) {
 if (require.main === module) {
   const check = process.argv.includes("--check");
   (async () => {
-    if (!check) await prepareAtlasFiles(root, topPetCatalog);
+    if (!check) {
+      const atlases = await prepareAtlasFiles(root, topPetCatalog);
+      await prepareCovers(root, topPetCatalog, atlases);
+    }
     prepareAssets({ check });
   })().catch((error) => {
     console.error(error);

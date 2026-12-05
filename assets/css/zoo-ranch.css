@@ -1,0 +1,664 @@
+@font-face {
+  font-family: "Ranch Pixel";
+  src: url("../fonts/fusion-pixel-12px.woff2") format("woff2");
+  font-display: swap;
+}
+
+.zoo-ranch-pixel {
+  --ranch-ink: #2b4133;
+  --ranch-muted: #61563f;
+  --ranch-frame: url("../images/zoo-ranch/frame.png");
+  --ranch-button: url("../images/zoo-ranch/button.png");
+  --ranch-focus: url("../images/zoo-ranch/button-focus.png");
+  --ranch-selected: url("../images/zoo-ranch/button-selected.png");
+  --ranch-glyphs: url("../images/zoo-ranch/controls.png");
+  --font-ui: "Ranch Pixel", monospace;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  container-type: inline-size;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: #9fc7cd url("../images/zoo-ranch/pasture.png") 0 0 / 100% 100%
+    no-repeat;
+  color: var(--ranch-ink);
+  font: 13px / 17px var(--font-ui);
+  image-rendering: pixelated;
+}
+
+.zoo-ranch-topbar {
+  display: grid;
+  grid-template-areas: "back tabs balance";
+  grid-template-columns: auto minmax(0, 1fr) minmax(30px, auto);
+  align-items: center;
+  gap: 4px;
+  margin: 4px 5px 0;
+  padding: 1px 2px;
+  border: 5px solid transparent;
+  border-image: url("../images/zoo-ranch/bar.png") 5 fill;
+}
+
+.zoo-ranch-topbar > [data-ranch-back] {
+  grid-area: back;
+}
+
+.zoo-ranch-pixel-tabs {
+  grid-area: tabs;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+}
+
+.zoo-ranch-pixel-tabs .zoo-ranch-button {
+  flex: 1 0 auto;
+  padding-inline: 1px;
+}
+
+.zoo-ranch-topbar :is(.zoo-ranch-button, .zoo-ranch-balance) {
+  height: 27px;
+}
+
+@container (max-width: 260px) {
+  .zoo-ranch-topbar {
+    grid-template-areas: "back . balance" "tabs tabs tabs";
+  }
+}
+
+.zoo-ranch-button {
+  --ranch-button-art: var(--ranch-button);
+  box-sizing: border-box;
+  min-height: 26px;
+  border: 4px solid transparent;
+  border-image: var(--ranch-button-art) 4 fill;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.zoo-ranch-button {
+  padding: 1px 3px;
+  cursor: pointer;
+}
+
+.zoo-ranch-button:is([aria-current="page"], [aria-pressed="true"], :active) {
+  --ranch-button-art: var(--ranch-selected);
+}
+
+.zoo-ranch-button:not(.zoo-ranch-topbar *):focus-visible,
+.zoo-ranch-button:not([aria-current="page"], [aria-pressed="true"]):hover {
+  --ranch-button-art: var(--ranch-button-focus-art, var(--ranch-focus));
+}
+
+.zoo-ranch-button:disabled {
+  --ranch-button-art: url("../images/zoo-ranch/button-disabled.png");
+  color: var(--ranch-muted);
+  cursor: default;
+}
+
+.zoo-ranch-pixel button:not(.zoo-ranch-topbar *):focus-visible {
+  outline: 1px solid #2d604c;
+  outline-offset: 1px;
+}
+
+.zoo-ranch-icon {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+}
+
+.zoo-ranch-glyph,
+.zoo-ranch-coin-icon {
+  display: block;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  image-rendering: pixelated;
+}
+
+.zoo-ranch-glyph {
+  background: var(--ranch-glyphs) 0 0 no-repeat;
+}
+
+.zoo-ranch-coin-icon {
+  background: url("../images/zoo-ranch/coin.png") 0 0 no-repeat;
+}
+
+.zoo-ranch-balance {
+  width: max-content;
+  border: 4px solid transparent;
+  border-image: url("../images/zoo-ranch/badge.png") 4 fill;
+  padding-inline: 2px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  display: grid;
+  grid-area: balance;
+  grid-template-columns: auto max-content;
+  justify-self: end;
+  align-items: center;
+  gap: 1px;
+  text-align: end;
+}
+
+.zoo-ranch-balance-value,
+.zoo-ranch-balance::after {
+  grid-area: 1 / 2;
+}
+
+.zoo-ranch-balance::after {
+  content: attr(data-width-sample);
+  visibility: hidden;
+}
+
+.zoo-ranch-mini-screen,
+.zoo-ranch-scroll {
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #64875b #e6cfa1;
+}
+
+.zoo-ranch-mini-screen {
+  position: relative;
+  min-height: 0;
+  margin: 6px 7px 5px;
+  padding: 3px 5px;
+  border: 6px solid transparent;
+  border-image: var(--ranch-frame) 6 fill;
+}
+
+@supports selector(::-webkit-scrollbar) {
+  :is(.zoo-ranch-mini-screen, .zoo-ranch-scroll) {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+
+  :is(.zoo-ranch-mini-screen, .zoo-ranch-scroll)::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  :is(.zoo-ranch-mini-screen, .zoo-ranch-scroll)::-webkit-scrollbar-track,
+  :is(.zoo-ranch-mini-screen, .zoo-ranch-scroll)::-webkit-scrollbar-corner {
+    background: url("../images/zoo-ranch/scroll-track.png") 0 0;
+  }
+
+  :is(.zoo-ranch-mini-screen, .zoo-ranch-scroll)::-webkit-scrollbar-thumb {
+    background: url("../images/zoo-ranch/scroll-thumb.png") 0 0;
+  }
+}
+
+.zoo-ranch-mini-screen.is-pasture,
+.zoo-ranch-mini-screen.is-shop:has(.zoo-ranch-shop-rules:not([hidden])) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.zoo-ranch-content {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.zoo-ranch-mini-screen.is-pasture .zoo-ranch-content,
+.zoo-ranch-mini-screen.is-shop:has(.zoo-ranch-shop-rules:not([hidden]))
+  .zoo-ranch-content {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.zoo-ranch-error {
+  margin: 3px 0 5px;
+  padding: 2px 4px;
+  border: 6px solid transparent;
+  border-image: var(--ranch-frame) 6 fill;
+}
+
+.zoo-ranch-roster-actions,
+.zoo-ranch-roster-stats,
+.zoo-ranch-shop-price {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.zoo-ranch-roster-animal small,
+.zoo-ranch-growth-next,
+.zoo-ranch-upgrade-value,
+.zoo-ranch-shop-animal-name > span {
+  color: var(--ranch-muted);
+}
+
+.zoo-ranch-list,
+.zoo-ranch-catalog-grid,
+.zoo-ranch-shop-offers {
+  list-style: none;
+  padding: 0;
+  margin: 5px 0;
+}
+
+.zoo-ranch-roster-actions {
+  justify-content: space-between;
+  margin-block-end: 4px;
+  padding-block: 3px;
+}
+
+.zoo-ranch-roster-actions > button {
+  flex: none;
+}
+
+.zoo-ranch-roster-stats {
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoo-ranch-roster-list {
+  min-height: 0;
+  margin: 0;
+  padding: 2px;
+}
+
+.zoo-ranch-roster-animal {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 36px minmax(0, 1fr) minmax(0, min(36%, 112px)) minmax(
+      0,
+      4.5em
+    );
+  gap: 4px;
+  width: 100%;
+  margin-bottom: 3px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.zoo-ranch-roster-animal[data-placement="roaming"] {
+  --ranch-button-art: url("../images/zoo-ranch/button-roaming.png");
+  --ranch-button-focus-art: url("../images/zoo-ranch/button-roaming-focus.png");
+}
+
+.zoo-ranch-roster-animal[data-placement="roaming"]:is(
+    [aria-pressed="true"],
+    :active
+  ) {
+  --ranch-button-art: url("../images/zoo-ranch/button-roaming-selected.png");
+}
+
+.zoo-ranch-roster-growth {
+  text-align: start;
+}
+
+.zoo-ranch-growth-next[data-stage="medium"] {
+  color: #71644e;
+}
+
+.zoo-ranch-roster-animal[aria-pressed="true"]
+  .zoo-ranch-growth-next[data-stage="medium"] {
+  color: #665b45;
+}
+
+.zoo-ranch-roster-avatar {
+  --ranch-avatar-size: 28px;
+  display: grid;
+  height: 36px;
+  place-items: center;
+}
+
+.zoo-ranch-roster-avatar[data-size="medium"] {
+  --ranch-avatar-size: 32px;
+}
+
+.zoo-ranch-roster-avatar[data-size="large"] {
+  --ranch-avatar-size: 36px;
+}
+
+.zoo-ranch-roster-avatar .zoo-ranch-catalog-cover {
+  position: static;
+  width: var(--ranch-avatar-size);
+  height: var(--ranch-avatar-size);
+}
+
+.zoo-ranch-roster-animal small {
+  display: block;
+  font: inherit;
+}
+
+.zoo-ranch-roster-animal .zoo-ranch-growth-time {
+  font-size: 11px;
+  line-height: 13px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoo-ranch-roster-position {
+  color: var(--ranch-muted);
+  text-align: center;
+}
+
+.zoo-ranch-roster-animal[data-placement="roaming"] .zoo-ranch-roster-position {
+  color: #386449;
+}
+
+.zoo-ranch-mini-screen.is-catalog {
+  overflow: hidden;
+}
+
+.zoo-ranch-mini-screen.is-catalog .zoo-ranch-content {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+  background: url("../images/zoo-ranch/paper.png") 0 0 repeat;
+}
+
+.zoo-ranch-collection {
+  --ranch-catalog-duration: 240ms;
+  position: relative;
+  overflow: hidden;
+}
+
+.zoo-ranch-catalog-index,
+.zoo-ranch-catalog-appearances {
+  position: absolute;
+  inset: 0;
+}
+
+.zoo-ranch-catalog-index {
+  padding-inline: 3px;
+  transition: opacity var(--ranch-catalog-duration) var(--motion-ease, ease-out);
+}
+
+.zoo-ranch-collection.is-expanded .zoo-ranch-catalog-index,
+.zoo-ranch-catalog-tile.is-moving {
+  opacity: 0;
+}
+
+.zoo-ranch-catalog-appearances {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  align-items: start;
+  gap: 4px;
+  padding: 8px 3px 0;
+}
+
+.zoo-ranch-catalog-appearances[inert] {
+  pointer-events: none;
+}
+
+.zoo-ranch-catalog-hero.zoo-ranch-catalog-tile {
+  z-index: 1;
+  width: min(68px, 100%);
+  transform-origin: top left;
+}
+
+.zoo-ranch-catalog-heading {
+  text-align: center;
+}
+
+.zoo-ranch-catalog-heading > .zoo-ranch-icon {
+  position: absolute;
+  inset: 7px auto auto 5px;
+}
+
+.zoo-ranch-catalog-heading,
+.zoo-ranch-catalog-coats {
+  opacity: 0;
+  transition: opacity 150ms var(--motion-ease, ease-out);
+}
+
+.zoo-ranch-collection.is-expanded
+  :is(.zoo-ranch-catalog-heading, .zoo-ranch-catalog-coats) {
+  opacity: 1;
+  transition-delay: 140ms;
+}
+
+.zoo-ranch-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px 3px;
+}
+
+.zoo-ranch-catalog-tile {
+  position: relative;
+  box-sizing: border-box;
+  display: block;
+  width: min(100%, 54px);
+  aspect-ratio: 1;
+  margin-inline: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.zoo-ranch-catalog-tile::before,
+.zoo-ranch-catalog-cover {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.zoo-ranch-catalog-tile::before {
+  content: "";
+  background: var(
+      --ranch-catalog-disc,
+      url("../images/zoo-ranch/catalog-locked.png")
+    )
+    center / 100% 100% no-repeat;
+}
+
+.zoo-ranch-catalog-tile.is-owned {
+  --ranch-catalog-disc: url("../images/zoo-ranch/catalog-owned.png");
+}
+
+.zoo-ranch-catalog-tile[data-appearance-grade="creative"] {
+  --ranch-catalog-disc: url("../images/zoo-ranch/catalog-creative-locked.png");
+}
+
+.zoo-ranch-catalog-tile[data-appearance-grade="creative"].is-owned {
+  --ranch-catalog-disc: url("../images/zoo-ranch/catalog-creative-owned.png");
+}
+
+.zoo-ranch-catalog-tile[data-appearance-grade="gold"] {
+  --ranch-catalog-disc: url("../images/zoo-ranch/catalog-gold-locked.png");
+}
+
+.zoo-ranch-catalog-tile[data-appearance-grade="gold"].is-owned {
+  --ranch-catalog-disc: url("../images/zoo-ranch/catalog-gold-owned.png");
+}
+
+button.zoo-ranch-catalog-tile.is-owned {
+  cursor: pointer;
+}
+
+button.zoo-ranch-catalog-tile[data-appearance-grade="standard"].is-owned:is(
+    :hover,
+    :focus-visible
+  ) {
+  --ranch-catalog-disc: url("../images/zoo-ranch/catalog-highlight.png");
+}
+
+button.zoo-ranch-catalog-tile:not(
+    [data-appearance-grade="standard"]
+  ).is-owned:is(:hover, :focus-visible)::before {
+  filter: brightness(1.1);
+}
+
+.zoo-ranch-catalog-cover {
+  inset: 4%;
+  background-image: url("../images/zoo-ranch/catalog-covers.png");
+  background-repeat: no-repeat;
+}
+
+.zoo-ranch-catalog-tile:not(.is-owned) .zoo-ranch-catalog-cover {
+  filter: brightness(0);
+  opacity: 0.48;
+}
+
+.zoo-ranch-mini-screen h3 {
+  margin: 3px 0 2px;
+  font-size: 14px;
+}
+
+.zoo-ranch-catalog-heading h3 {
+  font-size: 14px;
+  line-height: 18px;
+}
+
+.zoo-ranch-shop-offers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.zoo-ranch-shop-heading,
+.zoo-ranch-shop-title,
+.zoo-ranch-shop-refresh {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.zoo-ranch-shop-heading {
+  flex-wrap: wrap;
+}
+
+.zoo-ranch-shop-help[aria-expanded="true"] {
+  --ranch-button-art: var(--ranch-selected);
+}
+
+.zoo-ranch-shop-refresh {
+  flex: none;
+  gap: 8px;
+  margin-inline-start: auto;
+  font: inherit;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoo-ranch-shop-rules {
+  min-height: 0;
+  margin-block-start: 4px;
+  padding: 5px 6px;
+  border: 5px solid transparent;
+  border-image: url("../images/zoo-ranch/card.png") 5 fill;
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.zoo-ranch-shop-rules p {
+  margin: 0;
+}
+
+.zoo-ranch-shop-rules p + p {
+  margin-block-start: 5px;
+}
+
+.zoo-ranch-shop-odds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0;
+}
+
+.zoo-ranch-shop-odds > div {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  padding-inline: 3px;
+  border: 4px solid transparent;
+  border-image: url("../images/zoo-ranch/card.png") 5 fill;
+}
+
+.zoo-ranch-shop-odds [data-appearance-grade="creative"] {
+  border-image-source: url("../images/zoo-ranch/card-creative.png");
+}
+
+.zoo-ranch-shop-odds [data-appearance-grade="gold"] {
+  border-image-source: url("../images/zoo-ranch/card-gold.png");
+}
+
+.zoo-ranch-shop-odds dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.zoo-ranch-shop-offer {
+  display: grid;
+  justify-items: center;
+  grid-template-rows: auto 1fr auto;
+  gap: 2px;
+  min-width: 0;
+  padding: 1px;
+  border: 5px solid transparent;
+  border-image: url("../images/zoo-ranch/card.png") 5 fill;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.zoo-ranch-shop-offer[data-appearance-grade="creative"] {
+  border-image-source: url("../images/zoo-ranch/card-creative.png");
+}
+
+.zoo-ranch-shop-offer[data-appearance-grade="gold"] {
+  border-image-source: url("../images/zoo-ranch/card-gold.png");
+}
+
+.zoo-ranch-shop-offer .zoo-ranch-catalog-tile {
+  width: min(100%, 48px);
+}
+
+.zoo-ranch-shop-animal-name > * {
+  display: block;
+}
+
+.zoo-ranch-shop-offer .zoo-ranch-button {
+  width: 100%;
+  padding-inline: 0;
+  white-space: nowrap;
+}
+
+.zoo-ranch-shop-price {
+  justify-content: center;
+  gap: 1px;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoo-ranch-upgrade {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0 4px;
+}
+
+.zoo-ranch-upgrade h3 {
+  margin-block: 0;
+}
+
+.zoo-ranch-upgrade > button {
+  min-inline-size: 4.5em;
+}
+
+.zoo-ranch-upgrade-value,
+.zoo-ranch-upgrade > button {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoo-ranch-upgrade::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: url("../images/zoo-ranch/rule.png") 0 0 repeat-x;
+  content: "";
+}

@@ -55,6 +55,20 @@ const catalog: Record<string, ReturnType<typeof terms>[]> = {
       "kou dai bao bei",
     ),
   ],
+  "game-zoo-ranch": [
+    terms(
+      [
+        "动物园牧场",
+        "動物園牧場",
+        "牧场",
+        "牧場",
+        "Zoo Ranch",
+        "どうぶつ牧場",
+        "동물 목장",
+      ],
+      "dong wu yuan mu chang",
+    ),
+  ],
   "game-mine-survey": [
     terms(
       ["矿脉勘探", "礦脈勘探", "Mine Survey", "挖矿", "挖礦"],

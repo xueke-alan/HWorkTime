@@ -27,11 +27,12 @@ WorkTimeApp.games = (() => {
     const rules = assets.scripts(definition.rules);
     if (rulesOnly) await rules;
     else {
+      const feature =
+        definition.feature ??
+        (definition.presentation === "mini" ? undefined : "game-session");
       await Promise.all([
         rules,
-        definition.presentation === "mini"
-          ? undefined
-          : WorkTimeApp.ui.loadFeature("game-session"),
+        feature ? WorkTimeApp.ui.loadFeature(feature) : undefined,
         assets.style(definition.style),
       ]);
       await assets.script(definition.source, {

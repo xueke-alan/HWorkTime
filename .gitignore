@@ -75,6 +75,7 @@ __pycache__/
 !/scripts/weather/
 !/scripts/xiangqi/
 !/scripts/xiangqi-solver/
+!/scripts/zoo-ranch/
 /scripts/misty-jungle/target/
 /scripts/misty-jungle/generated/
 /scripts/gomoku/gomoku-vct.json

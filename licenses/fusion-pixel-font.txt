@@ -1,7 +1,7 @@
 Fusion Pixel Font 12px proportional, release 2026.11.10
 Source: https://github.com/TakWolf/fusion-pixel-font/releases/tag/2026.11.10
 Unmodified zh_hans WOFF2, with Latin, CJK and Hangul coverage.
-Loaded only by Pocket Companion. The following upstream notices are preserved.
+Used by Pocket Companion and Zoo Ranch. The following upstream notices are preserved.
 
 --- OFL.txt ---
 Fusion Pixel Font

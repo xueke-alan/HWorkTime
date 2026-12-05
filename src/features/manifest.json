@@ -68,5 +68,11 @@
     "style": "assets/css/game-session.css",
     "secondary": true,
     "styleBefore": true
+  },
+  "zoo-ranch": {
+    "gameId": "game-zoo-ranch",
+    "view": "src/games/zoo-ranch/entry.tsx",
+    "locale": "games",
+    "style": "assets/css/zoo-ranch.css"
   }
 }

@@ -26,6 +26,8 @@ const views = {
   },
   "game-session": async () =>
     (await import("../games/session-views")).registerSessionViews(),
+  "zoo-ranch": async () =>
+    (await import("../games/zoo-ranch/entry")).registerZooRanchViews(),
 } satisfies Record<Feature, () => Promise<void>>;
 
 export async function loadFeature(

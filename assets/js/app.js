@@ -785,17 +785,25 @@ WorkTimeApp.services.bootstrap.run(
     if (lifecycle.closed) return;
     if (!gameMenuWarmup.signal.aborted)
       void loadGamesMenu(gameMenuWarmup.signal).catch(() => {});
+    const openSidebarGame = async (id) => {
+      await WorkTimeApp.ui.closeWorkspacePage?.(
+        gamesPanel.closest(".workspace"),
+      );
+      if (lifecycle.closed) return;
+      return WorkTimeApp.ui.dateInfo.openGames(async (valid) => {
+        await openGamesPanel();
+        await games?.open(id, valid);
+      });
+    };
+    WorkTimeApp.ui.openZooRanch = async () => {
+      if (WorkTimeApp.isDevelopmentEnabled())
+        await openSidebarGame("game-zoo-ranch");
+    };
+    lifecycle.defer(() => {
+      delete WorkTimeApp.ui.openZooRanch;
+    });
     lifecycle.defer(
-      WorkTimeApp.services.pocketPetStatus.start(async (id) => {
-        await WorkTimeApp.ui.closeWorkspacePage?.(
-          gamesPanel.closest(".workspace"),
-        );
-        if (lifecycle.closed) return;
-        return WorkTimeApp.ui.dateInfo.openGames(async (valid) => {
-          await openGamesPanel();
-          await games?.open(id, valid);
-        });
-      }),
+      WorkTimeApp.services.pocketPetStatus.start(openSidebarGame),
     );
     function refreshLanguage() {
       const errors = WorkTimeApp.ui.fieldErrors.snapshot();

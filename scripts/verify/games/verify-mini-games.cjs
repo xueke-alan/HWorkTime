@@ -633,6 +633,38 @@ function environment({
 }
 
 async function run() {
+  const ranch = environment({ development: false });
+  let ranchOpened = 0;
+  let ranchDisposed = 0;
+  ranch.app.ui.mountZooRanch = (container, onReturn) => {
+    ranchOpened++;
+    assert.equal(typeof onReturn, "function");
+    return {
+      toolbar: false,
+      focusTarget: () => container,
+      dispose() {
+        ranchDisposed++;
+      },
+    };
+  };
+  await flush();
+  assert.equal(ranch.app.games.get("game-zoo-ranch"), undefined);
+  assert(!ranch.app.games.list().some(({ id }) => id === "game-zoo-ranch"));
+  await ranch.launch("game-zoo-ranch");
+  assert.equal(ranchOpened, 0);
+  ranch.setDevelopment(true);
+  assert.equal(ranch.app.games.get("game-zoo-ranch").presentation, "mini");
+  await ranch.launch("game-zoo-ranch");
+  assert.equal(ranchOpened, 1);
+  assert.equal(ranch.workspaceLaunches, 0);
+  assert.equal(ranch.el(".game-mini-host").hidden, false);
+  assert.equal(ranch.el(".game-mini-toolbar").hidden, true);
+  assert(ranch.loads.includes("zoo-ranch"));
+  assert(!ranch.loads.includes("game-session"));
+  ranch.setDevelopment(false);
+  assert.equal(ranch.el(".game-mini-host").hidden, true);
+  assert.equal(ranchDisposed, 1);
+  ranch.controller.dispose();
   verifyPetMenuActions();
   const id = "game-pocket-pet";
   const dev = environment();
