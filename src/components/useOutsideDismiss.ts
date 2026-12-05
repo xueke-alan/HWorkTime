@@ -10,8 +10,23 @@ export function useOutsideDismiss(
   useLayoutEffect(() => {
     if (!open || busy) return;
     const outside = (event: PointerEvent) => {
-      if (panel.current && !panel.current.contains(event.target as Node))
-        dismiss?.();
+      const dialog = panel.current;
+      const target = event.target as Element | null;
+      if (!dialog || dialog.contains(target)) return;
+      // Select menus can be rendered outside the dialog to avoid clipping.
+      const listbox = target
+        ?.closest?.(".hw-combobox-popup")
+        ?.querySelector('[role="listbox"]');
+      if (
+        listbox?.id &&
+        Array.from(
+          dialog.querySelectorAll('[role="combobox"][aria-expanded="true"]'),
+        ).some(
+          (control) => control.getAttribute("aria-controls") === listbox.id,
+        )
+      )
+        return;
+      dismiss?.();
     };
     document.addEventListener("pointerdown", outside, true);
     return () => document.removeEventListener("pointerdown", outside, true);

@@ -1,0 +1,290 @@
+.top-pets-layer {
+  display: contents;
+  pointer-events: none;
+}
+
+/* Position each item against the viewport so pets never share a painted box. */
+.top-pets-layer > :is(.top-pet-sprite, .top-pet-ball, .top-pet-menu) {
+  position: fixed;
+  z-index: 12;
+}
+
+.top-pets-layer [hidden] {
+  display: none !important;
+}
+
+body .top-pets-layer .top-pet-sprite {
+  --top-pet-size: 36px;
+  inset: 0 auto auto 0;
+  display: grid;
+  place-items: end center;
+  inline-size: var(--top-pet-size);
+  block-size: var(--top-pet-size);
+  min-inline-size: 0;
+  min-block-size: 0;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  outline: none;
+  pointer-events: none;
+}
+
+.top-pet-sprite canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  image-rendering: pixelated;
+  pointer-events: none;
+  user-select: none;
+}
+
+.top-pet-sprite[data-holding-ball]::after {
+  content: "";
+  position: absolute;
+  inset: auto 15% 4% auto;
+  inline-size: max(4px, 16%);
+  aspect-ratio: 1;
+  border: 1px solid #524d38;
+  border-radius: 50%;
+  background: #dbdd70;
+}
+
+.top-pet-sprite[data-holding-ball][data-facing-left]::after {
+  inset: auto auto 4% 15%;
+}
+
+.top-pet-bubble:not(:empty) {
+  position: absolute;
+  inset-block-end: clamp(0px, (var(--top-pet-size) - 24px) / 2, 10px);
+  inset-inline-start: 85%;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--accent);
+  font: clamp(8px, var(--top-pet-size) - 2px, 12px)/1 var(--font-ui);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: top-pet-bubble-in 150ms ease-out both;
+}
+
+@keyframes top-pet-bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.top-pet-ball {
+  inset: 0 auto auto 0;
+  inline-size: 8px;
+  block-size: 8px;
+  border: 1px solid #524d38;
+  border-radius: 50%;
+  background: #dbdd70;
+  box-shadow: inset 0 0 0 1px #f7f2ad;
+}
+
+.top-pet-menu {
+  display: grid;
+  inline-size: min(13rem, 92vw);
+  gap: 3px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius, 8px);
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 15%);
+  pointer-events: auto;
+}
+
+.top-pet-menu > button {
+  justify-content: flex-start;
+  text-align: start;
+}
+
+.top-pet-settings {
+  --pet-button-hover: color-mix(in srgb, var(--ui-accent) 8%, transparent);
+  --pet-button-selected: color-mix(in srgb, var(--ui-accent) 15%, transparent);
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.top-pet-settings :is(h3, p, ul) {
+  margin: 0;
+}
+
+.top-pet-settings-header,
+.top-pet-settings-header > h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.top-pet-settings-header {
+  justify-content: space-between;
+}
+.top-pet-settings-header > h3 {
+  font-size: inherit;
+}
+.top-pet-settings-header > h3 > .ui-icon {
+  inline-size: 16px;
+  block-size: 16px;
+  color: var(--accent);
+}
+.top-pet-header-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+}
+body .editor .top-pet-header-actions .ant-btn.icon-only {
+  flex: none;
+  width: auto;
+  min-width: 0;
+  height: 28px;
+  min-height: 28px;
+  aspect-ratio: 1.414213562 / 1;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+body
+  .editor
+  .top-pet-header-actions
+  .ant-btn.icon-only:not(:disabled):is(:hover, :focus-visible) {
+  background: var(--pet-button-hover);
+  color: var(--ui-accent);
+}
+body .editor .top-pet-header-actions .ant-btn.icon-only[aria-pressed="true"] {
+  background: var(--pet-button-selected);
+  color: var(--ui-accent);
+}
+body
+  .editor
+  .top-pet-header-actions
+  .ant-btn.icon-only[aria-pressed="true"]:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--ui-accent) 22%, transparent);
+}
+body .editor .top-pet-header-actions .ant-btn.icon-only:disabled {
+  opacity: 0.45;
+}
+
+body .editor .sidebar-modal.top-pet-modal {
+  max-inline-size: min(100%, 360px);
+}
+body .editor .top-pet-modal .ant-modal-container {
+  padding-block: 14px;
+}
+body .editor .top-pet-modal .ant-modal-header {
+  margin-block-end: 10px;
+}
+body .editor .top-pet-modal .ant-modal-title {
+  font-size: 15px;
+}
+body .editor .top-pet-modal .ant-modal-footer {
+  margin-block-start: 14px;
+}
+
+.top-pet-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 8px;
+}
+
+.top-pet-editor-preview {
+  display: grid;
+  grid-column: 1 / -1;
+  place-items: center;
+  block-size: 72px;
+  border-radius: var(--ui-radius, 8px);
+  background: color-mix(in srgb, var(--ui-text) 5%, transparent);
+}
+
+.top-pet-editor-preview canvas {
+  display: block;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.top-pet-form > .hw-label {
+  gap: 4px;
+}
+.top-pet-form > .hw-label > .hw-label-title {
+  color: var(--ui-muted, var(--muted));
+  font: 400 12px/18px var(--font-ui-medium);
+}
+.top-pet-form .hw-combobox {
+  --select-height: 34px;
+  font-size: 13px;
+}
+.top-pet-form > :is(.top-pet-role-field, p) {
+  grid-column: 1 / -1;
+}
+.top-pet-form > p {
+  margin: 0;
+  font-size: 12px;
+}
+
+.top-pet-roster {
+  display: grid;
+  grid-template-columns:
+    20px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.8fr)
+    28px;
+  column-gap: 8px;
+  list-style: none;
+  padding: 0;
+}
+.top-pet-roster:empty {
+  display: none;
+}
+
+.top-pet-roster li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding-block: 3px;
+  border-block-end: 1px solid var(--line);
+}
+
+.top-pet-roster canvas {
+  inline-size: 20px;
+  block-size: 20px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.top-pet-roster li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body .editor .top-pet-roster .ant-btn.top-pet-edit {
+  width: 28px;
+  min-width: 28px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: var(--pet-button-hover);
+  color: var(--ui-accent);
+}
+body .editor .top-pet-roster .ant-btn.top-pet-edit:is(:hover, :focus-visible) {
+  background: var(--pet-button-selected);
+}
+body .editor .top-pet-roster .ant-btn.top-pet-edit .ui-icon {
+  width: 15px;
+  height: 15px;
+}

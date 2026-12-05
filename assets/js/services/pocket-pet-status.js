@@ -18,7 +18,7 @@ WorkTimeApp.services.pocketPetStatus = (() => {
   let saves = Promise.resolve();
   let view = null;
   let liveOwner = null;
-  let footerVisible = true;
+  let footerVisible = false;
 
   function updateFooterVisibility(visible) {
     if (footerVisible === visible) return;
@@ -29,7 +29,7 @@ WorkTimeApp.services.pocketPetStatus = (() => {
   function syncFooterVisibility() {
     try {
       updateFooterVisibility(
-        window.localStorage.getItem(footerVisibilityKey) !== "0",
+        window.localStorage.getItem(footerVisibilityKey) === "1",
       );
     } catch {
       /* Keep the current preference while storage is unavailable. */

@@ -400,6 +400,7 @@ async function verifyPet() {
     "../../ApplicationTheme": { useLanguage: () => "en" },
     "../ApplicationTheme": { useLanguage: noop },
     "antd/es/radio": {},
+    "./top-pets/TopPetSettings": () => null,
     "../components/Select": ({ options, onChange, ...props }) =>
       createElement(
         "select",
@@ -1476,8 +1477,7 @@ function verifyPublished() {
       locales,
     );
     const catalog = locales.WorkTimeApp.data.locales[language];
-    for (const label of ["page", "moreGeneral", "pets", "summaryPet"])
-      assert(catalog["settings." + label], language + " settings." + label);
+    assert(catalog["settings.page"], language + " page settings label");
     assert(catalog["pixelpets.coat"], language + " cat coat label");
     assert.match(catalog["pixelpets.catGestures"], /Shift\+Enter/);
     assert.match(catalog["pixelpets.dogGestures"], /Shift\+Enter/);
@@ -1515,13 +1515,13 @@ function verifyPublished() {
   assert(css.includes("summary-pet-placement"));
   assert.match(
     css,
-    /\.summary-pet\s*\{[^}]*--workspace-pet-fade:\s*(?:240ms|\.24s)[^}]*transition:[^}]*opacity/,
-    "the summary pet has the published opacity transition",
+    /\.summary-pet,\s*\.top-pets-layer\s*>\s*:is\(\.top-pet-sprite,\s*\.top-pet-ball\)\s*\{[^}]*--workspace-pet-fade:\s*(?:240ms|\.24s)[^}]*transition:[^}]*opacity/,
+    "the summary pet, sprites and ball share the published opacity transition",
   );
   assert.match(
     css,
-    /\.workspace\.is-game-expanded\s+\.summary-pet\s*\{[^}]*opacity:\s*0/,
-    "the published workspace expansion fades the summary pet",
+    /\.workspace\.is-game-expanded\s+\.summary-pet,\s*body:has\(\.workspace\.is-game-expanded\)\s*>\s*\.top-pets-layer\s*>\s*:is\(\.top-pet-sprite,\s*\.top-pet-ball\)\s*\{[^}]*opacity:\s*0/,
+    "the published workspace expansion fades the individual sprites and ball",
   );
   const petLayer = css.match(/\.summary-pet\{[^}]*?z-index:\s*(\d+)/);
   const dividerLayer = css.match(

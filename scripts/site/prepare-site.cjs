@@ -48,9 +48,12 @@ function prepareSite(site) {
     if (entry === "data" && !fs.existsSync(source)) continue;
     fs.cpSync(source, path.join(site, entry), {
       recursive: true,
-      filter: (file) =>
-        includeMedia(path.relative(root, file)) ||
-        fs.lstatSync(file).isDirectory(),
+      filter: (file) => {
+        const relative = path.relative(root, file);
+        if (relative === path.join("assets", "vendor", "top-pets"))
+          return false;
+        return includeMedia(relative) || fs.lstatSync(file).isDirectory();
+      },
     });
   }
   bundleSite(site);

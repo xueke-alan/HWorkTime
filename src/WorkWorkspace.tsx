@@ -1,9 +1,11 @@
 import { version } from "../package.json";
+import { useRef } from "react";
 import WorkspaceMenubar from "./workspace/WorkspaceMenubar";
 import CalendarPanel from "./workspace/CalendarPanel";
 import SummarySidebar from "./workspace/SummarySidebar";
 import WorkEditor from "./workspace/WorkEditor";
 import WorkspaceDialogs from "./workspace/WorkspaceDialogs";
+import TopPets from "./workspace/top-pets/TopPets";
 import "./styles/workspace.css";
 import "./styles/sidebar-layout.css";
 const menubar = <WorkspaceMenubar />;
@@ -13,10 +15,11 @@ const editor = <WorkEditor />;
 const dialogs = <WorkspaceDialogs />;
 
 export default function WorkWorkspace({ stage }: { stage: number }) {
+  const workspace = useRef<HTMLDivElement>(null);
   return (
     <>
       <main className="wrap work-layout">
-        <div className="workspace" data-ui="workspace">
+        <div ref={workspace} className="workspace" data-ui="workspace">
           <section className="work-main panel">
             <div className="work-body">
               {menubar}
@@ -66,6 +69,7 @@ export default function WorkWorkspace({ stage }: { stage: number }) {
           </section>
           {stage >= 3 && editor}
         </div>
+        {stage >= 3 && <TopPets workspace={workspace} />}
       </main>
       {stage >= 4 && dialogs}
     </>

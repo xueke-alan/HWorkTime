@@ -1031,10 +1031,13 @@ async function verifyPanels() {
   assert.equal(settingsPages.at(-1), generalSettings.id);
   await f.app.ui.selectSettingsTab(tab.id);
   assert.equal(moreSettings.hidden, true);
-  await f.app.ui.selectSettingsTab(more.id);
-  assert.equal(moreSettings.hidden, false);
-  subtabs.dispatchEvent({ type: "click", target: petTab });
-  assert.equal(petSettings.hidden, false);
+  let managed = false;
+  await f.app.ui.openPageSettingsTab("pets", () => {
+    assert.equal(moreSettings.hidden, false);
+    assert.equal(petSettings.hidden, false);
+    managed = true;
+  });
+  assert(managed);
   settingsButton.dispatchEvent({ type: "click" });
   settingsButton.dispatchEvent({ type: "click" });
   assert.equal(

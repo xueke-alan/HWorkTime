@@ -121,7 +121,8 @@ body .work-main > .calendar-footer * {
   grid-template-columns: var(--summary-sidebar-width) minmax(0, 1fr);
   min-height: 0;
 }
-.summary-pet {
+.summary-pet,
+.top-pets-layer > :is(.top-pet-sprite, .top-pet-ball) {
   --workspace-pet-fade: 240ms;
   opacity: 1;
   visibility: visible;
@@ -129,7 +130,10 @@ body .work-main > .calendar-footer * {
     opacity var(--workspace-pet-fade) cubic-bezier(0.3, 0.1, 0.35, 1),
     visibility 0s;
 }
-.workspace.is-game-expanded .summary-pet {
+.workspace.is-game-expanded .summary-pet,
+body:has(.workspace.is-game-expanded)
+  > .top-pets-layer
+  > :is(.top-pet-sprite, .top-pet-ball) {
   opacity: 0;
   visibility: hidden;
   transition-delay: 0s, var(--workspace-pet-fade);

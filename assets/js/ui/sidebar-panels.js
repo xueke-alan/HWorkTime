@@ -199,11 +199,11 @@ WorkTimeApp.ui.createSidebarPanels = function ({
       valid,
     });
   }
-  function openSettings(tab = activeTab) {
+  function openSettings(tab = activeTab, subtab = activeMoreTab, onOpen) {
     if (disposed || tab.disabled) return false;
     if (
       WorkTimeApp.ui.secondaryControllers?.deferSettings(() =>
-        openSettings(tab),
+        openSettings(tab, subtab, onOpen),
       )
     )
       return;
@@ -226,9 +226,21 @@ WorkTimeApp.ui.createSidebarPanels = function ({
         if (window.matchMedia("(max-width: 1150px)").matches)
           editor.scrollIntoView({ block: "start" });
       }
-      selectTab(tab, false, false);
+      selectTab(tab, false, false, subtab);
     };
-    return changeSidebar(settingsPage(tab), commit);
+    const opening = changeSidebar(settingsPage(tab, subtab), commit);
+    if (onOpen)
+      return Promise.resolve(opening).then((opened) => {
+        if (
+          opened !== false &&
+          !settings.hidden &&
+          activeTab === tab &&
+          activeMoreTab === subtab
+        )
+          onOpen();
+        return opened;
+      });
+    return opening;
   }
   function isOpeningSettings() {
     const target = WorkTimeApp.ui.rightSidebarMotion?.target;
@@ -276,6 +288,13 @@ WorkTimeApp.ui.createSidebarPanels = function ({
     if (tab) return selectTab(tab);
   }
   WorkTimeApp.ui.selectSettingsTab = selectSettingsTab;
+  function openPageSettingsTab(key, onOpen) {
+    const subtab = moreTabs.find(
+      (tab) => tab.getAttribute("data-more-settings-tab") === key,
+    );
+    if (moreTab) return openSettings(moreTab, subtab, onOpen);
+  }
+  WorkTimeApp.ui.openPageSettingsTab = openPageSettingsTab;
   const settingsButtonObserver = new window.MutationObserver(() => {
     if (
       isOvertimeApplicationOpen() !==
@@ -570,7 +589,8 @@ WorkTimeApp.ui.createSidebarPanels = function ({
     }
     if (
       event.key === "Escape" &&
-      WorkTimeApp.ui.workspaceViews.timeTemplateDialog?.open
+      (WorkTimeApp.ui.workspaceViews.timeTemplateDialog?.open ||
+        document.querySelector("#topPetDialog:not([inert])"))
     )
       return;
     if (
@@ -609,6 +629,8 @@ WorkTimeApp.ui.createSidebarPanels = function ({
     moreTablist?.removeEventListener("keydown", moreTabKeydown);
     if (WorkTimeApp.ui.selectSettingsTab === selectSettingsTab)
       delete WorkTimeApp.ui.selectSettingsTab;
+    if (WorkTimeApp.ui.openPageSettingsTab === openPageSettingsTab)
+      delete WorkTimeApp.ui.openPageSettingsTab;
 
     WorkTimeApp.ui.motion?.stop(editor);
     hidePopovers();

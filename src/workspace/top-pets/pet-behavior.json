@@ -1,0 +1,483 @@
+{
+  "bunny": {
+    "speed": 5,
+    "start": "sit-idle",
+    "next": {
+      "lie": [
+        "sit-idle"
+      ],
+      "sit-idle": [
+        "lie",
+        "walk-right",
+        "walk-left",
+        "stand-left",
+        "stand-right"
+      ],
+      "stand-left": [
+        "lie",
+        "walk-right",
+        "walk-left",
+        "walk-left"
+      ],
+      "stand-right": [
+        "lie",
+        "walk-right",
+        "walk-right",
+        "walk-left"
+      ],
+      "walk-right": [
+        "walk-left",
+        "run-right",
+        "run-right"
+      ],
+      "walk-left": [
+        "walk-right",
+        "run-left",
+        "run-left"
+      ],
+      "run-right": [
+        "walk-left",
+        "run-left",
+        "run-left"
+      ],
+      "run-left": [
+        "stand-left"
+      ],
+      "chase": [
+        "idle-with-ball"
+      ],
+      "idle-with-ball": [
+        "walk-right",
+        "walk-left",
+        "run-left",
+        "run-right"
+      ]
+    }
+  },
+  "cat": {
+    "speed": 3,
+    "start": "sit-idle",
+    "next": {
+      "sit-idle": [
+        "walk-right",
+        "run-right"
+      ],
+      "walk-right": [
+        "walk-left",
+        "run-left"
+      ],
+      "run-right": [
+        "walk-left",
+        "run-left"
+      ],
+      "walk-left": [
+        "sit-idle",
+        "climb-wall-left",
+        "walk-right",
+        "run-right"
+      ],
+      "run-left": [
+        "sit-idle",
+        "climb-wall-left",
+        "walk-right",
+        "run-right"
+      ],
+      "climb-wall-left": [
+        "wall-hang-left"
+      ],
+      "wall-hang-left": [
+        "jump-down-left"
+      ],
+      "jump-down-left": [
+        "land"
+      ],
+      "land": [
+        "sit-idle",
+        "walk-right",
+        "run-right"
+      ],
+      "chase": [
+        "idle-with-ball"
+      ],
+      "idle-with-ball": [
+        "walk-right",
+        "walk-left",
+        "run-left",
+        "run-right"
+      ]
+    }
+  },
+  "chicken": {
+    "speed": 3,
+    "start": "sit-idle",
+    "next": {
+      "sit-idle": [
+        "walk-right",
+        "run-right"
+      ],
+      "walk-right": [
+        "walk-left",
+        "run-left"
+      ],
+      "run-right": [
+        "walk-left",
+        "run-left"
+      ],
+      "walk-left": [
+        "sit-idle"
+      ],
+      "run-left": [
+        "sit-idle"
+      ],
+      "chase": [
+        "idle-with-ball"
+      ],
+      "idle-with-ball": [
+        "walk-right",
+        "walk-left",
+        "run-left",
+        "run-right"
+      ]
+    }
+  },
+  "dog": {
+    "speed": 3,
+    "start": "sit-idle",
+    "next": {
+      "sit-idle": [
+        "walk-right",
+        "run-right",
+        "lie"
+      ],
+      "lie": [
+        "walk-right",
+        "run-right"
+      ],
+      "walk-right": [
+        "walk-left",
+        "run-left"
+      ],
+      "run-right": [
+        "walk-left",
+        "run-left"
+      ],
+      "walk-left": [
+        "sit-idle",
+        "lie",
+        "walk-right",
+        "run-right"
+      ],
+      "run-left": [
+        "sit-idle",
+        "lie",
+        "walk-right",
+        "run-right"
+      ],
+      "chase": [
+        "idle-with-ball"
+      ],
+      "idle-with-ball": [
+        "walk-right",
+        "walk-left",
+        "run-left",
+        "run-right"
+      ]
+    }
+  },
+  "fox": {
+    "speed": 4,
+    "start": "sit-idle",
+    "next": {
+      "sit-idle": [
+        "lie",
+        "walk-right",
+        "walk-left",
+        "run-right",
+        "run-left"
+      ],
+      "lie": [
+        "walk-right",
+        "walk-left",
+        "run-right",
+        "run-left"
+      ],
+      "walk-right": [
+        "sit-idle",
+        "walk-left",
+        "run-left"
+      ],
+      "walk-left": [
+        "sit-idle",
+        "walk-right",
+        "run-right"
+      ],
+      "run-right": [
+        "lie",
+        "sit-idle",
+        "walk-left",
+        "run-left"
+      ],
+      "run-left": [
+        "lie",
+        "sit-idle",
+        "walk-right",
+        "run-right"
+      ],
+      "chase": [
+        "idle-with-ball"
+      ],
+      "idle-with-ball": [
+        "lie",
+        "walk-right",
+        "walk-left",
+        "run-right",
+        "run-left"
+      ]
+    }
+  },
+  "frog": {
+    "speed": 3,
+    "start": "sit-idle",
+    "next": {
+      "sit-idle": [
+        "walk-right",
+        "run-right"
+      ],
+      "walk-right": [
+        "walk-left",
+        "run-left"
+      ],
+      "run-right": [
+        "walk-left",
+        "run-left"
+      ],
+      "walk-left": [
+        "sit-idle"
+      ],
+      "run-left": [
+        "sit-idle"
+      ],
+      "chase": [
+        "idle-with-ball"
+      ],
+      "idle-with-ball": [
+        "walk-right",
+        "walk-left",
+        "run-left",
+        "run-right"
+      ]
+    }
+  },
+  "panda": {
+    "speed": 2,
+    "start": "sit-idle",
+    "next": {
+      "sit-idle": [
+        "walk-right",
+        "run-right",
+        "lie"
+      ],
+      "lie": [
+        "walk-right",
+        "walk-left"
+      ],
+      "walk-right": [
+        "sit-idle",
+        "lie",
+        "walk-left",
+        "run-left"
+      ],
+      "run-right": [
+        "sit-idle",
+        "lie",
+        "walk-left",
+        "run-left"
+      ],
+      "walk-left": [
+        "sit-idle",
+        "lie",
+        "walk-right",
+        "run-right"
+      ],
+      "run-left": [
+        "sit-idle",
+        "lie",
+        "walk-right",
+        "run-right"
+      ],
+      "chase": [
+        "idle-with-ball"
+      ],
+      "idle-with-ball": [
+        "sit-idle",
+        "lie"
+      ]
+    }
+  },
+  "raccoon": {
+    "speed": 3,
+    "start": "sit-idle",
+    "next": {
+      "sit-idle": [
+        "walk-right",
+        "run-right",
+        "lie"
+      ],
+      "lie": [
+        "walk-right",
+        "walk-left"
+      ],
+      "walk-right": [
+        "sit-idle",
+        "lie",
+        "walk-left",
+        "run-left"
+      ],
+      "run-right": [
+        "sit-idle",
+        "lie",
+        "walk-left",
+        "run-left"
+      ],
+      "walk-left": [
+        "sit-idle",
+        "lie",
+        "walk-right",
+        "run-right"
+      ],
+      "run-left": [
+        "sit-idle",
+        "lie",
+        "walk-right",
+        "run-right"
+      ],
+      "chase": [
+        "idle-with-ball"
+      ],
+      "idle-with-ball": [
+        "sit-idle",
+        "lie"
+      ]
+    }
+  },
+  "squirrel": {
+    "speed": 6,
+    "start": "sit-idle",
+    "next": {
+      "sit-idle": [
+        "walk-right",
+        "walk-left"
+      ],
+      "stand-right": [
+        "walk-right",
+        "run-right",
+        "walk-left"
+      ],
+      "stand-left": [
+        "walk-left",
+        "run-left",
+        "walk-right",
+        "climb-wall-left"
+      ],
+      "walk-right": [
+        "stand-right",
+        "run-right",
+        "walk-left",
+        "walk-right"
+      ],
+      "walk-left": [
+        "stand-left",
+        "run-left",
+        "climb-wall-left",
+        "walk-right",
+        "walk-left"
+      ],
+      "run-right": [
+        "run-left",
+        "walk-right",
+        "walk-right",
+        "stand-right"
+      ],
+      "run-left": [
+        "run-right",
+        "walk-left",
+        "walk-left",
+        "stand-left",
+        "climb-wall-left"
+      ],
+      "climb-wall-left": [
+        "wall-dig-left"
+      ],
+      "wall-dig-left": [
+        "wall-nap"
+      ],
+      "wall-nap": [
+        "wall-hang-left"
+      ],
+      "wall-hang-left": [
+        "jump-down-left"
+      ],
+      "jump-down-left": [
+        "land"
+      ],
+      "land": [
+        "sit-idle",
+        "run-right"
+      ],
+      "chase": [
+        "idle-with-ball"
+      ],
+      "swipe": [
+        "sit-idle"
+      ],
+      "idle-with-ball": [
+        "run-right",
+        "run-left"
+      ]
+    }
+  },
+  "turtle": {
+    "speed": 1,
+    "start": "sit-idle",
+    "next": {
+      "sit-idle": [
+        "walk-right",
+        "run-right",
+        "lie"
+      ],
+      "lie": [
+        "walk-right",
+        "run-right"
+      ],
+      "walk-right": [
+        "walk-left",
+        "run-left"
+      ],
+      "run-right": [
+        "walk-left",
+        "run-left"
+      ],
+      "walk-left": [
+        "sit-idle",
+        "lie",
+        "walk-right",
+        "run-right"
+      ],
+      "run-left": [
+        "sit-idle",
+        "lie",
+        "walk-right",
+        "run-right"
+      ],
+      "chase": [
+        "idle-with-ball"
+      ],
+      "idle-with-ball": [
+        "walk-right",
+        "walk-left",
+        "run-left",
+        "run-right"
+      ]
+    }
+  }
+}

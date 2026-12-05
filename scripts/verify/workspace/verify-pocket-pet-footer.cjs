@@ -180,7 +180,11 @@ async function verify() {
   };
   let game;
   try {
+    assert.equal(window.localStorage.getItem(footerKey), null);
+    assert.equal(status.isFooterVisible(), false);
+    assert.equal(lastFooter, null);
     await tick();
+    assert.equal(lastFooter, null, "A saved pet is hidden by default");
     const model = context.PocketPetOffline;
     assert.ok(model);
     const restore = model.restore;
@@ -195,13 +199,16 @@ async function verify() {
     };
     assert.equal(writes, 0, "The closed footer reads without saving");
     assert.equal(frame(), null);
-    assert.equal(lastFooter.growthText, "footerStageTeen");
     open();
     assert.deepEqual(opened, ["game-pocket-pet"]);
 
     game = launch();
     const first = frame();
     const host = first.pocketHost;
+    assert.equal(host.isFooterVisible(), false);
+    host.setFooterVisible(true);
+    assert.equal(window.localStorage.getItem(footerKey), "1");
+    assert.equal(lastFooter.growthText, "footerStageTeen");
     const base = await host.read();
     const opens = host.prepareRestore();
     assert.equal(host.prepareRestore(), opens);
@@ -319,12 +326,20 @@ async function verify() {
     assert.equal(status.isFooterVisible(), false);
     await tick();
     assert.equal(lastFooter, null);
+
+    destroy();
+    window.localStorage.setItem(footerKey, "1");
+    destroy = start();
+    assert.equal(status.isFooterVisible(), true);
+    await tick();
+    assert.equal(lastFooter.pose, "empty");
+
     window.localStorage.removeItem(footerKey);
     window.dispatchEvent(
       new window.StorageEvent("storage", { key: footerKey }),
     );
-    assert.equal(status.isFooterVisible(), true);
-    assert.equal(lastFooter.pose, "empty");
+    assert.equal(status.isFooterVisible(), false);
+    assert.equal(lastFooter, null);
   } finally {
     game?.dispose();
     destroy();

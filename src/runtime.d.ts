@@ -94,6 +94,10 @@ declare global {
         ): Promise<boolean>;
       };
       selectSettingsTab?: (id: string) => void | Promise<boolean>;
+      openPageSettingsTab?: (
+        moreTab?: "general" | "pets",
+        onOpen?: () => void,
+      ) => void | Promise<boolean>;
       selectWorkspaceView?: (
         view: import("./workspace/WorkspaceMenubar").WorkspaceView,
       ) => Promise<void>;
