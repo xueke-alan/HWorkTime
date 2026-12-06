@@ -12,6 +12,7 @@ WorkTimeApp.services.backupCache = (() => {
     source,
     getGames = () => window.localStorage,
     prepareGames = (ids) => WorkTimeApp.games.prepareArchive(ids),
+    captureRanch = () => undefined,
   }) {
     const G = WorkTimeApp.services.gameArchive;
     const gameKeys = Object.entries(G.keys);
@@ -74,8 +75,13 @@ WorkTimeApp.services.backupCache = (() => {
         return Promise.reject(error);
       }
       const at = new Date().toISOString();
-      const run = async () => {
+      const ranchCapture = withText
+        ? Promise.resolve().then(captureRanch)
+        : Promise.resolve();
+      const run = async ([, capturedRanch]) => {
         if (disposed) throw Error("Backup cache disposed");
+        if (capturedRanch.status === "rejected") throw capturedRanch.reason;
+        const ranch = capturedRanch.value;
         // Empty games need no rules or puzzle data. Warm only saved games so
         // preparing work backups does not defeat lazy game loading at startup.
         await prepareGames(
@@ -183,6 +189,7 @@ WorkTimeApp.services.backupCache = (() => {
             exportedAt: at,
             games: Object.fromEntries(gameParts),
           },
+          ...(ranch && { ranch }),
         };
         const text = JSON.stringify(result);
         if (
@@ -192,7 +199,7 @@ WorkTimeApp.services.backupCache = (() => {
           throw Error(WorkTimeApp.i18n.t("backup.tooLarge", { size: 100 }));
         return text;
       };
-      const result = queue.then(run);
+      const result = Promise.allSettled([queue, ranchCapture]).then(run);
       queue = result.catch(() => {
         needsFull = true;
       });

@@ -17,8 +17,10 @@ import { renderWorkspaceTabs } from "./workspace/tabs";
 import { workspaceViews } from "./workspace/views";
 import { overtimeApplication } from "./overtime/state";
 import { loadFeature } from "./features/load";
+import { ranchBackup } from "./workspace/top-pets/ranch-store";
 export async function mountWorkspace(signal?: AbortSignal) {
   WorkTimeApp.services.appBridge = createAppBridge();
+  WorkTimeApp.services.ranchBackup = ranchBackup;
   WorkTimeApp.ui.overtimeApplication = overtimeApplication;
   WorkTimeApp.ui.loadFeature = loadFeature;
   WorkTimeApp.ui.calendarCells = calendarCells;

@@ -2687,37 +2687,47 @@ function indexedFixture(initialSave) {
     transaction() {
       const entry = {};
       let rejected = false;
-      let ready;
       let write;
-      const request = {};
+      const requests = [];
+      function enqueue(run, keepAlive = false) {
+        const request = {};
+        requests.push({
+          keepAlive,
+          run() {
+            request.result = run();
+            if (!rejected) request.onsuccess?.();
+          },
+        });
+        return request;
+      }
       entry.objectStore = () => ({
-        get: () => request,
-        put: (value) => {
-          write = structuredClone(value);
-        },
+        get: () => enqueue(() => structuredClone(saved)),
+        put: (value) =>
+          enqueue(() => {
+            write = structuredClone(value);
+            if (failWrite) {
+              failWrite = false;
+              entry.abort();
+            }
+          }),
+        count: () => enqueue(() => (saved ? 1 : 0), true),
       });
       entry.abort = () => {
         rejected = true;
       };
-      tail = tail.then(
-        () =>
-          new Promise((resolve) => {
-            ready = resolve;
-            setImmediate(run);
-          }),
-      );
-      function run() {
-        request.result = structuredClone(saved);
-        request.onsuccess();
-        if (rejected || (write && failWrite)) {
-          failWrite = false;
-          entry.onabort();
-        } else {
+      tail = tail.then(async () => {
+        await new Promise(setImmediate);
+        while (requests.length && !rejected) {
+          const request = requests.shift();
+          if (request.keepAlive) await new Promise(setImmediate);
+          request.run();
+        }
+        if (rejected) entry.onabort();
+        else {
           if (write) saved = write;
           entry.oncomplete();
         }
-        ready();
-      }
+      });
       return entry;
     },
   };
@@ -2750,6 +2760,176 @@ function indexedFixture(initialSave) {
     },
     flush: () => tail,
   };
+}
+
+async function verifyFullBackup() {
+  const load = loader();
+  const { initialRanch } = load("ranch-rules");
+  const { getTopPets } = load("pet-store");
+  const { ranchBackup, getRanch, startRanch, runRanch } = load("ranch-store");
+  const input = {};
+  const dialog = {};
+  const notices = [];
+  const savedFiles = [];
+  const services = {
+    ranchBackup,
+    gameArchive: {
+      keys: {},
+      storageKeys: [],
+      create: () => ({ snapshot: () => ({ games: {} }) }),
+      validate: (games) => games,
+      replace: (_games, apply) => apply(),
+    },
+    archive: { migrate: (work) => work },
+    preferences: { page: { subscribe: () => () => {}, synchronize() {} } },
+    autoBackupFolder: {
+      async write(_name, text) {
+        savedFiles.push(text);
+      },
+    },
+  };
+  const WorkTimeApp = {
+    services,
+    games: { async prepareArchive() {} },
+    i18n: { t: (key) => key, message: (text) => text },
+    ui: {
+      confirmations: { restore: dialog, close: (value) => value.onClose() },
+      createEventScope: () => ({
+        listen() {},
+        handler: (element, key, value) => (element[key] = value),
+      }),
+      async loadAutoBackupFolderSettings() {},
+    },
+  };
+  const context = {
+    WorkTimeApp,
+    TextEncoder,
+    clearTimeout,
+    document: {},
+    window: {
+      localStorage: { getItem: () => null },
+    },
+  };
+  for (const script of [
+    "backup.js",
+    "services/backup-cache.js",
+    "controllers/backup.js",
+  ])
+    runInNewContext(read(`assets/js/${script}`), context);
+
+  const work = {
+    days: {},
+    imports: [],
+    timeTemplates: [],
+    scheduleRanges: [],
+    settings: {},
+    preferences: {},
+    modules: [],
+  };
+  let status = { persisted: true };
+  let restoreWork;
+  WorkTimeApp.ui
+    .createBackupController({
+      core: { hours: () => 0 },
+      element: (id) => (id === "backupFile" ? input : {}),
+      model: {},
+      application: {
+        restore: () => restoreWork?.() ?? Promise.resolve(status),
+      },
+      persistence: {},
+      backupSource: {
+        subscribe: () => () => {},
+        snapshot: () => work,
+        export: () => work,
+      },
+      actions: {
+        async prepareAgendaArchive() {},
+        toast: (message) => notices.push(message),
+        open() {},
+        render() {},
+      },
+    })
+    .bind();
+  const importBackup = async (value) => {
+    const text = JSON.stringify(value);
+    await input.onchange({
+      target: {
+        files: [
+          {
+            size: text.length,
+            async text() {
+              return text;
+            },
+          },
+        ],
+      },
+    });
+  };
+
+  const local = indexedFixture();
+  assert(await dialog.backup(), notices.at(-1));
+  assert(!Object.hasOwn(JSON.parse(savedFiles.at(-1)), "ranch"));
+  assert.equal(
+    local.read(),
+    undefined,
+    "A backup does not create a starter ranch",
+  );
+  const initial = initialRanch(getTopPets());
+  initial.balance = 42;
+  initial.collectedCrowns = 3;
+  initial.animals[0].affinity = 9;
+  initial.animals[0].outside = true;
+  initial.animals[1].studyTrip = {
+    destination: "europe",
+    returnAt: Date.now() + hour,
+  };
+  await ranchBackup.replace(initial, async () => status);
+  const other = loader()("ranch-store");
+  await startRanch();
+  await other.startRanch();
+  assert(await dialog.backup(), notices.at(-1));
+  const full = JSON.parse(savedFiles.at(-1));
+  assert.deepEqual(full.ranch, local.read());
+
+  await runRanch({ kind: "preferences", changes: { enabled: false } });
+  const changed = local.read();
+  assert.equal(changed.enabled, false);
+  const { ranch: _omitted, ...old } = full;
+  await importBackup(old);
+  assert.match(dialog.summary, /backup\.ranchPreserved/);
+  await dialog.confirm();
+  assert.deepEqual(local.read(), changed);
+
+  await importBackup({ ...full, ranch: { version: full.ranch.version } });
+  assert.match(notices.at(-1), /backup\.ranchInvalid/);
+  await dialog.confirm();
+  assert.deepEqual(local.read(), changed);
+
+  await importBackup(full);
+  assert.match(dialog.summary, /backup\.ranchIncluded/);
+  status = { persisted: false, error: Error("work restore failed") };
+  await dialog.confirm();
+  assert.match(dialog.error, /work restore failed/);
+  assert.deepEqual(local.read(), changed);
+  status = { persisted: true };
+  local.fail();
+  let workCalled = false;
+  restoreWork = async () => {
+    workCalled = true;
+    return status;
+  };
+  await dialog.confirm();
+  assert.equal(workCalled, false);
+  assert.deepEqual(local.read(), changed);
+
+  await dialog.confirm();
+  await local.flush();
+  assert.equal(workCalled, true);
+  const restored = local.read();
+  assert(restored.revision > changed.revision);
+  assert.deepEqual({ ...restored, revision: full.ranch.revision }, full.ranch);
+  assert.equal(getRanch().save?.enabled, true);
+  assert.equal(other.getRanch().save?.enabled, true);
 }
 
 async function verifyGrowthMigration() {
@@ -6028,6 +6208,7 @@ verifySquirrelPricing();
 verifyShopRotation();
 verifyGrowthRules();
 verifyGrowthMigration()
+  .then(verifyFullBackup)
   .then(verifyOfflineCoinLifecycle)
   .then(verifyTransactions)
   .then(verifyCapacityMigration)

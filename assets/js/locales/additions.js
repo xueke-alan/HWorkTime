@@ -4753,6 +4753,43 @@ for (const [language, labels] of Object.entries({
   locale["backup.workOnly"] = labels[2];
   locale["backup.unsupported"] = labels[3];
 }
+for (const [language, labels] of Object.entries({
+  "zh-CN": [
+    "恢复将用备份中的牧场进度覆盖本机进度。",
+    "本机牧场进度会保留。",
+    "备份中的牧场存档无效或版本不受支持。",
+  ],
+  "zh-TW": [
+    "還原會以備份中的牧場進度覆蓋本機進度。",
+    "本機牧場進度會保留。",
+    "備份中的牧場存檔無效或版本不受支援。",
+  ],
+  "zh-HK": [
+    "還原會以備份中的牧場進度覆蓋本機進度。",
+    "本機牧場進度會保留。",
+    "備份中的牧場存檔無效或版本不受支援。",
+  ],
+  en: [
+    "Restoring replaces this device's ranch progress with the backup.",
+    "Ranch progress on this device will be kept.",
+    "The backup contains an invalid or unsupported ranch save.",
+  ],
+  ja: [
+    "復元すると、この端末の牧場の進行状況がバックアップの内容で上書きされます。",
+    "この端末の牧場の進行状況は保持されます。",
+    "バックアップ内の牧場セーブデータが無効か、非対応のバージョンです。",
+  ],
+  ko: [
+    "복원하면 이 기기의 목장 진행 상황이 백업 내용으로 바뀝니다.",
+    "이 기기의 목장 진행 상황은 유지됩니다.",
+    "백업의 목장 저장 데이터가 올바르지 않거나 지원되지 않는 버전입니다.",
+  ],
+})) {
+  const locale = WorkTimeApp.data.locales[language];
+  locale["backup.ranchIncluded"] = labels[0];
+  locale["backup.ranchPreserved"] = labels[1];
+  locale["backup.ranchInvalid"] = labels[2];
+}
 // Personal agenda labels.
 for (const [language, labels] of Object.entries({
   "zh-CN": [

@@ -16,8 +16,7 @@ WorkTimeApp.ui.createBackupController = function (options) {
   } = options;
   const dialogs = WorkTimeApp.ui.confirmations,
     dialog = dialogs.restore;
-  let restoreData = null;
-  let restoreGames = null;
+  let restoreCandidate = null;
   let pendingTheme = null;
   let disposed = false;
   let generation = 0;
@@ -55,12 +54,20 @@ WorkTimeApp.ui.createBackupController = function (options) {
         };
       if (value.version !== 1)
         throw Error(WorkTimeApp.i18n.t("backup.unsupported"));
+      let ranch;
+      if (Object.hasOwn(value, "ranch")) {
+        try {
+          ranch = WorkTimeApp.services.ranchBackup.validate(value.ranch);
+        } catch {
+          throw Error(WorkTimeApp.i18n.t("backup.ranchInvalid"));
+        }
+      }
       const work = WorkTimeApp.services.archive.migrate(value.work);
       await WorkTimeApp.games.prepareArchive(
         Object.keys(value.games?.games || {}),
       );
       const games = WorkTimeApp.services.gameArchive.validate(value.games);
-      return { work, games };
+      return { work, games, ranch };
     });
   function updateRecovery() {
     dialog.corrupt = model.loadCorrupt;
@@ -237,10 +244,10 @@ WorkTimeApp.ui.createBackupController = function (options) {
       if (autoBackupAgain) void checkAutoBackup();
     }
   }
-  function previewRestore(data, source, games = null) {
+  function previewRestore(candidate, source) {
     if (disposed) return;
-    restoreData = data;
-    restoreGames = games;
+    restoreCandidate = candidate;
+    const { work: data, games, ranch } = candidate;
     pendingTheme = null;
     dialog.error = "";
     dialog.busy = false;
@@ -271,6 +278,11 @@ WorkTimeApp.ui.createBackupController = function (options) {
       WorkTimeApp.i18n.t(games ? "backup.includesGames" : "backup.workOnly", {
         count: Object.keys(games?.games || {}).length,
       });
+    dialog.summary +=
+      " " +
+      WorkTimeApp.i18n.t(
+        ranch ? "backup.ranchIncluded" : "backup.ranchPreserved",
+      );
     dialog.summary +=
       " " +
       WorkTimeApp.i18n.t("agenda.restore", {
@@ -304,19 +316,14 @@ WorkTimeApp.ui.createBackupController = function (options) {
       request !== restoreRequest
     )
       return;
-    restoreData = null;
-    restoreGames = null;
+    restoreCandidate = null;
     try {
       if (file.size > BACKUP_MAX_BYTES)
         throw Error(WorkTimeApp.i18n.t("copy.c3b5086f19"));
       const decoded = await readBackupText(await file.text());
       if (disposed || lifetime !== generation || request !== restoreRequest)
         return;
-      previewRestore(
-        decoded.work,
-        WorkTimeApp.i18n.t("copy.49deaf7da2"),
-        decoded.games,
-      );
+      previewRestore(decoded, WorkTimeApp.i18n.t("copy.49deaf7da2"));
       actions.toast(WorkTimeApp.i18n.t("copy.32936d1ceb"));
     } catch (error) {
       if (disposed || lifetime !== generation || request !== restoreRequest)
@@ -378,7 +385,10 @@ WorkTimeApp.ui.createBackupController = function (options) {
     disposed = false;
     generation++;
     updateRecovery();
-    cache = WorkTimeApp.services.backupCache.create({ source: backupSource });
+    cache = WorkTimeApp.services.backupCache.create({
+      source: backupSource,
+      captureRanch: () => WorkTimeApp.services.ranchBackup.capture(),
+    });
     subscriptions.push(
       backupSource.subscribe((changes, reset) =>
         cache.invalidate(changes, reset),
@@ -435,8 +445,7 @@ WorkTimeApp.ui.createBackupController = function (options) {
     });
     dialog.onClose = () => {
       restoreRequest++;
-      restoreData = null;
-      restoreGames = null;
+      restoreCandidate = null;
       pendingTheme = null;
     };
     dialog.retry = () => {
@@ -451,19 +460,21 @@ WorkTimeApp.ui.createBackupController = function (options) {
       e.target.value = "";
     });
     dialog.confirm = async () => {
-      if (!restoreData || dialog.busy) return;
+      if (!restoreCandidate || dialog.busy) return;
       const lifetime = generation,
         request = restoreRequest;
-      const candidate = restoreData;
-      const games = restoreGames;
+      const { work: candidate, games, ranch } = restoreCandidate;
+      const applyWork = () => application.restore(candidate);
+      const apply = () =>
+        ranch
+          ? WorkTimeApp.services.ranchBackup.replace(ranch, applyWork)
+          : applyWork();
       dialog.busy = true;
       let result;
       try {
         result = games
-          ? await WorkTimeApp.services.gameArchive.replace(games, () =>
-              application.restore(candidate),
-            )
-          : await application.restore(candidate);
+          ? await WorkTimeApp.services.gameArchive.replace(games, apply)
+          : await apply();
       } catch (error) {
         result = { persisted: false, error };
       }
@@ -477,8 +488,7 @@ WorkTimeApp.ui.createBackupController = function (options) {
         return;
       }
       pendingTheme = candidate.preferences.pageTheme;
-      restoreData = null;
-      restoreGames = null;
+      restoreCandidate = null;
       actions.render();
       finishThemeRestore();
     };
@@ -499,11 +509,12 @@ WorkTimeApp.ui.createBackupController = function (options) {
     events.dispose();
     bound = false;
     disposed = true;
-    restoreData = null;
-    restoreGames = null;
+    restoreCandidate = null;
     pendingTheme = null;
   }
   const hasDraft = () =>
-    restoreData !== null || pendingTheme !== null || $("initializeDialog").open;
+    restoreCandidate !== null ||
+    pendingTheme !== null ||
+    $("initializeDialog").open;
   return { bind, dispose, hasDraft, updateRecovery, checkAutoBackup };
 };

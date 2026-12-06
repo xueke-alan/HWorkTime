@@ -212,6 +212,7 @@ declare global {
           earnedAt?: number;
         }[];
       };
+      ranchBackup: typeof import("./workspace/top-pets/ranch-store").ranchBackup;
       backup: {
         MAX_BYTES: number;
         decode(
