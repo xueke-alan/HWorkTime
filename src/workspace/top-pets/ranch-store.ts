@@ -9,7 +9,12 @@ import {
   applyRanchAction,
   initialRanch,
   migrateRanch,
+  ranchVersion,
+  recoverNorthAmericaCoatResults,
+  settleOfflineCoins,
+  settleOfflineCrowns,
   settleRanchShop,
+  settleStudyTrips,
   type LegacyRanchSave,
   type RanchAction,
   type RanchResult,
@@ -115,26 +120,65 @@ async function transact(action?: RanchAction, presence?: GrowthPresence) {
             existing &&
             existing.version !== 1 &&
             existing.version !== 2 &&
-            existing.version !== 3
+            existing.version !== 3 &&
+            existing.version !== 4 &&
+            existing.version !== 5 &&
+            existing.version !== 6 &&
+            existing.version !== 7 &&
+            existing.version !== 8 &&
+            existing.version !== 9 &&
+            existing.version !== 10 &&
+            existing.version !== 11 &&
+            existing.version !== 12 &&
+            existing.version !== 13 &&
+            existing.version !== 14 &&
+            existing.version !== 15 &&
+            existing.version !== 16 &&
+            existing.version !== 17 &&
+            existing.version !== 18 &&
+            existing.version !== ranchVersion
           )
             throw Error("Unsupported ranch save");
           const now = Date.now();
           save =
-            existing?.version === 3
+            existing?.version === ranchVersion
               ? existing
               : existing
                 ? migrateRanch(existing, now)
                 : initialRanch(getTopPets(), now);
-          const shopChanged = settleRanchShop(save, now);
+          const coatResultsRecovered = recoverNorthAmericaCoatResults(save);
+          const studyAffectsGrowth = save.animals.some(
+            ({ studyTrip }) =>
+              (studyTrip?.destination === "africa" ||
+                studyTrip?.destination === "asia") &&
+              studyTrip.returnAt <= now,
+          );
           const growth =
-            action || presence ? settleGrowth(save, now, presence) : undefined;
-          if (action) result = applyRanchAction(save, action);
+            action || presence || studyAffectsGrowth
+              ? settleGrowth(save, now, presence)
+              : undefined;
+          const startsOfflineCoins = save.offlineCoinsSince === undefined;
+          save.offlineCoinsSince ??= now;
+          const elapsedOffline = growth
+            ? Math.min(growth.offlineTime, now - save.offlineCoinsSince)
+            : 0;
+          const coinsDropped = settleOfflineCoins(save, elapsedOffline, {
+            growth,
+          });
+          const crownsDropped = settleOfflineCrowns(save, elapsedOffline);
+          const studyChanged = settleStudyTrips(save, now);
+          const shopChanged = settleRanchShop(save, now);
+          if (action) result = applyRanchAction(save, action, Math.random, now);
           notify =
-            existing?.version !== 3 ||
+            existing?.version !== ranchVersion ||
+            coatResultsRecovered ||
             shopChanged ||
+            coinsDropped ||
+            crownsDropped ||
+            studyChanged ||
             result === "ok" ||
             !!growth?.stageChanged;
-          if (notify || growth?.changed) {
+          if (notify || growth?.changed || startsOfflineCoins) {
             save.revision++;
             records.put(save, "current");
           }
@@ -236,14 +280,7 @@ function subscribe(listener: () => void) {
 }
 
 export const getRanch = () => snapshot;
-const inactive: Snapshot = { failed: false };
-const ignoreChanges = () => () => {};
-const getInactive = () => inactive;
-export const useRanch = (enabled = true) =>
-  useSyncExternalStore(
-    enabled ? subscribe : ignoreChanges,
-    enabled ? getRanch : getInactive,
-  );
+export const useRanch = () => useSyncExternalStore(subscribe, getRanch);
 export const retryRanch = startRanch;
 
 export async function runRanch(

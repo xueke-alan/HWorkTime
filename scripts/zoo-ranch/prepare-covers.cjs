@@ -15,16 +15,27 @@ const artworkSize = 34;
 const threeStageSpan = 26;
 const defaultFrame = ["idle", 0];
 const poses = {
-  bat: ["walk", 3],
-  falcon: ["walk", 3],
+  bat: ["fly-idle", 0],
+  bear: ["roar", 8],
+  cat: ["sit", 7],
+  crow: ["caw", 4],
+  dragonfly: ["fly-idle", 1],
+  falcon: ["fall", 2],
   fox: ["idle", 5],
-  frog: ["gesture", 3],
-  kitten: ["idle", 5],
+  frog: ["hop", 7],
+  "baby-hedgehog": ["jump", 2],
+  "baby-otter": ["sit", 0],
   lion: ["with_ball", 0],
+  mouse: ["sniff", 6],
   parrot: ["gesture", 0],
   puppy: ["idle", 5],
-  turtle: ["walk", 0],
+  raccoon: ["sit", 7],
+  tiger: ["sit", 1],
+  turtle: ["run", 0],
+  wolf: ["howl", 15],
 };
+// The raccoon's shorter sitting pose still uses its original growth schedule.
+const growthStageOverrides = { raccoon: 3 };
 const hash = (data) => createHash("sha256").update(data).digest("hex");
 
 function sourceRevision(catalog) {
@@ -32,6 +43,7 @@ function sourceRevision(catalog) {
     JSON.stringify({
       catalog,
       poses,
+      growthStageOverrides,
       defaultFrame,
       cell,
       columns,
@@ -78,15 +90,14 @@ function opaqueBounds(ctx, size) {
 
 async function prepareCovers(root, catalog, atlases) {
   if (coversCurrent(root, catalog)) return;
-  const variants = Object.entries(catalog.pets)
-    .filter(([type]) => type !== "cat-extra")
-    .flatMap(([type, { variants }]) =>
+  const variants = Object.entries(catalog.pets).flatMap(
+    ([type, { variants }]) =>
       Object.entries(variants).map(([color, atlas]) => ({
         type,
         color,
         ...atlas,
       })),
-    );
+  );
   const rows = Math.ceil(variants.length / columns);
   const sheet = createCanvas(columns * cell, rows * cell);
   const sheetContext = sheet.getContext("2d");
@@ -100,7 +111,7 @@ async function prepareCovers(root, catalog, atlases) {
   for (const [index, { type, color, url, layout }] of variants.entries()) {
     const { size, poses: layoutPoses, clips } = catalog.layouts[layout];
     const [pose, offset] = poses[type] ?? defaultFrame;
-    const clip = clips[layoutPoses[pose]];
+    const clip = clips[layoutPoses[pose] ?? pose];
     assert(
       clip && offset < clip.durations.length,
       `Invalid cover pose: ${type}/${color}`,
@@ -125,7 +136,8 @@ async function prepareCovers(root, catalog, atlases) {
       color ===
       (catalog.defaults[type] ?? Object.keys(catalog.pets[type].variants)[0])
     )
-      growthProfiles[type] = span >= threeStageSpan ? 3 : 2;
+      growthProfiles[type] =
+        growthStageOverrides[type] ?? (span >= threeStageSpan ? 3 : 2);
     const scale = Math.min(3, artworkSize / span);
     const w = Math.max(1, Math.round(width * scale));
     const h = Math.max(1, Math.round(height * scale));

@@ -20,6 +20,15 @@ vm.runInNewContext(
   fs.readFileSync(path.join(site, "assets/js/locales/pocket-pet.js"), "utf8"),
   { WorkTimeApp: { data: { locales } } },
 );
+const ruleContext = { WorkTimeApp: { games: {} } };
+vm.runInNewContext(
+  fs.readFileSync(
+    path.join(site, "assets/js/games/pocket-pet-rules.js"),
+    "utf8",
+  ),
+  ruleContext,
+);
+const pocketRules = ruleContext.WorkTimeApp.games.pocketPetRules;
 function local(url) {
   assert.ok(url.startsWith(base), "Unexpected request: " + url);
   return decodeURIComponent(url.slice(base.length));
@@ -47,16 +56,24 @@ async function session(
     animationClock,
     prepareRestore,
     publishPetStatus,
+    clearSave,
+    failedSave,
   },
   run,
 ) {
   let failure,
     writes = 0,
+    restarts = 0,
     exits = 0;
   const requested = [];
   const external = [];
   const requestPath = (url) => {
     const absolute = new URL(url, base).href;
+    if (direct && absolute.startsWith("file:///offline/pocket/economy-art/")) {
+      const name = absolute.slice("file:///offline/pocket/".length);
+      assert.ok(fs.existsSync(path.join(dir, name)), name);
+      return name;
+    }
     if (!absolute.startsWith(base)) external.push(absolute);
     return local(absolute);
   };
@@ -72,6 +89,8 @@ async function session(
   };
   const host = {
     language,
+    validateSave: (data) =>
+      pocketRules.restore({ format: "tamaweb-1.15.3", data }),
     t: (key, values = {}) =>
       locales[language]["games.pocketPet." + key].replace(
         /\{(\w+)\}/g,
@@ -83,11 +102,20 @@ async function session(
     },
     read() {
       verifyLoading();
+      if (failedSave) throw Error(host.t(failedSave));
       return structuredClone(data);
     },
     write(next) {
       data = JSON.parse(JSON.stringify(next));
       writes++;
+    },
+    async clear(next) {
+      if (clearSave && !(await clearSave(next))) return false;
+      host.write(next);
+      return true;
+    },
+    restart() {
+      restarts++;
     },
     exit() {
       exits++;
@@ -196,7 +224,12 @@ async function session(
         const img = window.document.createElement("img");
         Object.defineProperty(img, "src", {
           set(value) {
-            if (!/^(data:|blob:)/.test(value)) requestPath(value);
+            if (direct && value.startsWith(directBase)) {
+              const file = decodeURIComponent(value.slice(directBase.length));
+              assert.ok(fs.existsSync(path.join(dir, file)), value);
+            } else if (!/^(data:|blob:)/.test(value)) {
+              requestPath(value);
+            }
             this.setAttribute("src", value);
             queueMicrotask(() => this.onload?.());
           },
@@ -221,9 +254,11 @@ async function session(
   try {
     const evaluate = (code) =>
       vm.runInContext(code, dom.getInternalVMContext());
-    const unavailable = failedFile
-      ? host.t("loadError", { file: failedFile })
-      : host.t("unavailable");
+    const unavailable = failedSave
+      ? host.t(failedSave)
+      : failedFile
+        ? host.t("loadError", { file: failedFile })
+        : host.t("unavailable");
     const booted = () =>
       evaluate('typeof App !== "undefined" && App.loadingEnded');
     const { document } = window;
@@ -233,7 +268,7 @@ async function session(
     const panel =
       (media || bundled) && failedFile !== "media.json" ? gameError : notice;
     const status = () => panel.querySelector("p").textContent;
-    const wantsGame = (media || bundled) && !failedFile;
+    const wantsGame = (media || bundled) && !failedFile && !failedSave;
     for (let n = 0; n < 160; n++) {
       if (failure) throw failure;
       if (wantsGame ? booted() : status() === unavailable) break;
@@ -266,6 +301,9 @@ async function session(
       },
       get writes() {
         return writes;
+      },
+      get restarts() {
+        return restarts;
       },
       get exits() {
         return exits;
@@ -314,67 +352,283 @@ function verifyRightClick({ window }) {
 
 async function verifyEggNameRestore() {
   const now = Date.now();
+  const clock = { now };
   const chosenName = "团团 Sky <b>&amp;";
-  let saved;
+  const verifyProfile = async ({ window, evaluate }) => {
+    const game = evaluate("App");
+    const info = window.document.querySelector(
+      ".classic-main-menu__container:not(.disabled) .classic-main-menu__item > .fa-dashboard",
+    );
+    assert.ok(info);
+    info.parentElement.click();
+    await wait(0);
+    const menu = game.getCurrentDisplay();
+    const profile = [...menu.querySelectorAll("button")].find(
+      (button) => button.textContent.trim() === "档案",
+    );
+    assert.ok(profile);
+    profile.click();
+    await wait(0);
+    const display = game.getCurrentDisplay();
+    assert.equal(
+      display.querySelector("input"),
+      null,
+      "Profile opens directly",
+    );
+    assert.equal(
+      display.querySelector("[data-pet-profile-name]").textContent,
+      chosenName,
+    );
+    assert.equal(game.userName, "家长");
+  };
+  let beforeNaming, incubating, saved;
+  await session({ media: true, clock }, async (s) => {
+    const game = s.evaluate("App");
+    const generated = game.petDefinition.name;
+    const sounds = [];
+    game.playSound = (sound) => sounds.push(sound);
+    let frameTime = 0;
+    const nextFrame = (elapsed = 20) => {
+      clock.now += elapsed;
+      game.onFrameUpdate((frameTime += 20));
+    };
+    nextFrame(31_000);
+    assert.ok(game.pet.eggObject);
+    assert.equal(game.getCurrentDisplay(), undefined);
+    assert.equal(
+      sounds.filter((sound) => sound.endsWith("/cute.ogg")).length,
+      1,
+    );
+    s.frame.pocketGame.save();
+    beforeNaming = structuredClone(s.data);
+    for (let frame = 0; frame < 100; frame++) nextFrame();
+    await wait(1050);
+    nextFrame();
+    assert.ok(game.pet.stats.is_egg);
+    const prompt = game.getCurrentDisplay();
+    const input = prompt.querySelector("input");
+    assert.equal(input.value, game.getPetDisplayName(game.petDefinition));
+    nextFrame(31_000);
+    assert.equal(game.getCurrentDisplay(), prompt);
+    assert.ok(game.pet.stats.is_egg, "An open naming prompt holds the egg");
+    input.value = "   ";
+    prompt.querySelector("button").click();
+    assert.ok(prompt.isConnected);
+    input.value = chosenName;
+    const enter = (options) =>
+      input.dispatchEvent(
+        new s.window.KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+          ...options,
+        }),
+      );
+    for (const options of [
+      { isComposing: true },
+      { keyCode: 229 },
+      { repeat: true },
+    ]) {
+      const writes = s.writes;
+      assert.equal(enter(options), true);
+      assert.equal(game.petDefinition.name, generated);
+      assert.equal(s.writes, writes);
+      assert.ok(prompt.isConnected);
+    }
+    assert.equal(enter(), false);
+    assert.equal(prompt.isConnected, false);
+    assert.equal(s.data.pet.name, chosenName);
+    assert.equal(s.data.pet.stats.is_egg, true);
+    const remaining = s.data.pet.stats.egg_hatch_at - clock.now;
+    assert.ok(remaining >= 15_000 && remaining <= 30_000);
+    incubating = structuredClone(s.data);
+    const confirmation = game.getCurrentDisplay();
+    assert.ok(confirmation.classList.contains("popup"));
+    confirmation.close();
+    nextFrame(remaining);
+    assert.equal(game.pet.stats.is_egg, false);
+    await verifyProfile(s);
+  });
   await session(
-    { media: true, clock: { now }, data: { user_name: "小雨" } },
-    async (s) => {
-      const game = s.evaluate("App");
-      const generated = game.petDefinition.name;
-      assert.ok(game.pet.stats.is_egg);
-      game.handlers.show_set_pet_name_dialog();
-      const prompt = game.getCurrentDisplay();
-      const input = prompt.querySelector("input");
-      input.value = chosenName;
-      const enter = (options) =>
-        input.dispatchEvent(
-          new s.window.KeyboardEvent("keydown", {
-            key: "Enter",
-            bubbles: true,
-            cancelable: true,
-            ...options,
-          }),
-        );
-      for (const options of [
-        { isComposing: true },
-        { keyCode: 229 },
-        { repeat: true },
-      ]) {
-        const writes = s.writes;
-        assert.equal(enter(options), true);
-        assert.equal(game.petDefinition.name, generated);
-        assert.equal(s.writes, writes);
-        assert.ok(prompt.isConnected);
-      }
-      assert.equal(enter(), false);
-      assert.equal(prompt.isConnected, false);
-      assert.equal(s.data.pet.name, chosenName);
+    {
+      media: true,
+      clock: { now: clock.now + 24 * 60 * 60_000 },
+      data: beforeNaming,
+    },
+    ({ evaluate }) => {
+      const game = evaluate("App");
       game.pet.handleEgg();
-      game.pet.hatchTime = now - 1;
-      game.pet.handleEgg();
-      assert.equal(game.pet.stats.is_egg, false);
-      s.frame.pocketGame.save();
-      saved = structuredClone(s.data);
+      assert.ok(game.getCurrentDisplay().querySelector("input"));
+      assert.equal(game.pet.stats.egg_hatch_at, null);
+      assert.equal(game.petDefinition.sprite, beforeNaming.pet.sprite);
     },
   );
+  clock.now = incubating.pet.stats.egg_hatch_at - 1;
+  await session({ media: true, clock, data: incubating }, (s) => {
+    const game = s.evaluate("App");
+    const sounds = [];
+    game.playSound = (sound) => sounds.push(sound);
+    game.pet.behavior();
+    assert.equal(game.pet.stats.is_egg, true);
+    assert.equal(
+      game.pet.stats.egg_hatch_at,
+      incubating.pet.stats.egg_hatch_at,
+    );
+    clock.now++;
+    game.pet.behavior();
+    assert.equal(game.pet.stats.is_egg, false);
+    game.pet.behavior();
+    assert.equal(
+      sounds.filter((sound) => sound.endsWith("/task_complete_02.ogg")).length,
+      1,
+    );
+    assert.equal(s.data.pet.stats.is_egg, false, "Hatching saves immediately");
+    assert.equal(s.data.pet.birthday, clock.now);
+    saved = structuredClone(s.data);
+  });
   await session(
-    { media: true, clock: { now: now + 7 * 60_000 }, data: saved },
+    {
+      media: true,
+      clock: { now: clock.now + 7 * 60_000 },
+      data: saved,
+    },
     async (s) => {
       const game = s.evaluate("App");
       assert.equal(game.petDefinition.name, chosenName);
       assert.equal(game.pet.stats.is_egg, false);
-      const message = game
-        .getCurrentDisplay()
-        .querySelector(".surface-stylized");
+      const welcome = game.getCurrentDisplay();
+      const message = welcome.querySelector(".surface-stylized");
       const name = message.querySelector("b");
       assert.equal(name.textContent, chosenName);
       assert.ok(name.classList.contains("text-transform-none"));
       assert.equal(
         message.textContent.trim(),
-        `欢迎回来！${chosenName}想你啦！离开 7 分钟`,
+        `欢迎回来！${chosenName} 在你离开的 7 分钟里很想你。`,
       );
+      welcome.querySelector(".buttons-container button").click();
+      await verifyProfile(s);
     },
   );
+  for (const [language, secondsLabel, hoursLabel] of [
+    ["ja", "45秒", "2時間"],
+    ["ko", "45초", "2시간"],
+  ]) {
+    for (const [elapsed, duration] of [
+      [45_000, secondsLabel],
+      [2 * 60 * 60_000, hoursLabel],
+    ]) {
+      await session(
+        {
+          media: true,
+          language,
+          bundled: true,
+          clock: { now: clock.now + elapsed },
+          data: saved,
+        },
+        ({ evaluate }) => {
+          const welcome = evaluate("App").getCurrentDisplay();
+          const labels = welcome.querySelectorAll(".surface-stylized b");
+          assert.deepEqual(
+            [...labels].map((label) => label.textContent),
+            [chosenName, duration],
+          );
+        },
+      );
+    }
+  }
+}
+
+async function verifySaveResets() {
+  const clock = { now: new Date(2026, 11, 5, 12).getTime() };
+  const data = savedPet(clock.now - 6 * 60_000);
+  data.user_name = "Player";
+  data.settings.playSound = false;
+  data.records = { testRecord: 42 };
+  for (const [direct, resetPet] of [
+    [false, true],
+    [true, true],
+    [false, false],
+    [true, false],
+  ]) {
+    const labels = resetPet
+      ? ["reset pet data", "yes (delete)"]
+      : ["factory reset", "yes", "yes (delete)"];
+    let canClear = false;
+    let attempts = 0;
+    let cleared;
+    await session(
+      {
+        media: true,
+        direct,
+        data,
+        clock,
+        language: "en",
+        clearSave: () => {
+          attempts++;
+          return canClear;
+        },
+      },
+      async (s) => {
+        const game = s.evaluate("App");
+        const save = game.save;
+        game.closeAllDisplays();
+        game.handlers.open_settings();
+        let button;
+        for (const label of labels) {
+          await wait(0);
+          button = [
+            ...game.getCurrentDisplay().querySelectorAll("button"),
+          ].find((item) => item.textContent.trim() === label);
+          assert.ok(button, label);
+          button.click();
+        }
+        await wait(0);
+        assert.equal(attempts, 1);
+        assert.equal(s.restarts, 0);
+        assert.equal(
+          s.data.pet?.name,
+          data.pet.name,
+          "A failed reset keeps the pet",
+        );
+        assert.equal(game.save, save);
+
+        canClear = true;
+        button.click();
+        button.click();
+        await wait(0);
+        assert.equal(attempts, 2, "Duplicate confirmation starts one reset");
+        assert.equal(s.restarts, 1);
+        s.frame.pocketGame.save();
+        if (resetPet) {
+          assert.equal(s.data.reset_at, clock.now);
+          assert.equal(s.data.pet, undefined);
+          assert.equal(s.data.last_time, undefined);
+          assert.equal(s.data.user_name, data.user_name);
+          assert.equal(s.data.settings.playSound, false);
+          assert.deepEqual(s.data.records, data.records);
+        } else {
+          assert.deepEqual(s.data, { reset_at: clock.now });
+        }
+        cleared = s.data;
+      },
+    );
+    await session(
+      {
+        media: true,
+        direct,
+        data: cleared,
+        clock,
+      },
+      async (s) => {
+        const game = s.evaluate("App");
+        assert.equal(game.pet.stats.is_egg, true);
+        assert.equal(game.pet.stats.egg_hatch_at, null);
+        assert.equal(game.userName, resetPet ? data.user_name : "家长");
+        assert.equal(s.data.reset_at, clock.now);
+        assert.equal(s.data.pet, undefined);
+      },
+    );
+  }
 }
 
 async function verifyNaming({ window, evaluate }) {
@@ -394,7 +648,20 @@ async function verifyNaming({ window, evaluate }) {
     return game.getCurrentDisplay();
   };
 
-  const username = await openStatsItem("档案");
+  game.handlers.open_settings();
+  const settings = game.getCurrentDisplay();
+  await wait(0);
+  const setUsername = [...settings.querySelectorAll("button")].find(
+    (button) => button.textContent.trim() === "设置玩家昵称",
+  );
+  setUsername.click();
+  const optionalPrompt = game.getCurrentDisplay();
+  assert.equal(optionalPrompt.querySelector("input").value, "家长");
+  optionalPrompt.querySelector(".back-btn").click();
+  assert.equal(game.userName, "家长");
+  assert.equal(game.getCurrentDisplay(), settings);
+  setUsername.click();
+  const username = game.getCurrentDisplay();
   submit(username, "小雨");
   assert.equal(game.userName, "小雨");
   assert.equal(username.isConnected, false);
@@ -402,6 +669,7 @@ async function verifyNaming({ window, evaluate }) {
   game.closeAllDisplays();
   game.handlers.show_set_username_dialog();
   const retry = game.getCurrentDisplay();
+  assert.equal(retry.querySelector("input").value, "小雨");
   for (const invalid of ["  ", "小雨!", "𠮷".repeat(19)]) {
     submit(retry, invalid);
     assert.equal(game.userName, "小雨");
@@ -417,6 +685,8 @@ async function verifyNaming({ window, evaluate }) {
   game.closeAllDisplays();
   game.handlers.show_set_pet_name_dialog();
   const egg = game.getCurrentDisplay();
+  const birthGender = game.pet.stats.gender;
+  assert.equal(egg.querySelector("#gender"), null);
   const input = egg.querySelector("input");
   const shellButton = game.handlers.shell_button;
   const presses = [];
@@ -439,9 +709,14 @@ async function verifyNaming({ window, evaluate }) {
   submit(egg, "汉".repeat(31) + "𠮷安");
   assert.equal(game.petDefinition.name, "汉".repeat(31) + "𠮷");
   const petName = await openStatsItem("昵称");
-  assert.equal(petName.querySelector("input").value, game.petDefinition.name);
+  assert.equal(
+    petName.querySelector("input").value,
+    game.getPetDisplayName(game.petDefinition),
+  );
+  assert.equal(petName.querySelector("#gender"), null);
   submit(petName, "小安");
   assert.equal(game.petDefinition.name, "小安");
+  assert.equal(game.pet.stats.gender, birthGender);
   await wait(0);
   const confirmation = window.document.querySelector(
     ".popup .surface-stylized span",
@@ -463,12 +738,12 @@ async function verifySceneTranslations({ window, evaluate }) {
     [food, "scoped icecream", "冰淇淋球"],
     [food, "bread", "面包"],
     [item, "rubicube", "魔方"],
-    [minigame, true, "游戏中心"],
+    [minigame, true, "游戏厅"],
     [playdate, 0, "Bread"],
     [playdate, 1, "好友"],
   ]) {
     Object.assign(want, { type, item: key });
-    game.handlers.open_care_menu();
+    game.handlers.open_stats();
     await wait(0);
     const currentWant = [
       ...game.getCurrentDisplay().querySelectorAll("button"),
@@ -481,6 +756,16 @@ async function verifySceneTranslations({ window, evaluate }) {
     bubble.parentElement.remove();
   }
 
+  await verifyClinicTranslations({ window, evaluate }, "zh-CN");
+}
+
+async function verifyClinicTranslations({ window, evaluate }, language) {
+  const game = evaluate("App");
+  const missions = evaluate("Missions");
+  const { current } = missions;
+  const { current_health, current_endurance } = game.pet.stats;
+  const translate = (source) =>
+    game.translateText(source, { protectExactName: false });
   const restoreTimeline = evaluate(`(() => {
     const original = TimelineDirector;
     TimelineDirector = class extends original {
@@ -492,33 +777,50 @@ async function verifySceneTranslations({ window, evaluate }) {
   })()`);
   const fadeScreen = game.fadeScreen;
   game.fadeScreen = ({ middleFn }) => middleFn();
+  missions.current = [];
+  game.closeAllDisplays();
   try {
-    for (const [health, result, advice] of [
-      [1, "非常健康！", []],
-      [0.6, "身体健康！", []],
-      [0.4, "生病了！", ["去市场买点药……", "买到后马上喝下去！"]],
-      [0.1, "病得很重！", ["去市场买点药……", "买到后马上喝下去！"]],
+    for (const [health, result] of [
+      [1, "very healthy!"],
+      [0.6, "healthy!"],
+      [0.4, "sick!"],
+      [0.1, "very sick!"],
     ]) {
       game.pet.stats.current_health = game.pet.stats.max_health * health;
+      const existingBubbles = new Set(
+        window.document.querySelectorAll(".message-bubble"),
+      );
       let completed = false;
       evaluate("Activities").goToClinic(() => {
         completed = true;
       });
       await wait(0);
       assert.equal(completed, true);
-      const bubbles = [...window.document.querySelectorAll(".message-bubble")];
+      const bubbles = [
+        ...window.document.querySelectorAll(".message-bubble"),
+      ].filter((bubble) => !existingBubbles.has(bubble));
+      const phrases = ["Hi!", "Let's see...", "You are...", result];
+      if (health <= 0.45)
+        phrases.push(
+          "Buy some medicine from the market...",
+          "And drink it immediately!",
+        );
       assert.deepEqual(
         bubbles.map((bubble) => bubble.textContent),
-        ["你好！", "让我检查一下……", "检查结果是……", result, ...advice],
+        phrases.map(translate),
       );
       assert.ok(
         bubbles.every((bubble) => bubble.querySelector(".message-bubble_icon")),
       );
+      for (const bubble of bubbles)
+        assertLocalizedUiText(bubble.textContent, language, "clinic dialogue");
       for (const bubble of bubbles) bubble.parentElement.remove();
     }
   } finally {
     restoreTimeline();
     game.fadeScreen = fadeScreen;
+    missions.current = current;
+    Object.assign(game.pet.stats, { current_health, current_endurance });
   }
 }
 
@@ -566,7 +868,7 @@ async function verifyLuckyTicket({ window, evaluate }) {
     await wait(0);
     assert.equal(
       popup().textContent.trim(),
-      `本次刮中 ${matches} 格，共 3 格。`,
+      `匹配了 ${matches} 个图案，共 3 个。`,
     );
     assert.deepEqual(
       [...popup().querySelectorAll("b")].map((count) => count.textContent),
@@ -596,13 +898,16 @@ async function verifySplitTranslations({ window, evaluate }) {
   game.petDefinition.name = "Bread";
   game.handlers.open_works_list();
   await click(/摊位店员/u);
-  assert.match(confirmText(), /Bread 将担任摊位店员，工作 .*，报酬为 .*。/su);
+  assert.match(
+    confirmText(),
+    /Bread 将担任摊位店员，工作 .*，报酬为 .*75.*。/su,
+  );
   game.closeAllDisplays();
 
   game.handlers.open_rabbitholes_list();
   await click(/去看电影/u);
   await click(/一个人|独自一人/u);
-  assert.match(confirmText(), /确定要去看电影吗？Bread 将外出约 .*分钟。/u);
+  assert.match(confirmText(), /确定要去看电影吗？Bread 将外出 45\s*分钟。/u);
   game.closeAllDisplays();
 
   missions.currentPts = 1000;
@@ -613,10 +918,15 @@ async function verifySplitTranslations({ window, evaluate }) {
   game.closeAllDisplays();
 
   game.handlers.open_underworld_menu();
-  await click(/进入地下城/u);
-  assert.match(
-    confirmText(),
-    /你还没有地下城门票。.*可到商店购买，所需货币为：.*怪奇糖果/su,
+  await click(/进入冥界/u);
+  assert.equal(
+    confirmText().replace(/\s+/gu, ""),
+    "你还没有冥界门票。可以用怪奇糖果在商店购买。",
+  );
+  assert.equal(
+    game.getCurrentDisplay().querySelectorAll(".surface-stylized c-sprite")
+      .length,
+    2,
   );
   game.closeAllDisplays();
 
@@ -673,12 +983,154 @@ async function verifySplitTranslations({ window, evaluate }) {
   );
 }
 
+async function verifyOutdoorControls(s) {
+  const game = s.evaluate("App");
+  const activities = s.evaluate("Activities");
+  const { document } = s.window;
+  const outdoor = () => document.querySelector(".pocket-outdoor-controls");
+  const verifyGroup = (side, names) => {
+    const buttons = [
+      ...outdoor().querySelectorAll(`.pocket-outdoor-${side} > button`),
+    ];
+    assert.deepEqual(
+      buttons.map((button) => button.getAttribute("aria-label")),
+      names,
+    );
+    for (const button of buttons) {
+      assert.ok(button.classList.contains("slide-action"));
+      assert.equal(button.textContent.trim(), "");
+    }
+  };
+  const choose = async (label) => {
+    await wait(0);
+    const button = [
+      ...game.getCurrentDisplay().querySelectorAll("button"),
+    ].find((item) => item.textContent.trim() === label);
+    assert.ok(button, label);
+    button.click();
+    await wait(0);
+  };
+
+  game.closeAllDisplays();
+  game.temp.hasActiveDigSpot = true;
+  game.handlers.open_care_menu();
+  await choose("后院");
+  assert.equal(game.currentScene, game.scene.garden);
+  verifyGroup("left", ["花园", "吸引动物", "挖宝"]);
+  verifyGroup("right", ["回屋"]);
+  game.drawer.canvas.click();
+  assert.equal(game.getCurrentDisplay(), undefined);
+  const fadeScreen = game.fadeScreen;
+  try {
+    game.fadeScreen = ({ middleFn }) => middleFn();
+    outdoor().querySelector('[aria-label="花园"]').click();
+    assert.equal(game.currentScene, game.scene.garden_inner);
+    assert.equal(
+      document.querySelectorAll(".pocket-outdoor-controls").length,
+      1,
+    );
+    verifyGroup("left", ["花园"]);
+    verifyGroup("right", ["后院", "回屋"]);
+    const backyard = outdoor().querySelector('[aria-label="后院"]');
+    assert.match(backyard.querySelector("img").src, /backyard-gate\.svg$/u);
+    backyard.click();
+    assert.equal(game.currentScene, game.scene.garden);
+    const attract = outdoor().querySelector(".pocket-outdoor-attract");
+    assert.ok(attract.querySelector(".fa-paw"));
+    assert.equal(attract.disabled, false);
+    attract.click();
+    await wait(0);
+    assert.match(game.getCurrentDisplay().textContent, /放置食物/u);
+    game.closeAllDisplays();
+    const previousTreat = game.animals.treat;
+    try {
+      game.animals.treat = game.definitions.food.bread.sprite;
+      attract.click();
+      await wait(0);
+      assert.match(game.getCurrentDisplay().textContent, /更换食物/u);
+      game.closeAllDisplays();
+    } finally {
+      game.animals.treat = previousTreat;
+    }
+    outdoor().querySelector('[aria-label="花园"]').click();
+    game.drawer.canvas.click();
+    assert.equal(game.getCurrentDisplay(), undefined);
+    outdoor().querySelector('[aria-label="花园"]').click();
+    assert.match(game.getCurrentDisplay().textContent, /种植|plant/iu);
+    game.closeAllDisplays();
+    outdoor().querySelector(".pocket-outdoor-home").click();
+    assert.equal(game.currentScene, game.scene.home);
+    assert.equal(outdoor(), null);
+
+    const previousAnimals = game.animals.list;
+    try {
+      game.animals.list =
+        s.evaluate(`Array.from({ length: App.constants.MAX_ANIMALS },
+        () => new AnimalDefinition({ sprite: ANIMAL_CHARACTERS[0] }))`);
+      activities.goToGarden();
+      verifyGroup("left", ["花园", "吸引动物", "挖宝"]);
+      const fullAttract = outdoor().querySelector(".pocket-outdoor-attract");
+      assert.equal(fullAttract.disabled, true);
+      fullAttract.click();
+      assert.equal(game.getCurrentDisplay(), undefined);
+      outdoor().querySelector(".pocket-outdoor-home").click();
+    } finally {
+      game.animals.list = previousAnimals;
+    }
+
+    activities.goToGarden();
+    game.reloadScene(true);
+    outdoor().querySelector(".pocket-outdoor-home").click();
+    assert.equal(game.currentScene, game.scene.home);
+    assert.equal(outdoor(), null);
+  } finally {
+    game.fadeScreen = fadeScreen;
+  }
+
+  const animal = s.evaluate(`new AnimalDefinition({
+    name: "Crown", nameOrigin: "player", sprite: ANIMAL_CHARACTERS[0],
+  })`);
+  game.animals.list.push(animal);
+  assert.ok(
+    !game.spawnedAnimals?.some((actor) => actor.animalDefinition === animal),
+  );
+  const openAnimals = async () => {
+    game.closeAllDisplays();
+    game.handlers.open_care_menu();
+    await choose("动物");
+  };
+  await openAnimals();
+  await choose("当前增益");
+  assert.ok(game.getCurrentDisplay().querySelector(".gameplay-buff-container"));
+  await openAnimals();
+  await choose("Crown");
+  game.pet.inventory.food = { bread: 2 };
+  const happiness = animal.stats.current_happiness;
+  await choose("喂食");
+  game.getCurrentDisplay().querySelector("#accept-btn").click();
+  assert.equal(game.pet.inventory.food.bread, 1);
+  assert.ok(animal.stats.current_happiness > happiness);
+  assert.equal(game.currentScene, game.scene.home);
+  await openAnimals();
+  await choose("Crown");
+  const fedHappiness = animal.stats.current_happiness;
+  await choose("玩耍");
+  assert.ok(animal.stats.current_happiness > fedHappiness);
+  await openAnimals();
+  await choose("Crown");
+  await choose("放归");
+  await choose("是");
+  assert.ok(!game.animals.list.includes(animal));
+  assert.equal(game.currentScene, game.scene.home);
+}
+
 async function verifyGardenTranslations(s, language) {
   const game = s.evaluate("App");
   const { AGE } = s.evaluate("Plant");
   const display = () => game.getCurrentDisplay();
   const text = () => display().textContent.trim();
-  const translate = game.translateText;
+  const translate = (label) =>
+    game.translateText(label, { protectExactName: false });
   const choose = async (source) => {
     const label = translate(source);
     const button = [...display().querySelectorAll("button")].find(
@@ -690,23 +1142,29 @@ async function verifyGardenTranslations(s, language) {
   };
   const openMenu = async () => {
     game.closeAllDisplays();
-    game.getGameplayControlsState().onclick();
+    const garden = [
+      ...s.window.document.querySelectorAll(".pocket-outdoor-tools button"),
+    ].find(
+      (button) => button.getAttribute("aria-label") === translate("Garden"),
+    );
+    assert.ok(garden, language + " garden control");
+    garden.click();
     await wait(0);
   };
   const traditional = [
-    /種子.*市場/su,
+    /種子.*集市/su,
     /種子.*\(×1\)/su,
     /1 小時 1 分鐘/u,
     /確定移除.*已枯萎.*嗎？/su,
-    /確定清理所有枯萎的植物嗎？/u,
+    /確定清理所有枯死的植物嗎？/u,
   ];
   const [noSeed, seedCount, growthTime, removeOne, removeAll] = {
     "zh-CN": [
-      /种子.*市场/su,
+      /种子.*集市/su,
       /种子.*\(×1\)/su,
       /1 小时 1 分钟/u,
       /确定移除.*已枯萎.*吗？/su,
-      /确定清理所有枯萎的植物吗？/u,
+      /确定清理所有枯死的植物吗？/u,
     ],
     "zh-TW": traditional,
     "zh-HK": traditional,
@@ -729,7 +1187,7 @@ async function verifyGardenTranslations(s, language) {
       /양배추 씨앗.*\(×1\)/su,
       /1시간 1분/u,
       /양배추\(시들었어요\) 식물을 제거할까요\?/u,
-      /시든 식물을 모두 제거할까요\?/u,
+      /말라 죽은 식물을 모두 제거할까요\?/u,
     ],
   }[language];
 
@@ -741,6 +1199,8 @@ async function verifyGardenTranslations(s, language) {
   await choose("plant");
   assert.match(text(), noSeed, language);
 
+  const petName = game.petDefinition.name;
+  game.petDefinition.name = "cabbage";
   game.pet.inventory.seeds.cabbage = 1;
   await openMenu();
   await choose("plant");
@@ -781,6 +1241,15 @@ async function verifyGardenTranslations(s, language) {
   await choose("ok");
   assert.equal(game.plants.length, 0);
 
+  await openMenu();
+  await choose("inventory");
+  display().querySelector("[data-popup]").click();
+  await wait(0);
+  const popup = s.window.document.querySelector(".screen-wrapper .popup");
+  assert.ok(popup.textContent.includes(translate(crop.name)));
+  assert.equal(popup.querySelector("b").textContent, `x${tally}`);
+  popup.remove();
+
   s.evaluate(`App.plants.push(
     new Plant({ name: "cabbage", age: Plant.AGE.dead }),
     new Plant({ name: "tomato", age: Plant.AGE.dead })
@@ -800,6 +1269,7 @@ async function verifyGardenTranslations(s, language) {
   assert.match(text(), removeAll, language);
   await choose("yes");
   assert.equal(game.plants.length, 0);
+  game.petDefinition.name = petName;
 }
 
 async function verifyMarketTranslations(s, language) {
@@ -845,6 +1315,7 @@ async function verifyMarketTranslations(s, language) {
   game.pet.inventory.seeds = {};
   const originalSalesDay = game.isSalesDay;
   const originalStock = game.getOutOfStockCounter;
+  const originalName = game.petDefinition.name;
   try {
     game.isSalesDay = () => true;
     game.getOutOfStockCounter = () => () => false;
@@ -869,6 +1340,7 @@ async function verifyMarketTranslations(s, language) {
       );
       const accept = slider.querySelector("#accept-btn");
       assert.equal(accept.textContent, translate("Purchase"));
+      game.petDefinition.name = "Don't have enough money!";
       accept.click();
       await wait(0);
       const popup = document.querySelector(".screen-wrapper .popup");
@@ -876,6 +1348,7 @@ async function verifyMarketTranslations(s, language) {
       assert.equal(game.pet.stats.gold, 0);
       assert.equal(game.pet.inventory[category][item], undefined);
       popup.close();
+      game.petDefinition.name = originalName;
       game.pet.stats.gold = 100;
       accept.click();
       await wait(0);
@@ -892,9 +1365,48 @@ async function verifyMarketTranslations(s, language) {
     await openMarket();
     await choose("sell");
     assert.match(display().textContent, sellTip, language);
+    game.isSalesDay = () => false;
+    game.pet.inventory.food.bread = 2;
+    game.petDefinition.name = "BREAD";
+    await choose("food");
+    display().querySelector(".top-slot.right").click();
+    await wait(0);
+    const bread = translate("BREAD", { protectExactName: false });
+    await choose(bread);
+    const sellCard = display().querySelector(".slider-item");
+    assert.ok(
+      sellCard.textContent.includes(
+        translate("BREAD (x2)", { protectExactName: false }),
+      ),
+    );
+    assert.ok(sellCard.querySelector(".fa-angle-right"));
+    const sell = display().querySelector("#accept-btn");
+    assert.equal(sell.textContent, translate("Sell"));
+    const wallet = game.pet.stats.gold;
+    sell.click();
+    await wait(0);
+    assert.equal(game.pet.inventory.food.bread, 1);
+    assert.ok(game.pet.stats.gold > wallet);
+
+    game.closeAllDisplays();
+    game.petDefinition.name = "Eat";
+    game.handlers.open_food_list({ filterType: "food" });
+    await wait(0);
+    assert.equal(
+      display().querySelector("#accept-btn").textContent,
+      {
+        "zh-CN": "进食",
+        "zh-TW": "進食",
+        "zh-HK": "進食",
+        en: "Eat",
+        ja: "食べる",
+        ko: "먹기",
+      }[language],
+    );
   } finally {
     game.isSalesDay = originalSalesDay;
     game.getOutOfStockCounter = originalStock;
+    game.petDefinition.name = originalName;
   }
 }
 
@@ -1063,6 +1575,89 @@ async function verifyMallTranslations(s, language) {
   );
 }
 
+async function verifyShopDescriptions(s, language, open, button) {
+  const game = s.evaluate("App");
+  const { document, Event } = s.window;
+  const pet = game.petDefinition;
+  const { name } = pet;
+  const { harvests } = pet.inventory;
+  const translate = (source, context) =>
+    game.translateText(source, { context, protectExactName: false });
+  const display = () => game.getCurrentDisplay();
+
+  try {
+    pet.inventory.harvests = Object.fromEntries(
+      Object.keys(game.definitions.plant).map((crop) => [crop, 3]),
+    );
+    const [recipeName] = Object.entries(game.definitions.food).find(
+      ([, food]) => food.cookableOnly && !food.nonCraftable,
+    );
+    pet.name = recipeName;
+    await open("open_feeding_menu");
+    button(translate("cook")).click();
+    await wait(0);
+    button(translate("harvests")).click();
+    await wait(0);
+    const recipe = display().querySelector("button .badge.gold");
+    assert.ok(recipe, language + " special recipe");
+    recipe.closest("button").click();
+    await wait(0);
+    const amount = display().querySelector('input[type="range"]');
+    amount.value = "2";
+    amount.dispatchEvent(new Event("input"));
+    display().querySelector("button #cook-amount").closest("button").click();
+    await wait(0);
+    const cooking = display().querySelector(".surface-stylized");
+    assert.equal(
+      cooking.querySelector("b").textContent,
+      "★ " + translate(recipeName),
+    );
+    assert.equal(
+      cooking.querySelector("span").textContent,
+      language === "en" ? "x2" : "×2",
+    );
+    assert.ok(cooking.querySelector("c-sprite"));
+    assertLocalizedUiText(
+      cooking.textContent.replace(/x2/, ""),
+      language,
+      "cooking confirmation",
+    );
+
+    cooking.querySelector("#effects").click();
+    await wait(0);
+    assert.ok(display().textContent.includes(translate(recipeName)));
+    assertLocalizedUiText(display().textContent, language, "food effects");
+
+    const [room] = Object.entries(game.definitions.room_background).find(
+      ([, definition]) => definition.isCraftable,
+    );
+    pet.name = room.toUpperCase();
+    pet.inventory.harvests = {};
+    await open("open_craftables_list");
+    const slider = display();
+    slider.querySelector(".top-slot.right").click();
+    await wait(0);
+    button(translate(pet.name, "room")).click();
+    await wait(0);
+    assert.equal(
+      slider.querySelector(".slider-item > small").textContent,
+      translate("room"),
+    );
+    slider.querySelector("#accept-btn").click();
+    await wait(0);
+    const popup = document.querySelector(".screen-wrapper .popup");
+    assert.equal(
+      popup.textContent.trim(),
+      translate("You cannot craft this room due to missing ingredients"),
+    );
+    assertLocalizedUiText(popup.textContent, language, "missing materials");
+  } finally {
+    pet.name = name;
+    pet.inventory.harvests = harvests;
+    game.closeAllDisplays();
+  }
+}
+
 async function verifyRestaurantTranslations(s, language) {
   const game = s.evaluate("App");
   const { document } = s.window;
@@ -1185,6 +1780,702 @@ async function verifyRestaurantTranslations(s, language) {
   }
 }
 
+async function verifyMiniGameTranslations(s, language, open) {
+  const game = s.evaluate("App");
+  const { document } = s.window;
+  const originalPopup = game.displayPopup;
+  const artwork = (element) =>
+    [...element.querySelectorAll("i, img, c-sprite")]
+      .map((node) =>
+        [
+          node.getAttribute("src") ?? node.className,
+          node.getAttribute("index"),
+        ].join("|"),
+      )
+      .sort();
+  let original;
+  let popup;
+  game.displayPopup = (content) => {
+    original = document.createElement("template");
+    original.innerHTML = content;
+    popup = originalPopup.call(game, content);
+    return popup;
+  };
+  const verifyPopup = async (show, label) => {
+    popup = null;
+    show();
+    const context = language + " " + label;
+    assert.ok(popup, context);
+    await wait(0);
+    const message = popup.textContent.trim();
+    assert.ok(message, context);
+    if (language === "en") assert.match(message, /[a-z]/i, context);
+    else assert.doesNotMatch(message, /[a-z]/i, context);
+    assert.deepEqual(artwork(popup), artwork(original.content), context);
+    popup.remove();
+    return message;
+  };
+
+  try {
+    await open("open_school_activity_list");
+    const classes = game.getCurrentDisplay()._listItems;
+    assert.equal(classes.length, 3);
+    for (const group of classes) {
+      const lessons = group.onclick()._listItems;
+      assert.equal(lessons.length, 2);
+      for (const lesson of lessons)
+        await verifyPopup(() => lesson.onclick(), lesson.name);
+      game.getCurrentDisplay().close();
+    }
+
+    await open("open_game_list");
+    const games = game.getCurrentDisplay()._listItems;
+    assert.equal(games.length, 11);
+    for (const entry of games)
+      await verifyPopup(() => entry.onclick(), entry.name);
+
+    await open("open_underworld_menu");
+    const trickOrTreat = game
+      .getCurrentDisplay()
+      ._listItems.find((entry) => entry.name.startsWith("Trick or Treat"));
+    assert.ok(trickOrTreat, language);
+    const tutorial = await verifyPopup(
+      () => trickOrTreat.onclick(),
+      "Trick or Treat",
+    );
+    if (language.startsWith("zh-"))
+      assert.equal(
+        tutorial,
+        language === "zh-CN" ? "用二段跳集齐同时躲开" : "用二段跳集齊同時躲開",
+      );
+
+    for (const [label, icon] of [
+      ["Correct", "check"],
+      ["Incorrect", "times"],
+    ])
+      await verifyPopup(
+        () => game.displayPopup(label + " " + game.getIcon(icon)),
+        label,
+      );
+  } finally {
+    game.displayPopup = originalPopup;
+    game.closeAllDisplays();
+  }
+}
+
+async function verifyDynamicDialogTranslations(s, language, open, button) {
+  const { document } = s.window;
+  const game = s.evaluate("App");
+  const pet = game.petDefinition;
+  const { family, traits, name } = pet;
+  const { favorites, gold, current_fun } = pet.stats;
+  const bread = pet.inventory.food.bread;
+  const display = () => game.getCurrentDisplay();
+  const popup = () => document.querySelector(".screen-wrapper .popup");
+  const verifyText = (element, label, names = []) => {
+    assert.ok(element, language + " " + label);
+    const text = names
+      .reduce((value, name) => value.replaceAll(name, ""), element.textContent)
+      .trim();
+    assert.ok(text, language + " " + label);
+    if (language === "en") assert.match(text, /[a-z]/i, label);
+    else assert.doesNotMatch(text, /[a-z]/i, language + " " + label);
+  };
+  const friend = s.evaluate(
+    'new PetDefinition({ name: "Garden & 星", nameOrigin: "player", sprite: PET_ADULT_CHARACTERS[0] })',
+  );
+  friend.stats.is_ghost = s.evaluate("PetDefinition.GHOST_TYPE.angel");
+  pet.friends.push(friend);
+
+  try {
+    pet.stats.favorites = {
+      food: game.definitions.food.bread.sprite,
+      treat: game.definitions.food.jelly.sprite,
+    };
+    pet.traits = Object.keys(game.definitions.traits);
+    await open("open_profile");
+    const icons = [...display().querySelectorAll("[data-popup]")];
+    assert.equal(icons.length, 5 + pet.traits.length);
+    for (const icon of icons) {
+      icon.click();
+      await wait(0);
+      verifyText(popup(), icon.dataset.popup);
+      popup().remove();
+    }
+
+    game.closeAllDisplays();
+    game.handlers.finalize_work({ payAmount: 137 });
+    await wait(0);
+    const wages = display().querySelector(".surface-stylized");
+    const avatar = wages.querySelector(".persona-avatar");
+    assert.equal(avatar.querySelector("[translate=no]").textContent, name);
+    assert.ok(avatar.querySelector("c-sprite"));
+    assert.match(wages.textContent, /137/);
+    verifyText(wages, "work payout", [name]);
+
+    pet.family = [[game.minimalizePetDef(friend), game.minimalizePetDef(pet)]];
+    for (const archived of [false, true]) {
+      game.closeAllDisplays();
+      game.handlers.open_family_tree(pet, archived);
+      await wait(0);
+      const panel = display()
+        .querySelector(".family-tree__member-container")
+        .closest(".surface-stylized").nextElementSibling;
+      assert.equal(panel.querySelectorAll("b").length, 2);
+      assert.match(panel.textContent, /2/);
+      verifyText(panel, archived ? "archived family" : "current family");
+      assert.ok(display().textContent.includes(friend.name));
+    }
+
+    game.closeAllDisplays();
+    game.handlers.open_friends_list(null, (entry) => entry === friend);
+    await wait(0);
+    button(friend.name).click();
+    await wait(0);
+    button(game.translateText("Friend profile")).click();
+    await wait(0);
+    const profile = display();
+    verifyText(profile.querySelector(".stats-label"), "friendship");
+    const angel = profile.querySelector('img[src$="/angel_icon.png"]');
+    assert.ok(angel);
+    verifyText(angel.parentElement, "angel icon");
+    profile.close();
+    friend.stats.player_friendship = 100;
+    button(game.translateText("Be converted")).click();
+    await wait(0);
+    const transformation = display().querySelector(".surface-stylized");
+    assert.ok(transformation.querySelector('img[src$="/angel_icon.png"]'));
+    verifyText(transformation, "transform confirmation");
+
+    game.closeAllDisplays();
+    game.handleInputCode(`setchar:${friend.sprite}`);
+    await wait(0);
+    const appearance = display().querySelector(".surface-stylized");
+    assert.equal(
+      appearance.querySelector("c-sprite").getAttribute("src"),
+      friend.sprite,
+    );
+    verifyText(appearance, "change appearance");
+
+    game.closeAllDisplays();
+    pet.name = "bread";
+    game.handleInputCode("give_food_once:bread|3");
+    await wait(0);
+    assert.equal(pet.inventory.food.bread, (bread ?? 0) + 3);
+    assert.match(popup().querySelector("b").textContent, /3/);
+    verifyText(popup(), "redeem food");
+  } finally {
+    Object.assign(pet, { family, traits, name });
+    Object.assign(pet.stats, { favorites, gold, current_fun });
+    if (bread === undefined) delete pet.inventory.food.bread;
+    else pet.inventory.food.bread = bread;
+    pet.friends.splice(pet.friends.indexOf(friend), 1);
+    game.closeAllDisplays();
+  }
+}
+
+function assertLocalizedUiText(text, language, label) {
+  assert.ok(text.trim(), label);
+  if (language === "en") assert.match(text, /[a-z]/i, label);
+  else assert.doesNotMatch(text, /[a-z]/i, `${language} ${label}`);
+}
+
+async function verifyCareAndGrowthTranslations(s, language, open, button) {
+  const {
+    App: game,
+    Activities: activities,
+    moment,
+  } = s.evaluate("({ App, Activities, moment })");
+  const { document } = s.window;
+  const pet = game.petDefinition;
+  const {
+    name,
+    friends,
+    lifeStage,
+    sprite,
+    evolutionMode,
+    getNextBirthdayDate,
+  } = pet;
+  const { hour } = game;
+  const { feed, triggerScriptedState } = game.pet;
+  const { birthday, goToFortuneTeller } = activities;
+  const stats = { ...pet.stats };
+  const medicine = pet.inventory.food.medicine;
+  const display = () => game.getCurrentDisplay();
+  const popup = () => document.querySelector(".screen-wrapper .popup");
+  const dialog = () => display().querySelector(".surface-stylized");
+  const translate = (source) =>
+    game.translateText(source, { protectExactName: false });
+  const choose = async (source, container = display()) => {
+    button(translate(source), container).click();
+    await wait(0);
+  };
+  const verifyNames = (element, names, label) => {
+    assert.ok(element, label);
+    const copy = element.cloneNode(true);
+    const labels = [
+      ...copy.querySelectorAll('.pocket-dialog-pet-name[translate="no"]'),
+    ];
+    assert.deepEqual(
+      labels.map((label) => label.textContent),
+      names,
+      `${language} ${label}: ${element.innerHTML}`,
+    );
+    for (const label of labels) label.remove();
+    assert.equal(copy.querySelector("em"), null);
+    assertLocalizedUiText(copy.textContent, language, label);
+  };
+  const openBirthday = async () => {
+    await open("open_phone");
+    const app = [...display().querySelectorAll(".phone-app")].find(
+      (entry) =>
+        entry.querySelector(".ellipsis").textContent.trim() ===
+        translate("have bday"),
+    );
+    assert.ok(app, language + " birthday action");
+    assert.ok(app.querySelector(".fa-cake"));
+    app.querySelector("button").click();
+    await wait(0);
+  };
+  const parent = s.evaluate("new PetDefinition({ name: 'Family' })");
+  parent.stats.is_player_family = true;
+  const friend = s.evaluate(
+    'new PetDefinition({ name: "Cloud  <em> & ◆", nameOrigin: "player", sprite: PET_ADULT_CHARACTERS[0] })',
+  );
+  friend.lifeStage = s.evaluate("PetDefinition.LIFE_STAGE.adult");
+  friend.stats.gender = pet.stats.gender === "mars" ? "venus" : "mars";
+  const sameGenderFriend = s.evaluate(
+    'new PetDefinition({ name: "Pebble", nameOrigin: "player", sprite: PET_ADULT_CHARACTERS[0] })',
+  );
+  sameGenderFriend.stats.gender = pet.stats.gender;
+
+  try {
+    pet.name = "Rain and  <em> & ◆";
+    pet.friends = [parent, friend, sameGenderFriend];
+    pet.lifeStage = s.evaluate("PetDefinition.LIFE_STAGE.adult");
+    pet.evolutionMode = "classic";
+
+    const doses = [];
+    pet.inventory.food.medicine = 1;
+    game.pet.feed = (sprite, amount, type) => {
+      doses.push({ sprite, type });
+      return true;
+    };
+    await choose("meds", await open("open_feeding_menu"));
+    const giveMedicine = display().querySelector("#accept-btn");
+    assert.equal(giveMedicine.textContent, translate("Eat"));
+    assert.ok(display().querySelector(".slider-item c-sprite"));
+    giveMedicine.click();
+    assert.deepEqual(doses, [
+      { sprite: game.definitions.food.medicine.sprite, type: "med" },
+    ]);
+    assert.equal(pet.inventory.food.medicine, 0);
+
+    game.pet.triggerScriptedState = (_state, _duration, _delay, _force, done) =>
+      done?.();
+    for (const health of [1, 0.6, 0.4, 0.1]) {
+      game.closeAllDisplays();
+      pet.stats.current_health = pet.stats.max_health * health;
+      activities.inviteDoctorVisit();
+      await wait(0);
+      verifyNames(popup(), [pet.name], "home doctor diagnosis");
+    }
+    game.pet.triggerScriptedState = triggerScriptedState;
+
+    for (const openHours of [false, true]) {
+      await open("open_care_menu");
+      game.hour = game.constants.PARENT_DAYCARE_START - Number(!openHours);
+      await choose(
+        language === "en"
+          ? s.evaluate('ellipsis("stay with parents")')
+          : "stay with parents",
+      );
+      const message = openHours ? dialog() : popup();
+      verifyNames(message, [pet.name], "parents' daycare");
+      assert.deepEqual(
+        [...message.querySelectorAll("b")].map((node) => node.textContent),
+        ["3:00 AM", "6:00 PM"].map(translate),
+      );
+    }
+
+    let parties = 0;
+    activities.birthday = () => parties++;
+    pet.getNextBirthdayDate = () => moment().add(2, "hours");
+    await openBirthday();
+    verifyNames(popup(), [pet.name], "next birthday countdown");
+    assert.equal(
+      popup().querySelector("b").textContent,
+      moment.duration(2, "hours").humanize(),
+    );
+    assert.equal(parties, 0);
+    pet.getNextBirthdayDate = () => moment().subtract(1, "minute");
+    await openBirthday();
+    verifyNames(dialog(), [pet.name], "birthday confirmation");
+    await choose("yes");
+    assert.equal(parties, 1);
+
+    const previews = [];
+    activities.goToFortuneTeller = (partner) => previews.push(partner);
+    pet.stats.gold = 1000;
+    await choose("Next Evolution", await open("open_fortune_teller"));
+    verifyNames(dialog(), [pet.name], "next evolution preview");
+    assert.equal(dialog().querySelectorAll("b").length, 2);
+    await choose("yes ($100)");
+    assert.deepEqual(previews, [undefined]);
+
+    const fortuneMenu = await open("open_fortune_teller");
+    const offspring = [...fortuneMenu.querySelectorAll("button")].find(
+      (option) =>
+        option.textContent
+          .trim()
+          .startsWith(
+            language === "en" ? "Offspring" : translate("Offspring with ..."),
+          ),
+    );
+    assert.ok(offspring, language + " offspring preview");
+    offspring.click();
+    const partnerList = [
+      ...document.querySelectorAll(
+        ".screen-wrapper > .generic-list-container:not(.confirm)",
+      ),
+    ].at(-1);
+    assert.ok(partnerList && partnerList !== fortuneMenu);
+    await wait(0);
+    assert.doesNotMatch(partnerList.textContent, /Pebble/u);
+    button(friend.name.replace(/\s+/g, " "), partnerList).click();
+    await wait(0);
+    verifyNames(dialog(), [friend.name, pet.name], "offspring preview");
+    await choose("yes ($100)");
+    assert.deepEqual(previews, [undefined, friend]);
+
+    pet.evolutionMode = "random";
+    pet.sprite = s.evaluate("PET_ADULT_CHARACTERS[0]");
+    await choose("Next Evolution", await open("open_fortune_teller"));
+    verifyNames(dialog(), [pet.name], "single evolution preview");
+    assert.equal(dialog().querySelectorAll("b").length, 0);
+    await choose("no");
+  } finally {
+    Object.assign(pet, {
+      name,
+      friends,
+      lifeStage,
+      sprite,
+      evolutionMode,
+      getNextBirthdayDate,
+    });
+    Object.assign(pet.stats, stats);
+    if (medicine === undefined) delete pet.inventory.food.medicine;
+    else pet.inventory.food.medicine = medicine;
+    game.hour = hour;
+    Object.assign(game.pet, { feed, triggerScriptedState });
+    Object.assign(activities, { birthday, goToFortuneTeller });
+    game.closeAllDisplays();
+  }
+}
+
+async function verifyMissionAndAchievementRewards(s, language, open, button) {
+  const {
+    App: game,
+    Missions: missions,
+    PetDefinition,
+  } = s.evaluate("({ App, Missions, PetDefinition })");
+  const { document } = s.window;
+  const { current, currentPts, currentStep, refreshTime } = missions;
+  const pet = game.petDefinition;
+  const { name, lifeStage } = pet;
+  const gold = pet.stats.gold;
+  const breadCount = pet.inventory.food.bread;
+  const { records, gameEventsHistory, isDuringChristmas } = game;
+  const pools = game.definitions.pools;
+  const { food, items, accessories } = pools;
+  const translate = (source) =>
+    game.translateText(source, { protectExactName: false });
+  const display = () => game.getCurrentDisplay();
+  const popup = () => document.querySelector(".screen-wrapper .popup");
+
+  try {
+    game.closeAllDisplays();
+    game.records = { ...records, times_patted: 150 };
+    game.gameEventsHistory = { ...gameEventsHistory };
+    delete game.gameEventsHistory.unlocked_pat_x_times_achievement;
+    game.isDuringChristmas = () => true;
+    pet.lifeStage = PetDefinition.LIFE_STAGE.teen;
+    pet.name = "Eat food";
+    missions.current = Object.keys(missions.TYPES).map((type) => ({
+      type,
+      counter: 0,
+      targetCount: 1,
+      pts: 25,
+    }));
+    missions.refreshTime = Date.now() + 2 * 60 * 60 * 1000;
+    missions.currentPts = 125;
+    missions.currentStep = 0;
+    missions.done(missions.TYPES.food);
+    assert.equal(missions.hasUnclaimedRewards(), 1);
+
+    const menu = missions.openMenu();
+    await wait(0);
+    assertLocalizedUiText(menu.textContent, language, "mission list");
+    assert.equal(
+      [...menu.querySelectorAll(".list-text")].at(-1).textContent.trim(),
+      {
+        "zh-CN": "2 小时 后刷新",
+        "zh-TW": "2 小時 後重新整理",
+        "zh-HK": "2 小時 後刷新",
+        en: "refreshes in 2 hours",
+        ja: "2時間後に更新",
+        ko: "2시간 뒤에 갱신",
+      }[language],
+    );
+    const completed = [...menu.querySelectorAll("button")].find((entry) =>
+      entry.textContent.includes(translate("Eat food")),
+    );
+    assert.ok(completed && !completed.disabled);
+    assert.match(completed.textContent, /1\/1/);
+    completed.click();
+    assert.equal(missions.currentPts, 150);
+    assert.equal(missions.hasUnclaimedRewards(), 0);
+    assert.equal(menu.querySelector("#mission-pts").textContent, "150");
+
+    const breadReward = pools.food().find((entry) => entry.name === "bread");
+    pools.food = () => [{ ...breadReward, count: [3, 3] }];
+    pools.items = () => [];
+    pools.accessories = () => [];
+    pet.name = "bread";
+    menu.querySelector("[data-rewards]").click();
+    await wait(0);
+    const rewards = display();
+    assertLocalizedUiText(rewards.textContent, language, "chest odds");
+    assert.equal(rewards.querySelectorAll(".fa-flask").length, 9);
+    const uncommonChest = [...rewards.querySelectorAll("button.large")].find(
+      (entry) => entry.textContent.includes(translate("Uncommon Chest")),
+    );
+    assert.ok(uncommonChest);
+    uncommonChest.click();
+    await wait(0);
+    const confirmation = display().querySelector(".surface-stylized");
+    assert.ok(confirmation.querySelector(".fa-coins"));
+    assert.match(confirmation.textContent, /125/);
+    assertLocalizedUiText(
+      confirmation.textContent,
+      language,
+      "chest confirmation",
+    );
+    button(translate("yes")).click();
+    await wait(0);
+    const reward = popup();
+    assert.ok(reward.querySelector("c-sprite"));
+    assert.match(reward.textContent, /×6/);
+    assert.ok(reward.textContent.includes(translate("doubled!")));
+    assertLocalizedUiText(reward.textContent, language, "chest reward");
+    assert.equal(pet.inventory.food.bread, (breadCount ?? 0) + 6);
+    assert.equal(missions.currentPts, 25);
+
+    pet.name = "Pat! Pat! Pat!";
+    const openAchievement = () => {
+      const title = translate(pet.name);
+      const entry = [...display().querySelectorAll("button")].find(
+        (element) =>
+          element.querySelector("small")?.textContent.trim() === title,
+      );
+      assert.ok(entry, language + " " + title);
+      entry.click();
+    };
+    await open("open_achievements_list");
+    openAchievement();
+    await wait(0);
+    const achievement = display().querySelector(".surface-stylized");
+    assertLocalizedUiText(
+      achievement.textContent,
+      language,
+      "achievement details",
+    );
+    button(translate("collect reward")).click();
+    await wait(0);
+    assert.equal(pet.stats.gold, gold + 150);
+    assert.match(popup().textContent, /150/);
+    assertLocalizedUiText(popup().textContent, language, "achievement reward");
+    popup().remove();
+    openAchievement();
+    await wait(0);
+    assert.ok(
+      button(translate("reward collected")).classList.contains("disabled"),
+    );
+  } finally {
+    Object.assign(missions, { current, currentPts, currentStep, refreshTime });
+    Object.assign(pet, { name, lifeStage });
+    pet.stats.gold = gold;
+    if (breadCount === undefined) delete pet.inventory.food.bread;
+    else pet.inventory.food.bread = breadCount;
+    Object.assign(game, { records, gameEventsHistory, isDuringChristmas });
+    Object.assign(pools, { food, items, accessories });
+    game.closeAllDisplays();
+  }
+}
+
+async function verifyMailDeliveryTranslations(s, language) {
+  const {
+    App: game,
+    Activities,
+    PetDefinition,
+  } = s.evaluate("({ App, Activities, PetDefinition })");
+  const { window } = s;
+  const pet = game.petDefinition;
+  const { lifeStage } = pet;
+  const { has_received_school_invite, is_sleeping, is_revived_once } =
+    pet.stats;
+  const {
+    userName,
+    canProceed,
+    queueEvent,
+    records,
+    currentScene,
+    isDuringChristmas,
+    isSalesDay,
+  } = game;
+  const { getMail } = Activities;
+  const { isDuringScriptedState } = game.pet;
+  const automaticAging = game.settings.automaticAging;
+  const display = () => game.getCurrentDisplay();
+  const translate = (source) =>
+    game.translateText(source, { protectExactName: false });
+
+  const deliver = async (eventKey) => {
+    const timeout = window.setTimeout;
+    let pending;
+    game.queueEvent = (callback, key) => {
+      assert.equal(key, eventKey);
+      callback();
+    };
+    window.setTimeout = (callback) => {
+      pending = callback;
+    };
+    try {
+      game.onPeriodicUpdate();
+    } finally {
+      window.setTimeout = timeout;
+    }
+    assert.equal(typeof pending, "function", eventKey);
+    pending();
+    await wait(0);
+  };
+
+  try {
+    game.closeAllDisplays();
+    game.settings.automaticAging = false;
+    game.records = { ...records, newspaper_delivery_ms: 0 };
+    game.isDuringChristmas = () => true;
+    game.isSalesDay = () => true;
+    Activities.getMail = ({ onEndFn = game.handlers.show_newspaper } = {}) =>
+      onEndFn();
+    game.canProceed = (key) => key === "newspaper_delivery";
+    pet.lifeStage = PetDefinition.LIFE_STAGE.child;
+    pet.stats.has_received_school_invite = false;
+    pet.stats.is_sleeping = false;
+    game.userName = "Sky & <b>";
+    await deliver("get_school_invitation");
+    let letter = display();
+    assert.ok(letter.querySelector(".fa-envelope"));
+    assert.equal(
+      letter.querySelector("h1:nth-child(2)").textContent,
+      translate("Official School Invitation"),
+    );
+    assert.equal(
+      letter.querySelector("footer").textContent,
+      translate("School Administration"),
+    );
+    const body = letter.querySelector("span");
+    assert.ok(body.textContent.includes(game.userName));
+    assert.ok(body.textContent.includes(pet.name));
+    assert.equal(body.querySelector("b"), null);
+    assertLocalizedUiText(
+      body.textContent.replace(game.userName, "").replace(pet.name, ""),
+      language,
+      "school invitation",
+    );
+    letter.querySelector("button").click();
+
+    const petName = pet.name;
+    pet.name = "Discount Day!";
+    try {
+      await deliver("newspaper_delivery");
+    } finally {
+      pet.name = petName;
+    }
+    const paper = display();
+    assert.ok(paper.querySelector('img[src$="/newspaper_header_01.png"]'));
+    assert.ok(paper.textContent.includes(translate("Discount Day!")));
+    assert.ok(paper.textContent.includes(translate("Happy Xmas!")));
+    assertLocalizedUiText(
+      paper.querySelector(".inner-padding").textContent.replace("DayMail", ""),
+      language,
+      "newspaper",
+    );
+    paper.querySelector("button").click();
+
+    delete game.records.thereminder;
+    game.canProceed = () => false;
+    game.currentScene = game.scene.home;
+    pet.stats.is_revived_once = true;
+    pet.stats.is_sleeping = true;
+    game.pet.isDuringScriptedState = () => false;
+    const NativeDate = window.Date;
+    window.Date = class extends NativeDate {
+      getHours() {
+        return 3;
+      }
+    };
+    try {
+      game.onPeriodicUpdate();
+    } finally {
+      window.Date = NativeDate;
+    }
+    await wait(0);
+    letter = display();
+    const heading = letter.querySelector("h1:nth-child(2)");
+    assert.equal(
+      heading.textContent,
+      translate("Beware. Visitor. and one who remains."),
+    );
+    assertLocalizedUiText(
+      heading.textContent,
+      language,
+      "special letter heading",
+    );
+    assert.equal(
+      heading.querySelectorAll(".random-letter-bounce").length,
+      [...heading.textContent].length,
+    );
+    assert.match(letter.querySelector("span > div").textContent, /w░43337/);
+    assert.equal(
+      letter.querySelector("footer").textContent,
+      translate("Your's truly, th░. ..igi▓.l"),
+    );
+    letter.querySelector("button").click();
+  } finally {
+    Object.assign(game, {
+      userName,
+      canProceed,
+      queueEvent,
+      records,
+      currentScene,
+      isDuringChristmas,
+      isSalesDay,
+    });
+    Object.assign(pet.stats, {
+      has_received_school_invite,
+      is_sleeping,
+      is_revived_once,
+    });
+    pet.lifeStage = lifeStage;
+    game.settings.automaticAging = automaticAging;
+    game.pet.isDuringScriptedState = isDuringScriptedState;
+    Activities.getMail = getMail;
+    display()?.querySelector(".letter .back-btn")?.click();
+    game.closeAllDisplays();
+  }
+}
+
 async function verifyLocalizedReviewFollowups(s, language) {
   const game = s.evaluate("App");
   const { document } = s.window;
@@ -1228,18 +2519,21 @@ async function verifyLocalizedReviewFollowups(s, language) {
   }
 
   game.handlers.open_works_list();
+  const work = display();
   await wait(0);
-  const job = [...display().querySelectorAll("small")].find(
+  const job = [...work.querySelectorAll("small")].find(
     (label) =>
       label.querySelector("b")?.textContent === game.translateText("Logic"),
   );
   assert.ok(job, language);
+  assert.doesNotMatch(job.textContent, /\d/u);
   assert.equal(job.textContent.includes("Requires high"), !localized);
 
   game.closeAllDisplays();
   game.handlers.open_rabbitholes_list();
+  const travelMenu = display();
   await wait(0);
-  const travel = [...display().querySelectorAll(".list-text i")].find(
+  const travel = [...travelMenu.querySelectorAll(".list-text i")].find(
     (element) => element.textContent.trim(),
   );
   assert.ok(travel, language);
@@ -1256,46 +2550,67 @@ async function verifyLocalizedReviewFollowups(s, language) {
   try {
     game.petDefinition.spriteSkin = game.petDefinition.sprite;
     game.handlers.open_stuff_menu();
+    const stuff = display();
     await wait(0);
-    const appearance = [...display().querySelectorAll("button")].find(
-      (button) =>
-        button.textContent
-          .trim()
-          .startsWith(game.translateText("change character")),
+    const appearance = [...stuff.querySelectorAll("button")].find((button) =>
+      button.textContent
+        .trim()
+        .startsWith(game.translateText("change character")),
     );
     assert.ok(appearance, language);
     appearance.click();
+    const characterMenu = display();
     await wait(0);
-    const warning = display().querySelector(".list-text .blink");
+    const warning = characterMenu.querySelector(".list-text .blink");
     assert.ok(warning, language);
     assert.equal(
       warning.textContent.includes("backup your save file"),
       !localized,
     );
-    assert.ok(display().querySelector('div[style="color: red;"] > b'));
+    assert.ok(characterMenu.querySelector('div[style="color: red;"] > b'));
   } finally {
     game.petDefinition.spriteSkin = skin;
     game.closeAllDisplays();
   }
 
   const originalWait = s.evaluate("TimelineDirector.wait");
+  const originalRandom = s.window.Math.random;
   try {
-    s.evaluate("TimelineDirector").wait = async () => {};
+    s.evaluate("TimelineDirector").wait = async () => {
+      const draws = [0, 0, 0.03];
+      s.window.Math.random = () => draws.shift() ?? 0.5;
+    };
     await s.evaluate(
       'Activities.ghost_befriendingGame(new PetDefinition({name: "Tomato"}))',
     );
     await wait(0);
-    const prompt = document.querySelector(".message-bubble small");
-    assert.equal(
-      prompt.querySelector('[translate="no"]').textContent,
-      "Tomato",
+    const prompt = document.querySelector(
+      '.message-bubble small[translate="no"]',
     );
+    const questions = {
+      "zh-CN": "Tomato 是……",
+      "zh-TW": "Tomato 是……",
+      "zh-HK": "Tomato 是……",
+    };
+    assert.equal(prompt.querySelector("b").textContent, "Tomato");
     assert.equal(
-      prompt.textContent.trim().replace(/\s+/gu, " "),
-      "Tomato " + game.translateText("is..."),
+      prompt.textContent,
+      questions[language] ?? "Tomato " + game.translateText("is..."),
+    );
+    const choices = [...prompt.closest(".display").querySelectorAll("button")];
+    const translatedChoices = {
+      "zh-CN": ["善良", "残忍", "贪婪"],
+      "zh-TW": ["善良", "殘忍", "貪婪"],
+      "zh-HK": ["善良", "殘忍", "貪婪"],
+    };
+    assert.deepEqual(
+      choices.map((choice) => choice.textContent),
+      translatedChoices[language] ??
+        ["kind", "cruel", "greedy"].map((word) => game.translateText(word)),
     );
   } finally {
     s.evaluate("TimelineDirector").wait = originalWait;
+    s.window.Math.random = originalRandom;
     game.closeAllDisplays();
   }
 }
@@ -1322,7 +2637,8 @@ async function verifySocialFeed(s, language, open, button) {
       "has_toothache",
     ].map((key) => [key, pet.stats[key]]),
   );
-  const reader = s.evaluate('new PetDefinition({ name: "Bread" })');
+  const reader = s.evaluate('new PetDefinition({ name: "Daisychu" })');
+  const readerName = language.startsWith("zh-") ? "黛西丘" : reader.name;
   const candidate = s.evaluate('new PetDefinition({ name: "Garden" })');
   const post = () => document.querySelector(".screen-wrapper .post-container");
   const translate = (text) =>
@@ -1352,7 +2668,7 @@ async function verifySocialFeed(s, language, open, button) {
         post().querySelector(".post-next").click();
       }
       await wait(0);
-      checkPost(entry[0], reader.name);
+      checkPost(entry[0], readerName);
       assert.equal(game.temp.seenSocialMediaPosts, 1);
     }
     const likes = [];
@@ -1462,8 +2778,15 @@ async function verifyPhoneCalls(s, language, open, button) {
   const activities = s.evaluate("Activities");
   const { document, Math } = s.window;
   const phone = document.querySelector(".ringing-phone");
-  const friend = s.evaluate('new PetDefinition({ name: "Garden" })');
+  const friend = s.evaluate('new PetDefinition({ name: "Bellatchi" })');
+  const friendName =
+    {
+      "zh-CN": "贝拉奇",
+      "zh-TW": "貝拉奇",
+      "zh-HK": "貝拉奇",
+    }[language] ?? friend.name;
   const originalFriends = game.petDefinition.friends;
+  const originalName = game.petDefinition.name;
   const originalQueueEvent = game.queueEvent;
   const originalHangout = activities.talkingSequence;
   const originalRandom = Math.random;
@@ -1484,16 +2807,25 @@ async function verifyPhoneCalls(s, language, open, button) {
   game.queueEvent = (callback) => queued.push(callback);
   activities.talkingSequence = (config) => hangouts.push(config);
   try {
+    game.petDefinition.name = "social";
     await open("open_phone");
-    const friendsMenu = [
-      ...game.getCurrentDisplay().querySelectorAll(".phone-app span"),
-    ].find(
+    const phoneLabels = Array.from(
+      game.getCurrentDisplay().querySelectorAll(".phone-app span"),
+    );
+    assert.ok(
+      phoneLabels.some(
+        (label) =>
+          label.textContent.trim() ===
+          game.translateText("social", { protectExactName: false }),
+      ),
+    );
+    const friendsMenu = phoneLabels.find(
       (label) => label.textContent.trim() === game.translateText("friends"),
     );
     assert.ok(friendsMenu, `${language} missing phone friends menu`);
     friendsMenu.parentElement.querySelector("button").click();
     await wait(0);
-    button(friend.name).click();
+    button(friendName).click();
     await wait(0);
     button(game.translateText("Invite to play"));
     button(game.translateText("Hang out")).click();
@@ -1505,6 +2837,7 @@ async function verifyPhoneCalls(s, language, open, button) {
     for (const [draws, source, scene] of [...cases, cases[0]]) {
       const reject = hangouts.length === cases.length;
       let next = 0;
+      game.petDefinition.name = source;
       Math.random = () => draws[next++] ?? 0;
       game.handlers.receive_friend_call(friend);
       Math.random = originalRandom;
@@ -1515,11 +2848,15 @@ async function verifyPhoneCalls(s, language, open, button) {
       assert.equal(phone.style.display, "none");
       const dialog = game.getCurrentDisplay();
       const quote = dialog.querySelector("q").textContent;
-      assert.equal(quote, game.translateText(source), `${language} ${source}`);
+      assert.equal(
+        quote,
+        game.translateText(source, { protectExactName: false }),
+        `${language} ${source}`,
+      );
       assert.equal(quote === source, language === "en");
       assert.equal(
         dialog.querySelector('small[translate="no"]').textContent,
-        friend.name,
+        friendName,
       );
       assert.ok(dialog.querySelector(".persona-avatar c-sprite"));
       button(game.translateText(reject ? "No" : "Yes")).click();
@@ -1539,6 +2876,7 @@ async function verifyPhoneCalls(s, language, open, button) {
     game.queueEvent = originalQueueEvent;
     activities.talkingSequence = originalHangout;
     game.petDefinition.friends = originalFriends;
+    game.petDefinition.name = originalName;
     Math.random = originalRandom;
     game.closeAllDisplays();
   }
@@ -1550,11 +2888,21 @@ async function verifyFriendActivities(s, language, open, button) {
   const petPrototype = s.evaluate("Pet.prototype");
   const { Math, document } = s.window;
   const player = game.petDefinition;
-  const friend = s.evaluate('new PetDefinition({ name: "Garden" })');
+  const friend = s.evaluate(
+    'new PetDefinition({ name: "Garden  <em> & ◆", nameOrigin: "player", sprite: PET_ADULT_CHARACTERS[0] })',
+  );
   friend.lifeStage = s.evaluate("PetDefinition.LIFE_STAGE.adult");
+  const originalName = player.name;
+  const originalGender = player.stats.gender;
+  const originalRestriction = player.restrictPartnerGender;
+  const originalGenderSetting = game.settings.genderedPets;
   const originalFriends = player.friends;
+  const originalAccessories = player.accessories;
+  const isGhost = player.stats.is_ghost;
+  const { food, item, accessory } = player.inventory;
   const originalTrait = player.hasTrait;
   const originalSceneSetter = game.setScene;
+  const { inviteGiveGift, wedding } = activities;
   const originalScript = petPrototype.triggerScriptedState;
   const originalThought = petPrototype.showThought;
   const originalRandom = Math.random;
@@ -1564,32 +2912,46 @@ async function verifyFriendActivities(s, language, open, button) {
   const fields = ["x", "targetX", "inverted"];
   const originalPosition = fields.map((key) => game.pet[key]);
   const scenes = [];
+  const gifts = [];
+  const weddings = [];
   const popup = () => document.querySelector(".screen-wrapper .popup");
   const localized = language !== "en";
 
   const openFriend = async () => {
     await open("open_friends_list");
-    button(friend.name).click();
+    button(friend.name.replace(/\s+/g, " ")).click();
+    await wait(0);
+  };
+  const choose = async (source) => {
+    button(game.translateText(source, { protectExactName: false })).click();
     await wait(0);
   };
   const dateDialog = () =>
     game.getCurrentDisplay().querySelector(".surface-stylized");
   const checkDialog = (content, names, untranslatedText) => {
+    assert.ok(content, language + " " + untranslatedText);
     assert.equal(
       content.textContent.includes(untranslatedText),
       !localized,
       language,
     );
-    if (localized) {
-      assert.deepEqual(
-        [...content.querySelectorAll('span[translate="no"]')].map(
-          (name) => name.textContent,
-        ),
-        names,
-      );
-    }
+    assert.deepEqual(
+      [
+        ...content.querySelectorAll('.pocket-dialog-pet-name[translate="no"]'),
+      ].map((name) => name.textContent),
+      names,
+      language,
+    );
+    const copy = content.cloneNode(true);
+    for (const name of copy.querySelectorAll(".pocket-dialog-pet-name"))
+      name.remove();
+    assert.equal(content.querySelector("em"), null);
+    assertLocalizedUiText(copy.textContent, language, untranslatedText);
   };
 
+  player.name = "Bread and  <&> ◆";
+  player.stats.gender = "mars";
+  friend.stats.gender = "venus";
   player.hasTrait = () => false;
   try {
     player.friends = [];
@@ -1602,18 +2964,84 @@ async function verifyFriendActivities(s, language, open, button) {
 
     player.friends = [friend];
     await openFriend();
-    button(game.translateText("Friend profile")).click();
-    await wait(0);
+    await choose("Friend profile");
     assert.equal(
       dateDialog().querySelector('.ellipsis[translate="no"]').textContent,
       friend.name,
     );
+    assert.equal(
+      dateDialog().querySelector(".font-x-small:not([translate])").textContent,
+      {
+        "zh-CN": "（成年）",
+        "zh-TW": "（成年）",
+        "zh-HK": "（成年）",
+        en: "(adult)",
+        ja: "（成体）",
+        ko: "(성인)",
+      }[language],
+    );
+
+    await openFriend();
+    await choose("unfriend");
+    checkDialog(
+      dateDialog(),
+      [friend.name],
+      "Are you sure you want to unfriend",
+    );
+    assert.ok(dateDialog().querySelector("c-sprite"));
+
+    friend.stats.is_ghost = s.evaluate("PetDefinition.GHOST_TYPE.angel");
+    friend.stats.player_friendship = 98;
+    player.stats.is_ghost = false;
+    await openFriend();
+    await choose("Be converted");
+    checkDialog(popup(), [friend.name], "You need to be best friends");
+    assert.ok(popup().querySelector('img[src$="/angel_icon.png"]'));
+    friend.stats.is_ghost = false;
+
+    activities.inviteGiveGift = (recipient) => gifts.push(recipient);
+    player.inventory.food = { bread: 1, jelly: 1 };
+    player.inventory.item = { bear: 1 };
+    player.inventory.accessory = { crown: true };
+    player.accessories = ["crown"];
+    friend.accessories = ["crown"];
+    friend.stats.player_friendship = 20;
+    const giftAction = async (category) => {
+      await openFriend();
+      await choose("Give a gift");
+      await choose(category);
+      const accept = game.getCurrentDisplay().querySelector("#accept-btn");
+      assert.ok(accept && !accept.disabled, language + " " + category);
+      assert.equal(accept.textContent, game.translateText("Give a gift"));
+      accept.click();
+      await wait(0);
+    };
+    await giftAction("Accessories");
+    checkDialog(popup(), [friend.name], "already has this accessory");
+    assert.equal(player.inventory.accessory.crown, true);
+    assert.equal(gifts.length, 0);
+    friend.accessories = [];
+    await giftAction("Accessories");
+    checkDialog(popup(), [], "You have to unequip");
+    assert.equal(player.inventory.accessory.crown, true);
+    assert.equal(gifts.length, 0);
+    player.accessories = [];
+    await giftAction("Accessories");
+    assert.equal(player.inventory.accessory.crown, false);
+    assert.deepEqual([...friend.accessories], ["crown"]);
+    await giftAction("Items");
+    assert.equal(player.inventory.item.bear, 0);
+    await giftAction("Food");
+    assert.equal(player.inventory.food.bread, 0);
+    await giftAction("Snacks");
+    assert.equal(player.inventory.food.jelly, 0);
+    assert.deepEqual(gifts, [friend, friend, friend, friend]);
+    assert.ok(friend.getFriendship() > 20);
 
     for (const amount of [59, 60]) {
       friend.stats.player_friendship = amount;
       await openFriend();
-      button(game.translateText("go on date")).click();
-      await wait(0);
+      await choose("go on date");
       if (amount < 60) {
         checkDialog(
           popup(),
@@ -1630,17 +3058,21 @@ async function verifyFriendActivities(s, language, open, button) {
     game.setScene = (scene) => scenes.push(scene);
     petPrototype.triggerScriptedState = async () => {};
     petPrototype.showThought = () => {};
+    activities.wedding = (partner) => weddings.push(partner);
     const outcomes = [
-      [
-        0,
-        0,
-        `Oh no! ${player.name} and ${friend.name} didn't really hit it off!`,
-      ],
-      [0, 0.9, `${friend.name} didn't quite connect with ${player.name}!`],
-      [100, 0, `${player.name} didn't quite connect with ${friend.name}!`],
-      [100, 0.2, null],
+      [0, 0, "didn't really hit it off!", [player.name, friend.name]],
+      [0, 0.9, "didn't quite connect with", [friend.name, player.name]],
+      [100, 0, "didn't quite connect with", [player.name, friend.name]],
+      [100, 0.2, null, null, "cancel"],
+      [100, 0.2, null, null, "yes"],
+      [100, 0.2, null, null, "blocked"],
     ];
-    for (const [value, random, failure] of outcomes) {
+    for (const [value, random, failure, names, reply] of outcomes) {
+      if (reply === "blocked") {
+        game.settings.genderedPets = true;
+        player.restrictPartnerGender = true;
+        friend.stats.gender = player.stats.gender;
+      }
       stats.forEach((key) => {
         player.stats[key] = value;
       });
@@ -1661,40 +3093,51 @@ async function verifyFriendActivities(s, language, open, button) {
       finish[0]();
       await wait(0);
       if (failure) {
-        const text = popup().textContent.trim();
-        assert.equal(text, game.translateText(failure), language);
-        assert.equal(text === failure, !localized);
-        assert.equal(
-          text.includes(player.name) && text.includes(friend.name),
-          true,
-        );
+        checkDialog(popup(), names, failure);
         popup().close();
         assert.ok(failed);
         assert.equal(player.stats.current_fun, value - 35);
+      } else if (reply === "blocked") {
+        checkDialog(
+          popup(),
+          [],
+          "The date went well. Only male and female pets can marry each other.",
+        );
+        popup().close();
+        assert.equal(failed, false);
+        assert.equal(player.stats.current_fun, value + 40);
       } else {
         checkDialog(
           dateDialog(),
           [player.name, friend.name, friend.name],
           "had a wonderful time together",
         );
-        button(game.translateText("propose")).click();
-        await wait(0);
+        await choose("propose");
         checkDialog(
           dateDialog(),
           [player.name, friend.name],
           "Confirm the wedding",
         );
         assert.ok(dateDialog().querySelector("c-sprite"));
-        button(game.translateText("cancel")).click();
+        await choose(reply);
         assert.equal(failed, false);
         assert.equal(player.stats.current_fun, value + 40);
       }
       assert.deepEqual(scenes.splice(0), [game.scene.home]);
     }
+    assert.deepEqual(weddings, [friend]);
   } finally {
     game.closeAllDisplays();
+    player.name = originalName;
+    player.stats.gender = originalGender;
+    player.restrictPartnerGender = originalRestriction;
+    game.settings.genderedPets = originalGenderSetting;
     player.friends = originalFriends;
+    player.accessories = originalAccessories;
+    player.stats.is_ghost = isGhost;
+    Object.assign(player.inventory, { food, item, accessory });
     player.hasTrait = originalTrait;
+    Object.assign(activities, { inviteGiveGift, wedding });
     game.setScene = originalSceneSetter;
     petPrototype.triggerScriptedState = originalScript;
     petPrototype.showThought = originalThought;
@@ -1742,12 +3185,10 @@ async function verifyCatalogLabels(s, language, open, button) {
     );
   }
 
-  await open("open_works_list");
+  const workMenu = await open("open_works_list");
   const workNote =
     "Work progresses in real time. You can close the game while your pet is at work and come back later.";
-  assert.ok(
-    game.getCurrentDisplay().textContent.includes(game.translateText(workNote)),
-  );
+  assert.ok(workMenu.textContent.includes(game.translateText(workNote)));
   assert.equal(game.translateText(workNote) === workNote, english);
 
   const inventory = game.pet.inventory.misc;
@@ -1755,12 +3196,11 @@ async function verifyCatalogLabels(s, language, open, button) {
   const amount = inventory[ticket];
   inventory[ticket] = 0;
   try {
-    await open("open_underworld_menu");
-    button(game.translateText("Enter Underworld")).click();
+    const underworldMenu = await open("open_underworld_menu");
+    button(game.translateText("Enter Underworld"), underworldMenu).click();
+    const dialog = game.getCurrentDisplay();
     await wait(0);
-    const confirmation = game
-      .getCurrentDisplay()
-      .querySelector(".surface-stylized");
+    const confirmation = dialog.querySelector(".surface-stylized");
     assert.equal(confirmation.querySelectorAll("c-sprite").length, 2);
     assert.equal(
       confirmation.textContent.includes("purchase some from the shop"),
@@ -1769,12 +3209,263 @@ async function verifyCatalogLabels(s, language, open, button) {
     const currency = game.constants.UNDERWORLD_TREAT_CURRENCY;
     assert.ok(confirmation.textContent.includes(game.translateText(currency)));
     assert.equal(inventory[ticket], 0);
-    button(game.translateText("close")).click();
+    button(game.translateText("close"), dialog).click();
   } finally {
     if (amount === undefined) delete inventory[ticket];
     else inventory[ticket] = amount;
     game.closeAllDisplays();
   }
+}
+
+async function verifyRevisedChineseLabels(s, language) {
+  if (!language.startsWith("zh-")) return;
+  const game = s.evaluate("App");
+  const missions = s.evaluate("Missions");
+  const display = () => game.getCurrentDisplay();
+  const traditional = language !== "zh-CN";
+  const food = revisedSushiLabel[language];
+  const toy = traditional ? "魔法 8 號球" : "魔法 8 号球";
+  const hat = traditional ? "DD 鹿頭套" : "DD 鹿头套";
+  const furniture = traditional
+    ? [
+        "情人節碎心擺件",
+        "彩色書架",
+        "藍色抽屜櫃",
+        "太空沙發",
+        "太空仙人掌",
+        "克魯德沙發",
+        "海底礁石沙發",
+        "情人節蛋糕擺件",
+        "情人節氣球禮盒",
+      ]
+    : [
+        "情人节碎心摆件",
+        "彩色书架",
+        "蓝色抽屉柜",
+        "太空沙发",
+        "太空仙人掌",
+        "克鲁德沙发",
+        "海底礁石沙发",
+        "情人节蛋糕摆件",
+        "情人节气球礼盒",
+      ];
+  const craftedFurniture = [
+    ["couch_city", traditional ? "小鎮沙發" : "小镇沙发"],
+    ["city_toy_car", traditional ? "小鎮玩具車" : "小镇玩具车"],
+    ["plant_city", traditional ? "小鎮盆栽" : "小镇盆栽"],
+  ];
+  const revisedRooms = traditional
+    ? ["玩具車小鎮", "粉簾客廳", "雲端粉簾客廳", "橙調復古客廳"]
+    : ["玩具车小镇", "粉帘客厅", "云端粉帘客厅", "橙调复古客厅"];
+  const school = traditional ? "在學校獲得點數" : "在学校获得点数";
+  const pumpkin = traditional ? "南瓜裝" : "南瓜装";
+  const pumpkinRoom = traditional ? "南瓜主題" : "南瓜主题";
+  const astraRoom = traditional ? "太空主題" : "太空主题";
+  const kuchice = traditional ? "庫奇冰筒" : "库奇冰筒";
+  for (const [source, simplified, traditionalLabel = simplified] of [
+    ["meatballs", "肉丸串"],
+    ["bunny burger", "兔耳汉堡", "兔耳漢堡"],
+    ["snacks and bits", "什锦零食桶", "什錦零食桶"],
+    ["cream icepack", "奶油冰杯"],
+    ["kuchice", "库奇冰筒", "庫奇冰筒"],
+    ["Lite Stand", "浅紫抽屉柜", "淺紫抽屜櫃"],
+    ["Lite Sofa", "浅紫沙发", "淺紫沙發"],
+    ["Dog Box", "小狗探头摆件", "小狗探頭擺件"],
+    ["Orange Chair", "橙瓣椅"],
+    ["Sty Table", "格纹小桌", "格紋小桌"],
+    ["Spooky Tree", "万圣节枯树", "萬聖節枯樹"],
+    ["frooties", "水果串饰", "水果串飾"],
+    ["mini band", "迷你饰带", "迷你飾帶"],
+    ["pumpkin", "南瓜装", "南瓜裝"],
+    ["woodland headdress", "枝叶头冠", "枝葉頭冠"],
+  ]) {
+    assert.equal(
+      game.translateText(source),
+      traditional ? traditionalLabel : simplified,
+      language + " " + source,
+    );
+  }
+  let slider;
+  const openCard = async (open, label) => {
+    game.closeAllDisplays();
+    open();
+    slider = display();
+    const indexButton = slider.querySelector(".top-slot.right");
+    assert.ok(
+      indexButton,
+      `${language} catalog missing for ${label}: ${slider.textContent.trim()}`,
+    );
+    indexButton.click();
+    const catalog = display();
+    await wait(0);
+    const option = [...catalog.querySelectorAll("button")].find(
+      (button) =>
+        button.querySelector(".ellipsis")?.textContent.trim() === label,
+    );
+    assert.ok(option, language + " catalog entry " + label);
+    option.click();
+    await wait(0);
+    assert.ok(
+      slider.querySelector(".slider-item").textContent.includes(label),
+      label,
+    );
+  };
+  const acceptCard = async () => {
+    const accept = slider.querySelector("#accept-btn");
+    assert.ok(!accept.disabled, language + " catalog action");
+    accept.click();
+    await wait(0);
+  };
+
+  game.pet.stats.gold = 10_000;
+  game.pet.inventory.food.telesushi = 0;
+  game.pet.inventory.food.kuchice = 0;
+  game.pet.inventory.item["8ball"] = 0;
+  delete game.pet.inventory.accessory["dd head"];
+  delete game.pet.inventory.accessory.pumpkin;
+  const stock = game.getOutOfStockCounter;
+  try {
+    game.getOutOfStockCounter = () => () => false;
+    await openCard(() => game.handlers.open_food_list({ buyMode: true }), food);
+    await acceptCard();
+    await openCard(
+      () => game.handlers.open_food_list({ buyMode: true }),
+      kuchice,
+    );
+    await acceptCard();
+  } finally {
+    game.getOutOfStockCounter = stock;
+  }
+  assert.equal(game.pet.inventory.food.telesushi, 1);
+  assert.equal(game.pet.inventory.food.kuchice, 1);
+  await openCard(() => game.handlers.open_food_list(), kuchice);
+  await openCard(() => game.handlers.open_food_list(), food);
+  assert.ok(
+    slider.querySelector(".slider-item").textContent.includes(food + " (×1)"),
+  );
+
+  await openCard(() => game.handlers.open_item_list(true), toy);
+  await acceptCard();
+  assert.equal(game.pet.inventory.item["8ball"], 1);
+  await openCard(() => game.handlers.open_item_list(false), toy);
+  assert.ok(
+    slider.querySelector(".slider-item").textContent.includes(toy + " (×1)"),
+  );
+
+  await openCard(
+    () =>
+      game.handlers.open_accessory_list({
+        buyMode: true,
+        accessShop: "devilsTown",
+      }),
+    hat,
+  );
+  await acceptCard();
+  assert.equal(game.pet.inventory.accessory["dd head"], true);
+  await openCard(() => game.handlers.open_accessory_list(), hat);
+
+  await openCard(
+    () => game.handlers.open_room_background_list(false),
+    pumpkinRoom,
+  );
+  await openCard(
+    () => game.handlers.open_room_background_list(false),
+    astraRoom,
+  );
+  for (const key of ["bg_car_city", "bg_silky_retreat", "bg_silky_retreat_sky"])
+    game.setRecord(key, true);
+  const livingRoom = (room) => !room.type && !room.isCraftable;
+  for (const customizable of [false, true]) {
+    for (const room of revisedRooms) {
+      await openCard(
+        () => game.handlers.open_room_background_list(customizable, livingRoom),
+        room,
+      );
+    }
+  }
+  await openCard(
+    () => game.handlers.open_accessory_list({ buyMode: true }),
+    pumpkin,
+  );
+  await acceptCard();
+  assert.equal(game.pet.inventory.accessory.pumpkin, true);
+  const originalName = game.petDefinition.name;
+  game.petDefinition.name = "NOT EQUIPPED";
+  try {
+    await openCard(() => game.handlers.open_accessory_list(), pumpkin);
+    assert.equal(slider.querySelector(".slider-item b").textContent, "未佩戴");
+  } finally {
+    game.petDefinition.name = originalName;
+  }
+
+  for (const label of furniture) {
+    await openCard(() => game.handlers.open_furniture_list(), label);
+    await acceptCard();
+  }
+  for (const [id, label] of craftedFurniture) {
+    const { craftingRecipe } = game.getFurnitureDefFromId(id);
+    for (const ingredient of craftingRecipe)
+      game.pet.inventory.harvests[ingredient] = 1;
+    await openCard(() => game.handlers.open_craftables_list(), label);
+    await acceptCard();
+    assert.ok(
+      game.ownedFurniture.some((item) => item.id === id),
+      label,
+    );
+  }
+  const petName = game.petDefinition.name;
+  game.petDefinition.name = "City Couch";
+  try {
+    game.closeAllDisplays();
+    game.handlers.open_active_furniture_list();
+    await wait(0);
+    const add = [...display().querySelectorAll("button")].find(
+      (button) => button.textContent.trim() === "+",
+    );
+    assert.ok(add, language + " add furniture");
+    add.click();
+    await wait(0);
+    for (const label of [
+      ...furniture,
+      ...craftedFurniture.map(([, label]) => label),
+    ])
+      assert.ok(display().textContent.includes(label), label);
+  } finally {
+    game.petDefinition.name = petName;
+  }
+
+  game.closeAllDisplays();
+  game.handlers.open_decoration_overlay_list();
+  await wait(0);
+  assert.ok(
+    display().textContent.includes(traditional ? "斑駁葉片" : "斑驳叶片"),
+  );
+
+  game.closeAllDisplays();
+  game.petDefinition.lifeStage = s.evaluate("PetDefinition.LIFE_STAGE.teen");
+  missions.current = ["play_item", "earn_school_points"].map((type) => ({
+    type,
+    counter: 1,
+    targetCount: 2,
+    pts: 25,
+  }));
+  missions.openMenu();
+  await wait(0);
+  for (const label of ["使用道具", school]) {
+    const row = [...display().querySelectorAll("button")].find((button) =>
+      button.textContent.includes(label),
+    );
+    assert.ok(
+      row?.textContent.replace(/\s+/gu, " ").includes(label + " 1/2"),
+      label,
+    );
+  }
+
+  const letter = game.definitions.letterResponses.bad.find((text) =>
+    text.includes("telesushi"),
+  );
+  const translation = game.translateText(letter.replace("%name%", "Bread"));
+  assert.ok(translation.includes(food), language + " letter reply");
 }
 
 async function verifyEggFlow(s, language, open, button) {
@@ -1785,10 +3476,12 @@ async function verifyEggFlow(s, language, open, button) {
   const { document, Math } = s.window;
   const originalPet = game.pet;
   const parent = game.petDefinition;
-  const originalBirthday = parent.birthday;
-  const originalCare = originalPet.stats.current_care;
+  const { birthday, name, nameOrigin, sprite } = parent;
+  const { userName } = game;
+  const originalStats = { ...originalPet.stats };
   const originalRandom = Math.random;
   const originalScene = game.currentScene;
+  const originalObjects = new Set(game.drawer.objects);
   const appMethods = {
     setScene: game.setScene,
     save: game.save,
@@ -1808,8 +3501,23 @@ async function verifyEggFlow(s, language, open, button) {
     };
     return () => { TimelineDirector = original; };
   })()`);
-  const localize = (text) => game.translateText(text);
+  const localize = (text) =>
+    game.translateText(text, { protectExactName: false });
   const localized = language !== "en";
+  const dialog = () =>
+    game.getCurrentDisplay().querySelector(".surface-stylized");
+  const popup = () => document.querySelector(".screen-wrapper .popup");
+  const assertNamedCopy = (node, expectedName, label) => {
+    assert.ok(node, `${language} ${label}`);
+    const copy = node.cloneNode(true);
+    const petName = copy.querySelector(
+      '.pocket-dialog-pet-name[translate="no"]',
+    );
+    assert.equal(petName?.textContent, expectedName, `${language} ${label}`);
+    assert.equal(copy.querySelector("em"), null);
+    petName.remove();
+    assertLocalizedUiText(copy.textContent, language, label);
+  };
   game.save = () => {};
   game.setScene = (scene) => {
     game.currentScene = scene;
@@ -1822,6 +3530,27 @@ async function verifyEggFlow(s, language, open, button) {
   };
 
   try {
+    parent.name = "elder  <em> & ◆";
+    parent.nameOrigin = "player";
+    game.userName = "Dear  <em> & ◆";
+    parent.sprite = s.evaluate("PET_ELDER_CHARACTERS[0]");
+    const profile = await open("open_profile");
+    assert.equal(
+      profile.querySelector("[data-pet-profile-name]").textContent,
+      parent.name,
+    );
+    assert.equal(
+      profile.querySelector(".surface-stylized b > small").textContent,
+      localize(`elder - gen ${parent.family.length + 1}`),
+    );
+    parent.sprite = sprite;
+
+    const firstGeneration = s.evaluate("new PetDefinition()");
+    Object.assign(firstGeneration, { name: parent.name, nameOrigin: "player" });
+    game.handlers.open_family_tree(firstGeneration);
+    await wait(0);
+    assertNamedCopy(popup(), parent.name, "first-generation hint");
+
     await open("open_phone");
     const moveOutApp = [
       ...game.getCurrentDisplay().querySelectorAll(".phone-app span"),
@@ -1829,10 +3558,21 @@ async function verifyEggFlow(s, language, open, button) {
     assert.ok(moveOutApp, `${language} missing move-out option`);
     moveOutApp.parentElement.querySelector("button").click();
     await wait(0);
-    const notice = game.getCurrentDisplay().querySelector(".surface-stylized");
+    const notice = dialog();
     assert.ok(notice.querySelector(".persona-avatar c-sprite"));
-    assert.ok(notice.textContent.includes(parent.name));
+    assert.equal(
+      notice.querySelector(".persona-avatar [translate=no]").textContent,
+      parent.name,
+    );
     assert.equal(notice.textContent.includes("fresh new egg"), !localized);
+    button(localize("yes")).click();
+    await wait(0);
+    assert.equal(
+      dialog().textContent.trim(),
+      localize("Are you sure you want to send your pet away?"),
+    );
+    button(localize("no")).click();
+    assert.equal(replaceRequests.length, 0);
     game.closeAllDisplays();
 
     for (const [days, care, phrase] of [
@@ -1848,16 +3588,25 @@ async function verifyEggFlow(s, language, open, button) {
       await activities.moveOut(days === 1);
       await wait(0);
       if (days <= 2) {
-        const letter = game.getCurrentDisplay();
-        const text = letter.querySelector("span").textContent;
-        assert.equal(text.includes(phrase), !localized);
-        assert.ok(text.includes(parent.name));
+        const letter = document.querySelector(
+          ".screen-wrapper .display.letter",
+        );
+        assert.ok(letter, language + " move-out letter");
+        const text = letter.querySelector("h1 + span");
+        assert.equal(text.textContent.includes(phrase), !localized);
+        assertNamedCopy(text, parent.name, "farewell letter");
+        if (days === 2)
+          assertNamedCopy(
+            letter.querySelector("h1 + h1"),
+            game.userName,
+            "farewell greeting",
+          );
         assert.equal(
           letter.querySelector("footer").textContent,
           localize("The Collective"),
         );
         assert.equal(replaceRequests.length, earlier);
-        button(localize("Ok")).click();
+        button(localize("Ok"), letter).click();
       } else {
         const text = spoken.at(-1);
         assert.equal(text.includes(phrase), !localized);
@@ -1868,6 +3617,95 @@ async function verifyEggFlow(s, language, open, button) {
       assert.equal(replaceRequests.at(-1), days !== 1);
     }
     assert.equal(spoken.length, 3);
+
+    const deceased = new Pet(parent);
+    game.pet = deceased;
+    Object.assign(deceased.stats, {
+      is_dead: true,
+      is_revived_once: false,
+      gold: 0,
+    });
+    const openGrave = async () => {
+      deceased.handleDead();
+      game.getGameplayControlsState().onclick();
+      await wait(0);
+    };
+    await openGrave();
+    assertNamedCopy(dialog(), parent.name, "revival confirmation");
+    assert.equal(button(localize("get a new egg")).disabled, false);
+    const revive = (price) => button(localize(`revive ($${price})`));
+    revive(250).click();
+    await wait(0);
+    assert.equal(
+      popup().textContent.trim(),
+      localize("Don't have enough money!"),
+    );
+    assert.equal(deceased.stats.is_dead, true);
+    popup().close();
+    game.closeAllDisplays();
+
+    deceased.stats.gold = 1000;
+    deceased.triggerScriptedState = async () => {};
+    deceased.playUncomfortableAnimation = (onEnd) => onEnd();
+    await openGrave();
+    revive(500).click();
+    await wait(0);
+    assertNamedCopy(dialog(), parent.name, "successful revival");
+    assert.equal(deceased.stats.gold, 500);
+    assert.equal(deceased.stats.is_dead, false);
+    assert.equal(deceased.stats.is_revived_once, true);
+    button(localize("ok")).click();
+
+    deceased.stats.is_dead = true;
+    await openGrave();
+    assert.equal(
+      dialog().textContent.trim(),
+      localize("Do you want to receive a new egg?"),
+    );
+    assert.equal(game.getCurrentDisplay().querySelectorAll("button").length, 2);
+    button(localize("no")).click();
+    assert.equal(game.pet, deceased);
+    await openGrave();
+    game.transferAndGetFreshEgg = appMethods.transferAndGetFreshEgg;
+    button(localize("yes")).click();
+    await wait(0);
+    const freshEgg = game.pet;
+    assert.equal(freshEgg.stats.is_egg, true);
+    assert.equal(freshEgg.stats.gold, 500);
+    assert.equal(
+      freshEgg.petDefinition.deceasedPredecessors.at(-1).name,
+      parent.name,
+    );
+    freshEgg.playEggArrival = false;
+    freshEgg.handleEgg();
+    await wait(0);
+    assert.ok(
+      game
+        .getCurrentDisplay()
+        .textContent.includes(localize("Name your new egg:")),
+    );
+    assert.ok(game.getCurrentDisplay().querySelector("c-sprite"));
+    const stats = await open("open_stats_menu");
+    button(localize(s.evaluate('ellipsis("past generations")')), stats).click();
+    await wait(0);
+    const archive = game.getCurrentDisplay();
+    assert.ok(archive.textContent.includes(localize("Select the generation")));
+    const entry = archive.querySelector(".pocket-dialog-pet-name");
+    assert.equal(entry.textContent, parent.name);
+    assert.ok(entry.closest("button").querySelector("c-sprite"));
+    entry.closest("button").click();
+    await wait(0);
+    const family = game.getCurrentDisplay();
+    assert.equal(
+      family.querySelector(".pocket-dialog-pet-name").textContent,
+      parent.name,
+    );
+    assertLocalizedUiText(
+      family.querySelector(".surface-stylized:last-child").textContent,
+      language,
+      "past family summary",
+    );
+    freshEgg.removeObject();
 
     const [partnerA, partnerB] = s.evaluate(`[
       new PetDefinition({name: "Bread", sprite: PET_ADULT_CHARACTERS[0]}),
@@ -1880,22 +3718,21 @@ async function verifyEggFlow(s, language, open, button) {
     assert.deepEqual([...egg.friends], [partnerA, partnerB]);
     game.petDefinition = egg;
     game.pet = new Pet(egg);
-    await open("show_set_pet_name_dialog");
-    const naming = game.getCurrentDisplay();
+    const naming = await open("show_set_pet_name_dialog");
     assert.ok(naming.textContent.includes(localize("Name your new egg:")));
     assert.ok(naming.querySelector("c-sprite"));
     const input = naming.querySelector("input");
-    assert.equal(input.value, generatedName);
+    assert.equal(input.value, game.getPetDisplayName(egg));
     const chosenName = "Sky  <3 ◆";
     input.value = chosenName;
     button(localize("set")).click();
     await wait(0);
-    const popup = () => document.querySelector(".screen-wrapper .popup");
     assert.equal(
       popup().querySelector('span[translate="no"]').textContent,
       localize('Name set to "◆"').replace("◆", chosenName),
     );
     assert.equal(egg.name, chosenName);
+    assert.ok(Number.isFinite(egg.stats.egg_hatch_at));
     popup().close();
 
     for (const [random, delay] of [
@@ -1903,10 +3740,13 @@ async function verifyEggFlow(s, language, open, button) {
       [0.999999, 30000],
     ]) {
       egg.stats.is_egg = true;
+      delete egg.stats.egg_hatch_at;
       Math.random = () => random;
+      const startedAt = s.window.Date.now();
       game.pet.handleEgg();
       Math.random = originalRandom;
-      assert.equal(game.pet.hatchTime - game.pet.eggStartTime, delay);
+      assert.ok(egg.stats.egg_hatch_at >= startedAt + delay);
+      assert.ok(egg.stats.egg_hatch_at <= s.window.Date.now() + delay);
       game.getGameplayControlsState().onclick();
       await wait(0);
       assert.equal(
@@ -1914,7 +3754,7 @@ async function verifyEggFlow(s, language, open, button) {
         localize("Wait for your egg to hatch"),
       );
       popup().close();
-      game.pet.hatchTime = s.window.Date.now() - 1;
+      egg.stats.egg_hatch_at = s.window.Date.now() - 1;
       game.pet.handleEgg();
       assert.equal(egg.stats.is_egg, false);
       assert.equal(game.pet.eggObject, null);
@@ -1923,11 +3763,14 @@ async function verifyEggFlow(s, language, open, button) {
   } finally {
     restoreTimeline();
     game.closeAllDisplays();
-    if (game.pet !== originalPet) game.pet.removeObject();
+    for (const object of game.drawer.objects) {
+      if (object && !originalObjects.has(object)) object.removeObject();
+    }
     game.pet = originalPet;
     game.petDefinition = parent;
-    parent.birthday = originalBirthday;
-    originalPet.stats.current_care = originalCare;
+    Object.assign(parent, { birthday, name, nameOrigin, sprite });
+    Object.assign(originalPet.stats, originalStats);
+    game.userName = userName;
     game.currentScene = originalScene;
     Object.assign(game, appMethods);
     activities.enterDialog = originalDialog;
@@ -1935,6 +3778,144 @@ async function verifyEggFlow(s, language, open, button) {
     game.toggleGameplayControls(true);
   }
 }
+
+function verifyChineseLetterCorpus() {
+  const corpus = JSON.parse(read("zh-CN-letters.json"));
+  assert.ok(new Set(corpus.sentences).size >= 120);
+  const endings = new Map();
+  for (const sentence of corpus.sentences) {
+    assert.match(sentence, /^\p{Script=Han}+( \p{Script=Han}+)+[。？！]$/u);
+    const pair = sentence.slice(0, -1).split(" ").slice(-2).join(" ");
+    assert.ok(!corpus.unfinished.includes(pair.split(" ").at(-1)), sentence);
+    const mark = sentence.at(-1);
+    assert.equal(endings.get(pair) ?? mark, mark, `Ambiguous ending: ${pair}`);
+    endings.set(pair, mark);
+  }
+  const lexicon = new Set(
+    corpus.sentences.flatMap((sentence) => sentence.slice(0, -1).split(" ")),
+  );
+  for (const locale of Object.keys(locales)) {
+    const offline = { WorkTimeApp: { games: {} } };
+    vm.runInNewContext(read(`offline-${locale}.js`), offline);
+    const actual = JSON.parse(
+      JSON.stringify(offline.WorkTimeApp.games.pocketOfflineWords[locale]),
+    ).letterCorpus;
+    if (!locale.startsWith("zh-")) {
+      assert.equal(actual, undefined, locale);
+      continue;
+    }
+    const expected =
+      locale === "zh-CN"
+        ? corpus
+        : JSON.parse(read(`${locale}.json`)).letterCorpus;
+    assert.deepEqual(actual, expected, locale);
+    assert.deepEqual(actual.sentences, corpus.sentences);
+    assert.deepEqual(actual.unfinished, corpus.unfinished);
+    if (locale === "zh-CN") continue;
+    assert.deepEqual(new Set(Object.keys(actual.labels)), lexicon);
+    for (const label of Object.values(actual.labels)) {
+      assert.match(label, /^\p{Script=Han}+$/u, locale);
+    }
+    assert.equal(
+      new Set(Object.values(actual.labels)).size,
+      lexicon.size,
+      locale,
+    );
+  }
+
+  const ratings = { awful: 0, bad: 1, medium: 2, good: 3 };
+  const Draft = vm.runInNewContext(
+    read("letter-chain.js") + "\nPocketChineseLetter",
+    {
+      App: {
+        petDefinition: { hasTrait: () => false },
+        constants: { LETTER_SCORE_RATING: ratings },
+      },
+    },
+  );
+  const compose = (words, random = () => 0) => {
+    const draft = new Draft(corpus, random);
+    for (const word of words.split(" ")) {
+      const choices = [...draft.choices()];
+      assert.ok(choices.includes(word), `${word} missing from ${choices}`);
+      assert.ok(choices.length <= 6);
+      assert.equal(new Set(choices).size, choices.length);
+      draft.append(word);
+    }
+    return draft;
+  };
+  const opening = compose("今天 我 在 公园");
+  assert.deepEqual([...opening.choices()].slice(0, 3), ["看见", "遇见", "坐"]);
+  assert.deepEqual([...compose("昨天 傍晚 天边").choices()].slice(0, 3), [
+    "飘来",
+    "挂",
+    "亮起",
+  ]);
+  assert.deepEqual([...compose("早上 我 坐 公交车").choices()].slice(0, 3), [
+    "去",
+    "到",
+    "回",
+  ]);
+  assert.deepEqual(
+    [...compose("今天 的 点心").choices()].sort(),
+    ["分给", "还有", "装"].sort(),
+  );
+  assert.deepEqual(
+    [...compose("今天 的 晚霞 照亮 整片").choices()],
+    ["草地", "河面", "天空"],
+  );
+  const unfinished = compose("今天 我 在");
+  assert.equal(unfinished.rating(), ratings.awful);
+  assert.ok(unfinished.score(false) < -25);
+  assert.equal(
+    compose("今天 我 在 公园 看见 了 一 只 鸽子").rating(),
+    ratings.bad,
+  );
+  const shortLetter = compose("昨天 我 从 窗边 伸出 手 接住 一 片 雪花");
+  assert.equal(shortLetter.preview(), "昨天我从窗边伸出手接住一片雪花。");
+  assert.equal(shortLetter.rating(), ratings.good);
+
+  const longPrefix = "昨天 傍晚 我 在 河边 偶然 捡到 一 枚 像 月牙 一样 弯";
+  const unfinishedLong = compose(longPrefix);
+  assert.equal(unfinishedLong.ending(), "");
+  assert.ok(unfinishedLong.score(false) >= 29);
+  assert.equal(unfinishedLong.rating(), ratings.medium);
+
+  const good = compose(`${longPrefix} 的 灰色 鹅卵石`);
+  const first = "昨天傍晚我在河边偶然捡到一枚像月牙一样弯的灰色鹅卵石。";
+  assert.equal(good.preview(), first);
+  assert.equal(good.rating(), ratings.good);
+  assert.equal(good.score(true) - good.score(false), 1);
+  assert.ok(good.choices().includes("今天"));
+  assert.equal(good.preview(), first);
+  good.append("今天");
+  assert.equal(good.preview(), `${first}今天`);
+
+  let seed = 32;
+  const question = compose("你 有没有 听过 海浪 打 呼噜", () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 2 ** 32;
+  });
+  assert.equal(question.preview(), "你有没有听过海浪打呼噜？");
+  assert.equal(question.rating(), ratings.medium);
+
+  const repeat = new Draft({ sentences: ["猫 追 猫。"], unfinished: [] });
+  for (let count = 0; count < 40; count++) {
+    repeat.append("猫");
+    repeat.append("追");
+  }
+  assert.equal(repeat.score(false), 15 + 2 / 1.5 + 6);
+  const words = "鸟 追 云 猫 躲 雨 风 吹 树 花 鱼 水 海 蟹 爬 笑 跑 夜 天 晴";
+  const varied = new Draft({ sentences: [`${words}。`], unfinished: [] });
+  for (const word of words.split(" ")) varied.append(word);
+  assert.equal(varied.score(false), 15 + 12 + 14 + 6);
+}
+
+const revisedSushiLabel = {
+  "zh-CN": "望远镜寿司",
+  "zh-TW": "望遠鏡壽司",
+  "zh-HK": "望遠鏡壽司",
+};
 
 async function verifyStoryText(s, language) {
   const game = s.evaluate("App");
@@ -1963,7 +3944,6 @@ async function verifyStoryText(s, language) {
     "zh-CN": [
       "我",
       "龙",
-      "我读了一本书。",
       "光从窗户上反射回来。",
       "你说得对。",
       "我想订一个房间。",
@@ -1972,7 +3952,6 @@ async function verifyStoryText(s, language) {
     "zh-TW": [
       "我",
       "龍",
-      "我讀了一本書。",
       "光從窗戶上反射回來。",
       "你說得對。",
       "我想訂一個房間。",
@@ -1981,7 +3960,6 @@ async function verifyStoryText(s, language) {
     "zh-HK": [
       "我",
       "龍",
-      "我讀了一本書。",
       "光從窗户上反射回來。",
       "你説得對。",
       "我想訂一個房間。",
@@ -1990,7 +3968,6 @@ async function verifyStoryText(s, language) {
     ja: [
       "私",
       "ドラゴン",
-      "私は本を一冊読んだ。",
       "窓に光が反射した。",
       "あなたの言うとおりだった。",
       "私は部屋を予約したい。",
@@ -1999,7 +3976,6 @@ async function verifyStoryText(s, language) {
     ko: [
       "나",
       "용",
-      "나는 책을 한 권 읽었어.",
       "창문에 빛이 반사됐어.",
       "너 말이 맞았어.",
       "나는 방을 예약하고 싶어.",
@@ -2020,11 +3996,17 @@ async function verifyStoryText(s, language) {
   const wordRequests = [];
   const scoredLetters = [];
   const letterWords = ["i", "read", "a", "book"];
+  const bus = { "zh-CN": "公交车", "zh-TW": "公車", "zh-HK": "巴士" }[language];
   const generatedLines = [
     "the light reflected from the window.",
     "you were right.",
     "i want to book a room.",
   ];
+  const generatedMeanings = copy.slice(2, 5);
+  if (revisedSushiLabel[language]) {
+    generatedLines.push("i ate a telesushi.");
+    generatedMeanings.push(`我吃了${revisedSushiLabel[language]}。`);
+  }
   const friend = s.evaluate('new PetDefinition({ name: "Garden" })');
   let reply;
   let sentInput;
@@ -2058,51 +4040,85 @@ async function verifyStoryText(s, language) {
     await s.evaluate("Activities.goToPostOffice()");
     await wait(0);
     await choose(game.translateText("Send letter"));
-    await choose(friend.name);
+    const originalRandom = s.window.Math.random;
+    try {
+      s.window.Math.random = () => 0;
+      await choose(friend.name);
+    } finally {
+      s.window.Math.random = originalRandom;
+    }
     const letter = document.querySelector(".screen-wrapper .letter");
-    for (const [index, word] of letterWords.entries()) {
+    const words = bus
+      ? ["早上", "我", "坐", bus, "去", "看", "海"]
+      : letterWords;
+    const preview = letter.querySelector("#text");
+    const send = letter.querySelector("#send");
+    assert.equal(letter.querySelector("#buttons").lang, bus ? language : "en");
+    for (const [index, word] of words.entries()) {
       const options = [...letter.querySelectorAll(".word-option")];
-      assert.deepEqual(options.map(raw), [word, "light"]);
-      assert.deepEqual(
-        hints(options[0]),
-        index === 0 && copy[0] ? [`(${copy[0]})`] : [],
-      );
-      assert.deepEqual(hints(options[1]), []);
-      assert.equal(letter.querySelector("#send").disabled, index < 3);
-      options[0].click();
+      if (bus) {
+        assert.ok(options.length <= 6);
+        assert.ok(
+          options.every((option) =>
+            /^\p{Script=Han}+$/u.test(option.textContent),
+          ),
+        );
+      } else {
+        assert.deepEqual(
+          options.map((option) => option.textContent),
+          [word, "light"],
+        );
+      }
+      assert.equal(send.disabled, index < 3);
+      const choice = options.find((option) => option.textContent === word);
+      assert.ok(choice, `${language} missing letter word ${word}`);
+      choice.click();
       await wait(0);
-      assert.equal(
-        raw(letter.querySelector("#text")),
-        " " + letterWords.slice(0, index + 1).join(" ") + ".",
-      );
+      if (!bus)
+        assert.equal(
+          preview.textContent,
+          " " + words.slice(0, index + 1).join(" ") + ".",
+        );
     }
     assert.deepEqual(
       wordRequests,
-      ["", ...letterWords].map((word) => [word, 6]),
+      bus ? [] : ["", ...letterWords].map((word) => [word, 6]),
     );
-    assert.equal(meaning(letter.querySelector("#text")), copy[2]);
-    letter.querySelector("#send").click();
+    if (bus) assert.equal(preview.textContent, `早上我坐${bus}去看海。`);
+    assert.equal(meaning(preview), undefined);
+    assert.equal(preview.lang, bus ? language : "en");
+    send.click();
     await wait(0);
     await choose(game.translateText("Yes"));
-    assert.equal(scoredLetters.length, 1);
-    assert.equal(scoredLetters[0].text, " i read a book");
+    assert.equal(scoredLetters.length, bus ? 0 : 1);
+    if (!bus) assert.equal(scoredLetters[0].text, " i read a book");
     assert.equal(
       friend.stats.player_sent_letter.rating,
-      scoredLetters[0].rating,
+      bus ? game.constants.LETTER_SCORE_RATING.bad : scoredLetters[0].rating,
     );
+    assert.deepEqual(Object.keys(friend.stats.player_sent_letter), [
+      "time",
+      "rating",
+    ]);
 
+    const friendName = friend.name;
+    friend.name = "Gdn  & <B>";
     game.closeAllDisplays();
     await s.evaluate("Activities.goToPostOffice()");
     await wait(0);
     await choose(game.translateText("Send letter"));
-    await choose(friend.name);
+    await choose(friend.name.replace(/\s+/gu, " "));
     const cooldown = document.querySelector(".screen-wrapper .popup");
     assert.ok(cooldown.querySelector(".persona-avatar c-sprite"));
-    assert.match(cooldown.textContent, /Garden/u);
+    assert.equal(
+      cooldown.querySelector(".persona-avatar").textContent.trim(),
+      friend.name,
+    );
     assert.equal(
       cooldown.textContent.includes("too recently"),
       language === "en",
     );
+    friend.name = friendName;
 
     game.closeAllDisplays();
     game.handlers.open_social_media();
@@ -2124,12 +4140,12 @@ async function verifyStoryText(s, language) {
     assert.ok(reply.answer.includes("\n"));
     assert.equal(
       meaning(answer),
-      copy[3] &&
+      copy[2] &&
         reply.answer
           .split("\n")
           .map((line) => {
             const index = generatedLines.indexOf(line);
-            return index === -1 ? line : copy[3 + index];
+            return index === -1 ? line : generatedMeanings[index];
           })
           .join("\n"),
     );
@@ -2149,11 +4165,20 @@ async function verifyStoryText(s, language) {
 
     game.renderStoryText(answer, "Garden zintok right away.", options);
     assert.equal(raw(answer), "Garden zintok right away.");
-    assert.equal(meaning(answer), copy[6] && `Garden zintok ${copy[6]}.`);
+    assert.equal(meaning(answer), copy[5] && `Garden zintok ${copy[5]}.`);
 
     game.renderStoryText(answer, "Garden read a book.", options);
     assert.equal(raw(answer), "Garden read a book.");
     if (copy[0]) assert.match(meaning(answer), /^Garden/u);
+
+    if (language.startsWith("zh-")) {
+      game.renderStoryText(answer, "Garden reads books.\n👍", options);
+      assert.equal(raw(answer), "Garden reads books.\n👍");
+      assert.equal(
+        meaning(answer),
+        language === "zh-CN" ? "Garden看书。\n👍" : "Garden看書。\n👍",
+      );
+    }
   } finally {
     restoreTimeline();
     story.getRandomNextWords = getWords;
@@ -2163,6 +4188,146 @@ async function verifyStoryText(s, language) {
     game.petDefinition.friends = friends;
     game.closeAllDisplays();
   }
+}
+
+async function verifyPetSpeech({ window, evaluate }, language) {
+  const { App, Pet, wordBank } = evaluate("({ App, Pet, wordBank })");
+  const { document, Math: gameMath } = window;
+  const { slot1, slot2, slot3, questionStarters } = wordBank;
+  const samples = [
+    [slot1, "Dragon", slot2, "watch", slot3, "island"],
+    [slot1, "Group", slot2, "touch", slot3, "poem"],
+    [questionStarters, "Would you like to", slot3, "hat"],
+  ];
+  const expected = {
+    en: ["Dragon watch island", "Group touch poem", "Would you like to hat"],
+    "zh-CN": ["龙望着那座岛。", "一群伙伴碰了碰诗稿。", "你想要帽子吗？"],
+    "zh-TW": ["龍望著那座島。", "一群夥伴碰了碰詩稿。", "你想要帽子嗎？"],
+    "zh-HK": ["龍望着那座島。", "一羣夥伴碰了碰詩稿。", "你想要帽子嗎？"],
+    ja: [
+      "ドラゴンはあの島を眺めてるよ。",
+      "仲間たちは詩の原稿にそっと触れたよ。",
+      "帽子がほしい？",
+    ],
+    ko: [
+      "용은 저 섬을 바라봐.",
+      "친구들은 시 원고를 살짝 만졌어.",
+      "모자를 갖고 싶어?",
+    ],
+  }[language];
+  const offline = { WorkTimeApp: { games: {} } };
+  vm.runInNewContext(read("offline-" + language + ".js"), offline);
+  const words = offline.WorkTimeApp.games.pocketOfflineWords[language];
+  const offlineSpeech = evaluate("PocketLanguage.petSpeechRenderer")(
+    words.reviewed,
+  );
+  const coverage = [
+    ...slot1.map((subject) => [subject, "watch", "island"]),
+    ...slot2.map((verbOrRole) => ["Dragon", verbOrRole, "island"]),
+    ...slot3.map((topic) => ["Group", "touch", topic]),
+    ...questionStarters.map((starter) => [starter, "hat"]),
+  ];
+  for (const parts of coverage) {
+    const speech = App.renderPetSpeech(parts);
+    assert.equal(offlineSpeech(parts), speech, `${language} ${parts}`);
+    if (language !== "en")
+      assert.doesNotMatch(speech, /[a-z{}]/i, parts.join(" "));
+  }
+
+  const draw = (list, word) => (list.indexOf(word) + 0.5) / list.length;
+  const random = gameMath.random;
+  const queue = App.queueEvent;
+  const speaker = Object.assign(Object.create(Pet.prototype), {
+    isMainPet: true,
+    stats: { current_expression: 20 },
+    petDefinition: App.petDefinition,
+  });
+  const lastBubble = () =>
+    [...document.querySelectorAll(".message-bubble")].at(-1);
+  try {
+    App.queueEvent = (callback) => callback();
+    for (const [index, sample] of samples.entries()) {
+      const draws = [0, sample.length === 4 ? 0.9 : 0.1];
+      for (let i = 0; i < sample.length; i += 2)
+        draws.push(draw(sample[i], sample[i + 1]));
+      gameMath.random = () => draws.shift() ?? 0;
+      speaker.nextRandomSentenceTime = -1;
+      speaker.handleRandomSentences();
+      const bubble = lastBubble();
+      assert.equal(bubble.textContent, expected[index], language);
+      assert.ok(bubble.querySelector("span[style*='animation-delay']"));
+      bubble.parentElement.remove();
+    }
+  } finally {
+    gameMath.random = random;
+    App.queueEvent = queue;
+  }
+
+  if (language !== "ja" && language !== "ko") return;
+  for (const line of [
+    "Why so poor??",
+    "Where...?",
+    "You poorer than me...",
+    "No money...?",
+  ]) {
+    speaker.say(line);
+    const bubble = lastBubble();
+    assert.doesNotMatch(bubble.textContent, /[a-z]/i, line);
+    bubble.parentElement.remove();
+  }
+  const answers = new Set();
+  try {
+    for (const [group, count] of [10, 5, 5].entries()) {
+      for (let index = 0; index < count; index++) {
+        const draws = [(group + 0.5) / 3, (index + 0.5) / count];
+        gameMath.random = () => draws.shift();
+        const answer = App.getMagic8BallAnswer();
+        answers.add(answer);
+        assert.doesNotMatch(App.translateText(answer), /[a-z]/i, answer);
+      }
+    }
+  } finally {
+    gameMath.random = random;
+  }
+  assert.equal(answers.size, 20);
+
+  const timer = window.setTimeout;
+  let showPrompt;
+  try {
+    window.setTimeout = (callback) => {
+      showPrompt = callback;
+    };
+    Pet.scriptedEventDrivers.playingWithItem.call({
+      item: { name: "8ball" },
+      itemObject: {},
+      pet: {
+        y: 10,
+        z: 10,
+        petDefinition: { spritesheet: {} },
+        setState() {},
+        stopScriptedState() {},
+      },
+    });
+  } finally {
+    window.setTimeout = timer;
+  }
+  showPrompt();
+  await wait(0);
+  const confirm = App.getCurrentDisplay();
+  const text = confirm.querySelector(".surface-stylized");
+  const button = confirm.querySelector("button");
+  assert.equal(
+    text.querySelector("b").textContent,
+    language === "ja" ? "マジック8ボール" : "매직 8볼",
+  );
+  assert.doesNotMatch(text.textContent, /[a-z]/i);
+  assert.equal(
+    button.textContent,
+    language === "ja" ? "聞いてみる！" : "물어보기!",
+  );
+  button.click();
+  assert.doesNotMatch(lastBubble().textContent, /[a-z]/i);
+  lastBubble().parentElement.remove();
 }
 
 async function verifyLanguages() {
@@ -2228,6 +4393,41 @@ async function verifyLanguages() {
       "효과음",
     ],
   ];
+  const data = {
+    settings: { classicMainMenuUI: false },
+    records: { newspaper_delivery_ms: Date.now() },
+  };
+  const localizedSession = (language, verify) =>
+    session({ media: true, language, online: true, data }, (s) => {
+      const { document } = s.window;
+      const game = s.evaluate("App");
+      game.pet.stats.is_egg = false;
+      game.petDefinition.lifeStage = s.evaluate(
+        "PetDefinition.LIFE_STAGE.adult",
+      );
+      game.petDefinition.name = "Bread";
+      const display = () => game.getCurrentDisplay();
+      const normalize = (text) => text.trim().replace(/\s+/g, " ");
+      const button = (label, container = display()) => {
+        const options = [...container.querySelectorAll("button")];
+        const match = options.find(
+          (element) => normalize(element.textContent) === label,
+        );
+        assert.ok(
+          match,
+          `${language} missing ${label} among ${options.map((option) => normalize(option.textContent)).join(", ")}`,
+        );
+        return match;
+      };
+      const open = async (name) => {
+        game.closeAllDisplays();
+        game.handlers[name]();
+        const opened = display();
+        await wait(0);
+        return opened;
+      };
+      return verify(s, { document, game, display, normalize, button, open });
+    });
   for (const [
     language,
     info,
@@ -2238,28 +4438,8 @@ async function verifyLanguages() {
     system,
     sound,
   ] of cases) {
-    await session({ media: true, language, online: true }, async (s) => {
-      const { document } = s.window;
-      const game = s.evaluate("App");
-      game.pet.stats.is_egg = false;
-      game.petDefinition.lifeStage = s.evaluate(
-        "PetDefinition.LIFE_STAGE.adult",
-      );
-      game.petDefinition.name = "Bread";
-      const display = () => game.getCurrentDisplay();
-      const normalize = (text) => text.trim().replace(/\s+/g, " ");
-      const button = (label) => {
-        const match = [...display().querySelectorAll("button")].find(
-          (element) => normalize(element.textContent) === label,
-        );
-        assert.ok(match, language + " missing " + label);
-        return match;
-      };
-      const open = async (name) => {
-        game.closeAllDisplays();
-        game.handlers[name]();
-        await wait(0);
-      };
+    await localizedSession(language, async (s, ui) => {
+      const { document, game, display, normalize, button, open } = ui;
       assert.equal(document.documentElement.lang, language);
       assert.equal(document.title, s.frame.pocketHost.t("name"));
       const playerName = game.petDefinition.name;
@@ -2297,6 +4477,7 @@ async function verifyLanguages() {
         assert.equal(bubble.textContent, expected, language);
         bubble.remove();
       }
+      await verifyPetSpeech(s, language);
       await open("open_main_menu");
       assert.equal(
         display()
@@ -2376,34 +4557,34 @@ async function verifyLanguages() {
       await wait(0);
       const [arrivalText, promptText, confirmationText] = {
         "zh-CN": [
-          /在你的后院安家啦/u,
+          /选中了你的后院作为新家/u,
           /起个名字吧/u,
-          /已取名为「Pocket Friend」/u,
+          /已取名为「Crown」/u,
         ],
         "zh-TW": [
-          /在你的後院安家啦/u,
+          /選中了你的後院作為新家/u,
           /起個名字吧/u,
-          /已取名為「Pocket Friend」/u,
+          /已取名為「Crown」/u,
         ],
         "zh-HK": [
-          /在你的後院安家啦/u,
+          /選中了你的後院作為新家/u,
           /起個名字吧/u,
-          /已取名為「Pocket Friend」/u,
+          /已取名為「Crown」/u,
         ],
         en: [
           /has chosen your backyard/u,
           /Choose a name for/u,
-          /Name set to Pocket Friend!/u,
+          /Name set to Crown!/u,
         ],
         ja: [
-          /裏庭にやってきました/u,
+          /裏庭を新しい住みかに選びました/u,
           /名前をつけてください/u,
-          /名前を「Pocket Friend」にしました/u,
+          /名前を「Crown」にしました/u,
         ],
         ko: [
-          /뒷마당에 자리를 잡았어요/u,
+          /뒷마당을 새 보금자리로 골랐어요/u,
           /이름을 지어 주세요/u,
-          /이름을 ‘Pocket Friend’\(으\)로 정했어요/u,
+          /이름을 ‘Crown’\(으\)로 정했어요/u,
         ],
       }[language];
       assert.equal(game.animals.list.length, 1, language);
@@ -2423,8 +4604,8 @@ async function verifyLanguages() {
         animal.sprite,
       );
       const input = prompt.querySelector("input");
-      assert.equal(input.value, animal.name);
-      input.value = "Pocket Friend";
+      assert.equal(input.value, game.getPetDisplayName(animal));
+      input.value = "Crown";
       prompt.querySelector(".buttons-container button").click();
       await wait(0);
       assert.equal(animal.name, input.value);
@@ -2433,39 +4614,41 @@ async function verifyLanguages() {
         confirmationText,
         language,
       );
+      arrival.close();
+      assert.equal(document.querySelector(".screen-wrapper .prompt"), null);
 
       const traditionalBackyardCopy = [
-        /食物已經放好啦.*過幾個小時/su,
-        /食物已經被吃完了.*沒有留下/su,
-        /確定把 Pocket Friend 放歸野外/u,
-        /以下動物因為沒得到照顧.*Pocket Friend.*開心值降到零/su,
+        /食物已放好.*過幾個小時/su,
+        /食物不見了.*選擇不留下/su,
+        /確定把 Crown 放歸野外/u,
+        /以下動物因照料不足.*Crown.*開心值降到零/su,
       ];
       const [foodPlaced, visitorLeft, releaseQuestion, animalLeft] = {
         "zh-CN": [
-          /食物已经放好啦.*过几个小时/su,
-          /食物已经被吃完了.*没有留下/su,
-          /确定把 Pocket Friend 放归野外/u,
-          /以下动物因为没得到照顾.*Pocket Friend.*开心值降到零/su,
+          /食物已放好.*过几个小时/su,
+          /食物不见了.*选择不留下/su,
+          /确定把 Crown 放归野外/u,
+          /以下动物因照料不足.*Crown.*开心值降到零/su,
         ],
         "zh-TW": traditionalBackyardCopy,
         "zh-HK": traditionalBackyardCopy,
         en: [
           /The food has been placed.*Check back in a few hours/su,
           /food you placed out.*chose not to stay/su,
-          /release Pocket Friend back into the wild/u,
-          /these animals left.*Pocket Friend.*When animals lose all happiness/su,
+          /release Crown back into the wild/u,
+          /these animals left.*Crown.*When animals lose all happiness/su,
         ],
         ja: [
           /エサを置きました.*数時間後に/su,
-          /エサがなくなりました.*帰ってしまいました/su,
-          /Pocket Friendを野生に帰しますか/u,
-          /次の動物たちがいなくなりました.*Pocket Friend.*ごきげん度がゼロ/su,
+          /エサがなくなりました.*残らないことにしました/su,
+          /Crownを野生に帰しますか/u,
+          /次の動物たちが出ていきました.*Crown.*ごきげん度がゼロ/su,
         ],
         ko: [
           /먹이를 놓았어요.*몇 시간 뒤에/su,
-          /먹이가 없어졌어요.*머무르지 않았지만/su,
-          /‘Pocket Friend’ 친구를 자연으로 돌려보낼까요/u,
-          /다음 동물들이 떠났어요.*Pocket Friend.*행복도가 0/su,
+          /먹이가 없어졌어요.*머무르지 않기로 했어요/su,
+          /‘Crown’\(을\)를 야생으로 돌려보낼까요/u,
+          /다음 동물들이 떠났어요.*Crown.*행복도가 0/su,
         ],
       }[language];
       const choose = async (label) => {
@@ -2473,16 +4656,16 @@ async function verifyLanguages() {
         await wait(0);
       };
       game.closeAllDisplays();
-      game.getGameplayControlsState().onclick();
-      await wait(0);
+      document.querySelector(".pocket-outdoor-home").click();
+      assert.equal(game.currentScene, game.scene.home);
+      await open("open_care_menu");
       await choose("Animals");
-      await choose(animal.name);
+      button(animal.name).click();
+      await wait(0);
       await choose("Release");
       assert.match(display().textContent, releaseQuestion, language);
       await choose("no");
-      game.closeAllDisplays();
-      game.getGameplayControlsState().onclick();
-      await wait(0);
+      await open("open_care_menu");
       await choose("Animals");
       await choose("Attract Animal");
       game.pet.inventory.food = { bread: 2 };
@@ -2495,7 +4678,6 @@ async function verifyLanguages() {
       assert.equal(game.animals.treat, game.definitions.food.bread.sprite);
 
       game.closeAllDisplays();
-      document.querySelector("#garden-screen").remove();
       game.animals.treatBiteCount = 2;
       game.animals.nextAttractMs = s.window.Date.now() - 1;
       animal.stats.current_happiness = 0;
@@ -2524,11 +4706,22 @@ async function verifyLanguages() {
       await verifyGardenTranslations(s, language);
       await verifyMarketTranslations(s, language);
       await verifyMallTranslations(s, language);
+      await verifyShopDescriptions(s, language, open, button);
       await verifyRestaurantTranslations(s, language);
       await verifyStoryText(s, language);
+      await verifyMiniGameTranslations(s, language, open);
+      await verifyDynamicDialogTranslations(s, language, open, button);
+      await verifyMissionAndAchievementRewards(s, language, open, button);
+      await verifyMailDeliveryTranslations(s, language);
       await verifyLocalizedReviewFollowups(s, language);
-      await verifyEggFlow(s, language, open, button);
       await verifyCatalogLabels(s, language, open, button);
+      await verifyRevisedChineseLabels(s, language);
+    });
+
+    await localizedSession(language, async (s, { open, button }) => {
+      await verifyClinicTranslations(s, language);
+      await verifyCareAndGrowthTranslations(s, language, open, button);
+      await verifyEggFlow(s, language, open, button);
     });
 
     await session({ media: false, language }, (s) => {
@@ -2613,6 +4806,146 @@ async function verifyInstalledScreen(shell, pack) {
   }
 }
 
+async function verifySchoolAndWorkTranslations() {
+  for (const language of Object.keys(locales)) {
+    const clock = { now: new Date(2026, 2, 3, 12).getTime() };
+    await session(
+      { media: true, online: true, language, clock, data: savedPet(clock.now) },
+      async (s) => {
+        const { App: game, PetDefinition } = s.evaluate(
+          "({ App, PetDefinition })",
+        );
+        const pet = game.petDefinition;
+        pet.name = "School  <em> & ◆";
+        pet.nameOrigin = "player";
+        const words = (value) =>
+          game.translateText(value, { protectExactName: false });
+        const display = () => game.getCurrentDisplay();
+        const text = (element) => element.textContent.trim();
+        const assertNamed = (element) => {
+          const copy = element.cloneNode(true);
+          const name = copy.querySelector(
+            ".pocket-dialog-pet-name[translate=no]",
+          );
+          assert.equal(name.textContent, pet.name);
+          assert.equal(copy.querySelector("em"), null);
+          name.remove();
+          assertLocalizedUiText(copy.textContent, language, "school and work");
+        };
+        pet.stats.schoolClassesToday = game.constants.SCHOOL.maxClassesPerDay;
+        await game.handlers.go_to_school();
+        await wait(0);
+        const popup = s.window.document.querySelector(".screen-wrapper .popup");
+        assertNamed(popup);
+        assert.ok(text(popup).includes(words("7:00 AM")));
+
+        game.closeAllDisplays();
+        pet.lifeStage = PetDefinition.LIFE_STAGE.adult;
+        pet.stats.current_logic = 79;
+        const job = (list, label) =>
+          [...list.querySelectorAll("button")].find((button) =>
+            text(button).includes(words(label)),
+          );
+        let jobs = game.handlers.open_works_list();
+        await wait(0);
+        const teacher = job(jobs, "School Teacher");
+        const requirement = words("Requires high <b>Logic</b> skill").replace(
+          /<[^>]+>/gu,
+          "",
+        );
+        assert.equal(text(teacher.querySelector("small")), requirement);
+        assert.equal(teacher.disabled, true);
+        pet.stats.current_logic = 80;
+        game.closeAllDisplays();
+        jobs = game.handlers.open_works_list();
+        await wait(0);
+        job(jobs, "School Teacher").click();
+        await wait(0);
+        const offer = display().querySelector(".surface-stylized");
+        assertNamed(offer);
+        assert.ok(text(offer).includes(words("2h 30m")));
+        assert.match(text(offer), /325/u);
+      },
+    );
+  }
+}
+
+async function verifyTravelTranslations() {
+  for (const language of Object.keys(locales)) {
+    await session(
+      { media: true, online: true, language, data: savedPet(Date.now()) },
+      async (s) => {
+        const {
+          App: game,
+          Activities,
+          PetDefinition,
+        } = s.evaluate("({ App, Activities, PetDefinition })");
+        const pet = game.petDefinition;
+        pet.name = "Beach  <em> & ◆";
+        pet.nameOrigin = "player";
+        const words = (value) =>
+          game.translateText(value, { protectExactName: false });
+        const display = () => game.getCurrentDisplay();
+        const openVacation = async () => {
+          game.closeAllDisplays();
+          game.handlers.open_phone();
+          await wait(0);
+          const entry = [...display().querySelectorAll(".phone-app")].find(
+            (element) =>
+              element.querySelector(".ellipsis").textContent.trim() ===
+              words("vacation"),
+          );
+          assert.ok(entry);
+          return entry.querySelector("button");
+        };
+        pet.lifeStage = PetDefinition.LIFE_STAGE.baby;
+        assert.equal((await openVacation()).disabled, true);
+        pet.lifeStage = PetDefinition.LIFE_STAGE.adult;
+        pet.stats.gold = 0;
+        (await openVacation()).click();
+        await wait(0);
+        const offer = display().querySelector(".surface-stylized");
+        const copy = offer.cloneNode(true);
+        const names = [...copy.querySelectorAll(".pocket-dialog-pet-name")];
+        assert.deepEqual(
+          names.map((name) => name.textContent),
+          [pet.name, pet.name, pet.name],
+        );
+        names.forEach((name) => name.remove());
+        assert.match(copy.textContent, /250/u);
+        assertLocalizedUiText(copy.textContent, language, "vacation");
+        const start = [...display().querySelectorAll("button")].find(
+          (button) =>
+            button.textContent.trim() === words("Start vacation ($250)"),
+        );
+        start.click();
+        await wait(0);
+        const lackFunds = s.window.document.querySelector(
+          ".screen-wrapper .popup",
+        );
+        assert.equal(
+          lackFunds.textContent.trim(),
+          words("Don't have enough money!"),
+        );
+        assert.equal(pet.stats.gold, 0);
+        game.closeAllDisplays();
+        game.playAdvancedSound = () => ({ stop() {} });
+        Activities.task_foam = (done) => done();
+        Activities.seaVacation();
+        game.getGameplayControlsState().onclick();
+        await wait(0);
+        const returnCopy = words(
+          "Are you sure you want to end ◆'s vacation?",
+        ).replace("◆", () => pet.name);
+        assert.equal(
+          display().querySelector(".surface-stylized").textContent.trim(),
+          returnCopy,
+        );
+      },
+    );
+  }
+}
+
 async function verifyPhoneDetails(s) {
   const game = s.evaluate("App");
   const display = () => game.getCurrentDisplay();
@@ -2666,24 +4999,25 @@ async function verifyPhoneDetails(s) {
   }
   assert.equal(friends.length, friendCount + 1);
   const friend = friends.at(-1);
+  const friendName = game.getPetDisplayName(friend);
 
   await openPhoneApp("好友");
-  button(friend.name).click();
+  button(friendName).click();
   await wait(0);
   assert.ok(button("好友资料"));
   assert.ok(button("送礼物"));
   button("一起玩").click();
   await wait(0);
-  assert.match(message(), /去哪里玩？.*好友家.*自己家.*商场.*海滩/u);
+  assert.match(message(), /去哪里玩？.*好友家.*自己家.*百货中心.*海滩/u);
 
   await openPhoneApp("社交动态");
   button("发消息").click();
   await wait(0);
-  button(friend.name).click();
+  button(friendName).click();
   await wait(0);
   assert.equal(
     display().querySelector("textarea").placeholder,
-    `给 ${friend.name} 写条消息`,
+    `给 ${friendName} 写条消息`,
   );
   friends.pop();
 
@@ -2697,13 +5031,13 @@ async function verifyPhoneDetails(s) {
   game.petDefinition.lastBirthday = lastBirthday;
 
   await openPhoneApp("度假");
-  assert.match(message(), /要送 小安 去海边度假吗？.*费用为 250 金币。/u);
+  assert.match(message(), /要送 小安 去度假吗？.*费用为 250 金币。/u);
   assert.ok(button("开始度假（250 金币）"));
 
   await openPhoneApp("送走宠物");
   assert.match(
     message(),
-    /要把这只宠物送回它的家乡星球吗？.*小安.*你会收到一颗新的宠物蛋。/u,
+    /要把这只宠物送回它的家乡星球吗？.*小安.*你会收到一颗新的宠物蛋来养。/u,
   );
   button("是").click();
   await wait(0);
@@ -2729,7 +5063,7 @@ async function verifyUnderworldShop(s) {
     shop.click();
     await wait(0);
     const card = game.getCurrentDisplay().querySelector(".slider-item");
-    assert.match(card.textContent, /地下城门票/u);
+    assert.match(card.textContent, /冥界门票/u);
     assert.match(card.textContent, new RegExp(`\\(x${amount}\\)`, "iu"));
     assert.match(card.textContent, /x50/iu);
     game.closeAllDisplays();
@@ -2738,56 +5072,237 @@ async function verifyUnderworldShop(s) {
   else inventory[ticketKey] = previousAmount;
 }
 
-async function verifySaveFiles(s) {
+async function verifyUnderworldTravel({ evaluate, window }) {
+  const game = evaluate("App");
+  const { food, misc } = game.pet.inventory;
+  const candy = game.constants.UNDERWORLD_TREAT_CURRENCY;
+  const ticket = "underworld tickets";
+  const display = () => game.getCurrentDisplay();
+  const location = () =>
+    display().querySelector("#activity-name").textContent.trim();
+  const confirmCount = () =>
+    window.document.querySelectorAll(".screen-wrapper .display.confirm").length;
+  const click = async (label) => {
+    await wait(0);
+    const current = display();
+    const buttons = (current.scrollArea ?? current).querySelectorAll("button");
+    const button = [...buttons].find(
+      (item) => item.textContent.trim() === label,
+    );
+    assert.ok(button, `Missing button: ${label}`);
+    button.click();
+  };
+  const enter = async (remainingTickets) => {
+    await click("进入冥界");
+    await wait(0);
+    assert.match(display().textContent, /要进入冥界吗？.*1 张\s*冥界门票/su);
+    await click("是");
+    assert.equal(misc[ticket], remainingTickets);
+    assert.equal(game.currentScene.image, game.scene.devil_town_exterior.image);
+    await wait(0);
+    assert.equal(location(), "聚会场所");
+  };
+  const assertExitPrompt = (map, remainingTickets) => {
+    assert.match(
+      display().textContent,
+      /确定离开冥界吗？再次进入需要消耗 1 张冥界门票。/u,
+    );
+    assert.equal(confirmCount(), 1);
+    assert.equal(map.isConnected, true);
+    assert.equal(game.currentScene.image, game.scene.devil_town_exterior.image);
+    assert.equal(misc[ticket], remainingTickets);
+  };
+
+  game.closeAllDisplays();
+  game.pet.stats.is_egg = false;
+  game.petDefinition.lifeStage = evaluate("PetDefinition.LIFE_STAGE.adult");
+  food[candy] = 50;
+  game.handlers.open_underworld_menu();
+  await click("进入冥界");
+  await click(game.translateText("open shop"));
+  display().querySelector("#accept-btn").click();
+  assert.equal(food[candy], 0);
+  assert.equal(misc[ticket], 3);
+  display().querySelector("#cancel-btn").click();
+
+  await enter(2);
+  display().querySelector("#apply").click();
+  assert.equal(game.currentScene, game.scene.devil_town_gathering);
+  game.gameplayControlsOverwrite();
+  await click("返回");
+  await wait(0);
+  assert.equal(location(), "聚会场所");
+  assert.equal(misc[ticket], 2);
+
+  let map = display();
+  map.querySelector("#list").click();
+  await click("#1 冥界出口");
+  await wait(0);
+  assert.equal(location(), "冥界出口");
+  map.querySelector("#apply").click();
+  map.querySelector("#cancel").click();
+  await wait(0);
+  assertExitPrompt(map, 2);
+  await click("取消");
+  assert.equal(display(), map);
+  assert.equal(location(), "冥界出口");
+  assert.equal(confirmCount(), 0);
+  map.querySelector("#apply").click();
+  await click("离开冥界");
+  assert.equal(map.isConnected, false);
+  assert.equal(game.currentScene, game.scene.home);
+  assert.equal(misc[ticket], 2);
+
+  await enter(1);
+  map = display();
+  map.querySelector("#cancel").click();
+  await wait(0);
+  assertExitPrompt(map, 1);
+  await click("取消");
+  assert.equal(display(), map);
+  assert.equal(location(), "聚会场所");
+  map.querySelector("#cancel").click();
+  await click("离开冥界");
+  assert.equal(map.isConnected, false);
+  assert.equal(game.currentScene, game.scene.home);
+  assert.equal(misc[ticket], 1);
+
+  game.closeAllDisplays();
+  await game.handlers.open_activity_list();
+  display().querySelector("#cancel").click();
+  assert.equal(confirmCount(), 0);
+  assert.equal(game.currentScene, game.scene.home);
+}
+
+async function verifySaveFiles(s, language) {
   const { window } = s;
+  const { document } = window;
+  const host = s.frame.pocketHost;
   const game = s.evaluate("App");
+  const words = (text) => game.translateText(text, { protectExactName: false });
+  const original = structuredClone(s.data);
+  const petName = "Save  <em> & ◆";
+  const display = () => game.getCurrentDisplay();
+  async function click(source, panel = display()) {
+    const button = [...panel.querySelectorAll("button")].find(
+      (element) => element.textContent.trim() === words(source),
+    );
+    assert.ok(button, language + " " + source);
+    button.click();
+    await wait(0);
+  }
   game.closeAllDisplays();
   game.handlers.open_settings();
   await wait(0);
-  const settings = game.getCurrentDisplay();
-  const saveManagement = [...settings.querySelectorAll("button")].find(
-    (button) => button.textContent.trim() === "存档管理",
+  await click(
+    language === "en"
+      ? s.evaluate('ellipsis("save management")')
+      : "save management",
   );
-  assert.ok(saveManagement);
-  saveManagement.click();
-  await wait(0);
-  const menu = game.getCurrentDisplay();
+  const menu = display();
   const input = menu.querySelector("input[type=file]");
   const exportButton = menu.querySelector(".fa-upload").closest("button");
-  assert.ok(input);
-  assert.equal(menu.querySelector(".fa-copy"), null);
-  assert.equal(menu.querySelectorAll("button:not(.back-btn)").length, 2);
-
-  let exportedBlob;
+  assert.equal(input.closest("label").textContent, words("Import"));
+  assert.equal(exportButton.textContent.trim(), words("Export"));
+  let exported, filename;
   window.URL.createObjectURL = (blob) => {
-    exportedBlob = blob;
+    exported = blob;
     return "blob:local-save";
   };
   window.URL.revokeObjectURL = () => {};
-  let filename;
   window.HTMLAnchorElement.prototype.click = function () {
     filename = this.download;
   };
   exportButton.click();
   await wait(0);
   assert.match(filename, /\.tws$/u);
-  assert.ok(exportedBlob.size > 0);
+  assert.ok(exported.size > 0);
+  assert.equal(document.querySelector(".screen-wrapper .popup"), null);
 
-  const file = new window.File([exportedBlob], filename);
+  game.importSaveCode("save:%:endsave");
+  await wait(0);
+  const damaged = document.querySelector(".screen-wrapper .popup");
+  assert.equal(damaged.textContent.trim(), words("Save file is corrupted"));
+  damaged.close();
+  assert.deepEqual(s.data, original);
+
+  const code = await game.getSaveCode({
+    ...original,
+    user_id: "other",
+    pet: { ...original.pet, name: petName, nameOrigin: "player" },
+  });
+  const file = new window.File([code], filename);
   Object.defineProperty(input, "files", { value: [file] });
-  input.dispatchEvent(new window.Event("change"));
-  for (
-    let attempt = 0;
-    attempt < 10 && !game.getCurrentDisplay()?.matches(".confirm");
-    attempt++
-  ) {
-    await wait(10);
-  }
-  const importPrompt = game.getCurrentDisplay();
-  assert.ok(importPrompt.matches(".confirm"));
-  assert.match(importPrompt.textContent, /小安/u);
-  assert.ok(importPrompt.querySelector(".back-btn"));
+  const confirmImport = async () => {
+    input.dispatchEvent(new window.Event("change"));
+    for (
+      let attempt = 0;
+      attempt < 10 && !display()?.matches(".confirm");
+      attempt++
+    )
+      await wait(10);
+    assert.ok(display().querySelector("c-sprite"));
+    assert.equal(
+      display().querySelector(".pocket-dialog-pet-name").textContent,
+      petName,
+    );
+    await click("yes");
+    assert.equal(
+      display().querySelector(".pocket-dialog-pet-name").textContent,
+      petName,
+    );
+    await click("as active pet");
+    assert.equal(
+      display().querySelector(".surface-stylized").textContent.trim(),
+      words("Are you sure? This will <b>remove</b> your current pet").replace(
+        /<[^>]+>/gu,
+        "",
+      ),
+    );
+  };
+  await confirmImport();
+  await click("no");
+  assert.deepEqual(s.data, original);
   game.closeAllDisplays();
+  await confirmImport();
+  const write = host.write;
+  host.write = (next, confirmed) => {
+    assert.equal(confirmed, true);
+    return write(next);
+  };
+  await click("yes");
+  assert.equal(s.data.pet.name, petName);
+  const success = document.querySelector(".screen-wrapper .popup");
+  assert.equal(
+    success.textContent.trim(),
+    words("◆ is now your pet!").replace("◆", () => petName),
+  );
+  success.close();
+  assert.equal(s.restarts, 1);
+}
+
+async function verifySaveManagementTranslations() {
+  for (const language of Object.keys(locales)) {
+    await session(
+      {
+        media: true,
+        direct: language === "zh-CN" || language === "ja",
+        online: language !== "zh-CN" && language !== "ja",
+        language,
+        data: savedPet(Date.now()),
+      },
+      (s) => verifySaveFiles(s, language),
+    );
+  }
+  for (const failedSave of ["invalidSave", "saveLoadFailed"]) {
+    await session({ media: true, failedSave }, (s) => {
+      assert.equal(s.writes, 0);
+      assert.equal(
+        s.window.document.querySelector("#game-error p").textContent,
+        s.frame.pocketHost.t(failedSave),
+      );
+    });
+  }
 }
 
 async function verifyUnavailableCamera(s) {
@@ -2909,7 +5424,7 @@ async function verifyStageMissions(s) {
   const menu = missions.openMenu();
   await wait(0);
   const reward = [...menu.querySelectorAll("button")].find((button) =>
-    button.textContent.includes("在学校获得分数"),
+    button.textContent.includes("在学校获得点数"),
   );
   assert.ok(reward && !reward.disabled);
   reward.click();
@@ -3042,14 +5557,29 @@ async function verifyMenuTranslations(s) {
     [() => game.handlers.open_active_buffs("garden"), /当前没有花园增益/u],
     [
       () => game.handlers.open_plant_stats(plant),
-      /距离下次生长：.*已缺水.*距离枯萎：/su,
+      /距离下次生长：.*已缺水.*距离枯死：/su,
     ],
-    [() => game.handlers.open_decoration_overlay_list(), /绿叶.*切换/su],
   ]) {
     game.closeAllDisplays();
     open();
     await wait(0);
     assert.match(game.getCurrentDisplay().textContent, expected);
+  }
+
+  const petName = game.petDefinition.name;
+  try {
+    for (const [name, open, expected] of [
+      ["Snowy Stars", "open_background_pattern_list", /雪与星.*切换/su],
+      ["Patchy", "open_decoration_overlay_list", /斑驳叶片.*切换/su],
+    ]) {
+      game.petDefinition.name = name;
+      game.closeAllDisplays();
+      const slider = game.handlers[open]();
+      await wait(0);
+      assert.match(slider.textContent, expected);
+    }
+  } finally {
+    game.petDefinition.name = petName;
   }
 
   game.closeAllDisplays();
@@ -3114,6 +5644,976 @@ function savedPet(lastTime, stats = {}) {
       stats: { is_egg: false, current_hunger: 80, current_fun: 60, ...stats },
     },
   };
+}
+
+async function verifyGenderRules() {
+  const now = Date.now();
+  const legacy = savedPet(now, { is_egg: true, gender: "genderless" });
+  legacy.settings.genderedPets = false;
+  const friend = {
+    name: "Friend",
+    sprite: "resources/img/character/chara_133b.png",
+    petId: "saved-friend",
+    stats: { gender: "invalid", player_friendship: 75 },
+  };
+  legacy.pet.friends = [friend];
+  legacy.pet.family = [
+    [{ ...friend, stats: { gender: "venus" } }, { name: "Ancestor" }],
+  ];
+  legacy.pet.deceasedPredecessors = [
+    { name: "Predecessor", family: legacy.pet.family },
+  ];
+
+  const model = loadOfflinePet();
+  const restore = (data, time = now) =>
+    model.restore(data, time, { offline: false });
+  const { pet } = await restore(legacy);
+  assert.match(pet.stats.gender, /^(mars|venus)$/);
+  assert.equal(pet.friends[0].stats.gender, "venus");
+  assert.equal(pet.friends[0].stats.player_friendship, 75);
+  assert.equal(pet.deceasedPredecessors[0].family[0][0].stats.gender, "venus");
+  assert.match(pet.deceasedPredecessors[0].stats.gender, /^(mars|venus)$/);
+  assert.deepEqual(pet, (await restore(legacy, now + 1000)).pet);
+  assert.equal(legacy.pet.stats.gender, "genderless");
+  assert.equal(legacy.pet.deceasedPredecessors[0].stats, undefined);
+
+  const noIds = structuredClone(legacy);
+  const friendCopy = {
+    ...friend,
+    petId: undefined,
+    birthday: now - 1000,
+    stats: { gender: "mars", player_friendship: 75 },
+  };
+  const familyCopy = {
+    ...friendCopy,
+    birthday: new Date(friendCopy.birthday).toISOString(),
+    stats: {},
+  };
+  noIds.pet.friends = [friendCopy];
+  noIds.pet.family = [[familyCopy]];
+  const linked = (await restore(noIds)).pet;
+  assert.equal(
+    linked.family[0][0].stats.gender,
+    "mars",
+    "Recognize copies in pre-ID saves",
+  );
+  const versionOne = structuredClone(noIds);
+  versionOne.settings.genderVersion = 1;
+  versionOne.pet.friends[0].petId = linked.friends[0].petId;
+  versionOne.pet.family[0][0].stats.gender = "venus";
+  assert.equal(
+    (await restore(versionOne)).pet.family[0][0].stats.gender,
+    "mars",
+  );
+  assert.equal(
+    model.migrateGenderSettings(versionOne.settings).genderedPets,
+    false,
+  );
+  assert.equal(
+    model.migrateGenderSettings(versionOne.settings).genderVersion,
+    2,
+  );
+  const ambiguous = structuredClone(noIds);
+  ambiguous.pet.friends[0].petId = "friend-one";
+  ambiguous.pet.friends.push({
+    ...friendCopy,
+    petId: "friend-two",
+    stats: { gender: "venus" },
+  });
+  assert.deepEqual(
+    Array.from(
+      (await restore(ambiguous)).pet.friends,
+      (item) => item.stats.gender,
+    ),
+    ["mars", "venus"],
+  );
+
+  let saved;
+  await session({ media: true, direct: true, data: legacy }, async (s) => {
+    const { App, Activities, PetDefinition } = s.evaluate(
+      "({ App, Activities, PetDefinition })",
+    );
+    const current = App.petDefinition;
+    const [partner] = current.friends;
+    assert.equal(App.settings.genderedPets, true);
+    assert.equal(current.stats.is_egg, true);
+    assert.equal(current.restrictPartnerGender, undefined);
+    current.stats.gender = "venus";
+    assert.equal(App.canPair(partner), true, "The old egg is exempt");
+    assert.equal(Activities.findParkPartner(current), undefined);
+    assert.match(App.getPetGenderIcon(partner), /雌性宠物/u);
+    assert.equal(current.serializeStats(true).friends[0].stats.gender, "venus");
+    assert.equal(
+      current.serializeStats(true).family[0][0].stats.gender,
+      "venus",
+    );
+
+    const child = App.getPetDefFromParents(current, partner);
+    assert.equal(child.restrictPartnerGender, true);
+    assert.match(child.stats.gender, /^(mars|venus)$/);
+    assert.equal(child.family.at(-1)[0].stats.gender, "venus");
+
+    current.lifeStage = PetDefinition.LIFE_STAGE.adult;
+    current.restrictPartnerGender = true;
+    assert.equal(App.canPair(partner), false);
+    partner.lifeStage = PetDefinition.LIFE_STAGE.adult;
+    for (const [family, message] of [
+      [false, "目前没有符合后代预览性别条件的好友。"],
+      [true, "目前没有符合后代预览条件的好友。"],
+    ]) {
+      partner.stats.is_player_family = family;
+      App.handlers.open_fortune_teller();
+      const preview = [
+        ...App.getCurrentDisplay().querySelectorAll("button"),
+      ].find((button) =>
+        button.textContent.includes(
+          App.translateText("Offspring with ...", { protectExactName: false }),
+        ),
+      );
+      assert.ok(preview);
+      preview.click();
+      await wait(0);
+      const popup = s.window.document.querySelector(".screen-wrapper .popup");
+      assert.equal(popup.textContent.trim(), message);
+      popup.close();
+      App.closeAllDisplays();
+    }
+    const match = Activities.findParkPartner(current);
+    assert.equal(match.stats.gender, "mars");
+    assert.equal(match.lifeStage, PetDefinition.LIFE_STAGE.adult);
+    assert.equal(App.canPair(match), true);
+    current.addFriend(match, 1);
+    assert.equal(
+      Activities.findParkPartner(current),
+      undefined,
+      "Low friendship still counts as an available match",
+    );
+    Activities.wedding(partner);
+    assert.equal(App.petDefinition, current);
+    assert.match(
+      s.window.document.querySelector(".screen-wrapper .popup").textContent,
+      /才能结婚/u,
+    );
+    assert.notEqual(App.currentScene, App.scene.wedding);
+
+    current.stats.gender = "genderless";
+    assert.equal(App.canPair(match), false);
+    assert.equal(Activities.findParkPartner(current), undefined);
+    App.settings.genderedPets = false;
+    assert.equal(App.canPair(partner), true);
+    assert.equal(App.getPetGenderIcon(partner), "");
+    assert.ok(await App.save(false, true));
+    saved = s.data;
+    App.transferAndGetFreshEgg();
+    assert.equal(App.petDefinition.restrictPartnerGender, true);
+    assert.match(App.petDefinition.stats.gender, /^(mars|venus)$/);
+    assert.equal(
+      App.petDefinition.deceasedPredecessors.at(-1).stats.gender,
+      "genderless",
+    );
+  });
+  await session({ media: true, direct: true, data: saved }, async (s) => {
+    const App = s.evaluate("App");
+    assert.equal(App.settings.genderedPets, false);
+    assert.equal(App.petDefinition.restrictPartnerGender, true);
+    assert.equal(
+      App.petDefinition.stats.gender,
+      "genderless",
+      "Keep an explicit choice after migration",
+    );
+    const [partner] = App.petDefinition.friends;
+    assert.equal(partner.stats.gender, "venus");
+    App.settings.genderedPets = true;
+    assert.equal(App.canPair(partner), false);
+  });
+  await session({ media: true, direct: true }, async (s) => {
+    const { App, PetDefinition } = s.evaluate("({ App, PetDefinition })");
+    const egg = App.petDefinition;
+    assert.equal(App.settings.genderedPets, true);
+    assert.equal(egg.restrictPartnerGender, true);
+    assert.match(egg.stats.gender, /^(mars|venus)$/);
+    const fixedRole = { sprite: egg.sprite, name: "Fixed role" };
+    const first = new PetDefinition(fixedRole);
+    assert.equal(first.stats.gender, new PetDefinition(fixedRole).stats.gender);
+  });
+}
+
+async function verifyRandomEvolution() {
+  const now = Date.now();
+  const changeButton = (menu) =>
+    [...menu.querySelectorAll("button")].find((button) =>
+      button.textContent.includes("修改宿命"),
+    );
+  const legacy = savedPet(now, { gold: 1000 });
+  let unnamedWeddingEgg;
+  legacy.pet.friends = [
+    {
+      ...legacy.pet,
+      name: "Friend",
+      sprite: "resources/img/character/chara_134b.png",
+    },
+  ];
+  await session({ media: true, direct: true, data: legacy }, async (s) => {
+    const { App, Activities, PetDefinition } = s.evaluate(
+      "({ App, Activities, PetDefinition })",
+    );
+    const parent = App.petDefinition;
+    const [partner] = parent.friends;
+    assert.equal(parent.evolutionMode, "classic");
+    assert.equal(App.settings.evolutionMode, "random");
+    assert.ok(partner.petId, "Old friends receive a stable identity");
+    const expectedBaby = PetDefinition.getOffspringSprite(parent, partner);
+    const chooseMode = (label) => {
+      App.closeAllDisplays();
+      App.handlers.open_settings();
+      const settings = App.getCurrentDisplay();
+      const evolutionRules = [...settings.querySelectorAll("button")].find(
+        (button) => button.textContent.trim() === "进化规则",
+      );
+      assert.ok(evolutionRules && !evolutionRules.disabled);
+      evolutionRules.click();
+      const menu = App.getCurrentDisplay();
+      const choice = [...menu.querySelectorAll("button")].find(
+        (button) => button.textContent === label,
+      );
+      assert.ok(choice && !choice.disabled);
+      choice.click();
+      const confirm = App.getCurrentDisplay();
+      assert.match(confirm.textContent, /从下一个蛋开始生效/u);
+      confirm.querySelector(".buttons-container button").click();
+      App.closeAllDisplays();
+    };
+    chooseMode("经典进化");
+    assert.equal(App.settings.evolutionMode, "classic");
+    chooseMode("随机进化");
+    assert.equal(App.settings.evolutionMode, "random");
+    assert.equal(parent.evolutionMode, "classic");
+    const timeout = s.window.setTimeout;
+    const foam = Activities.task_foam;
+    let deliverEgg, finishFoam;
+    s.window.setTimeout = (callback, delay, ...args) => {
+      if (delay !== 18000) return timeout(callback, delay, ...args);
+      deliverEgg = () => callback(...args);
+      return 0;
+    };
+    Activities.task_foam = (middle, end) => {
+      finishFoam = end;
+      middle();
+    };
+    try {
+      Activities.wedding(partner);
+      assert.equal(typeof deliverEgg, "function");
+      deliverEgg();
+    } finally {
+      s.window.setTimeout = timeout;
+      Activities.task_foam = foam;
+    }
+    const egg = App.petDefinition;
+    assert.equal(egg.sprite, expectedBaby);
+    assert.equal(egg.evolutionMode, "random");
+    assert.notEqual(egg.petId, parent.petId);
+    App.pet.handleEgg();
+    assert.equal(
+      s.window.document.querySelector(".screen-wrapper input"),
+      null,
+    );
+    unnamedWeddingEgg = structuredClone(s.data);
+    assert.equal(unnamedWeddingEgg.pet.stats.egg_hatch_at, null);
+    finishFoam();
+    App.pet.handleEgg();
+    assert.equal(
+      s.window.document.querySelectorAll(".screen-wrapper input").length,
+      1,
+    );
+  });
+  await session(
+    { media: true, direct: true, data: unnamedWeddingEgg },
+    async (s) => {
+      const App = s.evaluate("App");
+      App.closeAllDisplays();
+      App.pet.handleEgg();
+      await wait(0);
+      assert.match(App.getCurrentDisplay().textContent, /给新宠物蛋起个名字/u);
+      assert.equal(App.pet.stats.egg_hatch_at, null);
+      App.pet.handleEgg();
+      assert.equal(
+        s.window.document.querySelectorAll(".screen-wrapper input").length,
+        1,
+      );
+    },
+  );
+
+  const randomAdult = structuredClone(legacy);
+  randomAdult.pet.petId = "adult-test";
+  randomAdult.pet.evolutionMode = "random";
+  randomAdult.pet.stats.gold = 1200;
+  let afterPreview, afterChange;
+  await session({ media: true, direct: true, data: randomAdult }, async (s) => {
+    const { App, Activities, PocketPetOffline } = s.evaluate(
+      "({ App, Activities, PocketPetOffline })",
+    );
+    const PetDefinition = s.evaluate("PetDefinition");
+    const pet = App.petDefinition;
+    const [partner] = pet.friends;
+    const preview = App.offspringShape(pet, partner);
+    partner.name = "Renamed";
+    partner.sprite = "resources/img/character/chara_379b.png";
+    partner.prepareSprite();
+    assert.equal(App.offspringShape(pet, partner), preview);
+    const otherPartner = new PetDefinition({
+      name: "Another friend",
+      sprite: partner.sprite,
+    });
+    pet.addFriend(otherPartner, 90);
+    const initial = structuredClone(pet.evolutionFate);
+    assert.equal(initial.candidates.length, 1);
+
+    const openFortune = () => {
+      App.closeAllDisplays();
+      return App.handlers.open_fortune_teller();
+    };
+    const reveals = [];
+    Activities.goToFortuneTeller = (friend, candidates) => {
+      reveals.push({ friend, candidates: Array.from(candidates) });
+    };
+    const confirmPurchase = async () => {
+      const button = App.getCurrentDisplay().querySelector(
+        ".buttons-container button",
+      );
+      assert.match(button.textContent, /100/u);
+      button.click();
+      await wait(0);
+    };
+    const verifyDirectReplay = (open) => {
+      const before = reveals.length;
+      open();
+      assert.equal(reveals.length, before + 1);
+      assert.equal(
+        s.window.document.querySelector(".screen-wrapper .confirm"),
+        null,
+      );
+    };
+    const openEvolutionPreview = () =>
+      openFortune().querySelector("button:not(.back-btn)").click();
+    const unviewedMenu = openFortune();
+    assert.ok(changeButton(unviewedMenu).disabled);
+    changeButton(unviewedMenu).click();
+    assert.equal(App.getCurrentDisplay(), unviewedMenu);
+    await App.handlers.change_evolution_fate(pet, pet.lifeStage);
+    assert.equal(pet.stats.gold, 1200);
+    assert.deepEqual(structuredClone(pet.evolutionFate), initial);
+    assert.equal(reveals.length, 0);
+
+    openEvolutionPreview();
+    App.getCurrentDisplay()
+      .querySelector(".buttons-container .back-btn")
+      .click();
+    assert.ok(changeButton(App.getCurrentDisplay()).disabled);
+
+    const { pocketHost } = s.frame;
+    const write = pocketHost.write;
+    const gate = Promise.withResolvers();
+    const funBeforePurchase = pet.stats.current_fun;
+    pet.traits.push("shopaholic");
+    pocketHost.write = (_data, confirmed) => {
+      assert.equal(confirmed, true);
+      return gate.promise;
+    };
+    openEvolutionPreview();
+    assert.equal(pet.stats.gold, 1200);
+    assert.equal(reveals.length, 0);
+    await confirmPurchase();
+    assert.equal(reveals.length, 0, "Do not show the fortune before saving");
+    assert.equal(s.data.pet.stats.gold, 1200);
+    assert.ok(changeButton(openFortune()).disabled);
+    gate.reject(Error("test fortune commit failure"));
+    await wait(0);
+    assert.equal(pet.stats.gold, 1200);
+    assert.equal(pet.stats.current_fun, funBeforePurchase);
+    assert.equal(pet.fortuneViews, undefined);
+    assert.equal(reveals.length, 0);
+    assert.ok(changeButton(openFortune()).disabled);
+    pet.traits.pop();
+    pocketHost.write = write;
+    openEvolutionPreview();
+    await confirmPurchase();
+    assert.equal(pet.stats.gold, 1100);
+    assert.equal(changeButton(openFortune()).disabled, false);
+    afterPreview = structuredClone(s.data);
+    verifyDirectReplay(openEvolutionPreview);
+    assert.equal(pet.stats.gold, 1100);
+    assert.deepEqual(reveals[0], reveals[1]);
+
+    const openOffspringPreview = (friend, freeReplay = false) => {
+      const menu = openFortune();
+      const translated = App.translateText("Offspring with ...", {
+        protectExactName: false,
+      });
+      const offspring = [...menu.querySelectorAll("button")].find(
+        (button) => button.textContent.trim() === translated,
+      );
+      assert.ok(offspring);
+      offspring.click();
+      const option = [
+        ...App.getCurrentDisplay().querySelectorAll("button"),
+      ].find((button) => button.textContent.includes(friend.name));
+      assert.ok(option);
+      assert.equal(
+        option.querySelector("small")?.textContent,
+        freeReplay ? "免费重播" : undefined,
+      );
+      option.click();
+    };
+    openOffspringPreview(partner);
+    assert.equal(pet.stats.gold, 1100);
+    await confirmPurchase();
+    assert.equal(pet.stats.gold, 1000);
+    verifyDirectReplay(() => openOffspringPreview(partner, true));
+    assert.equal(pet.stats.gold, 1000);
+    assert.deepEqual(reveals[2], reveals[3]);
+    assert.deepEqual(reveals[3].candidates, [preview]);
+    openOffspringPreview(otherPartner);
+    await confirmPurchase();
+    assert.equal(pet.stats.gold, 900);
+    assert.deepEqual(structuredClone(pet.evolutionFate), initial);
+
+    const views = pet.fortuneViews;
+    pet.fortuneViews = { offspring: views.offspring };
+    assert.ok(changeButton(openFortune()).disabled);
+    pet.fortuneViews = views;
+
+    pocketHost.write = (data, confirmed) => {
+      if (confirmed) return Promise.reject(Error("test save conflict"));
+      return write(data);
+    };
+    await App.handlers.change_evolution_fate(pet, pet.lifeStage);
+    assert.equal(pet.stats.gold, 900);
+    assert.deepEqual(structuredClone(pet.evolutionFate), initial);
+    pocketHost.write = write;
+
+    pet.traits.push("moneySaver");
+    PocketPetOffline.drawEvolutionFate = () => ({
+      ...pet.evolutionFate,
+      changed: true,
+    });
+    changeButton(openFortune()).click();
+    const accept = App.getCurrentDisplay().querySelector(
+      ".buttons-container button",
+    );
+    accept.click();
+    await wait(0);
+    assert.equal(
+      pet.stats.gold,
+      600,
+      "An identical result still costs 300 coins",
+    );
+    assert.equal(pet.evolutionFate.changed, true);
+    assert.deepEqual(
+      Array.from(pet.evolutionFate.candidates),
+      initial.candidates,
+    );
+    assert.equal(
+      reveals.length,
+      6,
+      "The new result is shown without a second purchase",
+    );
+    const usedButton = changeButton(openFortune());
+    assert.ok(usedButton.disabled);
+    assert.match(usedButton.textContent, /已使用/u);
+    verifyDirectReplay(openEvolutionPreview);
+    assert.deepEqual(reveals[5], reveals[6]);
+    await App.handlers.change_evolution_fate(pet, pet.lifeStage);
+    assert.equal(pet.stats.gold, 600);
+    afterChange = structuredClone(s.data);
+    assert.equal(App.getPetDefFromParents(pet, partner).sprite, preview);
+  });
+  await session(
+    { media: true, direct: true, data: afterPreview },
+    ({ evaluate }) => {
+      const App = evaluate("App");
+      App.closeAllDisplays();
+      assert.equal(
+        changeButton(App.handlers.open_fortune_teller()).disabled,
+        false,
+      );
+    },
+  );
+  await session(
+    { media: true, direct: true, data: afterChange },
+    ({ evaluate }) => {
+      const { App, Activities } = evaluate("({ App, Activities })");
+      const pet = App.petDefinition;
+      assert.equal(pet.stats.gold, 600);
+      assert.deepEqual(
+        structuredClone(pet.evolutionFate),
+        afterChange.pet.evolutionFate,
+      );
+      assert.deepEqual(
+        structuredClone(pet.fortuneViews),
+        afterChange.pet.fortuneViews,
+      );
+      let played;
+      Activities.goToFortuneTeller = (_partner, candidates) => {
+        played = Array.from(candidates);
+      };
+      const replay = App.handlers
+        .open_fortune_teller()
+        .querySelector("button:not(.back-btn)");
+      assert.match(replay.textContent, /免费重播/u);
+      replay.click();
+      assert.deepEqual(played, afterChange.pet.evolutionFate.candidates);
+      assert.equal(App.getCurrentDisplay(), undefined);
+      assert.equal(pet.stats.gold, 600);
+    },
+  );
+
+  const young = savedPet(now, { current_care: 2, gold: 200 });
+  young.settings.skillsAffectingEvolution = false;
+  Object.assign(young.pet, {
+    petId: "baby-test",
+    evolutionMode: "random",
+    sprite: "resources/img/character/chara_1b.png",
+  });
+  await session(
+    { media: true, direct: true, data: young },
+    async ({ evaluate }) => {
+      const {
+        App,
+        Activities,
+        PocketPetOffline: model,
+        PetDefinition,
+      } = evaluate("({ App, Activities, PocketPetOffline, PetDefinition })");
+      const pet = App.petDefinition;
+      const forecast = structuredClone(young);
+      forecast.settings.automaticAging = true;
+      Activities.goToFortuneTeller = () => {};
+      const revealNext = () => {
+        App.handlers
+          .open_fortune_teller()
+          .querySelector("button:not(.back-btn)")
+          .click();
+        return App.getCurrentDisplay().querySelector(
+          ".buttons-container button",
+        );
+      };
+      revealNext().click();
+      await wait(0);
+      assert.equal(pet.stats.gold, 100);
+      const dead = structuredClone(young);
+      dead.pet.birthday = now - 10 * 86_400_000;
+      dead.pet.stats.is_dead = true;
+      const changed = model.drawEvolutionFate(
+        dead.pet,
+        PetDefinition.LIFE_STAGE.baby,
+        true,
+      );
+      dead.pet.evolutionFate = structuredClone(changed);
+      for (const automaticAging of [false, true]) {
+        dead.settings.automaticAging = automaticAging;
+        const restored = await model.restore(dead, now, { offline: false });
+        assert.equal(restored.pet.sprite, dead.pet.sprite);
+        assert.equal(restored.pet.lastBirthday, dead.pet.lastBirthday);
+        assert.equal(restored.pet.stats.is_dead, true);
+        assert.deepEqual(
+          structuredClone(restored.pet.evolutionFate),
+          dead.pet.evolutionFate,
+        );
+        assert.equal(
+          model.evolveChoices(restored.pet, dead.settings, () => 0),
+          false,
+        );
+        restored.pet.stats.is_dead = false;
+        assert.deepEqual(
+          Array.from(model.evolveChoices(restored.pet, dead.settings, () => 0)),
+          [changed.candidates[1]],
+        );
+      }
+      let totalHours = 0;
+      for (const [step, hours] of [24, 36, 48, 336].entries()) {
+        const choices = pet.getPossibleEvolutions(false, true);
+        const count = step === 3 ? 1 : 3;
+        assert.equal(choices.length, count);
+        assert.equal(new Set(choices).size, count);
+        const next = choices[count === 1 ? 0 : 1];
+        totalHours += hours;
+        const restored = await model.restore(
+          forecast,
+          now + totalHours * 3_600_000 + 1,
+          { offline: false },
+        );
+        assert.equal(restored.pet.sprite, next);
+        assert.ok(pet.ageUp());
+        assert.equal(pet.sprite, restored.pet.sprite);
+        assert.equal(pet.lifeStage, PetDefinition.getLifeStage(next));
+        if (step === 0) {
+          assert.ok(changeButton(App.handlers.open_fortune_teller()).disabled);
+          App.closeAllDisplays();
+          assert.match(revealNext().textContent, /100/u);
+          App.closeAllDisplays();
+        }
+        assert.equal(
+          pet.evolutionFate?.changed,
+          step === 3 ? undefined : false,
+        );
+      }
+      assert.equal(pet.lifeStage, PetDefinition.LIFE_STAGE.elder);
+    },
+  );
+}
+
+async function verifyEvolutionContinuity() {
+  const now = Date.now();
+  const hour = 3_600_000;
+  const saved = savedPet(now, { gold: 250 });
+  saved.settings.evolutionMode = "random";
+  await session({ media: true, direct: true, data: saved }, async (s) => {
+    const {
+      App,
+      Activities,
+      PocketPetOffline: model,
+    } = s.evaluate("({ App, Activities, PocketPetOffline })");
+    const host = s.frame.pocketHost;
+    const write = host.write;
+    const gate = Promise.withResolvers();
+    let reveals = 0;
+    Activities.goToFortuneTeller = () => {
+      reveals++;
+    };
+    host.write = (data, confirmed, fallback) => {
+      if (confirmed) return gate.promise.then(() => write(data));
+      if (fallback)
+        return gate.promise.then(() => {
+          write(data);
+          return data;
+        });
+      return write(data);
+    };
+    App.handlers
+      .open_fortune_teller()
+      .querySelector("button:not(.back-btn)")
+      .click();
+    App.getCurrentDisplay().querySelector(".buttons-container button").click();
+    App.closeAllDisplays();
+    const settings = App.handlers.open_evolution_settings();
+    const classic = [...settings.querySelectorAll("button")].find(
+      (button) => button.textContent === "经典进化",
+    );
+    classic.click();
+    App.getCurrentDisplay().querySelector(".buttons-container button").click();
+    const newSettings = App.getCurrentDisplay();
+    s.frame.pocketGame.save();
+    assert.equal(s.data.settings.evolutionMode, "random");
+    gate.resolve();
+    await wait(0);
+    assert.equal(s.data.settings.evolutionMode, "classic");
+    assert.equal(s.data.pet.stats.gold, 150);
+    assert.equal(App.getCurrentDisplay(), newSettings);
+    assert.equal(reveals, 0);
+
+    host.write = write;
+    const imported = savedPet(now);
+    imported.pet.birthday = now - 18 * 24 * hour;
+    await App.loadFromJson(imported, []);
+    assert.equal(s.data.pet.birthday, imported.pet.birthday);
+    assert.ok(s.data.last_time >= now);
+    assert.ok(
+      model.nextBirthday(model.lifeStages.adult, s.data.pet.birthday) -
+        s.data.last_time <=
+        12 * hour,
+    );
+    assert.ok(
+      model.nextBirthday(model.lifeStages.adult, s.data.pet.birthday) >
+        s.data.last_time,
+    );
+
+    const dying = savedPet(now, {
+      current_health: 0,
+      current_fun: 0,
+      current_hunger: 0,
+      current_cleanliness: 0,
+      current_death_tick: 1,
+      death_tick_rate: 1,
+    });
+    dying.settings.automaticAging = true;
+    Object.assign(dying.pet, {
+      sprite: "resources/img/character/chara_1b.png",
+      birthday: now - 23 * hour,
+      evolutionMode: "random",
+      petId: "offline-dying",
+    });
+    const restored = await model.restore(dying, now + 2 * hour);
+    assert.equal(restored.pet.stats.is_dead, true);
+    assert.equal(restored.pet.sprite, dying.pet.sprite);
+    assert.equal(restored.evolvedSprites.length, 0);
+
+    const neglected = structuredClone(dying);
+    neglected.settings.skillsAffectingEvolution = false;
+    neglected.pet.birthday = now - 24 * hour + 1000;
+    Object.assign(neglected.pet.stats, { current_care: 3, death_tick_rate: 0 });
+    const firstBranch = model.drawEvolutionFate(
+      neglected.pet,
+      model.lifeStages.baby,
+      false,
+    ).candidates[0];
+    const afterBirthday = await model.restore(neglected, now + 2000);
+    assert.equal(afterBirthday.pet.stats.current_care, 1);
+    assert.equal(afterBirthday.pet.sprite, firstBranch);
+  });
+
+  const growing = savedPet(now - 5 * 24 * hour, {
+    current_care: 2,
+    is_at_vacation: true,
+  });
+  growing.settings = { automaticAging: true, skillsAffectingEvolution: false };
+  Object.assign(growing.pet, {
+    sprite: "resources/img/character/chara_1b.png",
+    evolutionMode: "random",
+    petId: "offline-collection",
+  });
+  await session({ media: true, direct: true, data: growing }, async (s) => {
+    const {
+      App,
+      PocketPetOffline: model,
+      PetDefinition,
+    } = s.evaluate("({ App, PocketPetOffline, PetDefinition })");
+    const restored = await model.restore(growing, now);
+    assert.deepEqual(
+      Array.from(restored.evolvedSprites, model.getLifeStage),
+      [0.5, 1, 2],
+    );
+    assert.equal(App.petDefinition.sprite, restored.pet.sprite);
+    for (const sprite of restored.evolvedSprites) {
+      assert.ok(App.getEvent(`ch_unl_${PetDefinition.getCharCode(sprite)}`));
+    }
+  });
+}
+
+async function verifyPendingLetter() {
+  const now = Date.now();
+  const data = savedPet(now);
+  const pending = { time: now - 7 * 60 * 60 * 1000, rating: 3 };
+  const { sprite, birthday, lastBirthday } = data.pet;
+  data.pet.friends = [
+    {
+      name: "Garden",
+      sprite,
+      birthday,
+      lastBirthday,
+      stats: { player_friendship: 50, player_sent_letter: pending },
+    },
+  ];
+  await session(
+    { media: true, direct: true, language: "zh-HK", data },
+    async (s) => {
+      const { App, Activities, PocketHost } = s.evaluate(
+        "({ App, Activities, PocketHost })",
+      );
+      const [friend] = App.petDefinition.friends;
+      assert.deepEqual({ ...friend.stats.player_sent_letter }, pending);
+      assert.equal(PocketHost.words.letterCorpus.labels.公交车, "巴士");
+
+      let deliver;
+      let gifts = 0;
+      App.time = 31_000;
+      App.canProceed = (key) => key === "get_letter_response";
+      s.window.setTimeout = (callback) => {
+        deliver = callback;
+      };
+      App.queueEvent = (callback, key) => {
+        assert.equal(key, "get_friend_letter");
+        callback();
+      };
+      Activities.getMail = ({ onEndFn }) => onEndFn();
+      Activities.openGenericGift = ({ onMiddle }) => onMiddle();
+      App.pullFromPool = (pool) => {
+        assert.ok(pool.length > 0);
+        gifts++;
+      };
+      App.onPeriodicUpdate();
+      assert.equal(typeof deliver, "function");
+      deliver();
+      await wait(0);
+      assert.equal(friend.stats.player_sent_letter, false);
+      assert.ok(friend.stats.player_friendship > 50);
+      const reply = s.window.document.querySelector(".screen-wrapper .letter");
+      assert.match(reply.querySelector("span").textContent, /\p{Script=Han}/u);
+      reply.querySelector("button").click();
+      assert.equal(gifts, 1);
+    },
+  );
+}
+
+async function verifyLocalizedNames() {
+  const data = savedPet(Date.now());
+  const { sprite, birthday, lastBirthday } = data.pet;
+  const friend = (name, stats, nameOrigin) => ({
+    name,
+    sprite,
+    birthday,
+    lastBirthday,
+    stats,
+    nameOrigin,
+  });
+  data.pet.name = "Daisychu";
+  data.pet.friends = [
+    friend("Bellatchi", { player_friendship: 62 }),
+    friend("Bellachi", { player_friendship: 23 }),
+    friend("Alancho", { player_friendship: 10 }),
+    friend("Daisychu", { is_player_family: true }),
+    friend("Emilyko", { player_friendship: 10 }, "player"),
+    friend("Janetchi", { player_friendship: 49 }, "companion"),
+  ];
+
+  let saved;
+  await session({ media: true, direct: true, data }, async (s) => {
+    const game = s.evaluate("App");
+    const pet = game.petDefinition;
+    const resolve = game.getPetDisplayName;
+    assert.equal(resolve(pet), "Daisychu", "Preserve the legacy player's name");
+    assert.deepEqual([...pet.friends].map(resolve), [
+      "贝拉奇",
+      "贝拉奇",
+      "Alancho",
+      "Daisychu",
+      "Emilyko",
+      "简奇",
+    ]);
+    assert.deepEqual(
+      [...pet.friends].slice(0, 2).map((def) => def.getFriendship()),
+      [62, 23],
+    );
+    const duplicate = s
+      .evaluate("new PetDefinition()")
+      .loadStats(data.pet.friends[0]);
+    assert.equal(pet.addFriend(duplicate, 1), false);
+
+    game.handlers.open_friends_list();
+    await wait(0);
+    const buttons = () => [
+      ...game.getCurrentDisplay().querySelectorAll("button"),
+    ];
+    const sameNames = buttons().filter(
+      (button) => button.textContent.trim() === "贝拉奇",
+    );
+    assert.equal(sameNames.length, 2);
+    sameNames[0].click();
+    await wait(0);
+    buttons()
+      .find(
+        (button) =>
+          button.textContent.trim() === game.translateText("Friend profile"),
+      )
+      .click();
+    await wait(0);
+    const profile = game.getCurrentDisplay();
+    assert.equal(
+      profile.querySelector('span.ellipsis[translate="no"]').textContent,
+      "贝拉奇",
+    );
+    assert.equal(
+      profile.querySelector('small.ellipsis[translate="no"]').textContent,
+      "Bellatchi",
+    );
+    game.closeAllDisplays();
+
+    const jane = game.getRandomPetDef(undefined, 17501);
+    const janet = game.getRandomPetDef(undefined, 2199);
+    assert.equal(jane.name, "Janetchi");
+    assert.equal(janet.name, jane.name);
+    assert.deepEqual({ ...jane.nameParts }, { root: "Jane", suffix: "tchi" });
+    assert.deepEqual({ ...janet.nameParts }, { root: "Janet", suffix: "chi" });
+    assert.equal(resolve(jane), "简奇");
+    assert.equal(resolve(janet), "珍妮特奇");
+    assert.equal(
+      resolve({ ...janet, nameParts: { root: "Janet", suffix: "ko" } }),
+      "简奇",
+    );
+    for (const [name, expected] of [
+      ["Demetrachu", "德梅特拉丘"],
+      ["Kimberleechu", "金伯莉丘"],
+      ["Sibealchu", "西碧厄尔丘"],
+    ])
+      assert.equal(resolve({ name, nameOrigin: "companion" }), expected);
+
+    const janetWithSameSprite = s.evaluate("new PetDefinition()").loadStats({
+      ...janet.serializeStats(true),
+      sprite: jane.sprite,
+    });
+    assert.equal(pet.addFriend(jane, 31), true);
+    assert.equal(pet.addFriend(janetWithSameSprite, 46), true);
+    assert.equal(
+      pet.addFriend(game.getRandomPetDef(undefined, 17501), 1),
+      false,
+    );
+    const unmarked = s.evaluate("new PetDefinition()").loadStats({
+      name: jane.name,
+      sprite: jane.sprite,
+    });
+    assert.equal(pet.addFriend(unmarked, 1), false);
+
+    const animal = game.getRandomAnimalDef();
+    assert.match(resolve(animal), /\p{Script=Han}/u);
+    assert.deepEqual(
+      { ...animal.serialize().nameParts },
+      { root: animal.name, suffix: "" },
+    );
+
+    pet.nameOrigin = "companion";
+    pet.nameParts = { root: "Daisy", suffix: "chu" };
+    const submitName = (replacement) => {
+      game.handlers.show_set_pet_name_dialog();
+      const prompt = game.getCurrentDisplay();
+      const input = prompt.querySelector("input");
+      assert.equal(input.value, "黛西丘");
+      if (replacement) input.value = replacement;
+      prompt.querySelector(".buttons-container button").click();
+      game.closeAllDisplays();
+    };
+    submitName();
+    assert.equal(pet.name, "Daisychu");
+    assert.equal(resolve(pet), "黛西丘");
+    assert.equal(pet.nameParts.root, "Daisy");
+    submitName("Bellatchi");
+    assert.equal(resolve(pet), "Bellatchi");
+    s.frame.pocketGame.save();
+    saved = s.data;
+    assert.equal(saved.pet.name, "Bellatchi");
+    assert.equal(saved.pet.nameOrigin, "player");
+    assert.equal(saved.pet.nameParts, undefined);
+    assert.deepEqual(
+      saved.pet.friends.slice(0, 2).map((def) => def.name),
+      ["Bellatchi", "Bellachi"],
+    );
+    assert.deepEqual(
+      saved.pet.friends.slice(-3).map((def) => def.nameParts),
+      [
+        undefined,
+        { root: "Jane", suffix: "tchi" },
+        { root: "Janet", suffix: "chi" },
+      ],
+    );
+  });
+  for (const language of ["en", "zh-TW", "zh-HK"]) {
+    await session({ media: true, direct: true, language, data: saved }, (s) => {
+      const game = s.evaluate("App");
+      assert.equal(game.getPetDisplayName(game.petDefinition), "Bellatchi");
+      assert.equal(
+        game.getPetDisplayName(game.petDefinition.friends[0]),
+        language === "en" ? "Bellatchi" : "貝拉奇",
+      );
+      const friends = [...game.petDefinition.friends].slice(-3);
+      assert.deepEqual(
+        friends.map(game.getPetDisplayName),
+        language === "en"
+          ? ["Janetchi", "Janetchi", "Janetchi"]
+          : ["簡奇", "簡奇", "珍妮特奇"],
+      );
+      assert.deepEqual(
+        friends.map((def) => def.getFriendship()),
+        [49, 31, 46],
+      );
+    });
+  }
 }
 
 async function verifyOfflineRestore() {
@@ -3357,6 +6857,18 @@ async function verifyRestoreHandoff() {
           ...beforeBirthdayHour,
           ageHours: 1,
         });
+        const pet = game.pet.petDefinition;
+        pet.name = "Janetchi";
+        pet.nameOrigin = "companion";
+        pet.nameParts = { root: "Jane", suffix: "tchi" };
+        game.publishPetStatus();
+        assert.deepEqual(reports.at(-1).nameParts, pet.nameParts);
+        pet.nameParts = { root: "Janet", suffix: "chi" };
+        game.publishPetStatus();
+        assert.deepEqual(reports.at(-1).nameParts, pet.nameParts);
+        pet.nameOrigin = "player";
+        game.publishPetStatus();
+        assert.equal(reports.at(-1).nameOrigin, "player");
       },
     );
     clock.now = prepared.asOf;
@@ -3432,19 +6944,14 @@ async function verifyClassicMenu() {
     const game = s.evaluate("App");
     game.closeAllDisplays();
     game.toggleGameplayControls(true);
-    homePosition = [game.scene.home.petY, game.scene.home.shadowOffset];
-    assert.equal(document.querySelector(menuSelector), null);
-    document.querySelector("[data-open-main-menu]").click();
-    await wait(0);
-    game
-      .getCurrentDisplay()
-      .querySelector('[data-pocket-action="settings"]')
-      .click();
+    assert.equal(game.settings.classicMainMenuUI, true);
+    assert.equal(game.scene.home.petY, "90%");
+    classicItems(document).at(-1).click();
     await wait(0);
     await clickOption(game, "系统设置");
     await clickOption(game, "经典菜单");
-    classicItems(document);
-    assert.equal(game.scene.home.petY, "90%");
+    assert.equal(document.querySelector(menuSelector), null);
+    homePosition = [game.scene.home.petY, game.scene.home.shadowOffset];
     game.closeAllDisplays();
 
     Object.assign(s.window, { innerWidth: 358, innerHeight: 312 });
@@ -3455,7 +6962,7 @@ async function verifyClassicMenu() {
     );
     await s.frame.pocketGame.save();
     saved = s.data;
-    assert.equal(saved.settings.classicMainMenuUI, true);
+    assert.equal(saved.settings.classicMainMenuUI, false);
   });
   await session({ media: true, direct: true, data: saved }, async (s) => {
     const { document } = s.window;
@@ -3463,21 +6970,23 @@ async function verifyClassicMenu() {
     const game = s.evaluate("App");
     game.closeAllDisplays();
     game.toggleGameplayControls(true);
-    classicItems(document).at(-1).click();
-    await wait(0);
-    await clickOption(game, "系统设置");
-    await clickOption(game, "经典菜单");
+    assert.equal(game.settings.classicMainMenuUI, false);
     assert.equal(document.querySelector(menuSelector), null);
     assert.deepEqual(
       [game.scene.home.petY, game.scene.home.shadowOffset],
       homePosition,
     );
-    game.closeAllDisplays();
     document.querySelector("[data-open-main-menu]").click();
     await wait(0);
     const display = game.getCurrentDisplay();
     assert.ok(display.classList.contains("pocket-main-menu"));
     assert.ok(display.closest(".screen-wrapper"));
+    display.querySelector('[data-pocket-action="settings"]').click();
+    await wait(0);
+    await clickOption(game, "系统设置");
+    await clickOption(game, "经典菜单");
+    classicItems(document);
+    assert.equal(game.scene.home.petY, "90%");
   });
 }
 
@@ -3501,11 +7010,11 @@ function verifyPocketLeave(s) {
   assert.equal(game.getCurrentDisplay(), first);
   assert.equal(
     first.querySelector("#pocket-leave-title").textContent,
-    "要走了吗？",
+    "要去工作了吗？",
   );
   assert.equal(
     first.querySelector("#pocket-leave-message").textContent,
-    "我会一直想你",
+    "我会等你回来...",
   );
   const [yes, no] = first.querySelectorAll("button");
   assert.deepEqual([yes.textContent, no.textContent], ["是", "否"]);
@@ -3617,8 +7126,10 @@ async function verifyPocketPause() {
 
 async function verifyCanvasShortcuts() {
   const now = new Date(2026, 11, 4, 12).getTime();
+  const data = savedPet(now);
+  data.settings.classicMainMenuUI = false;
   await session(
-    { media: true, clock: { now }, data: savedPet(now) },
+    { media: true, clock: { now }, data },
     async ({ window, evaluate, frame }) => {
       const game = evaluate("App");
       const missions = evaluate("Missions");
@@ -3756,14 +7267,14 @@ async function verifyCanvasShortcuts() {
         window.document.querySelectorAll(".message-bubble");
       assert.equal(messages().length, 0);
       click(x, y);
-      assert.equal(messages()[0]?.textContent, "零嘴拼盘");
+      assert.equal(messages()[0]?.textContent, "什锦零食桶");
       click(x, y, "touch");
       assert.equal(messages().length, 1, "Repeated taps use one message");
       assert.equal(game.haveAnyDisplays(), false, "The game menu stays closed");
 
       messages()[0].parentElement.remove();
       click(x, y, "touch");
-      assert.equal(messages()[0]?.textContent, "零嘴拼盘");
+      assert.equal(messages()[0]?.textContent, "什锦零食桶");
       messages()[0].parentElement.remove();
 
       want.item = "bread";
@@ -3778,7 +7289,168 @@ async function verifyCanvasShortcuts() {
   );
 }
 
+async function verifyEconomyBalance() {
+  const clock = { now: new Date(2026, 2, 3, 12).getTime() };
+  let saved;
+  await session(
+    { media: true, language: "en", clock, data: savedPet(clock.now) },
+    async (s) => {
+      const { App, Activities } = s.evaluate("({ App, Activities })");
+      const stats = App.pet.stats;
+      App.displayPopup = () => {};
+      stats.gold = 1000;
+      stats.current_care = 1;
+      stats.current_health = 1;
+      App.handleInputCode("hesoyam");
+      App.handleInputCode("HESOYAM");
+      assert.equal(stats.gold, 1250);
+      assert.equal(stats.current_care, stats.max_care);
+      assert.equal(stats.current_health, stats.max_health);
+
+      const definitions = App.definitions.rabbit_hole_activities;
+      const jobs = definitions.filter((entry) => entry.type === "job");
+      App.petDefinition.hasTrait = () => false;
+      assert.deepEqual(
+        Array.from(jobs, (job) => App.handlers.getJobPay(job)),
+        [75, 225, 325, 270],
+      );
+      const office = jobs.find((job) => job.name === "Office Work");
+      const teacher = jobs.find((job) => job.name === "school_teacher");
+      const goToShift = Activities.goToCurrentRabbitHole;
+      Activities.goToCurrentRabbitHole = () => {};
+      let choices;
+      App.displayConfirm = (_text, options) => {
+        choices = options;
+      };
+      let cards;
+      App.displayList = (entries) => {
+        cards = entries;
+      };
+      App.handlers.open_works_list();
+      cards.find((card) => card.name.includes("Office Worker")).onclick();
+      choices[0].onclick();
+      assert.equal(stats.current_rabbit_hole.agreedPay, 225);
+      assert.equal(
+        stats.current_rabbit_hole.endTime,
+        clock.now + office.duration,
+      );
+      Activities.goToCurrentRabbitHole = goToShift;
+      const finishShift = () => {
+        stats.current_rabbit_hole.endTime = clock.now - 1;
+        Activities.goToCurrentRabbitHole();
+      };
+      App.fadeScreen = ({ middleFn }) => middleFn();
+      finishShift();
+      assert.equal(stats.gold, 1475);
+      assert.equal(stats.current_rabbit_hole.name, false);
+
+      App.petDefinition.hasTrait = (trait) => trait === "ambitious";
+      assert.equal(App.handlers.getJobPay(teacher), 439);
+      stats.current_rabbit_hole = { name: teacher.name };
+      finishShift();
+      assert.equal(stats.gold, 1779);
+
+      App.petDefinition.hasTrait = () => false;
+      stats.current_rabbit_hole = {
+        name: office.name,
+        agreedPay: 225,
+        endTime: clock.now + 10_000,
+      };
+      App.toggleGameplayControls = (_enabled, onStatus) => onStatus?.();
+      Activities.goToCurrentRabbitHole();
+      App.gameplayControlsOverwrite?.();
+      assert.equal(choices[0].name, "end early");
+      choices[0].onclick();
+      assert.equal(stats.gold, 1779);
+      assert.equal(stats.current_rabbit_hole.name, false);
+
+      App.displaySlider = (entries) => {
+        cards = entries;
+      };
+      const itemIds = [
+        "stargazing_chair",
+        "stargazing_telescope",
+        "stargazing_chart",
+      ];
+      const shopCard = (name) => cards.find((card) => card.name.includes(name));
+      App.isSalesDay = () => false;
+      App.handlers.open_furniture_list();
+      assert.match(cards.at(-2).name, /STARLIGHT LAMP/);
+      assert.match(cards.at(-1).name, /STARGAZING NOOK SET/);
+      const bundle = shopCard("STARGAZING NOOK SET");
+      assert.match(bundle.name, /\$900/);
+      assert.match(shopCard("STARLIGHT LAMP").name, /\$600/);
+      assert.ok(!shopCard("STARGAZING CHAIR"));
+      stats.gold = 899;
+      bundle.onclick();
+      choices[0].onclick();
+      assert.equal(stats.gold, 899);
+      assert.ok(!App.ownedFurniture.some(({ id }) => itemIds.includes(id)));
+      stats.gold = 1200;
+      App.isSalesDay = () => true;
+      App.handlers.open_furniture_list();
+      const saleBundle = shopCard("STARGAZING NOOK SET");
+      assert.match(saleBundle.name, /\$450/);
+      saleBundle.onclick();
+      const acceptBundle = choices[0].onclick;
+      acceptBundle();
+      acceptBundle();
+      assert.equal(stats.gold, 750);
+      assert.match(shopCard("STARGAZING NOOK SET").name, /OWNED/);
+      shopCard("STARLIGHT LAMP").onclick();
+      assert.equal(stats.gold, 450);
+      const furniture = App.ownedFurniture.filter(({ id }) =>
+        itemIds.includes(id),
+      );
+      assert.deepEqual(
+        Array.from(furniture, ({ id }) => id),
+        itemIds,
+      );
+      furniture.forEach((item, position) => {
+        item.x = 15 + position * 15;
+        item.isActive = true;
+      });
+      App.scene.home.image = App.getFurnishableBackground(App.scene.home.image);
+      App.setScene(App.scene.home);
+      assert.equal(App.handleFurnitureSpawn(furniture).length, 3);
+      await App.save(false, true);
+      saved = s.data;
+    },
+  );
+  await session({ media: true, direct: true, clock, data: saved }, (s) => {
+    const App = s.evaluate("App");
+    App.displayPopup = () => {};
+    assert.equal(App.pet.stats.gold, 450);
+    App.handleInputCode("HESOYAM");
+    assert.equal(App.pet.stats.gold, 450);
+    assert.equal(
+      App.ownedFurniture.filter(({ id }) => id.startsWith("stargazing_"))
+        .length,
+      3,
+    );
+    assert.equal(
+      App.checkResourceOverride("economy-art/starlight-lamp.png"),
+      s.frame.pocketHost.codeURL("economy-art/starlight-lamp.png"),
+    );
+  });
+  console.log(
+    "Pocket Companion redemption, shift settlement and furniture purchases passed.",
+  );
+}
+
 async function main() {
+  const outdoorOnly = process.argv.includes("--outdoor-only");
+  if (!outdoorOnly) await verifyEconomyBalance();
+  if (process.argv.includes("--economy-only")) return;
+  await session(
+    { media: true, data: { settings: { classicMainMenuUI: false } } },
+    verifyOutdoorControls,
+  );
+  if (outdoorOnly) {
+    console.log("Pocket Companion outdoor controls passed.");
+    return;
+  }
+  verifyChineseLetterCorpus();
   const manifest = JSON.parse(read("media.json"));
   assert.equal(manifest.total, Object.keys(files).length);
   const removedMedia = [
@@ -3860,6 +7532,8 @@ async function main() {
     for (const locale of [
       "zh-CN",
       "zh-CN-reviewed",
+      "zh-CN-names",
+      "zh-CN-letters",
       "zh-TW",
       "zh-HK",
       "ja",
@@ -3888,6 +7562,8 @@ async function main() {
   );
   for (const file of entry.offline) assert.ok(installedFiles.has(file), file);
   await verifyOfflineRestore();
+  await verifyGenderRules();
+  await verifyPendingLetter();
   await verifyRestoreHandoff();
   await verifyClassicMenu();
   await verifyPocketPause();
@@ -3933,15 +7609,22 @@ async function main() {
         ),
       ),
     );
-    s.evaluate("App.handlers.open_main_menu()");
-    assert.ok(s.window.document.querySelector(".pocket-main-menu"));
+    assert.ok(s.window.document.querySelector(".classic-main-menu__container"));
   });
   await session({ media: true }, verifySceneTranslations);
   await session({ media: true }, verifyLuckyTicket);
   await session({ media: true }, verifySplitTranslations);
+  await session({ media: true }, verifyUnderworldTravel);
+  await verifyTravelTranslations();
+  await verifySchoolAndWorkTranslations();
   await verifyEggNameRestore();
+  await verifySaveResets();
+  await verifySaveManagementTranslations();
+  await verifyRandomEvolution();
+  await verifyEvolutionContinuity();
   let saved, arcadeRoutes, adultSprite;
-  await session({ media: true }, async (s) => {
+  const gridMenuSave = { settings: { classicMainMenuUI: false } };
+  await session({ media: true, data: gridMenuSave }, async (s) => {
     verifyRightClick(s);
     const game = s.evaluate("App");
     adultSprite = s.evaluate("PET_ADULT_CHARACTERS[0]");
@@ -3955,6 +7638,7 @@ async function main() {
     for (const resource of content.resources)
       assert.ok(Object.hasOwn(files, resource), resource);
     assert.ok(game.pet.stats.is_egg);
+    assert.equal(game.petDefinition.evolutionMode, "random");
     await verifyNaming(s);
     const translate = s.evaluate(
       "PocketLanguage.translator(PocketHost.words,()=>['Alice'])",
@@ -4156,7 +7840,14 @@ async function main() {
           "历代记录",
           "Past generations has a single-line label even on the disabled button",
         );
-        scrollArea.firstElementChild.click();
+        const { current_want: currentWant } = game.pet.stats;
+        const previousWantType = currentWant.type;
+        currentWant.type = null;
+        try {
+          scrollArea.firstElementChild.click();
+        } finally {
+          currentWant.type = previousWantType;
+        }
         const stats = game.getCurrentDisplay();
         const summary = stats.querySelector(
           ".tab.active .pocket-status-summary",
@@ -4172,8 +7863,30 @@ async function main() {
           summary.textContent.includes(`$${Math.floor(game.pet.stats.gold)}`),
         );
         assert.equal(summary.querySelectorAll(".progressbar").length, 4);
+        const care = summary.nextElementSibling;
+        const [careTitle, quickActions, discipline, wish] = care.children;
+        assert.equal(careTitle.textContent, "照顾宠物");
+        assert.deepEqual(
+          [...quickActions.children].map((button) => button.dataset.careAction),
+          ["pet", "sleep"],
+        );
+        assert.equal(quickActions.firstElementChild.textContent, "抚摸");
+        assert.match(quickActions.lastElementChild.textContent, /睡觉/);
+        assert.equal(discipline.getAttribute("aria-label"), "管教");
+        assert.deepEqual(
+          [...discipline.querySelectorAll("button")].map((button) =>
+            button.getAttribute("aria-label"),
+          ),
+          ["表扬", "训斥"],
+        );
+        assert.equal(wish.textContent.trim(), "当前心愿");
+        assert.equal(wish.disabled, true);
         const [statusTab, skillsTab] = stats.querySelectorAll(".tab-title");
         skillsTab.click();
+        assert.equal(
+          stats.querySelector(".tab.active .pocket-status-care"),
+          null,
+        );
         const skills = stats.querySelector(
           ".tab.active .pocket-status-summary",
         );
@@ -4193,16 +7906,39 @@ async function main() {
         );
         assert.match(
           skills.nextElementSibling.textContent,
-          /照料星级为 2 星或 3 星时，如果最高技能值超过 30，就按该技能选择进化路线。/,
+          /进化时，若照料评分超过 1 星，足够高的技能会优先于照料评分。/,
         );
         statusTab.click();
         assert.ok(summary.closest(".tab").classList.contains("active"));
+
+        try {
+          currentWant.type = game.constants.WANT_TYPES.food;
+          game.handlers.open_stats();
+          const activeCare = game
+            .getCurrentDisplay()
+            .querySelector(".pocket-status-care");
+          const activeWish = activeCare.querySelector(".pocket-status-wish");
+          assert.equal(activeWish.disabled, false);
+          assert.ok(
+            activeWish.nextElementSibling.matches(".pocket-status-discipline"),
+          );
+        } finally {
+          currentWant.type = previousWantType;
+        }
       }
       if (open === "open_care_menu") {
+        const [missionBoard, backyard, garden, animals] = scrollArea.children;
+        assert.match(missionBoard.textContent.trim(), /^任务板/);
+        assert.equal(backyard.textContent.trim(), "后院");
+        assert.equal(garden.textContent.trim(), "花园");
+        assert.equal(animals.textContent.trim(), "动物");
+        assert.doesNotMatch(scrollArea.textContent, /抚摸|睡觉|管教|当前心愿/);
+        missionBoard.click();
         await wait(0);
-        assert.match(display.textContent, /管教/);
-        assert.match(display.textContent, /抚摸宠物/);
-        assert.match(display.textContent, /当前心愿/);
+        assert.equal(
+          game.getCurrentDisplay().firstElementChild.textContent.trim(),
+          "任务板",
+        );
       }
       if (open === "open_works_list") {
         await wait(0);
@@ -4237,9 +7973,9 @@ async function main() {
       locationButtons.map((button) => button.textContent.trim()),
       [
         "#1 家",
-        "#2 商场",
-        "#3 市场",
-        "#4 游戏中心",
+        "#2 百货中心",
+        "#3 集市",
+        "#4 游戏厅",
         "#5 故乡之旅",
         "#6 占卜师",
         "#7 公园",
@@ -4247,15 +7983,25 @@ async function main() {
         "#9 医院",
         "#10 餐厅",
         "#11 打工",
-        "#12 地下城入口",
+        "#12 冥界入口",
         "#13 邮局",
       ],
     );
-    locationButtons[3].click();
-    assert.equal(
-      activityPicker.querySelector("#activity-name").textContent,
-      "游戏中心",
-    );
+    for (const [number, name] of [
+      [2, "百货中心"],
+      [3, "集市"],
+      [4, "游戏厅"],
+    ]) {
+      const locationButton = [
+        ...game.getCurrentDisplay().querySelectorAll("button"),
+      ].find((button) => button.textContent.trim() === `#${number} ${name}`);
+      locationButton.click();
+      assert.equal(
+        activityPicker.querySelector("#activity-name").textContent,
+        name,
+      );
+      if (number !== 4) activityPicker.querySelector("#list").click();
+    }
     activityPicker.querySelector("#cancel").click();
     game.handlers.open_game_list();
     await wait(0);
@@ -4341,6 +8087,7 @@ async function main() {
       ),
       "Gameplay settings are hidden from the embedded pet menu",
     );
+    assert.ok(settingsButtons.includes("进化规则"));
     assert.equal(
       settingsMenu.querySelector(".content-separator + .content-separator"),
       null,
@@ -4509,7 +8256,6 @@ async function main() {
           assert.equal(image.style.objectFit, "none");
         }
         game.closeAllDisplays();
-        await verifySaveFiles(s);
         await verifyUnavailableCamera(s);
         await verifyStageMissions(s);
         await verifyObsoletePrompts(s);
@@ -4545,10 +8291,10 @@ async function main() {
     assert.equal(game.awayTime, "30 minutes");
     const welcome = game.getCurrentDisplay();
     const message = welcome.querySelector(".surface-stylized");
-    assert.equal(message.querySelectorAll("br").length, 2);
+    assert.equal(message.querySelectorAll("br").length, 1);
     assert.equal(
       message.textContent.trim(),
-      "欢迎回来！小安想你啦！离开 30 分钟",
+      "欢迎回来！小安 在你离开的 30 分钟里很想你。",
     );
     assert.equal(
       welcome.querySelector(".buttons-container button").textContent,
@@ -4572,6 +8318,7 @@ async function main() {
     s.frame.pocketGame.save();
     assert.ok(s.data.last_time > saved.last_time);
   });
+  await verifyLocalizedNames();
   await verifyLanguages();
   console.log(
     "Pocket Companion: offline package and care handoff, arcade, six interface languages, Chinese posts, removed online features, and save recovery passed.",

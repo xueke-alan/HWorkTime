@@ -1,0 +1,524 @@
+diff --git a/assets/vendor/pocket-companion/src/Activities.js b/assets/vendor/pocket-companion/src/Activities.js
+--- a/assets/vendor/pocket-companion/src/Activities.js
++++ b/assets/vendor/pocket-companion/src/Activities.js
+@@ -824,6 +824,7 @@
+ 
+         const waiter = new TimelineDirector(
+             new Pet(new PetDefinition({
++                fixedGenderKey: 'restaurant-waiter',
+                 sprite: randomFromArray([
+                     'resources/img/character/chara_179b.png',
+                     'resources/img/character/chara_220b.png'
+@@ -2755,6 +2756,12 @@
+             }
+ 
+             App.pet.stats.current_fun += 40;
++            if (!App.canPair(otherPetDef, player)) {
++                return App.displayPopup(App.translateText(
++                    'The date went well. Only male and female pets can marry each other.',
++                    { protectExactName: false },
++                ), 5000, end);
++            }
+             const cancelLabel = App.translateText('cancel', { protectExactName: false });
+             App.displayConfirm(App.formatPetDialog`${player} and ${otherPetDef} had a wonderful time together! <br><br> Do you want to propose to ${otherPetDef}?`, [
+                 {
+@@ -4188,6 +4195,12 @@
+         });
+     }
+     static wedding(otherPetDef = App.getRandomPetDef()){
++        if (!App.canPair(otherPetDef)) {
++            return App.displayPopup(App.translateText(
++                'Only male and female pets can marry each other.',
++                { protectExactName: false },
++            ));
++        }
+         App.closeAllDisplays();
+         App.setScene(App.scene.wedding);
+         App.toggleGameplayControls(false);
+@@ -5097,6 +5110,28 @@
+             onEndFn?.();
+         }})
+     }
++    static findParkPartner(pet) {
++        if (pet.lifeStage < PetDefinition.LIFE_STAGE.adult ||
++            !PocketPetOffline.restrictsPairing(pet, App.settings)) return;
++
++        const gender = PocketPetOffline.oppositeGender(pet.stats.gender);
++        if (!gender || pet.friends.some((friend) =>
++            friend.lifeStage >= PetDefinition.LIFE_STAGE.adult &&
++            !friend.stats.is_player_family && !friend.stats.is_dead &&
++            App.canPair(friend, pet)
++        )) return;
++
++        const candidate = App.getRandomPetDef(PetDefinition.LIFE_STAGE.adult);
++        candidate.stats.gender = gender;
++        const name = candidate.name;
++        for (let suffix = 2; pet.hasFriend(candidate); suffix++) {
++            candidate.name = `${name} ${suffix}`;
++            candidate.nameOrigin = 'fixed';
++            delete candidate.nameParts;
++        }
++        return candidate;
++    }
++
+     static goToPark(otherPetDef, onEndFn){
+         if(
+             !otherPetDef && !App.temp.encounteredSanta && (
+@@ -5109,8 +5144,11 @@
+         }
+ 
+         if(!otherPetDef){
+-            if(random(1, 100) <= 60){
++            otherPetDef = Activities.findParkPartner(App.petDefinition);
++            if (!otherPetDef && random(1, 100) <= 60) {
+                 otherPetDef = App.getRandomPetDef(App.petDefinition.lifeStage);
++            }
++            if (otherPetDef) {
+                 Missions.done(Missions.TYPES.find_park_friend);
+             }
+         } else {
+diff --git a/assets/vendor/pocket-companion/src/app/handlers.js b/assets/vendor/pocket-companion/src/app/handlers.js
+--- a/assets/vendor/pocket-companion/src/app/handlers.js
++++ b/assets/vendor/pocket-companion/src/app/handlers.js
+@@ -235,12 +235,18 @@
+                         PetDefinition.LIFE_STAGE.adult,
+                     name: App.translateText("Offspring with ...", { protectExactName: false }),
+                     onclick: () => {
+-                        const filter = (petDefinition) =>
++                        const canPreviewWith = (petDefinition) =>
+                             !petDefinition.stats.is_player_family &&
+                             petDefinition.lifeStage >=
+                                 PetDefinition.LIFE_STAGE.adult &&
+                             App.petDefinition.lifeStage >=
+                                 PetDefinition.LIFE_STAGE.adult;
++                        const filter = (friend) => canPreviewWith(friend) && App.canPair(friend, pet);
++                        if (pet.friends.length && !pet.friends.some(filter)) {
++                            return App.displayPopup(words(pet.friends.some(canPreviewWith)
++                                ? "None of your eligible friends meet the gender requirement for an offspring preview."
++                                : "No friends meet the requirements for an offspring preview."));
++                        }
+                         const offspringViews = () => Array.isArray(pet.fortuneViews?.offspring) ? pet.fortuneViews.offspring : [];
+                         const canReplayOffspring = (friendDef, sprite) => {
+                             if (!friendDef.petId) return false;
+@@ -356,27 +362,7 @@
+         }, 1000);
+     },
+     show_set_pet_name_dialog: function (text = "Name your new egg:") {
+-        const { GENDERS } = App.constants;
+-        const cycleBetweenGenders = (evt) => {
+-            const currentIndex = GENDERS.indexOf(App.pet.stats.gender);
+-            const nextIndex = (currentIndex + 1) % GENDERS.length;
+-            App.pet.stats.gender = GENDERS.at(nextIndex);
+-            evt.target.innerHTML = App.getIcon(App.pet.stats.gender, true);
+-        };
+-        const prompt = `
+-                <span>${App.petDefinition.getFullCSprite()}<br>${text}</span>
+-                ${
+-                    App.settings.genderedPets
+-                        ? `<button
+-                        style="position: absolute; bottom: 0; right: 0"
+-                        class="generic-btn stylized"
+-                        id='gender'
+-                    >
+-                        ${App.getIcon(App.pet.stats.gender, true)}
+-                    </button>`
+-                        : ""
+-                }
+-            `;
++        const prompt = `<span>${App.petDefinition.getFullCSprite()}<br>${text}</span>`;
+         const element = App.displayPrompt(
+             prompt,
+             [
+@@ -415,10 +401,6 @@
+             event.preventDefault();
+             submit.click();
+         });
+-        const genderButton = element.querySelector("#gender");
+-        if (genderButton) {
+-            genderButton.onclick = cycleBetweenGenders;
+-        }
+     },
+     show_set_username_dialog: function () {
+         App.displayPrompt(
+@@ -1431,6 +1413,7 @@
+                                 onclick: (item) => {
+                                     App.settings.genderedPets =
+                                         !App.settings.genderedPets;
++                                    App.save();
+                                     item._mount();
+                                     return true;
+                                 },
+@@ -3039,14 +3022,9 @@
+                     },
+                 },
+                 {
+-                    name: App.settings.genderedPets
+-                        ? "set name/gender"
+-                        : "set nickname",
++                    name: "set nickname",
+                     onclick: () => {
+-                        const prompt = App.settings.genderedPets
+-                            ? "Enter Name and Gender:"
+-                            : "Enter a new name for your pet:";
+-                        App.handlers.show_set_pet_name_dialog(prompt);
++                        App.handlers.show_set_pet_name_dialog("Enter a new name for your pet:");
+                         return true;
+                     },
+                 },
+@@ -3171,7 +3149,7 @@
+                 <div data-fb-focusable class="flex-center flex-1 flex flex-gap-05 inner-padding surface-stylized height-auto relative">
+                     ${App.petDefinition.getCSprite(true)}
+                     <b>
+-                        <span>${App.settings.genderedPets ? App.getIcon(App.pet.stats.gender, true) : ""} <span data-pet-profile-name translate="no" class="text-transform-none"></span></span>
++                        <span>${App.getPetGenderIcon(App.petDefinition)} <span data-pet-profile-name translate="no" class="text-transform-none"></span></span>
+                         <br>
+                         <small>${App.translateText(`${App.petDefinition.getLifeStageLabel()} - gen ${App.petDefinition.family.length + 1}`, { protectExactName: false })}</small>
+                     </b>
+@@ -3189,6 +3167,13 @@
+                         Born ${moment(App.petDefinition.birthday).fromNow()}
+                     </span>
+                 </div>
++                ${PocketPetOffline.restrictsPairing(App.petDefinition, App.settings) &&
++                    !PocketPetOffline.oppositeGender(App.pet.stats.gender)
++                    ? `<small class="inner-padding surface-stylized">${App.translateText(
++                        "This pet cannot propose while gender rules are enabled.",
++                        { protectExactName: false },
++                    )}</small>`
++                    : ""}
+                 <div class="surface-stylized inner-padding flex flex-gap-05 flex-dir-col">
+                     <small>Traits:</small>
+                     <div data-fb-focusable class="relative mt-6 width-full">
+@@ -4577,6 +4562,7 @@
+             const displayName = App.getPetDisplayName(friendDef);
+             const name = App.petNameHtml(friendDef) || actionLabel("Unknown");
+             const icon = friendDef.getCSprite();
++            const gender = App.getPetGenderIcon(friendDef);
+             const label = getItemLabel?.(friendDef);
+ 
+             const getInteractionSet = (set, condition) =>
+@@ -4691,7 +4677,7 @@
+             }));
+ 
+             return {
+-                name: `${icon} <span class="ellipsis overflow-hidden"${friendDef.name ? ' translate="no"' : ""}>${name}</span>${label ? ` <small class="whitespace-no-wrap">${label}</small>` : ""}`,
++                name: `${icon} ${gender} <span class="ellipsis overflow-hidden"${friendDef.name ? ' translate="no"' : ""}>${name}</span>${label ? ` <small class="whitespace-no-wrap">${label}</small>` : ""}`,
+                 onclick: () => {
+                     const isMonsterGhost =
+                         friendDef.stats.is_ghost ===
+@@ -4712,7 +4698,7 @@
+                                                 <div class="flex align-center">
+                                                     ${icon}
+                                                     <div class="flex flex-dir-col overflow-hidden">
+-                                                        <span class="ellipsis overflow-hidden" translate="no">${name}</span>
++                                                        <span class="ellipsis overflow-hidden">${gender} <span class="ellipsis" translate="no">${name}</span></span>
+                                                         ${displayName !== friendDef.name && friendDef.name
+                                                             ? `<small class="font-x-small ellipsis text-transform-none" translate="no">${App.petNameHtml({ name: friendDef.name })}</small>`
+                                                             : ""}
+@@ -4805,8 +4791,14 @@
+                                     );
+                                 }
+ 
++                                const genderNotice = PocketPetOffline.restrictsPairing(App.petDefinition, App.settings)
++                                    ? actionLabel(App.canPair(friendDef)
++                                        ? "This friend meets the gender requirement for a proposal."
++                                        : "You can go on a date with this friend, but cannot propose.")
++                                    : "";
+                                 App.displayConfirm(
+-                                    App.formatPetDialog`Do you want to go on a date with ${friendDef}?<br>${icon}`,
++                                    App.formatPetDialog`Do you want to go on a date with ${friendDef}?<br>${icon}` +
++                                        (genderNotice ? `<br><small>${genderNotice}</small>` : ""),
+                                     [
+                                         {
+                                             name: actionLabel("yes"),
+diff --git a/assets/vendor/pocket-companion/src/App.js b/assets/vendor/pocket-companion/src/App.js
+--- a/assets/vendor/pocket-companion/src/App.js
++++ b/assets/vendor/pocket-companion/src/App.js
+@@ -44,7 +44,7 @@
+         theme: false,
+         shellAdditionalSize: 0,
+         showWantName: true,
+-        genderedPets: false,
++        genderedPets: true,
+         playMusic: true,
+         season: "auto",
+         tapEffect: true,
+@@ -142,7 +142,6 @@
+             resetTime: { hour: 7, minute: 0, second: 0 },
+         },
+         MAX_OFFLINE_PROGRESSION_SECS: PocketPetOffline.maxOfflineSeconds,
+-        GENDERS: ["genderless", "mars", "venus", "transgender", "venus-mars"],
+         UNDERWORLD_TREAT_CURRENCY: "spookandy",
+         SPANS: {
+             monster: `<div> <img class="icon" src="resources/img/misc/devil_icon.png"></img> <b style="color: red;">monster</b> </div>`,
+@@ -205,9 +204,7 @@
+         this.loadMods(loadedData.mods);
+ 
+         // handle settings
+-        if (loadedData.settings) {
+-            Object.assign(this.settings, loadedData.settings);
+-        }
++        Object.assign(this.settings, PocketPetOffline.migrateGenderSettings(loadedData.settings));
+         this.applySettings();
+ 
+         // furniture
+@@ -366,7 +363,7 @@
+ 
+         if (!restored.pet) {
+             App.petDefinition.stats.egg_hatch_at = null;
+-            PocketPetOffline.initializeEvolution(App.petDefinition, App.settings);
++            App.initializeEgg(App.petDefinition);
+         }
+ 
+         for (const sprite of restored.evolvedSprites ?? [])
+@@ -2253,7 +2250,7 @@
+             ...getRandomNameFields(),
+             sprite,
+         }).setStats({ is_egg: true, egg_hatch_at: null, is_ghost: parentB.stats.is_ghost });
+-        PocketPetOffline.initializeEvolution(newPetDefinition, App.settings);
++        App.initializeEgg(newPetDefinition);
+         if (parentA.traits?.length) {
+             newPetDefinition.traits = [randomFromArray(parentA.traits)];
+         }
+@@ -2280,8 +2277,30 @@
+             lastBirthday: petDef.lastBirthday,
+             stats: {
+                 is_ghost: petDef.stats.is_ghost,
++                gender: petDef.stats.gender,
+             },
+         };
++    },
++    initializeEgg: function (pet) {
++        pet.restrictPartnerGender = true;
++        PocketPetOffline.initializeEvolution(pet, App.settings);
++    },
++    canPair: function (partner, pet = App.petDefinition) {
++        return PocketPetOffline.canPair(pet, partner, App.settings);
++    },
++    getPetGenderIcon: function (pet) {
++        if (!App.settings.genderedPets) return "";
++        const labels = {
++            genderless: "Genderless pet",
++            mars: "Male pet",
++            venus: "Female pet",
++            transgender: "Transgender pet",
++            "venus-mars": "Combined gender symbol",
++        };
++        const gender = pet.stats.gender;
++        if (!Object.hasOwn(labels, gender)) return "";
++        const label = App.translateText(labels[gender], { protectExactName: false });
++        return `<span role="img" aria-label="${label}" title="${label}">${App.getIcon(gender, true)}</span>`;
+     },
+     createActivePet: function (petDef, props = {}) {
+         if (petDef.sprite)
+@@ -2354,7 +2373,7 @@
+             ...getRandomNameFields(),
+             sprite: randomFromArray(PET_BABY_CHARACTERS),
+         }).setStats({ is_egg: true, egg_hatch_at: null });
+-        PocketPetOffline.initializeEvolution(App.petDefinition, App.settings);
++        App.initializeEgg(App.petDefinition);
+ 
+         App.petDefinition.inventory = lastPet.inventory;
+         App.petDefinition.stats.gold = lastPet.stats.gold;
+@@ -2363,9 +2382,11 @@
+         ];
+         if (addToPredecessors) {
+             App.petDefinition.deceasedPredecessors.push({
++                petId: lastPet.petId,
+                 birthday: lastPet.birthday,
+                 family: lastPet.family,
+                 sprite: lastPet.sprite,
++                stats: { gender: lastPet.stats.gender },
+                 ...getPetNameFields(lastPet),
+             });
+         }
+diff --git a/assets/vendor/pocket-companion/src/OfflinePet.js b/assets/vendor/pocket-companion/src/OfflinePet.js
+--- a/assets/vendor/pocket-companion/src/OfflinePet.js
++++ b/assets/vendor/pocket-companion/src/OfflinePet.js
+@@ -6,6 +6,9 @@
+   const STEP = 500;
+   const MAX_TIME = 7 * 24 * HOUR;
+   const BATCH = 16384;
++  const genderVersion = 2;
++  const birthGenders = ["mars", "venus"];
++  const petGenders = ["genderless", ...birthGenders, "transgender", "venus-mars"];
+   const lifeStages = { baby: 0, child: 0.5, teen: 1, adult: 2, elder: 3 };
+   const ageHours = [24, 36, 48, 336];
+   const characters = [
+@@ -231,7 +234,7 @@
+   const randomInt = (min, max) =>
+     Math.floor(Math.random() * (max - min + 1)) + min;
+ 
+-  function createStats(now, pick = randomInt, genders = ["genderless", "mars", "venus"]) {
++  function createStats(now, pick = randomInt) {
+     return {
+         speed: 0.01,
+         // hunger
+@@ -336,7 +339,7 @@
+         has_received_school_invite: false,
+ 
+         // gender
+-        gender: genders[pick(0, 2)],
++        gender: birthGenders[pick(0, birthGenders.length - 1)],
+     };
+   }
+ 
+@@ -474,6 +477,83 @@
+       state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+       return min + Math.floor((state / 0x100000000) * (max - min + 1));
+     };
++  }
++
++  function genderForIdentity(key) {
++    return birthGenders[seededRandom(JSON.stringify(["pet-gender", key]))(0, 1)];
++  }
++
++  function migrateGenderSettings(settings) {
++    if (settings?.genderVersion >= genderVersion) return settings;
++    const genderedPets = settings?.genderVersion >= 1 ? settings.genderedPets ?? true : true;
++    return { ...settings, genderVersion, genderedPets };
++  }
++
++  function migratePetGenders(pet, identity, alreadyAssigned) {
++    const records = [];
++    const matches = new Map();
++    const entries = (value) => Array.isArray(value) ? value.entries() : [];
++    const collect = (record, path) => {
++      if (!record || typeof record !== "object" || Array.isArray(record)) return;
++      const key = record.petId || JSON.stringify([identity, path]);
++      const hasOriginalId = !!record.petId && !String(record.petId).startsWith('["legacy-friend",');
++      const live = !path.length || (path[0] === "friends" && path.length === 2);
++      const entry = { record, key, hasOriginalId, live };
++      records.push(entry);
++      const birthday = record.birthday;
++      const birth = typeof birthday === "number" || typeof birthday === "string"
++        ? new Date(birthday).getTime() : NaN;
++      if (record.name && record.sprite && Number.isFinite(birth) && birth > 0) {
++        const fingerprint = JSON.stringify([record.name, record.sprite, birth]);
++        if (!matches.has(fingerprint)) matches.set(fingerprint, []);
++        matches.get(fingerprint).push(entry);
++      }
++      for (const [index, friend] of entries(record.friends))
++        collect(friend, [...path, "friends", index]);
++      for (const [index, generation] of entries(record.family))
++        for (const [member, relative] of entries(generation))
++          collect(relative, [...path, "family", index, member]);
++      for (const [index, predecessor] of entries(record.deceasedPredecessors))
++        collect(predecessor, [...path, "deceasedPredecessors", index]);
++    };
++    collect(pet, []);
++    for (const group of matches.values()) {
++      if (group.length < 2) continue;
++      const originalIds = new Set(group.filter((entry) => entry.hasOriginalId).map((entry) => entry.key));
++      const liveIds = new Set(group.filter((entry) => entry.live).map((entry) => entry.key));
++      if (originalIds.size > 1 || liveIds.size > 1) continue;
++      const key = originalIds.values().next().value ?? liveIds.values().next().value ?? group[0].key;
++      for (const entry of group) entry.key = key;
++    }
++
++    const groups = new Map();
++    for (const entry of records) {
++      if (!groups.has(entry.key)) groups.set(entry.key, []);
++      groups.get(entry.key).push(entry);
++    }
++    for (const [key, group] of groups) {
++      if (alreadyAssigned && group.length === 1) continue;
++      const hasGender = ({ record }) => petGenders.includes(record.stats?.gender) &&
++        (alreadyAssigned || record.stats.gender !== "genderless");
++      const source = group.find((entry) => entry.live && hasGender(entry)) ?? group.find(hasGender);
++      const gender = source?.record.stats.gender ?? genderForIdentity(key);
++      for (const { record } of group) record.stats = { ...record.stats, gender };
++    }
++  }
++
++  function restrictsPairing(pet, settings) {
++    return settings.genderedPets === true && pet.restrictPartnerGender === true;
++  }
++
++  function oppositeGender(gender) {
++    if (gender === "mars") return "venus";
++    if (gender === "venus") return "mars";
++  }
++
++  function canPair(pet, partner, settings) {
++    if (!restrictsPairing(pet, settings)) return true;
++    const opposite = oppositeGender(pet.stats.gender);
++    return !!opposite && partner.stats.gender === opposite;
+   }
+ 
+   function grow(pet, asOf, settings, pick, { npc = false, playerStage } = {}) {
+@@ -678,6 +758,9 @@
+     for (const [index, friend] of (pet.friends || []).entries()) {
+       friend.petId ||= JSON.stringify(["legacy-friend", pet.petId, index]);
+     }
++    if (!(save.settings?.genderVersion >= genderVersion)) {
++      migratePetGenders(pet, identity, save.settings?.genderVersion >= 1);
++    }
+     const stats = pet.stats = Object.assign(createStats(savedAt || asOf, seededRandom(identity)), {
+       is_egg: true,
+     }, pet.stats);
+@@ -723,7 +806,8 @@
+   return {
+     restore, status, moodLevel, createStats, getLifeStage, nextBirthday, evolveChoices, evolutionBranch,
+     newPetId, evolutionPreference, initializeEvolution, evolutionFate, drawEvolutionFate,
+-    syncEvolutionFate, offspringShape,
++    syncEvolutionFate, offspringShape, genderForIdentity, migrateGenderSettings,
++    restrictsPairing, oppositeGender, canPair,
+     chooseTrait, lifeStages, adjustCare, deathLimit, step, traits, isSleepHour, sleepHours,
+     daycareHours, skills, ageHours, restoreSettings, maxOfflineSeconds: MAX_TIME / 1000,
+   };
+diff --git a/assets/vendor/pocket-companion/src/PetDefinition.js b/assets/vendor/pocket-companion/src/PetDefinition.js
+--- a/assets/vendor/pocket-companion/src/PetDefinition.js
++++ b/assets/vendor/pocket-companion/src/PetDefinition.js
+@@ -229,7 +229,7 @@
+             frameTime: 250,
+         }
+     }
+-    stats = PocketPetOffline.createStats(Date.now(), random, App.constants.GENDERS);
++    stats = PocketPetOffline.createStats(Date.now(), random);
+     friends = [];
+     family = [];
+     deceasedPredecessors = [];
+@@ -251,7 +251,12 @@
+ 
+     constructor(config) {
+         if(config){
+-            Object.assign(this, config);
++            const { stats, fixedGenderKey, ...properties } = config;
++            Object.assign(this, properties);
++            Object.assign(this.stats, stats);
++            if (config.sprite && !config.nameParts && !stats?.gender) {
++                this.stats.gender = PocketPetOffline.genderForIdentity(fixedGenderKey ?? config.sprite);
++            }
+         }
+ 
+         this.prepareSprite();
+@@ -282,6 +287,7 @@
+         'spriteSkin',
+         'traits',
+         'petId',
++        'restrictPartnerGender',
+         'evolutionMode',
+         'evolutionFate',
+         'fortuneViews',
+@@ -512,15 +518,18 @@
+         });
+     }
+ 
+-    addFriend(friendDef, friendship){
++    hasFriend(friendDef){
+         const parts = getGeneratedNameParts(friendDef);
+-        const alreadyAdded = this.friends.some(friend => {
++        return this.friends.some(friend => {
+             if (friend === friendDef) return true;
+             if (friend.name !== friendDef.name || friend.sprite !== friendDef.sprite) return false;
+             const existing = getGeneratedNameParts(friend);
+             return !existing || !parts || (existing.root === parts.root && existing.suffix === parts.suffix);
+         });
+-        if (alreadyAdded) return false;
++    }
++
++    addFriend(friendDef, friendship){
++        if (this.hasFriend(friendDef)) return false;
+         friendDef.petId ||= PocketPetOffline.newPetId();
+         this.friends.push(friendDef);
+         friendDef.increaseFriendship(friendship);

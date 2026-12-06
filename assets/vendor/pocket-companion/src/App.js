@@ -1,3 +1,5 @@
+const defaultPlayerName = "家长";
+
 const App = {
     PI2: Math.PI * 2,
     INF: 9999999999,
@@ -9,7 +11,7 @@ const App = {
     accurateDeltaTime: 0,
     mouse: { x: 0, y: 0, isInBounds: false },
     userId: "_",
-    userName: null,
+    userName: defaultPlayerName,
     ENV: location.port == 5500 ? "dev" : "prod",
     isOnItch: false,
     isOnElectronClient: false,
@@ -38,11 +40,11 @@ const App = {
         backgroundPattern: "resources/img/ui/bg_pattern_01.png",
         notifications: false,
         ...PocketPetOffline.restoreSettings,
-        classicMainMenuUI: false,
+        classicMainMenuUI: true,
         theme: false,
         shellAdditionalSize: 0,
         showWantName: true,
-        genderedPets: false,
+        genderedPets: true,
         playMusic: true,
         season: "auto",
         tapEffect: true,
@@ -140,7 +142,6 @@ const App = {
             resetTime: { hour: 7, minute: 0, second: 0 },
         },
         MAX_OFFLINE_PROGRESSION_SECS: PocketPetOffline.maxOfflineSeconds,
-        GENDERS: ["genderless", "mars", "venus", "transgender", "venus-mars"],
         UNDERWORLD_TREAT_CURRENCY: "spookandy",
         SPANS: {
             monster: `<div> <img class="icon" src="resources/img/misc/devil_icon.png"></img> <b style="color: red;">monster</b> </div>`,
@@ -203,9 +204,7 @@ const App = {
         this.loadMods(loadedData.mods);
 
         // handle settings
-        if (loadedData.settings) {
-            Object.assign(this.settings, loadedData.settings);
-        }
+        Object.assign(this.settings, PocketPetOffline.migrateGenderSettings(loadedData.settings));
         this.applySettings();
 
         // furniture
@@ -353,27 +352,28 @@ const App = {
         // The parent can retire this frame while it verifies the save.
         if (!restored) return;
 
+        const initialName = getRandomNameFields();
         App.petDefinition = new PetDefinition({
-            name: getRandomName(),
+            ...(restored.pet?.name ? { name: restored.pet.name } : initialName),
             sprite: randomFromArray(PET_BABY_CHARACTERS),
         })
             .setStats({ is_egg: true })
             .loadStats(restored.pet ?? {})
             .loadAccessories(loadedData.accessories);
 
+        if (!restored.pet) {
+            App.petDefinition.stats.egg_hatch_at = null;
+            App.initializeEgg(App.petDefinition);
+        }
+
+        for (const sprite of restored.evolvedSprites ?? [])
+            App.handlers.add_active_pet_to_collection(sprite);
         App.pet = App.createActivePet(App.petDefinition, {
             state: "",
+            playEggArrival: !restored.pet,
         });
         App.pet.isMainPet = true;
 
-        if (!restored.pet) {
-            // first time
-            setTimeout(() => {
-                Activities.playEggUfoAnimation(() =>
-                    App.handlers.show_set_pet_name_dialog(),
-                );
-            }, 100);
-        }
         App.setScene(App.scene.home);
         this.applySky();
 
@@ -396,7 +396,7 @@ const App = {
 
             App.awayTime = message;
 
-            if (awaySeconds > 30 && App.ENV !== "dev") {
+            if (awaySeconds > 30 && App.ENV !== "dev" && App.pet.stats.egg_hatch_at !== null) {
                 const welcome = App.displayConfirm(
                     `Welcome back!\n<b>◆</b> missed you in those <b>${message}</b> you were away`,
                     [
@@ -409,7 +409,7 @@ const App = {
                 const petName = welcome.querySelector(".surface-stylized b");
                 petName.classList.add("text-transform-none");
                 petName.setAttribute("translate", "no");
-                petName.textContent = App.petDefinition.name;
+                petName.textContent = App.getPetDisplayName(App.petDefinition);
             }
         }
 
@@ -1102,8 +1102,7 @@ const App = {
             !App.getRecord("thereminder")
         ) {
             App.setRecord("thereminder", Date.now());
-            const toLetters = (text) => text
-            .split("")
+            const toLetters = (text) => [...App.translateText(text, { protectExactName: false })]
             .map(letter =>
                 `<span
                     class="random-letter-bounce"
@@ -1122,7 +1121,7 @@ const App = {
         }
 
         // automatic birthday
-        if (App.settings.automaticAging) {
+        if (App.settings.automaticAging && !App.temp.savingFortune) {
             const nextAutomaticBirthday =
                 App.petDefinition.getNextAutomaticBirthdayDate();
             if (moment().isAfter(nextAutomaticBirthday)) {
@@ -1159,7 +1158,7 @@ const App = {
                             onEndFn: () => {
                                 App.handlers.show_letter({
                                     headline: "Official School Invitation",
-                                    text: `Dear ${App.userName},<br>${App.petDefinition.name} is now old enough to start school.<br><br>Please make sure they show up to their classes every day, no skipping!`,
+                                    text: `${App.userName ? `Dear ${App.petNameHtml({ name: App.userName })},` : "Hi!"}<br>${App.petNameHtml(App.petDefinition)} is now old enough to start school.<br><br>Please make sure they show up to their classes every day, no skipping!`,
                                     sender: "School Administration",
                                 });
                             },
@@ -1272,7 +1271,7 @@ const App = {
                 };
 
                 const giftPool = getGift();
-                const response = `${getLetterResponse().replaceAll("%name%", App.petDefinition.name)} ${giftPool ? `<br><br>I've sent you a gift, hope you like!` : ""}`;
+                const response = `${getLetterResponse().replaceAll("%name%", () => App.petNameHtml(App.petDefinition))} ${giftPool ? `<br><br>I've sent you a gift, hope you like!` : ""}`;
                 const friendshipGain = getFriendshipGain();
 
                 return setTimeout(
@@ -1547,7 +1546,7 @@ const App = {
                 )
                     return showAlreadyUsed();
                 App.displayPopup(
-                    `Congratulations! ${App.petDefinition.name} got $250!`,
+                    `Congratulations! ${App.petNameHtml(App.petDefinition)} got $250!`,
                     5000,
                 );
                 break;
@@ -1565,11 +1564,19 @@ const App = {
                     return showAlreadyUsed();
                 break;
             case "HESOYAM":
-                App.displayPopup(`All you had to do ...`, 5000, () => {
-                    App.pet.stats.gold += 2500;
-                    App.pet.stats.current_care = App.pet.stats.max_care;
-                    App.pet.stats.current_health = App.pet.stats.max_health;
-                });
+                if (
+                    !addEvent(codeEventId, () => {
+                        App.pet.stats.gold += 250;
+                        App.pet.stats.current_care = App.pet.stats.max_care;
+                        App.pet.stats.current_health = App.pet.stats.max_health;
+                    })
+                )
+                    return showAlreadyUsed();
+                App.save();
+                App.displayPopup(
+                    `Congratulations! ${App.petNameHtml(App.petDefinition)} got $250!`,
+                    5000,
+                );
                 break;
             case "C29YCNK":
                 if (
@@ -1673,113 +1680,10 @@ const App = {
                     showInvalidError();
                     break;
                 }
-                [, commandType, commandPayload] = command;
+                const [, commandType, commandPayload] = command;
                 switch (commandType) {
                     case "save":
-                        try {
-                            const b64 = decodeURIComponent(
-                                atob(commandPayload.replace(":endsave", "")),
-                            );
-                            console.log(b64);
-                            let json = JSON.parse(b64);
-                            if (!json.pet || typeof json.pet !== "object") {
-                                throw "error";
-                            }
-                            console.log(json);
-                            let petDef = json.pet;
-
-                            let def = new PetDefinition().loadStats(petDef);
-
-                            App.displayConfirm(
-                                `Are you trying to load <div style="font-weight: bold">${def.getCSprite()} ${def.name}?</div>`,
-                                [
-                                    {
-                                        name: "yes",
-                                        onclick: () => {
-                                            App.displayConfirm(
-                                                `What do you want to do with ${def.name}?`,
-                                                [
-                                                    {
-                                                        name: "as active pet",
-                                                        onclick: () => {
-                                                            App.displayConfirm(
-                                                                `Are you sure? This will <b>remove</b> your current pet`,
-                                                                [
-                                                                    {
-                                                                        name: "yes",
-                                                                        onclick:
-                                                                            () => {
-                                                                                App.displayPopup(
-                                                                                    "Loading...",
-                                                                                    App.INF,
-                                                                                );
-
-                                                                                App.loadFromJson(
-                                                                                    json,
-                                                                                    () => {
-                                                                                        App.displayPopup(
-                                                                                            `${def.name} is now your pet!`,
-                                                                                            App.INF,
-                                                                                        );
-                                                                                        setTimeout(
-                                                                                            () => {
-                                                                                                location.reload();
-                                                                                            },
-                                                                                            3000,
-                                                                                        );
-                                                                                    },
-                                                                                );
-                                                                            },
-                                                                    },
-                                                                    {
-                                                                        name: "no",
-                                                                        onclick:
-                                                                            () => {},
-                                                                    },
-                                                                ],
-                                                            );
-                                                            return true;
-                                                        },
-                                                    },
-                                                    {
-                                                        _ignore:
-                                                            json.user_id ===
-                                                            App.userId,
-                                                        name: "add friend",
-                                                        onclick: () => {
-                                                            App.petDefinition.addFriend(
-                                                                def,
-                                                            );
-                                                            App.closeAllDisplays();
-                                                            return App.displayPopup(
-                                                                `${def.name} was added to the friends list!`,
-                                                                3000,
-                                                            );
-                                                        },
-                                                    },
-                                                    {
-                                                        name: "cancel",
-                                                        class: "back-btn",
-                                                        onclick: () => {},
-                                                    },
-                                                ],
-                                            );
-                                        },
-                                    },
-                                    {
-                                        name: "no",
-                                        class: "back-btn",
-                                        onclick: () => {},
-                                    },
-                                ],
-                            );
-                        } catch (e) {
-                            console.error(e);
-                            return App.displayPopup(
-                                "Character code is corrupted",
-                            );
-                        }
-                        break;
+                        return App.importSaveCode(rawCode);
 
                     case "setchar":
                         const sprite =
@@ -1826,8 +1730,11 @@ const App = {
                                     foodKey,
                                     Number(amount),
                                 );
+                                const foodName = App.translateText(foodKey, {
+                                    protectExactName: false,
+                                });
                                 App.displayPopup(
-                                    `You've redeemed <b>x${amount} ${foodKey}</b>`,
+                                    `You've redeemed <b>x${amount} ${foodName}</b>`,
                                     4000,
                                 );
                             })
@@ -1843,31 +1750,14 @@ const App = {
         // add active pet to collection
         App.handlers.add_active_pet_to_collection();
 
-        if (!App.awayTime || App.awayTime === -1) {
+        if (!App.awayTime || App.awayTime === -1 || App.pet.stats.egg_hatch_at === null) {
             App.handlers.show_onboarding();
-            return;
         }
-
-        const { addEvent } = App;
-
-        if (!App.userName) {
-            App.handlers.show_set_username_dialog();
-            return;
-        }
-
-        // if(addEvent(`bugfix_notice_02`, () => {
-        //     App.displayConfirm('<b>Important Update</b><br>The Issue regarding not being able to age up your pet is', [
-        //         {
-        //             name: 'ok',
-        //             class: 'solid primary',
-        //             onclick: () => {}
-        //         },
-        //     ])
-        // })) return;
-
-
     },
     setScene(scene, noPositionChange, onLoadArg) {
+        if (scene !== App.currentScene) {
+            document.querySelector(".pocket-outdoor-controls")?.remove();
+        }
         App.currentSceneObject?.removeObject();
 
         App.currentScene?.onUnload?.(scene);
@@ -2295,7 +2185,7 @@ const App = {
         const sprite = randomFromArray(randomFromArray(typesArray));
 
         const animal = new AnimalDefinition({
-            name: getRandomName(false, true),
+            ...getRandomNameFields(false, true),
             sprite,
         });
 
@@ -2331,7 +2221,7 @@ const App = {
 
         let pet = new PetDefinition({
             sprite,
-            name: getRandomName(seed ? seed : false),
+            ...getRandomNameFields(seed),
         });
         pet.setStats({
             current_hunger: 100,
@@ -2340,6 +2230,10 @@ const App = {
         });
         pRandom.load();
         return pet;
+    },
+    offspringShape: function (parentA, parentB) {
+        return PocketPetOffline.offspringShape(parentA, parentB) ??
+            PetDefinition.getOffspringSprite(parentA, parentB);
     },
     getPetDefFromParents: function (parentA, parentB) {
         // parents are petDefinition
@@ -2351,11 +2245,12 @@ const App = {
         parentB.stats.is_player_family = true;
 
         // new pet
-        const sprite = PetDefinition.getOffspringSprite(parentA, parentB);
+        const sprite = App.offspringShape(parentA, parentB);
         const newPetDefinition = new PetDefinition({
-            name: getRandomName(),
+            ...getRandomNameFields(),
             sprite,
-        }).setStats({ is_egg: true, is_ghost: parentB.stats.is_ghost });
+        }).setStats({ is_egg: true, egg_hatch_at: null, is_ghost: parentB.stats.is_ghost });
+        App.initializeEgg(newPetDefinition);
         if (parentA.traits?.length) {
             newPetDefinition.traits = [randomFromArray(parentA.traits)];
         }
@@ -2375,14 +2270,37 @@ const App = {
     minimalizePetDef: function (petDef) {
         return {
             sprite: petDef.sprite,
-            name: petDef.name,
+            petId: petDef.petId,
+            ...getPetNameFields(petDef),
             birthday: petDef.birthday,
             accessories: petDef.accessories || [],
             lastBirthday: petDef.lastBirthday,
             stats: {
                 is_ghost: petDef.stats.is_ghost,
+                gender: petDef.stats.gender,
             },
         };
+    },
+    initializeEgg: function (pet) {
+        pet.restrictPartnerGender = true;
+        PocketPetOffline.initializeEvolution(pet, App.settings);
+    },
+    canPair: function (partner, pet = App.petDefinition) {
+        return PocketPetOffline.canPair(pet, partner, App.settings);
+    },
+    getPetGenderIcon: function (pet) {
+        if (!App.settings.genderedPets) return "";
+        const labels = {
+            genderless: "Genderless pet",
+            mars: "Male pet",
+            venus: "Female pet",
+            transgender: "Transgender pet",
+            "venus-mars": "Combined gender symbol",
+        };
+        const gender = pet.stats.gender;
+        if (!Object.hasOwn(labels, gender)) return "";
+        const label = App.translateText(labels[gender], { protectExactName: false });
+        return `<span role="img" aria-label="${label}" title="${label}">${App.getIcon(gender, true)}</span>`;
     },
     createActivePet: function (petDef, props = {}) {
         if (petDef.sprite)
@@ -2452,9 +2370,10 @@ const App = {
         const lastPet = App.petDefinition;
         App.pet.removeObject();
         App.petDefinition = new PetDefinition({
-            name: getRandomName(),
+            ...getRandomNameFields(),
             sprite: randomFromArray(PET_BABY_CHARACTERS),
-        }).setStats({ is_egg: true });
+        }).setStats({ is_egg: true, egg_hatch_at: null });
+        App.initializeEgg(App.petDefinition);
 
         App.petDefinition.inventory = lastPet.inventory;
         App.petDefinition.stats.gold = lastPet.stats.gold;
@@ -2463,21 +2382,19 @@ const App = {
         ];
         if (addToPredecessors) {
             App.petDefinition.deceasedPredecessors.push({
+                petId: lastPet.petId,
                 birthday: lastPet.birthday,
                 family: lastPet.family,
                 sprite: lastPet.sprite,
-                name: lastPet.name,
+                stats: { gender: lastPet.stats.gender },
+                ...getPetNameFields(lastPet),
             });
         }
 
-        App.pet = App.createActivePet(App.petDefinition);
-        setTimeout(() => {
-            Activities.playEggUfoAnimation(() =>
-                App.handlers.show_set_pet_name_dialog(),
-            );
-        }, 100);
+        App.pet = App.createActivePet(App.petDefinition, { playEggArrival: true });
         App.setScene(App.scene.home);
-        App.toggleGameplayControls(true);
+        App.toggleGameplayControls(false);
+        App.save();
     },
     _queueEventKeys: {},
     queueEvent: function (payloadFn, eventKey = App.time + Math.random()) {
@@ -2777,7 +2694,9 @@ const App = {
                             {
                                 componentType: "span",
                                 className: "ellipsis",
-                                innerHTML: item.name,
+                                 innerHTML: App.translateText(item.name, {
+                                     protectExactName: false,
+                                 }),
                             },
                         ],
                     })),
@@ -2965,8 +2884,10 @@ const App = {
         cancelBtn.innerHTML =
             options?.cancel ||
             /* '<i class="fa-solid fa-arrow-left"></i>' || */ '<i class="fa-solid fa-arrow-left"></i>';
-        acceptBtn.innerHTML = options?.accept || "Accept";
-        const defaultAcceptButtonLabel = acceptBtn.innerHTML;
+        const defaultAcceptButtonLabel = App.translateText(
+            options?.accept || "Accept",
+            { protectExactName: false },
+        );
 
         list.getCurrentIndex = () => currentIndex;
 
@@ -2988,7 +2909,9 @@ const App = {
                 "slider-item" + (item.class ? item.class : "");
             itemContent.innerHTML = item.name;
             itemContent.setAttribute("data-index", currentIndex);
-            acceptBtn.innerHTML = item.acceptLabel || defaultAcceptButtonLabel;
+            acceptBtn.innerHTML = item.acceptLabel
+                ? App.translateText(item.acceptLabel, { protectExactName: false })
+                : defaultAcceptButtonLabel;
             acceptBtn.disabled = item.disabled;
             acceptBtn.onclick = () => {
                 let result = item.onclick(itemContent, list);
@@ -3115,13 +3038,15 @@ const App = {
         popup.style["z-index"] = 3;
         popup.style["background"] = "var(--background-c)";
         popup.close = () => {
+            if (!popup.isConnected) return;
+            clearTimeout(closeTimer);
             popup.remove();
             if (onEndFn) {
                 onEndFn();
             }
         };
         UI.attachScrollableIndicator(popup);
-        setTimeout(() => {
+        const closeTimer = setTimeout(() => {
             popup.close();
         }, ms || 2000);
         document.querySelector(".screen-wrapper").appendChild(popup);
@@ -3329,7 +3254,7 @@ const App = {
         });
     },
     formatTo12Hours: function (hour) {
-        return hour > 12 ? hour - 12 + "pm" : hour + "am";
+        return `${hour % 12 || 12}:00 ${hour < 12 ? "AM" : "PM"}`;
     },
     getDayId: function (forCurrentUser) {
         if (forCurrentUser) {
@@ -3533,10 +3458,10 @@ const App = {
 
         return `
         ${harvestsToShow
-            .map(
-                (item) =>
-                    `<div data-popup="${item.name} <div><b>x${item.amount}</b></div>" class="flex align-center flex-gap-05">${Plant.getCSprite(item.name)} <span><small>x</small>${item.amount}</span></div>`,
-            )
+            .map((item) => {
+                const label = App.translateText(item.name, { protectExactName: false });
+                return `<div data-popup="${label} <div><b>x${item.amount}</b></div>" class="flex align-center flex-gap-05">${Plant.getCSprite(item.name)} <span><small>x</small>${item.amount}</span></div>`;
+            })
             .join("")}
         `;
     },
@@ -3575,12 +3500,12 @@ const App = {
             <div class="pulse">
                 ${randomPull.icon}
             </div>
-            <b>${randomPull.name}</b>
+            <b>${App.translateText(randomPull.name, { protectExactName: false })}</b>
             <br>
-            <span>x${count}</span>
+            <span>×${count}</span>
             <br>
-            <span>${randomPull.type}</span>
-            ${isDuringChristmas ? App.getBadge("doubled!") : ""}
+            <span>${App.translateText(randomPull.type, { protectExactName: false })}</span>
+            ${isDuringChristmas ? App.getBadge(App.translateText("doubled!", { protectExactName: false })) : ""}
         `,
             5000,
             null,
@@ -3768,8 +3693,9 @@ const App = {
         } catch (e) {
             const _save = App.save;
             App.save = () => {};
+            const errorLabel = App.translateText("Something went wrong when trying to initialize the load system.", { protectExactName: false });
             const display = App.displayConfirm(
-                `${App.getIcon("warning")} Something went wrong when trying to initialize the load system.`,
+                `${App.getIcon("warning")} ${errorLabel}`,
                 [
                     {
                         name: "Reload",
@@ -3822,7 +3748,8 @@ const App = {
 
         return mainData;
     },
-    save: function (noIndicator) {
+    save: function (noIndicator, confirmed = false) {
+        if (App.temp.replacingSave) return;
         const IS_SAVING_DISABLED = false;
 
         if (IS_SAVING_DISABLED) {
@@ -3850,7 +3777,8 @@ const App = {
         const savingData = [];
         const setItem = (key, value) => savingData.push([key, value]);
 
-        setItem("pet", App.pet.serializeStats());
+        const pet = App.pet.serializeStats();
+        setItem("pet", pet);
         setItem("settings", App.settings);
         setItem("last_time", Date.now());
         setItem("user_id", App.userId);
@@ -3888,13 +3816,25 @@ const App = {
         if (!savingData?.length) {
             return;
         }
-        window.idbKeyval
-            ?.setMany(savingData)
-            .then(() => (App.temp.lastSaved = App.time))
-            .catch((e) => {
-                setTimeout(() => (App.temp.lastSaved = App.time), 5000);
-                console.error(e);
-            });
+        const fortune = App.temp.savingFortune;
+        const rollbackPet = !confirmed && fortune && (fortune.pet === App.petDefinition ? {
+            ...pet,
+            [fortune.field]: fortune.previous,
+            stats: {
+                ...pet.stats,
+                gold: pet.stats.gold + fortune.goldSpent,
+                current_fun: pet.stats.current_fun - fortune.funGained,
+            },
+        } : pet);
+        const saving = window.idbKeyval?.setMany(savingData, confirmed, rollbackPet).then(() => {
+            App.temp.lastSaved = App.time;
+            return true;
+        });
+        if (confirmed) return saving;
+        saving?.catch((e) => {
+            setTimeout(() => (App.temp.lastSaved = App.time), 5000);
+            console.error(e);
+        });
     },
     load: async function () {
         let hasLoadError = false;
@@ -3914,7 +3854,10 @@ const App = {
         App.userId = userId;
 
         const userName = await getItem("user_name", null);
-        App.userName = userName === "null" ? null : userName;
+        App.userName =
+            typeof userName === "string" && userName.trim() && userName !== "null"
+                ? userName
+                : defaultPlayerName;
 
         App.playTime = parseInt(await getItem("play_time", 0), 10);
 
@@ -3964,41 +3907,104 @@ const App = {
 
         return items;
     },
-    loadFromJson: async function (json, callbackFn) {
-        const ignoreKeys = [
+    importSaveCode: function (rawCode) {
+        const retainedKeys = [
             "user_name",
             "user_id",
             "play_time",
             "last_time",
+            "reset_at",
             "mods",
             "shell_background_v2.2",
         ];
-        App.save();
-        App.save = () => {};
-
-        // handle animals to update their lastStatsUpdate time to now
-        json.animals?.list?.forEach((a) => {
-            a.lastStatsUpdate = Date.now();
-        });
-
-        // handle auto-age on by resetting last birthday
-        if (json.pet) {
-            json.pet.birthday = Date.now();
+        const words = (text) => App.translateText(text, { protectExactName: false });
+        let data, pet, sourceUserId;
+        try {
+            const code = rawCode.trim();
+            const prefix = /^save\s*:\s*/i.exec(code);
+            if (!prefix) throw Error("Invalid save prefix");
+            const payload = code.slice(prefix[0].length).replace(/:endsave$/i, "");
+            const decoded = JSON.parse(decodeURIComponent(atob(payload)));
+            data = Object.fromEntries(
+                Object.entries(decoded)
+                    .filter(([key]) => !retainedKeys.includes(key)),
+            );
+            if (!data.pet || !PocketHost.host.validateSave(data)) throw Error("Invalid save");
+            pet = new PetDefinition().loadStats(data.pet);
+            sourceUserId = decoded.user_id;
+        } catch {
+            return App.displayPopup(words("Save file is corrupted"), 5000);
         }
 
-        for (let key of Object.keys(json)) {
-            if (ignoreKeys.includes(key)) continue;
-            await window.idbKeyval.set(key, json[key]);
-        }
-        const allowedKeys = [...Object.keys(json), ...ignoreKeys];
-        const currentKeys = await window.idbKeyval.keys();
-        for (let key of currentKeys) {
-            if (!allowedKeys.includes(key)) {
-                await window.idbKeyval.del(key);
+        const switchSave = async () => {
+            if (App.temp.replacingSave) return;
+            App.temp.replacingSave = true;
+            const progress = App.displayPopup(words("Loading..."), App.INF);
+            try {
+                await App.loadFromJson(data, retainedKeys);
+                App.closeAllDisplays();
+                App.displayPopup(
+                    App.formatPetDialog`${pet} is now your pet!`,
+                    3000,
+                    () => PocketHost.host.restart(),
+                );
+            } catch {
+                App.temp.replacingSave = false;
+                progress.close();
+                App.displayPopup(PocketHost.host.t("saveFailed"), 5000);
             }
-        }
+        };
 
-        callbackFn?.();
+        return App.displayConfirm(
+            App.formatPetDialog`Are you trying to load <div style="font-weight: bold">${pet.getCSprite()} ${pet}?</div>`,
+            [
+                {
+                    name: "yes",
+                    onclick: () => {
+                        App.displayConfirm(App.formatPetDialog`What do you want to do with ${pet}?`, [
+                            {
+                                name: words("as active pet"),
+                                onclick: () => {
+                                    App.displayConfirm(
+                                        words("Are you sure? This will <b>remove</b> your current pet"),
+                                        [
+                                            { name: "yes", onclick: () => { void switchSave(); } },
+                                            { name: "no", class: "back-btn", onclick: () => {} },
+                                        ],
+                                    );
+                                    return true;
+                                },
+                            },
+                            {
+                                _ignore: sourceUserId === App.userId,
+                                name: words("add friend"),
+                                onclick: () => {
+                                    App.petDefinition.addFriend(pet);
+                                    App.closeAllDisplays();
+                                    App.displayPopup(App.formatPetDialog`${pet} was added to the friends list!`, 3000);
+                                },
+                            },
+                            { name: "cancel", class: "back-btn", onclick: () => {} },
+                        ]);
+                    },
+                },
+                { name: "no", class: "back-btn", onclick: () => {} },
+            ],
+        );
+    },
+    loadFromJson: async function (data, retainedKeys) {
+        const now = Date.now();
+        const retained = Object.fromEntries(
+            (await window.idbKeyval.entries()).filter(([key]) => retainedKeys.includes(key)),
+        );
+        const next = { ...retained, ...data, last_time: now };
+        if (data.animals) {
+            next.animals = {
+                ...data.animals,
+                list: data.animals.list.map((animal) => ({ ...animal, lastStatsUpdate: now })),
+            };
+        }
+        await window.idbKeyval.replace(next);
     },
     getSaveCode: async function (providedStorage) {
         const storage = providedStorage ?? (await App.getDBItems());
@@ -4011,13 +4017,17 @@ const App = {
         return charCode;
     },
     exportSaveCode: async function (providedCode) {
-        const loadingPopup = App.displayPopup("loading...");
-        const code = providedCode ?? (await App.getSaveCode());
-        loadingPopup.close();
-        downloadTextFile(
-            `${App.petDefinition.name}_${generateTimestamp()}.tws`,
-            code,
-        );
+        const progress = App.displayPopup(App.translateText("loading...", { protectExactName: false }));
+        try {
+            const code = providedCode ?? (await App.getSaveCode());
+            await downloadTextFile(`${App.petDefinition.name}_${generateTimestamp()}.tws`, code);
+            return true;
+        } catch (error) {
+            if (error.name !== "AbortError") console.error(error);
+            return false;
+        } finally {
+            progress.close();
+        }
     },
     vibrate: function (dur, force) {
         if (!App.settings.vibrate && !force) return;
@@ -4055,7 +4065,11 @@ const App = {
         let finalAmount = amount;
 
         if (App.pet.stats.gold < finalAmount) {
-            App.displayPopup(`Don't have enough money!`);
+            App.displayPopup(
+                App.translateText("Don't have enough money!", {
+                    protectExactName: false,
+                }),
+            );
             return false;
         }
 

@@ -3,6 +3,8 @@
 WorkTimeApp.services.pocketPetStatus = (() => {
   const id = "game-pocket-pet";
   const footerVisibilityKey = "worktime.games.pocket-pet.footer-visible.v1";
+  const languageFile = "assets/vendor/pocket-companion/language.js";
+  const nameResolvers = new Map();
   const stageLabels = {
     baby: "footerStageBaby",
     child: "footerStageChild",
@@ -62,18 +64,47 @@ WorkTimeApp.services.pocketPetStatus = (() => {
     return active() ? result : null;
   }
 
+  function loadNameResolver(locale) {
+    if (!nameResolvers.has(locale)) {
+      const task = Promise.all([
+        WorkTimeApp.services.assets.scripts([languageFile]),
+        WorkTimeApp.games.pocketPetMedia.words(locale),
+      ])
+        .then(([, words]) =>
+          globalThis.PocketLanguage.petNameResolver(words.names),
+        )
+        .catch(() => {
+          nameResolvers.delete(locale);
+        });
+      nameResolvers.set(locale, task);
+    }
+    return nameResolvers.get(locale);
+  }
+
   function start(openGame) {
     const { appBridge, gameArchive } = WorkTimeApp.services;
     const registration = appBridge.register(id, { open: () => openGame(id) });
     syncFooterVisibility();
     let current = null;
     let revision = 0;
+    let renderRevision = 0;
     let timer;
     let disposed = false;
-    function render() {
+    async function render() {
+      const token = ++renderRevision;
       if (!footerVisible) {
         registration.publishFooter(null);
         return;
+      }
+      let name = current?.name;
+      const locale = WorkTimeApp.i18n.locale;
+      if (
+        ["companion", "animal", "fixed"].includes(current?.nameOrigin) &&
+        locale.startsWith("zh-")
+      ) {
+        const resolveName = await loadNameResolver(locale);
+        if (disposed || token !== renderRevision) return;
+        name = resolveName?.(current) ?? name;
       }
       const t = WorkTimeApp.i18n.t;
       const translated = (name) => t("games.pocketPet." + name);
@@ -88,7 +119,7 @@ WorkTimeApp.services.pocketPetStatus = (() => {
             ? "asleep"
             : "awake";
         const stage = stageLabels[current.stage];
-        const formatter = new Intl.NumberFormat(WorkTimeApp.i18n.locale, {
+        const formatter = new Intl.NumberFormat(locale, {
           style: "percent",
         });
         const hintText = current.egg
@@ -100,7 +131,7 @@ WorkTimeApp.services.pocketPetStatus = (() => {
             ].join("\n");
         registration.publishFooter({
           kind: "pet",
-          name: current.name || translated("footerName"),
+          name: name || translated("footerName"),
           growthText: stage ? translated(stage) : "",
           sprite: current.sprite,
           frameSize: current.frameSize,
@@ -216,6 +247,7 @@ WorkTimeApp.services.pocketPetStatus = (() => {
     restore,
     queueSave(save) {
       saves = saves.then(save);
+      return saves;
     },
     showLive(owner, status) {
       liveOwner = owner;

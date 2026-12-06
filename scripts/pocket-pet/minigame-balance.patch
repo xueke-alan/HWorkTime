@@ -1,0 +1,131 @@
+--- a/assets/vendor/pocket-companion/src/Activities.js
++++ b/assets/vendor/pocket-companion/src/Activities.js
+@@ -5643,7 +5643,7 @@
+             screen.close();
+             animal.removeObject();
+             App.pet.y = '100%';
+-            const moneyWon = Math.floor(score * 2.3);
++            const moneyWon = Math.min(75, Math.floor(score * 2.3));
+             const hasWon = score > 18;
+             if(hasWon){
+                 App.definitions.achievements.perfect_minigame_petgroom_win_x_times.advance();
+@@ -5746,11 +5746,11 @@
+                     App.definitions.achievements.perfect_minigame_cropmatch_win_x_times.advance();
+                 }
+ 
+-                const moneyWon = Math.max((correctChoices - 1) * 20, 0);
++                const moneyWon = correctChoices === 1 ? 10 : Math.max((correctChoices - 1) * 20, 0);
+                 Activities.task_winMoney({
+                     amount: moneyWon,
+                     happiness: moneyWon / 5,
+-                    hasWon: Boolean(moneyWon)
++                    hasWon: correctChoices >= 2
+                 })
+             }
+         }
+@@ -5935,7 +5935,10 @@
+             }
+         });
+ 
+-        let lives = 2, moneyWon = 0;
++        let lives = 2, catchValue = 0;
++        const fullRewardLimit = App.definitions.achievements.perfect_minigame_catch_win_x_gold.required;
++        const getPayout = () =>
++            Math.min(catchValue, fullRewardLimit) + Math.floor(Math.max(0, catchValue - fullRewardLimit) / 2);
+         let nextSpawnMs = 0, projectileSpeed = 0.05, spawnDelay = 1250;
+         const petHeight = 80 - App.pet.spritesheet.cellSize/1.2;
+         const petWidth = 32/2;
+@@ -5991,7 +5994,7 @@
+             <div class="flex-container" style="justify-content: space-between; padding: 4px">
+                 <div class="flex-container mini-game-ui">
+                     $
+-                    <div id="moneyWon">${moneyWon}</div>
++                    <div id="moneyWon">${getPayout()}</div>
+                 </div>
+                 <div class="flex-container">
+                     <div id="lives">${lives}</div>
+@@ -6004,7 +6007,7 @@
+         uiLives = screen.querySelector('#lives');
+ 
+         const updateUI = () => {
+-            uiMoneyWon.textContent = moneyWon;
++            uiMoneyWon.textContent = getPayout();
+             uiLives.innerHTML = new Array(lives).fill('').map(() => {
+                 return `<img src="resources/img/misc/heart_particle_01.png"></img>`
+             }).join(' ');
+@@ -6015,13 +6018,14 @@
+         const finish = () => {
+             screen.remove();
+             spawnerObject.removeObject();
+-            if(moneyWon >= App.definitions.achievements.perfect_minigame_catch_win_x_gold.required){
++            const moneyWon = getPayout();
++            if(moneyWon >= fullRewardLimit){
+                 App.definitions.achievements.perfect_minigame_catch_win_x_gold.advance();
+             }
+             Activities.task_winMoney({
+                 amount: moneyWon,
+                 hasWon: moneyWon > 30,
+-                happiness: moneyWon / 6,
++                happiness: catchValue / 6,
+             })
+         }
+ 
+@@ -6035,7 +6039,7 @@
+                 }
+             } else {
+                 App.playSound(`resources/sounds/cute.ogg`, true);
+-                moneyWon += random(1, 3);
++                catchValue += random(1, 3);
+             }
+ 
+             updateUI();
+@@ -6599,16 +6603,14 @@
+             setTimeout(() => {
+                 App.fadeScreen({
+                     middleFn: () => {
+-                        // todo: change the reward calculation from amount to time left
+                         const hasWon = currentLeavesCount <= 0;
++                        const clearedFraction = (targetLeavesCount - currentLeavesCount) / targetLeavesCount;
+                         if(hasWon){
+                             App.definitions.achievements.perfect_minigame_leaves_win_x_times.advance();
+                         }
+                         Activities.task_winMoney({
+                             hasWon,
+-                            amount: clamp(
+-                                    Math.floor(((targetLeavesCount - currentLeavesCount) / 5 )- (currentLeavesCount ? 20 : 0)),
+-                                0, Infinity),
++                            amount: hasWon ? 50 : Math.round(clearedFraction * 45),
+                         })
+                         leavesParent.removeObject();
+                     }
+@@ -6702,7 +6702,7 @@
+                         App.definitions.achievements.perfect_minigame_foodknowledge_win_x_times.advance();
+                     }
+                     Activities.task_winMoney({
+-                        amount: isCorrect ? 50 : 0,
++                        amount: isCorrect ? 40 : 0,
+                         hasWon: isCorrect
+                     })
+                 }
+@@ -6796,7 +6798,7 @@
+             }
+             Activities.task_winMoney({
+                 hasWon,
+-                amount: hasWon ? 10 * random(16, 20) : 0,
++                amount: hasWon ? 5 * random(16, 20) : 0,
+             })
+         }
+ 
+--- a/assets/vendor/pocket-companion/src/Definitions.js
++++ b/assets/vendor/pocket-companion/src/Definitions.js
+@@ -3014,8 +3014,8 @@
+                 checkProgress: () => App.getRecord('times_won_image_puzzle_minigame') >= 5,
+                 advance: (amount) => App.addRecord('times_won_image_puzzle_minigame', amount),
+                 getReward: () => {
+-                    App.pet.stats.gold += 500;
+-                    App.displayPopup(`You've received $500!`);
++                    App.pet.stats.gold += 250;
++                    App.displayPopup(`You've received $250!`);
+                 }
+             },
+             perfect_minigame_islandcollector_win_x_times: {

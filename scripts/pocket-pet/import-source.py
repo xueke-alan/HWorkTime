@@ -30,7 +30,7 @@ entry = source("index.html")
 scripts = re.findall(r'<script (?:defer )?src="((?:resources|src)/[^"]+)"', entry)
 scripts.remove("src/libs/idb-keyval.js")
 scripts.insert(scripts.index("resources/data/GrowthChart.js") + 1, "src/OfflinePet.js")
-scripts[scripts.index("src/Main.js"):scripts.index("src/Main.js")] = ["language.js", "embedded.js"]
+scripts[scripts.index("src/Main.js"):scripts.index("src/Main.js")] = ["language.js", "letter-chain.js", "embedded.js"]
 assets = {}
 for row in git("ls-tree", "-rl", PIN, "--", "resources", "src/libs/font-awesome/webfonts").decode().splitlines():
     meta, path = row.split("\t")
@@ -40,7 +40,7 @@ write("asset-list.json", json.dumps(assets, indent=2))
 
 for path in [*scripts, "styles.css", "themes.css",
              "src/libs/font-awesome/css/fontawesome.min.css", "src/libs/font-awesome/css/solid.min.css"]:
-    if path in ("language.js", "embedded.js", "src/OfflinePet.js"):
+    if path in ("language.js", "letter-chain.js", "embedded.js", "src/OfflinePet.js"):
         continue
     code = source(path)
     code = localize_source(path, code)
@@ -55,6 +55,38 @@ for path in [*scripts, "styles.css", "themes.css",
             1,
         )
     if path == "src/App.js":
+        code = code.replace('const App = {', 'const defaultPlayerName = "家长";\n\nconst App = {', 1)
+        code = code.replace('    userName: null,', '    userName: defaultPlayerName,', 1)
+        code = code.replace(
+            '        App.userName = userName === "null" ? null : userName;',
+            '        App.userName =\n'
+            '            typeof userName === "string" && userName.trim() && userName !== "null"\n'
+            '                ? userName\n'
+            '                : defaultPlayerName;',
+            1,
+        )
+        code = code.replace(
+            'const toLetters = (text) => text\n            .split("")',
+            'const toLetters = (text) => [...App.translateText(text, { protectExactName: false })]',
+            1,
+        )
+        for field in ("name", "type"):
+            code = code.replace(
+                "${randomPull." + field + "}",
+                "${App.translateText(randomPull." + field + ", { protectExactName: false })}",
+                1,
+            )
+        code = code.replace('<span>x${count}</span>', '<span>×${count}</span>', 1)
+        code = code.replace(
+            '                                App.displayPopup(\n'
+            '                                    `You\'ve redeemed <b>x${amount} ${foodKey}</b>`,',
+            '                                const foodName = App.translateText(foodKey, {\n'
+            '                                    protectExactName: false,\n'
+            '                                });\n'
+            '                                App.displayPopup(\n'
+            '                                    `You\'ve redeemed <b>x${amount} ${foodName}</b>`,',
+            1,
+        )
         code = code.replace(
             '                App.displayConfirm(\n'
             '                    `Welcome back!\\n<b>${App.petDefinition.name}</b> missed you in those <b>${message}</b> you were away`,',
@@ -126,6 +158,27 @@ for path in [*scripts, "styles.css", "themes.css",
             '    }\n\n'
         ) + code[end:]
     if path == "src/app/handlers.js":
+        code = code.replace(
+            '            const unlockEventState = App.getEvent(unlockEventName);',
+            '            const unlockEventState = App.getEvent(unlockEventName);\n'
+            '            const title = App.translateText(name, { protectExactName: false });',
+            1,
+        )
+        code = code.replace('<small>${name}</small>${badge}', '<small>${title}</small>${badge}', 1)
+        code = code.replace('fa-lock"></i> ${name}</small>', 'fa-lock"></i> ${title}</small>', 1)
+        code = code.replace(
+            '                    if (!condition) return true;\n'
+            '                    App.displayConfirm(\n'
+            '                        `<b>${name}</b> <br><br> ${description}`,',
+            '                    if (!condition) return true;\n'
+            '                    const details = App.translateText(description, {\n'
+            '                        protectExactName: false,\n'
+            '                    });\n'
+            '                    App.displayConfirm(\n'
+            '                        `<b>${title}</b> <br><br> ${details}`,',
+            1,
+        )
+        code = code.replace('${infoPanelContent}', '${App.translateText(infoPanelContent)}', 1)
         code = code.replace('                    name: `Enter Underworld`,\n',
                             '                    name: `Enter Underworld`,\n'
                             '                    ellipsisLength: 16,\n', 1)
@@ -214,6 +267,21 @@ for path in [*scripts, "styles.css", "themes.css",
             '${App.translateText?.(hole.skillDescription) ?? hole.skillDescription}</small>',
             1,
         )
+        start = code.index('    open_room_background_list: function')
+        end = code.index('    open_shell_background_list: function', start)
+        room_catalog = code[start:end]
+        room_catalog = room_catalog.replace(
+            '            const icon = current.icon || current.image;',
+            '            const icon = current.icon || current.image;\n'
+            '            const name = room.toUpperCase();\n'
+            '            const label =\n'
+            '                App.translateText?.(name, {\n'
+            '                    context: "room",\n'
+            '                    protectExactName: false,\n'
+            '                }) ?? name;',
+            1,
+        ).replace('${room.toUpperCase()}', '${label}')
+        code = code[:start] + room_catalog + code[end:]
         code = code.replace(
             '`Scratch a <div class="bold whitespace-no-wrap">${App.getIcon("ticket", true)} lucky ticket</div> once a day for free!`',
             '`<div class="bold whitespace-no-wrap">${App.getIcon("ticket", true)} Lucky Ticket</div>One free scratch per day!`',
@@ -280,6 +348,10 @@ for path in [*scripts, "styles.css", "themes.css",
                                   f'<div class="stats-label">{skill}${{evolutionMark("{skill.lower()}")}}</div>', 1)
         stats = stats.replace('<div class="stats-label">Discipline</div>',
                               '<div class="stats-label">Discipline level</div>', 1)
+        for rating, skill in enumerate(("endurance", "logic", "expression"), start=1):
+            icon = f'${{App.getIcon("special:{skill}")}}'
+            stars = f'${{getCareRatingIcons({rating}, undefined, 16)}}'
+            stats = stats.replace(f'{icon}➜ {stars}', f'{stars} ➜ {icon}', 1)
         stats = stats.replace('                                <div class="flex-between align-center">\n'
                               '                                    <b>CARE:</b> <div style="display: inline-flex; gap: 1px">${getCareRatingIcons()}</div>',
                               '                                <div class="flex flex-dir-row align-center">\n'
@@ -303,7 +375,19 @@ for path in [*scripts, "styles.css", "themes.css",
                                         'for (const def of [...unlockedCharacters, ...lockedCharacters]) {\n'
                                         '            UI.create({ ...def, parent: content });\n        }')
         code = code[:start] + collection + code[end:]
+    if path == "src/Utils.js":
+        start = code.index('const generateRandomSentence = ')
+        end = code.index('\n}', start) + len('\n}')
+        code = code[:start] + '''const generateRandomSentence = (render, isQuestion = Math.random() > 0.5) => {
+    const {slot1, slot2, slot3, questionStarters} = wordBank;
+    const words = isQuestion
+        ? [randomFromArray(questionStarters), randomFromArray(slot3)]
+        : [randomFromArray(slot1), randomFromArray(slot2), randomFromArray(slot3)];
+    return render(words);
+}''' + code[end:]
     if path == "src/Pet.js":
+        code = code.replace('me.say(generateRandomSentence());',
+                            'me.say(generateRandomSentence(App.renderPetSpeech));', 1)
         start = code.index('    showCurrentWant(withName){')
         end = code.index('    showThought(', start)
         code = code[:start] + '''    showCurrentWant(withName){
@@ -404,24 +488,67 @@ for path in [*scripts, "styles.css", "themes.css",
             '                        ${word}\n'
             '                    </div>',
             'buttonsContainer.innerHTML = words.map((_, i) => `\n'
-            '                    <div class="word-option cursor-pointer click-sound" id="${i}"></div>',
+            '                    <div class="word-option cursor-pointer click-sound pocket-story-text" id="${i}"></div>',
             1,
         )
-        code = code.replace(
-            '                buttons.forEach((button, i) => {\n'
-            '                    button.onclick = () => {\n'
-            '                        const nextWord = words[i];',
-            '                buttons.forEach((button, i) => {\n'
-            '                    App.renderStoryText(button, words[i]);\n'
-            '                    button.onclick = () => {\n'
-            '                        const nextWord = words[i];',
-            1,
-        )
-        code = code.replace(
-            'textContainer.textContent = `${text}.`;',
-            'App.renderStoryText(textContainer, `${text}.`, { sentence: true });',
-            1,
-        )
+        letter_edits = [
+            (
+                "            const generator = new StoryGenerator();\n"
+                "            generator.deserialize(STORIES.a0);\n\n"
+                "            const scorer = new ChainLetterScorer(generator);\n\n",
+                "            const letter = createPostOfficeLetter();\n",
+            ),
+            ("            let text = '';\n", ""),
+            (
+                "            const buttonsContainer = container.querySelector('#buttons');\n",
+                "            const buttonsContainer = container.querySelector('#buttons');\n"
+                "            const language = PocketHost.words.letterCorpus ? PocketHost.locale : 'en';\n"
+                "            buttonsContainer.lang = language;\n"
+                "            buttonsContainer.setAttribute('translate', 'no');\n",
+            ),
+            (
+                "                        const score = scorer.scoreLetter(text);\n"
+                "                        const rating = scorer.rate(score);\n\n",
+                "                        const rating = letter.rating();\n",
+            ),
+            ("onSend?.(text, rating);", "onSend?.(rating);"),
+            (
+                "                const lastWord = text.split(' ').at(-1);\n"
+                "                const words = generator.getRandomNextWords(lastWord, 6);",
+                "                const words = letter.choices();",
+            ),
+            (
+                "                buttons.forEach((button, i) => {\n"
+                "                    button.onclick = () => {\n"
+                "                        const nextWord = words[i];\n"
+                "                        text = `${text} ${nextWord}`;\n"
+                "                        textContainer.textContent = `${text}.`;",
+                "                buttons.forEach((button, i) => {\n"
+                "                    const word = words[i];\n"
+                "                    button.textContent = letter.choiceLabel(word);\n"
+                "                    button.onclick = () => {\n"
+                "                        letter.append(word);\n"
+                "                        textContainer.lang = language;\n"
+                "                        textContainer.setAttribute('translate', 'no');\n"
+                "                        textContainer.classList.add('pocket-story-text');\n"
+                "                        textContainer.textContent = letter.preview();",
+            ),
+            (
+                "                        if(text.split(' ').length > 3){\n"
+                "                            sendButton.disabled = false;\n"
+                "                        }",
+                "                        sendButton.disabled = !letter.canSend();",
+            ),
+            ("onSend: (letterContent, letterRating) => {", "onSend: (letterRating) => {"),
+        ]
+        start = code.index("        const displayLetterWriting = (")
+        end = code.index("        openMenu();\n    }", start)
+        letter_code = code[start:end]
+        for old, new in letter_edits:
+            if old not in letter_code:
+                raise ValueError(f"Post Office import source differs at {old!r}")
+            letter_code = letter_code.replace(old, new, 1)
+        code = code[:start] + letter_code + code[end:]
     if path == "src/UiHelper.js":
         code = code.replace(
             '<small class="bold">${friendDef.name}</small>',
@@ -466,9 +593,29 @@ for path in [*scripts, "styles.css", "themes.css",
                 f'                    const rewardAmount = {amount};\n'
                 '                    App.pet.stats.gold += 200;\n'
                 + reward + 'rewardAmount);\n'
-                + popup.replace('x5</small>', 'x${rewardAmount}</small>'),
+                + '                    const foodLabel = App.translateText(rewardFoodName, { protectExactName: false });\n'
+                + popup.replace('${rewardFoodName}', '${foodLabel}').replace('x5</small>', 'x${rewardAmount}</small>'),
                 1,
             )
+    if path == "src/Missions.js":
+        code = code.replace(
+            '            ...chests.map(chest => {',
+            '            ...chests.map(chest => {\n'
+            '                const title = App.translateText(chest.name, { protectExactName: false });',
+            1,
+        )
+        code = code.replace('+ chest.name', '+ title', 1)
+        code = code.replace('<b>${chest.name}</b>', '<b>${title}</b>', 1)
+        code = code.replace(
+            '                                    ${title}',
+            '                                    ${App.translateText(title, { protectExactName: false })}',
+            1,
+        )
+        code = code.replace(
+            'refreshes ${moment(Missions.refreshTime).fromNow()}',
+            'refreshes in ${moment(Missions.refreshTime).fromNow(true)}',
+            1,
+        )
     if path in ("src/App.js", "src/app/handlers.js", "src/Missions.js"):
         code = re.sub(r'onclick="App\.displayPopup\((?:\'|\\' + chr(96) + r')(.*?)(?:\'|\\' + chr(96) + r')\)"', r'data-popup="\1"', code)
         code = code.replace('onclick="Missions.openRewardsMenu()"', 'data-rewards')
@@ -482,6 +629,27 @@ for path in [*scripts, "styles.css", "themes.css",
     write(path, use_local_media(path, code))
 
 subprocess.run(["git", "apply", str(Path(__file__).with_name("offline-state.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("name-display.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("underworld-travel.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("befriending-localization.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("shop-localization.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("friend-dialog-localization.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("care-dialog-localization.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("random-evolution.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("existing-ui-localization.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("garden-cooking-localization.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("room-furnishing-localization.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("accessory-localization.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("backyard-localization.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("phone-social-localization.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("collection-appearance-localization.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("seasonal-localization.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("status-care.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("outdoor-controls.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("outdoor-navigation.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("minigame-balance.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("economy-balance.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("gender-rules.patch"))], cwd=ROOT, check=True)
 
 body = entry.split('<body class="theme-default">', 1)[1].split('<script src="resources/data')[0]
 body = re.sub(r'<div class="dom-shell".*?</div>', '', body, flags=re.S)

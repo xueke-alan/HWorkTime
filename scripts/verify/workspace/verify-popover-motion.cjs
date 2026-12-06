@@ -262,11 +262,14 @@ async function verifyPetHint() {
   fire("click", pet);
   assert.equal(requests[0].sprite, "first.png");
   const [header, details] = hint.children;
-  const [identity, tile, action] = header.children;
-  const [name, growth] = identity.children;
+  const [identity, tile] = header.children;
+  const [name, meta] = identity.children;
+  const [growth, action] = meta.children;
   const frame = tile.firstElementChild;
   assert.equal(name.tagName, "STRONG");
   assert.equal(name.textContent, "<Mochi>");
+  assert.equal(name.title, "<Mochi>");
+  assert.equal(meta.className, "site-pet-hint-meta");
   assert.equal(growth.textContent, "Child");
   assert.equal(growth.hidden, false);
   assert.deepEqual(readRows(details), awakeRows);
@@ -299,9 +302,10 @@ async function verifyPetHint() {
   assert.ok(observer);
   const refresh = (attributeName) =>
     observer.callback([{ target: pet, attributeName }]);
-  pet.dataset.hintPetName = "Bun";
+  pet.dataset.hintPetName = "A very long name for a Pocket Companion";
   refresh("data-hint-pet-name");
-  assert.equal(name.textContent, "Bun");
+  assert.equal(name.textContent, pet.dataset.hintPetName);
+  assert.equal(name.title, pet.dataset.hintPetName);
   pet.dataset.hintPetGrowth = "Teen";
   assert(observer.options.attributeFilter.includes("data-hint-pet-growth"));
   refresh("data-hint-pet-growth");
@@ -381,7 +385,11 @@ async function verifyPetHint() {
   requests[3].resolve(new Blob());
   await new Promise(setImmediate);
   const eggTile = hint.children[0].children[1];
-  assert(hint.children[0].children[0].children[1].hidden);
+  const [eggGrowth, eggAction] = hint.querySelector(
+    ".site-pet-hint-meta",
+  ).children;
+  assert(eggGrowth.hidden);
+  assert(!eggAction.hidden);
   const eggFrame = eggTile.firstElementChild;
   const eggImage = eggFrame.firstElementChild;
   Object.assign(eggImage, { naturalWidth: 32, naturalHeight: 16 });
@@ -404,7 +412,7 @@ async function verifyPetHint() {
   assert(!emptyTile.hidden);
   assert(emptyTile.firstElementChild.hidden);
   assert.equal(requests.length, 4);
-  hint.children[0].children[2].onclick();
+  hint.querySelector(".site-pet-hint-open").onclick();
   assert(hint.hidden);
   assert.equal(f.document.activeElement, empty);
   assert.deepEqual(actions, [["game-pocket-pet", "open"]]);

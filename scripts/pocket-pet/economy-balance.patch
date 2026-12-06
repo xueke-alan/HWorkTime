@@ -1,0 +1,231 @@
+--- a/assets/vendor/pocket-companion/src/App.js
++++ b/assets/vendor/pocket-companion/src/App.js
+@@ -1565,11 +1565,19 @@
+                     return showAlreadyUsed();
+                 break;
+             case "HESOYAM":
+-                App.displayPopup(`All you had to do ...`, 5000, () => {
+-                    App.pet.stats.gold += 2500;
+-                    App.pet.stats.current_care = App.pet.stats.max_care;
+-                    App.pet.stats.current_health = App.pet.stats.max_health;
+-                });
++                if (
++                    !addEvent(codeEventId, () => {
++                        App.pet.stats.gold += 250;
++                        App.pet.stats.current_care = App.pet.stats.max_care;
++                        App.pet.stats.current_health = App.pet.stats.max_health;
++                    })
++                )
++                    return showAlreadyUsed();
++                App.save();
++                App.displayPopup(
++                    `Congratulations! ${App.petNameHtml(App.petDefinition)} got $250!`,
++                    5000,
++                );
+                 break;
+             case "C29YCNK":
+                 if (
+--- a/assets/vendor/pocket-companion/src/Definitions.js
++++ b/assets/vendor/pocket-companion/src/Definitions.js
+@@ -2121,6 +2121,44 @@
+                 isNew: false,
+                 craftingRecipe: ['green tulip', 'hephasto', 'bamboo'],
+             },
++            {
++                name: 'Starlight Lamp',
++                image: 'economy-art/starlight-lamp.png',
++                id: 'starlight_lamp',
++                price: 600,
++                onDraw: (lamp) => {
++                    lamp.setImg(
++                        Math.floor(App.time / 650) % 2
++                            ? 'economy-art/starlight-lamp-glow.png'
++                            : 'economy-art/starlight-lamp.png'
++                    );
++                },
++            },
++            {
++                name: 'Stargazing Nook Set',
++                image: 'economy-art/stargazing-nook.png',
++                id: 'stargazing_nook',
++                price: 900,
++                bundleItems: ['stargazing_chair', 'stargazing_telescope', 'stargazing_chart'],
++            },
++            {
++                name: 'Stargazing Chair',
++                image: 'economy-art/stargazing-chair.png',
++                id: 'stargazing_chair',
++                bundleOnly: true,
++            },
++            {
++                name: 'Stargazing Telescope',
++                image: 'economy-art/stargazing-telescope.png',
++                id: 'stargazing_telescope',
++                bundleOnly: true,
++            },
++            {
++                name: 'Stargazing Star Chart',
++                image: 'economy-art/stargazing-chart.png',
++                id: 'stargazing_chart',
++                bundleOnly: true,
++            },
+         ],
+ 
+         /* SHELL BACKGROUNDS */
+@@ -3380,7 +3418,8 @@
+                 duration: App.constants.ONE_HOUR * 2.5,
+                 isNew: false,
+                 type: 'job',
+-                payAmount: 100,
++                payAmount: 225,
++                previousPayAmount: 100,
+                 onVisualize: Activities.officeWork,
+                 onEnd: function(){
+                     App.handlers.finalize_work(this);
+@@ -3396,7 +3435,8 @@
+                 skillDescription: 'Requires high <b>Logic</b> skill',
+                 isNew: false,
+                 type: 'job',
+-                payAmount: 225,
++                payAmount: 325,
++                previousPayAmount: 225,
+                 onVisualize: Activities.teacherClassroomWork,
+                 onEnd: function(){
+                     App.handlers.finalize_work(this);
+@@ -3412,7 +3452,8 @@
+                 skillDescription: 'Requires high <b>Endurance</b> skill',
+                 isNew: false,
+                 type: 'job',
+-                payAmount: 200,
++                payAmount: 270,
++                previousPayAmount: 200,
+                 onVisualize: Activities.bodyBuilderWork,
+                 onEnd: function(){
+                     App.handlers.finalize_work(this);
+--- a/assets/vendor/pocket-companion/src/app/handlers.js
++++ b/assets/vendor/pocket-companion/src/app/handlers.js
+@@ -67,15 +67,18 @@
+                 class: "large",
+                 _disable: hole.condition && !hole.condition(),
+                 onclick: () => {
++                    const agreedPay = App.handlers.getJobPay(hole);
+                     return App.displayConfirm(
+                         ...GenericUIDef.binaryConfirm({
+-                            text: App.formatPetDialog`${App.petDefinition} will work as <b>${words(hole.label)}</b> for <b>${words(humanizeExactDuration(hole.duration))}</b> and gets paid <b>${App.getIcon("special:gold", true)} ${String(App.handlers.getJobPay(hole))}</b>`,
++                            text: App.formatPetDialog`${App.petDefinition} will work as <b>${words(hole.label)}</b> for <b>${words(humanizeExactDuration(hole.duration))}</b> and gets paid <b>${App.getIcon("special:gold", true)} ${String(agreedPay)}</b>`,
+                             acceptLabel: "Accept",
+                             declineLabel: "Cancel",
+                             onAccept: () => {
++                                if (App.pet.stats.current_rabbit_hole.name) return;
+                                 App.pet.stats.current_rabbit_hole = {
+                                     name: hole.name,
+                                     endTime: Date.now() + hole.duration,
++                                    agreedPay,
+                                 };
+                                 Activities.goToCurrentRabbitHole();
+                                 App.save();
+@@ -522,8 +525,7 @@
+             (btn) => (btn.onclick = container.close),
+         );
+     },
+-    getJobPay: function (definition) {
+-        const base = definition.payAmount || 0;
++    getJobPay: function (definition, base = definition.payAmount ?? 0) {
+         const isSkillJob = definition.keywords?.includes("skill-job");
+         if (isSkillJob && App.petDefinition.hasTrait("ambitious")) {
+             return Math.round(base * 1.35);
+@@ -531,7 +533,11 @@
+         return base;
+     },
+     finalize_work: function (definition) {
+-        const payAmount = App.handlers.getJobPay(definition);
++        const shift = App.pet.stats.current_rabbit_hole;
++        const matchingShift = shift?.name && shift.name === definition.name;
++        const payAmount = matchingShift
++            ? shift.agreedPay ?? App.handlers.getJobPay(definition, definition.previousPayAmount)
++            : App.handlers.getJobPay(definition);
+         let funLoss = random(25, 45);
+         if (
+             definition.keywords?.includes("skill-job") &&
+@@ -3939,12 +3945,15 @@
+             //     continue;
+             // }
+ 
+-            if (current.isCraftable) return;
++            if (current.isCraftable || current.bundleOnly) return;
+ 
+             // 50% off on sales day
+             let price = current.price ?? 1;
+             if (salesDay) price = Math.round(price / 2);
+-            const owned = !!App.ownedFurniture.find((f) => f.id === current.id);
++            const itemIds = current.bundleItems ?? [current.id];
++            const missingItems = () =>
++                itemIds.filter((id) => !App.ownedFurniture.some((item) => item.id === id));
++            const owned = missingItems().length === 0;
+ 
+             const reopen = () => {
+                 App.handlers.open_furniture_list(
+@@ -3970,23 +3979,37 @@
+                 isNew: !!current.isNew,
+                 shortName: `<span class="ellipsis">${label}</span>`,
+                 name,
+-                onclick: (btn, list) => {
+-                    if (owned)
+-                        return App.displayPopup(
+-                            `You already own the this furniture!`,
++                onclick: () => {
++                    const purchase = () => {
++                        const ids = missingItems();
++                        if (!ids.length)
++                            return App.displayPopup(
++                                `You already own the this furniture!`,
++                            );
++
++                        if (!App.pay(price)) return true;
++                        App.temp.purchasedMallItem = true;
++                        App.ownedFurniture.push(
++                            ...ids.map((id) => ({
++                                id,
++                                x: "50%",
++                                y: "50%",
++                                isActive: false,
++                            })),
+                         );
+-
+-                    if (!App.pay(price)) return true;
+-                    App.temp.purchasedMallItem = true;
+-
+-                    App.ownedFurniture.push({
+-                        id: current.id,
+-                        x: "50%",
+-                        y: "50%",
+-                        isActive: false,
+-                    });
+-
+-                    return reopen();
++                        App.save();
++                        return reopen();
++                    };
++
++                    if (!current.bundleItems || !missingItems().length) return purchase();
++                    return App.displayConfirm(
++                        ...GenericUIDef.binaryConfirm({
++                            text: `${label} <b>$${price}</b>`,
++                            acceptLabel: "Purchase",
++                            declineLabel: "Cancel",
++                            onAccept: purchase,
++                        }),
++                    );
+                 },
+             });
+         });
+--- a/assets/vendor/pocket-companion/src/Activities.js
++++ b/assets/vendor/pocket-companion/src/Activities.js
+@@ -2454,6 +2454,7 @@
+             }
+ 
+             App.pet.stats.current_rabbit_hole.name = false;
++            if (rabbitHoleDefinition?.type === 'job') App.save();
+ 
+             App.fadeScreen({
+                 middleFn: () => {

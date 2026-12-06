@@ -10,12 +10,25 @@ const root = path.resolve(__dirname, "../../..");
 const directory = path.join(root, "src/workspace/top-pets");
 const storage = new Map();
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
-const bunnyOffer = { type: "bunny", color: "snow-white" };
+const bunnyOffer = {
+  type: "bunny",
+  color: "snow-white",
+  sex: "female",
+};
+
+function withoutTraits(save) {
+  for (const pet of save.animals) {
+    pet.traits = [];
+    pet.traitSource = { legacy: [] };
+  }
+  return save;
+}
 
 function loader(overrides = {}) {
   const modules = new Map();
   return function load(id) {
     id = path.normalize(id);
+    if (id.endsWith(".css")) return {};
     if (id.endsWith(".json"))
       return JSON.parse(fs.readFileSync(path.join(directory, id), "utf8"));
     if (modules.has(id)) return modules.get(id).exports;
@@ -58,6 +71,7 @@ function verifyRules() {
   const load = loader();
   const { initialRanch, applyRanchAction, shopRound, slotPrices } =
     load("ranch-rules");
+  assert.deepEqual(slotPrices, [10, 16, 24, 32, 42]);
   const { getTopPets } = load("pet-store");
   const state = initialRanch(getTopPets());
   state.shop.offers = [{ ...bunnyOffer }];
@@ -132,10 +146,12 @@ function verifyRules() {
     { id: 1, animal: id, side: "left", position: 0.6 },
   ]);
   play(61000, 91000);
-  assert.equal(state.coins.length, 1);
+  assert.equal(state.coins.length, 2);
+  play(91000, 121000);
+  assert.equal(state.coins.length, 2);
   assert.equal(state.balance, 0);
   assert.equal(attempt({ kind: "recall", id }), "ok");
-  assert.equal(play(91000, 121000), "unchanged");
+  assert.equal(play(121000, 151000), "unchanged");
   const restored = structuredClone(state);
   assert.equal(applyRanchAction(restored, { kind: "pickup", id: 1 }), "ok");
   assert.equal(
@@ -157,13 +173,16 @@ function verifyRules() {
   state.balance = 6 + slotPrices.reduce((sum, price) => sum + price, 0);
   assert.equal(attempt({ kind: "send", id: state.animals[1].id }), "ok");
   assert.equal(attempt(buyBunny), "ok");
+  assert.equal(state.starterOffer, undefined);
   assert.equal(attempt(buyBunny), "unchanged");
   const bunny = state.animals.at(-1);
   assert.equal(bunny.outside, false);
   assert.equal(attempt({ kind: "send", id: bunny.id }), "slots");
   for (let slots = 2; slots < 7; slots++) {
+    const before = state.balance;
     assert.equal(attempt({ kind: "buySlot", slots }), "ok");
     assert.equal(attempt({ kind: "buySlot", slots }), "unchanged");
+    assert.equal(before - state.balance, slotPrices[slots - 2]);
   }
   assert.equal(attempt({ kind: "buySlot", slots: 7 }), "unchanged");
   assert.equal(state.balance, 0);
@@ -187,7 +206,7 @@ function verifyRules() {
     },
     () => 0,
   );
-  assert.equal(busy.coins.length, 5);
+  assert.equal(busy.coins.length, 7);
   busy.enabled = false;
   assert.equal(
     applyRanchAction(busy, {
@@ -218,6 +237,1879 @@ function verifyRules() {
 
 const hour = 3_600_000;
 
+function breedingFixture(initialRanch, now = 0) {
+  const save = initialRanch(
+    { enabled: true, pointerThrow: false, pets: [] },
+    now,
+    () => 0,
+  );
+  const [cat] = save.animals;
+  Object.assign(cat, {
+    sex: "female",
+    traits: ["colorful", "goldThread", "frugal"],
+    size: "large",
+    growthMs: 6 * hour,
+  });
+  const mate = {
+    ...cat,
+    id: "second-cat",
+    color: "warm-brown",
+    sex: "male",
+    traits: ["swiftBreeder", "scholar"],
+  };
+  save.animals.push(mate);
+  save.collectedCoats.cat.push(mate.color);
+  save.balance = 30;
+  return {
+    save,
+    cat,
+    mate,
+    start: { kind: "startBreeding", parents: [cat.id, mate.id] },
+  };
+}
+
+function verifyStarterOffer() {
+  const {
+    affordableOffer,
+    applyRanchAction,
+    initialRanch,
+    migrateRanch,
+    ranchSalePrice,
+    ranchVersion,
+    settleRanchShop,
+    shopRound,
+  } = loader()("ranch-rules");
+  const topPets = { enabled: true, pointerThrow: false, pets: [] };
+  const fresh = () => initialRanch(topPets, 0, () => 0);
+  const buy = { kind: "buyStarterAnimal" };
+  const stock = { ...bunnyOffer, sex: "female" };
+  const state = fresh();
+  assert.deepEqual(state.starterOffer, stock);
+  assert.equal(state.shop.offers.length, 3);
+  assert.equal(applyRanchAction(state, buy), "balance");
+  assert.deepEqual(state.starterOffer, stock);
+  state.balance = 8;
+  assert.equal(
+    applyRanchAction(
+      state,
+      { kind: "refreshShop", round: shopRound(state.shop) },
+      () => 0.999,
+    ),
+    "ok",
+  );
+  assert.equal(state.shop.paid, true);
+  assert.deepEqual(state.starterOffer, stock);
+  assert.equal(
+    settleRanchShop(state, hour, () => 0.999),
+    true,
+  );
+  assert.equal(state.shop.paid, false);
+  assert.deepEqual(state.starterOffer, stock);
+  state.shop.offers[0] = { ...bunnyOffer, sex: "male" };
+  const normalStock = structuredClone(state.shop);
+  assert.equal(applyRanchAction(state, buy), "ok");
+  assert.equal(state.balance, 0);
+  assert.equal(state.starterOffer, undefined);
+  assert.deepEqual(state.shop, normalStock);
+  assert.equal(state.animals.at(-1).sex, stock.sex);
+  assert(state.collectedCoats.bunny.includes(stock.color));
+  assert.equal(applyRanchAction(state, buy), "unchanged");
+
+  const busy = fresh();
+  busy.animals = Array.from({ length: 7 }, (_, index) => ({
+    ...busy.animals[0],
+    id: String(index),
+  }));
+  busy.balance = 6;
+  assert.equal(applyRanchAction(busy, buy), "ok");
+  assert.equal(busy.animals.length, 8);
+  assert.equal(busy.starterOffer, undefined);
+  assert.equal(busy.balance, 0);
+
+  const rescue = fresh();
+  rescue.animals = [rescue.animals[0]];
+  rescue.shop.offers = [{ type: "turtle", color: "test", sex: "female" }];
+  const salePrice = ranchSalePrice(rescue.animals[0]);
+  rescue.balance = 6 - salePrice;
+  assert.equal(
+    applyRanchAction(rescue, {
+      kind: "sellAnimal",
+      id: rescue.animals[0].id,
+      price: salePrice,
+    }),
+    "ok",
+  );
+  assert.equal(
+    applyRanchAction(rescue, {
+      kind: "refreshShop",
+      round: shopRound(rescue.shop),
+    }),
+    "keepAnimal",
+  );
+  settleRanchShop(rescue, hour, () => 0.999);
+  assert.equal(rescue.shop.offers.length, 3);
+  assert(rescue.shop.offers.every(({ type }) => type !== "bunny"));
+  assert.equal(affordableOffer(rescue, rescue.balance), rescue.starterOffer);
+  assert.equal(applyRanchAction(rescue, buy), "ok");
+
+  const { starterOffer: _starterOffer, ...before } = fresh();
+  const legacy = { ...before, version: 6, balance: 19, slots: 4 };
+  assert.deepEqual(migrateRanch(legacy, 0), {
+    ...legacy,
+    version: ranchVersion,
+  });
+  assert.equal(
+    initialRanch(
+      { ...topPets, pets: [{ ...before.animals[0], id: "existing-cat" }] },
+      0,
+    ).starterOffer,
+    undefined,
+  );
+}
+
+function verifyKittenMigration() {
+  const { initialRanch, migrateRanch, ranchVersion } = loader()("ranch-rules");
+  const save = initialRanch(
+    { enabled: true, pointerThrow: false, pets: [] },
+    0,
+  );
+  const kitten = {
+    ...save.animals[0],
+    id: "saved-kitten",
+    type: "kitten",
+    color: "creative-dawn-and-dusk-kittens",
+    outside: true,
+    growthMs: hour,
+  };
+  save.animals.push(kitten);
+  save.collectedCoats.kitten = ["orange-tabby", kitten.color];
+  save.shop.offers = [
+    { type: "cat", color: "orange-tabby", sex: "female", sold: true },
+    { type: "kitten", color: "orange-tabby", sex: "male" },
+  ];
+  save.breeding = [
+    {
+      parents: [kitten, { ...kitten, id: "mate", color: "warm-brown" }],
+      child: { ...kitten, id: "child", color: "creative-sea-salt-kittens" },
+      readyAt: 2 * hour,
+    },
+  ];
+  const migrated = migrateRanch({ ...save, version: 7 }, 0);
+  assert.equal(migrated.version, ranchVersion);
+  assert.deepEqual(migrated.animals.at(-1), {
+    ...kitten,
+    type: "cat",
+    color: "creative-snowy-night-cat",
+  });
+  assert.deepEqual(migrated.collectedCoats.cat, [
+    "orange-tabby",
+    "creative-snowy-night-cat",
+  ]);
+  assert(!Object.hasOwn(migrated.collectedCoats, "kitten"));
+  assert.deepEqual(migrated.shop.offers, [
+    save.shop.offers[0],
+    { type: "cat", color: "warm-brown", sex: "male" },
+  ]);
+  const [pairing] = migrated.breeding;
+  assert.equal(pairing.readyAt, 2 * hour);
+  assert.deepEqual(
+    pairing.parents.map(({ type, color }) => [type, color]),
+    [
+      ["cat", "creative-snowy-night-cat"],
+      ["cat", "warm-brown"],
+    ],
+  );
+  assert.deepEqual(pairing.child, {
+    ...save.breeding[0].child,
+    type: "cat",
+    color: "creative-mirror-lake-cat",
+  });
+}
+
+function verifyBreedingEconomy() {
+  const load = loader();
+  const {
+    initialRanch,
+    applyRanchAction,
+    migrateRanch,
+    ranchSalePrice,
+    ranchVersion,
+  } = load("ranch-rules");
+  const { breedingAvailability } = load("ranch-breeding");
+  const { catalog } = load("pet-catalog");
+  const { appearanceGrade } = load("ranch-appearance");
+  const { save, cat, start } = breedingFixture(initialRanch);
+  const coat = (grade) =>
+    catalog.wolf.colors.find(
+      (color) => appearanceGrade("wolf", color) === grade,
+    );
+  const wolf = {
+    ...cat,
+    id: "existing-wolf",
+    type: "wolf",
+    color: coat("standard"),
+    size: "small",
+    traits: [],
+    origin: "bred",
+  };
+  const gold = { ...wolf, color: coat("gold") };
+  assert.equal(ranchSalePrice(wolf), 27);
+  assert.equal(ranchSalePrice({ ...wolf, size: "medium" }), 35);
+  assert.equal(ranchSalePrice({ ...wolf, size: "large" }), 47);
+  assert.equal(
+    ranchSalePrice({ ...wolf, size: "large", color: coat("creative") }),
+    53,
+  );
+  assert.equal(ranchSalePrice(gold), undefined);
+  assert.equal(
+    ranchSalePrice({ ...gold, size: "large", traits: ["photogenic"] }),
+    undefined,
+  );
+  assert.equal(ranchSalePrice({ ...gold, origin: "shop" }), undefined);
+  assert.equal(ranchSalePrice({ ...gold, origin: "study" }), undefined);
+
+  const queued = {
+    parents: [cat, save.animals.at(-1)],
+    child: { ...gold, id: "queued-wolf" },
+    readyAt: hour,
+  };
+  const old = {
+    ...save,
+    version: 8,
+    animals: [...save.animals, wolf],
+    breeding: [queued],
+  };
+  const migrated = migrateRanch(old, 0);
+  assert.equal(migrated.version, ranchVersion);
+  assert.equal(migrated.balance, old.balance);
+  assert.equal(migrated.starterOffer, old.starterOffer);
+  assert.equal(migrated.breeding[0].readyAt, queued.readyAt);
+  assert.equal(ranchSalePrice(migrated.animals.at(-1)), 56);
+  assert.deepEqual(breedingAvailability(migrated, 0), {
+    remaining: 2,
+    nextAt: undefined,
+  });
+  assert.equal(
+    applyRanchAction(
+      migrated,
+      { kind: "claimBreeding", id: queued.child.id },
+      () => 0,
+      hour,
+    ),
+    "ok",
+  );
+  assert.equal(migrated.animals.at(-1).legacyBredSale, true);
+  assert.equal(ranchSalePrice(migrated.animals.at(-1)), undefined);
+  assert.equal(
+    applyRanchAction(migrated, {
+      kind: "sellAnimal",
+      id: queued.child.id,
+      price: 90,
+    }),
+    "goldSaleBlocked",
+  );
+  assert.equal(migrated.balance, old.balance);
+  assert.equal(migrated.animals.at(-1).id, queued.child.id);
+
+  const apply = (command, now) => applyRanchAction(save, command, () => 0, now);
+  save.balance = 0;
+  assert.equal(apply(start, 0), "balance");
+  assert.deepEqual(save.breedingStarts, []);
+  save.balance = 30;
+  assert.equal(apply(start, 0), "ok");
+  assert.equal(apply(start, 6 * hour), "ok");
+  assert.deepEqual(save.breedingStarts, [0, 6 * hour]);
+  assert(
+    save.breeding.every(({ child, fee }) => !child.legacyBredSale && fee === 1),
+  );
+  assert.equal(
+    apply({ kind: "claimBreeding", id: save.breeding[0].child.id }, 6 * hour),
+    "ok",
+  );
+  const before = save.balance;
+  assert.equal(apply(start, 24 * hour - 1), "breedingLimit");
+  assert.equal(save.balance, before);
+  assert.deepEqual(breedingAvailability(save, 24 * hour - 1), {
+    remaining: 0,
+    nextAt: 24 * hour,
+  });
+  assert.equal(apply(start, 24 * hour), "ok");
+  assert.deepEqual(save.breedingStarts, [6 * hour, 24 * hour]);
+  assert.deepEqual(breedingAvailability(save, 30 * hour - 1), {
+    remaining: 0,
+    nextAt: 30 * hour,
+  });
+  assert.deepEqual(breedingAvailability(save, 30 * hour), {
+    remaining: 1,
+    nextAt: 48 * hour,
+  });
+  assert.equal(breedingAvailability(save, 0).remaining, 0);
+}
+
+function verifyBreedingRules() {
+  const load = loader();
+  const {
+    initialRanch,
+    migrateRanch,
+    applyRanchAction,
+    ranchSalePrice,
+    shopRound,
+    settleRanchShop,
+    settleOfflineCoins,
+    petCoinChance,
+  } = load("ranch-rules");
+  const { breedingColors, breedingTerms } = load("ranch-breeding");
+  const { appearanceGrade } = load("ranch-appearance");
+  const { catalog } = load("pet-catalog");
+  const {
+    inheritTraits,
+    isDrawbackTrait,
+    ranchTraits,
+    rollTrait,
+    traitRarity,
+  } = load("ranch-traits");
+  const { settleGrowth, nextGrowthStage } = load("ranch-growth");
+  const { ranchStudyTerms } = load("ranch-rules");
+  const { save, cat, mate, start } = breedingFixture(initialRanch);
+  const gold = catalog.cat.colors.find(
+    (color) => appearanceGrade("cat", color) === "gold",
+  );
+  const closeTo = (actual, expected) =>
+    assert(Math.abs(actual - expected) < 1e-7, `${actual} ≈ ${expected}`);
+  const draw =
+    (...rolls) =>
+    () =>
+      rolls.shift() ?? 0.99;
+  const perform = (action, now = 0, random = () => 0) =>
+    applyRanchAction(save, action, random, now);
+
+  const benefitDraws = Array.from({ length: 1000 }, (_, index) =>
+    rollTrait(draw(0.499, (index + 0.5) / 1000)),
+  );
+  const benefits = [...new Set(benefitDraws)];
+  const benefitTiers = benefitDraws.map(traitRarity);
+  assert.equal(benefits.length, 15);
+  assert.equal(
+    benefitTiers.filter((rarity) => rarity === "common").length,
+    750,
+  );
+  assert.equal(benefitTiers.filter((rarity) => rarity === "rare").length, 220);
+  assert.equal(benefitTiers.filter((rarity) => rarity === "prized").length, 30);
+  const drawbacks = Array.from({ length: 10 }, (_, index) =>
+    rollTrait(draw(0.5, (index + 0.5) / 10)),
+  );
+  assert.equal(benefits[0], "hardy");
+  assert.equal(drawbacks[0], "frail");
+  assert(drawbacks.every(isDrawbackTrait));
+  assert(!benefits.some(isDrawbackTrait));
+  assert(!isDrawbackTrait("lateBloomer"));
+  assert(drawbacks.every((trait) => traitRarity(trait) === undefined));
+  assert.equal(ranchTraits.vigorous.growth, 20);
+  assert.equal(ranchTraits.economical.breedingFee, 20);
+  assert.equal(ranchTraits.diligentBreeder.breedingTime, 10);
+  assert.equal(ranchTraits.lucky.coinChance, 8);
+  assert.equal(ranchTraits.erudite.studyTime, 25);
+  assert(
+    [...benefits, ...drawbacks, "lateBloomer"].every((trait) =>
+      Object.hasOwn(ranchTraits, trait),
+    ),
+  );
+  assert.equal(rollTrait(draw(0.499, 0), ["hardy"]), "playful");
+  assert.equal(rollTrait(draw(0.5, 0), ["hardy"]), "frail");
+  assert.equal(
+    rollTrait(
+      draw(0.499, 0),
+      benefits.filter((trait) => traitRarity(trait) === "common"),
+    ),
+    "colorful",
+  );
+  assert.equal(rollTrait(draw(0, 0), benefits), "frail");
+  assert.equal(rollTrait(draw(0, 0), [...benefits, ...drawbacks]), undefined);
+  const beforeTraitPools = structuredClone(save);
+  beforeTraitPools.version = 16;
+  beforeTraitPools.animals[0].traits = ["lateBloomer", "goldThread"];
+  assert.deepEqual(
+    migrateRanch(beforeTraitPools, 0).animals,
+    beforeTraitPools.animals,
+  );
+  assert.deepEqual(inheritTraits(["hardy"], ["hardy"], draw(0, 0.74)), [
+    "hardy",
+  ]);
+  const novel = inheritTraits(["hardy"], ["hardy"], draw(0, 0.75, 0, 0));
+  assert.equal(novel.length, 1);
+  assert.notEqual(novel[0], "hardy");
+  assert.deepEqual(
+    inheritTraits(["hardy", "heirloom"], [], draw(0, 0.59, 0, 0.99)),
+    ["hardy"],
+  );
+  assert.deepEqual(
+    inheritTraits(["hardy", "weakInheritance"], [], draw(0, 0.39, 0, 0.99)),
+    ["hardy"],
+  );
+  assert.deepEqual(
+    inheritTraits(
+      ["hardy", "weakInheritance"],
+      [],
+      draw(0, 0.4, 0, 0.99, 0, 0),
+    ),
+    ["playful"],
+  );
+  assert.equal(
+    inheritTraits(
+      ["hardy", "heirloom", "scholar"],
+      ["frugal", "playful", "goldThread"],
+      () => 0,
+    ).length,
+    3,
+  );
+  const terms = breedingTerms(6, cat, mate);
+  assert.deepEqual(terms, { price: 1, duration: 5.1 * hour });
+  assert.deepEqual(
+    breedingTerms(
+      80,
+      { ...cat, traits: ["wasteful", "slowBreeder"] },
+      { ...mate, traits: [] },
+    ),
+    { price: 23, duration: 6.9 * hour },
+  );
+  const odds = breedingColors(cat, mate);
+  closeTo(
+    odds.reduce((sum, { weight }) => sum + weight, 0),
+    100,
+  );
+  assert.equal(odds.find(({ value }) => value === cat.color).weight, 35);
+  assert.equal(odds.find(({ value }) => value === gold).weight, 3);
+  const dimOdds = breedingColors(
+    { ...cat, traits: ["dimThread"] },
+    { ...mate, traits: ["dimThread"] },
+  );
+  assert(dimOdds.every(({ value, weight }) => value !== gold && weight > 0));
+  closeTo(
+    dimOdds.reduce((sum, { weight }) => sum + weight, 0),
+    100,
+  );
+  for (const [type, { colors }] of Object.entries(catalog)) {
+    const first = { ...cat, type, color: colors[0], traits: [] };
+    const second = {
+      ...mate,
+      type,
+      color: colors.find((color) => appearanceGrade(type, color) === "gold"),
+      traits: [],
+    };
+    const coatOdds = breedingColors(first, second);
+    closeTo(
+      coatOdds.reduce((sum, { weight }) => sum + weight, 0),
+      100,
+    );
+    assert.equal(
+      coatOdds.find(({ value }) => value === second.color).weight,
+      37.5,
+    );
+    assert.equal(breedingColors(first, first)[0].weight, 90);
+    assert.equal(
+      breedingColors(
+        { ...first, traits: ["trueCoat"] },
+        { ...first, traits: ["trueCoat"] },
+      ).length,
+      1,
+    );
+  }
+
+  const legacy = structuredClone(save);
+  legacy.version = 4;
+  legacy.animals[0].collectedColors = [gold];
+  legacy.animals[0].studyCompleted = { europe: 1 };
+  legacy.shop.offers[0].sold = true;
+  const migrated = migrateRanch(legacy, 0);
+  assert.deepEqual(migrateRanch(legacy, hour), migrated);
+  assert.equal(migrated.version, save.version);
+  assert.equal(migrated.shop.offers[0].sold, true);
+  assert.deepEqual(migrated.animals[0].studyCompleted, { europe: 1 });
+  assert(migrated.collectedCoats.cat.includes(gold));
+  assert.notEqual(migrated.animals[0].sex, migrated.animals[2].sex);
+
+  const parallel = breedingFixture(initialRanch);
+  const fox = parallel.save.animals[1];
+  Object.assign(fox, { size: "large", sex: "female", traits: [] });
+  const otherFox = { ...fox, id: "second-fox", sex: "male" };
+  parallel.save.animals.push(otherFox);
+  for (const pairing of [
+    parallel.start,
+    { ...parallel.start, parents: [fox.id, otherFox.id] },
+  ])
+    assert.equal(
+      applyRanchAction(parallel.save, pairing, () => 0, 0),
+      "ok",
+    );
+  assert.equal(parallel.save.breeding.length, 2);
+
+  assert.equal(perform({ ...start, parents: [cat.id, cat.id] }), "unavailable");
+  assert.equal(
+    perform({ ...start, parents: [cat.id, save.animals[1].id] }),
+    "unavailable",
+  );
+  mate.size = "small";
+  assert.equal(perform(start), "unavailable");
+  mate.size = "large";
+  mate.studyTrip = { destination: "europe", returnAt: hour };
+  assert.equal(perform(start), "unavailable");
+  delete mate.studyTrip;
+  save.balance = 0;
+  assert.equal(perform(start), "balance");
+  save.balance = 30;
+  assert.equal(perform(start, 0, draw(0.99, 0.51)), "ok");
+  const job = save.breeding[0];
+  assert.equal(save.balance, 29);
+  assert.equal(job.readyAt, terms.duration);
+  assert.equal(job.child.color, gold);
+  assert.equal(job.child.sex, "male");
+  assert.deepEqual(job.child.traits, []);
+  assert.deepEqual(job.child.traitSource.parents, [cat.traits, mate.traits]);
+  const previous = structuredClone(save);
+  previous.version = 5;
+  previous.animals[1].traits = ["scholar"];
+  previous.breeding[0].child.traits = ["goldThread"];
+  previous.shop.offers[0].trait = "playful";
+  const updated = migrateRanch(previous, 0);
+  assert.equal(updated.version, save.version);
+  assert.deepEqual(updated.animals[0].traits, cat.traits);
+  assert.deepEqual(updated.animals[1].traits, []);
+  assert.deepEqual(updated.animals[1].traitSource, { legacy: ["scholar"] });
+  assert.deepEqual(updated.breeding[0].child.traits, []);
+  assert.deepEqual(updated.breeding[0].child.traitSource, {
+    legacy: ["goldThread"],
+  });
+  assert.equal(updated.shop.offers[0].trait, undefined);
+  const buy = {
+    kind: "buyAnimal",
+    ...save.shop.offers[0],
+    round: shopRound(save.shop),
+  };
+  const withPendingBirth = structuredClone(save);
+  assert.equal(applyRanchAction(withPendingBirth, buy), "ok");
+  assert.equal(withPendingBirth.animals.length, 4);
+  assert.equal(withPendingBirth.breeding.length, 1);
+  assert.equal(perform(start), "unavailable");
+  const sell = { kind: "sellAnimal", id: cat.id, price: ranchSalePrice(cat) };
+  assert.equal(perform(sell), "unavailable");
+  assert.equal(
+    perform({
+      kind: "startStudy",
+      id: mate.id,
+      destination: "europe",
+      completed: 0,
+    }),
+    "unavailable",
+  );
+  assert.equal(perform({ kind: "send", id: cat.id }), "ok");
+  const claim = { kind: "claimBreeding", id: job.child.id };
+  assert.equal(perform(claim, job.readyAt - 1), "notReady");
+  assert.equal(
+    perform({ ...sell, price: sell.price - 1 }, job.readyAt),
+    "priceChanged",
+  );
+  assert.equal(perform(sell, job.readyAt), "ok");
+  assert.equal(perform(claim, job.readyAt), "ok");
+  assert.equal(perform(claim, job.readyAt), "unchanged");
+  const child = save.animals.at(-1);
+  assert.equal(child.growthMs, 0);
+  assert.equal(child.origin, "bred");
+  assert.deepEqual(child.traits, []);
+  assert(save.collectedCoats.cat.includes(child.color));
+  save.growthClock.visibleUntil.ranch = 30 * hour;
+  settleGrowth(save, 30 * hour - 1);
+  assert.deepEqual(child.traits, []);
+  settleGrowth(save, 30 * hour);
+  assert.equal(child.size, "large");
+  assert(child.traits.length >= 1 && child.traits.length <= 3);
+  assert.equal(child.traitSource, undefined);
+  assert.equal(ranchSalePrice(child), undefined);
+  const balanceBeforeSale = save.balance;
+  assert.equal(
+    perform({ kind: "sellAnimal", id: child.id, price: 5 }, job.readyAt),
+    "goldSaleBlocked",
+  );
+  assert.equal(save.balance, balanceBeforeSale);
+  assert.equal(save.animals.at(-1).id, child.id);
+  assert(save.collectedCoats.cat.includes(gold));
+  assert.equal(perform(buy, job.readyAt), "ok");
+  assert.notEqual(save.animals.at(-1).id, child.id);
+  assert.equal(save.animals.at(-1).sex, buy.sex);
+  assert.deepEqual(save.animals.at(-1).traits, []);
+
+  const last = initialRanch(
+    { enabled: true, pointerThrow: false, pets: [] },
+    0,
+    () => 0,
+  );
+  last.animals = [last.animals[0]];
+  delete last.starterOffer;
+  last.shop.offers = [{ ...bunnyOffer }];
+  const signSale = {
+    kind: "sellAnimal",
+    id: last.animals[0].id,
+    price: ranchSalePrice(last.animals[0]),
+  };
+  assert.equal(applyRanchAction(last, signSale), "keepAnimal");
+  last.balance = 6 - signSale.price;
+  assert.equal(applyRanchAction(last, signSale), "ok");
+  assert.equal(last.animals.length, 0);
+  assert.equal(
+    applyRanchAction(last, {
+      kind: "refreshShop",
+      round: shopRound(last.shop),
+    }),
+    "keepAnimal",
+  );
+  settleRanchShop(last, hour, () => 0.999);
+  assert(last.shop.offers.some((offer) => offer.type === "bunny"));
+
+  const daily = initialRanch(
+    { enabled: true, pointerThrow: false, pets: [] },
+    0,
+    () => 0,
+  );
+  const pet = daily.animals[1];
+  pet.traitSource = { legacy: ["hardy", "lateBloomer", "scholar"] };
+  assert.equal(nextGrowthStage(pet).remainingMs, 15 * hour);
+  assert.equal(ranchStudyTerms(pet, "europe").duration, 12 * hour);
+  daily.growthClock.visibleUntil.tab = 13 * hour;
+  settleGrowth(daily, 14 * hour);
+  closeTo(pet.growthMs, 2.7 * hour);
+  assert.deepEqual(pet.traits, []);
+  const offline = structuredClone(daily);
+  daily.growthClock.visibleUntil.tab = 16.5 * hour;
+  settleGrowth(daily, 16.5 * hour);
+  settleGrowth(offline, 19 * hour);
+  closeTo(pet.growthMs, 3.21 * hour);
+  closeTo(offline.animals[1].growthMs, pet.growthMs);
+  assert.equal(pet.size, "medium");
+  assert.deepEqual(pet.traits, ["hardy", "lateBloomer", "scholar"]);
+  assert.equal(ranchStudyTerms(pet, "europe").duration, (12 * hour * 80) / 100);
+  pet.traits = ["playful", "fortunate"];
+  pet.outside = true;
+  closeTo(petCoinChance(pet, "small"), 0.25);
+  closeTo(petCoinChance(pet, "medium"), 0.52);
+  const online = structuredClone(daily);
+  assert.equal(
+    settleOfflineCoins(daily, 120_000, { random: () => 0.51 }),
+    true,
+  );
+  applyRanchAction(
+    online,
+    { kind: "play", samples: [{ id: pet.id, from: 0, until: 30_000 }] },
+    () => 0.51,
+  );
+  assert.equal(online.coins.length, 1);
+}
+
+function verifyRanchHistory() {
+  const load = loader();
+  const { applyRanchAction, initialRanch, migrateRanch, settleStudyTrips } =
+    load("ranch-rules");
+  const { settleGrowth } = load("ranch-growth");
+  const save = withoutTraits(
+    initialRanch({ enabled: true, pets: [] }, 0, () => 0),
+  );
+  const [cat, fox] = save.animals;
+  assert.equal(fox.origin, "founder");
+  assert.deepEqual(fox.history, []);
+  save.balance = 26;
+  assert.equal(
+    applyRanchAction(save, { kind: "buyStarterAnimal" }, () => 0, 0),
+    "ok",
+  );
+  const bunny = save.animals.at(-1);
+  assert.equal(bunny.origin, "shop");
+  assert.deepEqual(bunny.history, []);
+
+  const trip = {
+    kind: "startStudy",
+    id: fox.id,
+    destination: "europe",
+    completed: 0,
+  };
+  assert.equal(
+    applyRanchAction(save, trip, () => 0, 0),
+    "ok",
+  );
+  assert.equal(
+    applyRanchAction(save, trip, () => 0, 0),
+    "unchanged",
+  );
+  save.growthClock.visibleUntil.ranch = 40 * hour;
+  const now = 50 * hour;
+  assert.equal(settleGrowth(save, now).stageChanged, true);
+  const historyBeforeReturn = structuredClone(fox.history);
+  assert.equal(settleStudyTrips(save, now), true);
+  assert.deepEqual(fox.history, historyBeforeReturn);
+  assert.deepEqual(fox.studyCompleted, { europe: 1 });
+  assert.equal(settleGrowth(save, now).stageChanged, false);
+  assert.equal(settleStudyTrips(save, now), false);
+  assert.deepEqual(cat.history, [{ kind: "adult", at: 30 * hour }]);
+  assert.deepEqual(bunny.history, cat.history);
+  assert.deepEqual(fox.history, [
+    { kind: "study", destination: "europe", term: 1, at: 0 },
+    { kind: "subadult", at: 15 * hour },
+    { kind: "adult", at: now },
+  ]);
+
+  const legacy = structuredClone(save);
+  legacy.version = 15;
+  const legacyFox = legacy.animals[1];
+  legacyFox.studyCompleted = { europe: 1, northAmerica: 1 };
+  legacyFox.studyTrip = { destination: "europe", returnAt: 85 * hour };
+  legacyFox.history = [
+    { kind: "departed", destination: "europe", term: 1, at: 0 },
+    { kind: "returned", destination: "europe", term: 1, at: 12 * hour },
+    { kind: "subadult", at: 15 * hour },
+    { kind: "adult", at: now },
+    { kind: "returned", destination: "northAmerica", term: 1, at: 60 * hour },
+    { kind: "departed", destination: "europe", term: 2, at: 61 * hour },
+  ];
+  const migratedFox = migrateRanch(legacy, 61 * hour).animals[1];
+  assert.deepEqual(migratedFox.history, [
+    ...fox.history,
+    { kind: "study", destination: "northAmerica", term: 1, at: 60 * hour },
+    { kind: "study", destination: "europe", term: 2, at: 61 * hour },
+  ]);
+  assert.deepEqual(migratedFox.studyCompleted, legacyFox.studyCompleted);
+  assert.deepEqual(migratedFox.studyTrip, legacyFox.studyTrip);
+}
+
+function verifyStudyRules() {
+  const load = loader();
+  const {
+    applyRanchAction,
+    initialRanch,
+    migrateRanch,
+    outsideCount,
+    ranchStudyTerms,
+    settleOfflineCrowns,
+    settleRanchShop,
+    settleStudyTrips,
+    shopOddsWithCrowns,
+    shopRound,
+  } = load("ranch-rules");
+  const { studyDestinations, crownDropInterval, offlineCrownRate } =
+    load("ranch-study");
+  const { appearanceGrade } = load("ranch-appearance");
+  const { getTopPets } = load("pet-store");
+  const fresh = () => initialRanch(getTopPets(), 0, () => 0);
+  const state = fresh();
+  const [pet] = state.animals;
+  const [firstTerm, secondTerm] = studyDestinations.europe;
+  assert.deepEqual(ranchStudyTerms(pet, "europe"), firstTerm);
+  assert.deepEqual(
+    [firstTerm, secondTerm],
+    [
+      {
+        price: 20,
+        duration: 12 * hour,
+        crownChance: 0.1,
+        crownLimit: 2,
+      },
+      {
+        price: 35,
+        duration: 24 * hour,
+        crownChance: 0.25,
+        crownLimit: 3,
+      },
+    ],
+  );
+  assert.equal(crownDropInterval, 120_000);
+  const offlineInterval = crownDropInterval / offlineCrownRate;
+  assert.equal(offlineInterval, 480_000);
+  const study = {
+    kind: "startStudy",
+    id: pet.id,
+    destination: "europe",
+    completed: 0,
+  };
+  const start = (now = 0, changes = {}) =>
+    applyRanchAction(state, { ...study, ...changes }, () => 0, now);
+  assert.equal(start(0, { destination: "southAmerica" }), "unchanged");
+  pet.outside = true;
+  assert.equal(
+    settleOfflineCrowns(state, offlineInterval, () => 0),
+    false,
+  );
+  assert.equal(pet.size, "small");
+  state.balance = 19;
+  assert.equal(start(), "balance");
+  assert.equal(pet.outside, true);
+  state.balance = 55;
+  assert.equal(start(), "ok");
+  assert.equal(start(), "unchanged");
+  assert.equal(state.balance, 35);
+  assert.equal(outsideCount(state), 0);
+  assert.equal(
+    applyRanchAction(state, { kind: "send", id: pet.id }),
+    "unchanged",
+  );
+  assert.equal(pet.studyTrip.returnAt, firstTerm.duration);
+  assert.equal(settleStudyTrips(state, firstTerm.duration - 1), false);
+  assert.equal(settleStudyTrips(state, firstTerm.duration), true);
+  assert.equal(settleStudyTrips(state, firstTerm.duration), false);
+  assert.deepEqual(pet.studyCompleted, { europe: 1 });
+  assert.equal(pet.outside, false);
+  assert.equal(
+    start(firstTerm.duration),
+    "unchanged",
+    "a stale confirmation cannot start the second trip",
+  );
+
+  pet.crownPlayTime = 9_000;
+  assert.equal(applyRanchAction(state, { kind: "send", id: pet.id }), "ok");
+  assert.equal(pet.crownPlayTime, 9_000);
+  state.balance = 34;
+  assert.equal(start(firstTerm.duration, { completed: 1 }), "balance");
+  state.balance = 35;
+  assert.equal(start(firstTerm.duration, { completed: 1 }), "ok");
+  assert.equal(state.balance, 0);
+  const returnAt = firstTerm.duration + secondTerm.duration;
+  assert.equal(pet.studyTrip.returnAt, returnAt);
+  assert.equal(
+    settleOfflineCrowns(state, secondTerm.duration, () => 0),
+    false,
+  );
+  assert.equal(settleStudyTrips(state, returnAt - 1), false);
+  assert.equal(settleStudyTrips(state, returnAt), true);
+  assert.deepEqual(pet.studyCompleted, { europe: 2 });
+  assert.equal(pet.outside, false);
+  assert.equal(start(returnAt, { completed: 2 }), "unchanged");
+
+  assert.deepEqual(shopOddsWithCrowns(0), {
+    standard: 90,
+    creative: 9.5,
+    gold: 0.5,
+  });
+  assert.deepEqual(shopOddsWithCrowns(50), {
+    standard: 78.5,
+    creative: 19.5,
+    gold: 2,
+  });
+  assert.deepEqual(shopOddsWithCrowns(100), {
+    standard: 75.5,
+    creative: 22,
+    gold: 2.5,
+  });
+  const at101 = shopOddsWithCrowns(101);
+  assert(at101.creative > 22 && at101.creative < 22.2);
+  assert(at101.gold > 2.5 && at101.gold < 2.53);
+  const initial = initialRanch(getTopPets(), 0, () => 0);
+  const { crowns, nextCrown, collectedCrowns, ...legacy } = initial;
+  const shop = { ...legacy.shop, paid: true };
+  const upgraded = migrateRanch(
+    { ...legacy, version: 3, shop, balance: 42 },
+    400,
+  );
+  assert.equal(upgraded.shop.paid, true);
+  assert.equal(upgraded.shop.nextRefresh, shop.nextRefresh);
+  assert.deepEqual(
+    upgraded.shop.offers.map(({ type, color }) => [type, color]),
+    shop.offers.map(({ type, color }) => [type, color]),
+  );
+  assert.equal(upgraded.balance, 42);
+  assert.deepEqual(upgraded.crowns, crowns);
+  assert.equal(upgraded.nextCrown, nextCrown);
+  assert.equal(upgraded.collectedCrowns, collectedCrowns);
+  for (const paid of [false, true]) {
+    const ranch = initialRanch(getTopPets(), 0, () => 0);
+    ranch.collectedCrowns = 50;
+    ranch.balance = 5;
+    const draws = [0.82, 0, 0.99, 0, 0.1, 0];
+    const random = () => draws.shift() ?? 0;
+    if (paid)
+      assert.equal(
+        applyRanchAction(
+          ranch,
+          { kind: "refreshShop", round: shopRound(ranch.shop) },
+          random,
+        ),
+        "ok",
+      );
+    else assert(settleRanchShop(ranch, ranch.shop.nextRefresh, random));
+    assert.deepEqual(
+      ranch.shop.offers.map(({ type, color }) => appearanceGrade(type, color)),
+      ["creative", "gold", "standard"],
+    );
+  }
+}
+
+function verifyAfricaStudy() {
+  const load = loader();
+  const {
+    applyRanchAction,
+    initialRanch,
+    ranchSalePrice,
+    ranchStudyTerms,
+    settleStudyTrips,
+    shopRound,
+  } = load("ranch-rules");
+  const { appearanceGrade } = load("ranch-appearance");
+  const { catalog } = load("pet-catalog");
+  const fresh = () => initialRanch({ enabled: true, pets: [] }, 0, () => 0);
+  const state = fresh();
+  const [cat, fox] = state.animals;
+  const start = (pet, completed = 0, now = 0) =>
+    applyRanchAction(
+      state,
+      {
+        kind: "startStudy",
+        id: pet.id,
+        destination: "africa",
+        completed,
+      },
+      () => 0,
+      now,
+    );
+
+  assert.equal(start(cat), "unavailable");
+  Object.assign(cat, { size: "large", growthMs: 6 * hour, traits: [] });
+  Object.assign(fox, {
+    size: "large",
+    growthMs: 9 * hour,
+    traits: ["scholar"],
+  });
+  assert.equal(ranchStudyTerms(cat, "africa").duration, 12 * hour);
+  assert.equal(ranchStudyTerms(cat, "africa").price, 6);
+  assert.equal(ranchStudyTerms(fox, "africa").duration, 9.6 * hour);
+  assert.equal(ranchStudyTerms({ ...fox, type: "lion" }, "africa").price, 62);
+  assert.equal(start(cat), "balance");
+  state.balance = 26;
+  state.shop.offers = [{ ...bunnyOffer }];
+  assert.equal(start(cat), "ok");
+  assert.equal(state.balance, 20);
+  assert.equal(state.animals.length, 2);
+  assert.equal(
+    applyRanchAction(state, {
+      kind: "buyAnimal",
+      ...bunnyOffer,
+      round: shopRound(state.shop),
+    }),
+    "ok",
+  );
+  assert.equal(state.animals.length, 3);
+  assert.equal(state.balance, 14);
+  assert.equal(settleStudyTrips(state, 12 * hour - 1), false);
+  const rolls = [0.88, 0, 0.75, 0, 0];
+  assert.equal(
+    settleStudyTrips(state, 12 * hour, () => rolls.shift()),
+    true,
+  );
+  assert.equal(settleStudyTrips(state, 12 * hour), false);
+  const first = state.animals.at(-1);
+  assert.equal(first.type, cat.type);
+  assert.equal(first.size, "large");
+  assert.equal(first.growthMs, 6 * hour);
+  assert.equal(first.sex, "male");
+  assert.equal(first.traits.length, 1);
+  assert.equal(first.outside, false);
+  assert.equal(appearanceGrade(first.type, first.color), "creative");
+  assert.deepEqual(state.studyReturns, [
+    {
+      id: first.id,
+      type: first.type,
+      color: first.color,
+      size: first.size,
+      sex: first.sex,
+      traits: first.traits,
+    },
+  ]);
+  assert.notStrictEqual(state.studyReturns[0].traits, first.traits);
+  assert(state.collectedCoats.cat.includes(first.color));
+  assert.equal(
+    ranchSalePrice(first),
+    ranchSalePrice({ ...first, origin: "shop" }),
+  );
+  assert.deepEqual(cat.studyCompleted, { africa: 1 });
+  assert.equal(ranchStudyTerms(cat, "africa").price, 7);
+  assert.equal(ranchStudyTerms(cat, "africa").duration, 24 * hour);
+  assert.equal(start(cat, 0, 12 * hour), "unchanged");
+
+  assert.equal(start(cat, 1, 12 * hour), "ok");
+  assert.equal(state.balance, 7);
+  assert(settleStudyTrips(state, 36 * hour, () => 0.96));
+  assert.equal(appearanceGrade("cat", state.animals.at(-1).color), "gold");
+  assert.equal(start(cat, 2, 36 * hour), "unchanged");
+  assert.deepEqual(
+    state.studyReturns.map(({ id }) => id),
+    [first.id, state.animals.at(-1).id],
+  );
+  const dismiss = { kind: "dismissStudyReturn", id: first.id };
+  assert.equal(applyRanchAction(state, dismiss), "ok");
+  assert.equal(applyRanchAction(state, dismiss), "unchanged");
+  assert.deepEqual(
+    state.studyReturns.map(({ id }) => id),
+    [state.animals.at(-1).id],
+  );
+
+  for (const [completed, roll, grade] of [
+    [0, 0.8799, "standard"],
+    [0, 0.9799, "creative"],
+    [0, 0.98, "gold"],
+    [1, 0.7999, "standard"],
+    [1, 0.8, "creative"],
+    [1, 0.9599, "creative"],
+  ]) {
+    const fixture = fresh();
+    const traveler = fixture.animals[1];
+    traveler.studyCompleted = { africa: completed, europe: 1 };
+    traveler.studyTrip = { destination: "africa", returnAt: 10_000 };
+    assert(settleStudyTrips(fixture, 10_000, () => roll));
+    const companion = fixture.animals.at(-1);
+    assert.equal(companion.type, "fox");
+    assert.equal(companion.size, "medium");
+    assert.equal(companion.growthMs, 3 * hour);
+    assert.equal(appearanceGrade(companion.type, companion.color), grade);
+    assert.deepEqual(traveler.studyCompleted, {
+      africa: completed + 1,
+      europe: 1,
+    });
+  }
+  for (const [type, { colors }] of Object.entries(catalog))
+    for (const grade of ["standard", "creative", "gold"])
+      assert(
+        colors.some((color) => appearanceGrade(type, color) === grade),
+        `${type} ${grade}`,
+      );
+}
+
+function verifyAsiaStudy() {
+  const load = loader();
+  const { applyRanchAction, initialRanch, ranchStudyTerms, settleStudyTrips } =
+    load("ranch-rules");
+  const {
+    inheritTraits,
+    ranchTraits,
+    traitRarity,
+    rollTraitStudyEdit,
+    traitStudyOdds,
+  } = load("ranch-traits");
+  const hour = 3_600_000;
+  const { getTopPets } = load("pet-store");
+  const save = initialRanch(getTopPets(), 0);
+  const [cat] = save.animals;
+  save.balance = 100;
+  cat.traits = ["frail", "scholar"];
+  cat.outside = true;
+  assert.deepEqual(ranchStudyTerms(cat, "asia"), {
+    price: 10,
+    duration: 6 * hour,
+  });
+  assert.equal(ranchStudyTerms({ ...cat, type: "panda" }, "asia").price, 38);
+  assert.equal(
+    ranchStudyTerms(
+      { ...cat, type: "panda", studyCompleted: { asia: 4 } },
+      "asia",
+    ).price,
+    54,
+  );
+  assert.equal(
+    ranchStudyTerms({ ...cat, studyCompleted: { asia: 50, europe: 2 } }, "asia")
+      .price,
+    110,
+  );
+
+  for (const trait of Object.keys(ranchTraits)) {
+    const rarity = traitRarity(trait);
+    const edit = rollTraitStudyEdit([trait], () => 0);
+    if (rarity === "prized" || trait === "lateBloomer") {
+      assert.equal(edit, undefined);
+    } else {
+      assert.equal(
+        traitRarity(edit.to),
+        { common: "rare", rare: "prized" }[rarity] ?? "common",
+      );
+      assert.equal(edit.chance, { common: 0.3, rare: 0.15 }[rarity] ?? 1);
+    }
+  }
+  for (const [traits, rarity] of [
+    [["wasteful", "frugal"], "common"],
+    [["hardy", "vigorous"], "rare"],
+    [["scholar", "erudite"], "prized"],
+  ]) {
+    const pool = Object.keys(ranchTraits).filter(
+      (trait) => traitRarity(trait) === rarity && !traits.includes(trait),
+    );
+    const draws = pool.map((_, index) => {
+      const rolls = [0, (index + 0.5) / pool.length];
+      const edit = rollTraitStudyEdit(traits, () => rolls.shift());
+      assert.equal(edit.from, traits[0]);
+      return edit.to;
+    });
+    assert.deepEqual(draws, pool);
+  }
+  assert.deepEqual(traitStudyOdds(["frail", "scholar"]), {
+    common: 1,
+    rare: 0,
+    prized: 0,
+    unchanged: 0,
+  });
+  assert.deepEqual(traitStudyOdds(["hardy"]), {
+    common: 0,
+    rare: 0.3,
+    prized: 0,
+    unchanged: 0.7,
+  });
+  assert.deepEqual(traitStudyOdds(["scholar"]), {
+    common: 0,
+    rare: 0,
+    prized: 0.15,
+    unchanged: 0.85,
+  });
+  assert.equal(traitStudyOdds(["fortunate", "lateBloomer"]), undefined);
+
+  let now = 0;
+  const asiaBooking = { kind: "startStudy", id: cat.id, destination: "asia" };
+  const book = (completed, random = () => 0) =>
+    applyRanchAction(save, { ...asiaBooking, completed }, random, now);
+  const unexpectedDraw = () =>
+    assert.fail("Rejected bookings must not draw a trait");
+  cat.size = "small";
+  assert.equal(book(0, unexpectedDraw), "unavailable");
+  cat.size = "medium";
+  cat.traits = ["fortunate", "lateBloomer"];
+  assert.equal(book(0, unexpectedDraw), "unchanged");
+  assert.equal(save.balance, 100);
+  cat.traits = ["frail", "scholar"];
+  save.balance = 9;
+  assert.equal(book(0, unexpectedDraw), "balance");
+  assert.equal(save.balance, 9);
+  save.balance = 100;
+  for (const [traits, roll, chosen] of [
+    [["scholar", "frail", "wasteful"], 0.499, "frail"],
+    [["scholar", "frail", "wasteful"], 0.5, "wasteful"],
+    [["hardy", "scholar", "fortunate"], 0.999, "scholar"],
+  ]) {
+    const state = structuredClone(save);
+    const traveler = state.animals[0];
+    traveler.traits = traits;
+    assert.equal(
+      applyRanchAction(
+        state,
+        { ...asiaBooking, completed: 0 },
+        () => roll,
+        now,
+      ),
+      "ok",
+    );
+    assert.equal(traveler.studyTrip.traitEdit.from, chosen);
+  }
+  const journeys = [
+    ["frail", "hardy", 0.999, 0],
+    ["hardy", "hardy", 0.3, 0.4],
+    ["hardy", "vigorous", 0.299, 0.4],
+    ["vigorous", "vigorous", 0.15, 0.5],
+    ["vigorous", "robust", 0.149, 0.5],
+  ];
+  for (const [completed, [from, to, roll, targetRoll]] of journeys.entries()) {
+    const bookingRolls = [0, targetRoll];
+    assert.equal(
+      book(completed, () => bookingRolls.shift()),
+      "ok",
+    );
+    assert.equal(cat.studyTrip.traitEdit.from, from);
+    assert.equal(book(completed, unexpectedDraw), "unchanged");
+    assert.equal(cat.outside, false);
+    assert.equal(cat.studyTrip.returnAt, now + 6 * hour);
+    assert.equal(
+      settleStudyTrips(save, cat.studyTrip.returnAt - 1, () => roll),
+      false,
+    );
+    assert.deepEqual(cat.traits, [from, "scholar"]);
+    now = cat.studyTrip.returnAt;
+    assert.equal(
+      settleStudyTrips(save, now, () => roll),
+      true,
+    );
+    assert.equal(
+      settleStudyTrips(save, now, () => roll),
+      false,
+    );
+    assert.deepEqual(cat.traits, [to, "scholar"]);
+    assert.deepEqual(cat.studyCompleted, { asia: completed + 1 });
+    assert.equal(save.studyReturns.length, completed + 1);
+    assert.equal(save.studyReturns.at(-1).previousTrait, from);
+    assert.equal(save.studyReturns.at(-1).trait, to);
+  }
+  assert.deepEqual(cat.studiedTraits, ["robust"]);
+  assert.equal(save.balance, 30);
+  const rolls = [0, 0];
+  assert.deepEqual(
+    inheritTraits(cat.traits.slice(0, 1), [], () => rolls.shift() ?? 0.99, [
+      cat.studiedTraits,
+      undefined,
+    ]),
+    ["hardy"],
+  );
+
+  const existingTripSave = structuredClone(save);
+  const traveler = existingTripSave.animals[0];
+  traveler.traits = ["frail", "scholar"];
+  traveler.studyTrip = {
+    destination: "asia",
+    returnAt: now,
+    traitEdit: { from: "scholar", to: "erudite", chance: 0.15 },
+  };
+  assert.equal(
+    settleStudyTrips(existingTripSave, now, () => 0.1),
+    true,
+  );
+  assert.deepEqual(traveler.traits, ["frail", "erudite"]);
+}
+
+function verifyNorthAmericaStudy() {
+  const load = loader();
+  const { applyRanchAction, initialRanch, ranchStudyTerms, settleStudyTrips } =
+    load("ranch-rules");
+  const { coatEditOdds, rollCoatEdit } = load("ranch-study");
+  const { appearanceGrade } = load("ranch-appearance");
+  const { catalog } = load("pet-catalog");
+  const state = initialRanch({ enabled: true, pets: [] }, 0, () => 0);
+  const [cat, fox] = state.animals;
+  const original = cat.color;
+  const colors = (grade) =>
+    catalog.cat.colors.filter(
+      (color) => appearanceGrade("cat", color) === grade,
+    );
+  const [collectedColor] = colors("standard").filter(
+    (color) => color !== original,
+  );
+  const [rareColor] = colors("creative");
+  const [topColor] = colors("gold");
+  const rareCat = { ...cat, color: rareColor };
+  const booking = {
+    kind: "startStudy",
+    id: cat.id,
+    destination: "northAmerica",
+    completed: 0,
+    expectedSamples: 0,
+  };
+  const start = (changes = {}, now = 0) =>
+    applyRanchAction(state, { ...booking, ...changes }, () => 0, now);
+
+  assert.equal(start(), "unavailable");
+  Object.assign(cat, { size: "large", traits: ["scholar"], outside: true });
+  assert.equal(ranchStudyTerms(cat, "northAmerica").price, 4);
+  assert.equal(ranchStudyTerms(cat, "northAmerica").duration, 9.6 * hour);
+  assert.equal(start(), "balance");
+  state.balance = 4;
+  cat.color = topColor;
+  assert.equal(start(), "unavailable");
+  cat.color = original;
+  state.collectedCoats.cat = [original, collectedColor];
+  state.coatSamples = { fox: 6 };
+  assert.equal(start({ expectedSamples: 6 }), "unchanged");
+  assert.equal(state.balance, 4);
+  assert.equal(start(), "ok");
+  assert.equal(state.balance, 0);
+  assert.equal(cat.outside, false);
+  assert.equal(start(), "unchanged");
+  const { returnAt, coatEdit } = cat.studyTrip;
+  assert.deepEqual(coatEdit.odds, {
+    unchanged: 60,
+    standard: 34,
+    creative: 5,
+    gold: 1,
+  });
+  assert.equal(coatEdit.contribution, 1);
+  assert.equal(settleStudyTrips(state, returnAt - 1), false);
+  state.coatSamples.cat = 4;
+  const rolls = [0.8, 0];
+  assert(settleStudyTrips(state, returnAt, () => rolls.shift()));
+  assert.equal(cat.color, collectedColor);
+  assert.equal(cat.northAmericaFirstCoatChanged, true);
+  assert.deepEqual(cat.traits, ["scholar"]);
+  assert.equal(state.animals[1], fox);
+  assert.deepEqual(state.coatSamples, { cat: 5, fox: 6 });
+  assert.deepEqual(state.collectedCoats.cat, [original, collectedColor]);
+  assert.deepEqual(state.studyReturns, [
+    {
+      id: `northAmerica:${cat.id}:1`,
+      type: cat.type,
+      previousColor: original,
+      color: collectedColor,
+      contribution: 1,
+      newCoat: false,
+    },
+  ]);
+  assert.equal(settleStudyTrips(state, returnAt), false);
+  assert.deepEqual(cat.studyCompleted, { northAmerica: 1 });
+  const secondBooking = { completed: 1, expectedSamples: 5 };
+  assert.equal(start(secondBooking, returnAt), "balance");
+  state.balance = 4;
+  cat.color = topColor;
+  assert.equal(start(secondBooking, returnAt), "unavailable");
+  cat.color = collectedColor;
+  assert.equal(start(secondBooking, returnAt), "ok");
+  assert.equal(state.balance, 0);
+  const secondTrip = cat.studyTrip;
+  assert.equal(secondTrip.returnAt, returnAt + 9.6 * hour);
+  const baseline = coatEditOdds({ type: cat.type, color: collectedColor }, 5);
+  assert.deepEqual(secondTrip.coatEdit.odds, {
+    ...baseline,
+    gold: baseline.gold / 2,
+    unchanged: baseline.unchanged + baseline.gold / 2,
+  });
+  assert(settleStudyTrips(state, secondTrip.returnAt, () => 0));
+  assert.equal(cat.color, collectedColor);
+  assert.deepEqual(cat.studyCompleted, { northAmerica: 2 });
+  assert.deepEqual(state.coatSamples, { cat: 6, fox: 6 });
+  assert.deepEqual(
+    state.studyReturns.map(({ id }) => id),
+    [`northAmerica:${cat.id}:1`, `northAmerica:${cat.id}:2`],
+  );
+  state.balance = 4;
+  assert.equal(
+    start({ completed: 2, expectedSamples: 6 }, secondTrip.returnAt),
+    "unchanged",
+  );
+  assert.equal(state.balance, 4);
+
+  for (const [samples, standardTop, rareTop] of [
+    [0, 1, 3],
+    [4, 4.5, 9],
+    [6, 5.2, 10.2],
+  ]) {
+    assert.equal(coatEditOdds(cat, samples).gold, standardTop);
+    assert.equal(coatEditOdds(rareCat, samples).gold, rareTop);
+    assert.equal(coatEditOdds(rareCat, samples).standard, 0);
+  }
+  for (const pet of [cat, rareCat]) {
+    const odds = coatEditOdds(pet, 0);
+    const rareRoll = [0.95, 0];
+    const edited = rollCoatEdit(pet, odds, () => rareRoll.shift());
+    assert.equal(appearanceGrade("cat", edited), "creative");
+    assert.notEqual(edited, pet.color);
+    assert.equal(
+      rollCoatEdit(pet, odds, () => 0.999),
+      topColor,
+    );
+  }
+  catalog.cat.colors = [original];
+  assert.deepEqual(coatEditOdds({ ...cat, color: original }, 0), {
+    unchanged: 100,
+    standard: 0,
+    creative: 0,
+    gold: 0,
+  });
+}
+
+function verifyNorthAmericaCoatGuarantee() {
+  const load = loader();
+  const { applyRanchAction, initialRanch, settleStudyTrips } =
+    load("ranch-rules");
+  const { coatEditOdds, northAmericaCoatGuaranteeGrade, rollCoatEdit } =
+    load("ranch-study");
+  const { appearanceGrade } = load("ranch-appearance");
+  const { catalog } = load("pet-catalog");
+
+  for (const grade of ["standard", "creative"]) {
+    const save = initialRanch({ enabled: true, pets: [] }, 0, () => 0);
+    const [pet] = save.animals;
+    const original = catalog.cat.colors.find(
+      (color) => appearanceGrade("cat", color) === grade,
+    );
+    Object.assign(pet, { size: "large", color: original, traits: [] });
+    save.balance = 20;
+    save.collectedCoats.cat = [original];
+    const booking = {
+      kind: "startStudy",
+      id: pet.id,
+      destination: "northAmerica",
+    };
+    assert.equal(
+      applyRanchAction(
+        save,
+        { ...booking, completed: 0, expectedSamples: 0 },
+        () => 0,
+        0,
+      ),
+      "ok",
+    );
+    assert.equal(pet.studyTrip.coatEdit.odds.unchanged, 60);
+    const firstReturn = pet.studyTrip.returnAt;
+    assert(settleStudyTrips(save, firstReturn, () => 0));
+    assert.equal(pet.color, original);
+    assert.equal(pet.northAmericaFirstCoatChanged, false);
+    assert.equal(northAmericaCoatGuaranteeGrade(pet), grade);
+
+    const samples = save.coatSamples.cat;
+    const baseline = coatEditOdds({ type: pet.type, color: original }, samples);
+    assert.equal(
+      applyRanchAction(
+        save,
+        { ...booking, completed: 1, expectedSamples: samples },
+        () => 0,
+        firstReturn,
+      ),
+      "ok",
+    );
+    const secondTrip = pet.studyTrip;
+    assert.deepEqual(secondTrip.coatEdit.odds, {
+      ...baseline,
+      gold: baseline.gold / 2,
+      [grade]: baseline[grade] + (baseline.unchanged + baseline.gold / 2),
+      unchanged: 0,
+    });
+    const secondOdds = secondTrip.coatEdit.odds;
+    assert.equal(
+      appearanceGrade(
+        "cat",
+        rollCoatEdit(pet, secondOdds, () => 0.999),
+      ),
+      "gold",
+    );
+    if (grade === "standard") {
+      const rareRoll = [1 - (secondOdds.gold + baseline.creative / 2) / 100, 0];
+      assert.equal(
+        appearanceGrade(
+          "cat",
+          rollCoatEdit(pet, secondOdds, () => rareRoll.shift()),
+        ),
+        "creative",
+      );
+    }
+    assert(settleStudyTrips(save, secondTrip.returnAt, () => 0));
+    assert.notEqual(pet.color, original);
+    assert.equal(appearanceGrade("cat", pet.color), grade);
+    assert.deepEqual(save.collectedCoats.cat, [original, pet.color]);
+    const secondResult = save.studyReturns.at(-1);
+    assert.equal(secondResult.previousColor, original);
+    assert.equal(secondResult.color, pet.color);
+    assert.equal(secondResult.newCoat, true);
+  }
+
+  const color = catalog.cat.colors.find(
+    (coat) => appearanceGrade("cat", coat) === "standard",
+  );
+  catalog.cat.colors = catalog.cat.colors.filter(
+    (coat) => coat === color || appearanceGrade("cat", coat) !== "standard",
+  );
+  const pet = {
+    type: "cat",
+    color,
+    studyCompleted: { northAmerica: 1 },
+    northAmericaFirstCoatChanged: false,
+  };
+  assert.equal(northAmericaCoatGuaranteeGrade(pet), undefined);
+  const baseline = coatEditOdds({ type: pet.type, color }, 4);
+  assert.deepEqual(coatEditOdds(pet, 4), {
+    ...baseline,
+    gold: baseline.gold / 2,
+    unchanged: baseline.unchanged + baseline.gold / 2,
+  });
+}
+
+function verifyCrownDrops() {
+  const load = loader();
+  const {
+    applyRanchAction,
+    initialRanch,
+    settleOfflineCrowns,
+    shopOddsWithCrowns,
+  } = load("ranch-rules");
+  const { crownDropInterval, offlineCrownRate } = load("ranch-study");
+  const offlineInterval = crownDropInterval / offlineCrownRate;
+  const fresh = () =>
+    initialRanch({ enabled: true, pointerThrow: false, pets: [] }, 0, () => 0);
+  const hit = () => 0;
+
+  function online(save, pet, offset, duration, random) {
+    for (let from = offset; from < offset + duration; from += 30_000) {
+      applyRanchAction(
+        save,
+        {
+          kind: "play",
+          samples: [
+            {
+              id: pet.id,
+              side: "left",
+              position: 0.25,
+              from,
+              until: Math.min(offset + duration, from + 30_000),
+            },
+          ],
+        },
+        random,
+      );
+    }
+  }
+
+  for (const [term, chance, limit] of [
+    [1, 0.1, 2],
+    [2, 0.25, 3],
+  ]) {
+    for (const mode of ["online", "offline"]) {
+      const save = fresh();
+      const [pet] = save.animals;
+      pet.outside = true;
+      pet.studyCompleted = { europe: term };
+      save.coins = Array.from({ length: 5 }, (_, id) => ({
+        id,
+        animal: pet.id,
+        side: "left",
+        position: 0.5,
+      }));
+      const period = mode === "online" ? crownDropInterval : offlineInterval;
+      let now = 0;
+      const advance = (elapsed, roll = 0) => {
+        if (mode === "online") online(save, pet, now, elapsed, () => roll);
+        else settleOfflineCrowns(save, elapsed, () => roll);
+        now += elapsed;
+      };
+      advance(period - 1);
+      assert.equal(save.crowns.length, 0);
+      advance(1, chance);
+      assert.equal(
+        save.crowns.length,
+        0,
+        `${mode} misses exactly at chance ${chance}`,
+      );
+      advance(period, chance - 0.001);
+      assert.equal(save.crowns.length, 1);
+      advance(limit * period);
+      assert.equal(save.crowns.length, limit);
+      if (mode === "online") settleOfflineCrowns(save, offlineInterval, hit);
+      else online(save, pet, now, crownDropInterval, hit);
+      assert.equal(
+        save.crowns.length,
+        limit,
+        "both modes share the same slots",
+      );
+      const priorOdds = shopOddsWithCrowns(save.collectedCrowns);
+      for (const { id } of save.crowns.slice()) {
+        const pickup = { kind: "pickupCrown", id };
+        assert.equal(applyRanchAction(save, pickup), "ok");
+        assert.equal(applyRanchAction(save, pickup), "unchanged");
+      }
+      assert.equal(save.balance, 0);
+      assert.equal(save.coins.length, 5);
+      assert.equal(save.collectedCrowns, limit);
+      const boostedOdds = shopOddsWithCrowns(save.collectedCrowns);
+      assert(
+        boostedOdds.creative > priorOdds.creative &&
+          boostedOdds.gold > priorOdds.gold,
+      );
+    }
+  }
+
+  for (const mode of ["online", "offline"]) {
+    const crowded = fresh();
+    const [first, second] = crowded.animals;
+    first.outside = second.outside = true;
+    first.studyCompleted = { europe: 1 };
+    second.studyCompleted = { europe: 2 };
+    const duration = 4 * crownDropInterval;
+    if (mode === "online") {
+      online(crowded, first, 0, duration, hit);
+      online(crowded, second, 0, duration, hit);
+    } else {
+      assert.equal(
+        settleOfflineCrowns(crowded, 4 * offlineInterval, hit),
+        true,
+      );
+    }
+    const pending = (pet) =>
+      crowded.crowns.filter(({ animal }) => animal === pet.id);
+    assert.equal(pending(first).length, 2, mode);
+    assert.equal(pending(second).length, 3, mode);
+    const [{ id }] = pending(second);
+    assert.equal(applyRanchAction(crowded, { kind: "pickupCrown", id }), "ok");
+    if (mode === "online")
+      online(crowded, second, duration, crownDropInterval, hit);
+    else assert.equal(settleOfflineCrowns(crowded, offlineInterval, hit), true);
+    assert.equal(pending(first).length, 2, mode);
+    assert.equal(pending(second).length, 3, mode);
+  }
+}
+
+function verifyStageCoinChances() {
+  const { initialRanch, settleOfflineCoins, applyRanchAction } =
+    loader()("ranch-rules");
+  for (const [size, chance] of [
+    ["small", 0.25],
+    ["medium", 0.35],
+    ["large", 0.5],
+  ]) {
+    const seed = initialRanch(
+      { enabled: true, pointerThrow: false, pets: [] },
+      0,
+    );
+    const fox = seed.animals[1];
+    fox.traits = [];
+    fox.outside = true;
+    fox.size = size;
+    const play = {
+      kind: "play",
+      samples: [
+        { id: fox.id, side: "right", position: 0.5, from: 0, until: 30_000 },
+      ],
+    };
+    for (const [roll, drops] of [
+      [chance - 0.001, 1],
+      [chance, 0],
+    ]) {
+      const online = structuredClone(seed);
+      const offline = structuredClone(seed);
+      applyRanchAction(online, play, () => roll);
+      settleOfflineCoins(offline, 120_000, { random: () => roll });
+      assert.equal(online.coins.length, drops, `${size} foreground roll`);
+      assert.equal(offline.coins.length, drops, `${size} offline roll`);
+    }
+  }
+}
+
+function verifyDiamondDrops() {
+  const {
+    initialRanch,
+    settleOfflineCoins,
+    applyRanchAction,
+    ranchCoinProduction,
+  } = loader()("ranch-rules");
+  for (const [color, chance] of [
+    ["creative-mirror-lake-cat", 0.03],
+    ["creative-snowy-night-cat", 0.06],
+    ["orange-tabby", 0],
+  ]) {
+    const seed = withoutTraits(
+      initialRanch({ enabled: true, pointerThrow: false, pets: [] }, 0),
+    );
+    const [cat] = seed.animals;
+    Object.assign(cat, { color, outside: true });
+    const play = {
+      kind: "play",
+      samples: [
+        { id: cat.id, side: "left", position: 0.5, from: 0, until: 30_000 },
+      ],
+    };
+    for (const [roll, expected] of chance
+      ? [
+          [chance - 0.001, true],
+          [chance, undefined],
+        ]
+      : [[0, undefined]]) {
+      for (const offline of [false, true]) {
+        const state = structuredClone(seed);
+        const rolls = chance ? [0, roll] : [0];
+        const random = () => {
+          assert(rolls.length, "only eligible drops roll for a diamond");
+          return rolls.shift();
+        };
+        if (offline) assert(settleOfflineCoins(state, 120_000, { random }));
+        else applyRanchAction(state, play, random, 30_000);
+        assert.equal(rolls.length, 0);
+        assert.equal(state.coins.length, 1, "a diamond replaces the coin");
+        assert.equal(state.coins[0].diamond, expected);
+        assert.equal(state.balance, 0);
+        const value = expected ? 10 : 1;
+        const [producer, other] = state.animals;
+        assert.equal(ranchCoinProduction(producer, state.coins), value);
+        assert.equal(ranchCoinProduction(other, state.coins), 0);
+        const pickup = { kind: "pickup", id: state.coins[0].id };
+        assert.equal(applyRanchAction(state, pickup), "ok");
+        assert.equal(applyRanchAction(state, pickup), "unchanged");
+        assert.equal(state.balance, value);
+        assert.equal(ranchCoinProduction(producer, state.coins), value);
+      }
+    }
+  }
+}
+
+function verifyOfflineCoinStageTransitions() {
+  const load = loader();
+  const { initialRanch, settleOfflineCoins } = load("ranch-rules");
+  const { settleGrowth } = load("ranch-growth");
+  const fresh = () =>
+    withoutTraits(
+      initialRanch({ enabled: true, pointerThrow: false, pets: [] }, 0),
+    );
+
+  for (const offlineUntilAdult of [120_000, 120_001]) {
+    const save = fresh();
+    const [cat] = save.animals;
+    cat.outside = true;
+    const online = 30_000;
+    save.growthClock.visibleUntil.tab = online;
+    cat.growthMs = 6 * hour - online * 1.5 - offlineUntilAdult * 0.75;
+    const elapsed = 122_000;
+    const growth = settleGrowth(save, online + elapsed);
+    assert.equal(cat.size, "large");
+    assert.equal(
+      settleOfflineCoins(save, elapsed, { growth, random: () => 0.4 }),
+      offlineUntilAdult === 120_000,
+      "the roll changes to the adult probability at the growth boundary",
+    );
+  }
+
+  for (const [draws, drops] of [
+    [[0.26, 0.34, 1, 1], 1],
+    [[0.26, 1, 0.4], 1],
+    [[0.26, 1, 0.5], 0],
+    [[0, 1, 0.4], 2],
+  ]) {
+    const save = fresh();
+    const fox = save.animals[1];
+    fox.outside = true;
+    const untilSubadult = 180_000;
+    fox.growthMs = 3 * hour - untilSubadult * 0.75;
+    const elapsed = untilSubadult + 8 * hour + 60_000;
+    const growth = settleGrowth(save, elapsed);
+    assert.equal(fox.size, "large");
+    // A draw of 1 forces every roll in one stage to miss.
+    const random = () => {
+      assert(draws.length, "unexpected draw after the final roll");
+      return draws.shift();
+    };
+    assert.equal(
+      settleOfflineCoins(save, elapsed, { growth, random }),
+      drops > 0,
+    );
+    assert.equal(save.coins.length, drops);
+    assert.equal(draws.length, 0, "sample the stages in chronological order");
+  }
+
+  const save = fresh();
+  const fox = save.animals[1];
+  fox.outside = true;
+  fox.growthMs = 3 * hour - 180_000 * 0.75;
+  const growth = settleGrowth(save, 240_000);
+  assert.equal(fox.size, "medium");
+  assert.equal(
+    settleOfflineCoins(save, 120_000, { growth, random: () => 0.3 }),
+    true,
+    "a late coin checkpoint skips the ineligible start of the growth interval",
+  );
+}
+
+function verifyOfflineCoinRules() {
+  const { initialRanch, settleOfflineCoins, applyRanchAction } =
+    loader()("ranch-rules");
+  const fresh = () =>
+    withoutTraits(
+      initialRanch({ enabled: true, pointerThrow: false, pets: [] }, 0),
+    );
+  const state = fresh();
+  const [cat, fox] = state.animals;
+  const standardCoat = fox.color;
+  fox.outside = true;
+  const hit = { random: () => 0 };
+  assert.equal(settleOfflineCoins(state, 119_999, hit), false);
+  assert.equal(settleOfflineCoins(state, 1, hit), true);
+  assert.deepEqual(state.coins, [
+    { id: 1, animal: fox.id, side: "right", position: 0.5 },
+  ]);
+  assert.equal(cat.playTime, 0);
+  assert.equal(state.balance, 0);
+  fox.color = "creative-ghostfire-fox";
+  assert.equal(settleOfflineCoins(state, 120_000, hit), true);
+  assert.equal(state.coins[1].diamond, true);
+  assert.equal(settleOfflineCoins(state, 120_000, hit), false);
+  assert.equal(applyRanchAction(state, { kind: "pickup", id: 1 }), "ok");
+  assert.equal(state.balance, 1);
+  const play = (save, id, from, duration = 30_000) =>
+    applyRanchAction(
+      save,
+      {
+        kind: "play",
+        samples: [
+          { id, side: "left", position: 0.3, from, until: from + duration },
+        ],
+      },
+      hit.random,
+    );
+  play(state, fox.id, 0);
+  assert.deepEqual(
+    state.coins.map(({ id }) => id),
+    [2, 3],
+  );
+  assert.equal(state.coins[1].diamond, true);
+  assert.equal(applyRanchAction(state, { kind: "pickup", id: 2 }), "ok");
+  assert.equal(state.balance, 11);
+  assert.equal(applyRanchAction(state, { kind: "pickup", id: 3 }), "ok");
+  fox.color = standardCoat;
+  assert.equal(
+    settleOfflineCoins(state, 120_000, { random: () => 0.25 }),
+    false,
+  );
+  assert.equal(
+    settleOfflineCoins(state, 240_000, { random: () => 0.25 }),
+    true,
+  );
+  assert.equal(applyRanchAction(state, { kind: "pickup", id: 4 }), "ok");
+  state.enabled = false;
+  assert.equal(settleOfflineCoins(state, 120_000, hit), false);
+  assert.equal(fox.playTime, 0);
+  state.enabled = true;
+  settleOfflineCoins(state, 80_000, hit);
+  play(state, fox.id, 30_000, 10_000);
+  assert.deepEqual(state.coins, [
+    { id: 5, animal: fox.id, side: "left", position: 0.3 },
+  ]);
+
+  const crowded = fresh();
+  crowded.animals = Array.from({ length: 8 }, (_, i) => ({
+    ...fox,
+    id: `pet-${i}`,
+    color: i % 2 === 0 ? "creative-ghostfire-fox" : fox.color,
+    outside: i < 7,
+    playTime: i * 1000,
+    recentPlay: [],
+  }));
+  const withPending = structuredClone(crowded);
+  const firstRound = Array.from({ length: 7 }, (_, i) => `pet-${6 - i}`);
+  assert.equal(settleOfflineCoins(crowded, 30 * hour, hit), true);
+  assert.deepEqual(
+    crowded.coins.map(({ animal }) => animal),
+    [...firstRound, ...firstRound],
+  );
+  assert.equal(crowded.coins.filter(({ diamond }) => diamond).length, 8);
+  assert.equal(settleOfflineCoins(crowded, 30 * hour, hit), false);
+
+  withPending.coins.push({
+    id: 1,
+    animal: "pet-7",
+    side: "left",
+    position: 0.5,
+  });
+  withPending.nextCoin = 2;
+  assert.equal(settleOfflineCoins(withPending, 30 * hour, hit), true);
+  assert.deepEqual(
+    withPending.coins.map(({ animal }) => animal),
+    ["pet-7", ...firstRound, ...firstRound.slice(0, -1)],
+  );
+
+  const eighth = crowded.animals[7];
+  eighth.outside = true;
+  play(crowded, eighth.id, 0);
+  assert.equal(crowded.coins.length, 14);
+  assert(!crowded.coins.some(({ animal }) => animal === eighth.id));
+
+  assert.equal(applyRanchAction(crowded, { kind: "pickup", id: 1 }), "ok");
+  play(crowded, eighth.id, 30_000);
+  assert.equal(crowded.coins.length, 14);
+  assert.equal(applyRanchAction(crowded, { kind: "pickup", id: 2 }), "ok");
+  eighth.color = "creative-ghostfire-fox";
+  play(crowded, eighth.id, 60_000);
+  assert.equal(crowded.coins.length, 14);
+  assert.deepEqual(
+    crowded.coins
+      .filter(({ animal }) => animal === eighth.id)
+      .map(({ diamond }) => diamond),
+    [undefined, true],
+  );
+
+  assert.equal(applyRanchAction(crowded, { kind: "pickup", id: 3 }), "ok");
+  play(crowded, eighth.id, 90_000);
+  assert.equal(
+    crowded.coins.length,
+    13,
+    "an animal with two drops cannot fill a free slot",
+  );
+}
+
 function verifyAppearanceGrades() {
   const load = loader();
   const { catalog } = load("pet-catalog");
@@ -226,7 +2118,7 @@ function verifyAppearanceGrades() {
     const specials = colors.filter((color) => color.startsWith("creative-"));
     assert.deepEqual(
       specials.map((color) => appearanceGrade(type, color)).sort(),
-      ["creative", "creative", "gold"],
+      ["creative", "creative", "creative", "gold"],
       type,
     );
     for (const color of colors.filter((color) => !specials.includes(color)))
@@ -236,6 +2128,82 @@ function verifyAppearanceGrades() {
         `${type}/${color}`,
       );
   }
+  assert.equal(appearanceGrade("bear", "creative-lava-rock-bear"), "gold");
+  assert.equal(appearanceGrade("dragonfly", "creative-aurora-wings"), "gold");
+}
+
+function verifySquirrelPricing() {
+  const load = loader();
+  const { catalog } = load("pet-catalog");
+  const { appearanceGrade } = load("ranch-appearance");
+  const {
+    applyRanchAction,
+    initialRanch,
+    ranchSalePrice,
+    ranchShopPrice,
+    ranchStudyTerms,
+    shopRound,
+  } = load("ranch-rules");
+  const state = initialRanch({ enabled: true, pets: [] }, 0, () => 0);
+  const [standard, creative, gold] = ["standard", "creative", "gold"].map(
+    (grade) =>
+      catalog.squirrel.colors.find(
+        (color) => appearanceGrade("squirrel", color) === grade,
+      ),
+  );
+  const offers = [standard, creative, gold].map((color, index) => ({
+    type: "squirrel",
+    color,
+    sex: index === 0 ? "female" : "male",
+  }));
+  assert.deepEqual(offers.map(ranchShopPrice), [18, 24, 29]);
+  state.shop.offers = offers;
+  state.balance = 100;
+  const round = shopRound(state.shop);
+  const apply = (save, action) => applyRanchAction(save, action, () => 0, 0);
+  for (const offer of offers.slice(0, 2))
+    assert.equal(apply(state, { kind: "buyAnimal", ...offer, round }), "ok");
+  assert.equal(state.balance, 58);
+
+  const [first, second] = state.animals.slice(-2);
+  assert.deepEqual([first.purchasePrice, second.purchasePrice], [18, 24]);
+  const sale = structuredClone(state);
+  assert.equal(ranchSalePrice(first), 8);
+  assert.equal(
+    apply(sale, { kind: "sellAnimal", id: first.id, price: 8 }),
+    "ok",
+  );
+  assert.equal(sale.balance, 66);
+  assert.equal(ranchSalePrice({ ...first, size: "medium" }), 10);
+
+  first.size = second.size = "large";
+  assert.equal(ranchSalePrice(first), 20);
+  assert.equal(ranchSalePrice(second), 27);
+  assert.equal(ranchSalePrice({ ...second, color: standard }), 27);
+  assert.equal(ranchSalePrice({ ...first, color: gold }), undefined);
+  const { purchasePrice: _purchasePrice, ...oldPurchase } = first;
+  assert.equal(ranchSalePrice(oldPurchase), 13);
+
+  const study = structuredClone(state);
+  assert.equal(ranchStudyTerms(first, "northAmerica").price, 11);
+  assert.equal(
+    apply(study, {
+      kind: "startStudy",
+      id: first.id,
+      destination: "northAmerica",
+      expectedSamples: 0,
+      completed: 0,
+    }),
+    "ok",
+  );
+  assert.equal(study.balance, 47);
+
+  assert.equal(
+    apply(state, { kind: "startBreeding", parents: [first.id, second.id] }),
+    "ok",
+  );
+  assert.equal(state.breeding[0].fee, 5);
+  assert.equal(state.balance, 53);
 }
 
 function verifyShopRotation() {
@@ -243,43 +2211,154 @@ function verifyShopRotation() {
   const { catalog } = load("pet-catalog");
   const { appearanceGrade } = load("ranch-appearance");
   const {
+    affordableOffer,
+    collectedSpeciesCount,
     initialRanch,
     migrateRanch,
     applyRanchAction,
+    ranchAnimalPrice,
+    ranchSalePrice,
     ranchShopOdds,
+    ranchShopPrice,
+    ranchShopTier,
     ranchShopTiers,
     shopOfferCount,
     settleRanchShop,
     shopRound,
-    shopRefreshPrice,
   } = load("ranch-rules");
   const fresh = (random = () => 0) =>
     initialRanch({ enabled: true, pointerThrow: false, pets: [] }, 0, random);
   const key = ({ type, color }) => `${type}/${color}`;
+  const allSpecies = ranchShopTiers.flatMap(({ species }) => species);
+  const collection = (species) =>
+    Object.fromEntries(
+      species.map((type) => [type, [catalog[type].colors[0]]]),
+    );
   assert.deepEqual(
-    ranchShopTiers.map(({ minCapacity }) => minCapacity),
-    [7, 9, 12, 15],
+    ranchShopTiers.map(({ minSpecies }) => minSpecies),
+    [0, 10, 15, 20],
   );
+  assert.deepEqual(allSpecies.toSorted(), Object.keys(catalog).sort());
   assert.deepEqual(
-    ranchShopTiers.flatMap(({ species }) => species).sort(),
-    Object.keys(catalog).sort(),
+    ranchShopTiers.map(({ species }) =>
+      Object.fromEntries(species.map((type) => [type, ranchAnimalPrice(type)])),
+    ),
+    [
+      {
+        cat: 6,
+        bunny: 6,
+        chicken: 6,
+        fox: 12,
+        dog: 12,
+        puppy: 12,
+        mouse: 12,
+        turtle: 16,
+        frog: 16,
+        goat: 18,
+        squirrel: 18,
+        pig: 20,
+        sheep: 20,
+      },
+      { crow: 24, "baby-fox": 24, piglet: 24, "baby-hedgehog": 28, deer: 32 },
+      {
+        bat: 35,
+        crane: 38,
+        dragonfly: 40,
+        "baby-axolotl": 45,
+        "baby-otter": 45,
+      },
+      {
+        falcon: 55,
+        raccoon: 55,
+        lion: 65,
+        owl: 65,
+        parrot: 65,
+        panda: 75,
+        tiger: 75,
+        wolf: 75,
+        bear: 75,
+      },
+    ],
   );
-  const capacities = [
-    [7, 1],
-    [8, 1],
-    [9, 2],
-    [11, 2],
-    [12, 3],
-    [14, 3],
-    [15, 4],
-    [16, 4],
+
+  const earlyShop = fresh();
+  earlyShop.balance = 19;
+  const chicken = { type: "chicken", color: "red-brown", sex: "male" };
+  const purpleFox = {
+    type: "fox",
+    color: "creative-maple-smoke-fox",
+    sex: "female",
+  };
+  const chickenCoat = (grade) =>
+    catalog.chicken.colors.find(
+      (color) => appearanceGrade("chicken", color) === grade,
+    );
+  const goldChicken = { ...chicken, color: chickenCoat("gold") };
+  earlyShop.shop.offers = [chicken, purpleFox, goldChicken];
+  assert.deepEqual(earlyShop.shop.offers.map(ranchShopPrice), [6, 16, 10]);
+  const buyEarly = (offer) =>
+    applyRanchAction(earlyShop, {
+      kind: "buyAnimal",
+      ...offer,
+      round: shopRound(earlyShop.shop),
+    });
+  assert.equal(buyEarly(chicken), "ok");
+  assert.equal(earlyShop.balance, 13);
+  assert.equal(buyEarly(purpleFox), "balance");
+  assert.equal(earlyShop.balance, 13);
+  assert.equal(purpleFox.sold, undefined);
+  earlyShop.balance = 26;
+  assert.equal(buyEarly(purpleFox), "ok");
+  assert.equal(earlyShop.balance, 10);
+  assert.equal(buyEarly(goldChicken), "ok");
+  assert.equal(earlyShop.balance, 0);
+  const purchasedGold = earlyShop.animals.at(-1);
+  assert.equal(
+    applyRanchAction(earlyShop, {
+      kind: "sellAnimal",
+      id: purchasedGold.id,
+      price: 3,
+    }),
+    "goldSaleBlocked",
+  );
+  assert.equal(earlyShop.balance, 0);
+  assert.equal(earlyShop.animals.at(-1), purchasedGold);
+
+  const emptyRanch = fresh();
+  const purpleChicken = {
+    ...chicken,
+    color: chickenCoat("creative"),
+    sold: false,
+  };
+  delete emptyRanch.starterOffer;
+  emptyRanch.animals = [];
+  emptyRanch.shop.offers = [purpleChicken];
+  assert.equal(affordableOffer(emptyRanch, 7), undefined);
+  assert.equal(affordableOffer(emptyRanch, 8), purpleChicken);
+  emptyRanch.balance = 8;
+  assert.equal(
+    settleRanchShop(emptyRanch, hour, () => 0.999),
+    true,
+  );
+  assert.equal(affordableOffer(emptyRanch, 8), purpleChicken);
+
+  const milestones = [
+    [0, 1],
+    [9, 1],
+    [10, 2],
+    [14, 2],
+    [15, 3],
+    [19, 3],
+    [20, 4],
+    [21, 4],
   ];
   const grades = [
     ["standard", 0.1],
     ["creative", 0.95],
     ["gold", 0.9975],
   ];
-  for (const [capacity, tierCount] of capacities) {
+  for (const [speciesCount, tierCount] of milestones) {
+    assert.equal(ranchShopTier(speciesCount), ranchShopTiers[tierCount - 1]);
     const species = ranchShopTiers
       .slice(0, tierCount)
       .flatMap((tier) => tier.species);
@@ -297,7 +2376,7 @@ function verifyShopRotation() {
       );
       for (let index = 0; index < eligible.length; index++) {
         const ranch = fresh();
-        ranch.capacity = capacity;
+        ranch.collectedCoats = collection(allSpecies.slice(0, speciesCount));
         ranch.shop.offers = [];
         let calls = 0;
         settleRanchShop(ranch, hour, () =>
@@ -312,6 +2391,112 @@ function verifyShopRotation() {
       assert.deepEqual(drawn, new Set(eligible.map(key)));
     }
   }
+
+  const legacyStock = fresh();
+  const crow = { type: "crow", color: catalog.crow.colors[0], sex: "male" };
+  delete legacyStock.starterOffer;
+  legacyStock.animals = [];
+  legacyStock.shop.offers = [crow];
+  legacyStock.balance = ranchShopPrice(crow);
+  assert.equal(affordableOffer(legacyStock, legacyStock.balance), crow);
+  const currentRound = structuredClone(legacyStock);
+  assert.equal(
+    applyRanchAction(currentRound, {
+      kind: "buyAnimal",
+      ...crow,
+      round: shopRound(currentRound.shop),
+    }),
+    "ok",
+  );
+  const goldOffers = ranchShopTiers[0].species.flatMap((type) =>
+    catalog[type].colors
+      .filter((color) => appearanceGrade(type, color) === "gold")
+      .map((color) => ({ type, color })),
+  );
+  const expensiveDraw = Array.from({ length: shopOfferCount }, () => {
+    const index = goldOffers.findIndex(
+      (offer) => ranchShopPrice(offer) > legacyStock.balance,
+    );
+    assert(index >= 0);
+    const roll = (index + 0.5) / goldOffers.length;
+    goldOffers.splice(index, 1);
+    return [0.999, roll];
+  }).flat();
+  assert.equal(
+    settleRanchShop(legacyStock, hour, () => expensiveDraw.shift() ?? 0),
+    true,
+  );
+  assert(legacyStock.shop.offers.every(({ type }) => type !== "crow"));
+  assert.equal(
+    affordableOffer(legacyStock, legacyStock.balance)?.type,
+    "bunny",
+  );
+
+  for (const [index, tier] of ranchShopTiers.entries()) {
+    if (!index) continue;
+    const accessible = ranchShopTiers
+      .slice(0, index)
+      .flatMap(({ species }) => species);
+    assert.equal(accessible.length - tier.minSpecies, 3);
+    const ranch = fresh();
+    const seen = accessible.slice(0, tier.minSpecies - 1);
+    ranch.collectedCoats = collection(seen);
+    ranch.collectedCoats.cat = catalog.cat.colors.slice();
+    ranch.animals = Array.from({ length: 20 }, (_, index) => ({
+      ...ranch.animals[0],
+      id: String(index),
+    }));
+    assert.equal(
+      collectedSpeciesCount(ranch.collectedCoats),
+      tier.minSpecies - 1,
+    );
+    const type = accessible[tier.minSpecies - 1];
+    ranch.shop.offers[0] = {
+      type,
+      color: catalog[type].colors[0],
+      sex: "female",
+    };
+    ranch.balance = 100;
+    const initialOffers = structuredClone(ranch.shop.offers);
+    const round = shopRound(ranch.shop);
+    assert.equal(
+      applyRanchAction(ranch, {
+        kind: "buyAnimal",
+        ...initialOffers[0],
+        round,
+      }),
+      "ok",
+    );
+    assert.equal(collectedSpeciesCount(ranch.collectedCoats), tier.minSpecies);
+    assert.equal(shopRound(ranch.shop), round);
+    initialOffers[0].sold = true;
+    assert.deepEqual(ranch.shop.offers, initialOffers);
+    assert.equal(
+      applyRanchAction(ranch, { kind: "refreshShop", round }, () => 0.9975),
+      "ok",
+    );
+    assert(tier.species.includes(ranch.shop.offers[0].type));
+
+    const purchased = ranch.animals.at(-1);
+    const paidRound = structuredClone(ranch.shop);
+    assert.equal(
+      applyRanchAction(ranch, {
+        kind: "sellAnimal",
+        id: purchased.id,
+        price: ranchSalePrice(purchased),
+      }),
+      "ok",
+    );
+    assert.equal(ranch.animals.length, 20);
+    assert.equal(collectedSpeciesCount(ranch.collectedCoats), tier.minSpecies);
+    assert.deepEqual(ranch.shop, paidRound);
+    assert.equal(
+      settleRanchShop(ranch, hour, () => 0.9975),
+      true,
+    );
+    assert(tier.species.includes(ranch.shop.offers[0].type));
+  }
+
   const counts = { standard: 0, creative: 0, gold: 0 };
   for (let roll = 0; roll < 200; roll++) {
     const { offers } = fresh(() => (roll + 0.5) / 200).shop;
@@ -334,10 +2519,12 @@ function verifyShopRotation() {
     ...state.shop.offers[0],
     round: paid.round,
   };
+  state.balance = 1;
   assert.equal(apply(paid), "balance");
-  state.balance = 500;
+  assert.equal(state.balance, 1);
+  state.balance = 2;
   assert.equal(apply(paid), "ok");
-  assert.equal(state.balance, 500 - shopRefreshPrice);
+  assert.equal(state.balance, 0);
   assert.equal(state.shop.nextRefresh, hour);
   assert.equal(apply({ ...paid, round: shopRound(state.shop) }), "unchanged");
   assert.equal(apply(oldPurchase), "unchanged");
@@ -349,40 +2536,31 @@ function verifyShopRotation() {
   assert.equal(state.shop.nextRefresh, 5 * hour);
   assert.equal(state.shop.paid, false);
   assert.equal(settleRanchShop(state, hour), false);
+  state.balance = 500;
   const buy = {
     kind: "buyAnimal",
     ...state.shop.offers[0],
     round: shopRound(state.shop),
   };
   assert.equal(apply({ ...buy, color: "invalid" }), "unchanged");
-  while (state.animals.length < state.capacity)
-    state.animals.push({ ...state.animals[0] });
-  assert.equal(apply(buy), "capacity");
-  const beforeExpansion = state.shop.offers.map(key);
-  for (let capacity = 7; capacity < 12; capacity++) {
-    assert.equal(apply({ kind: "expandRanch", capacity }), "ok");
-    assert.equal(apply({ kind: "expandRanch", capacity }), "unchanged");
-  }
-  assert.equal(state.capacity, 12);
-  assert.equal(state.slots, 2);
-  assert.deepEqual(state.shop.offers.map(key), beforeExpansion);
   assert.equal(apply(buy), "ok");
   assert.equal(apply(buy), "unchanged");
-  assert.equal(
-    applyRanchAction(
-      state,
-      { ...paid, round: shopRound(state.shop) },
-      () => 0.9975,
-    ),
-    "ok",
-  );
-  assert.equal(state.shop.offers[0].type, "mouse");
 
-  const { capacity: _capacity, shop: _shop, ...data } = state;
+  const { shop: _shop, ...data } = state;
   const legacy = { ...data, version: 2, balance: 42 };
   const migrated = migrateRanch(legacy, hour, () => 0);
-  assert.equal(migrated.capacity, legacy.animals.length);
-  assert.deepEqual(migrated.animals, legacy.animals);
+  assert.equal(migrated.animals.length, legacy.animals.length);
+  assert.equal(Object.hasOwn(migrated, "capacity"), false);
+  const legacyFields = ({
+    sex: _sex,
+    traits: _traits,
+    origin: _origin,
+    ...pet
+  }) => pet;
+  assert.deepEqual(
+    migrated.animals.map(legacyFields),
+    legacy.animals.map(legacyFields),
+  );
   assert.deepEqual(migrated.growthClock, legacy.growthClock);
   assert.equal(migrated.balance, 42);
 }
@@ -393,10 +2571,10 @@ function verifyGrowthRules() {
   const { growthHeartbeat, nextGrowthStage, settleGrowth } =
     load("ranch-growth");
   const profiles = load("ranch-growth-profiles.json");
-  assert.equal(Object.keys(profiles).length, 31);
+  assert.equal(Object.keys(profiles).length, 32);
   assert.equal(
     Object.values(profiles).filter((value) => value === 3).length,
-    14,
+    15,
   );
   assert.equal(
     Object.values(profiles).filter((value) => value === 2).length,
@@ -404,25 +2582,29 @@ function verifyGrowthRules() {
   );
   assert.equal(profiles.deer, 3);
   assert.equal(profiles.cat, 2);
+  assert.equal(profiles.bear, 3);
+  assert.equal(profiles.dragonfly, 2);
   const fresh = () =>
-    initialRanch({ enabled: true, pointerThrow: false, pets: [] }, 0);
+    withoutTraits(
+      initialRanch({ enabled: true, pointerThrow: false, pets: [] }, 0),
+    );
   const visible = (id, visibleSince) => ({ id, visible: true, visibleSince });
   const online = fresh();
   const [cat, fox] = online.animals;
   assert.deepEqual(nextGrowthStage(cat), {
     size: "large",
-    remainingMs: 6 * hour,
+    remainingMs: 30 * hour,
   });
   assert.deepEqual(nextGrowthStage(fox), {
     size: "medium",
-    remainingMs: 3 * hour,
+    remainingMs: 15 * hour,
   });
   applyRanchAction(online, { kind: "send", id: fox.id });
   assert.deepEqual(nextGrowthStage(fox), {
     size: "medium",
     remainingMs: 2 * hour,
   });
-  for (let now = 0; now <= 10 * hour; now += growthHeartbeat) {
+  for (let now = 0; now <= 30 * hour; now += growthHeartbeat) {
     settleGrowth(online, now, visible("a", 0));
     settleGrowth(online, now, visible("b", 0));
     if (now === 2 * hour - growthHeartbeat)
@@ -432,6 +2614,10 @@ function verifyGrowthRules() {
     if (now === 6 * hour - growthHeartbeat)
       assert.deepEqual([cat.size, fox.size], ["small", "medium"]);
     if (now === 6 * hour)
+      assert.deepEqual([cat.size, fox.size], ["small", "large"]);
+    if (now === 30 * hour - growthHeartbeat)
+      assert.deepEqual([cat.size, fox.size], ["small", "large"]);
+    if (now === 30 * hour)
       assert.deepEqual([cat.size, fox.size], ["large", "large"]);
   }
   assert.deepEqual([cat.growthMs, fox.growthMs], [6 * hour, 9 * hour]);
@@ -442,13 +2628,13 @@ function verifyGrowthRules() {
   const offline = fresh();
   const sleepingFox = offline.animals[1];
   settleGrowth(offline, 6 * hour);
-  assert.equal(sleepingFox.growthMs, 3 * hour);
+  assert.equal(sleepingFox.growthMs, 0.6 * hour);
   settleGrowth(offline, 30 * hour);
   settleGrowth(offline, 31 * hour);
   settleGrowth(offline, 29 * hour, visible("back-in-time", 29 * hour));
   assert.equal(offline.growthClock.at, 31 * hour);
-  assert.equal(sleepingFox.growthMs, 6 * hour);
-  assert.equal(sleepingFox.size, "medium");
+  assert.equal(sleepingFox.growthMs, 1.2 * hour);
+  assert.equal(sleepingFox.size, "small");
   settleGrowth(offline, 31 * hour, visible("a", 31 * hour));
   settleGrowth(offline, 31 * hour, {
     id: "a",
@@ -456,24 +2642,24 @@ function verifyGrowthRules() {
     visibleSince: 31 * hour,
   });
   settleGrowth(offline, 37 * hour);
-  assert.equal(sleepingFox.growthMs, 9 * hour);
-  assert.equal(sleepingFox.size, "large");
+  assert.equal(sleepingFox.growthMs, 1.8 * hour);
+  assert.equal(sleepingFox.size, "small");
 
   const roamingOffline = fresh();
   const [offlineCat, offlineFox] = roamingOffline.animals;
   applyRanchAction(roamingOffline, { kind: "send", id: offlineFox.id });
   settleGrowth(roamingOffline, 6 * hour);
-  assert.equal(offlineCat.growthMs, 3 * hour);
+  assert.equal(offlineCat.growthMs, 0.6 * hour);
   assert.equal(offlineFox.growthMs, 4.5 * hour);
   settleGrowth(roamingOffline, 30 * hour);
   assert.equal(roamingOffline.growthClock.offlineUsed, 12 * hour);
-  assert.equal(offlineCat.growthMs, 6 * hour);
+  assert.equal(offlineCat.growthMs, 1.2 * hour);
   assert.equal(offlineFox.growthMs, 9 * hour);
 
   const crashed = fresh();
   settleGrowth(crashed, 0, visible("a", 0));
   settleGrowth(crashed, hour, visible("new-page", hour));
-  assert.equal(crashed.animals[0].growthMs, (hour + growthHeartbeat) / 2);
+  assert.equal(crashed.animals[0].growthMs, (hour + growthHeartbeat) / 10);
 }
 
 function indexedFixture(initialSave) {
@@ -551,6 +2737,7 @@ function indexedFixture(initialSave) {
 
 async function verifyGrowthMigration() {
   const { initialRanch } = loader()("ranch-rules");
+  const { traitEffect } = loader()("ranch-traits");
   const seed = initialRanch({ enabled: true, pointerThrow: true, pets: [] }, 0);
   const legacy = {
     ...seed,
@@ -568,6 +2755,7 @@ async function verifyGrowthMigration() {
   legacy.coins = [
     { id: 1, animal: legacy.animals[1].id, side: "right", position: 0.5 },
   ];
+  legacy.nextCoin = 2;
   const local = indexedFixture(legacy);
   const page = new EventTarget();
   const document = Object.assign(new EventTarget(), {
@@ -596,7 +2784,7 @@ async function verifyGrowthMigration() {
   };
   try {
     await Promise.all([a.startRanch(), b.startRanch()]);
-    assert.equal(local.read().version, 3);
+    assert.equal(local.read().version, seed.version);
     assert.equal(local.read().growthClock.at, now);
     assert(
       local
@@ -609,10 +2797,16 @@ async function verifyGrowthMigration() {
     assert.equal(local.read().balance, 17);
     assert.deepEqual(local.read().coins, legacy.coins);
     assert.equal(a.getRanch().outside[0].size, "small");
+    const foxRate =
+      1 + traitEffect(local.read().animals[1].traits, "growth") / 100;
+    const checkGrowth = (expected) =>
+      assert(
+        Math.abs(local.read().animals[1].growthMs - expected * foxRate) < 0.001,
+      );
     now += 30_000;
     intervals.forEach((tick) => tick());
     await flush();
-    assert.equal(local.read().animals[1].growthMs, 45_000);
+    checkGrowth(45_000);
     document.visibilityState = "hidden";
     document.dispatchEvent(new Event("visibilitychange"));
     await flush();
@@ -622,29 +2816,174 @@ async function verifyGrowthMigration() {
     document.dispatchEvent(new Event("visibilitychange"));
     await flush();
     const foxGrowth = 4.5 * hour + 45_000;
-    assert.equal(local.read().animals[1].growthMs, foxGrowth);
+    checkGrowth(foxGrowth);
     assert.equal(a.getRanch().outside[0].size, "medium");
     assert.equal(b.getRanch().outside[0].size, "medium");
     assert.equal(local.read().animals[1].color, legacy.animals[1].color);
     assert.deepEqual(
-      local.read().animals[1].collectedColors,
+      local.read().collectedCoats.fox,
       legacy.animals[1].collectedColors,
     );
-    assert.equal(local.read().coins.length, 1);
+    assert.deepEqual(local.read().coins[0], legacy.coins[0]);
 
     const id = local.read().animals[1].id;
     now += 10_000;
     assert.equal(await a.runRanch({ kind: "recall", id }), "ok");
-    assert.equal(local.read().animals[1].growthMs, foxGrowth + 15_000);
+    checkGrowth(foxGrowth + 15_000);
     now += 10_000;
     assert.equal(await b.runRanch({ kind: "send", id }), "ok");
-    assert.equal(local.read().animals[1].growthMs, foxGrowth + 25_000);
+    checkGrowth(foxGrowth + 17_000);
     now += 10_000;
     assert.equal(await a.runRanch({ kind: "recall", id }), "ok");
-    assert.equal(local.read().animals[1].growthMs, foxGrowth + 40_000);
+    checkGrowth(foxGrowth + 32_000);
     await flush();
   } finally {
     Date.now = realNow;
+  }
+}
+
+async function verifyOfflineCoinLifecycle() {
+  const rules = loader()("ranch-rules");
+  let roll = 0;
+  const startStore = () =>
+    loader({
+      "./ranch-rules": {
+        ...rules,
+        settleOfflineCoins: (save, elapsed, options) =>
+          rules.settleOfflineCoins(save, elapsed, {
+            ...options,
+            random: () => roll,
+          }),
+      },
+    })("ranch-store");
+  const seed = rules.initialRanch(
+    { enabled: true, pointerThrow: false, pets: [] },
+    0,
+  );
+  withoutTraits(seed);
+  delete seed.offlineCoinsSince;
+  seed.animals[0].outside = true;
+  const local = indexedFixture(seed);
+  const document = Object.assign(new EventTarget(), {
+    visibilityState: "visible",
+  });
+  const page = new EventTarget();
+  const heartbeats = [];
+  Object.assign(window, {
+    document,
+    addEventListener: page.addEventListener.bind(page),
+    setInterval: (tick) => heartbeats.push(tick),
+  });
+  const flush = async () => {
+    await new Promise(setImmediate);
+    await local.flush();
+  };
+  const setVisibility = async (visibilityState) => {
+    document.visibilityState = visibilityState;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flush();
+  };
+  const realNow = Date.now;
+  let now = hour;
+  Date.now = () => now;
+  const priorApp = globalThis.WorkTimeApp;
+  try {
+    const tab = startStore();
+    await tab.startRanch();
+    assert.equal(local.read().offlineCoinsSince, now);
+    assert.equal(local.read().coins.length, 0);
+    for (let i = 0; i < 4; i++) {
+      now += 30_000;
+      heartbeats[0]();
+      await flush();
+    }
+    assert.equal(local.read().animals[0].playTime, 0);
+
+    await setVisibility("hidden");
+    now += 240_000;
+    await setVisibility("visible");
+    assert.deepEqual(
+      tab.getRanch().save.coins.map(({ id }) => id),
+      [1, 2],
+    );
+    assert.equal(local.read().balance, 0);
+    assert.equal(await tab.runRanch({ kind: "pickup", id: 1 }), "ok");
+
+    page.dispatchEvent(new Event("pagehide"));
+    await flush();
+    now += 125_000;
+    const reopened = startStore();
+    const secondTab = startStore();
+    await Promise.all([reopened.startRanch(), secondTab.startRanch()]);
+    assert.deepEqual(
+      local.read().coins.map(({ id }) => id),
+      [2, 3],
+    );
+    assert.equal(local.read().nextCoin, 4);
+    assert.equal(local.read().animals[0].playTime, 1_250);
+    assert.equal(local.read().balance, 1);
+    assert.equal(await reopened.runRanch({ kind: "pickup", id: 2 }), "ok");
+    assert.equal(await reopened.runRanch({ kind: "pickup", id: 3 }), "ok");
+
+    now += 150_000;
+    const afterUnexpectedClose = startStore();
+    await afterUnexpectedClose.startRanch();
+    assert.deepEqual(
+      afterUnexpectedClose.getRanch().save.coins.map(({ id }) => id),
+      [4],
+    );
+    assert.equal(local.read().balance, 3);
+
+    assert.equal(
+      await afterUnexpectedClose.runRanch({ kind: "pickup", id: 4 }),
+      "ok",
+    );
+    const cat = local.read().animals[0];
+    cat.growthMs = 6 * hour - 95_000;
+    cat.playTime = 0;
+    roll = 0.4;
+    await setVisibility("hidden");
+    now += 130_000;
+    await setVisibility("visible");
+    assert.equal(local.read().animals[0].size, "large");
+    assert.equal(local.read().coins.length, 0);
+    assert.equal(local.read().animals[0].playTime, 2_500);
+
+    local.read().animals[0].color = "creative-snowy-night-cat";
+    let development = false;
+    globalThis.WorkTimeApp = { isDevelopmentEnabled: () => development };
+    await setVisibility("hidden");
+    development = true;
+    now += 120_000;
+    await setVisibility("visible");
+    assert.equal(local.read().coins[0].diamond, undefined);
+    assert.equal(
+      await tab.runRanch({ kind: "pickup", id: local.read().coins[0].id }),
+      "ok",
+    );
+    roll = 0;
+    await setVisibility("hidden");
+    now += 120_000;
+    await setVisibility("visible");
+    const [diamond] = local.read().coins;
+    assert.equal(diamond.diamond, true);
+    assert.equal(local.read().balance, 5);
+
+    const reloaded = startStore();
+    await reloaded.startRanch();
+    assert.deepEqual(reloaded.getRanch().save.coins, [diamond]);
+    const pickups = await Promise.all(
+      [tab, reloaded].map((store) =>
+        store.runRanch({ kind: "pickup", id: diamond.id }),
+      ),
+    );
+    assert.deepEqual(pickups.sort(), ["ok", "unchanged"]);
+    assert.equal(local.read().balance, 15);
+    assert.equal(local.read().animals[0].collectedCoinValue, 15);
+  } finally {
+    Date.now = realNow;
+    if (priorApp === undefined) delete globalThis.WorkTimeApp;
+    else globalThis.WorkTimeApp = priorApp;
   }
 }
 
@@ -709,20 +3048,681 @@ async function verifyTransactions() {
   local.read().balance = 25;
   const refresh = { kind: "refreshShop", round: shopRound(local.read().shop) };
   assert.deepEqual((await race(refresh)).sort(), ["ok", "unchanged"]);
-  assert.equal(local.read().balance, 20);
-  assert.deepEqual((await race({ kind: "expandRanch", capacity: 7 })).sort(), [
-    "ok",
-    "unchanged",
-  ]);
-  assert.equal(local.read().balance, 10);
+  assert.equal(local.read().balance, 23);
   const reloaded = loader()("ranch-store");
   await reloaded.startRanch();
-  assert.equal(reloaded.getRanch().save.capacity, 8);
+  assert.equal(reloaded.getRanch().save.animals.length, 3);
   assert.equal(reloaded.getRanch().save.shop.paid, true);
   assert.deepEqual(
     reloaded.getRanch().save.shop.offers,
     local.read().shop.offers,
   );
+  const adult = local.read().animals[0];
+  adult.size = "large";
+  adult.growthMs = 100 * hour;
+  adult.outside = true;
+  local.read().balance = 30;
+  assert.deepEqual(
+    (
+      await race({
+        kind: "startStudy",
+        id: adult.id,
+        destination: "europe",
+        completed: 0,
+      })
+    ).sort(),
+    ["ok", "unchanged"],
+  );
+  assert.equal(local.read().balance, 10);
+  const traveling = local.read().animals.find(({ id }) => id === adult.id);
+  assert.equal(traveling.outside, false);
+  traveling.studyTrip.returnAt = Date.now() - 1;
+  local
+    .read()
+    .crowns.push({ id: 1, animal: adult.id, side: "left", position: 0.5 });
+  assert.deepEqual((await race({ kind: "pickupCrown", id: 1 })).sort(), [
+    "ok",
+    "unchanged",
+  ]);
+  const reopened = loader()("ranch-store");
+  await reopened.startRanch();
+  const saved = reopened.getRanch().save;
+  const returned = saved.animals.find(({ id }) => id === adult.id);
+  assert.deepEqual(returned.studyCompleted, { europe: 1 });
+  assert.equal(returned.studyTrip, undefined);
+  assert.equal(returned.outside, false);
+  assert.equal(saved.collectedCrowns, 1);
+  assert.equal(saved.balance, 10);
+}
+
+async function verifyCapacityMigration() {
+  const { applyRanchAction, initialRanch, ranchVersion } =
+    loader()("ranch-rules");
+  const { save, start } = breedingFixture(initialRanch);
+  assert.equal(
+    applyRanchAction(save, start, () => 0, 0),
+    "ok",
+  );
+  save.animals[1].studyTrip = { destination: "europe", returnAt: 3 * hour };
+  save.balance = 31;
+  save.slots = 4;
+  save.shop.offers[0].sold = true;
+  save.shop.paid = true;
+  const local = indexedFixture({ ...save, version: 18, capacity: 16 });
+  const realNow = Date.now;
+  Date.now = () => 0;
+  try {
+    const a = loader()("ranch-store");
+    const b = loader()("ranch-store");
+    await Promise.all([a.startRanch(), b.startRanch()]);
+    assert.deepEqual(local.read(), {
+      ...save,
+      revision: save.revision + 1,
+      version: ranchVersion,
+    });
+    assert.deepEqual(a.getRanch().save, b.getRanch().save);
+  } finally {
+    Date.now = realNow;
+  }
+}
+
+async function verifyStudyMigration(version = 9) {
+  const { initialRanch, ranchVersion } = loader()("ranch-rules");
+  const save = {
+    ...initialRanch(
+      { enabled: true, pointerThrow: false, pets: [] },
+      0,
+      () => 0,
+    ),
+    version,
+  };
+  const [traveler, graduate] = save.animals;
+  delete traveler.history;
+  delete graduate.history;
+  const trip = { destination: "europe", returnAt: 8 * hour + 4567 };
+  traveler.studyTrip = trip;
+  traveler.studyCompleted = { europe: 1 };
+  Object.assign(graduate, {
+    size: "large",
+    growthMs: 9 * hour,
+    origin: "study",
+  });
+  graduate.studyCompleted = {
+    europe: 2,
+    ...(version === 12 && { northAmerica: 1 }),
+  };
+  graduate.crownPlayTime = 1234;
+  save.balance = 31;
+  save.crowns = [{ id: 4, animal: graduate.id, side: "right", position: 0.5 }];
+  save.nextCrown = 5;
+  save.collectedCrowns = 50;
+  const local = indexedFixture(save);
+  const realNow = Date.now;
+  let now = 4 * hour;
+  Date.now = () => now;
+  try {
+    const a = loader()("ranch-store");
+    const b = loader()("ranch-store");
+    await Promise.all([a.startRanch(), b.startRanch()]);
+    assert.equal(local.read().version, ranchVersion);
+    assert.deepEqual(local.read().animals[0].studyTrip, trip);
+    assert.deepEqual(
+      local.read().animals.map(({ studyCompleted }) => studyCompleted),
+      [{ europe: 1 }, graduate.studyCompleted],
+    );
+    const travelerHistory = [
+      { kind: "previousStudy", destination: "europe", term: 1 },
+      { kind: "study", destination: "europe", term: 2 },
+    ];
+    assert.deepEqual(local.read().animals[0].history, travelerHistory);
+    assert.deepEqual(local.read().animals[1].history, [
+      { kind: "adult" },
+      { kind: "previousStudy", destination: "europe", term: 2 },
+      ...(version === 12
+        ? [{ kind: "previousStudy", destination: "northAmerica", term: 1 }]
+        : []),
+    ]);
+    assert.equal(local.read().animals[1].crownPlayTime, 1234);
+    assert.deepEqual(local.read().crowns, save.crowns);
+    assert.equal(local.read().collectedCrowns, 50);
+    assert.equal(local.read().balance, 31);
+
+    const send = { kind: "send", id: traveler.id };
+    now = trip.returnAt - 1;
+    assert.equal(await a.runRanch(send), "unchanged");
+    assert.deepEqual(local.read().animals[0].studyTrip, trip);
+    now++;
+    assert.deepEqual(
+      (await Promise.all([a.runRanch(send), b.runRanch(send)])).sort(),
+      ["ok", "unchanged"],
+    );
+    assert.equal(local.read().animals[0].studyTrip, undefined);
+    assert.deepEqual(local.read().animals[0].studyCompleted, { europe: 2 });
+    assert.equal(local.read().balance, 31);
+    const reopened = loader()("ranch-store");
+    await reopened.startRanch();
+    assert.deepEqual(
+      reopened.getRanch().save.animals[0].history,
+      travelerHistory,
+    );
+  } finally {
+    Date.now = realNow;
+  }
+}
+
+async function verifyAfricaStudyTransactions() {
+  const { collectedSpeciesCount, initialRanch, ranchShopTiers, ranchVersion } =
+    loader()("ranch-rules");
+  const save = initialRanch({ enabled: true, pets: [] }, 0, () => 0);
+  save.version = 11;
+  save.capacity = 8;
+  save.balance = 30;
+  const [cat, traveler] = save.animals;
+  Object.assign(cat, { size: "large", growthMs: 6 * hour, traits: [] });
+  Object.assign(traveler, { size: "large", growthMs: 9 * hour, traits: [] });
+  traveler.studyCompleted = { europe: 1 };
+  save.animals.push(
+    ...Array.from({ length: 6 }, (_, index) => ({
+      ...traveler,
+      id: `resident-${index}`,
+    })),
+  );
+  const local = indexedFixture(save);
+  const realNow = Date.now;
+  const realRandom = Math.random;
+  let now = hour;
+  Date.now = () => now;
+  try {
+    const a = loader()("ranch-store");
+    const b = loader()("ranch-store");
+    await Promise.all([a.startRanch(), b.startRanch()]);
+    assert.equal(local.read().version, ranchVersion);
+    const booking = {
+      kind: "startStudy",
+      id: traveler.id,
+      destination: "africa",
+      completed: 0,
+    };
+    const results = await Promise.all([
+      a.runRanch(booking),
+      b.runRanch({ ...booking, id: cat.id }),
+    ]);
+    assert.deepEqual(results, ["ok", "ok"]);
+    assert.equal(local.read().balance, 12);
+    const expectedReturn = local.read().animals[1].studyTrip.returnAt;
+    now = expectedReturn - 1;
+    await b.retryRanch();
+    assert.equal(local.read().animals.length, 8);
+    now = expectedReturn;
+    Math.random = () => 0.999;
+    await Promise.all([a.retryRanch(), b.retryRanch()]);
+    const settled = local.read();
+    assert.equal(settled.animals.length, 10);
+    assert.equal(collectedSpeciesCount(settled.collectedCoats), 2);
+    assert(ranchShopTiers[0].species.includes(settled.shop.offers[0].type));
+    assert.equal(settled.animals[1].studyTrip, undefined);
+    assert.deepEqual(settled.animals[1].studyCompleted, {
+      europe: 1,
+      africa: 1,
+    });
+    const foxCompanion = settled.animals.find(
+      ({ type, origin }) => type === "fox" && origin === "study",
+    );
+    assert.equal(foxCompanion.size, "medium");
+    assert.equal(foxCompanion.growthMs, 3 * hour);
+    assert.equal(settled.growthClock.at, now);
+    const reloaded = loader()("ranch-store");
+    await reloaded.startRanch();
+    assert.deepEqual(reloaded.getRanch().save.animals, settled.animals);
+    assert.equal(settled.studyReturns.length, 2);
+    assert.deepEqual(
+      reloaded.getRanch().save.studyReturns,
+      settled.studyReturns,
+    );
+    const dismiss = { kind: "dismissStudyReturn", id: foxCompanion.id };
+    assert.deepEqual(
+      (await Promise.all([a.runRanch(dismiss), b.runRanch(dismiss)])).sort(),
+      ["ok", "unchanged"],
+    );
+    assert.deepEqual(
+      local.read().studyReturns.map(({ type }) => type),
+      ["cat"],
+    );
+
+    const juvenile = local.read();
+    juvenile.balance = 0;
+    Object.assign(juvenile.animals[1], {
+      size: "small",
+      growthMs: 0,
+      traits: [],
+    });
+    const previousApp = globalThis.WorkTimeApp;
+    globalThis.WorkTimeApp = { isDevelopmentEnabled: () => true };
+    try {
+      assert.equal(
+        await reloaded.runRanch({ ...booking, completed: 1 }),
+        "unavailable",
+      );
+    } finally {
+      if (previousApp === undefined) delete globalThis.WorkTimeApp;
+      else globalThis.WorkTimeApp = previousApp;
+    }
+    assert.equal(local.read().balance, 0);
+    assert.equal(local.read().animals[1].size, "small");
+    assert.equal(local.read().animals[1].studyTrip, undefined);
+  } finally {
+    Date.now = realNow;
+    Math.random = realRandom;
+  }
+}
+
+async function verifyNorthAmericaStudyTransactions() {
+  const load = loader();
+  const { initialRanch } = load("ranch-rules");
+  const { appearanceGrade } = load("ranch-appearance");
+  const { catalog } = load("pet-catalog");
+  const save = initialRanch({ enabled: true, pets: [] }, 0, () => 0);
+  save.balance = 20;
+  const [cat, fox] = save.animals;
+  const rareColor = catalog.cat.colors.find(
+    (color) => appearanceGrade("cat", color) === "creative",
+  );
+  Object.assign(cat, {
+    color: rareColor,
+    size: "large",
+    growthMs: 6 * hour,
+    traits: [],
+  });
+  Object.assign(fox, { size: "large", growthMs: 9 * hour, traits: [] });
+  save.collectedCoats.cat.push(rareColor);
+  const local = indexedFixture(save);
+  const realNow = Date.now;
+  const realRandom = Math.random;
+  let now = hour;
+  Date.now = () => now;
+  try {
+    const a = loader()("ranch-store");
+    const b = loader()("ranch-store");
+    await Promise.all([a.startRanch(), b.startRanch()]);
+    assert.equal(local.read().coatSamples, undefined);
+    const booking = {
+      kind: "startStudy",
+      id: cat.id,
+      destination: "northAmerica",
+      completed: 0,
+      expectedSamples: 0,
+    };
+    assert.deepEqual(
+      (await Promise.all([a.runRanch(booking), b.runRanch(booking)])).sort(),
+      ["ok", "unchanged"],
+    );
+    assert.equal(await b.runRanch({ ...booking, id: fox.id }), "ok");
+    const traveling = local.read();
+    assert.equal(traveling.balance, 8);
+    assert.equal(traveling.animals[0].studyTrip.coatEdit.odds.gold, 3);
+    assert.equal(traveling.animals[1].studyTrip.coatEdit.odds.gold, 1);
+    now = traveling.animals[0].studyTrip.returnAt + hour;
+    Math.random = () => 0.999;
+    await Promise.all([a.retryRanch(), b.retryRanch()]);
+    const settled = local.read();
+    assert.equal(settled.animals.length, 2);
+    assert.deepEqual(settled.coatSamples, { cat: 1.5, fox: 1 });
+    for (const pet of settled.animals) {
+      assert.equal(pet.studyTrip, undefined);
+      assert.equal(pet.studyCompleted.northAmerica, 1);
+      assert.equal(appearanceGrade(pet.type, pet.color), "gold");
+      assert(settled.collectedCoats[pet.type].includes(pet.color));
+    }
+    assert(settled.collectedCoats.cat.includes(rareColor));
+    assert.deepEqual(
+      settled.studyReturns.map(({ contribution, newCoat }) => [
+        contribution,
+        newCoat,
+      ]),
+      [
+        [1.5, true],
+        [1, true],
+      ],
+    );
+    const reloaded = loader()("ranch-store");
+    await reloaded.startRanch();
+    assert.deepEqual(reloaded.getRanch().save, settled);
+    const dismiss = {
+      kind: "dismissStudyReturn",
+      id: settled.studyReturns[0].id,
+    };
+    assert.deepEqual(
+      (await Promise.all([a.runRanch(dismiss), b.runRanch(dismiss)])).sort(),
+      ["ok", "unchanged"],
+    );
+    assert.deepEqual(local.read().studyReturns, settled.studyReturns.slice(1));
+  } finally {
+    Date.now = realNow;
+    Math.random = realRandom;
+  }
+}
+
+async function verifyNorthAmericaLegacyCoatResults() {
+  const load = loader();
+  const { initialRanch } = load("ranch-rules");
+  const { coatEditOdds } = load("ranch-study");
+  const save = initialRanch({ enabled: true, pets: [] }, 0, () => 0);
+  const [cat, fox] = save.animals;
+  for (const pet of save.animals) {
+    Object.assign(pet, {
+      size: "large",
+      growthMs: 9 * hour,
+      studyCompleted: { northAmerica: 1 },
+      traits: [],
+    });
+  }
+  const lockedOdds = coatEditOdds({ type: cat.type, color: cat.color }, 2);
+  const traveling = {
+    ...cat,
+    id: "old-north-america-traveler",
+    studyTrip: {
+      destination: "northAmerica",
+      returnAt: 2 * hour,
+      coatEdit: { odds: lockedOdds, contribution: 1 },
+    },
+  };
+  save.animals.push(traveling);
+  save.balance = 20;
+  save.coatSamples = { cat: 2, fox: 1 };
+  save.studyReturns = [cat, traveling].map((pet) => ({
+    id: `northAmerica:${pet.id}${pet === cat ? "" : ":1"}`,
+    type: pet.type,
+    previousColor: pet.color,
+    color: pet.color,
+    contribution: 1,
+    newCoat: false,
+  }));
+  const local = indexedFixture(save);
+  const realNow = Date.now;
+  const realRandom = Math.random;
+  let now = hour;
+  Date.now = () => now;
+  try {
+    const a = loader()("ranch-store");
+    const b = loader()("ranch-store");
+    await a.runRanch({
+      kind: "dismissStudyReturn",
+      id: save.studyReturns[0].id,
+    });
+    await b.startRanch();
+    const recovered = b.getRanch().save;
+    assert.equal(recovered.animals[0].northAmericaFirstCoatChanged, false);
+    assert.equal(recovered.animals[1].northAmericaFirstCoatChanged, undefined);
+    assert.equal(recovered.animals[2].northAmericaFirstCoatChanged, false);
+    assert.equal(recovered.studyReturns.length, 1);
+    assert.deepEqual(recovered.animals[2].studyTrip.coatEdit.odds, lockedOdds);
+
+    const booking = {
+      kind: "startStudy",
+      destination: "northAmerica",
+      completed: 1,
+    };
+    assert.equal(
+      await a.runRanch({ ...booking, id: cat.id, expectedSamples: 2 }),
+      "ok",
+    );
+    assert.equal(
+      await b.runRanch({ ...booking, id: fox.id, expectedSamples: 1 }),
+      "ok",
+    );
+    assert.equal(local.read().animals[0].studyTrip.coatEdit.odds.unchanged, 0);
+    const baselineFox = coatEditOdds({ type: fox.type, color: fox.color }, 1);
+    assert.deepEqual(local.read().animals[1].studyTrip.coatEdit.odds, {
+      ...baselineFox,
+      gold: baselineFox.gold / 2,
+      unchanged: baselineFox.unchanged + baselineFox.gold / 2,
+    });
+
+    now = 2 * hour;
+    Math.random = () => 0;
+    await Promise.all([a.retryRanch(), b.retryRanch()]);
+    const settled = local.read();
+    assert.equal(settled.animals[2].color, traveling.color);
+    assert.equal(settled.animals[2].studyCompleted.northAmerica, 2);
+    assert.equal(settled.coatSamples.cat, 3);
+  } finally {
+    Date.now = realNow;
+    Math.random = realRandom;
+  }
+}
+
+async function verifyOfflineCrownLifecycle() {
+  const rules = loader()("ranch-rules");
+  const save = rules.initialRanch(
+    { enabled: true, pointerThrow: false, pets: [] },
+    0,
+    () => 0,
+  );
+  const [advanced, beginner] = save.animals;
+  advanced.studyCompleted = { europe: 2 };
+  beginner.studyCompleted = { europe: 1 };
+  advanced.outside = beginner.outside = true;
+  const local = indexedFixture(save);
+  const page = new EventTarget();
+  Object.assign(window, {
+    document: Object.assign(new EventTarget(), { visibilityState: "visible" }),
+    addEventListener: page.addEventListener.bind(page),
+    setInterval: () => 1,
+  });
+  const makeStore = () =>
+    loader({
+      "./ranch-rules": {
+        ...rules,
+        settleOfflineCrowns: (state, elapsed) =>
+          rules.settleOfflineCrowns(state, elapsed, () => 0),
+      },
+    })("ranch-store");
+  const realNow = Date.now;
+  Date.now = () => 24 * 60_000;
+  try {
+    const a = makeStore();
+    const b = makeStore();
+    await Promise.all([a.startRanch(), b.startRanch()]);
+    assert.deepEqual(
+      local.read().crowns.map(({ id, animal }) => [id, animal]),
+      [
+        [1, advanced.id],
+        [2, beginner.id],
+        [3, advanced.id],
+        [4, beginner.id],
+        [5, advanced.id],
+      ],
+    );
+    assert.equal(local.read().nextCrown, 6);
+    assert.equal(local.read().collectedCrowns, 0);
+    const pickup = { kind: "pickupCrown", id: 1 };
+    assert.deepEqual(
+      (await Promise.all([a.runRanch(pickup), b.runRanch(pickup)])).sort(),
+      ["ok", "unchanged"],
+    );
+    const reopened = makeStore();
+    await reopened.startRanch();
+    assert.deepEqual(
+      reopened.getRanch().save.crowns.map(({ id }) => id),
+      [2, 3, 4, 5],
+    );
+    assert.equal(reopened.getRanch().save.collectedCrowns, 1);
+    assert.equal(reopened.getRanch().save.balance, 0);
+  } finally {
+    Date.now = realNow;
+  }
+}
+
+async function verifyStarterTransactions() {
+  const local = indexedFixture();
+  const { firstMatureStage } = loader()("ranch-growth");
+  const first = loader()("ranch-store");
+  const second = loader()("ranch-store");
+  await Promise.all([first.startRanch(), second.startRanch()]);
+  local.read().balance = 12;
+  const initialShop = structuredClone(local.read().shop);
+  const results = await Promise.all([
+    first.runRanch({ kind: "buyStarterAnimal" }),
+    second.runRanch({ kind: "buyStarterAnimal" }),
+  ]);
+  assert.deepEqual(results.sort(), ["ok", "unchanged"]);
+  assert.equal(local.read().balance, 6);
+  assert.equal(
+    local.read().animals.filter(({ type }) => type === "bunny").length,
+    1,
+  );
+  assert.deepEqual(local.read().shop, initialShop);
+  const reopened = loader()("ranch-store");
+  await reopened.startRanch();
+  assert.equal(reopened.getRanch().save.starterOffer, undefined);
+  const bunny = reopened
+    .getRanch()
+    .save.animals.find(({ type }) => type === "bunny");
+  assert.equal(bunny.purchasePrice, 6);
+  const persisted = local.read().animals.find(({ id }) => id === bunny.id);
+  Object.assign(persisted, firstMatureStage("bunny"));
+  const sale = { kind: "sellAnimal", id: bunny.id, price: 7 };
+  assert.equal(await reopened.runRanch({ ...sale, price: 4 }), "priceChanged");
+  assert.deepEqual(
+    (await Promise.all([first.runRanch(sale), reopened.runRanch(sale)])).sort(),
+    ["ok", "unchanged"],
+  );
+  assert.equal(local.read().balance, 13);
+}
+
+async function verifyBreedingTransactions() {
+  const { initialRanch, ranchSalePrice } = loader()("ranch-rules");
+  const { save, start } = breedingFixture(initialRanch, hour);
+  save.animals.push(
+    ...Array.from({ length: 5 }, (_, index) => ({
+      ...save.animals[1],
+      id: `resident-${index}`,
+    })),
+  );
+  const local = indexedFixture(save);
+  const realNow = Date.now;
+  const realRandom = Math.random;
+  let now = hour;
+  Date.now = () => now;
+  Math.random = () => 0;
+  try {
+    const a = loader()("ranch-store");
+    const b = loader()("ranch-store");
+    await Promise.all([a.startRanch(), b.startRanch()]);
+    const race = async (first, second = first) =>
+      (await Promise.all([a.runRanch(first), b.runRanch(second)])).sort();
+    assert.deepEqual(
+      await race(start, { ...start, parents: [...start.parents].reverse() }),
+      ["ok", "unavailable"],
+    );
+    assert.equal(local.read().balance, 29);
+    assert.equal(local.read().breeding.length, 1);
+    assert.equal(local.read().animals.length, 8);
+    const job = structuredClone(local.read().breeding[0]);
+    const claim = { kind: "claimBreeding", id: job.child.id };
+    const reopened = loader()("ranch-store");
+    now = job.readyAt - 1;
+    await reopened.startRanch();
+    assert.deepEqual(reopened.getRanch().save.breeding[0], job);
+    assert.equal(await reopened.runRanch(claim), "notReady");
+    now++;
+    assert.deepEqual(await race(claim), ["ok", "unchanged"]);
+    assert.equal(local.read().animals.length, 9);
+    assert.deepEqual(local.read().animals.at(-1), job.child);
+    const price = ranchSalePrice(job.child);
+    assert.deepEqual(
+      await race({ kind: "sellAnimal", id: job.child.id, price }),
+      ["ok", "unchanged"],
+    );
+    assert.equal(local.read().balance, 29 + price);
+    assert(
+      local.read().collectedCoats[job.child.type].includes(job.child.color),
+    );
+  } finally {
+    Date.now = realNow;
+    Math.random = realRandom;
+  }
+}
+
+async function verifyBreedingLimitTransactions() {
+  const { initialRanch } = loader()("ranch-rules");
+  const { save, cat, mate, start } = breedingFixture(initialRanch, 2 * hour);
+  save.animals.push(
+    { ...cat, id: "pair-two-female" },
+    { ...mate, id: "pair-two-male" },
+  );
+  save.balance = 200;
+  save.breedingStarts = [hour];
+  const local = indexedFixture(save);
+  const realNow = Date.now;
+  const now = 2 * hour;
+  Date.now = () => now;
+  try {
+    const a = loader()("ranch-store");
+    const b = loader()("ranch-store");
+    await Promise.all([a.startRanch(), b.startRanch()]);
+    const race = async (first, second = first) =>
+      (await Promise.all([a.runRanch(first), b.runRanch(second)])).sort();
+    assert.deepEqual(
+      await race(start, {
+        ...start,
+        parents: ["pair-two-female", "pair-two-male"],
+      }),
+      ["breedingLimit", "ok"],
+    );
+    assert.equal(local.read().breeding.length, 1);
+    assert.deepEqual(local.read().breedingStarts, [hour, now]);
+  } finally {
+    Date.now = realNow;
+  }
+}
+
+async function verifyReservationMigration() {
+  const { initialRanch, ranchVersion } = loader()("ranch-rules");
+  const realNow = Date.now;
+  Date.now = () => 0;
+  try {
+    for (const empty of [false, true]) {
+      const save = initialRanch(
+        { enabled: true, pointerThrow: false, pets: [] },
+        0,
+        () => 0,
+      );
+      delete save.starterOffer;
+      save.balance = 9;
+      save.shop.offers = [{ type: "fox", color: "red", sex: "male" }];
+      if (empty) save.animals = [];
+      const local = indexedFixture({
+        ...save,
+        version: 13,
+        reservation: {
+          id: 1,
+          type: "bunny",
+          color: "gray",
+          readyAt: 0,
+          price: 9,
+          ...(empty && { sex: "female" }),
+        },
+        nextReservation: 2,
+      });
+
+      const ranch = loader()("ranch-store");
+      await ranch.startRanch();
+      assert.deepEqual(local.read(), {
+        ...save,
+        version: ranchVersion,
+        revision: save.revision + 1,
+        ...(empty && { starterOffer: { ...bunnyOffer, sex: "female" } }),
+      });
+      if (empty) {
+        assert.equal(await ranch.runRanch({ kind: "buyStarterAnimal" }), "ok");
+        assert.equal(local.read().balance, 3);
+        assert.equal(local.read().animals[0].type, "bunny");
+      }
+    }
+  } finally {
+    Date.now = realNow;
+  }
 }
 
 async function verifyPublished() {
@@ -733,18 +3733,71 @@ async function verifyPublished() {
   const ranchAssets = apps.find(({ id }) => id === "game-zoo-ranch").files;
   assert.equal(
     apps.find(({ id }) => id === "game-zoo-ranch").development,
-    true,
+    undefined,
   );
   const manifest = JSON.parse(read(base + "workspace/.vite/manifest.json"));
   const ranch = manifest["src/games/zoo-ranch/entry.tsx"];
   const ranchBundle = read(base + "workspace/" + ranch.file);
+  const ranchDependencies = ranch.imports.map((id) =>
+    read(base + "workspace/" + manifest[id].file),
+  );
+  const ranchStore = [ranchBundle, ...ranchDependencies].find((source) =>
+    source.includes("worktime-zoo-ranch"),
+  );
+  assert.match(ranchStore, /offlineCoinsSince/);
+  assert.match(ranchStore, /pickupCrown/);
+  assert.match(ranchStore, /collectedCoats/);
+  assert.match(ranchStore, /crownChance:\.1,crownLimit:2/);
+  assert.match(ranchStore, /crownChance:\.25,crownLimit:3/);
+  assert.match(ranchStore, /legacyBredSale/);
+  assert.match(ranchStore, /breedingStarts/);
+  assert.doesNotMatch(
+    ranchStore,
+    /reserveAppearance|buyReservation|cancelReservation/,
+  );
+  assert.doesNotMatch(ranchBundle, /zoo-ranch-catalog-reservation/);
+  assert.match(ranchBundle, /zoo-ranch-breeding/);
+  assert.match(ranchBundle, /zoo-ranch-roster-sale/);
+  assert.match(ranchBundle, /zoo-ranch-roster-history/);
+  assert.match(ranchBundle, /zoo-ranch-shop-tabs/);
+  assert.match(ranchBundle, /sellAnimal/);
+  assert.match(ranchBundle, /traitEffect\./);
+  assert.match(ranchBundle, /data-benefit-rarity/);
+  assert.match(ranchBundle, /zoo-ranch-study-trait/);
+  assert.doesNotMatch(ranchBundle, /zoo-ranch-study-badge/);
+  assert.match(ranchBundle, /zoo-ranch-study-map/);
+  assert.match(ranchBundle, /study\.shopOdds/);
+  assert.match(ranchBundle, /zoo-ranch-shop-amethyst/);
   assert.match(ranchBundle, /data-ranch-back/);
   assert.match(ranchBundle, /zoo-ranch-roster-list/);
-  assert.match(ranchBundle, /sendWithGrowth/);
+  assert.match(ranchBundle, /zoo-ranch-roster-position/);
+  assert.match(ranchBundle, /viewAnimalDetails/);
+  assert.match(ranchBundle, /currentRaisingMode/);
+  assert.match(ranchBundle, /coinsProduced/);
+  assert.match(ranchStore, /collectedCoinValue/);
+  assert.match(
+    read(base + "assets/js/locales/runtime/games/zh-CN.js"),
+    /累计产出 \{count\} 金币/,
+  );
+  assert.doesNotMatch(ranchBundle, /freeRangeGrowthBonus/);
+  assert.match(ranchBundle, /zoo-ranch-roster-filter/);
+  assert.match(ranchBundle, /zoo-ranch-roster-rules/);
+  assert.match(ranchBundle, /zoo-ranch-rule-content zoo-ranch-scroll/);
+  assert.match(ranchBundle, /coinRulesPickup/);
+  assert.match(ranchBundle, /coinRulesDiamond/);
+  assert.match(ranchBundle, /zoo-ranch-roster-detail-header/);
+  assert.doesNotMatch(ranchBundle, /zoo-ranch-roster-(confirmation|dialog)/);
+  assert.match(ranchBundle, /zoo-ranch-study-confirmation/);
+  assert.doesNotMatch(ranchBundle, /showModal/);
   assert.match(ranchBundle, /zoo-ranch-shop-refresh/);
   assert.match(ranchBundle, /zoo-ranch-shop-help/);
   assert.match(ranchBundle, /zoo-ranch-shop-rules zoo-ranch-scroll/);
-  assert.match(ranchBundle, /zoo-ranch-capacity-purchase/);
+  assert.match(ranchBundle, /shopRulesPrices/);
+  assert.match(ranchBundle, /zoo-ranch-shop-milestones/);
+  assert.match(ranchBundle, /zoo-ranch-shop-new/);
+  assert.doesNotMatch(ranchBundle, /zoo-ranch-capacity-purchase|expandRanch/);
+  assert.match(ranchBundle, /zoo-ranch-shop-starter/);
+  assert.match(ranchStore, /buyStarterAnimal/);
   assert.match(ranchBundle, /data-appearance-grade/);
   assert.match(ranchBundle, /refreshShop/);
   assert.doesNotMatch(ranchBundle, /data-sidebar-app-expand|zooRanchPanel/);
@@ -752,20 +3805,220 @@ async function verifyPublished() {
     read(base + "assets/js/games/catalog.js"),
     /"id":"game-zoo-ranch"[^}]+"presentation":"mini"[^}]+"feature":"zoo-ranch"/,
   );
-  assert.match(read(base + "assets/js/locales/runtime/zh-CN.js"), /动物园牧场/);
+  const coreCopy = read(base + "assets/js/locales/runtime/zh-CN.js");
+  assert.match(coreCopy, /动物园牧场/);
+  assert.match(coreCopy, /"games.zooRanch.pickupAmethyst":"拾取紫水晶"/);
+  assert.match(coreCopy, /"games.zooRanch.pickupDiamond":"拾取钻石"/);
+  assert.match(
+    coreCopy,
+    /"games.zooRanch.description":"照顾动物，拾取它们在顶栏掉落的金币，迎接新伙伴。"/,
+  );
   const shopCopy = read(base + "assets/js/locales/zoo-ranch.js");
+  assert.match(shopCopy, /"shopTab\.animals":\s*\[\s*"动物"/);
+  assert.match(shopCopy, /"shopTab\.items":\s*\[\s*"道具"/);
+  assert.match(shopCopy, /"benefitRarity\.prized":\s*\[\s*"极品增益"/);
+  assert.match(shopCopy, /"trait\.vigorous":\s*\[\s*"矫健"/);
+  assert.match(shopCopy, /已完成第 \{count\} 次\{destination\}留学/);
+  assert.match(shopCopy, /随机抽取的新词条有一半概率为增益，一半为减益/);
+  assert.match(shopCopy, /"trait\.frail":\s*\["体弱"/);
+  assert.match(shopCopy, /跟随非洲留学生来到这里/);
+  assert.match(shopCopy, /前往\{destination\}进行第 \{count\} 次留学/);
+  assert.match(ranchBundle, /study\.companionOdds/);
+  assert.match(ranchStore, /companionOdds/);
+  assert.match(ranchBundle, /study\.coatEditOdds/);
+  assert.match(ranchBundle, /study\.coatBookingHint/);
+  assert.match(ranchBundle, /study\.coatGuarantee/);
+  assert.match(
+    shopCopy,
+    /第一趟毛色未变。本趟保证换成另一款同品级或更高品级的毛色/,
+  );
+  assert.match(
+    shopCopy,
+    /概率在出发时锁定。等前一批同类动物返程、样本入库后再报名，才能获得新增样本的加成。/,
+  );
+  assert.match(ranchBundle, /study\.coatReturned/);
+  assert.match(ranchBundle, /study\.coatGeneBank/);
+  assert.match(ranchBundle, /zoo-ranch-study-return-coat-note/);
+  assert.match(ranchBundle, /zoo-ranch-study-return-catalog/);
+  assert.match(ranchStore, /coatSamples/);
+  assert.match(shopCopy, /已开放：欧洲、北美洲、非洲、亚洲/);
+  assert.match(shopCopy, /亚洲留学归来/);
+  assert.doesNotMatch(ranchBundle, /study\.(traitOdds|selectTrait)/);
+  assert.match(ranchBundle, /study\.noTrainableTraits/);
+  assert.match(ranchBundle, /study\.traitOutcome\./);
+  assert.match(ranchBundle, /study\.traitReturned/);
+  assert.match(ranchStore, /traitEdit/);
+  assert.match(shopCopy, /这只动物已完成两次北美洲留学/);
+  assert.match(shopCopy, /北美洲留学归来/);
+  assert.match(ranchBundle, /zoo-ranch-study-return-dialog/);
+  assert.match(ranchBundle, /zoo-ranch-study-return-card/);
+  assert.match(ranchBundle, /zoo-ranch-study-trait-tooltip/);
+  assert.match(shopCopy, /非洲留学归来/);
+  assert.match(
+    shopCopy,
+    /外观概率：普通 \{standard\}、稀有 \{rare\}、极品 \{top\}/,
+  );
+  assert.match(shopCopy, /"study\.amethyst":\s*\["紫水晶"/);
+  assert.match(
+    shopCopy,
+    /欧皇Ⅰ的掉落概率为 \{firstChance\}，每只最多积存 \{firstLimit\} 枚。欧皇Ⅱ的掉落概率为 \{secondChance\}，每只最多积存 \{secondLimit\} 枚/,
+  );
+  assert.doesNotMatch(shopCopy, /全场最多 \{count\} 枚/);
+  assert.doesNotMatch(shopCopy, /皇冠/);
   assert.match(shopCopy, /购买放养资质/);
-  assert.match(shopCopy, /放养 · 成长 \+\{bonus\}/);
-  assert.match(shopCopy, /扩建牧场规模/);
+  assert.match(shopCopy, /首购保底/);
+  assert.doesNotMatch(shopCopy, /图鉴预约|catalogReservation/);
+  assert.match(shopCopy, /滚动 24 小时开单额度/);
+  assert.match(shopCopy, /成长速率规则/);
+  assert.match(shopCopy, /金币规则/);
+  assert.match(
+    shopCopy,
+    /幼年 \{juvenile\}、青年 \{subadult\}、成年 \{adult\}/,
+  );
+  assert.match(shopCopy, /在顶栏拾取金币和钻石/);
+  assert.match(shopCopy, /拾取一颗钻石可获得 \{value\} 金币/);
+  assert.match(
+    shopCopy,
+    /金币和钻石合计每只动物最多 \{perAnimal\} 件、全场最多 \{total\} 件/,
+  );
+  assert.match(shopCopy, /牧场 \{count\} 只/);
+  assert.match(shopCopy, /放养：\{count\}\/\{slots\}/);
+  assert.doesNotMatch(shopCopy, /扩建牧场规模/);
   assert.match(shopCopy, /提前刷新/);
+  assert.match(shopCopy, /newAppearance:\s*\["新"/);
   assert.match(shopCopy, /金色品级/);
   assert.match(shopCopy, /距离自然刷新还有/);
   assert.match(shopCopy, /商店刷新规则/);
+  assert.match(
+    shopCopy,
+    /自动刷新 \{count\} 只动物。\\n每轮可花 \{price\} 金币提前刷新一次。/,
+  );
+  assert.match(shopCopy, /图鉴已解锁 \{count\} 种动物。/);
+  assert.match(shopCopy, /小型牧场：初始/);
+  for (const label of ["中型牧场", "大型牧场", "专业牧场"])
+    assert(shopCopy.includes(label + "：{count} 种"));
+  assert.doesNotMatch(shopCopy, /shopRulesDraw/);
   const styles = read(base + "assets/css/zoo-ranch.css");
+  assert.match(
+    styles,
+    /\.zoo-ranch-shop-milestones > li\[aria-current="true"\]\s*\{[^}]*border-image:\s*var\(--ranch-selected\) 4 fill/,
+  );
+  assert.match(
+    styles,
+    /\.zoo-ranch-traits > \.zoo-ranch-trait-drawback > strong\s*\{[^}]*background:\s*#ffe2de;[^}]*color:\s*#7a2328;/,
+  );
+  assert.doesNotMatch(styles, /zoo-ranch-catalog-reservation/);
+  assert.match(
+    styles,
+    /\.zoo-ranch-roster-detail-actions\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*nowrap;/,
+  );
+  assert.match(
+    styles,
+    /\.zoo-ranch-sex\s*\{[^}]*inset-block-start:\s*0;[^}]*inset-inline-start:\s*0;/,
+  );
+  assert.match(
+    styles,
+    /\.zoo-ranch-shop-odds > \[data-appearance-grade\]\s*\{[^}]*flex:\s*none;[^}]*width:\s*56px;/,
+  );
+  const amethystBackground = styles.match(
+    /\.zoo-ranch-shop-amethyst-icon\s*\{[^}]*background-image:\s*url\("([^"]+)"\)/,
+  );
+  assert(amethystBackground, "the shop stylesheet sets a direct sprite URL");
+  assert.equal(
+    path.posix.normalize(path.posix.join("assets/css", amethystBackground[1])),
+    "assets/images/zoo-ranch/amethyst.png",
+  );
+  assert.match(styles, /\.zoo-ranch-study-destination:disabled/);
+  assert.match(
+    styles,
+    /\.zoo-ranch-study-overlay\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;/,
+  );
+  assert.doesNotMatch(styles, /\.zoo-ranch-study-confirmation::backdrop/);
+  const workspaceStyles = read(
+    base + "workspace/" + manifest["style.css"].file,
+  );
+  assert.match(
+    workspaceStyles,
+    /\.zoo-ranch-coin>span,\.zoo-ranch-spark\{background-image:var\(--ranch-sprite\)\}/,
+  );
+  assert.match(
+    workspaceStyles,
+    /\.zoo-ranch-coin>span,\.zoo-ranch-shop-amethyst-icon,\.zoo-ranch-spark\{[^}]*width:16px;height:16px/,
+  );
+  assert.match(
+    workspaceStyles,
+    /\.zoo-ranch-coin>span,\.zoo-ranch-shop-amethyst-icon\{animation:zoo-ranch-coin-shine 1\.5s steps\(4(?:,end)?\) infinite/,
+  );
+  assert.match(
+    workspaceStyles,
+    /\.zoo-ranch-spark\{[^}]*animation:zoo-ranch-coin-shine \.32s steps\(4(?:,end)?\) both/,
+  );
+  assert.match(
+    styles,
+    /\.zoo-ranch-shop-new\s*\{[^}]+position:\s*absolute[^}]+inset-block-start:\s*0[^}]+inset-inline-end:\s*0[^}]+background-color:\s*#b83232/,
+  );
+  assert.match(
+    styles,
+    /\.zoo-ranch-shop-rules p\s*\{[^}]+white-space:\s*pre-line/,
+  );
+  assert.match(
+    styles,
+    /\.zoo-ranch-roster-detail\s*\{[^}]+grid-row:\s*1\s*\/\s*-1/,
+  );
+  assert.match(
+    styles,
+    /\.zoo-ranch-roster-detail-header\s*\{[^}]+justify-content:\s*space-between/,
+  );
+  assert.match(
+    styles,
+    /\.zoo-ranch-roster-profile \.zoo-ranch-catalog-tile\s*\{[^}]+width:\s*56px/,
+  );
+  assert.match(
+    styles,
+    /\.zoo-ranch-roster-detail-stats,\s*\.zoo-ranch-roster-detail-housing\s*\{[^}]*flex-wrap:\s*wrap/,
+  );
+  assert.match(
+    styles,
+    /\.zoo-ranch-roster-profile \.zoo-ranch-growth-time\s*\{[^}]+display:\s*block/,
+  );
+  assert.doesNotMatch(styles, /zoo-ranch-roster-(confirmation|dialog)/);
+  assert.match(
+    styles,
+    /\.zoo-ranch-roster-filter\.hw-combobox\s*\{[^}]+\binline-size:\s*fit-content;[^}]+min-inline-size:\s*6em;[^}]+max-inline-size:\s*8em;/,
+  );
+  assert.match(
+    styles,
+    /\.zoo-ranch-filter-option\[data-divider\]\)\s*\{[^}]+border-block-start:/,
+  );
+  assert.match(
+    styles,
+    /\.hw-combobox-popup:has\(\.zoo-ranch-filter-option\) \[role="listbox"\]\s*\{[^}]+grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/,
+  );
+  assert.match(
+    styles,
+    /\.zoo-ranch-filter-species\s*\{[^}]+overflow-y:\s*auto/,
+  );
+  assert.match(
+    styles,
+    /\.hw-combobox-popup:has\(\.zoo-ranch-filter-option\)\s*\{[^}]+overflow:\s*hidden/,
+  );
+  assert.match(
+    styles,
+    /\.zoo-ranch-roster-position\s*\{[^}]+white-space:\s*nowrap/,
+  );
+  assert.doesNotMatch(styles, /\.zoo-ranch-button\.zoo-ranch-roster-position/);
+  assert.match(
+    styles,
+    /\.zoo-ranch-study-return-trait:hover\s*>\s*\.zoo-ranch-study-trait-tooltip/,
+  );
+  assert.match(
+    styles,
+    /\.zoo-ranch-study-return-trait:focus-within\s*>\s*\.zoo-ranch-study-trait-tooltip/,
+  );
   assert.match(styles, /\.zoo-ranch-shop-help\[aria-expanded="true"\]/);
   assert.match(
     styles,
-    /\.is-shop:has\(\.zoo-ranch-shop-rules:not\(\[hidden\]\)\)\s+\.zoo-ranch-content\s*\{[^}]+grid-template-rows:\s*auto minmax\(0, 1fr\)/,
+    /\.zoo-ranch-shop-panel:not\(\[hidden\]\):has\(\.zoo-ranch-shop-rules:not\(\[hidden\]\)\)\s*\{[^}]+grid-template-rows:\s*auto minmax\(0, 1fr\)/,
   );
   assert.match(
     styles,
@@ -776,17 +4029,10 @@ async function verifyPublished() {
     styles,
     /\.zoo-ranch-roster-avatar\s*\{[^}]+--ranch-avatar-size:\s*28px/,
   );
+  assert.doesNotMatch(styles, /button-roaming/);
   assert.match(
     styles,
-    /\.zoo-ranch-roster-animal\[data-placement="roaming"\]\s*\{[^}]+button-roaming\.png/,
-  );
-  assert.match(
-    styles,
-    /:hover\s*\{[^}]+--ranch-button-art:\s*var\(--ranch-button-focus-art,/,
-  );
-  assert.match(
-    styles,
-    /\.zoo-ranch-roster-animal\[data-placement="roaming"\]\s*\{[^}]+--ranch-button-focus-art:\s*url\([^)]*button-roaming-focus\.png/,
+    /\.zoo-ranch-roster-animal:is\([^)]*\[data-appearance-grade="creative"\][^)]*\[data-appearance-grade="gold"\][^)]*\)\s*\{[^}]+border-image:\s*var\(--ranch-grade-card\)/,
   );
   assert.match(
     styles,
@@ -806,7 +4052,7 @@ async function verifyPublished() {
   );
   assert.match(
     styles,
-    /\.zoo-ranch-mini-screen\.is-pasture,\s*\.zoo-ranch-mini-screen\.is-shop:has\(\.zoo-ranch-shop-rules:not\(\[hidden\]\)\)\s*\{[^}]+overflow:\s*hidden/,
+    /\.zoo-ranch-mini-screen\.is-pasture,\s*\.zoo-ranch-mini-screen\.is-shop:has\(\s*\.zoo-ranch-shop-panel:not\(\[hidden\]\)\s+\.zoo-ranch-shop-rules:not\(\[hidden\]\)\s*\)\s*\{[^}]+overflow:\s*hidden/,
   );
   assert.match(styles, /\.zoo-ranch-scroll\s*\{[^}]+overflow:\s*auto/);
   assert.match(
@@ -825,10 +4071,13 @@ async function verifyPublished() {
     styles,
     /\.zoo-ranch-catalog-tile\[data-appearance-grade="gold"\]\.is-owned\s*\{[^}]+catalog-gold-owned\.png/,
   );
-  assert.match(
-    styles,
-    /\.zoo-ranch-shop-offer\[data-appearance-grade="gold"\]\s*\{[^}]+card-gold\.png/,
-  );
+  for (const grade of ["creative", "gold"])
+    assert.match(
+      styles,
+      new RegExp(
+        `:is\\(\\s*\\.zoo-ranch-roster-animal,\\s*\\.zoo-ranch-shop-offer,[^)]*\\)\\[data-appearance-grade="${grade}"\\]\\s*\\{[^}]+card-${grade}\\.png`,
+      ),
+    );
   assert.match(
     styles,
     /\.zoo-ranch-catalog-index\s*\{[^}]+transition:\s*opacity/,
@@ -851,19 +4100,28 @@ async function verifyPublished() {
     "button-disabled",
     "button-focus",
     "button-selected",
-    "button-roaming",
-    "button-roaming-focus",
-    "button-roaming-selected",
     "card",
     "card-creative",
     "card-gold",
     "frame",
   ];
   const covers = require("../../../src/games/zoo-ranch/catalog-covers.json");
+  const topBarSprites = [
+    "coin",
+    "spark",
+    "amethyst",
+    "amethyst-spark",
+    "diamond",
+    "diamond-spark",
+  ];
   for (const [id, width, height] of [
     ["icon", 32, 32],
     ["coin", 64, 16],
     ["spark", 64, 16],
+    ["amethyst", 64, 16],
+    ["amethyst-spark", 64, 16],
+    ["diamond", 64, 16],
+    ["diamond-spark", 64, 16],
     ["pasture", 160, 160],
     ["controls", 112, 16],
     ["paper", 12, 12],
@@ -884,9 +4142,34 @@ async function verifyPublished() {
     const image = fs.readFileSync(path.join(root, base, file));
     assert.equal(image.readUInt32BE(16), width);
     assert.equal(image.readUInt32BE(20), height);
-    if (id !== "icon" && id !== "spark") assert(styles.includes(`/${id}.png`));
-    const cache = id === "coin" || id === "spark" ? assets : ranchAssets;
+    if (id !== "icon" && (!topBarSprites.includes(id) || id === "coin"))
+      assert(styles.includes(`/${id}.png`));
+    const cache = topBarSprites.includes(id) ? assets : ranchAssets;
     assert(cache.includes(file), `${file} is available offline`);
+  }
+  const { createCanvas, loadImage } = require("@napi-rs/canvas");
+  for (const name of [
+    "amethyst",
+    "amethyst-spark",
+    "diamond",
+    "diamond-spark",
+  ]) {
+    const strip = await loadImage(
+      path.join(root, base, "assets/images/zoo-ranch", name + ".png"),
+    );
+    const frames = new Set();
+    const context = createCanvas(16, 16).getContext("2d");
+    for (let index = 0; index < 4; index++) {
+      context.clearRect(0, 0, 16, 16);
+      context.drawImage(strip, index * 16, 0, 16, 16, 0, 0, 16, 16);
+      const { data } = context.getImageData(0, 0, 16, 16);
+      assert(
+        data.some((channel, i) => i % 4 === 3 && channel > 0),
+        `${name} frame ${index} is visible`,
+      );
+      frames.add(Buffer.from(data).toString("base64"));
+    }
+    assert.equal(frames.size, 4, `${name} has four distinct frames`);
   }
   await verifyCoverCenters(base, covers);
   assert(
@@ -906,11 +4189,9 @@ async function verifyCoverCenters(base, { cells, columns, cell }) {
   const {
     pets,
   } = require("../../../src/workspace/top-pets/sprite-catalog.json");
-  const variants = Object.keys(pets)
-    .filter((type) => type !== "cat-extra")
-    .flatMap((type) =>
-      Object.keys(pets[type].variants).map((color) => `${type}/${color}`),
-    );
+  const variants = Object.keys(pets).flatMap((type) =>
+    Object.keys(pets[type].variants).map((color) => `${type}/${color}`),
+  );
   assert.deepEqual(Object.keys(cells).sort(), variants.sort());
   assert.equal(new Set(Object.values(cells)).size, variants.length);
   const image = await loadImage(
@@ -946,10 +4227,16 @@ async function verifyViews() {
   const { act } = require("react");
   const { flushSync } = require("react-dom");
   const local = indexedFixture();
-  const dom = new JSDOM('<main id="mini"></main>');
+  const dom = new JSDOM(
+    '<button id="work-area">Work area</button><main id="mini"></main>',
+  );
   const { window } = dom;
   const { document } = window;
   Object.assign(window, global.window);
+  class Observer {
+    observe() {}
+    disconnect() {}
+  }
   const realNow = Date.now;
   let now = realNow();
   const setInterval = window.setInterval.bind(window);
@@ -960,23 +4247,29 @@ async function verifyViews() {
   };
   const mini = document.querySelector("#mini");
   let returned = false;
+  let development = false;
   let mounted;
   Object.assign(globalThis, {
     window,
     document,
+    ResizeObserver: Observer,
+    IntersectionObserver: Observer,
+    MutationObserver: window.MutationObserver,
     IS_REACT_ACT_ENVIRONMENT: true,
     WorkTimeApp: {
       ui: {},
+      isDevelopmentEnabled: () => development,
       services: { assets: { url: (file) => file } },
       i18n: {
         number: String,
         t: (key, params) =>
-          `${key.split(".").at(-1)}${params ? " " + Object.values(params).join("/") : ""}`,
+          `${key.includes(".traitEffect.") ? "effect " : ""}${key.split(".").at(-1)}${params ? " " + Object.values(params).join("/") : ""}`,
       },
     },
   });
   const { createRoot } = require("react-dom/client");
   const load = loader({
+    "./select.css": {},
     "../../mount-view": {
       mountView(host) {
         const view = createRoot(host);
@@ -990,8 +4283,9 @@ async function verifyViews() {
   });
   const { registerZooRanchViews } = load("../../games/zoo-ranch/entry");
   const { startRanch } = load("../../workspace/top-pets/ranch-store");
-  const { catalog } = load("../../workspace/top-pets/pet-catalog");
+  const { catalog, colorLabel } = load("../../workspace/top-pets/pet-catalog");
   const { appearanceGrade } = load("ranch-appearance");
+  const { traitRarity } = load("ranch-traits");
   const catalogNames = Object.values(catalog)
     .map(({ labels }) => labels.en)
     .sort();
@@ -1002,9 +4296,9 @@ async function verifyViews() {
         element.textContent === name ||
         element.getAttribute("aria-label") === name,
     );
-  async function click(name) {
+  async function click(control) {
     await act(async () => {
-      button(name).click();
+      (typeof control === "string" ? button(control) : control).click();
       await new Promise(setImmediate);
       await local.flush();
     });
@@ -1015,11 +4309,18 @@ async function verifyViews() {
     await act(() => startRanch());
   }
   const shopItems = () =>
-    [...mini.querySelectorAll(".zoo-ranch-shop-offer strong")].map(
+    [
+      ...mini.querySelectorAll(
+        ".zoo-ranch-shop-offer .zoo-ranch-shop-animal-name > strong",
+      ),
+    ].map(({ textContent }) => textContent);
+  const balance = () => mini.querySelector(".zoo-ranch-balance")?.textContent;
+  const roster = () => [...mini.querySelectorAll(".zoo-ranch-roster-select")];
+  const details = () => mini.querySelector(".zoo-ranch-roster-detail");
+  const history = () =>
+    [...details().querySelectorAll(".zoo-ranch-roster-history li")].map(
       ({ textContent }) => textContent,
     );
-  const balance = () => mini.querySelector(".zoo-ranch-balance").textContent;
-  const roster = () => [...mini.querySelectorAll(".zoo-ranch-roster-animal")];
 
   try {
     Date.now = () => now;
@@ -1032,40 +4333,246 @@ async function verifyViews() {
     });
     assert.equal(mounted.toolbar, false);
     assert.equal(mounted.focusTarget(), button("back"));
+    const visibility = button("showTopPets");
+    assert.equal(visibility.getAttribute("aria-pressed"), "true");
+    await click(visibility);
+    assert.equal(visibility.getAttribute("aria-pressed"), "false");
+    assert.equal(local.read().enabled, false);
+    await click("catalog");
+    assert.equal(button("showTopPets"), undefined);
+    await click("pasture");
+    assert.equal(button("showTopPets").getAttribute("aria-pressed"), "false");
+    await click("showTopPets");
+    assert.equal(local.read().enabled, true);
+    assert.equal(button("showTopPets").getAttribute("aria-pressed"), "true");
     assert.equal(mini.querySelector("h2, [data-sidebar-app-expand]"), null);
     const toolbar = mini.querySelector(".zoo-ranch-topbar");
     assert.deepEqual(
       [...toolbar.querySelectorAll("nav button")].map(
         (tab) => tab.dataset.ranchPage,
       ),
-      ["pasture", "catalog", "shop"],
+      ["pasture", "catalog", "breeding", "shop"],
     );
     assert.equal(
       toolbar.querySelector('[aria-current="page"]'),
       button("pasture"),
     );
-    assert.equal(mini.querySelector("svg, select, [title], .ant-btn"), null);
-    assert.equal(toolbar.querySelectorAll("nav .zoo-ranch-button").length, 3);
+    assert.equal(mini.querySelector("[title], .ant-btn"), null);
+    assert.equal(toolbar.querySelectorAll("nav .zoo-ranch-button").length, 4);
     assert.equal(
       button("back").querySelector("[data-glyph]").dataset.glyph,
       "back",
     );
-    assert.equal(balance(), "0");
+    assert.equal(balance(), undefined);
+    await seed(withoutTraits);
     const stats = mini.querySelector(".zoo-ranch-roster-actions");
     const scrolling = mini.querySelector(
       ".zoo-ranch-roster-list.zoo-ranch-scroll",
     );
-    assert.equal(stats.nextElementSibling, scrolling);
+    const rulesDetail = mini.querySelector(".zoo-ranch-roster-rules");
+    assert.equal(stats.nextElementSibling, rulesDetail);
+    assert.equal(rulesDetail.nextElementSibling, scrolling);
     assert.deepEqual(
       [...stats.children].map((element) => element.tagName),
-      ["DIV", "BUTTON"],
+      ["DIV", "DIV"],
     );
-    assert.match(stats.textContent, /ranchSize 2\/7.*freeRangeCount 0\/2/);
+    assert.match(stats.textContent, /ranchSize 2\|freeRangeCount 0\/2/);
+    const filterOptions = () => [
+      ...document.querySelectorAll('[role="listbox"] [role="option"]'),
+    ];
+    async function openFilter() {
+      stats.querySelector(".zoo-ranch-roster-filter").getClientRects = () => [
+        new window.DOMRect(40, 30, 96, 26),
+      ];
+      await click("rosterFilter");
+    }
+    async function selectFilter(label) {
+      if (filterOptions().length === 0) await openFilter();
+      await act(() =>
+        filterOptions()
+          .find((option) => option.textContent === label)
+          .click(),
+      );
+    }
+    assert.deepEqual(
+      [...stats.querySelectorAll("button")].map((control) =>
+        control.getAttribute("aria-label"),
+      ),
+      ["rosterFilter", "showTopPets", "ranchRules"],
+    );
+    assert.equal(stats.querySelector("select"), null);
+    await openFilter();
+    assert.deepEqual(
+      filterOptions().map(({ textContent }) => textContent),
+      ["allAnimals", "roaming", "filterRare", "filterTopGrade", "Cat", "Fox"],
+    );
+    assert.deepEqual(
+      filterOptions()
+        .filter((option) => option.querySelector("[data-divider]"))
+        .map(({ textContent }) => textContent),
+      ["filterRare"],
+    );
+    assert.deepEqual(
+      [
+        ...document.querySelectorAll(
+          '.zoo-ranch-filter-species [role="option"]',
+        ),
+      ].map(({ textContent }) => textContent),
+      ["Cat", "Fox"],
+    );
+    const species = document.querySelector(".zoo-ranch-filter-species");
+    const fixedFilters = species.previousElementSibling;
+    const filterPopup = species.closest(".hw-combobox-popup");
+    assert.deepEqual(
+      [...fixedFilters.children].map(({ textContent }) => textContent),
+      ["allAnimals", "roaming", "filterRare", "filterTopGrade"],
+    );
+    assert.equal(fixedFilters.hasAttribute("data-select-scroll"), false);
+    assert.equal(species.hasAttribute("data-select-scroll"), true);
+    species.getBoundingClientRect = () => new window.DOMRect(100, 10, 80, 90);
+    species.lastElementChild.getBoundingClientRect = () =>
+      new window.DOMRect(100, 130, 80, 20);
+    async function pressFilterKey(key) {
+      await act(() =>
+        button("rosterFilter").dispatchEvent(
+          new window.KeyboardEvent("keydown", {
+            key,
+            bubbles: true,
+            cancelable: true,
+          }),
+        ),
+      );
+    }
+    await pressFilterKey("End");
+    assert.equal(
+      button("rosterFilter").getAttribute("aria-activedescendant"),
+      species.lastElementChild.id,
+    );
+    assert.equal(species.scrollTop, 50);
+    assert.equal(filterPopup.scrollTop, 0);
+    await pressFilterKey("Home");
+    assert.equal(
+      button("rosterFilter").getAttribute("aria-activedescendant"),
+      fixedFilters.firstElementChild.id,
+    );
+    assert.equal(species.scrollTop, 50);
+    assert.equal(fixedFilters.scrollTop, 0);
+    assert.equal(filterPopup.scrollTop, 0);
+    await selectFilter("Cat");
+    assert.equal(roster().length, 1);
+    assert.match(roster()[0].textContent, /Cat/);
+    await selectFilter("roaming");
+    assert.equal(roster().length, 0);
+    assert.match(scrolling.textContent, /noMatchingAnimals/);
+    assert.match(stats.textContent, /freeRangeCount 0\/2/);
+    const originalColors = local.read().animals.map(({ color }) => color);
+    await seed((save) => {
+      save.animals[0].color = catalog.cat.colors.find(
+        (color) => appearanceGrade("cat", color) === "creative",
+      );
+      save.animals[1].color = catalog.fox.colors.find(
+        (color) => appearanceGrade("fox", color) === "gold",
+      );
+    });
+    await selectFilter("filterRare");
+    assert.equal(roster().length, 1);
+    assert.match(roster()[0].textContent, /Cat/);
+    assert.equal(roster()[0].parentElement.dataset.appearanceGrade, "creative");
+    await selectFilter("filterTopGrade");
+    assert.equal(roster().length, 1);
+    assert.match(roster()[0].textContent, /Fox/);
+    assert.equal(roster()[0].parentElement.dataset.appearanceGrade, "gold");
+    await click(roster()[0].parentElement.lastElementChild);
+    assert.match(
+      details().querySelector(".zoo-ranch-roster-profile").textContent,
+      /· gold/,
+    );
+    assert(
+      details().querySelector(
+        '.zoo-ranch-roster-profile .zoo-ranch-catalog-tile.is-owned[data-appearance-grade="gold"]',
+      ),
+    );
+    assert.equal(details().querySelector(".zoo-ranch-roster-sale"), null);
+    assert.match(details().textContent, /goldSaleBlocked/);
+    await click("close");
+    await seed((save) => {
+      save.animals.forEach((pet, index) => {
+        pet.color = originalColors[index];
+      });
+    });
+    await selectFilter("Fox");
+
+    button("ranchRules").focus();
+    await click("ranchRules");
+    assert.equal(rulesDetail.hidden, false);
+    assert.equal(scrolling.hidden, true);
+    assert.equal(mini.querySelector("dialog"), null);
+    assert.equal(
+      button("closeRanchRules").getAttribute("aria-expanded"),
+      "true",
+    );
+    const growthTab = button("growthRules");
+    const coinTab = button("coinRules");
+    const ruleContent = () =>
+      rulesDetail.querySelector(".zoo-ranch-rule-content");
+    assert.equal(growthTab.getAttribute("aria-pressed"), "true");
+    assert.equal(coinTab.getAttribute("aria-pressed"), "false");
+    assert.equal(coinTab.getAttribute("aria-controls"), ruleContent().id);
+    assert.deepEqual(
+      [...rulesDetail.querySelectorAll("tbody td")].map(
+        ({ textContent }) => textContent,
+      ),
+      ["growthRate 0.2", "growthRate 1.5", "growthRate 0.1", "growthRate 0.75"],
+    );
+    assert.match(ruleContent().textContent, /growthOfflineLimit 12/);
+    coinTab.focus();
+    await click("coinRules");
+    assert.equal(document.activeElement, coinTab);
+    assert.equal(growthTab.getAttribute("aria-pressed"), "false");
+    assert.equal(coinTab.getAttribute("aria-pressed"), "true");
+    assert.equal(ruleContent().getAttribute("aria-label"), "coinRules");
+    assert.equal(ruleContent().querySelector("table"), null);
+    assert.deepEqual(
+      [...ruleContent().querySelectorAll("p")].map(
+        ({ textContent }) => textContent,
+      ),
+      [
+        "coinRulesDrops 30/2/25%/25%/35%/50%",
+        "coinRulesDiamond 3%/6%/10",
+        "coinRulesLimits 2/14",
+        "coinRulesPickup",
+        "amethystRules 2 minutes/8 minutes/10%/25%/2/3",
+      ],
+    );
+    await act(() => {
+      development = true;
+      window.dispatchEvent(new window.Event("hashchange"));
+    });
+    assert.match(ruleContent().textContent, /coinRulesDiamond 3%\/6%\/10/);
+    await act(() => {
+      development = false;
+      window.dispatchEvent(new window.Event("hashchange"));
+    });
+    await click("growthRules");
+    assert.equal(growthTab.getAttribute("aria-pressed"), "true");
+    assert.match(ruleContent().textContent, /growthOfflineLimit 12/);
+    await click("coinRules");
+    button("closeRanchRules").focus();
+    await click("closeRanchRules");
+    assert.equal(rulesDetail.hidden, true);
+    assert.equal(scrolling.hidden, false);
+    assert.equal(document.activeElement, button("ranchRules"));
+    await click("ranchRules");
+    assert.equal(button("growthRules").getAttribute("aria-pressed"), "true");
+    await click("closeRanchRules");
+    assert.equal(button("rosterFilter").textContent, "Fox");
+    assert.equal(roster().length, 1);
+    await selectFilter("allAnimals");
     assert.equal(button("nextAnimal"), undefined);
     assert.equal(button("previousAnimal"), undefined);
     assert.equal(button("feed"), undefined);
     const [catRow, foxRow] = roster();
-    assert.equal(catRow.children.length, 4);
+    assert.equal(catRow.children.length, 3);
     assert(catRow.children[0].querySelector(".zoo-ranch-catalog-cover"));
     assert.match(catRow.children[1].textContent, /^Cat/);
     assert(catRow.children[1].querySelector("small").textContent);
@@ -1087,11 +4594,24 @@ async function verifyViews() {
       catRow.children[2].querySelector(".zoo-ranch-growth-next").dataset.stage,
       "large",
     );
-    assert.equal(catRow.children[2].querySelector("time").dateTime, "PT360M");
-    assert.equal(catRow.children[2].querySelector("time").textContent, "6h");
-    assert.equal(foxRow.children[2].querySelector("time").dateTime, "PT180M");
-    assert.equal(foxRow.children[3].textContent, "penned");
-    assert.equal(foxRow.dataset.placement, "penned");
+    assert.equal(catRow.children[2].querySelector("time").dateTime, "PT1800M");
+    assert.equal(catRow.children[2].querySelector("time").textContent, "30h");
+    assert.equal(foxRow.children[2].querySelector("time").dateTime, "PT900M");
+    const foxCard = foxRow.parentElement;
+    const foxPlacement = foxRow.nextElementSibling;
+    const foxDetails = foxPlacement.nextElementSibling;
+    assert.equal(foxPlacement.tagName, "SPAN");
+    assert.equal(foxPlacement.className, "zoo-ranch-roster-position");
+    assert.equal(foxPlacement.textContent, "penned");
+    assert.equal(foxCard.dataset.placement, "penned");
+    assert.equal(foxDetails.tagName, "BUTTON");
+    assert.equal(foxDetails.textContent, "i");
+    assert.match(
+      foxDetails.getAttribute("aria-label"),
+      /^viewAnimalDetails Fox\//,
+    );
+    await act(() => foxPlacement.click());
+    assert.equal(details(), null);
     await act(() => foxRow.click());
     assert.equal(foxRow.getAttribute("aria-pressed"), "true");
     assert.equal(catRow.getAttribute("aria-pressed"), "false");
@@ -1101,27 +4621,136 @@ async function verifyViews() {
         "details, [type=checkbox], #zoo-ranch-roster-details",
       ),
     );
-    assert.equal(
-      stats.querySelector("button").getAttribute("aria-label"),
-      "sendWithGrowth 50% · Fox",
-    );
+    assert.equal(foxDetails.hasAttribute("aria-haspopup"), false);
+    assert.equal(button("send"), undefined);
+    await selectFilter("Fox");
     scrolling.scrollTop = 18;
-    await click("sendWithGrowth 50%");
-    assert.match(stats.textContent, /ranchSize 2\/7.*freeRangeCount 1\/2/);
-    assert.equal(foxRow.children[3].textContent, "roaming");
-    assert.equal(foxRow.dataset.placement, "roaming");
+    await click(foxDetails);
+    assert.equal(details().parentElement, scrolling.parentElement);
+    assert(details().parentElement.matches(".is-pasture > .zoo-ranch-content"));
+    assert.equal(details().querySelector("h3").textContent, "Fox");
+    const detailHeader = details().firstElementChild;
+    assert(detailHeader.classList.contains("zoo-ranch-roster-detail-header"));
+    assert.equal(detailHeader.lastElementChild, button("close"));
+    assert(button("close").querySelector('svg[aria-hidden="true"]'));
+    assert.equal(details().querySelectorAll('[aria-label="close"]').length, 1);
+    assert(
+      details().querySelector(
+        ".zoo-ranch-roster-profile .zoo-ranch-catalog-cover",
+      ),
+    );
+    assert.equal(
+      details().querySelector(".zoo-ranch-roster-profile time").dateTime,
+      "PT900M",
+    );
+    const housing = details().querySelector(".zoo-ranch-roster-detail-housing");
+    assert.match(housing.textContent, /currentRaisingMode penned/);
+    const production = housing.nextElementSibling;
+    assert(production.matches(".zoo-ranch-roster-coin-production"));
+    assert(production.querySelector(".zoo-ranch-coin-icon"));
+    assert.equal(production.textContent, "coinsProduced 0");
+    await seed((save) => {
+      const fox = save.animals[1];
+      fox.collectedCoinValue = 3;
+      save.coins.push({
+        id: save.nextCoin++,
+        animal: fox.id,
+        side: fox.side,
+        position: 0.5,
+        diamond: true,
+      });
+    });
+    assert.equal(production.textContent, "coinsProduced 13");
+    await seed((save) => {
+      delete save.animals[1].collectedCoinValue;
+      save.coins.pop();
+    });
+    const actions = details().querySelector(".zoo-ranch-roster-detail-actions");
+    assert.deepEqual(
+      [...actions.children],
+      [
+        button("open"),
+        details().querySelector("button.zoo-ranch-roster-sale"),
+        button("send"),
+      ],
+    );
+    assert(actions.nextElementSibling.matches(".zoo-ranch-roster-history"));
+    assert.deepEqual(history(), ["founder"]);
+    assert.doesNotMatch(details().textContent, /freeRangeGrowthBonus|50%/);
+    assert.equal(mini.querySelector('dialog, [role="dialog"]'), null);
+    assert.equal(document.activeElement, button("close"));
+    assert.equal(stats.hidden, true);
+    assert.equal(scrolling.hidden, true);
+    scrolling.scrollTop = 0;
+    const workArea = document.querySelector("#work-area");
+    workArea.focus();
+    assert.equal(document.activeElement, workArea);
+    assert.equal(workArea.closest("[inert]"), null);
+    assert.equal(local.read().animals[1].outside, false);
+    await click("close");
+    assert.equal(local.read().animals[1].outside, false);
+    assert.equal(details(), null);
+    assert.equal(document.activeElement, foxDetails);
+    assert.equal(stats.hidden, false);
+    assert.equal(scrolling.hidden, false);
+    assert.equal(scrolling.scrollTop, 18);
+    assert.equal(button("rosterFilter").textContent, "Fox");
+    assert.equal(roster().length, 1);
+
+    await click(foxDetails);
+    const escape = new window.KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(() => button("close").dispatchEvent(escape));
+    assert.equal(escape.defaultPrevented, true);
+    assert.equal(details(), null);
+    assert.equal(document.activeElement, foxDetails);
+    assert.equal(scrolling.scrollTop, 18);
+
+    await click(foxDetails);
+    await click("send");
+    assert.equal(details(), null);
+    assert.equal(document.activeElement, foxDetails);
+    assert.equal(scrolling.scrollTop, 18);
+    assert.equal(button("rosterFilter").textContent, "Fox");
+    assert.equal(roster().length, 1);
+    assert.match(stats.textContent, /ranchSize 2.*freeRangeCount 1\/2/);
+    assert.equal(foxPlacement.textContent, "roaming");
+    assert.equal(foxCard.dataset.placement, "roaming");
     assert.equal(foxRow.children[2].querySelector("time").dateTime, "PT120M");
-    await act(() => catRow.click());
+    assert.equal(
+      foxRow.querySelector(".zoo-ranch-growth-time").textContent,
+      "2h（growthRate 1.5）",
+    );
+    await selectFilter("allAnimals");
+    await act(() => roster()[0].click());
     assert.equal(foxRow.getAttribute("aria-pressed"), "false");
-    assert.equal(foxRow.dataset.placement, "roaming");
+    assert.equal(foxCard.dataset.placement, "roaming");
     await act(() => foxRow.click());
     assert.equal(roster().length, 2);
     assert.equal(scrolling.scrollTop, 18);
+    await selectFilter("roaming");
+    assert.equal(roster().length, 1);
+    assert.match(roster()[0].textContent, /Fox/);
+    await click(foxDetails);
+    assert.match(details().textContent, /currentRaisingMode roaming/);
+    assert.equal(local.read().animals[1].outside, true);
     await click("recall");
+    assert.equal(details(), null);
+    assert.equal(roster().length, 0);
+    assert.equal(document.activeElement, button("rosterFilter"));
+    assert.equal(button("rosterFilter").textContent, "roaming");
+    await selectFilter("allAnimals");
     assert.match(stats.textContent, /freeRangeCount 0/);
-    assert.equal(foxRow.children[3].textContent, "penned");
-    assert.equal(foxRow.dataset.placement, "penned");
-    assert.equal(foxRow.children[2].querySelector("time").dateTime, "PT180M");
+    const recalledFox = roster()[1];
+    assert.equal(recalledFox.nextElementSibling.textContent, "penned");
+    assert.equal(recalledFox.parentElement.dataset.placement, "penned");
+    assert.equal(
+      recalledFox.children[2].querySelector("time").dateTime,
+      "PT900M",
+    );
     assert.equal(button("feed"), undefined);
     await click("catalog");
     const tiles = [...mini.querySelectorAll(".zoo-ranch-catalog-tile")];
@@ -1188,37 +4817,42 @@ async function verifyViews() {
     ];
     const unlockedCoats = () =>
       coatTiles().filter((tile) => tile.classList.contains("is-owned"));
+    const coatCaption = (tile) =>
+      tile.parentElement.querySelector(".zoo-ranch-catalog-coat-label")
+        ?.textContent;
     assert.equal(coatTiles().length, catalog.fox.colors.length);
     assert.deepEqual(
       coatTiles().map((tile) => tile.dataset.appearanceGrade),
-      [
-        "standard",
-        "standard",
-        "standard",
-        "standard",
-        "creative",
-        "creative",
-        "gold",
-      ],
+      [...Array(8).fill("standard"), ...Array(3).fill("creative"), "gold"],
     );
+    const creativeTile = coatTiles()[8];
     assert.match(
-      coatTiles()[4].getAttribute("aria-label"),
+      creativeTile.getAttribute("aria-label"),
       /creativeAppearance.*locked/,
     );
     const goldTile = coatTiles().at(-1);
     assert.match(goldTile.getAttribute("aria-label"), /goldAppearance.*locked/);
     assert(!goldTile.classList.contains("is-owned"));
     assert.equal(unlockedCoats().length, 1);
+    const [ownedFox] = local.read().collectedCoats.fox;
+    assert.equal(coatCaption(unlockedCoats()[0]), colorLabel(ownedFox, "en"));
+    assert.deepEqual(
+      coatTiles()
+        .filter((tile) => !tile.classList.contains("is-owned"))
+        .map(coatCaption),
+      Array(catalog.fox.colors.length - 1).fill("****"),
+    );
     await seed((save) => {
-      save.animals.find(({ type }) => type === "fox").collectedColors = [
+      save.collectedCoats.fox = [
+        save.animals.find(({ type }) => type === "fox").color,
         alternate,
         goldFox,
       ];
     });
     assert.equal(unlockedCoats().length, 3);
-    assert(coatTiles()[4].classList.contains("is-owned"));
+    assert(creativeTile.classList.contains("is-owned"));
     assert.match(
-      coatTiles()[4].getAttribute("aria-label"),
+      creativeTile.getAttribute("aria-label"),
       /creativeAppearance.*appearanceCollected/,
     );
     assert.match(
@@ -1226,6 +4860,8 @@ async function verifyViews() {
       /goldAppearance.*appearanceCollected/,
     );
     assert(goldTile.classList.contains("is-owned"));
+    assert.equal(coatCaption(creativeTile), colorLabel(alternate, "en"));
+    assert.equal(coatCaption(goldTile), colorLabel(goldFox, "en"));
     await act(() =>
       button("closeAppearances").dispatchEvent(
         new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
@@ -1260,21 +4896,25 @@ async function verifyViews() {
     });
     assert.equal(
       roster()[1].children[2].querySelector("time").textContent,
-      "2h 35m",
+      "12h55m",
+    );
+    assert.equal(
+      roster()[1].querySelector(".zoo-ranch-growth-time").textContent,
+      "12h55m",
     );
     await seed((save) => {
       save.animals[1].growthMs = 3 * hour - 45_000;
     });
     assert.equal(
       roster()[1].children[2].querySelector("time").dateTime,
-      "PT1M",
+      "PT4M",
     );
     assert.equal(
       roster()[1].children[2].querySelector("time").textContent,
-      "1m",
+      "4m",
     );
     await seed((save) => {
-      save.growthClock.at = Date.now() - 2 * 60_000;
+      save.growthClock.at = Date.now() - 8 * 60_000;
       save.growthClock.visibleUntil = {};
       save.growthClock.offlineUsed = 0;
     });
@@ -1286,13 +4926,13 @@ async function verifyViews() {
     );
     assert.equal(
       roster()[1].children[2].querySelector("time").dateTime,
-      "PT360M",
+      "PT1800M",
     );
     await seed((save) => {
       save.growthClock.at = Date.now() - 12 * hour;
       save.growthClock.visibleUntil = {};
       save.growthClock.offlineUsed = 0;
-      save.animals[1].growthMs = 3 * hour;
+      save.animals[1].growthMs = 8 * hour;
     });
     assert.equal(roster()[1].children[2].textContent, "adult");
     assert.equal(roster()[1].children[2].querySelector("time"), null);
@@ -1304,14 +4944,10 @@ async function verifyViews() {
     await seed((save) => {
       save.shop.offers = [
         { ...bunnyOffer },
-        {
-          type: "dog",
-          color: catalog.dog.colors.find(
-            (color) => appearanceGrade("dog", color) === "creative",
-          ),
-        },
+        { type: "fox", color: alternate, sex: "male" },
         {
           type: "chicken",
+          sex: "female",
           color: catalog.chicken.colors.find(
             (color) => appearanceGrade("chicken", color) === "gold",
           ),
@@ -1319,39 +4955,166 @@ async function verifyViews() {
       ];
     });
     await click("shop");
-    const help = button("shopRules");
-    assert.equal(help.textContent, "?");
-    assert(help.classList.contains("zoo-ranch-button"));
-    assert.equal(help.previousElementSibling.tagName, "H3");
-    const rules = document.getElementById(help.getAttribute("aria-controls"));
+    const shopTabs = mini.querySelector('.zoo-ranch-shop-tabs[role="tablist"]');
+    const [animalsTab, itemsTab] = shopTabs.querySelectorAll('[role="tab"]');
+    const animalsPanel = document.getElementById(
+      animalsTab.getAttribute("aria-controls"),
+    );
+    const itemsPanel = document.getElementById(
+      itemsTab.getAttribute("aria-controls"),
+    );
+    assert.equal(shopTabs.nextElementSibling, animalsPanel);
+    assert.equal(animalsTab.textContent, "animals");
+    assert.equal(itemsTab.textContent, "items");
+    assert.equal(animalsPanel.getAttribute("aria-labelledby"), animalsTab.id);
+    assert.equal(itemsPanel.getAttribute("aria-labelledby"), itemsTab.id);
+    assert.equal(itemsPanel.textContent, "");
+    const assertShopTab = (showAnimals) => {
+      assert.equal(animalsPanel.hidden, !showAnimals);
+      assert.equal(itemsPanel.hidden, showAnimals);
+      assert.equal(
+        animalsTab.getAttribute("aria-selected"),
+        String(showAnimals),
+      );
+      assert.equal(
+        itemsTab.getAttribute("aria-selected"),
+        String(!showAnimals),
+      );
+      assert.equal(animalsTab.tabIndex, showAnimals ? 0 : -1);
+      assert.equal(itemsTab.tabIndex, showAnimals ? -1 : 0);
+    };
+    assertShopTab(true);
+    await click(itemsTab);
+    assertShopTab(false);
+    itemsTab.focus();
+    await act(() => {
+      itemsTab.dispatchEvent(
+        new window.KeyboardEvent("keydown", {
+          key: "ArrowLeft",
+          bubbles: true,
+        }),
+      );
+    });
+    assertShopTab(true);
+    assert.equal(document.activeElement, animalsTab);
+    assert.equal(balance(), "0");
+    assert(mini.querySelector(".zoo-ranch-shop-heading > .zoo-ranch-balance"));
+    const shopHelp = button("shopRules");
+    assert.equal(shopHelp.textContent, "?");
+    assert(shopHelp.classList.contains("zoo-ranch-button"));
+    assert.equal(shopHelp.previousElementSibling, button("refreshWithCoins 2"));
+    const rules = document.getElementById(
+      shopHelp.getAttribute("aria-controls"),
+    );
     const inventory = mini.querySelector(".zoo-ranch-shop-inventory");
-    assert.equal(help.getAttribute("aria-expanded"), "false");
+    assert.equal(shopHelp.getAttribute("aria-expanded"), "false");
     assert.equal(rules.hidden, true);
     assert.equal(inventory.hidden, false);
-    help.focus();
+    shopHelp.focus();
     await click("shopRules");
-    assert.equal(help.getAttribute("aria-expanded"), "true");
-    assert.equal(document.activeElement, help);
+    assert.equal(shopHelp.getAttribute("aria-expanded"), "true");
+    assert.equal(document.activeElement, shopHelp);
     assert.equal(rules.hidden, false);
-    assert.equal(help.textContent, "×");
+    assert.equal(shopHelp.textContent, "×");
     assert.equal(inventory.hidden, true);
-    assert.equal(mini.querySelector(".zoo-ranch-shop-refresh"), null);
+    assert.equal(shopHelp.parentElement.childElementCount, 1);
+    await click(itemsTab);
+    assertShopTab(false);
+    await click(animalsTab);
+    assertShopTab(true);
+    assert.equal(rules.hidden, false);
     assert.deepEqual(
-      [...rules.querySelectorAll("dd")].map(({ textContent }) => textContent),
+      [...rules.querySelectorAll("[data-appearance-grade] dd")].map(
+        ({ textContent }) => textContent,
+      ),
       ["90%", "9.5%", "0.5%"],
     );
-    assert.equal(
-      rules.lastElementChild.textContent,
-      "shopRulesUnlocks 9, 12, and 15",
+    const gradeLabels = [
+      ...rules.querySelectorAll("[data-appearance-grade] dt"),
+    ];
+    assert.deepEqual(
+      gradeLabels.map((label) =>
+        label.classList.contains("summary-number-accessible"),
+      ),
+      [true, true, true],
     );
+    const amethyst = rules.querySelector(".zoo-ranch-shop-amethyst");
+    assert.equal(
+      amethyst,
+      rules.querySelector(".zoo-ranch-shop-odds").lastElementChild,
+    );
+    assert.equal(amethyst.querySelector("dt").textContent, "amethyst");
+    assert(amethyst.querySelector("dt .summary-number-accessible"));
+    assert(
+      amethyst.querySelector(
+        '.zoo-ranch-shop-amethyst-icon[aria-hidden="true"]',
+      ),
+    );
+    assert.equal(amethyst.querySelector("dd").textContent, "(0)");
+    assert.deepEqual(
+      [...rules.querySelectorAll("p")].map(({ textContent }) => textContent),
+      [
+        "shopRulesRestock 3/60/2",
+        "shopRulesPrices 30%/60%",
+        "shopOdds",
+        "shopRulesUnlocks 2",
+      ],
+    );
+    assert(
+      rules.lastElementChild.classList.contains("zoo-ranch-shop-milestones"),
+    );
+    assert.deepEqual(
+      [...rules.lastElementChild.children].map(
+        ({ textContent }) => textContent,
+      ),
+      ["small 0", "medium 10", "large 15", "professional 20"],
+    );
+    const currentMilestones = () =>
+      [...rules.querySelectorAll('li[aria-current="true"]')].map(
+        ({ textContent }) => textContent,
+      );
+    assert.deepEqual(currentMilestones(), ["small 0"]);
+    const originalCollection = local.read().collectedCoats;
+    const originalStock = structuredClone(local.read().shop);
+    for (const [count, active] of [
+      [9, "small 0"],
+      [10, "medium 10"],
+      [14, "medium 10"],
+      [15, "large 15"],
+      [19, "large 15"],
+      [20, "professional 20"],
+    ]) {
+      await seed((save) => {
+        save.collectedCoats = Object.fromEntries(
+          Object.entries(catalog)
+            .slice(0, count)
+            .map(([type, { colors }]) => [type, [colors[0]]]),
+        );
+      });
+      assert.deepEqual(currentMilestones(), [active]);
+      assert.match(rules.textContent, new RegExp(`shopRulesUnlocks ${count}`));
+      assert.deepEqual(local.read().shop, originalStock);
+    }
+    await seed((save) => {
+      save.collectedCoats = originalCollection;
+    });
     assert.equal(rules.querySelector("table"), null);
     await click("closeShopRules");
-    assert.equal(help.getAttribute("aria-expanded"), "false");
+    assert.equal(shopHelp.getAttribute("aria-expanded"), "false");
     assert.equal(rules.hidden, true);
     assert.equal(inventory.hidden, false);
-    assert(mini.querySelector(".zoo-ranch-shop-refresh"));
-    assert.deepEqual(shopItems(), ["Bunny", "Dog", "Chicken"]);
+    assert.equal(shopHelp.previousElementSibling, button("refreshWithCoins 2"));
+    assert.deepEqual(shopItems(), ["Bunny", "Fox", "Chicken"]);
+    const starter = () => mini.querySelector(".zoo-ranch-shop-starter");
+    assert.match(starter().textContent, /starterOffer.*×6/);
+    assert.equal(starter().querySelector("button").disabled, true);
     const offers = [...mini.querySelectorAll(".zoo-ranch-shop-offer")];
+    assert.deepEqual(
+      offers.map(
+        (offer) => offer.querySelector(".zoo-ranch-shop-new")?.textContent,
+      ),
+      ["newAppearance", undefined, "newAppearance"],
+    );
     assert.deepEqual(
       offers.map(({ dataset }) => dataset.appearanceGrade),
       ["standard", "creative", "gold"],
@@ -1362,8 +5125,12 @@ async function verifyViews() {
       "gold",
     );
     assert.match(
+      offers[1].querySelector("button").getAttribute("aria-label"),
+      /creativeAppearance.*unlock 16/,
+    );
+    assert.match(
       offers[2].querySelector("button").getAttribute("aria-label"),
-      /goldAppearance.*unlock 20/,
+      /goldAppearance.*unlock 10/,
     );
     assert.equal(
       mini.querySelectorAll(".zoo-ranch-shop-offer .zoo-ranch-catalog-cover")
@@ -1371,7 +5138,9 @@ async function verifyViews() {
       3,
     );
     assert.equal(
-      mini.querySelectorAll(".zoo-ranch-shop-animal-name > span").length,
+      mini.querySelectorAll(
+        ".zoo-ranch-shop-offer .zoo-ranch-shop-animal-name > span",
+      ).length,
       3,
     );
     const timer = mini.querySelector('[role="timer"]');
@@ -1379,29 +5148,32 @@ async function verifyViews() {
     now += 1000;
     await act(() => updateCountdown());
     assert.equal(timer.textContent, "59:59");
-    assert.equal(button("x6").disabled, true);
-    assert(button("x6").querySelector(".zoo-ranch-coin-icon"));
+    const bunnyPurchase = offers[0].querySelector("button");
+    assert.equal(bunnyPurchase.disabled, true);
+    assert(bunnyPurchase.querySelector(".zoo-ranch-coin-icon"));
     assert.match(
-      button("x6").getAttribute("aria-label"),
+      bunnyPurchase.getAttribute("aria-label"),
       /^Bunny · .+ · unlock 6$/,
     );
     assert.equal(button("expandSlots 10").disabled, true);
     const permit = mini.querySelector(".zoo-ranch-slot-purchase");
-    const capacity = mini.querySelector(".zoo-ranch-capacity-purchase");
-    for (const row of [permit, capacity]) {
-      assert.deepEqual(
-        [...row.children].map(({ tagName }) => tagName),
-        ["H3", "SPAN", "BUTTON"],
-      );
-      assert.equal(row.lastElementChild.textContent, "×10");
-      assert(row.lastElementChild.querySelector(".zoo-ranch-coin-icon"));
-    }
+    assert.equal(mini.querySelectorAll(".zoo-ranch-upgrade").length, 1);
+    assert.deepEqual(
+      [...permit.children].map(({ tagName }) => tagName),
+      ["H3", "SPAN", "BUTTON"],
+    );
+    assert.equal(permit.lastElementChild.textContent, "×10");
+    assert(permit.lastElementChild.querySelector(".zoo-ranch-coin-icon"));
     assert.equal(permit.children[1].textContent, "2/7");
-    assert.equal(capacity.children[1].textContent, "7→8");
-    assert.equal(button("refreshWithCoins 5").textContent, "refresh 5");
+    assert.equal(button("refreshWithCoins 2").textContent, "refresh 2");
 
     await seed((save) => {
       save.balance = 60;
+      const fox = save.animals.find(({ type }) => type === "fox");
+      save.shop.offers[1].color = catalog.fox.colors.find(
+        (color) =>
+          color !== fox.color && !save.collectedCoats.fox.includes(color),
+      );
       save.coins.push({
         id: 90,
         animal: save.animals[0].id,
@@ -1410,10 +5182,15 @@ async function verifyViews() {
       });
     });
     assert.equal(balance(), "60");
+    assert.equal(starter().querySelector("button").disabled, false);
     assert.doesNotMatch(mini.textContent, /pending/);
-    await click("x6");
-    assert.deepEqual(shopItems(), ["Bunny", "Dog", "Chicken"]);
+    assert.equal(mini.querySelectorAll(".zoo-ranch-shop-new").length, 3);
+    await click(bunnyPurchase);
+    assert.equal(starter(), null);
+    assert.deepEqual(shopItems(), ["Bunny", "Fox", "Chicken"]);
     assert.equal(local.read().shop.offers[0].sold, true);
+    assert.equal(offers[0].querySelector(".zoo-ranch-shop-new"), null);
+    assert.equal(mini.querySelectorAll(".zoo-ranch-shop-new").length, 2);
     assert.equal(local.read().animals.at(-1).color, bunnyOffer.color);
     assert.equal(local.read().animals.at(-1).size, "small");
     assert.equal(balance(), "54");
@@ -1428,7 +5205,7 @@ async function verifyViews() {
         .textContent,
       "3/7",
     );
-    assert(button("expandSlots 18"));
+    assert(button("expandSlots 16"));
     await seed((save) => {
       save.slots = 7;
     });
@@ -1438,20 +5215,11 @@ async function verifyViews() {
       "7/7",
     );
     assert.equal(button("maxSlots").disabled, true);
-    await click("expandRanch 10");
-    assert.equal(local.read().capacity, 8);
-    assert.equal(balance(), "34");
-    assert.equal(
-      mini.querySelector(
-        ".zoo-ranch-capacity-purchase .zoo-ranch-upgrade-value",
-      ).textContent,
-      "8→9",
-    );
     const oldOffers = local.read().shop.offers;
     const naturalRefresh = local.read().shop.nextRefresh;
-    await click("refreshWithCoins 5");
+    await click("refreshWithCoins 2");
     assert.equal(local.read().shop.paid, true);
-    assert.equal(balance(), "29");
+    assert.equal(balance(), "42");
     assert(
       local
         .read()
@@ -1468,6 +5236,10 @@ async function verifyViews() {
     );
     assert.equal(local.read().shop.nextRefresh, naturalRefresh);
     assert.equal(button("refreshUsed").disabled, true);
+    assert.equal(
+      button("shopRules").previousElementSibling,
+      button("refreshUsed"),
+    );
     now = naturalRefresh;
     await act(() => updateCountdown());
     await act(async () => {
@@ -1475,9 +5247,735 @@ async function verifyViews() {
       await local.flush();
     });
     assert.equal(local.read().shop.paid, false);
-    assert.equal(balance(), "29");
-    assert.equal(button("refreshWithCoins 5").disabled, false);
+    assert.equal(balance(), "42");
+    assert.equal(button("refreshWithCoins 2").disabled, false);
     assert.equal(mini.querySelector('[role="timer"]').textContent, "60:00");
+    await click("pasture");
+    await seed((save) => {
+      save.balance = 0;
+      Object.assign(save.animals[1], { size: "small", growthMs: 0 });
+    });
+    const openDetails =
+      roster()[1].parentElement.querySelector(".zoo-ranch-icon");
+    await click(openDetails);
+    assert.equal(
+      details().querySelector(".zoo-ranch-roster-growth").firstChild
+        .textContent,
+      "juvenile",
+    );
+    await click("open");
+    const europe = button("europe");
+    assert.equal(document.activeElement, europe);
+    const destinations = [
+      ...details().querySelectorAll(".zoo-ranch-study-map button"),
+    ];
+    assert.deepEqual(
+      destinations.map(({ textContent, disabled }) => [textContent, disabled]),
+      [
+        ["europe", false],
+        ["northAmerica", false],
+        ["southAmerica", true],
+        ["asia", false],
+        ["africa", false],
+        ["oceania", true],
+        ["antarctica", true],
+      ],
+    );
+    assert.equal(
+      details().querySelector(".zoo-ranch-study-availability").textContent,
+      "availability",
+    );
+    assert.doesNotMatch(details().textContent, /crowns/);
+    assert(details().querySelector('header button svg[aria-hidden="true"]'));
+    await act(async () => {
+      europe.dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    assert.equal(document.activeElement, button("open"));
+    await click("open");
+    await click("northAmerica");
+    assert.match(
+      details().querySelector("dialog").textContent,
+      /northAmericaAdultsOnly/,
+    );
+    assert.equal(button("confirm"), undefined);
+    await click("close");
+    assert.equal(document.activeElement, button("northAmerica"));
+    await click("africa");
+    assert.match(
+      details().querySelector("dialog").textContent,
+      /confirmTitle africa/,
+    );
+    assert.match(
+      details().querySelector("dialog").textContent,
+      /companion subadult/,
+    );
+    assert.match(details().querySelector("dialog").textContent, /88%\/10%\/2%/);
+    assert.match(
+      details().querySelector("dialog").textContent,
+      /adultsOnly.*insufficient/,
+    );
+    assert.equal(button("confirm").disabled, true);
+    await act(() => {
+      development = true;
+      window.dispatchEvent(new window.Event("hashchange"));
+    });
+    assert.equal(button("confirm").disabled, true);
+    assert.match(
+      details().querySelector("dialog").textContent,
+      /adultsOnly.*insufficient/,
+    );
+    await act(() => {
+      development = false;
+      window.dispatchEvent(new window.Event("hashchange"));
+    });
+    await click("cancel");
+    assert.equal(document.activeElement, button("africa"));
+    await click("europe");
+    const confirmation = details().querySelector("dialog");
+    assert.equal(confirmation.open, true);
+    assert.equal(
+      confirmation.closest(".zoo-ranch-mini-screen"),
+      mini.querySelector(".zoo-ranch-mini-screen"),
+    );
+    assert(
+      confirmation.parentElement.classList.contains("zoo-ranch-study-overlay"),
+    );
+    assert(details().querySelector("header").hasAttribute("inert"));
+    assert(
+      details().querySelector(".zoo-ranch-study-content").hasAttribute("inert"),
+    );
+    assert.equal(document.getElementById("work-area").closest("[inert]"), null);
+    assert.equal(
+      confirmation.querySelector(".zoo-ranch-study-fee").textContent,
+      "balance 20",
+    );
+    assert.equal(
+      confirmation.querySelector(".zoo-ranch-study-duration").textContent,
+      "12 hr",
+    );
+    assert.doesNotMatch(confirmation.textContent, /%|title1/);
+    assert.equal(document.activeElement, button("cancel"));
+    assert.equal(balance(), undefined);
+    assert.equal(button("confirm").disabled, true);
+    assert.match(confirmation.textContent, /term 1.*insufficient/);
+    await act(() => {
+      button("cancel").dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    assert.equal(details().querySelector("dialog"), null);
+    assert.equal(button("europe").closest("[inert]"), null);
+    assert.equal(document.activeElement, button("europe"));
+    assert.equal(local.read().balance, 0);
+    await seed((save) => {
+      save.balance = 55;
+    });
+    await click("europe");
+    await click("confirm");
+    assert.match(details().textContent, /away europe/);
+    assert(history().includes("departed europe/1"));
+    assert.equal(
+      details().querySelector('[role="timer"]').textContent,
+      "12:00:00",
+    );
+    assert.equal(local.read().balance, 35);
+    await click("close");
+    const rowStatus = openDetails.parentElement.querySelector(
+      ".zoo-ranch-roster-position",
+    );
+    assert.equal(rowStatus.textContent, "status");
+    assert.equal(
+      openDetails.parentElement.querySelector('[role="timer"]'),
+      null,
+    );
+    async function waitForStudyReturn() {
+      now = local.read().animals[1].studyTrip.returnAt;
+      await act(() => updateCountdown());
+      await act(async () => {
+        await new Promise(setImmediate);
+        await local.flush();
+      });
+    }
+    await waitForStudyReturn();
+    assert.equal(rowStatus.textContent, "penned");
+    await click(openDetails);
+    assert.deepEqual(
+      history().filter((entry) => entry.endsWith("europe/1")),
+      ["completed europe/1"],
+    );
+    const studyTrait = () =>
+      details().querySelector(
+        ".zoo-ranch-traits > .zoo-ranch-study-trait > strong",
+      );
+    assert.equal(studyTrait().textContent, "title1");
+    assert.equal(studyTrait().title, "badgeChance 10%");
+    assert.doesNotMatch(details().textContent, /badgeChance/);
+    await click("open");
+    await click("europe");
+    assert.equal(
+      details().querySelector(".zoo-ranch-study-fee").textContent,
+      "balance 35",
+    );
+    assert.equal(
+      details().querySelector(".zoo-ranch-study-duration").textContent,
+      "24 hr",
+    );
+    assert.equal(button("confirm").disabled, false);
+    await click("cancel");
+    assert.equal(details().querySelector("dialog"), null);
+    assert.equal(document.activeElement, button("europe"));
+    await click("europe");
+    await click("confirm");
+    assert.equal(local.read().balance, 0);
+    assert.equal(
+      details().querySelector('[role="timer"]').textContent,
+      "24:00:00",
+    );
+    await waitForStudyReturn();
+    assert.equal(studyTrait().textContent, "title2");
+    assert.equal(studyTrait().title, "badgeChance 25%");
+    assert.doesNotMatch(details().textContent, /badgeChance/);
+    await seed((save) => {
+      save.balance = 12;
+      Object.assign(save.animals[1], {
+        size: "large",
+        growthMs: 9 * hour,
+        traits: ["frugal", "wasteful"],
+      });
+    });
+    const badges = details().querySelectorAll(
+      ".zoo-ranch-roster-profile-meta > .zoo-ranch-traits > li > strong",
+    );
+    assert.deepEqual(
+      [...badges].map(({ textContent }) => textContent),
+      ["frugal", "wasteful", "title2"],
+    );
+    assert.equal(badges[0].title, "common · effect frugal");
+    assert.equal(badges[0].parentElement.dataset.benefitRarity, "common");
+    assert.equal(badges[1].title, "effect wasteful");
+    assert.equal(badges[1].parentElement.dataset.benefitRarity, undefined);
+    const redBadges = details().querySelectorAll(
+      ".zoo-ranch-trait-drawback > strong",
+    );
+    assert.deepEqual([...redBadges], [badges[1]]);
+    assert.equal(badges[2], studyTrait());
+    await click("open");
+    await click("africa");
+    assert.match(details().querySelector("dialog").textContent, /companion/);
+    assert.equal(button("confirm").disabled, false);
+    await click("confirm");
+    assert.match(details().textContent, /away africa/);
+    const africaTripRow = [
+      ...details().querySelectorAll(".zoo-ranch-roster-history li"),
+    ].find((entry) => entry.textContent === "departed africa/1");
+    assert(africaTripRow);
+    const returnFocus = button("close");
+    returnFocus.focus();
+    await waitForStudyReturn();
+    const partner = local.read().animals.at(-1);
+    assert.equal(partner.type, "fox");
+    assert.equal(partner.size, "medium");
+    assert.equal(partner.origin, "study");
+    assert.deepEqual(partner.history, []);
+    assert.equal(africaTripRow.textContent, "completed africa/1");
+    assert.deepEqual(
+      history().filter((entry) => entry.endsWith("africa/1")),
+      ["completed africa/1"],
+    );
+    const returnNotice = mini.querySelector(
+      "dialog.zoo-ranch-study-return-dialog",
+    );
+    assert.equal(returnNotice.open, true);
+    assert.equal(
+      returnNotice.parentElement.parentElement,
+      mini.querySelector(".zoo-ranch-pixel"),
+    );
+    assert.equal(
+      document.getElementById(returnNotice.getAttribute("aria-labelledby"))
+        .textContent,
+      "returned",
+    );
+    assert.equal(document.getElementById("work-area").closest("[inert]"), null);
+    assert(mini.querySelector(".zoo-ranch-topbar").hasAttribute("inert"));
+    assert(mini.querySelector(".zoo-ranch-mini-screen").hasAttribute("inert"));
+    const profile = returnNotice.querySelector(
+      ".zoo-ranch-study-return-profile",
+    );
+    assert(
+      profile.querySelector(".zoo-ranch-catalog-cover").style
+        .backgroundPosition,
+    );
+    assert.equal(
+      profile.querySelector("strong").textContent,
+      colorLabel(partner.color, "en"),
+    );
+    assert.match(profile.textContent, new RegExp(catalog.fox.labels.en));
+    const grade = {
+      standard: "standard",
+      creative: "filterRare",
+      gold: "filterTopGrade",
+    }[appearanceGrade(partner.type, partner.color)];
+    assert.deepEqual(
+      [...returnNotice.querySelectorAll("dt, dd")].map(
+        ({ textContent }) => textContent,
+      ),
+      [
+        "returnStage",
+        "subadult",
+        "returnSex",
+        partner.sex,
+        "returnTrait",
+        partner.traits[0],
+        "returnGrade",
+        grade,
+      ],
+    );
+    assert.equal(document.activeElement, button("dismissReturn"));
+    await act(async () => {
+      button("dismissReturn").dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+      await local.flush();
+    });
+    assert.equal(mini.querySelector(".zoo-ranch-study-return-dialog"), null);
+    assert.equal(document.activeElement, returnFocus);
+    await click("open");
+    await click("africa");
+    assert.match(
+      details().querySelector("dialog").textContent,
+      /term 2.*24 hr/,
+    );
+    assert.match(details().querySelector("dialog").textContent, /80%\/16%\/4%/);
+    await click("cancel");
+    await seed((save) => {
+      save.collectedCrowns = 100;
+      save.coatSamples = { fox: 4 };
+      save.balance = 8;
+    });
+    await click("northAmerica");
+    const northAmerica = details().querySelector("dialog");
+    assert.match(northAmerica.textContent, /term 1/);
+    assert.match(northAmerica.textContent, /balance 8.*12 hr/);
+    assert.match(northAmerica.textContent, /coatSamples 4\/1/);
+    assert.match(northAmerica.textContent, /60%\/24.5%\/11%\/4.5%/);
+    assert.match(northAmerica.textContent, /coatBookingHint/);
+    assert.doesNotMatch(northAmerica.textContent, /coatGuarantee/);
+    await seed((save) => {
+      save.balance = 0;
+      Object.assign(save.animals[1], {
+        size: "small",
+        growthMs: 0,
+        traits: ["scholar"],
+      });
+    });
+    assert.match(northAmerica.textContent, /northAmericaAdultsOnly/);
+    await act(() => {
+      development = true;
+      window.dispatchEvent(new window.Event("hashchange"));
+    });
+    assert.match(northAmerica.textContent, /northAmericaAdultsOnly/);
+    assert.equal(button("confirm"), undefined);
+    await seed((save) => {
+      save.balance = 16;
+      Object.assign(save.animals[1], {
+        size: "large",
+        growthMs: 9 * hour,
+        traits: [],
+      });
+    });
+    assert.match(northAmerica.textContent, /balance 8.*12 hr/);
+    assert.match(northAmerica.textContent, /60%\/24.5%\/11%\/4.5%/);
+    assert.equal(button("confirm").disabled, false);
+    await click("confirm");
+    assert.match(details().textContent, /away northAmerica/);
+    assert.equal(local.read().balance, 8);
+    assert.equal(local.read().animals[1].studyTrip.returnAt, now + 12 * hour);
+    await act(() => {
+      development = false;
+      window.dispatchEvent(new window.Event("hashchange"));
+    });
+    const coatReturnFocus = button("close");
+    coatReturnFocus.focus();
+    const previousRandom = Math.random;
+    Math.random = () => 0;
+    try {
+      await waitForStudyReturn();
+    } finally {
+      Math.random = previousRandom;
+    }
+    const coatNotice = mini.querySelector(
+      "dialog.zoo-ranch-study-return-dialog",
+    );
+    assert.equal(coatNotice.open, true);
+    assert.equal(
+      document.getElementById(coatNotice.getAttribute("aria-labelledby"))
+        .textContent,
+      "coatReturned",
+    );
+    const coatCard = document.getElementById(
+      coatNotice.getAttribute("aria-describedby"),
+    );
+    const result = local.read().studyReturns[0];
+    assert.equal(
+      coatCard.querySelector(".zoo-ranch-study-return-profile strong")
+        .textContent,
+      colorLabel(result.color, "en"),
+    );
+    assert(
+      coatCard.querySelector(".zoo-ranch-catalog-cover").style
+        .backgroundPosition,
+    );
+    assert.equal(
+      coatCard.querySelector(".zoo-ranch-study-return-coat-note").textContent,
+      "coatUnchanged",
+    );
+    assert.match(
+      coatCard.textContent,
+      /returnGradestandardcoatGeneBankcoatContribution 1/,
+    );
+    assert.equal(
+      coatCard.querySelector(".zoo-ranch-study-return-catalog"),
+      null,
+    );
+    assert.equal(document.activeElement, button("dismissReturn"));
+    assert(mini.querySelector(".zoo-ranch-mini-screen").hasAttribute("inert"));
+    assert.equal(document.getElementById("work-area").closest("[inert]"), null);
+    assert.equal(local.read().coatSamples.fox, 5);
+    const goldCoat = catalog.fox.colors.find(
+      (color) => appearanceGrade("fox", color) === "gold",
+    );
+    await seed((save) => {
+      save.studyReturns.push({
+        ...result,
+        id: "second-coat-return",
+        color: goldCoat,
+        contribution: 1.5,
+        newCoat: true,
+      });
+    });
+    await click("dismissReturn");
+    assert.equal(coatNotice.open, true);
+    assert.equal(document.activeElement, button("dismissReturn"));
+    assert.equal(coatCard.dataset.appearanceGrade, "gold");
+    assert.equal(
+      coatCard.querySelector(".zoo-ranch-study-return-profile strong")
+        .textContent,
+      colorLabel(goldCoat, "en"),
+    );
+    assert.equal(
+      coatCard.querySelector(".zoo-ranch-study-return-coat-note").textContent,
+      `coatPrevious ${colorLabel(result.color, "en")}`,
+    );
+    assert.match(
+      coatCard.textContent,
+      /coatContribution 1\.5.*coatCatalogAdded/,
+    );
+    await click("dismissReturn");
+    assert.equal(mini.querySelector(".zoo-ranch-study-return-dialog"), null);
+    assert.equal(document.activeElement, coatReturnFocus);
+    await act(() => {
+      development = true;
+      window.dispatchEvent(new window.Event("hashchange"));
+    });
+    await click("open");
+    await click("northAmerica");
+    assert.match(
+      details().querySelector("dialog").textContent,
+      /term 2.*balance 8.*12 hr/,
+    );
+    assert.match(
+      details().querySelector("dialog").textContent,
+      /coatGuarantee/,
+    );
+    assert.match(
+      details().querySelector("dialog").textContent,
+      /coatEditOdds 0%\/85\.89%\/11\.67%\/2\.44%/,
+    );
+    await click("confirm");
+    Math.random = () => 0;
+    try {
+      await waitForStudyReturn();
+    } finally {
+      Math.random = previousRandom;
+    }
+    assert.equal(local.read().animals[1].studyCompleted.northAmerica, 2);
+    assert.equal(local.read().coatSamples.fox, 6);
+    assert.match(
+      mini.querySelector(".zoo-ranch-study-return-dialog").textContent,
+      /coatPrevious/,
+    );
+    await click("dismissReturn");
+    await act(() => {
+      development = false;
+      window.dispatchEvent(new window.Event("hashchange"));
+    });
+    await click("open");
+    await click("northAmerica");
+    assert.match(
+      details().querySelector("dialog").textContent,
+      /northAmericaComplete/,
+    );
+    assert.equal(button("confirm"), undefined);
+    await click("close");
+    await seed((save) => {
+      save.balance = 10;
+      Object.assign(save.animals[1], {
+        size: "medium",
+        growthMs: 3 * hour,
+        traits: ["fortunate"],
+      });
+    });
+    await click("asia");
+    const asia = details().querySelector("dialog");
+    assert.match(asia.textContent, /term 1.*balance 10.*6 hr/);
+    assert.match(asia.textContent, /noTrainableTraits/);
+    assert.doesNotMatch(asia.textContent, /%/);
+    assert.equal(button("confirm").disabled, true);
+    await seed((save) => {
+      save.animals[1].traits = ["hardy", "scholar", "fortunate"];
+    });
+    assert.match(asia.textContent, /rare 15%.*prized 7\.5%.*unchanged 77\.5%/);
+    assert.doesNotMatch(asia.textContent, /hardy|scholar|fortunate/);
+    await seed((save) => {
+      save.animals[1].traits = ["frail", "fortunate"];
+    });
+    assert.match(asia.textContent, /common 100%/);
+    assert.doesNotMatch(asia.textContent, /rare|prized|unchanged/);
+    assert.equal(button("confirm").disabled, false);
+    assert.equal(asia.querySelector("input, select"), null);
+    assert.doesNotMatch(
+      asia.textContent,
+      /frail|hardy|fortunate|traitOdds|noTrainableTraits/,
+    );
+    await click("confirm");
+    assert.match(details().textContent, /away asia/);
+    assert.equal(local.read().balance, 0);
+    assert.deepEqual(local.read().animals[1].traits, ["frail", "fortunate"]);
+    const asiaReward = local.read().animals[1].studyTrip.traitEdit.to;
+    assert.equal(traitRarity(asiaReward), "common");
+    assert.equal(mini.querySelector(".zoo-ranch-study-return-dialog"), null);
+    await waitForStudyReturn();
+    assert.deepEqual(local.read().animals[1].traits, [asiaReward, "fortunate"]);
+    assert.equal(local.read().animals[1].studyCompleted.asia, 1);
+    const asiaReturn = mini.querySelector(".zoo-ranch-study-return-dialog");
+    const returnTraitButtons = () => [
+      ...asiaReturn.querySelectorAll(
+        ".zoo-ranch-study-return-trait > button.zoo-ranch-button",
+      ),
+    ];
+    const tooltipFor = (button) =>
+      document.getElementById(button.getAttribute("aria-describedby"));
+    assert.match(asiaReturn.textContent, /traitReturned.*traitChanged/);
+    const changedTraits = returnTraitButtons();
+    assert.deepEqual(
+      changedTraits.map(({ textContent }) => textContent),
+      ["frail", asiaReward],
+    );
+    assert.deepEqual(
+      changedTraits.map((button) => tooltipFor(button).textContent),
+      ["effect frail", `common · effect ${asiaReward}`],
+    );
+    assert(
+      changedTraits.every(
+        (button) => tooltipFor(button).getAttribute("role") === "tooltip",
+      ),
+    );
+    assert.equal(document.activeElement, button("dismissReturn"));
+    await click(changedTraits[0]);
+    assert.equal(document.activeElement, changedTraits[0]);
+    await seed((save) => {
+      save.studyReturns.push({
+        ...save.studyReturns[0],
+        id: "unchanged-asia-fixture",
+        previousTrait: asiaReward,
+      });
+    });
+    await click("dismissReturn");
+    assert.match(asiaReturn.textContent, /traitUnchanged/);
+    const unchangedTraits = returnTraitButtons();
+    assert.deepEqual(
+      unchangedTraits.map(({ textContent }) => textContent),
+      [asiaReward],
+    );
+    assert.equal(
+      tooltipFor(unchangedTraits[0]).textContent,
+      `common · effect ${asiaReward}`,
+    );
+    await click("dismissReturn");
+    await seed((save) => {
+      Object.assign(save.animals[1], {
+        size: "small",
+        growthMs: 0,
+        traits: ["frail"],
+      });
+    });
+    await click("open");
+    await click("asia");
+    const asiaPreview = details().querySelector("dialog");
+    assert.match(asiaPreview.textContent, /asiaSubadultOnly/);
+    assert.equal(button("confirm"), undefined);
+    await act(() => {
+      development = true;
+      window.dispatchEvent(new window.Event("hashchange"));
+    });
+    assert.match(asiaPreview.textContent, /asiaSubadultOnly/);
+    assert.equal(button("confirm"), undefined);
+    await click("close");
+    await act(() => {
+      development = false;
+      window.dispatchEvent(new window.Event("hashchange"));
+    });
+    await click("shop");
+    await click("shopRules");
+    assert.equal(
+      mini.querySelector(".zoo-ranch-shop-amethyst dd").textContent,
+      "(100)",
+    );
+    assert.deepEqual(
+      [
+        ...mini.querySelectorAll(
+          ".zoo-ranch-shop-odds [data-appearance-grade] dd",
+        ),
+      ].map(({ textContent }) => textContent),
+      ["75.5%", "22%", "2.5%"],
+    );
+    const { initialRanch, ranchSalePrice } = load("ranch-rules");
+    const fixture = breedingFixture(initialRanch, now);
+    await seed((save) => {
+      save.animals = fixture.save.animals;
+      save.collectedCoats = fixture.save.collectedCoats;
+      save.balance = fixture.save.balance;
+    });
+    await click("breeding");
+    assert.equal(balance(), undefined);
+    const [firstParent, secondParent] = mini.querySelectorAll(
+      ".zoo-ranch-parent-select select",
+    );
+    assert.equal(secondParent.disabled, true);
+    const selectParent = (select, id) =>
+      act(() => {
+        select.value = id;
+        select.dispatchEvent(new window.Event("change", { bubbles: true }));
+      });
+    await selectParent(firstParent, fixture.cat.id);
+    assert.equal(secondParent.disabled, false);
+    await selectParent(secondParent, fixture.mate.id);
+    assert.match(
+      mini.querySelector(".zoo-ranch-breeding-terms").textContent,
+      /1\/05:06:00/,
+    );
+    assert.match(mini.querySelector(".zoo-ranch-coat-odds").textContent, /35%/);
+    const breedingRandom = Math.random;
+    Math.random = () => 0;
+    try {
+      await click("startBreeding");
+    } finally {
+      Math.random = breedingRandom;
+    }
+    assert.match(
+      mini.querySelector(".zoo-ranch-breeding").textContent,
+      /breedingQuota 1\/2/,
+    );
+    assert.match(
+      mini.querySelector(".zoo-ranch-breeding").textContent,
+      /breedingPaid 1/,
+    );
+    const job = local.read().breeding[0];
+    assert.equal(document.activeElement.textContent, "breedingJobs");
+    assert.equal(mini.querySelector('[role="timer"]').textContent, "05:06:00");
+    assert.equal(button("claimBirth"), undefined);
+    now = job.readyAt;
+    await act(() => updateCountdown());
+    await click("claimBirth");
+    assert.equal(
+      document.activeElement,
+      mini.querySelector(".zoo-ranch-birth-result"),
+    );
+    const child = local.read().animals.at(-1);
+    assert.equal(child.id, job.child.id);
+    assert.deepEqual(child.traits, []);
+    assert(mini.querySelector(".zoo-ranch-birth-result > .zoo-ranch-sex"));
+    assert.equal(
+      mini.querySelector(".zoo-ranch-birth-result .zoo-ranch-traits"),
+      null,
+    );
+    await click("shop");
+    assert.equal(balance(), "29");
+    assert.equal(button("buy"), undefined);
+    assert.equal(button("sell"), undefined);
+    assert.equal(
+      mini.querySelector(".zoo-ranch-shop-offer .zoo-ranch-traits"),
+      null,
+    );
+    assert.equal(
+      mini.querySelectorAll(".zoo-ranch-shop-offer > .zoo-ranch-sex").length,
+      3,
+    );
+    await click("pasture");
+    assert(mini.querySelector(".zoo-ranch-roster-animal > .zoo-ranch-sex"));
+    await click(roster()[0].parentElement.querySelector(".zoo-ranch-icon"));
+    const traits = details().querySelectorAll(".zoo-ranch-traits > li");
+    assert.equal(traits.length, fixture.cat.traits.length);
+    for (const [index, trait] of [...traits].entries()) {
+      const badge = trait.firstElementChild;
+      const name = fixture.cat.traits[index];
+      const rarity = traitRarity(name);
+      assert.equal(trait.children.length, 1);
+      assert.equal(badge.tagName, "STRONG");
+      assert.equal(badge.textContent, name);
+      assert.equal(trait.dataset.benefitRarity, rarity);
+      assert.equal(
+        badge.title,
+        rarity ? `${rarity} · effect ${name}` : `effect ${name}`,
+      );
+    }
+    await click("close");
+    await click(roster().at(-1).parentElement.querySelector(".zoo-ranch-icon"));
+    assert(
+      details().querySelector(".zoo-ranch-roster-profile > .zoo-ranch-sex"),
+    );
+    assert.equal(details().querySelector(".zoo-ranch-traits"), null);
+    assert.deepEqual(history(), ["bred"]);
+    const offerSale = details().querySelector("button.zoo-ranch-roster-sale");
+    await click(offerSale);
+    assert.equal(document.activeElement, button("confirmSale"));
+    await act(() =>
+      button("confirmSale").dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      ),
+    );
+    assert.equal(document.activeElement, offerSale);
+    assert.equal(local.read().animals.at(-1).id, child.id);
+    await click(offerSale);
+    await click("confirmSale");
+    assert.equal(details(), null);
+    assert.equal(local.read().balance, 29 + ranchSalePrice(child));
+    assert(!local.read().animals.some(({ id }) => id === child.id));
+    assert(local.read().collectedCoats[child.type].includes(child.color));
+    await click(roster()[1].parentElement.querySelector(".zoo-ranch-icon"));
+    await click(details().querySelector("button.zoo-ranch-roster-sale"));
+    await click("confirmSale");
+    assert(!local.read().animals.some(({ type }) => type === "fox"));
+    await click("catalog");
+    assert(button("Fox · viewAppearances"));
+    await seed((save) => {
+      save.starterOffer = { ...bunnyOffer, sex: "female" };
+      save.balance = 6;
+    });
+    await click("shop");
+    const starterButton = starter().querySelector("button");
+    starterButton.focus();
+    await click(starterButton);
+    assert.equal(starter(), null);
+    assert.equal(balance(), "0");
+    assert.equal(document.activeElement, button("shopRules"));
+    await click("catalog");
+    assert.equal(mini.querySelector(".zoo-ranch-catalog-reservation"), null);
+    assert(
+      mini.querySelector(".zoo-ranch-catalog-index > .zoo-ranch-catalog-grid"),
+    );
     await click("back");
     assert.equal(returned, true);
   } finally {
@@ -1488,16 +5986,45 @@ async function verifyViews() {
 }
 
 verifyRules();
+verifyStarterOffer();
+verifyKittenMigration();
+verifyBreedingRules();
+verifyBreedingEconomy();
+verifyRanchHistory();
+verifyStudyRules();
+verifyAfricaStudy();
+verifyAsiaStudy();
+verifyNorthAmericaStudy();
+verifyNorthAmericaCoatGuarantee();
+verifyCrownDrops();
+verifyStageCoinChances();
+verifyDiamondDrops();
+verifyOfflineCoinStageTransitions();
+verifyOfflineCoinRules();
 verifyAppearanceGrades();
+verifySquirrelPricing();
 verifyShopRotation();
 verifyGrowthRules();
 verifyGrowthMigration()
+  .then(verifyOfflineCoinLifecycle)
   .then(verifyTransactions)
+  .then(verifyCapacityMigration)
+  .then(verifyStudyMigration)
+  .then(() => verifyStudyMigration(12))
+  .then(() => verifyStudyMigration(17))
+  .then(verifyAfricaStudyTransactions)
+  .then(verifyNorthAmericaStudyTransactions)
+  .then(verifyNorthAmericaLegacyCoatResults)
+  .then(verifyOfflineCrownLifecycle)
+  .then(verifyStarterTransactions)
+  .then(verifyBreedingTransactions)
+  .then(verifyBreedingLimitTransactions)
+  .then(verifyReservationMigration)
   .then(verifyViews)
   .then(async () => {
     if (process.argv.includes("--published")) await verifyPublished();
     console.log(
-      "Zoo Ranch migration, growth, economy, activity, concurrent saves and mini shop verified.",
+      "Zoo Ranch growth, study trips, breeding, traits, shop sales and concurrent saves verified.",
     );
   })
   .catch((error) => {

@@ -336,6 +336,22 @@ const lower = model.placeSelectPopup(
 assert.equal(lower.opensAbove, false);
 assert.equal(lower.top, 80);
 assert.equal(lower.width, 136);
+const wider = model.placeSelectPopup(
+  { left: 190, top: 40, bottom: 66, width: 96 },
+  viewport,
+  128,
+  184,
+);
+assert.equal(wider.width, 184);
+assert.equal(wider.left + wider.width, 286);
+const widerLimited = model.placeSelectPopup(
+  { left: 95, top: 40, bottom: 66, width: 72 },
+  { ...viewport, width: 176 },
+  128,
+  184,
+);
+assert.equal(widerLimited.width, 160);
+assert.equal(widerLimited.left, 8);
 const upper = model.placeSelectPopup(
   { left: 200, top: 340, bottom: 376, width: 140 },
   viewport,

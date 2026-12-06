@@ -185,12 +185,19 @@ function createClassroomBoard() {
   const locale = PocketHost.locale;
   const chinese = locale.startsWith("zh-");
   const simplified = locale === "zh-CN";
+  const resolvePetName = PocketLanguage.petNameResolver(PocketHost.words.names);
+  App.getPetDisplayName = (pet) => resolvePetName(
+    pet,
+    !pet?.stats?.is_player_family && App.petDefinition?.friends?.includes(pet),
+  );
+  App.petNameHtml = (pet) => App.getPetDisplayName(pet)
+    .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   const translate =
     locale === "en"
       ? (value) => value
       : PocketLanguage.translator(
           PocketHost.words,
-          () => [App.userName, App.petDefinition?.name],
+          () => [App.userName, App.petDefinition?.name, App.getPetDisplayName(App.petDefinition)],
           locale,
         );
   const translateMarkup =
@@ -208,6 +215,21 @@ function createClassroomBoard() {
           locale,
         );
   App.translateText = translate;
+  App.formatPetDialog = (parts, ...values) => {
+    // Translate the template before inserting names, which can contain its wording.
+    const message = translate(parts.join("◆"), { protectExactName: false });
+    let index = 0;
+    return message.replaceAll("◆", () => {
+      const value = values[index++];
+      if (typeof value === "string") return value; // Game-generated markup or text.
+      const name =
+        App.petNameHtml(value) || translate("Unknown", { protectExactName: false });
+      return `<span class="pocket-dialog-pet-name text-transform-none" translate="no">${name}</span>`;
+    });
+  };
+  App.renderPetSpeech = PocketLanguage.petSpeechRenderer(
+    PocketHost.words.reviewed,
+  );
   App.renderStoryText = PocketLanguage.storyRenderer(
     PocketHost.words.reviewed,
     () => [App.userName, App.petDefinition?.name],
@@ -318,6 +340,9 @@ function createClassroomBoard() {
         previousPetStatus.moodLevel === next.moodLevel &&
         previousPetStatus.egg === next.egg &&
         previousPetStatus.name === next.name &&
+        previousPetStatus.nameOrigin === next.nameOrigin &&
+        previousPetStatus.nameParts?.root === next.nameParts?.root &&
+        previousPetStatus.nameParts?.suffix === next.nameParts?.suffix &&
         previousPetStatus.sprite === next.sprite &&
         previousPetStatus.frameSize === next.frameSize &&
         previousPetStatus.stage === next.stage &&
@@ -431,7 +456,7 @@ function createClassroomBoard() {
     stats: "Pet information",
     feeding: "Feeding",
     bath: "Cleaning",
-    care: "Pet care",
+    care: "Pet room",
     activity: "Activities",
     stuff: "Items",
     phone: "Phone",
@@ -505,8 +530,6 @@ function createClassroomBoard() {
         );
       if (locale !== "en" && method === "displayList") {
         for (const item of visible) {
-          if (args[1] === "Care" && item.name === "pet")
-            item.name = translate("Pet the pet");
           if (item.type === "info" && item.name?.includes("<"))
             item.name = translateMarkup(item.name);
           const { name, ellipsisLength = 15 } = item;

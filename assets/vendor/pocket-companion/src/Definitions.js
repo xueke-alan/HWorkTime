@@ -1114,7 +1114,7 @@ App.definitions = (() => {
                         App.pet.playCheeringAnimationIfTrue(wasGhost, () => {
                             App.toggleGameplayControls(true);
                             if(wasGhost){
-                                    App.displayPopup(`${App.petDefinition.name} is no longer an immortal!`);
+                                    App.displayPopup(App.formatPetDialog`${App.petDefinition} is no longer an immortal!`);
                             } else {
                                     App.displayPopup(`Nothing happened!`);
                                 }
@@ -2121,6 +2121,44 @@ App.definitions = (() => {
                 isNew: false,
                 craftingRecipe: ['green tulip', 'hephasto', 'bamboo'],
             },
+            {
+                name: 'Starlight Lamp',
+                image: 'economy-art/starlight-lamp.png',
+                id: 'starlight_lamp',
+                price: 600,
+                onDraw: (lamp) => {
+                    lamp.setImg(
+                        Math.floor(App.time / 650) % 2
+                            ? 'economy-art/starlight-lamp-glow.png'
+                            : 'economy-art/starlight-lamp.png'
+                    );
+                },
+            },
+            {
+                name: 'Stargazing Nook Set',
+                image: 'economy-art/stargazing-nook.png',
+                id: 'stargazing_nook',
+                price: 900,
+                bundleItems: ['stargazing_chair', 'stargazing_telescope', 'stargazing_chart'],
+            },
+            {
+                name: 'Stargazing Chair',
+                image: 'economy-art/stargazing-chair.png',
+                id: 'stargazing_chair',
+                bundleOnly: true,
+            },
+            {
+                name: 'Stargazing Telescope',
+                image: 'economy-art/stargazing-telescope.png',
+                id: 'stargazing_telescope',
+                bundleOnly: true,
+            },
+            {
+                name: 'Stargazing Star Chart',
+                image: 'economy-art/stargazing-chart.png',
+                id: 'stargazing_chart',
+                bundleOnly: true,
+            },
         ],
 
         /* SHELL BACKGROUNDS */
@@ -2851,7 +2889,8 @@ App.definitions = (() => {
                     const rewardAmount = 10;
                     App.pet.stats.gold += 200;
                     App.addNumToObject(App.pet.inventory.food, rewardFoodName, rewardAmount);
-                    App.displayPopup(`You've received $200 and <br>${App.getFoodCSprite(rewardFoodInfo.sprite)}<br> <b>${rewardFoodName}</b> <small>x${rewardAmount}</small>`);
+                    const foodLabel = App.translateText(rewardFoodName, { protectExactName: false });
+                    App.displayPopup(`You've received $200 and <br>${App.getFoodCSprite(rewardFoodInfo.sprite)}<br> <b>${foodLabel}</b> <small>x${rewardAmount}</small>`);
                 }
             },
             camera_cook_x_times: {
@@ -2865,7 +2904,8 @@ App.definitions = (() => {
                     const rewardAmount = 5;
                     App.pet.stats.gold += 200;
                     App.addNumToObject(App.pet.inventory.food, rewardFoodName, rewardAmount);
-                    App.displayPopup(`You've received $200 and <br>${App.getFoodCSprite(rewardFoodInfo.sprite)}<br> <b>${rewardFoodName}</b> <small>x${rewardAmount}</small>`);
+                    const foodLabel = App.translateText(rewardFoodName, { protectExactName: false });
+                    App.displayPopup(`You've received $200 and <br>${App.getFoodCSprite(rewardFoodInfo.sprite)}<br> <b>${foodLabel}</b> <small>x${rewardAmount}</small>`);
                 }
             },
             reach_max_skill_expression: {
@@ -3012,8 +3052,8 @@ App.definitions = (() => {
                 checkProgress: () => App.getRecord('times_won_image_puzzle_minigame') >= 5,
                 advance: (amount) => App.addRecord('times_won_image_puzzle_minigame', amount),
                 getReward: () => {
-                    App.pet.stats.gold += 500;
-                    App.displayPopup(`You've received $500!`);
+                    App.pet.stats.gold += 250;
+                    App.displayPopup(`You've received $250!`);
                 }
             },
             perfect_minigame_islandcollector_win_x_times: {
@@ -3378,7 +3418,8 @@ App.definitions = (() => {
                 duration: App.constants.ONE_HOUR * 2.5,
                 isNew: false,
                 type: 'job',
-                payAmount: 100,
+                payAmount: 225,
+                previousPayAmount: 100,
                 onVisualize: Activities.officeWork,
                 onEnd: function(){
                     App.handlers.finalize_work(this);
@@ -3394,7 +3435,8 @@ App.definitions = (() => {
                 skillDescription: 'Requires high <b>Logic</b> skill',
                 isNew: false,
                 type: 'job',
-                payAmount: 225,
+                payAmount: 325,
+                previousPayAmount: 225,
                 onVisualize: Activities.teacherClassroomWork,
                 onEnd: function(){
                     App.handlers.finalize_work(this);
@@ -3410,7 +3452,8 @@ App.definitions = (() => {
                 skillDescription: 'Requires high <b>Endurance</b> skill',
                 isNew: false,
                 type: 'job',
-                payAmount: 200,
+                payAmount: 270,
+                previousPayAmount: 200,
                 onVisualize: Activities.bodyBuilderWork,
                 onEnd: function(){
                     App.handlers.finalize_work(this);

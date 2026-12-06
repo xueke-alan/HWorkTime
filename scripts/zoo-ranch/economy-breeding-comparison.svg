@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 338" role="img" aria-labelledby="title desc">
+  <title id="title">幼崽即售净收益，现行与建议比较</title>
+  <desc id="desc">每胎净收益以金币计。普通猫 2 到 2，普通蝙蝠 17 到 8，普通狼 37 到 8，金色狼 71 到 14。无特性，已扣繁育费。</desc>
+  <style>
+    text { fill: #182734; font: 14px "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+    .title { font-weight: 600; font-size: 20px; }
+    .axis { fill: #4a5c68; font-size: 12px; }
+    .current { fill: #5a6875; }
+    .candidate { fill: #0d7867; }
+    .grid { stroke: #dae2e7; }
+  </style>
+  <rect width="760" height="338" fill="#fff" />
+  <text x="24" y="34" class="title">每胎即售净收益（金币）</text>
+  <rect x="24" y="49" width="16" height="8" rx="2" class="current" />
+  <text x="47" y="59" class="axis">现行</text>
+  <rect x="106" y="49" width="16" height="8" rx="2" class="candidate" />
+  <text x="129" y="59" class="axis">建议</text>
+  <path class="grid" d="M160 74v230 M230 74v230 M300 74v230 M370 74v230 M440 74v230 M510 74v230 M580 74v230 M650 74v230" fill="none" />
+  <g text-anchor="end">
+    <text x="144" y="105">普通猫</text>
+    <text x="144" y="162">普通蝙蝠</text>
+    <text x="144" y="219">普通狼</text>
+    <text x="144" y="276">金色狼</text>
+  </g>
+  <g class="current">
+    <rect x="160" y="86" width="14" height="11" rx="2" />
+    <rect x="160" y="143" width="119" height="11" rx="2" />
+    <rect x="160" y="200" width="259" height="11" rx="2" />
+    <rect x="160" y="257" width="497" height="11" rx="2" />
+  </g>
+  <g class="candidate">
+    <rect x="160" y="103" width="14" height="11" rx="2" />
+    <rect x="160" y="160" width="56" height="11" rx="2" />
+    <rect x="160" y="217" width="56" height="11" rx="2" />
+    <rect x="160" y="274" width="98" height="11" rx="2" />
+  </g>
+  <g>
+    <text x="181" y="96">2</text><text x="181" y="113">2</text>
+    <text x="286" y="153">17</text><text x="223" y="170">8</text>
+    <text x="426" y="210">37</text><text x="223" y="227">8</text>
+    <text x="664" y="267">71</text><text x="265" y="284">14</text>
+  </g>
+  <g class="axis" text-anchor="middle">
+    <text x="160" y="324">0</text><text x="230" y="324">10</text>
+    <text x="300" y="324">20</text><text x="370" y="324">30</text>
+    <text x="440" y="324">40</text><text x="510" y="324">50</text>
+    <text x="580" y="324">60</text><text x="650" y="324">70</text>
+  </g>
+</svg>

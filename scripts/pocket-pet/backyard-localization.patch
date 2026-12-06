@@ -1,0 +1,66 @@
+--- a/assets/vendor/pocket-companion/src/Activities.js
++++ b/assets/vendor/pocket-companion/src/Activities.js
+@@ -3068,7 +3068,7 @@
+                             delete animalDef.nameParts;
+                         }
+                         onEndFn?.();
+-                        App.displayPopup(`Name set to ${App.petNameHtml(animalDef)}!`);
++                        App.displayPopup(App.formatPetDialog`Name set to ${animalDef}!`);
+                     }
+                 },
+                 {
+@@ -3202,7 +3202,7 @@
+                     onclick: () => {
+                         return App.displayList([
+                             ...App.animals.list.map(animalDef => ({
+-                                name: `${animalDef.getFullCSprite()}${App.petNameHtml(animalDef)}`,
++                                name: App.formatPetDialog`${animalDef.getFullCSprite()}${animalDef}`,
+                                 onclick: () => {
+                                     return App.displayList([
+                                         {
+@@ -3250,7 +3250,7 @@
+                                         {
+                                             name: `<span style="color: red;">Release</span>`,
+                                             onclick: () => {
+-                                                return App.displayConfirm(`Are you sure you want release ${App.petNameHtml(animalDef)} back into the wild?`, [
++                                                return App.displayConfirm(App.formatPetDialog`Are you sure you want release ${animalDef} back into the wild?`, [
+                                                     {
+                                                         name: 'yes',
+                                                         onclick: async () => {
+@@ -3271,7 +3271,7 @@
+                                                             App.toggleGameplayControls(false, previousController);
+                                                             App.pet.stopScriptedState();
+ 
+-                                                            App.displayPopup(`${App.petNameHtml(animalDef)} has been released back into the wild.`, 4000);
++                                                            App.displayPopup(App.formatPetDialog`${animalDef} has been released back into the wild.`, 4000);
+                                                             App.animals.list.splice(
+                                                                 App.animals.list.indexOf(animalDef),
+                                                                 1
+@@ -7792,7 +7792,7 @@
+                         <br><br>
+                         ${leavingAnimals.map(animalDef => (`
+                             <span style="color: red;">
+-                                ${animalDef.getFullCSprite()}${App.petNameHtml(animalDef)}
++                                ${App.formatPetDialog`${animalDef.getFullCSprite()}${animalDef}`}
+                             </span>
+                         `)).join('<br>')}
+                     `,
+--- a/assets/vendor/pocket-companion/src/App.js
++++ b/assets/vendor/pocket-companion/src/App.js
+@@ -3035,13 +3035,15 @@
+         popup.style["z-index"] = 3;
+         popup.style["background"] = "var(--background-c)";
+         popup.close = () => {
++            if (!popup.isConnected) return;
++            clearTimeout(closeTimer);
+             popup.remove();
+             if (onEndFn) {
+                 onEndFn();
+             }
+         };
+         UI.attachScrollableIndicator(popup);
+-        setTimeout(() => {
++        const closeTimer = setTimeout(() => {
+             popup.close();
+         }, ms || 2000);
+         document.querySelector(".screen-wrapper").appendChild(popup);

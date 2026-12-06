@@ -1,0 +1,88 @@
+--- a/assets/vendor/pocket-companion/src/Activities.js
++++ b/assets/vendor/pocket-companion/src/Activities.js
+@@ -2080,9 +2080,11 @@
+         scene = App.scene.emptyOutside,
+         decorators,
+         id,
++        confirmExit,
+     } = {}){
+         const tempId = App.handlers.getOutsideActivityId(id);
+         let currentActivityIndex = App.temp[tempId] ?? 1;
++        const homeActivity = activities.find(activity => activity.isHome);
+ 
+         App.setScene({
+             ...scene,
+@@ -2177,11 +2179,15 @@
+ 
+         const onEnter = () => {
+             const currentActivity = activities[currentActivityIndex];
+-            if(!currentActivity.skipUnloading) onEnd();
+-            // offset by 1
+-            App.temp[tempId] = currentActivityIndex + 1;
+-            currentActivity.onEnter?.();
+-            setTimeout(() => App.playSound('resources/sounds/ui_click_03.ogg', true));
++            const enter = () => {
++                if(!currentActivity.skipUnloading) onEnd();
++                // offset by 1
++                App.temp[tempId] = currentActivityIndex + 1;
++                currentActivity.onEnter?.();
++                setTimeout(() => App.playSound('resources/sounds/ui_click_03.ogg', true));
++            };
++            if(currentActivity === homeActivity && confirmExit) confirmExit(enter);
++            else enter();
+         }
+ 
+         const updateSelectedActivity = (offset = 1) => {
+@@ -2244,8 +2250,12 @@
+         editDisplay.querySelector('#left').onclick = () => updateSelectedActivity(-1);
+         editDisplay.querySelector('#apply').onclick = () => onEnter();
+         editDisplay.querySelector('#cancel').onclick = () => {
+-            onEnd();
+-            activities.find(a => a.isHome)?.onEnter?.();
++            const leave = () => {
++                onEnd();
++                homeActivity?.onEnter?.();
++            };
++            if(confirmExit) confirmExit(leave);
++            else leave();
+         };
+         editDisplay.querySelector('#list').onclick = () => displayActivityList();
+     }
+--- a/assets/vendor/pocket-companion/src/app/handlers.js
++++ b/assets/vendor/pocket-companion/src/app/handlers.js
+@@ -3965,12 +3965,25 @@
+     open_devil_town_activity_list: function (noIndexReset) {
+         const id = "devilTown";
+ 
+-        if (!noIndexReset) App.temp[App.handlers.getOutsideActivityId(id)] = 1;
++        // The activity picker uses a one-based index. Gathering is stop 2.
++        if (!noIndexReset) App.temp[App.handlers.getOutsideActivityId(id)] = 2;
++
++        let exitConfirmation;
++        const confirmExit = (leave) => {
++            if (exitConfirmation?.isConnected) return;
++            exitConfirmation = App.displayConfirm(
++                "Leave the Underworld? Re-entering costs 1 ticket.",
++                [
++                    { name: "Leave Underworld", onclick: leave },
++                    { name: "cancel", class: "back-btn", onclick: () => {} },
++                ],
++            );
++        };
+ 
+         return Activities.goToActivities({
+             activities: [
+                 {
+-                    name: "Overworld Entrance",
++                    name: "Underworld Exit",
+                     image: "resources/img/misc/activity_building_devil_home.png",
+                     onEnter: () => App.handlers.open_underworld_menu(),
+                     isHome: true,
+@@ -4003,6 +4016,7 @@
+             floorImage: "resources/img/misc/devil_walkway_02.png",
+             scene: App.scene.devil_town_exterior,
+             id,
++            confirmExit,
+         });
+     },
+     open_underworld_menu: function () {

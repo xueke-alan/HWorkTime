@@ -1,9 +1,10 @@
 {
   "name": "hworktime",
-  "version": "4.49.0",
+  "version": "4.53.0",
   "private": true,
   "description": "HWorkTime on GitHub Pages",
   "scripts": {
+    "start": "pnpm run prepare:site && pnpm run preview:site",
     "check:app-bridge": "node scripts/verify/workspace/verify-app-bridge.cjs",
     "check:summary-pet": "node scripts/verify/workspace/verify-summary-pet.cjs",
     "check:top-pets": "node scripts/verify/workspace/verify-top-pets.cjs",

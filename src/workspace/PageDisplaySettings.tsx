@@ -8,7 +8,6 @@ import {
   type PetSpecies,
 } from "./pixelpets/cat-live.js";
 import { updateSummaryPet, useSummaryPet } from "./pixelpets/summary-pet-state";
-import TopPetSettings from "./top-pets/TopPetSettings";
 
 const currentOvertimeApplication = () =>
   WorkTimeApp.services.preferences.page.state.overtimeApplicationEnabled !==
@@ -161,11 +160,6 @@ export default function PageDisplaySettings() {
           ) : (
             <div className="page-settings-body settings-pane-content">
               <SummaryPetSettings title={t("settings.summaryPet")} />
-              <hr
-                className="settings-content-divider"
-                data-sidebar-motion-group=""
-              />
-              <TopPetSettings />
             </div>
           )}
         </section>

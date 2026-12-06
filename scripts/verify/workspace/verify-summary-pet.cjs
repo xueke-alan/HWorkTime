@@ -161,6 +161,8 @@ async function verifyPet() {
   let breedPixels;
   let coatBlits = 0;
   let stageCoatCells = 0;
+  let currentBehavior;
+  let stretchTop = Infinity;
   const coatPixels = new WeakMap();
   let snowDraws = 0;
   let mochiMiddle;
@@ -278,6 +280,19 @@ async function verifyPet() {
                 );
                 assert.equal(target.imageSmoothingEnabled, false);
                 coatBlits++;
+                if (currentBehavior === "big stretch~") {
+                  const [x, y] = args;
+                  const top =
+                    matrix.f +
+                    matrix.b * x +
+                    matrix.d * y +
+                    Math.min(0, matrix.b * source.width);
+                  assert(
+                    top >= 0,
+                    "The canvas contains the stretching cat's head",
+                  );
+                  stretchTop = Math.min(stretchTop, top / canvas.height);
+                }
                 if (pixels.some((pixel) => pixel.endsWith(":rgb(22,24,28)")))
                   dogDraws++;
                 if (breedPixels) breedPixels.push(...pixels);
@@ -400,7 +415,6 @@ async function verifyPet() {
     "../../ApplicationTheme": { useLanguage: () => "en" },
     "../ApplicationTheme": { useLanguage: noop },
     "antd/es/radio": {},
-    "./top-pets/TopPetSettings": () => null,
     "../components/Select": ({ options, onChange, ...props }) =>
       createElement(
         "select",
@@ -463,7 +477,10 @@ async function verifyPet() {
       module.exports.createCat = (element, options) => {
         const renderer = renderCat(element, {
           ...options,
-          onBehavior: (behavior) => behaviors.add(behavior),
+          onBehavior(behavior) {
+            currentBehavior = behavior;
+            behaviors.add(behavior);
+          },
           onFeeding(active) {
             feeding = active;
             options.onFeeding(active);
@@ -594,7 +611,12 @@ async function verifyPet() {
     );
   function pointer(
     type,
-    { target = workBody, x = center(), y = centerY(), kind = "touch" } = {},
+    {
+      target = button().dataset.species === "cat" ? button() : workBody,
+      x = center(),
+      y = centerY(),
+      kind = "touch",
+    } = {},
   ) {
     const message = new window.MouseEvent(type, {
       bubbles: true,
@@ -654,7 +676,7 @@ async function verifyPet() {
         parseFloat(button().style.width) < 50,
     );
     assert.equal(window.getComputedStyle(stage()).pointerEvents, "none");
-    assert.equal(window.getComputedStyle(button()).pointerEvents, "none");
+    assert.equal(window.getComputedStyle(button()).pointerEvents, "auto");
     assert.equal(window.getComputedStyle(button()).outline, "none");
 
     const originalStage = stage();
@@ -667,6 +689,31 @@ async function verifyPet() {
       assert.equal(canvasBounds().bottom, footerTop);
     }
     assert(draws > beforeViewChanges, "The pet keeps animating across views");
+    const footerTrack = canvasBounds();
+    const beforeSidebarChanges = draws;
+    for (const [page, place, running] of [
+      ["opening import", "left", true],
+      ["import", "left", false],
+      ["record details", "right", false],
+      ["returning to overview", "center", true],
+      ["overview", "center", false],
+    ]) {
+      cards.dataset.leftPlace = place;
+      cards.toggleAttribute("inert", place !== "center");
+      viewport.toggleAttribute("data-left-running", running);
+      await flush(55);
+      assert.equal(stage(), originalStage, `${page} keeps the existing pet`);
+      assert.equal(
+        stage().hidden,
+        false,
+        `The pet stays visible during ${page}`,
+      );
+      assert.deepEqual(canvasBounds(), footerTrack);
+    }
+    assert(
+      draws > beforeSidebarChanges,
+      "Sidebar navigation keeps painting the pet",
+    );
     metric.remove();
     await flush();
     assert.equal(
@@ -728,6 +775,9 @@ async function verifyPet() {
     let coveredClicks = 0;
     coveredAction.addEventListener("click", () => coveredClicks++);
     const heartCount = hearts().childElementCount;
+    pointer("pointerdown", { target: workBody, kind: "mouse" });
+    pointer("pointerup", { target: workBody, kind: "mouse" });
+    assert.equal(hearts().childElementCount, heartCount);
     pointer("pointerdown", { target: coveredLabel, kind: "mouse" });
     await flush(500);
     pointer("pointerup", { target: coveredLabel, kind: "mouse" });
@@ -759,17 +809,27 @@ async function verifyPet() {
       "Petting writes no progress",
     );
 
+    for (const kind of ["mouse", "touch"]) {
+      const count = hearts().childElementCount;
+      pointer("pointerdown", { kind });
+      pointer("pointerup", { kind });
+      event(button(), "click", { detail: 1 });
+      assert.equal(hearts().childElementCount, count + 1, `${kind} pets once`);
+    }
     pointer("pointerdown");
-    pointer("pointerup");
-    assert.equal(hearts().childElementCount, 2, "A short touch pets the cat");
-    pointer("pointerdown");
-    event(workBody, "contextmenu", { button: 2 });
+    const contextMenu = new window.MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+    });
+    act(() => button().dispatchEvent(contextMenu));
+    assert(contextMenu.defaultPrevented);
     await flush(500);
     pointer("pointerup");
     assert(placement(), "Holding the cat starts fish placement");
     assert.equal(
       hearts().childElementCount,
-      2,
+      3,
       "Holding does not count as a click",
     );
     keyboard(placement(), "Escape");
@@ -855,13 +915,16 @@ async function verifyPet() {
       ["got it! ♥", "almost!", "annoyed!", "✨ rare! ✨"].some((behavior) =>
         behaviors.has(behavior),
       );
-    for (let i = 0; i < 5000 && !(butterfly && pounced()); i++) {
+    const stretched = () =>
+      stretchTop < 0.1 && currentBehavior !== "big stretch~";
+    for (let i = 0; i < 5000 && !(butterfly && pounced() && stretched()); i++) {
       const before = ellipses;
       await flush(40);
       butterfly ||= ellipses - before >= 5;
     }
     assert(butterfly, "A timed butterfly visit paints the original wings");
     assert(pounced(), "The cat attempts to catch a visiting butterfly");
+    assert(stretched(), "The cat completes a visible upward stretch");
     assert.equal(save().coat, "Calico");
 
     act(() => react.unmount());
@@ -894,6 +957,14 @@ async function verifyPet() {
     assert.equal(
       petPreferences.querySelector("h3").id,
       "summaryPetSettingsTitle",
+    );
+    assert.deepEqual(
+      [
+        ...petPreferences
+          .closest("#morePetSettings")
+          .querySelectorAll("h3, hr"),
+      ].map(({ id }) => id),
+      ["summaryPetSettingsTitle"],
     );
     assert.equal(petPreferences.querySelectorAll("select").length, 2);
     assert.equal(petPreferences.querySelectorAll("label, button").length, 0);
@@ -974,7 +1045,7 @@ async function verifyPet() {
     pointer("pointerdown", { x: grabX, y: grabY, kind: "mouse" });
     assert(
       !button().hasPointerCapture(1),
-      "A click stays with the page target",
+      "A press captures the pointer only after dragging starts",
     );
     await flush(80);
     assert(
@@ -1173,6 +1244,7 @@ async function verifyPet() {
     await flush();
     assert.equal(save().species, "dog");
     assert.equal(button().getAttribute("aria-label"), "pixelpets.dog");
+    assert.equal(window.getComputedStyle(button()).pointerEvents, "none");
     assert(dogDraws > 0, "The official Black Lab sprite is rendered");
     const contextsBeforeDogSound = audio.contexts.length;
     const officialBreeds = [
@@ -1466,6 +1538,7 @@ function verifyPublished() {
   assert(published.includes("overtimeApplicationEnabledLabel"));
   assert(published.includes("summaryCatCoat"));
   assert(published.includes("morePetSettingsTab"));
+  assert.doesNotMatch(published, /topPetSettingsTitle|toggleTopPets/);
   assert(published.includes("summaryDogBreed"));
   assert(published.includes("summary-pet-pickers"));
   assert(!published.includes("summaryPetWeather"));
@@ -1511,19 +1584,24 @@ function verifyPublished() {
     css.match(/\.summary-pet-trigger\s*\{([^}]+)/)?.[1] ?? "";
   assert.match(triggerStyle, /outline:\s*(?:none|0)/);
   assert.match(triggerStyle, /pointer-events:\s*none/);
+  assert.match(
+    css,
+    /\.summary-pet-trigger\[data-species=(?:"cat"|cat)\]\s*\{[^}]*pointer-events:\s*auto/,
+  );
   assert(!css.includes("summary-pet-settings"));
   assert(css.includes("summary-pet-placement"));
   assert.match(
     css,
-    /\.summary-pet,\s*\.top-pets-layer\s*>\s*:is\(\.top-pet-sprite,\s*\.top-pet-ball\)\s*\{[^}]*--workspace-pet-fade:\s*(?:240ms|\.24s)[^}]*transition:[^}]*opacity/,
-    "the summary pet, sprites and ball share the published opacity transition",
+    /\.summary-pet,\s*\.top-pets-layer\s*>\s*\.top-pet-ball\s*\{[^}]*--workspace-pet-fade:\s*(?:240ms|\.24s)[^}]*transition:[^}]*opacity/,
+    "the summary pet and ball share the published opacity transition",
   );
   assert.match(
     css,
-    /\.workspace\.is-game-expanded\s+\.summary-pet,\s*body:has\(\.workspace\.is-game-expanded\)\s*>\s*\.top-pets-layer\s*>\s*:is\(\.top-pet-sprite,\s*\.top-pet-ball\)\s*\{[^}]*opacity:\s*0/,
-    "the published workspace expansion fades the individual sprites and ball",
+    /\.workspace\.is-game-expanded\s+\.summary-pet,\s*body:has\(\.workspace\.is-game-expanded\)\s*>\s*\.top-pets-layer\s*>\s*\.top-pet-ball\s*\{[^}]*opacity:\s*0/,
+    "workspace expansion fades the summary pet and the ball",
   );
   const petLayer = css.match(/\.summary-pet\{[^}]*?z-index:\s*(\d+)/);
+  assert.match(css, /\.summary-pet\s*\{[^}]*pointer-events:\s*none/);
   const dividerLayer = css.match(
     /\.workspace-column-divider\{[^}]*?z-index:\s*(\d+)/,
   );

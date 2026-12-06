@@ -36,6 +36,10 @@ function offlineShell(root, { published = false, version, fileModules } = {}) {
     "assets/icons/hworktime-wordmark.svg",
     "assets/images/zoo-ranch/coin.png",
     "assets/images/zoo-ranch/spark.png",
+    "assets/images/zoo-ranch/amethyst.png",
+    "assets/images/zoo-ranch/amethyst-spark.png",
+    "assets/images/zoo-ranch/diamond.png",
+    "assets/images/zoo-ranch/diamond-spark.png",
   ]);
   for (const page of ["index.html", "tools/convert-backup.html"]) {
     entries.add(page);

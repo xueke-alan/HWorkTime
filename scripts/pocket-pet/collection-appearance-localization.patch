@@ -1,0 +1,93 @@
+--- a/assets/vendor/pocket-companion/src/app/handlers.js
++++ b/assets/vendor/pocket-companion/src/app/handlers.js
+@@ -1702,7 +1702,7 @@
+                     },
+                 },
+                 {
+-                    name: `Change Theme`,
++                    name: App.translateText("Change Theme", { protectExactName: false }),
+                     onclick: () => {
+                         const newThemes = [];
+                         return App.displayList(
+@@ -1712,15 +1712,21 @@
+                                         newThemes.includes(b) -
+                                         newThemes.includes(a),
+                                 )
+-                                .map((themeName) => ({
+-                                    name: `${themeName.replace("color ", "")} ${newThemes.includes(themeName) ? App.getBadge("new!") : ""}`,
+-                                    // class: `theme-${themeName}`,
+-                                    onclick: () => {
+-                                        App.settings.theme = themeName;
+-                                        App.applySettings();
+-                                        return true;
+-                                    },
+-                                })),
++                                .map((themeName) => {
++                                    const label = App.translateText(
++                                        themeName.replace("color ", ""),
++                                        { protectExactName: false },
++                                    );
++                                    return {
++                                        name: `${label} ${newThemes.includes(themeName) ? App.getBadge("new!") : ""}`,
++                                        // class: `theme-${themeName}`,
++                                        onclick: () => {
++                                            App.settings.theme = themeName;
++                                            App.applySettings();
++                                            return true;
++                                        },
++                                    };
++                                }),
+                         );
+                     },
+                 },
+@@ -2196,7 +2202,10 @@
+                 ondblclick: () => {
+                     if (!App.isTester()) return;
+ 
+-                    if (confirm("Set this as main character?")) {
++                    const question = App.translateText("Set this as main character?", {
++                        protectExactName: false,
++                    });
++                    if (confirm(question)) {
+                         App.petDefinition.sprite = char;
+                         App.save();
+                         setTimeout(() => window.location.reload(), 1000);
+@@ -3035,7 +3044,7 @@
+                     },
+                 },
+                 {
+-                    name: `collection`,
++                    name: App.translateText("collection", { protectExactName: false }),
+                     onclick: () => {
+                         App.handlers.open_character_collection();
+                         return true;
+@@ -3753,12 +3762,13 @@
+             )
+             .sort((a, b) => b.isNew - a.isNew)
+             .map((current) => {
++                const label = App.translateText(current.name, { protectExactName: false });
+                 return {
+                     name: `
+                         <img style="box-shadow: inset 0 0 0 100vw #0000009e;" src="${App.checkResourceOverride(current.image)}"></img>
+                         ${current.isNew ? App.getBadge("new!") : ""}
+                         <div>
+-                            ${current.name}
++                            ${label}
+                         </div>
+                     `,
+                     onclick: () => {
+@@ -3781,12 +3791,13 @@
+             .map((key) => ({ ...App.definitions.decoration_overlay[key], key }))
+             .sort((a, b) => b.isNew - a.isNew)
+             .map((current) => {
++                const label = App.translateText(current.name, { protectExactName: false });
+                 return {
+                     name: `
+                         <img style="box-shadow: inset 0 0 0 100vw #0000009e;" src="${App.checkResourceOverride(current.assets[0])}"></img>
+                         ${current.isNew ? App.getBadge("new!") : ""}
+                         <div>
+-                            ${current.name}
++                            ${label}
+                         </div>
+                     `,
+                     onclick: () => {

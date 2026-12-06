@@ -1,0 +1,556 @@
+--- a/assets/vendor/pocket-companion/src/App.js
++++ b/assets/vendor/pocket-companion/src/App.js
+@@ -362,7 +362,12 @@
+             .loadStats(restored.pet ?? {})
+             .loadAccessories(loadedData.accessories);
+ 
+-        if (!restored.pet) App.petDefinition.stats.egg_hatch_at = null;
++        if (!restored.pet) {
++            App.petDefinition.stats.egg_hatch_at = null;
++            PocketPetOffline.initializeEvolution(App.petDefinition, App.settings);
++        }
+ 
++        for (const sprite of restored.evolvedSprites ?? [])
++            App.handlers.add_active_pet_to_collection(sprite);
+         App.pet = App.createActivePet(App.petDefinition, {
+             state: "",
+@@ -1112,7 +1117,7 @@
+         }
+ 
+         // automatic birthday
+-        if (App.settings.automaticAging) {
++        if (App.settings.automaticAging && !App.temp.savingFortune) {
+             const nextAutomaticBirthday =
+                 App.petDefinition.getNextAutomaticBirthdayDate();
+             if (moment().isAfter(nextAutomaticBirthday)) {
+@@ -2314,6 +2319,10 @@
+         pRandom.load();
+         return pet;
+     },
++    offspringShape: function (parentA, parentB) {
++        return PocketPetOffline.offspringShape(parentA, parentB) ??
++            PetDefinition.getOffspringSprite(parentA, parentB);
++    },
+     getPetDefFromParents: function (parentA, parentB) {
+         // parents are petDefinition
+         // parentA is the main parent
+@@ -2324,11 +2333,12 @@
+         parentB.stats.is_player_family = true;
+ 
+         // new pet
+-        const sprite = PetDefinition.getOffspringSprite(parentA, parentB);
++        const sprite = App.offspringShape(parentA, parentB);
+         const newPetDefinition = new PetDefinition({
+             ...getRandomNameFields(),
+             sprite,
+-        }).setStats({ is_egg: true, is_ghost: parentB.stats.is_ghost });
++        }).setStats({ is_egg: true, egg_hatch_at: null, is_ghost: parentB.stats.is_ghost });
++        PocketPetOffline.initializeEvolution(newPetDefinition, App.settings);
+         if (parentA.traits?.length) {
+             newPetDefinition.traits = [randomFromArray(parentA.traits)];
+         }
+@@ -2348,6 +2358,7 @@
+     minimalizePetDef: function (petDef) {
+         return {
+             sprite: petDef.sprite,
++            petId: petDef.petId,
+             ...getPetNameFields(petDef),
+             birthday: petDef.birthday,
+             accessories: petDef.accessories || [],
+@@ -2428,6 +2439,7 @@
+             ...getRandomNameFields(),
+             sprite: randomFromArray(PET_BABY_CHARACTERS),
+         }).setStats({ is_egg: true, egg_hatch_at: null });
++        PocketPetOffline.initializeEvolution(App.petDefinition, App.settings);
+ 
+         App.petDefinition.inventory = lastPet.inventory;
+         App.petDefinition.stats.gold = lastPet.stats.gold;
+@@ -3795,7 +3807,7 @@
+ 
+         return mainData;
+     },
+-    save: function (noIndicator) {
++    save: function (noIndicator, confirmed = false) {
+         const IS_SAVING_DISABLED = false;
+ 
+         if (IS_SAVING_DISABLED) {
+@@ -3820,7 +3832,8 @@
+         const savingData = [];
+         const setItem = (key, value) => savingData.push([key, value]);
+ 
+-        setItem("pet", App.pet.serializeStats());
++        const pet = App.pet.serializeStats();
++        setItem("pet", pet);
+         setItem("settings", App.settings);
+         setItem("last_time", Date.now());
+         setItem("user_id", App.userId);
+@@ -3861,13 +3874,25 @@
+         if (!savingData?.length) {
+             return;
+         }
+-        window.idbKeyval
+-            ?.setMany(savingData)
+-            .then(() => (App.temp.lastSaved = App.time))
+-            .catch((e) => {
+-                setTimeout(() => (App.temp.lastSaved = App.time), 5000);
+-                console.error(e);
+-            });
++        const fortune = App.temp.savingFortune;
++        const rollbackPet = !confirmed && fortune && (fortune.pet === App.petDefinition ? {
++            ...pet,
++            [fortune.field]: fortune.previous,
++            stats: {
++                ...pet.stats,
++                gold: pet.stats.gold + fortune.goldSpent,
++                current_fun: pet.stats.current_fun - fortune.funGained,
++            },
++        } : pet);
++        const saving = window.idbKeyval?.setMany(savingData, confirmed, rollbackPet).then(() => {
++            App.temp.lastSaved = App.time;
++            return true;
++        });
++        if (confirmed) return saving;
++        saving?.catch((e) => {
++            setTimeout(() => (App.temp.lastSaved = App.time), 5000);
++            console.error(e);
++        });
+     },
+     load: async function () {
+         let hasLoadError = false;
+--- a/assets/vendor/pocket-companion/src/Pet.js
++++ b/assets/vendor/pocket-companion/src/Pet.js
+@@ -530,6 +530,7 @@
+             this.stats.is_egg = false;
+             delete this.stats.egg_hatch_at;
+             this.petDefinition.birthday = this.petDefinition.lastBirthday = new Date();
++            PocketPetOffline.syncEvolutionFate(this.petDefinition);
+             App.setScene(App.scene.home);
+             App.toggleGameplayControls(true);
+             this.eggObject?.removeObject();
+@@ -1302,8 +1303,9 @@
+         }
+     }
+     ageUp(){
+-        this.petDefinition.ageUp()
++        const grown = this.petDefinition.ageUp();
+         this.recreateAsMainPet();
++        if (grown && this.petDefinition.evolutionMode === 'random') App.save();
+     }
+     recreateAsMainPet(){
+         this.removeObject();
+--- a/assets/vendor/pocket-companion/src/PetDefinition.js
++++ b/assets/vendor/pocket-companion/src/PetDefinition.js
+@@ -281,6 +281,10 @@
+         'deceasedPredecessors',
+         'spriteSkin',
+         'traits',
++        'petId',
++        'evolutionMode',
++        'evolutionFate',
++        'fortuneViews',
+     ];
+     serializeStats(noStringify){
+         let s = {};
+@@ -365,6 +369,10 @@
+                 if (json.name) this.nameParts = getGeneratedNameParts(json);
+                 return;
+             }
++            if (serializable === 'evolutionFate' || serializable === 'fortuneViews') {
++                this[serializable] = json[serializable];
++                return;
++            }
+             if(!json[serializable]) return;
+ 
+             // if(serializable == 'lastBirthday' || serializable == 'birthday'){
+@@ -478,6 +486,7 @@
+ 
+         this.lastBirthday = new Date();
+         this.prepareSprite();
++        if (!isNpc) PocketPetOffline.syncEvolutionFate(this);
+ 
+         this.friends?.forEach(friendDef => {
+             if(friendDef.ageUp) friendDef.ageUp(true);
+@@ -512,6 +521,7 @@
+             return !existing || !parts || (existing.root === parts.root && existing.suffix === parts.suffix);
+         });
+         if (alreadyAdded) return false;
++        friendDef.petId ||= PocketPetOffline.newPetId();
+         this.friends.push(friendDef);
+         friendDef.increaseFriendship(friendship);
+         return true;
+--- a/assets/vendor/pocket-companion/src/Activities.js
++++ b/assets/vendor/pocket-companion/src/Activities.js
+@@ -2527,14 +2527,15 @@
+             rabbitHoleDefinition?.onVisualize?.();
+         })
+     }
+-    static async goToFortuneTeller(otherPetDef){
++    static async goToFortuneTeller(otherPetDef, candidates){
+         App.toggleGameplayControls(false);
+         App.setScene(App.scene.fortune_teller);
+ 
+-        let evolutions = App.petDefinition.getPossibleEvolutions(false, true);
++        const evolutions = candidates ?? (otherPetDef
++            ? [App.offspringShape(App.petDefinition, otherPetDef)]
++            : App.petDefinition.getPossibleEvolutions(false, true));
+ 
+         if(otherPetDef){
+-            evolutions = [PetDefinition.getOffspringSprite(App.petDefinition, otherPetDef)];
+             App.pet.showThought(App.constants.WANT_TYPES.playdate, otherPetDef);
+         }
+ 
+@@ -4260,6 +4261,7 @@
+         }, 12380);
+ 
+         setTimeout(() => {
++            let egg;
+             Activities.task_foam(() => {
+                 App.pet.removeObject();
+                 otherPet.removeObject();
+@@ -4269,14 +4271,14 @@
+ 
+                 App.setScene(App.scene.home);
+ 
+-                App.pet = App.createActivePet(App.petDefinition);
++                egg = App.pet = App.createActivePet(App.petDefinition);
++                egg.eggArrivalPlaying = true;
+ 
+                 clearInterval(heartParticleSpawner);
++                App.save();
+                 clearInterval(heartSpawner);
+             }, () => {
+-                App.toggleGameplayControls(true);
+-
+-                App.handlers.show_set_pet_name_dialog();
++                if (egg) egg.eggArrivalPlaying = false;
+             })
+         }, 18000);
+     }
+--- a/assets/vendor/pocket-companion/src/app/handlers.js
++++ b/assets/vendor/pocket-companion/src/app/handlers.js
+@@ -1,3 +1,14 @@
++function evolutionPreviewKey(pet, stage) {
++    return JSON.stringify([pet.sprite, stage, pet.evolutionMode]);
++}
++
++function getSavedEvolutionPreview(pet, stage) {
++    const view = pet.fortuneViews?.evolution;
++    if (view?.key === evolutionPreviewKey(pet, stage) && Array.isArray(view.candidates) && view.candidates.length) {
++        return view.candidates;
++    }
++}
++
+ App.handlers = {
+     go_to_home: function () {
+         App.temp[App.handlers.getOutsideActivityId()] = 1;
+@@ -110,40 +121,129 @@
+         );
+     },
+     open_fortune_teller: function () {
++        const pet = App.petDefinition;
++        const stage = pet.lifeStage;
++        const fate = PocketPetOffline.evolutionFate(pet);
++        const canPreview = !pet.stats.is_egg && !pet.stats.is_dead &&
++            stage < PetDefinition.LIFE_STAGE.elder;
++        const stillCurrent = () => App.petDefinition === pet && pet.lifeStage === stage &&
++            !pet.stats.is_egg && !pet.stats.is_dead;
++        const words = (text) => App.translateText(text, { protectExactName: false });
++        const checkCurrent = () => {
++            if (stillCurrent()) return true;
++            App.displayPopup(words("Evolution changed. Open the fortune teller again."));
++            return false;
++        };
++        const evolutionKey = evolutionPreviewKey(pet, stage);
++        const viewedEvolution = () => {
++            const current = PocketPetOffline.evolutionFate(pet);
++            if (current?.changed) return current.candidates;
++            return getSavedEvolutionPreview(pet, stage);
++        };
++        const trackPreview = () => {
++            const origin = App.getCurrentDisplay();
++            const scene = App.currentScene;
++            const frame = window.frameElement;
++            return () => origin?.isConnected && App.getCurrentDisplay() === origin &&
++                App.currentScene === scene && window.frameElement === frame && !frame?.pocketClosing &&
++                !PocketHost.host?.isPaused?.();
++        };
++        const offerPreview = (question, { read, draw, remember, valid = checkCurrent, partner }) => {
++            if (App.temp.savingFortune || !valid()) return;
++            const play = (candidates) => {
++                App.closeAllDisplays();
++                Activities.goToFortuneTeller(partner, candidates);
++            };
++            const viewed = read();
++            if (viewed) {
++                play(viewed);
++                return;
++            }
++            const canPresent = trackPreview();
++            const purchase = async () => {
++                if (App.temp.replacingSave || App.temp.savingFortune || !valid()) return;
++                const saved = read();
++                if (saved) {
++                    play(saved);
++                    return;
++                }
++                const candidates = draw();
++                const { gold, current_fun: fun } = pet.stats;
++                if (!candidates?.length || !App.pay(100)) return;
++                const goldSpent = gold - pet.stats.gold;
++                const funGained = pet.stats.current_fun - fun;
++                const previousViews = pet.fortuneViews;
++                App.temp.savingFortune = { pet, field: "fortuneViews", previous: previousViews, goldSpent, funGained };
++                remember(candidates);
++                try {
++                    if (!await App.save(false, true)) throw Error("Fortune save unavailable");
++                } catch {
++                    pet.stats.gold += goldSpent;
++                    pet.stats.current_fun -= funGained;
++                    pet.fortuneViews = previousViews;
++                    App.temp.lastSaved = App.time;
++                    if (canPresent()) App.displayPopup(words("Could not save the fortune. Your coins were restored."));
++                    return;
++                } finally {
++                    App.temp.savingFortune = false;
++                }
++                if (canPresent() && valid()) play(candidates);
++            };
++            return App.displayConfirm(question, [
++                {
++                    name: "yes ($100)",
++                    onclick: () => { void purchase(); },
++                },
++                { name: "no", class: "back-btn", onclick: () => {} },
++            ]);
++        };
+         const backFn = () => {
+             App.handlers.open_activity_list(true);
+         };
+         return App.displayList(
+             [
+                 {
++                    _disable: !canPreview,
++                    name: `<span>${words("Next Evolution")}</span>${viewedEvolution() ? ` <small>(${words("Free replay")})</small>` : ""}`,
++                    onclick: () => {
++                        const question = fate?.candidates.length === 1 ? App.formatPetDialog`Reveal ${pet}'s next form?` :
++                            App.formatPetDialog`Do you want to see ${pet}'s <b>next possible evolution(s)</b> based on different <b>care ratings</b>?`;
++                        return offerPreview(question, {
++                            read: viewedEvolution,
++                            draw: () => pet.getPossibleEvolutions(false, true),
++                            remember: (candidates) => {
++                                pet.fortuneViews = {
++                                    ...pet.fortuneViews,
++                                    evolution: { key: evolutionKey, candidates },
++                                };
++                            },
++                        });
++                    },
++                },
++                {
++                    _ignore: !canPreview || !fate,
++                    _disable: !getSavedEvolutionPreview(pet, stage) || fate?.changed || App.temp.savingFortune,
++                    name: `<span>${words("Change fate")}</span>${fate?.changed ? ` <small>(${words("Already used")})</small>` : ""}`,
++                    onclick: () => {
++                        if (App.temp.savingFortune || !getSavedEvolutionPreview(pet, stage)) return true;
++                        const canPresent = trackPreview();
++                        return App.displayConfirm(
++                            words("Replace this stage's evolution results? Some or all may stay the same."),
++                            [
++                                {
++                                    name: words("Change fate ($300)"),
++                                    onclick: () => {
++                                        if (checkCurrent()) void App.handlers.change_evolution_fate(pet, stage, canPresent);
++                                    },
++                                },
++                                { name: "no", class: "back-btn", onclick: () => {} },
++                            ],
++                        );
++                    },
++                },
++                {
+                     _disable:
+-                        App.petDefinition.lifeStage ===
+-                        PetDefinition.LIFE_STAGE.elder,
+-                    name: App.translateText("Next Evolution", { protectExactName: false }),
+-                    onclick: () => {
+-                        return App.displayConfirm(
+-                            App.formatPetDialog`Do you want to see ${App.petDefinition}'s <b>next possible evolution(s)</b> based on different <b>care ratings</b>?`,
+-                            [
+-                                {
+-                                    name: "yes ($100)",
+-                                    onclick: () => {
+-                                        if (!App.pay(100)) return;
+-                                        App.closeAllDisplays();
+-                                        Activities.goToFortuneTeller();
+-                                    },
+-                                },
+-                                {
+-                                    name: "no",
+-                                    class: "back-btn",
+-                                    onclick: () => {},
+-                                },
+-                            ],
+-                        );
+-                    },
+-                },
+-                {
+-                    _disable:
+-                        App.petDefinition.lifeStage <
++                        pet.stats.is_dead || pet.lifeStage <
+                         PetDefinition.LIFE_STAGE.adult,
+                     name: App.translateText("Offspring with ...", { protectExactName: false }),
+                     onclick: () => {
+@@ -153,34 +253,99 @@
+                                 PetDefinition.LIFE_STAGE.adult &&
+                             App.petDefinition.lifeStage >=
+                                 PetDefinition.LIFE_STAGE.adult;
++                        const offspringViews = () => Array.isArray(pet.fortuneViews?.offspring) ? pet.fortuneViews.offspring : [];
++                        const canReplayOffspring = (friendDef, sprite) => {
++                            if (!friendDef.petId) return false;
++                            const view = offspringViews().find((entry) => entry?.partnerId === friendDef.petId);
++                            return !!view && view.sprite === (sprite ?? App.offspringShape(pet, friendDef));
++                        };
+                         App.handlers.open_friends_list((friendDef) => {
+-                            return App.displayConfirm(
++                            friendDef.petId ||= PocketPetOffline.newPetId();
++                            const sprite = App.offspringShape(pet, friendDef);
++                            const partnerId = friendDef.petId;
++                            return offerPreview(
+                                 App.formatPetDialog`Do you want to see ${friendDef} and ${App.petDefinition}'s baby <b>offspring</b>?`,
+-                                [
+-                                    {
+-                                        name: "yes ($100)",
+-                                        onclick: () => {
+-                                            if (!App.pay(100)) return;
+-                                            App.closeAllDisplays();
+-                                            Activities.goToFortuneTeller(
+-                                                friendDef,
+-                                            );
+-                                        },
++                                {
++                                    partner: friendDef,
++                                    valid: () => checkCurrent() && pet.friends.includes(friendDef) && filter(friendDef) &&
++                                        App.offspringShape(pet, friendDef) === sprite,
++                                    read: () => canReplayOffspring(friendDef, sprite) ? [sprite] : null,
++                                    draw: () => [sprite],
++                                    remember: () => {
++                                        pet.fortuneViews = {
++                                            ...pet.fortuneViews,
++                                            offspring: [...offspringViews().filter((view) => view?.partnerId !== partnerId), { partnerId, sprite }],
++                                        };
+                                     },
+-                                    {
+-                                        name: "no",
+-                                        class: "back-btn",
+-                                        onclick: () => {},
+-                                    },
+-                                ],
++                                },
+                             );
+-                        }, filter);
++                        }, filter, undefined, (friendDef) =>
++                            canReplayOffspring(friendDef) ? words("Free replay") : "",
++                        );
+                         return true;
+                     },
+                 },
+             ],
+             backFn,
+         );
++    },
++    change_evolution_fate: async function (pet, stage, canPresent = () => true) {
++        if (App.temp.replacingSave || App.temp.savingFortune || App.petDefinition !== pet ||
++            pet.lifeStage !== stage || pet.stats.is_dead || !getSavedEvolutionPreview(pet, stage)) return;
++        const previous = PocketPetOffline.evolutionFate(pet);
++        if (!previous || previous.changed) return;
++        const price = 300;
++        if (pet.stats.gold < price) {
++            App.displayPopup(App.translateText("Don't have enough money!", { protectExactName: false }));
++            return;
++        }
++
++        const replacement = PocketPetOffline.drawEvolutionFate(pet, stage, true);
++        const storedFate = pet.evolutionFate;
++        App.temp.savingFortune = { pet, field: "evolutionFate", previous: storedFate, goldSpent: price, funGained: 0 };
++        pet.stats.gold -= price;
++        pet.evolutionFate = replacement;
++        try {
++            if (!await App.save(false, true)) throw Error("Evolution save unavailable");
++        } catch {
++            pet.stats.gold += price;
++            pet.evolutionFate = storedFate;
++            App.temp.lastSaved = App.time;
++            if (canPresent()) App.displayPopup(App.translateText("Could not save the fate change.", { protectExactName: false }));
++            return;
++        } finally {
++            App.temp.savingFortune = false;
++        }
++        if (canPresent() && App.petDefinition === pet && pet.lifeStage === stage && !pet.stats.is_dead) {
++            App.closeAllDisplays();
++            Activities.goToFortuneTeller(undefined, replacement.candidates);
++        }
++    },
++    open_evolution_settings: function () {
++        const words = (text) => App.translateText(text, { protectExactName: false });
++        const preference = PocketPetOffline.evolutionPreference(App.settings);
++        const label = (mode) => words(mode === "random" ? "Random evolution" : "Classic evolution");
++        const display = App.displayList([
++            { type: "text", name: `${words("Current pet")}<br><b>${label(App.petDefinition.evolutionMode)}</b>` },
++            { type: "text", name: `${words("Next egg")}<br><b>${label(preference)}</b>` },
++            ...["random", "classic"].map((mode) => ({
++                name: `<span>${label(mode)}</span>`,
++                _disable: preference === mode,
++                onclick: () => App.displayConfirm(words("Takes effect from the next egg."), [
++                    {
++                        name: "yes",
++                        onclick: () => {
++                            App.settings.evolutionMode = mode;
++                            App.save();
++                            display.close();
++                            App.handlers.open_evolution_settings();
++                        },
++                    },
++                    { name: "no", class: "back-btn", onclick: () => {} },
++                ]),
++            })),
++        ], null, words("Evolution rules"));
++        return display;
+     },
+     show_onboarding: function () {
+         const screenWrapper = document.querySelector(".screen-wrapper");
+@@ -1397,6 +1562,10 @@
+                             },
+                         ]);
+                     },
++                },
++                {
++                    name: `<span>${App.translateText("Evolution rules", { protectExactName: false })}</span>`,
++                    onclick: () => App.handlers.open_evolution_settings(),
+                 },
+                 {
+                     name: `system settings`,
+@@ -4412,6 +4581,7 @@
+         onClickOverride,
+         customFilter,
+         additionalButtons = [],
++        getItemLabel,
+     ) {
+         const friends = customFilter
+             ? App.petDefinition.friends.filter(customFilter)
+@@ -4438,6 +4608,7 @@
+             const displayName = App.getPetDisplayName(friendDef);
+             const name = App.petNameHtml(friendDef) || actionLabel("Unknown");
+             const icon = friendDef.getCSprite();
++            const label = getItemLabel?.(friendDef);
+ 
+             const getInteractionSet = (set, condition) =>
+                 condition ? set : [];
+@@ -4551,7 +4722,7 @@
+             }));
+ 
+             return {
+-                name: `${icon} <span class="ellipsis overflow-hidden"${friendDef.name ? ' translate="no"' : ""}>${name}</span>`,
++                name: `${icon} <span class="ellipsis overflow-hidden"${friendDef.name ? ' translate="no"' : ""}>${name}</span>${label ? ` <small class="whitespace-no-wrap">${label}</small>` : ""}`,
+                 onclick: () => {
+                     const isMonsterGhost =
+                         friendDef.stats.is_ghost ===

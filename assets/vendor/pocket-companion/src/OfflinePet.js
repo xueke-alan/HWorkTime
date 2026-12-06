@@ -1,11 +1,22 @@
 /* Shared, render-free pet rules for the workspace and the game. */
 "use strict";
 
+function getGeneratedNameParts(pet) {
+  const { name, nameOrigin, nameParts } = pet;
+  if (nameOrigin !== "companion" && nameOrigin !== "animal") return;
+  const { root, suffix } = nameParts ?? {};
+  if (typeof root === "string" && root && typeof suffix === "string" && name === root + suffix)
+    return { root, suffix };
+}
+
 globalThis.PocketPetOffline = (() => {
   const HOUR = 3600000;
   const STEP = 500;
   const MAX_TIME = 7 * 24 * HOUR;
   const BATCH = 16384;
+  const genderVersion = 2;
+  const birthGenders = ["mars", "venus"];
+  const petGenders = ["genderless", ...birthGenders, "transgender", "venus-mars"];
   const lifeStages = { baby: 0, child: 0.5, teen: 1, adult: 2, elder: 3 };
   const ageHours = [24, 36, 48, 336];
   const characters = [
@@ -16,6 +27,7 @@ globalThis.PocketPetOffline = (() => {
     PET_ELDER_CHARACTERS,
   ];
   const stages = Object.values(lifeStages);
+  const evolutionPools = characters.map((group) => [...group]);
   const stageNames = Object.keys(lifeStages);
   const sleepHours = { start: 21, end: 8 };
   const daycareHours = { start: 3, end: 18 };
@@ -28,6 +40,7 @@ globalThis.PocketPetOffline = (() => {
     sleepingHoursOffset: 0,
     isTester: false,
     skillsAffectingEvolution: true,
+    evolutionMode: "random",
   };
   const moodDesire = 35;
   const moodSatisfaction = 70;
@@ -229,7 +242,7 @@ globalThis.PocketPetOffline = (() => {
   const randomInt = (min, max) =>
     Math.floor(Math.random() * (max - min + 1)) + min;
 
-  function createStats(now, pick = randomInt, genders = ["genderless", "mars", "venus"]) {
+  function createStats(now, pick = randomInt) {
     return {
         speed: 0.01,
         // hunger
@@ -334,7 +347,7 @@ globalThis.PocketPetOffline = (() => {
         has_received_school_invite: false,
 
         // gender
-        gender: genders[pick(0, 2)],
+        gender: birthGenders[pick(0, birthGenders.length - 1)],
     };
   }
 
@@ -370,10 +383,72 @@ globalThis.PocketPetOffline = (() => {
     return rating === 1 || rating === 3 ? rating : 2;
   }
 
+  function newPetId() {
+    return Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+  }
+
+  function evolutionPreference(settings) {
+    return settings.evolutionMode === "classic" ? "classic" : "random";
+  }
+
+  function initializeEvolution(pet, settings) {
+    pet.petId = newPetId();
+    pet.evolutionMode = evolutionPreference(settings);
+    return pet;
+  }
+
+  function sampleEvolution(stage, count, key) {
+    const pool = [...evolutionPools[stage]];
+    const pick = seededRandom(key);
+    return Array.from({ length: count }, () => pool.splice(pick(0, pool.length - 1), 1)[0]);
+  }
+
+  function evolutionFate(pet) {
+    if (pet.evolutionMode !== "random" || pet.stats.is_egg) return null;
+    const stage = getLifeStage(pet.sprite);
+    if (stage === lifeStages.elder) return null;
+    const current = pet.evolutionFate;
+    const pool = evolutionPools[stages.indexOf(stage) + 1];
+    const count = stage === lifeStages.adult ? 1 : 3;
+    if (current?.stage === stage && typeof current.changed === "boolean" &&
+        Array.isArray(current.candidates) && current.candidates.length === count &&
+        new Set(current.candidates).size === count && current.candidates.every((sprite) => pool.includes(sprite))) {
+      return current;
+    }
+    return drawEvolutionFate(pet, stage, false);
+  }
+
+  function drawEvolutionFate(pet, stage, changed) {
+    return {
+      stage,
+      changed,
+      candidates: sampleEvolution(
+        stages.indexOf(stage) + 1, stage === lifeStages.adult ? 1 : 3,
+        JSON.stringify(["evolution-v1", pet.petId, stage, changed]),
+      ),
+    };
+  }
+
+  function syncEvolutionFate(pet) {
+    pet.evolutionFate = evolutionFate(pet) ?? undefined;
+  }
+
+  function offspringShape(parent, partner) {
+    if (parent.evolutionMode !== "random") return null;
+    const pair = [parent.petId, partner.petId].sort();
+    return sampleEvolution(0, 1, JSON.stringify(["offspring-v1", pair]))[0];
+  }
+
   function evolveChoices(pet, settings, pick, {
     npc = false, playerStage, all = false, stage = getLifeStage(pet.sprite),
     fallbackSprite,
   } = {}) {
+    if (pet.stats?.is_dead) return false;
+    const fate = !npc && evolutionFate(pet);
+    if (fate) {
+      if (all || fate.candidates.length === 1) return fate.candidates;
+      return [fate.candidates[evolutionBranch(pet, settings, { stage }) - 1]];
+    }
     const group = characters[stages.indexOf(stage)];
     const choices = GROWTH_CHART[pet.sprite] || GROWTH_CHART[
       fallbackSprite ? fallbackSprite() : group[pick(0, group.length - 1)]
@@ -412,6 +487,83 @@ globalThis.PocketPetOffline = (() => {
     };
   }
 
+  function genderForIdentity(key) {
+    return birthGenders[seededRandom(JSON.stringify(["pet-gender", key]))(0, 1)];
+  }
+
+  function migrateGenderSettings(settings) {
+    if (settings?.genderVersion >= genderVersion) return settings;
+    const genderedPets = settings?.genderVersion >= 1 ? settings.genderedPets ?? true : true;
+    return { ...settings, genderVersion, genderedPets };
+  }
+
+  function migratePetGenders(pet, identity, alreadyAssigned) {
+    const records = [];
+    const matches = new Map();
+    const entries = (value) => Array.isArray(value) ? value.entries() : [];
+    const collect = (record, path) => {
+      if (!record || typeof record !== "object" || Array.isArray(record)) return;
+      const key = record.petId || JSON.stringify([identity, path]);
+      const hasOriginalId = !!record.petId && !String(record.petId).startsWith('["legacy-friend",');
+      const live = !path.length || (path[0] === "friends" && path.length === 2);
+      const entry = { record, key, hasOriginalId, live };
+      records.push(entry);
+      const birthday = record.birthday;
+      const birth = typeof birthday === "number" || typeof birthday === "string"
+        ? new Date(birthday).getTime() : NaN;
+      if (record.name && record.sprite && Number.isFinite(birth) && birth > 0) {
+        const fingerprint = JSON.stringify([record.name, record.sprite, birth]);
+        if (!matches.has(fingerprint)) matches.set(fingerprint, []);
+        matches.get(fingerprint).push(entry);
+      }
+      for (const [index, friend] of entries(record.friends))
+        collect(friend, [...path, "friends", index]);
+      for (const [index, generation] of entries(record.family))
+        for (const [member, relative] of entries(generation))
+          collect(relative, [...path, "family", index, member]);
+      for (const [index, predecessor] of entries(record.deceasedPredecessors))
+        collect(predecessor, [...path, "deceasedPredecessors", index]);
+    };
+    collect(pet, []);
+    for (const group of matches.values()) {
+      if (group.length < 2) continue;
+      const originalIds = new Set(group.filter((entry) => entry.hasOriginalId).map((entry) => entry.key));
+      const liveIds = new Set(group.filter((entry) => entry.live).map((entry) => entry.key));
+      if (originalIds.size > 1 || liveIds.size > 1) continue;
+      const key = originalIds.values().next().value ?? liveIds.values().next().value ?? group[0].key;
+      for (const entry of group) entry.key = key;
+    }
+
+    const groups = new Map();
+    for (const entry of records) {
+      if (!groups.has(entry.key)) groups.set(entry.key, []);
+      groups.get(entry.key).push(entry);
+    }
+    for (const [key, group] of groups) {
+      if (alreadyAssigned && group.length === 1) continue;
+      const hasGender = ({ record }) => petGenders.includes(record.stats?.gender) &&
+        (alreadyAssigned || record.stats.gender !== "genderless");
+      const source = group.find((entry) => entry.live && hasGender(entry)) ?? group.find(hasGender);
+      const gender = source?.record.stats.gender ?? genderForIdentity(key);
+      for (const { record } of group) record.stats = { ...record.stats, gender };
+    }
+  }
+
+  function restrictsPairing(pet, settings) {
+    return settings.genderedPets === true && pet.restrictPartnerGender === true;
+  }
+
+  function oppositeGender(gender) {
+    if (gender === "mars") return "venus";
+    if (gender === "venus") return "mars";
+  }
+
+  function canPair(pet, partner, settings) {
+    if (!restrictsPairing(pet, settings)) return true;
+    const opposite = oppositeGender(pet.stats.gender);
+    return !!opposite && partner.stats.gender === opposite;
+  }
+
   function grow(pet, asOf, settings, pick, { npc = false, playerStage } = {}) {
     const choices = evolveChoices(pet, settings, pick, { npc, playerStage });
     if (!choices) return false;
@@ -421,6 +573,7 @@ globalThis.PocketPetOffline = (() => {
     pet.spriteSkin = false;
     pet.lastBirthday = asOf;
     const stage = getLifeStage(next);
+    if (!npc) syncEvolutionFate(pet);
     for (const friend of pet.friends || [])
       grow(friend, asOf, settings, pick, { npc: true, playerStage: npc ? playerStage : stage });
     if (!npc) {
@@ -561,11 +714,17 @@ globalThis.PocketPetOffline = (() => {
     const stats = pet?.stats;
     if (!stats || stats.is_dead) return null;
     const name = typeof pet.name === "string" ? pet.name.trim() : "";
+    const nameParts = getGeneratedNameParts(pet);
+    const nameFields = {
+      name,
+      ...(pet.nameOrigin ? { nameOrigin: pet.nameOrigin } : {}),
+      ...(nameParts ? { nameParts } : {}),
+    };
     if (stats.is_egg) {
       const egg = stats.is_ghost === 1 ? "angel" : stats.is_ghost === 2 ? "devil" : "normal";
       return {
         egg: true,
-        name,
+        ...nameFields,
         sprite: `resources/img/misc/egg_${egg}_01.png`,
         frameSize: 16,
       };
@@ -587,7 +746,7 @@ globalThis.PocketPetOffline = (() => {
       ? pet.spriteSkin
       : pet.sprite || "";
     return {
-      name,
+      ...nameFields,
       sprite,
       frameSize,
       stage: stageNames[stages.indexOf(stage)],
@@ -608,38 +767,61 @@ globalThis.PocketPetOffline = (() => {
     const pet = JSON.parse(JSON.stringify(save.pet));
     const settings = { ...restoreSettings, ...save.settings };
     const identity = JSON.stringify([save.user_id, pet.birthday ?? pet.name]);
+    pet.evolutionMode = pet.evolutionMode === "random" ? "random" : "classic";
+    pet.petId ||= `legacy:${identity}`;
+    for (const [index, friend] of (pet.friends || []).entries()) {
+      friend.petId ||= JSON.stringify(["legacy-friend", pet.petId, index]);
+    }
+    if (!(save.settings?.genderVersion >= genderVersion)) {
+      migratePetGenders(pet, identity, save.settings?.genderVersion >= 1);
+    }
     const stats = pet.stats = Object.assign(createStats(savedAt || asOf, seededRandom(identity)), {
       is_egg: true,
     }, pet.stats);
-    if (settings.automaticAging) {
-      for (let i = 0; i < ageHours.length; i++) {
-        const stage = getLifeStage(pet.sprite);
-        const birthday = nextBirthday(stage, pet.birthday);
-        if (!birthday || asOf <= birthday || !grow(pet, asOf, settings, seededRandom(`${identity}/${stage}/${birthday}`))) break;
+    syncEvolutionFate(pet);
+    let stage = getLifeStage(pet.sprite);
+    let birthday = settings.automaticAging && !stats.is_egg && nextBirthday(stage, pet.birthday);
+    const evolvedSprites = [];
+    const advanceGrowth = (time) => {
+      while (birthday && birthday < time && !stats.is_dead) {
+        if (!grow(pet, birthday + 1, settings, seededRandom(`${identity}/${stage}/${birthday}`))) {
+          birthday = false;
+          break;
+        }
+        evolvedSprites.push(pet.sprite);
+        stage = getLifeStage(pet.sprite);
+        birthday = nextBirthday(stage, pet.birthday);
       }
-    }
-    if (!stats.is_sleeping && !settings.isTester)
-      stats.is_sleeping = isSleepHour(new Date(asOf).getHours(), settings.sleepingHoursOffset) && !stats.is_egg;
+    };
     if (stats.current_rabbit_hole?.name) stats.is_sleeping = false;
 
     const steps = Math.floor(Math.min(elapsedMs, MAX_TIME) / STEP);
     if (offline && !stats.is_egg && !stats.is_dead) {
-      const stage = getLifeStage(pet.sprite);
       const hasTrait = (name) => pet.traits?.includes(name);
       const localTime = new Date(savedAt);
       const context = { offline: true, offset: settings.sleepingHoursOffset, atHome: () => true };
+      advanceGrowth(Math.min(savedAt, asOf));
       for (let i = 1; i <= steps && !stats.is_dead; i++) {
-        localTime.setTime(savedAt + i * STEP);
+        const time = savedAt + i * STEP;
+        if (birthday && birthday < time) advanceGrowth(time);
+        localTime.setTime(time);
         step(stats, hasTrait, stage, localTime.getHours(), context);
         if (yieldTask && i % BATCH === 0 && i < steps && !stats.is_dead)
           await yieldTask();
       }
     }
-    return { pet, asOf, elapsedMs };
+    advanceGrowth(asOf);
+    if (!stats.is_sleeping && !settings.isTester)
+      stats.is_sleeping = isSleepHour(new Date(asOf).getHours(), settings.sleepingHoursOffset) && !stats.is_egg;
+    if (stats.current_rabbit_hole?.name) stats.is_sleeping = false;
+    return { pet, asOf, elapsedMs, evolvedSprites };
   }
 
   return {
     restore, status, moodLevel, createStats, getLifeStage, nextBirthday, evolveChoices, evolutionBranch,
+    newPetId, evolutionPreference, initializeEvolution, evolutionFate, drawEvolutionFate,
+    syncEvolutionFate, offspringShape, genderForIdentity, migrateGenderSettings,
+    restrictsPairing, oppositeGender, canPair,
     chooseTrait, lifeStages, adjustCare, deathLimit, step, traits, isSleepHour, sleepHours,
     daycareHours, skills, ageHours, restoreSettings, maxOfflineSeconds: MAX_TIME / 1000,
   };

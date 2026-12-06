@@ -1,0 +1,241 @@
+--- a/assets/vendor/pocket-companion/src/Activities.js
++++ b/assets/vendor/pocket-companion/src/Activities.js
+@@ -2738,14 +2738,15 @@
+         determineBehavior(otherPet, otherEnjoyment);
+ 
+         setTimeout(() => {
++            const player = App.petDefinition;
+             if(!petEnjoyment || !otherEnjoyment){
+                 let text = '';
+                 if (!otherEnjoyment && !petEnjoyment) {
+-                    text = `Oh no! ${App.petNameHtml(App.petDefinition)} and ${App.petNameHtml(otherPetDef)} didn't really hit it off!`;
++                    text = App.formatPetDialog`Oh no! ${player} and ${otherPetDef} didn't really hit it off!`;
+                 } else if (!otherEnjoyment && petEnjoyment) {
+-                    text = `${App.petNameHtml(otherPetDef)} didn't quite connect with ${App.petNameHtml(App.petDefinition)}!`;
++                    text = App.formatPetDialog`${otherPetDef} didn't quite connect with ${player}!`;
+                 } else {
+-                    text = `${App.petNameHtml(App.petDefinition)} didn't quite connect with ${App.petNameHtml(otherPetDef)}!`;
++                    text = App.formatPetDialog`${player} didn't quite connect with ${otherPetDef}!`;
+                 }
+                 return App.displayPopup(text, 5000, () => {
+                     end();
+@@ -2756,20 +2757,21 @@
+             }
+ 
+             App.pet.stats.current_fun += 40;
+-            App.displayConfirm(`${App.petNameHtml(App.petDefinition)} and ${App.petNameHtml(otherPetDef)} had a wonderful time together! <br><br> Do you want to propose to ${App.petNameHtml(otherPetDef)}?`, [
++            const cancelLabel = App.translateText('cancel', { protectExactName: false });
++            App.displayConfirm(App.formatPetDialog`${player} and ${otherPetDef} had a wonderful time together! <br><br> Do you want to propose to ${otherPetDef}?`, [
+                 {
+-                    name: 'propose',
++                    name: App.translateText('propose', { protectExactName: false }),
+                     onclick: () => {
+-                        App.displayConfirm(`Confirm the wedding of ${App.petNameHtml(App.petDefinition)} and ${App.petNameHtml(otherPetDef)}?<br>You'll receive their egg.<br>${otherPetDef.getCSprite()}`, [
++                        App.displayConfirm(App.formatPetDialog`Confirm the wedding of ${player} and ${otherPetDef}?<br>You'll receive their egg.<br>${otherPetDef.getCSprite()}`, [
+                             {
+-                                name: 'yes',
++                                name: App.translateText('yes', { protectExactName: false }),
+                                 onclick: () => {
+                                     end();
+                                     Activities.wedding(otherPetDef);
+                                 }
+                             },
+                             {
+-                                name: 'cancel',
++                                name: cancelLabel,
+                                 class: 'back-btn',
+                                 onclick: () => {
+                                     App.definitions.achievements.not_propose_on_date_x_times.advance();
+@@ -2780,7 +2782,7 @@
+                     },
+                 },
+                 {
+-                    name: 'cancel',
++                    name: cancelLabel,
+                     class: 'back-btn',
+                     onclick: end
+                 }
+--- a/assets/vendor/pocket-companion/src/app/handlers.js
++++ b/assets/vendor/pocket-companion/src/app/handlers.js
+@@ -3246,7 +3246,7 @@
+ 
+         return App.displayList(list, null, "Achievements");
+     },
+-    open_item_list: function (buyMode, activeIndex, customPayload) {
++    open_item_list: function (buyMode, activeIndex, customPayload, useModeLabel = "Use") {
+         let list = [];
+         let sliderInstance;
+         let salesDay = App.isSalesDay();
+@@ -3319,7 +3319,7 @@
+         sliderInstance = App.displaySlider(
+             list,
+             activeIndex,
+-            { accept: buyMode ? "Purchase" : "Use" },
++            { accept: buyMode ? "Purchase" : useModeLabel },
+             buyMode
+                 ? `$${App.pet.stats.gold + (salesDay ? ` <span class="sales-notice">DISCOUNT DAY!</span>` : "")}`
+                 : null,
+@@ -4384,12 +4384,15 @@
+ 
+         if (!friends.length && !additionalButtons.length) {
+             App.displayPopup(
+-                `${App.petNameHtml(App.petDefinition)} doesn't have any friends right now<br><br><small>Visit the park to find new friends</small>`,
++                App.formatPetDialog`${App.petDefinition} doesn't have any friends right now<br><br><small>Visit the park to find new friends</small>`,
+                 4000,
+             );
+             return;
+         }
+ 
++        const actionLabel = (label) =>
++            App.translateText(label, { protectExactName: false });
++        const giftLabel = actionLabel("Give a gift");
+         const monsterIcon = `<img class="icon" src="resources/img/misc/devil_icon.png"></img>`;
+         const angelIcon = `<img class="icon" src="resources/img/misc/angel_icon.png"></img>`;
+         const monsterSpan = App.constants.SPANS.monster;
+@@ -4398,7 +4401,7 @@
+         let friendsList;
+         const mappedFriendsList = friends.map((friendDef, index) => {
+             const displayName = App.getPetDisplayName(friendDef);
+-            const name = App.petNameHtml(friendDef) || "Unknown";
++            const name = App.petNameHtml(friendDef) || actionLabel("Unknown");
+             const icon = friendDef.getCSprite();
+ 
+             const getInteractionSet = (set, condition) =>
+@@ -4433,7 +4436,7 @@
+                         }
+ 
+                         App.displayConfirm(
+-                            `Turn ${App.petNameHtml(friendDef)} into a monster?<br>${monsterSpan}`,
++                            App.formatPetDialog`Turn ${friendDef} into a monster?<br>${monsterSpan}`,
+                             [
+                                 {
+                                     name: "yes",
+@@ -4486,7 +4489,7 @@
+                         }
+ 
+                         App.displayConfirm(
+-                            `Turn ${App.petNameHtml(friendDef)} into an angel?<br>${angelSpan}`,
++                            App.formatPetDialog`Turn ${friendDef} into an angel?<br>${angelSpan}`,
+                             [
+                                 {
+                                     name: "yes",
+@@ -4538,7 +4541,7 @@
+                                                         ${displayName !== friendDef.name && friendDef.name
+                                                             ? `<small class="font-x-small ellipsis text-transform-none" translate="no">${App.petNameHtml({ name: friendDef.name })}</small>`
+                                                             : ""}
+-                                                        <small class="font-x-small">(${friendDef.getLifeStageLabel()})</small>
++                                                        <small class="font-x-small">${actionLabel(`(${friendDef.getLifeStageLabel()})`)}</small>
+                                                     </div>
+                                                 </div>
+                                                 <small class="${!(isMonsterGhost || isAngelGhost) ? "hidden" : ""}">
+@@ -4566,13 +4569,9 @@
+                             name: `${isMonsterGhost ? monsterIcon : angelIcon} <span style="color: ${isMonsterGhost ? "red" : "forestgreen"};">Be converted</span>`,
+                             onclick: () => {
+                                 if (friendDef.stats.player_friendship <= 98) {
++                                    const hint = App.formatPetDialog`You need to be best friends with ${friendDef} before asking to transform.`;
+                                     return App.displayPopup(
+-                                        `
+-                                            You need to be best friends with ${App.petNameHtml(friendDef)} before asking to transform.
+-                                            <div>
+-                                                ${isMonsterGhost ? monsterSpan : angelSpan}
+-                                            </div>
+-                                        `,
++                                        `${hint}<div>${isMonsterGhost ? monsterSpan : angelSpan}</div>`,
+                                         3500,
+                                     );
+                                 }
+@@ -4619,29 +4618,29 @@
+                                 friendDef.lifeStage <
+                                     PetDefinition.LIFE_STAGE.adult ||
+                                 friendDef.stats.is_player_family,
+-                            name: `go on date`,
++                            name: actionLabel("go on date"),
+                             onclick: () => {
+                                 if (
+                                     friendDef.getFriendship() < 60 &&
+                                     !App.petDefinition.hasTrait("romantic")
+                                 ) {
+                                     return App.displayPopup(
+-                                        `${App.petNameHtml(App.petDefinition)}'s friendship with ${App.petNameHtml(friendDef)} is too low <br><br> they don't want to go on a date.`,
++                                        App.formatPetDialog`${App.petDefinition}'s friendship with ${friendDef} is too low <br><br> they don't want to go on a date.`,
+                                         5000,
+                                     );
+                                 }
+ 
+                                 App.displayConfirm(
+-                                    `Do you want to go on a date with ${App.petNameHtml(friendDef)}?<br>${icon}`,
++                                    App.formatPetDialog`Do you want to go on a date with ${friendDef}?<br>${icon}`,
+                                     [
+                                         {
+-                                            name: "yes",
++                                            name: actionLabel("yes"),
+                                             onclick: () => {
+                                                 Activities.goOnDate(friendDef);
+                                             },
+                                         },
+                                         {
+-                                            name: "cancel",
++                                            name: actionLabel("cancel"),
+                                             class: "back-btn",
+                                             onclick: () => {},
+                                         },
+@@ -4766,12 +4765,13 @@
+                             _disable:
+                                 App.petDefinition.lifeStage <=
+                                 PetDefinition.LIFE_STAGE.child,
+-                            name: "Give a gift",
++                            name: giftLabel,
+                             onclick: () => {
+                                 const handleOpenFoodMenu = (type) => {
+                                     return App.handlers.open_food_list({
+                                         filterType: type,
+                                         age: PetDefinition.LIFE_STAGE.adult,
++                                        useModeLabel: giftLabel,
+                                         useMode: (item) => {
+                                             friendDef.increaseFriendship(
+                                                 Math.floor(item.price / 2.7),
+@@ -4804,6 +4804,7 @@
+                                                         friendDef,
+                                                     );
+                                                 },
++                                                giftLabel,
+                                             );
+                                         },
+                                     },
+@@ -4812,6 +4813,7 @@
+                                         onclick: () => {
+                                             return App.handlers.open_accessory_list(
+                                                 {
++                                                    useModeLabel: giftLabel,
+                                                     useMode: (item) => {
+                                                         if (
+                                                             friendDef.accessories?.includes(
+@@ -4819,13 +4821,13 @@
+                                                             )
+                                                         ) {
+                                                             App.displayPopup(
+-                                                                `${name} already has this accessory!`,
++                                                                App.formatPetDialog`${friendDef} already has this accessory!`,
+                                                             );
+                                                             return false;
+                                                         }
+                                                         if (item.equipped) {
+                                                             App.displayPopup(
+-                                                                "You have to unequip this accessory to be able to gift it.",
++                                                                actionLabel("You have to unequip this accessory to be able to gift it."),
+                                                             );
+                                                             return false;
+                                                         }
+@@ -4868,10 +4870,10 @@
+                             },
+                         },
+                         {
+-                            name: "unfriend",
++                            name: actionLabel("unfriend"),
+                             onclick: () => {
+                                 App.displayConfirm(
+-                                    `Are you sure you want to unfriend ${name}?<br>${icon}`,
++                                    App.formatPetDialog`Are you sure you want to unfriend ${friendDef}?<br>${icon}`,
+                                     [
+                                         {
+                                             name: "yes",

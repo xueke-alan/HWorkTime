@@ -1,3 +1,14 @@
+function evolutionPreviewKey(pet, stage) {
+    return JSON.stringify([pet.sprite, stage, pet.evolutionMode]);
+}
+
+function getSavedEvolutionPreview(pet, stage) {
+    const view = pet.fortuneViews?.evolution;
+    if (view?.key === evolutionPreviewKey(pet, stage) && Array.isArray(view.candidates) && view.candidates.length) {
+        return view.candidates;
+    }
+}
+
 App.handlers = {
     go_to_home: function () {
         App.temp[App.handlers.getOutsideActivityId()] = 1;
@@ -14,11 +25,9 @@ App.handlers = {
         Activities.goToPostOffice(() => App.handlers.open_activity_list(true));
     },
     show_attended_school_limit_message: function () {
-        const formattedResetTime = moment(
-            App.constants.SCHOOL.resetTime,
-        ).format("h:mmA");
+        const time = App.translateText(moment(App.constants.SCHOOL.resetTime).format("h:mm A"), { protectExactName: false });
         return App.displayPopup(
-            `<b>${App.petDefinition.name}</b> has attended all of their classes today!<br><br>Come back tomorrow after <b>${formattedResetTime}</b>`,
+            App.formatPetDialog`<b>${App.petDefinition}</b> has attended all of their classes today!<br><br>Come back tomorrow after <b>${time}</b>`,
             4000,
         );
     },
@@ -26,6 +35,7 @@ App.handlers = {
         Activities.goToSchool(() => App.handlers.open_activity_list(true));
     },
     open_works_list: function () {
+        const words = (text) => App.translateText(text, { protectExactName: false });
         const backFn = () => App.handlers.open_activity_list(true);
 
         const list = App.definitions.rabbit_hole_activities
@@ -60,7 +70,7 @@ App.handlers = {
 
                             ${
                                 hole.skillDescription
-                                    ? `<small class="marquee opacity-07 font-small">${App.translateText?.(hole.skillDescription) ?? hole.skillDescription}</small>`
+                                    ? `<small class="marquee opacity-07 font-small">${words(hole.skillDescription)}</small>`
                                     : ""
                             }
                         </div>
@@ -68,22 +78,18 @@ App.handlers = {
                 class: "large",
                 _disable: hole.condition && !hole.condition(),
                 onclick: () => {
+                    const agreedPay = App.handlers.getJobPay(hole);
                     return App.displayConfirm(
                         ...GenericUIDef.binaryConfirm({
-                            text: `
-                            ${App.petDefinition.name} will work as
-                            <b>${hole.label}</b>
-                            for
-                            <b>${humanizeExactDuration(hole.duration)}</b>
-                            and gets paid
-                            <b>${App.getIcon("special:gold", true)} ${App.handlers.getJobPay(hole)}</b>
-                            `,
+                            text: App.formatPetDialog`${App.petDefinition} will work as <b>${words(hole.label)}</b> for <b>${words(humanizeExactDuration(hole.duration))}</b> and gets paid <b>${App.getIcon("special:gold", true)} ${String(agreedPay)}</b>`,
                             acceptLabel: "Accept",
                             declineLabel: "Cancel",
                             onAccept: () => {
+                                if (App.pet.stats.current_rabbit_hole.name) return;
                                 App.pet.stats.current_rabbit_hole = {
                                     name: hole.name,
                                     endTime: Date.now() + hole.duration,
+                                    agreedPay,
                                 };
                                 Activities.goToCurrentRabbitHole();
                                 App.save();
@@ -97,7 +103,7 @@ App.handlers = {
             [
                 ...list,
                 {
-                    name: `${App.getIcon("clock", true)} Work progresses in real time. You can close the game while your pet is at work and come back later.`,
+                    name: `${App.getIcon("clock", true)} ${words("Work progresses in real time. You can close the game while your pet is at work and come back later.")}`,
                     type: "info",
                 },
                 {
@@ -110,77 +116,237 @@ App.handlers = {
         );
     },
     open_fortune_teller: function () {
+        const pet = App.petDefinition;
+        const stage = pet.lifeStage;
+        const fate = PocketPetOffline.evolutionFate(pet);
+        const canPreview = !pet.stats.is_egg && !pet.stats.is_dead &&
+            stage < PetDefinition.LIFE_STAGE.elder;
+        const stillCurrent = () => App.petDefinition === pet && pet.lifeStage === stage &&
+            !pet.stats.is_egg && !pet.stats.is_dead;
+        const words = (text) => App.translateText(text, { protectExactName: false });
+        const checkCurrent = () => {
+            if (stillCurrent()) return true;
+            App.displayPopup(words("Evolution changed. Open the fortune teller again."));
+            return false;
+        };
+        const evolutionKey = evolutionPreviewKey(pet, stage);
+        const viewedEvolution = () => {
+            const current = PocketPetOffline.evolutionFate(pet);
+            if (current?.changed) return current.candidates;
+            return getSavedEvolutionPreview(pet, stage);
+        };
+        const trackPreview = () => {
+            const origin = App.getCurrentDisplay();
+            const scene = App.currentScene;
+            const frame = window.frameElement;
+            return () => origin?.isConnected && App.getCurrentDisplay() === origin &&
+                App.currentScene === scene && window.frameElement === frame && !frame?.pocketClosing &&
+                !PocketHost.host?.isPaused?.();
+        };
+        const offerPreview = (question, { read, draw, remember, valid = checkCurrent, partner }) => {
+            if (App.temp.savingFortune || !valid()) return;
+            const play = (candidates) => {
+                App.closeAllDisplays();
+                Activities.goToFortuneTeller(partner, candidates);
+            };
+            const viewed = read();
+            if (viewed) {
+                play(viewed);
+                return;
+            }
+            const canPresent = trackPreview();
+            const purchase = async () => {
+                if (App.temp.replacingSave || App.temp.savingFortune || !valid()) return;
+                const saved = read();
+                if (saved) {
+                    play(saved);
+                    return;
+                }
+                const candidates = draw();
+                const { gold, current_fun: fun } = pet.stats;
+                if (!candidates?.length || !App.pay(100)) return;
+                const goldSpent = gold - pet.stats.gold;
+                const funGained = pet.stats.current_fun - fun;
+                const previousViews = pet.fortuneViews;
+                App.temp.savingFortune = { pet, field: "fortuneViews", previous: previousViews, goldSpent, funGained };
+                remember(candidates);
+                try {
+                    if (!await App.save(false, true)) throw Error("Fortune save unavailable");
+                } catch {
+                    pet.stats.gold += goldSpent;
+                    pet.stats.current_fun -= funGained;
+                    pet.fortuneViews = previousViews;
+                    App.temp.lastSaved = App.time;
+                    if (canPresent()) App.displayPopup(words("Could not save the fortune. Your coins were restored."));
+                    return;
+                } finally {
+                    App.temp.savingFortune = false;
+                }
+                if (canPresent() && valid()) play(candidates);
+            };
+            return App.displayConfirm(question, [
+                {
+                    name: "yes ($100)",
+                    onclick: () => { void purchase(); },
+                },
+                { name: "no", class: "back-btn", onclick: () => {} },
+            ]);
+        };
         const backFn = () => {
             App.handlers.open_activity_list(true);
         };
         return App.displayList(
             [
                 {
-                    _disable:
-                        App.petDefinition.lifeStage ===
-                        PetDefinition.LIFE_STAGE.elder,
-                    name: "Next Evolution",
+                    _disable: !canPreview,
+                    name: `<span>${words("Next Evolution")}</span>${viewedEvolution() ? ` <small>(${words("Free replay")})</small>` : ""}`,
                     onclick: () => {
+                        const question = fate?.candidates.length === 1 ? App.formatPetDialog`Reveal ${pet}'s next form?` :
+                            App.formatPetDialog`Do you want to see ${pet}'s <b>next possible evolution(s)</b> based on different <b>care ratings</b>?`;
+                        return offerPreview(question, {
+                            read: viewedEvolution,
+                            draw: () => pet.getPossibleEvolutions(false, true),
+                            remember: (candidates) => {
+                                pet.fortuneViews = {
+                                    ...pet.fortuneViews,
+                                    evolution: { key: evolutionKey, candidates },
+                                };
+                            },
+                        });
+                    },
+                },
+                {
+                    _ignore: !canPreview || !fate,
+                    _disable: !getSavedEvolutionPreview(pet, stage) || fate?.changed || App.temp.savingFortune,
+                    name: `<span>${words("Change fate")}</span>${fate?.changed ? ` <small>(${words("Already used")})</small>` : ""}`,
+                    onclick: () => {
+                        if (App.temp.savingFortune || !getSavedEvolutionPreview(pet, stage)) return true;
+                        const canPresent = trackPreview();
                         return App.displayConfirm(
-                            `Do you want to see ${App.petDefinition.name}'s <b>next possible evolution(s)</b> based on different <b>care ratings</b>?`,
+                            words("Replace this stage's evolution results? Some or all may stay the same."),
                             [
                                 {
-                                    name: "yes ($100)",
+                                    name: words("Change fate ($300)"),
                                     onclick: () => {
-                                        if (!App.pay(100)) return;
-                                        App.closeAllDisplays();
-                                        Activities.goToFortuneTeller();
+                                        if (checkCurrent()) void App.handlers.change_evolution_fate(pet, stage, canPresent);
                                     },
                                 },
-                                {
-                                    name: "no",
-                                    class: "back-btn",
-                                    onclick: () => {},
-                                },
+                                { name: "no", class: "back-btn", onclick: () => {} },
                             ],
                         );
                     },
                 },
                 {
                     _disable:
-                        App.petDefinition.lifeStage <
+                        pet.stats.is_dead || pet.lifeStage <
                         PetDefinition.LIFE_STAGE.adult,
-                    name: "Offspring with ...",
+                    name: App.translateText("Offspring with ...", { protectExactName: false }),
                     onclick: () => {
-                        const filter = (petDefinition) =>
+                        const canPreviewWith = (petDefinition) =>
                             !petDefinition.stats.is_player_family &&
                             petDefinition.lifeStage >=
                                 PetDefinition.LIFE_STAGE.adult &&
                             App.petDefinition.lifeStage >=
                                 PetDefinition.LIFE_STAGE.adult;
+                        const filter = (friend) => canPreviewWith(friend) && App.canPair(friend, pet);
+                        if (pet.friends.length && !pet.friends.some(filter)) {
+                            return App.displayPopup(words(pet.friends.some(canPreviewWith)
+                                ? "None of your eligible friends meet the gender requirement for an offspring preview."
+                                : "No friends meet the requirements for an offspring preview."));
+                        }
+                        const offspringViews = () => Array.isArray(pet.fortuneViews?.offspring) ? pet.fortuneViews.offspring : [];
+                        const canReplayOffspring = (friendDef, sprite) => {
+                            if (!friendDef.petId) return false;
+                            const view = offspringViews().find((entry) => entry?.partnerId === friendDef.petId);
+                            return !!view && view.sprite === (sprite ?? App.offspringShape(pet, friendDef));
+                        };
                         App.handlers.open_friends_list((friendDef) => {
-                            return App.displayConfirm(
-                                `Do you want to see ${friendDef.name} and ${App.petDefinition.name}'s baby <b>offspring</b>?`,
-                                [
-                                    {
-                                        name: "yes ($100)",
-                                        onclick: () => {
-                                            if (!App.pay(100)) return;
-                                            App.closeAllDisplays();
-                                            Activities.goToFortuneTeller(
-                                                friendDef,
-                                            );
-                                        },
+                            friendDef.petId ||= PocketPetOffline.newPetId();
+                            const sprite = App.offspringShape(pet, friendDef);
+                            const partnerId = friendDef.petId;
+                            return offerPreview(
+                                App.formatPetDialog`Do you want to see ${friendDef} and ${App.petDefinition}'s baby <b>offspring</b>?`,
+                                {
+                                    partner: friendDef,
+                                    valid: () => checkCurrent() && pet.friends.includes(friendDef) && filter(friendDef) &&
+                                        App.offspringShape(pet, friendDef) === sprite,
+                                    read: () => canReplayOffspring(friendDef, sprite) ? [sprite] : null,
+                                    draw: () => [sprite],
+                                    remember: () => {
+                                        pet.fortuneViews = {
+                                            ...pet.fortuneViews,
+                                            offspring: [...offspringViews().filter((view) => view?.partnerId !== partnerId), { partnerId, sprite }],
+                                        };
                                     },
-                                    {
-                                        name: "no",
-                                        class: "back-btn",
-                                        onclick: () => {},
-                                    },
-                                ],
+                                },
                             );
-                        }, filter);
+                        }, filter, undefined, (friendDef) =>
+                            canReplayOffspring(friendDef) ? words("Free replay") : "",
+                        );
                         return true;
                     },
                 },
             ],
             backFn,
         );
+    },
+    change_evolution_fate: async function (pet, stage, canPresent = () => true) {
+        if (App.temp.replacingSave || App.temp.savingFortune || App.petDefinition !== pet ||
+            pet.lifeStage !== stage || pet.stats.is_dead || !getSavedEvolutionPreview(pet, stage)) return;
+        const previous = PocketPetOffline.evolutionFate(pet);
+        if (!previous || previous.changed) return;
+        const price = 300;
+        if (pet.stats.gold < price) {
+            App.displayPopup(App.translateText("Don't have enough money!", { protectExactName: false }));
+            return;
+        }
+
+        const replacement = PocketPetOffline.drawEvolutionFate(pet, stage, true);
+        const storedFate = pet.evolutionFate;
+        App.temp.savingFortune = { pet, field: "evolutionFate", previous: storedFate, goldSpent: price, funGained: 0 };
+        pet.stats.gold -= price;
+        pet.evolutionFate = replacement;
+        try {
+            if (!await App.save(false, true)) throw Error("Evolution save unavailable");
+        } catch {
+            pet.stats.gold += price;
+            pet.evolutionFate = storedFate;
+            App.temp.lastSaved = App.time;
+            if (canPresent()) App.displayPopup(App.translateText("Could not save the fate change.", { protectExactName: false }));
+            return;
+        } finally {
+            App.temp.savingFortune = false;
+        }
+        if (canPresent() && App.petDefinition === pet && pet.lifeStage === stage && !pet.stats.is_dead) {
+            App.closeAllDisplays();
+            Activities.goToFortuneTeller(undefined, replacement.candidates);
+        }
+    },
+    open_evolution_settings: function () {
+        const words = (text) => App.translateText(text, { protectExactName: false });
+        const preference = PocketPetOffline.evolutionPreference(App.settings);
+        const label = (mode) => words(mode === "random" ? "Random evolution" : "Classic evolution");
+        const display = App.displayList([
+            { type: "text", name: `${words("Current pet")}<br><b>${label(App.petDefinition.evolutionMode)}</b>` },
+            { type: "text", name: `${words("Next egg")}<br><b>${label(preference)}</b>` },
+            ...["random", "classic"].map((mode) => ({
+                name: `<span>${label(mode)}</span>`,
+                _disable: preference === mode,
+                onclick: () => App.displayConfirm(words("Takes effect from the next egg."), [
+                    {
+                        name: "yes",
+                        onclick: () => {
+                            App.settings.evolutionMode = mode;
+                            App.save();
+                            display.close();
+                            App.handlers.open_evolution_settings();
+                        },
+                    },
+                    { name: "no", class: "back-btn", onclick: () => {} },
+                ]),
+            })),
+        ], null, words("Evolution rules"));
+        return display;
     },
     show_onboarding: function () {
         const screenWrapper = document.querySelector(".screen-wrapper");
@@ -203,36 +369,24 @@ App.handlers = {
         }, 1000);
     },
     show_set_pet_name_dialog: function (text = "Name your new egg:") {
-        const { GENDERS } = App.constants;
-        const cycleBetweenGenders = (evt) => {
-            const currentIndex = GENDERS.indexOf(App.pet.stats.gender);
-            const nextIndex = (currentIndex + 1) % GENDERS.length;
-            App.pet.stats.gender = GENDERS.at(nextIndex);
-            evt.target.innerHTML = App.getIcon(App.pet.stats.gender, true);
-        };
-        const prompt = `
-                <span>${App.petDefinition.getFullCSprite()}<br>${text}</span>
-                ${
-                    App.settings.genderedPets
-                        ? `<button
-                        style="position: absolute; bottom: 0; right: 0"
-                        class="generic-btn stylized"
-                        id='gender'
-                    >
-                        ${App.getIcon(App.pet.stats.gender, true)}
-                    </button>`
-                        : ""
-                }
-            `;
+        const prompt = `<span>${App.petDefinition.getFullCSprite()}<br>${text}</span>`;
         const element = App.displayPrompt(
             prompt,
             [
                 {
                     name: "set",
                     onclick: (value) => {
-                        if (!value) return false;
+                        if (!value.trim()) return true;
 
-                        App.pet.petDefinition.name = [...value].slice(0, 32).join("");
+                        const pet = App.pet.petDefinition;
+                        if (value !== App.getPetDisplayName(pet)) {
+                            pet.name = [...value].slice(0, 32).join("");
+                            pet.nameOrigin = "player";
+                            delete pet.nameParts;
+                        }
+                        if (App.pet.stats.is_egg && App.pet.stats.egg_hatch_at === null) {
+                            App.pet.startEggIncubation();
+                        }
                         App.save();
                         const popup = App.displayPopup(
                             '<span translate="no" style="white-space: pre-wrap; overflow-wrap: anywhere"></span>',
@@ -240,12 +394,12 @@ App.handlers = {
                         popup.querySelector("span").textContent =
                             App.translateText('Name set to "◆"').replace(
                                 "◆",
-                                () => App.pet.petDefinition.name,
+                                () => App.getPetDisplayName(pet),
                             );
                     },
                 },
             ],
-            App.pet.petDefinition.name || "",
+            App.getPetDisplayName(App.pet.petDefinition),
         );
         const submit = element.querySelector(".buttons-container button");
         element.querySelector("input").addEventListener("keydown", (event) => {
@@ -254,31 +408,36 @@ App.handlers = {
             event.preventDefault();
             submit.click();
         });
-        const genderButton = element.querySelector("#gender");
-        if (genderButton) {
-            genderButton.onclick = cycleBetweenGenders;
-        }
     },
     show_set_username_dialog: function () {
-        App.displayPrompt(`Set your username`, [
-            {
-                name: "set",
-                onclick: (username) => {
-                    username = username.trim();
-                    if (!/^[\p{L}\p{Nd}][\p{L}\p{M}\p{Nd}]*$/u.test(username))
-                        return App.displayPopup(
-                            "Use letters or numbers in your username.",
-                        );
-                    if ([...username].length > 18)
-                        return App.displayPopup(
-                            "Your username cannot have more than 18 characters.",
-                        );
-                    App.userName = username;
-                    App.save();
-                    App.sendAnalytics("new_user", username);
+        App.displayPrompt(
+            "Set your username",
+            [
+                {
+                    name: "set",
+                    onclick: (username) => {
+                        username = username.trim();
+                        if (!/^[\p{L}\p{Nd}][\p{L}\p{M}\p{Nd}]*$/u.test(username))
+                            return App.displayPopup(
+                                "Use letters or numbers in your username.",
+                            );
+                        if ([...username].length > 18)
+                            return App.displayPopup(
+                                "Your username cannot have more than 18 characters.",
+                            );
+                        App.userName = username;
+                        App.save();
+                        App.sendAnalytics("new_user", username);
+                    },
                 },
-            },
-        ]);
+                {
+                    name: "cancel",
+                    class: "back-btn",
+                    onclick: () => {},
+                },
+            ],
+            App.userName ?? "",
+        );
     },
     show_letter: function ({ headline, text, sender, onClose }) {
         const container = App.displayEmpty("letter");
@@ -306,13 +465,15 @@ App.handlers = {
             );
         }
 
+        const newsText = (copy) =>
+            App.translateText(String(copy), { protectExactName: false });
         const salesDaySection = !App.isSalesDay()
             ? ""
             : `
                 <div>
-                    <b style="color: orangered;">Discount Day!</b>
+                    <b style="color: orangered;">${newsText("Discount Day!")}</b>
                     <br>
-                    Local shops are slashing prices for today only. Don't miss out on huge savings! Check them out and save big!
+                    ${newsText("Local shops are slashing prices for today only. Don't miss out on huge savings! Check them out and save big!")}
                     <br><br><br>
                 </div>
             `;
@@ -321,12 +482,12 @@ App.handlers = {
             ? ""
             : `
                 <div>
-                    <b style="color: darkgreen;">Happy Xmas!</b>
+                    <b style="color: darkgreen;">${newsText("Happy Xmas!")}</b>
                     <br>
-                    DayMail sends you warm holiday wishes and a joyous New Year!
+                    ${newsText("DayMail sends you warm holiday wishes and a joyous New Year!")}
                     <br><br>
                     <small>
-                        During xmas, you'll receive 2x rewards from opening mission chests, so don't forget to check them out!
+                        ${newsText("During xmas, you'll receive 2x rewards from opening mission chests, so don't forget to check them out!")}
                     </small>
                     <br><br><br>
                 </div>
@@ -339,10 +500,10 @@ App.handlers = {
             <div style="text-align: left;" class="inner-padding">
                 ${christmasSection}
                 ${salesDaySection}
-                <b>${headline}</b>
+                <b>${newsText(headline)}</b>
                 <hr style="background: #0000003d; display: none">
                 <br><br>
-                <span>${text}</span>
+                <span>${newsText(text)}</span>
                 <br>
                 </div>
             <button style="margin: 10px; margin-top: 10px; flex: 1" class="generic-btn stylized back-btn news-close">Ok</button>
@@ -353,8 +514,7 @@ App.handlers = {
             (btn) => (btn.onclick = container.close),
         );
     },
-    getJobPay: function (definition) {
-        const base = definition.payAmount || 0;
+    getJobPay: function (definition, base = definition.payAmount ?? 0) {
         const isSkillJob = definition.keywords?.includes("skill-job");
         if (isSkillJob && App.petDefinition.hasTrait("ambitious")) {
             return Math.round(base * 1.35);
@@ -362,7 +522,11 @@ App.handlers = {
         return base;
     },
     finalize_work: function (definition) {
-        const payAmount = App.handlers.getJobPay(definition);
+        const shift = App.pet.stats.current_rabbit_hole;
+        const matchingShift = shift?.name && shift.name === definition.name;
+        const payAmount = matchingShift
+            ? shift.agreedPay ?? App.handlers.getJobPay(definition, definition.previousPayAmount)
+            : App.handlers.getJobPay(definition);
         let funLoss = random(25, 45);
         if (
             definition.keywords?.includes("skill-job") &&
@@ -374,7 +538,7 @@ App.handlers = {
         App.pet.stats.current_fun -= funLoss;
         App.displayConfirm(
             ...GenericUIDef.singleConfirm(
-                `${App.petDefinition.getAvatar()} made $${payAmount}!`,
+                App.formatPetDialog`<div class="persona-avatar">${App.petDefinition.getCSprite(true)} ${App.petDefinition}</div> made $${String(payAmount)}!`,
             ),
         );
     },
@@ -427,81 +591,16 @@ App.handlers = {
         return true;
     },
     open_care_menu: function () {
-        const getUnclaimedRewardsBadge = () => {
-            return Missions.hasUnclaimedRewards() ? App.getBadge("!") : "";
-        };
-        const disciplineEntry = {
-            type: "element",
-            class: " flex flex-dir-col in-list-container flex-gap-05 inner-padding-sm",
-            innerHTML: UI.create({
-                children: [
-                    {
-                        domType: "span",
-                        innerHTML: `${App.getGenericCSprite(1, "resources/img/misc/misbehaving_01.png", { cellSize: 9, rows: 1 }, "x2 opacity-half ml-2 ")} Discipline`,
-                    },
-                    {
-                        domType: "div",
-                        className: "flex-between flex-gap-05",
-                        children: [
-                            {
-                                componentType: "button",
-                                style: `color: #229d3c;`,
-                                className:
-                                    "generic-btn stylized m-0 flex-1 flex-center flex-dir-row",
-                                innerHTML:
-                                    App.getIcon("face-laugh-beam") +
-                                    App.getIcon("thumbs-up", true),
-                                onclick: () => {
-                                    App.closeAllDisplays();
-                                    App.pet.praise();
-                                },
-                            },
-                            {
-                                componentType: "button",
-                                className: `generic-btn stylized m-0 flex-1 flex-center flex-dir-row ${App.pet.stats.is_misbehaving ? "attention" : ""}`,
-                                style: `color: #e74040;`,
-                                innerHTML:
-                                    App.getIcon("face-angry") +
-                                    App.getIcon(
-                                        `thumbs-down ${App.pet.stats.is_misbehaving ? "fa-shake" : ""}`,
-                                        true,
-                                    ),
-                                onclick: () => {
-                                    App.closeAllDisplays();
-                                    App.pet.scold();
-                                    if (App.pet.stats.is_misbehaving) {
-                                        // still misbehaving
-                                        App.toggleGameplayControls(false);
-                                        setTimeout(() => {
-                                            App.toggleGameplayControls(true);
-                                            App.handlers.open_care_menu();
-                                        }, 2000);
-                                    }
-                                },
-                            },
-                        ],
-                    },
-                ],
-            }),
-        };
-
         App.displayList(
             [
-                { ...disciplineEntry },
                 {
                     _mount: (me) => {
-                        me.innerHTML = `Missions ${getUnclaimedRewardsBadge()}`;
+                        me.innerHTML = `Mission board ${Missions.hasUnclaimedRewards() ? App.getBadge("!") : ""}`;
                     },
-                    name: "",
+                    name: "Mission board",
                     onclick: () => {
                         Missions.openMenu();
                         return true;
-                    },
-                },
-                {
-                    name: `sleep ${App.isSleepHour() ? App.getBadge('<div style="margin-left: auto; padding: 2px"> <i class="fa-solid fa-moon"></i> <small>bedtime!</small> </div>', "night") : ""}`,
-                    onclick: () => {
-                        App.handlers.sleep();
                     },
                 },
                 {
@@ -517,33 +616,27 @@ App.handlers = {
                     },
                 },
                 {
-                    name: `pet`,
-                    onclick: () => {
-                        App.displayPopup(
-                            `Slide your finger across screen to pet<br><br>Stop sliding for a few seconds to stop petting`,
-                            3200,
-                            () => {
-                                Activities.pet();
-                            },
-                        );
-                    },
+                    name: "Animals",
+                    onclick: () => Activities.openAnimalsMenu(),
                 },
                 {
                     _ignore: !App.petDefinition.getParents(),
                     name: `stay with parents`,
                     onclick: () => {
+                        const start = App.formatTo12Hours(App.constants.PARENT_DAYCARE_START);
+                        const end = App.formatTo12Hours(App.constants.PARENT_DAYCARE_END);
                         if (
                             App.hour < App.constants.PARENT_DAYCARE_START ||
                             App.hour >= App.constants.PARENT_DAYCARE_END
                         ) {
                             return App.displayPopup(
-                                `You can only leave ${App.petDefinition.name} at their parents house between <b>${App.formatTo12Hours(App.constants.PARENT_DAYCARE_START)}</b> and <b>${App.formatTo12Hours(App.constants.PARENT_DAYCARE_END)}</b>`,
+                                App.formatPetDialog`You can only leave ${App.petDefinition} at their parents house between <b>${start}</b> and <b>${end}</b>`,
                                 4000,
                             );
                         }
 
                         App.displayConfirm(
-                            `${App.petDefinition.name} will be with their parents, who will look after them from <b>${App.formatTo12Hours(App.constants.PARENT_DAYCARE_START)}</b> to <b>${App.formatTo12Hours(App.constants.PARENT_DAYCARE_END)}</b>, is that ok?`,
+                            App.formatPetDialog`${App.petDefinition} will be with their parents, who will look after them from <b>${start}</b> to <b>${end}</b>, is that ok?`,
                             [
                                 {
                                     name: "yes",
@@ -564,17 +657,9 @@ App.handlers = {
                         return true;
                     },
                 },
-                {
-                    _disable: !App.pet.stats.current_want.type,
-                    name: `current want`,
-                    onclick: () => {
-                        App.closeAllDisplays();
-                        App.pet.showCurrentWant(App.settings.showWantName);
-                    },
-                },
             ],
             null,
-            "Care",
+            "Pet room",
         );
     },
     open_stuff_menu: function () {
@@ -588,7 +673,7 @@ App.handlers = {
                     },
                 },
                 {
-                    name: `accessories`,
+                    name: App.translateText("accessories", { protectExactName: false }),
                     onclick: () => {
                         App.handlers.open_accessory_list();
                         return true;
@@ -838,9 +923,28 @@ App.handlers = {
         ]);
     },
     open_settings: function () {
+        const words = (text) => App.translateText(text, { protectExactName: false });
         const ignoreFirstDivider = !(
             App.deferredInstallPrompt || !App.isOnItch
         );
+        let resetting = false;
+        const resetSave = async ({ petOnly = false } = {}) => {
+            if (resetting) return false;
+            resetting = true;
+            const save = App.save;
+            if (petOnly) App.save();
+            App.save = () => {};
+            const progress = App.displayPopup(words("resetting..."), App.INF);
+            const store = window.idbKeyval;
+            if (await (petOnly ? store.resetPet() : store.clear())) {
+                PocketHost.host.restart();
+            } else {
+                App.save = save;
+                progress.close();
+                resetting = false;
+            }
+            return false;
+        };
 
         const settings = App.displayList(
             [
@@ -914,7 +1018,14 @@ App.handlers = {
                     onclick: (me) => {
                         App.save();
                         me.disabled = true;
-                        me.querySelector("span").textContent = "Saved!";
+                        me.querySelector("span").textContent = words("Saved!");
+                        return true;
+                    },
+                },
+                {
+                    name: "Set your username",
+                    onclick: () => {
+                        App.handlers.show_set_username_dialog();
                         return true;
                     },
                 },
@@ -952,7 +1063,7 @@ App.handlers = {
                     onclick: () => {
                         return App.displayList([
                             {
-                                name: `<i class="fa-solid fa-download icon"></i> <label class="custom-file-upload"><input id="save-file" type="file"></input>Import</label>`,
+                                name: `<i class="fa-solid fa-download icon"></i> <label class="custom-file-upload"><input id="save-file" type="file"></input>${words("Import")}</label>`,
                                 _mount: (element) => {
                                     const input =
                                         element.querySelector("#save-file");
@@ -960,7 +1071,7 @@ App.handlers = {
                                         input,
                                         "readAsText",
                                         (data) => {
-                                            App.handleInputCode(data);
+                                            App.importSaveCode(data);
                                             input.value = "";
                                             return true;
                                         },
@@ -971,7 +1082,7 @@ App.handlers = {
                                 },
                             },
                             {
-                                name: `<i class="fa-solid fa-upload icon"></i> Export`,
+                                name: `<i class="fa-solid fa-upload icon"></i> ${words("Export")}`,
                                 onclick: () => App.exportSaveCode(),
                             },
                         ]);
@@ -1309,6 +1420,7 @@ App.handlers = {
                                 onclick: (item) => {
                                     App.settings.genderedPets =
                                         !App.settings.genderedPets;
+                                    App.save();
                                     item._mount();
                                     return true;
                                 },
@@ -1332,6 +1444,10 @@ App.handlers = {
                             },
                         ]);
                     },
+                },
+                {
+                    name: `<span>${App.translateText("Evolution rules", { protectExactName: false })}</span>`,
+                    onclick: () => App.handlers.open_evolution_settings(),
                 },
                 {
                     name: `system settings`,
@@ -1501,7 +1617,7 @@ App.handlers = {
                     },
                 },
                 {
-                    name: `Change Theme`,
+                    name: App.translateText("Change Theme", { protectExactName: false }),
                     onclick: () => {
                         const newThemes = [];
                         return App.displayList(
@@ -1511,15 +1627,21 @@ App.handlers = {
                                         newThemes.includes(b) -
                                         newThemes.includes(a),
                                 )
-                                .map((themeName) => ({
-                                    name: `${themeName.replace("color ", "")} ${newThemes.includes(themeName) ? App.getBadge("new!") : ""}`,
-                                    // class: `theme-${themeName}`,
-                                    onclick: () => {
-                                        App.settings.theme = themeName;
-                                        App.applySettings();
-                                        return true;
-                                    },
-                                })),
+                                .map((themeName) => {
+                                    const label = App.translateText(
+                                        themeName.replace("color ", ""),
+                                        { protectExactName: false },
+                                    );
+                                    return {
+                                        name: `${label} ${newThemes.includes(themeName) ? App.getBadge("new!") : ""}`,
+                                        // class: `theme-${themeName}`,
+                                        onclick: () => {
+                                            App.settings.theme = themeName;
+                                            App.applySettings();
+                                            return true;
+                                        },
+                                    };
+                                }),
                         );
                     },
                 },
@@ -1760,28 +1882,7 @@ App.handlers = {
                             [
                                 {
                                     name: "yes (delete)",
-                                    onclick: async () => {
-                                        App.save();
-                                        App.save = () => {};
-
-                                        App.displayPopup(
-                                            "resetting...",
-                                            App.INF,
-                                        );
-
-
-
-                                        await window.idbKeyval.delMany([
-                                            "last_time",
-                                            "pet",
-                                        ]);
-
-                                        setTimeout(() => {
-                                            location.reload();
-                                        }, 1000);
-
-                                        return false;
-                                    },
+                                    onclick: () => resetSave({ petOnly: true }),
                                 },
                                 {
                                     name: "no",
@@ -1807,22 +1908,7 @@ App.handlers = {
                                             [
                                                 {
                                                     name: "yes (delete)",
-                                                    onclick: async () => {
-                                                        App.save = () => {};
-                                                        App.displayPopup(
-                                                            "resetting...",
-                                                            App.INF,
-                                                        );
-
-
-                                                        await window.idbKeyval.clear();
-
-                                                        setTimeout(() => {
-                                                            location.reload();
-                                                        }, 1000);
-
-                                                        return false;
-                                                    },
+                                                    onclick: () => resetSave(),
                                                 },
                                                 {
                                                     name: "no",
@@ -1888,7 +1974,7 @@ App.handlers = {
                 .join(" ");
         };
 
-        const list = UI.genericListContainer();
+        const list = UI.genericListContainer(null, "stats");
         const content = UI.empty();
         content.innerHTML = `
             <div class="tabs pocket-status-tabs">
@@ -1926,6 +2012,30 @@ App.handlers = {
                                     ${App.createProgressbar((App.pet.stats.current_discipline / App.pet.stats.max_discipline) * 100).node.outerHTML}
                                 </div>
                             </div>
+                            <section class="pocket-status-care">
+                                <h2>Pet care</h2>
+                                <div class="pocket-status-care-row">
+                                    <button type="button" class="generic-btn stylized mute" data-care-action="pet">Pet the pet</button>
+                                    <button type="button" class="generic-btn stylized mute" data-care-action="sleep">
+                                        <span>sleep</span>
+                                        ${App.isSleepHour() ? App.getBadge('<span><i class="fa-solid fa-moon"></i> <small>bedtime!</small></span>', "night") : ""}
+                                    </button>
+                                </div>
+                                <div class="pocket-status-discipline in-list-container" role="group" aria-label="Discipline">
+                                    <span>${App.getGenericCSprite(1, "resources/img/misc/misbehaving_01.png", { cellSize: 9, rows: 1 }, "x2 opacity-half")} Discipline</span>
+                                    <div class="pocket-status-care-row">
+                                        <button type="button" class="generic-btn stylized mute" aria-label="Praise" data-care-action="praise">
+                                            ${App.getIcon("face-laugh-beam")}${App.getIcon("thumbs-up", true)}
+                                        </button>
+                                        <button type="button" class="generic-btn stylized mute ${App.pet.stats.is_misbehaving ? "attention" : ""}" aria-label="Scold" data-care-action="scold">
+                                            ${App.getIcon("face-angry")}${App.getIcon(`thumbs-down ${App.pet.stats.is_misbehaving ? "fa-shake" : ""}`, true)}
+                                        </button>
+                                    </div>
+                                </div>
+                                <button type="button" class="generic-btn stylized mute pocket-status-wish" data-care-action="wish">
+                                    <span>current want</span>
+                                </button>
+                            </section>
                         </div>
                     </div>
                     <div id="tab-2" class="tab">
@@ -1958,9 +2068,9 @@ App.handlers = {
                                     High enough skills will override care ratings above 1 when evolving.
                                     <hr>
                                     <div>
-                                        <span class="flex-between items-center no-width-children"> ${App.getIcon("special:endurance")}➜ ${getCareRatingIcons(1, undefined, 16)} </span>
-                                        <span class="flex-between items-center no-width-children"> ${App.getIcon("special:logic")}➜ ${getCareRatingIcons(2, undefined, 16)} </span>
-                                        <span class="flex-between items-center no-width-children"> ${App.getIcon("special:expression")}➜ ${getCareRatingIcons(3, undefined, 16)} </span>
+                                        <span class="flex-between items-center no-width-children"> ${getCareRatingIcons(1, undefined, 16)} ➜ ${App.getIcon("special:endurance")} </span>
+                                        <span class="flex-between items-center no-width-children"> ${getCareRatingIcons(2, undefined, 16)} ➜ ${App.getIcon("special:logic")} </span>
+                                        <span class="flex-between items-center no-width-children"> ${getCareRatingIcons(3, undefined, 16)} ➜ ${App.getIcon("special:expression")} </span>
                                     </div>
                                 </small>
                             </div>
@@ -1969,6 +2079,38 @@ App.handlers = {
                 </div>
             </div>
             `;
+        const wish = content.querySelector('[data-care-action="wish"]');
+        wish.disabled = !App.pet.stats.current_want.type;
+        if (!wish.disabled) content.querySelector(".pocket-status-discipline").before(wish);
+
+        const careActions = {
+            pet: () => App.displayPopup(
+                `Slide your finger across screen to pet<br><br>Stop sliding for a few seconds to stop petting`,
+                3200,
+                () => Activities.pet(),
+            ),
+            sleep: () => App.handlers.sleep(),
+            praise: () => App.pet.praise(),
+            scold: () => {
+                App.pet.scold();
+                if (App.pet.stats.is_misbehaving) {
+                    App.toggleGameplayControls(false);
+                    setTimeout(() => {
+                        App.toggleGameplayControls(true);
+                        App.handlers.open_stats_menu();
+                        App.handlers.open_stats();
+                    }, 2000);
+                }
+            },
+            wish: () => App.pet.showCurrentWant(App.settings.showWantName),
+        };
+        for (const button of content.querySelectorAll("[data-care-action]")) {
+            button.onclick = () => {
+                App.playSound("resources/sounds/ui_click_01.ogg", true);
+                App.closeAllDisplays();
+                careActions[button.dataset.careAction]();
+            };
+        }
         App.initTab(content);
         list.scrollArea.appendChild(content);
     },
@@ -1979,7 +2121,8 @@ App.handlers = {
 
         /* bugs out with negative values */
 
-        const list = UI.genericListContainer(null, foodName);
+        const label = App.translateText(foodName, { protectExactName: false });
+        const list = UI.genericListContainer(null, label);
         const content = UI.empty();
         content.innerHTML = `
             <div class="inner-padding b-radius-10 m surface-stylized">
@@ -2030,7 +2173,10 @@ App.handlers = {
                 ondblclick: () => {
                     if (!App.isTester()) return;
 
-                    if (confirm("Set this as main character?")) {
+                    const question = App.translateText("Set this as main character?", {
+                        protectExactName: false,
+                    });
+                    if (confirm(question)) {
                         App.petDefinition.sprite = char;
                         App.save();
                         setTimeout(() => window.location.reload(), 1000);
@@ -2068,7 +2214,7 @@ App.handlers = {
 
         if (!petDefinition.family.length && !usePastTense) {
             return App.displayPopup(
-                `${petDefinition.name} is the pioneer of the family!<br> come back when your family has grown!`,
+                App.formatPetDialog`${petDefinition} is the pioneer of the family!<br> come back when your family has grown!`,
             );
         }
 
@@ -2111,14 +2257,14 @@ App.handlers = {
 
                                     <div class="family-tree__member-container">
                                         ${PetDefinition.generateFullCSprite(b.sprite, null, PetDefinition.getSpriteClassName(b))}
-                                        <small>${b.name}</small>
+                                        <small translate="no">${App.petNameHtml(b)}</small>
                                     </div>
 
                                     <div class="family-tree__vertical-line"></div>
 
                                     <div class="family-tree__member-container">
                                         ${PetDefinition.generateFullCSprite(a.sprite, null, PetDefinition.getSpriteClassName(a))}
-                                        <small>${a.name}</small>
+                                        <small translate="no">${App.petNameHtml(a)}</small>
                                     </div>
                                 </div>
                                 <div class="family-tree__horizontal-line"></div>
@@ -2127,12 +2273,12 @@ App.handlers = {
                         .join("")}
                     <div data-fb-focusable style="margin-left: 76px" class="family-tree__member-container">
                         ${petDefinition.getFullCSprite()}
-                        <small>${petDefinition.name}</small>
+                        <small>${App.formatPetDialog`${petDefinition}`}</small>
                     </div>
                 </div>
 
                 <div data-fb-focusable class="b-radius-10 m surface-stylized height-auto inner-padding">
-                    ${infoPanelContent}
+                    ${App.translateText(infoPanelContent)}
                 </div>
             `;
 
@@ -2219,6 +2365,12 @@ App.handlers = {
             if (salesDay) price = Math.round(price / 2);
 
             const foodIcon = App.getFoodCSprite(current.sprite);
+            const name = food.toUpperCase();
+            const count = ownedAmount > 0 ? ownedAmount : !current.price ? "∞" : 0;
+            const label = App.translateText(name, { protectExactName: false });
+            const stockLabel = App.translateText(`${name} (x${count})`, {
+                protectExactName: false,
+            });
 
             const isFavorite = App.petDefinition.isFavorite(
                 current.sprite,
@@ -2231,13 +2383,12 @@ App.handlers = {
                 foodName: food,
                 price,
                 icon: foodIcon,
-                shortName: `<div class="icon">${foodIcon}</div> <span class="ellipsis">${food.toUpperCase()}</span>  ${isFavorite ? App.getBadge(App.getIcon("heart", true)) : ""}`,
+                shortName: `<div class="icon">${foodIcon}</div> <span class="ellipsis">${label}</span>  ${isFavorite ? App.getBadge(App.getIcon("heart", true)) : ""}`,
                 name: `
                         ${foodIcon}
                         ${current.cookableOnly ? "★ " : ""}
                         ${isFavorite ? App.getFavoriteItemUI() : ""}
-                        ${food.toUpperCase()}
-                        (x${ownedAmount > 0 ? ownedAmount : !current.price ? "∞" : 0})
+                        ${stockLabel}
                         ${
                             isOutOfStock
                                 ? `<b class="red-label">OUT OF STOCK</b>`
@@ -2394,12 +2545,13 @@ App.handlers = {
         );
         for (let plant of Object.keys(App.definitions.plant)) {
             let current = App.definitions.plant[plant];
+            const ownedAmount = App.pet.inventory.seeds[plant];
 
             // buy mode and is free
             if (buyMode && current.price == 0) continue;
 
             // check if current pet has this seed on its inventory
-            if (current.price && !App.pet.inventory.seeds[plant] && !buyMode) {
+            if (current.price && !ownedAmount && !buyMode) {
                 continue;
             }
 
@@ -2415,14 +2567,19 @@ App.handlers = {
                 Plant.AGE.grown,
                 "seed-pack",
             );
+            const name = plant.toUpperCase();
+            const count = ownedAmount > 0 ? ownedAmount : current.price ? 0 : "∞";
+            const label = App.translateText(name, { protectExactName: false });
+            const stockLabel = App.translateText(`${name} seeds (x${count})`, {
+                protectExactName: false,
+            });
 
             list.push({
                 disabled: isOutOfStock,
-                shortName: `<div class="icon">${Plant.getCSprite(plant, Plant.AGE.grown)}</div> <span class="ellipsis">${plant.toUpperCase()}</span>`,
+                shortName: `<div class="icon">${Plant.getCSprite(plant, Plant.AGE.grown)}</div> <span class="ellipsis">${label}</span>`,
                 name: `
                         ${plantIcon}
-                        ${plant.toUpperCase()} seeds
-                        (x${App.pet.inventory.seeds[plant] > 0 ? App.pet.inventory.seeds[plant] : !current.price ? "∞" : 0})
+                        ${stockLabel}
                         ${
                             isOutOfStock
                                 ? `<b class="red-label">OUT OF STOCK</b>`
@@ -2638,6 +2795,10 @@ App.handlers = {
                                                     ${food.cookableOnly ? App.getBadge("★", "gold") : ""}
                                                 `,
                                                 onclick: () => {
+                                                    const foodLabel =
+                                                        App.translateText(food.name, {
+                                                            protectExactName: false,
+                                                        });
                                                     const maxBatchCookingAmount =
                                                         getMinOwnedIngredients(
                                                             food.ingredients,
@@ -2706,10 +2867,14 @@ App.handlers = {
                                                                     name: `<span class="icon">${App.getFoodCSprite(food.sprite)}</span> <span class="mr-auto">Cook</span> x<span id="cook-amount">${currentCookAmount}</span>`,
                                                                     onclick:
                                                                         () => {
+                                                                            const label = `${food.cookableOnly ? "★ " : ""}${foodLabel}`;
+                                                                            const question = App.translateText(
+                                                                                `Cook <div>${App.getFoodCSprite(food.sprite)}</div> <b>${label}</b> <span>x${currentCookAmount}</span>?`,
+                                                                            );
                                                                             const confirm =
                                                                                 App.displayConfirm(
                                                                                     `
-                                                                    Cook <div>${App.getFoodCSprite(food.sprite)}</div> <b>${food.cookableOnly ? "★ " : ""}${food.name}</b> <span>x${currentCookAmount}</span>?
+                                                                    ${question}
                                                                     <button id="effects" style="display: none; position: absolute; bottom: 0; right: 0" class="generic-btn stylized"><b>effects</b></button>
                                                                 `,
                                                                                     [
@@ -2803,7 +2968,7 @@ App.handlers = {
                                                                 },
                                                             ],
                                                             null,
-                                                            food.name,
+                                                            foodLabel,
                                                         );
                                                     return true;
                                                 },
@@ -2838,10 +3003,6 @@ App.handlers = {
                 {
                     name: "profile",
                     onclick: () => {
-                        if (!App.userName) {
-                            App.handlers.show_set_username_dialog();
-                            return true;
-                        }
                         App.handlers.open_profile();
                         return true;
                     },
@@ -2854,7 +3015,7 @@ App.handlers = {
                     },
                 },
                 {
-                    name: `collection`,
+                    name: App.translateText("collection", { protectExactName: false }),
                     onclick: () => {
                         App.handlers.open_character_collection();
                         return true;
@@ -2868,14 +3029,9 @@ App.handlers = {
                     },
                 },
                 {
-                    name: App.settings.genderedPets
-                        ? "set name/gender"
-                        : "set nickname",
+                    name: "set nickname",
                     onclick: () => {
-                        const prompt = App.settings.genderedPets
-                            ? "Enter Name and Gender:"
-                            : "Enter a new name for your pet:";
-                        App.handlers.show_set_pet_name_dialog(prompt);
+                        App.handlers.show_set_pet_name_dialog("Enter a new name for your pet:");
                         return true;
                     },
                 },
@@ -2890,7 +3046,7 @@ App.handlers = {
                                         def,
                                     );
                                     return {
-                                        name: `${petDefinition.getCSprite()} ${petDefinition.name}`,
+                                        name: `${petDefinition.getCSprite()} ${App.formatPetDialog`${petDefinition}`}`,
                                         onclick: () => {
                                             App.handlers.open_family_tree(
                                                 petDefinition,
@@ -3000,9 +3156,9 @@ App.handlers = {
                 <div data-fb-focusable class="flex-center flex-1 flex flex-gap-05 inner-padding surface-stylized height-auto relative">
                     ${App.petDefinition.getCSprite(true)}
                     <b>
-                        <span>${App.settings.genderedPets ? App.getIcon(App.pet.stats.gender, true) : ""} ${App.petDefinition.name} </span>
+                        <span>${App.getPetGenderIcon(App.petDefinition)} <span data-pet-profile-name translate="no" class="text-transform-none"></span></span>
                         <br>
-                        <small>${App.petDefinition.getLifeStageLabel()} - gen ${App.petDefinition.family.length + 1}</small>
+                        <small>${App.translateText(`${App.petDefinition.getLifeStageLabel()} - gen ${App.petDefinition.family.length + 1}`, { protectExactName: false })}</small>
                     </b>
                     ${
                         App.pet.stats.is_ghost
@@ -3018,6 +3174,13 @@ App.handlers = {
                         Born ${moment(App.petDefinition.birthday).fromNow()}
                     </span>
                 </div>
+                ${PocketPetOffline.restrictsPairing(App.petDefinition, App.settings) &&
+                    !PocketPetOffline.oppositeGender(App.pet.stats.gender)
+                    ? `<small class="inner-padding surface-stylized">${App.translateText(
+                        "This pet cannot propose while gender rules are enabled.",
+                        { protectExactName: false },
+                    )}</small>`
+                    : ""}
                 <div class="surface-stylized inner-padding flex flex-gap-05 flex-dir-col">
                     <small>Traits:</small>
                     <div data-fb-focusable class="relative mt-6 width-full">
@@ -3071,6 +3234,7 @@ App.handlers = {
                 </div>
             `;
 
+        content.querySelector("[data-pet-profile-name]").textContent = App.getPetDisplayName(App.petDefinition);
         list.scrollArea.appendChild(content);
     },
     copyToClipboard: (content) => {
@@ -3136,6 +3300,7 @@ App.handlers = {
         ) => {
             const unlockEventName = `unlocked_${id}_achievement`;
             const unlockEventState = App.getEvent(unlockEventName);
+            const title = App.translateText(name, { protectExactName: false });
 
             let badge = App.getBadge("★", "gray");
             if (!unlockEventState) {
@@ -3144,14 +3309,17 @@ App.handlers = {
 
             const btn = {
                 name: condition
-                    ? `<small>${name}</small>${badge}`
-                    : `<small><i class="fa-solid fa-lock"></i> ${name}</small>`,
+                    ? `<small>${title}</small>${badge}`
+                    : `<small><i class="fa-solid fa-lock"></i> ${title}</small>`,
                 _disable: !condition,
                 isNewlyUnlocked: condition && !unlockEventState,
                 onclick: () => {
                     if (!condition) return true;
+                    const details = App.translateText(description, {
+                        protectExactName: false,
+                    });
                     App.displayConfirm(
-                        `<b>${name}</b> <br><br> ${description}`,
+                        `<b>${title}</b> <br><br> ${details}`,
                         [
                             {
                                 name: unlockEventState
@@ -3219,7 +3387,7 @@ App.handlers = {
 
         return App.displayList(list, null, "Achievements");
     },
-    open_item_list: function (buyMode, activeIndex, customPayload) {
+    open_item_list: function (buyMode, activeIndex, customPayload, useModeLabel = "Use") {
         let list = [];
         let sliderInstance;
         let salesDay = App.isSalesDay();
@@ -3235,13 +3403,19 @@ App.handlers = {
             if (salesDay) price = Math.round(price / 2);
 
             const iconElement = App.getItemCSprite(current.sprite);
+            const name = item.toUpperCase();
+            const label = App.translateText(name, { protectExactName: false });
+            const stockLabel = App.translateText(
+                `${name} (x${App.pet.inventory.item[item] || 0})`,
+                { protectExactName: false },
+            );
 
             list.push({
                 isNew: !!current.isNew,
-                shortName: `<div class="icon">${iconElement}</div> <span class="ellipsis">${item.toUpperCase()}</span>`,
+                shortName: `<div class="icon">${iconElement}</div> <span class="ellipsis">${label}</span>`,
                 name: `
                         ${iconElement}
-                        ${item.toUpperCase()} (x${App.pet.inventory.item[item] || 0})
+                        ${stockLabel}
                         <b>${buyMode ? `$${price}` : ""}</b>
                         ${current.isNew ? App.getBadge("new!") : ""}
                     `,
@@ -3266,7 +3440,7 @@ App.handlers = {
                         !current.age?.includes(App.petDefinition.lifeStage)
                     ) {
                         return App.displayPopup(
-                            `This item is not appropriate for ${App.petDefinition.name}'s age!`,
+                            `This item is not appropriate for ${App.petNameHtml(App.petDefinition)}'s age!`,
                         );
                     }
                     Activities.useItem({ ...current, name: item });
@@ -3286,7 +3460,7 @@ App.handlers = {
         sliderInstance = App.displaySlider(
             list,
             activeIndex,
-            { accept: buyMode ? "Purchase" : "Use" },
+            { accept: buyMode ? "Purchase" : useModeLabel },
             buyMode
                 ? `$${App.pet.stats.gold + (salesDay ? ` <span class="sales-notice">DISCOUNT DAY!</span>` : "")}`
                 : null,
@@ -3305,11 +3479,16 @@ App.handlers = {
             if (App.pet.inventory.harvests[name] > 0)
                 App.pet.inventory.harvests[name] -= 1;
         };
+        const craftableLabel = (name, type) =>
+            App.translateText(name, {
+                context: type === "room" ? "room" : undefined,
+                protectExactName: false,
+            });
 
         const getCraftableUIDef = (current, type, owned) => ({
             current,
             isNew: !!current.isNew,
-            shortName: `<span class="ellipsis">${current.name.toUpperCase()}</span>`,
+            shortName: `<span class="ellipsis">${craftableLabel(current.name.toUpperCase(), type)}</span>`,
             name: `
                     ${
                         current.icon ??
@@ -3318,12 +3497,14 @@ App.handlers = {
                             align-self: center;
                         " src="${App.checkResourceOverride(current.image)}"></img>`
                     }
-                    ${current.name.toUpperCase()}
-                    <small>${type}</small>
+                    ${craftableLabel(current.name.toUpperCase(), type)}
+                    <small>${App.translateText(type, { protectExactName: false })}</small>
                     <b class="flex-center flex-dir-row">
                     ${
                         owned
-                            ? "OWNED"
+                            ? App.translateText("OWNED", {
+                                  protectExactName: false,
+                              })
                             : App.getHarvestIcons(
                                   current.craftingRecipe,
                                   undefined,
@@ -3352,7 +3533,7 @@ App.handlers = {
                     removeOneHarvestFromInventory(ingredient),
                 );
 
-                App.displayPopup(`Crafted x1 <b>${current.name}</b>!`);
+                App.displayPopup(`Crafted x1 <b>${craftableLabel(current.name, type)}</b>!`);
 
                 switch (type) {
                     case "room":
@@ -3484,11 +3665,17 @@ App.handlers = {
             const defaultTypeImage = scene.image || App.scene.home.image;
 
             const icon = current.icon || current.image;
+            const name = room.toUpperCase();
+            const label =
+                App.translateText?.(name, {
+                    context: "room",
+                    protectExactName: false,
+                }) ?? name;
 
             list.push({
                 isNew: !!current.isNew,
-                shortName: `<span class="ellipsis">${room.toUpperCase()}</span>`,
-                name: `<img style="min-height: 64px" src="${App.checkResourceOverride(icon)}"></img> ${room.toUpperCase()} <b>$${price}</b> ${current.isNew ? App.getBadge("new!") : ""}`,
+                shortName: `<span class="ellipsis">${label}</span>`,
+                name: `<img style="min-height: 64px" src="${App.checkResourceOverride(icon)}"></img> ${label} <b>$${price}</b> ${current.isNew ? App.getBadge("new!") : ""}`,
                 onclick: (btn, list) => {
                     if (current.image === defaultTypeImage) {
                         App.displayPopup("You already own this room");
@@ -3548,12 +3735,13 @@ App.handlers = {
             )
             .sort((a, b) => b.isNew - a.isNew)
             .map((current) => {
+                const label = App.translateText(current.name, { protectExactName: false });
                 return {
                     name: `
                         <img style="box-shadow: inset 0 0 0 100vw #0000009e;" src="${App.checkResourceOverride(current.image)}"></img>
                         ${current.isNew ? App.getBadge("new!") : ""}
                         <div>
-                            ${current.name}
+                            ${label}
                         </div>
                     `,
                     onclick: () => {
@@ -3576,12 +3764,13 @@ App.handlers = {
             .map((key) => ({ ...App.definitions.decoration_overlay[key], key }))
             .sort((a, b) => b.isNew - a.isNew)
             .map((current) => {
+                const label = App.translateText(current.name, { protectExactName: false });
                 return {
                     name: `
                         <img style="box-shadow: inset 0 0 0 100vw #0000009e;" src="${App.checkResourceOverride(current.assets[0])}"></img>
                         ${current.isNew ? App.getBadge("new!") : ""}
                         <div>
-                            ${current.name}
+                            ${label}
                         </div>
                     `,
                     onclick: () => {
@@ -3645,24 +3834,23 @@ App.handlers = {
             };
 
             const accessoryIcon = App.getAccessoryCSprite(accessoryName);
+            const label = App.translateText(accessoryName.toUpperCase(), {
+                protectExactName: false,
+            });
+            const status = buyMode
+                ? (owned ? "OWNED" : `$${price}`)
+                : (equipped ? "EQUIPPED" : "NOT EQUIPPED");
+            const statusLabel = App.translateText(status, {
+                protectExactName: false,
+            });
 
             list.push({
                 isNew: !!current.isNew,
-                shortName: `<span class="ellipsis">${accessoryName.toUpperCase()}</span>`,
+                shortName: `<span class="ellipsis">${label}</span>`,
                 name: `
                         ${accessoryIcon}
-                        ${accessoryName.toUpperCase()}
-                        <b>
-                        ${
-                            buyMode
-                                ? owned
-                                    ? "OWNED"
-                                    : `$${price}`
-                                : equipped
-                                  ? "EQUIPPED"
-                                  : "NOT EQUIPPED"
-                        }
-                        </b>
+                        ${label}
+                        <b>${statusLabel}</b>
                         ${current.isNew ? App.getBadge("new!") : ""}
                     `,
                 onclick: (btn, list) => {
@@ -3749,12 +3937,15 @@ App.handlers = {
             //     continue;
             // }
 
-            if (current.isCraftable) return;
+            if (current.isCraftable || current.bundleOnly) return;
 
             // 50% off on sales day
             let price = current.price ?? 1;
             if (salesDay) price = Math.round(price / 2);
-            const owned = !!App.ownedFurniture.find((f) => f.id === current.id);
+            const itemIds = current.bundleItems ?? [current.id];
+            const missingItems = () =>
+                itemIds.filter((id) => !App.ownedFurniture.some((item) => item.id === id));
+            const owned = missingItems().length === 0;
 
             const reopen = () => {
                 App.handlers.open_furniture_list(
@@ -3764,9 +3955,12 @@ App.handlers = {
             };
 
             const image = App.checkResourceOverride(current.image);
+            const label = App.translateText(current.name.toUpperCase(), {
+                protectExactName: false,
+            });
             const name = `
                 <img style="min-height: 64px; object-fit: contain;" src="${image}"></img>
-                ${current.name.toUpperCase()}
+                ${label}
                 <b>
                 ${owned ? "OWNED" : `$${price}`}
                 </b>
@@ -3775,25 +3969,39 @@ App.handlers = {
 
             list.push({
                 isNew: !!current.isNew,
-                shortName: `<span class="ellipsis">${current.name.toUpperCase()}</span>`,
+                shortName: `<span class="ellipsis">${label}</span>`,
                 name,
-                onclick: (btn, list) => {
-                    if (owned)
-                        return App.displayPopup(
-                            `You already own the this furniture!`,
+                onclick: () => {
+                    const purchase = () => {
+                        const ids = missingItems();
+                        if (!ids.length)
+                            return App.displayPopup(
+                                `You already own the this furniture!`,
+                            );
+
+                        if (!App.pay(price)) return true;
+                        App.temp.purchasedMallItem = true;
+                        App.ownedFurniture.push(
+                            ...ids.map((id) => ({
+                                id,
+                                x: "50%",
+                                y: "50%",
+                                isActive: false,
+                            })),
                         );
+                        App.save();
+                        return reopen();
+                    };
 
-                    if (!App.pay(price)) return true;
-                    App.temp.purchasedMallItem = true;
-
-                    App.ownedFurniture.push({
-                        id: current.id,
-                        x: "50%",
-                        y: "50%",
-                        isActive: false,
-                    });
-
-                    return reopen();
+                    if (!current.bundleItems || !missingItems().length) return purchase();
+                    return App.displayConfirm(
+                        ...GenericUIDef.binaryConfirm({
+                            text: `${label} <b>$${price}</b>`,
+                            acceptLabel: "Purchase",
+                            declineLabel: "Cancel",
+                            onAccept: purchase,
+                        }),
+                    );
                 },
             });
         });
@@ -3808,15 +4016,19 @@ App.handlers = {
         return sliderInstance;
     },
     open_active_furniture_list: function () {
+        const furniturePersona = (definition) =>
+            App.getPersona(
+                App.translateText(definition?.name ?? "", {
+                    protectExactName: false,
+                }),
+                definition?.image,
+            );
         const list = [
             ...App.activeFurnitureObjects.map((savedFurniture) => {
                 const furnitureDef = App.getFurnitureDefFromId(
                     savedFurniture.def.id,
                 );
-                const persona = App.getPersona(
-                    furnitureDef.name,
-                    furnitureDef.image,
-                );
+                const persona = furniturePersona(furnitureDef);
                 return {
                     name: persona,
                     onclick: () => {
@@ -3883,7 +4095,7 @@ App.handlers = {
                             const def = App.getFurnitureDefFromId(furniture.id);
                             return {
                                 _ignore: !def,
-                                name: App.getPersona(def?.name, def?.image),
+                                name: furniturePersona(def),
                                 onclick: () => {
                                     furniture.isActive = true;
                                     App.closeAllDisplays();
@@ -3962,12 +4174,25 @@ App.handlers = {
     open_devil_town_activity_list: function (noIndexReset) {
         const id = "devilTown";
 
-        if (!noIndexReset) App.temp[App.handlers.getOutsideActivityId(id)] = 1;
+        // The activity picker uses a one-based index. Gathering is stop 2.
+        if (!noIndexReset) App.temp[App.handlers.getOutsideActivityId(id)] = 2;
+
+        let exitConfirmation;
+        const confirmExit = (leave) => {
+            if (exitConfirmation?.isConnected) return;
+            exitConfirmation = App.displayConfirm(
+                "Leave the Underworld? Re-entering costs 1 ticket.",
+                [
+                    { name: "Leave Underworld", onclick: leave },
+                    { name: "cancel", class: "back-btn", onclick: () => {} },
+                ],
+            );
+        };
 
         return Activities.goToActivities({
             activities: [
                 {
-                    name: "Overworld Entrance",
+                    name: "Underworld Exit",
                     image: "resources/img/misc/activity_building_devil_home.png",
                     onEnter: () => App.handlers.open_underworld_menu(),
                     isHome: true,
@@ -4000,6 +4225,7 @@ App.handlers = {
             floorImage: "resources/img/misc/devil_walkway_02.png",
             scene: App.scene.devil_town_exterior,
             id,
+            confirmExit,
         });
     },
     open_underworld_menu: function () {
@@ -4093,12 +4319,15 @@ App.handlers = {
                 }),
             ];
             const allItems = [...itemDefs].map((current) => {
+                const label = App.translateText(current.name.toUpperCase(), {
+                    protectExactName: false,
+                });
                 return {
                     ...current,
-                    shortName: `<div class="icon">${current.icon}</div> <span class="ellipsis">${current.name?.toUpperCase()}</span>`,
+                    shortName: `<div class="icon">${current.icon}</div> <span class="ellipsis">${label}</span>`,
                     name: `
                             ${current.icon}
-                            <span>${current.name?.toUpperCase()}</span>
+                            <span>${label}</span>
                             <span>(x${current.ownedAmount || 0})</span>
                             <b class="flex align-center flex-gap-025 justify-center">
                                 ${CURRENCY_ICON} <span>X${current.price || 0}</span>
@@ -4209,6 +4438,7 @@ App.handlers = {
         );
     },
     open_rabbitholes_list: function () {
+        const words = (text) => App.translateText(text, { protectExactName: false });
         if (!App.temp.rabbitholeTraveledFriends)
             App.temp.rabbitholeTraveledFriends = [];
 
@@ -4222,13 +4452,15 @@ App.handlers = {
                     .filter((hole) => !hole.type)
                     .map((hole) => ({
                         name: `
-                            <span class="ellipsis">${hole.name}<span>
+                            <span class="ellipsis">${words(hole.name)}</span>
                             ${App.getBadge(`${hole.isNew ? "New!" : ""} <span> <i class="fa-solid fa-clock fa-xs"></i> ${Math.ceil(hole.duration / 1000 / 60)}</span>`, hole.isNew ? false : "neutral")}
                         `,
                         onclick: () => {
                             const confirmFn = (otherPet) => {
                                 App.displayConfirm(
-                                    `Are you sure you want to <b>${hole.name}</b>${otherPet ? ` with <i>${otherPet.name}</i>` : ""}? <br><br> ${App.petDefinition.name} will go out for <b>${moment(hole.duration + Date.now()).toNow(true)}</b>`,
+                                    otherPet
+                                        ? App.formatPetDialog`Are you sure you want to <b>${words(hole.name)}</b> with <i>${otherPet}</i>? <br><br> ${App.petDefinition} will go out for <b>${words(humanizeExactDuration(hole.duration))}</b>`
+                                        : App.formatPetDialog`Are you sure you want to <b>${words(hole.name)}</b>? <br><br> ${App.petDefinition} will go out for <b>${words(humanizeExactDuration(hole.duration))}</b>`,
                                     [
                                         {
                                             name: "yes",
@@ -4264,8 +4496,8 @@ App.handlers = {
                                 [
                                     {
                                         name: `
-                                        ${hole.name} ${hole.isNew ? App.getBadge("new!") : ""}
-                                        <i>for about ${moment.duration(hole.duration).humanize()}</i>
+                                        ${words(hole.name)} ${hole.isNew ? App.getBadge("new!") : ""}
+                                        <i>${App.formatPetDialog`for about ${words(humanizeExactDuration(hole.duration))}`}</i>
                                     `,
                                         icon: "lemon",
                                         type: "info",
@@ -4300,7 +4532,7 @@ App.handlers = {
                     })),
                 {
                     type: "info",
-                    name: `${App.petDefinition.name} will visit their home planet to do one of <i>Homeworld Getaway</i> activities`,
+                    name: App.formatPetDialog`${App.petDefinition} will visit their home planet to do one of <i>Homeworld Getaway</i> activities`,
                 },
             ],
             backFn,
@@ -4310,6 +4542,7 @@ App.handlers = {
         onClickOverride,
         customFilter,
         additionalButtons = [],
+        getItemLabel,
     ) {
         const friends = customFilter
             ? App.petDefinition.friends.filter(customFilter)
@@ -4317,12 +4550,15 @@ App.handlers = {
 
         if (!friends.length && !additionalButtons.length) {
             App.displayPopup(
-                `${App.petDefinition.name} doesn't have any friends right now<br><br><small>Visit the park to find new friends</small>`,
+                App.formatPetDialog`${App.petDefinition} doesn't have any friends right now<br><br><small>Visit the park to find new friends</small>`,
                 4000,
             );
             return;
         }
 
+        const actionLabel = (label) =>
+            App.translateText(label, { protectExactName: false });
+        const giftLabel = actionLabel("Give a gift");
         const monsterIcon = `<img class="icon" src="resources/img/misc/devil_icon.png"></img>`;
         const angelIcon = `<img class="icon" src="resources/img/misc/angel_icon.png"></img>`;
         const monsterSpan = App.constants.SPANS.monster;
@@ -4330,8 +4566,11 @@ App.handlers = {
 
         let friendsList;
         const mappedFriendsList = friends.map((friendDef, index) => {
-            const name = friendDef.name || "Unknown";
+            const displayName = App.getPetDisplayName(friendDef);
+            const name = App.petNameHtml(friendDef) || actionLabel("Unknown");
             const icon = friendDef.getCSprite();
+            const gender = App.getPetGenderIcon(friendDef);
+            const label = getItemLabel?.(friendDef);
 
             const getInteractionSet = (set, condition) =>
                 condition ? set : [];
@@ -4365,7 +4604,7 @@ App.handlers = {
                         }
 
                         App.displayConfirm(
-                            `Turn ${friendDef.name} into a monster?<br>${monsterSpan}`,
+                            App.formatPetDialog`Turn ${friendDef} into a monster?<br>${monsterSpan}`,
                             [
                                 {
                                     name: "yes",
@@ -4418,7 +4657,7 @@ App.handlers = {
                         }
 
                         App.displayConfirm(
-                            `Turn ${friendDef.name} into an angel?<br>${angelSpan}`,
+                            App.formatPetDialog`Turn ${friendDef} into an angel?<br>${angelSpan}`,
                             [
                                 {
                                     name: "yes",
@@ -4445,7 +4684,7 @@ App.handlers = {
             }));
 
             return {
-                name: `${icon} <span class="ellipsis overflow-hidden"${friendDef.name ? ' translate="no"' : ""}>${name}</span>`,
+                name: `${icon} ${gender} <span class="ellipsis overflow-hidden"${friendDef.name ? ' translate="no"' : ""}>${name}</span>${label ? ` <small class="whitespace-no-wrap">${label}</small>` : ""}`,
                 onclick: () => {
                     const isMonsterGhost =
                         friendDef.stats.is_ghost ===
@@ -4466,8 +4705,11 @@ App.handlers = {
                                                 <div class="flex align-center">
                                                     ${icon}
                                                     <div class="flex flex-dir-col overflow-hidden">
-                                                        <span class="ellipsis overflow-hidden" translate="no">${friendDef.name}</span>
-                                                        <small class="font-x-small">(${friendDef.getLifeStageLabel()})</small>
+                                                        <span class="ellipsis overflow-hidden">${gender} <span class="ellipsis" translate="no">${name}</span></span>
+                                                        ${displayName !== friendDef.name && friendDef.name
+                                                            ? `<small class="font-x-small ellipsis text-transform-none" translate="no">${App.petNameHtml({ name: friendDef.name })}</small>`
+                                                            : ""}
+                                                        <small class="font-x-small">${actionLabel(`(${friendDef.getLifeStageLabel()})`)}</small>
                                                     </div>
                                                 </div>
                                                 <small class="${!(isMonsterGhost || isAngelGhost) ? "hidden" : ""}">
@@ -4495,13 +4737,9 @@ App.handlers = {
                             name: `${isMonsterGhost ? monsterIcon : angelIcon} <span style="color: ${isMonsterGhost ? "red" : "forestgreen"};">Be converted</span>`,
                             onclick: () => {
                                 if (friendDef.stats.player_friendship <= 98) {
+                                    const hint = App.formatPetDialog`You need to be best friends with ${friendDef} before asking to transform.`;
                                     return App.displayPopup(
-                                        `
-                                            You need to be best friends with ${friendDef.name} before asking to transform.
-                                            <div>
-                                                ${isMonsterGhost ? monsterSpan : angelSpan}
-                                            </div>
-                                        `,
+                                        `${hint}<div>${isMonsterGhost ? monsterSpan : angelSpan}</div>`,
                                         3500,
                                     );
                                 }
@@ -4548,29 +4786,35 @@ App.handlers = {
                                 friendDef.lifeStage <
                                     PetDefinition.LIFE_STAGE.adult ||
                                 friendDef.stats.is_player_family,
-                            name: `go on date`,
+                            name: actionLabel("go on date"),
                             onclick: () => {
                                 if (
                                     friendDef.getFriendship() < 60 &&
                                     !App.petDefinition.hasTrait("romantic")
                                 ) {
                                     return App.displayPopup(
-                                        `${App.petDefinition.name}'s friendship with ${friendDef.name} is too low <br><br> they don't want to go on a date.`,
+                                        App.formatPetDialog`${App.petDefinition}'s friendship with ${friendDef} is too low <br><br> they don't want to go on a date.`,
                                         5000,
                                     );
                                 }
 
+                                const genderNotice = PocketPetOffline.restrictsPairing(App.petDefinition, App.settings)
+                                    ? actionLabel(App.canPair(friendDef)
+                                        ? "This friend meets the gender requirement for a proposal."
+                                        : "You can go on a date with this friend, but cannot propose.")
+                                    : "";
                                 App.displayConfirm(
-                                    `Do you want to go on a date with ${friendDef.name}?<br>${icon}`,
+                                    App.formatPetDialog`Do you want to go on a date with ${friendDef}?<br>${icon}` +
+                                        (genderNotice ? `<br><small>${genderNotice}</small>` : ""),
                                     [
                                         {
-                                            name: "yes",
+                                            name: actionLabel("yes"),
                                             onclick: () => {
                                                 Activities.goOnDate(friendDef);
                                             },
                                         },
                                         {
-                                            name: "cancel",
+                                            name: actionLabel("cancel"),
                                             class: "back-btn",
                                             onclick: () => {},
                                         },
@@ -4695,12 +4939,13 @@ App.handlers = {
                             _disable:
                                 App.petDefinition.lifeStage <=
                                 PetDefinition.LIFE_STAGE.child,
-                            name: "Give a gift",
+                            name: giftLabel,
                             onclick: () => {
                                 const handleOpenFoodMenu = (type) => {
                                     return App.handlers.open_food_list({
                                         filterType: type,
                                         age: PetDefinition.LIFE_STAGE.adult,
+                                        useModeLabel: giftLabel,
                                         useMode: (item) => {
                                             friendDef.increaseFriendship(
                                                 Math.floor(item.price / 2.7),
@@ -4733,14 +4978,16 @@ App.handlers = {
                                                         friendDef,
                                                     );
                                                 },
+                                                giftLabel,
                                             );
                                         },
                                     },
                                     {
-                                        name: `Accessories`,
+                                        name: actionLabel("Accessories"),
                                         onclick: () => {
                                             return App.handlers.open_accessory_list(
                                                 {
+                                                    useModeLabel: giftLabel,
                                                     useMode: (item) => {
                                                         if (
                                                             friendDef.accessories?.includes(
@@ -4748,13 +4995,13 @@ App.handlers = {
                                                             )
                                                         ) {
                                                             App.displayPopup(
-                                                                `${name} already has this accessory!`,
+                                                                App.formatPetDialog`${friendDef} already has this accessory!`,
                                                             );
                                                             return false;
                                                         }
                                                         if (item.equipped) {
                                                             App.displayPopup(
-                                                                "You have to unequip this accessory to be able to gift it.",
+                                                                actionLabel("You have to unequip this accessory to be able to gift it."),
                                                             );
                                                             return false;
                                                         }
@@ -4797,10 +5044,10 @@ App.handlers = {
                             },
                         },
                         {
-                            name: "unfriend",
+                            name: actionLabel("unfriend"),
                             onclick: () => {
                                 App.displayConfirm(
-                                    `Are you sure you want to unfriend ${name}?<br>${icon}`,
+                                    App.formatPetDialog`Are you sure you want to unfriend ${friendDef}?<br>${icon}`,
                                     [
                                         {
                                             name: "yes",
@@ -5083,19 +5330,20 @@ App.handlers = {
                     _ignore:
                         App.petDefinition.lifeStage >=
                         PetDefinition.LIFE_STAGE.elder,
-                    name: "have bday",
+                    name: App.translateText("have bday", { protectExactName: false }),
                     icon: "cake",
                     onclick: () => {
-                        let nextBirthday =
+                        const nextBirthday =
                             App.petDefinition.getNextBirthdayDate();
                         if (moment().isBefore(nextBirthday)) {
+                            const remaining = moment(nextBirthday).fromNow(true);
                             return App.displayPopup(
-                                `${App.petDefinition.name} hasn't grown enough to age up<br><br>Time until the next birthday: <b>${moment(nextBirthday).fromNow(true)}</b>`,
+                                App.formatPetDialog`${App.petDefinition} hasn't grown enough to age up<br><br>Time until the next birthday: <b>${remaining}</b>`,
                                 5000,
                             );
                         }
                         App.displayConfirm(
-                            `This will age up ${App.petDefinition.name}<br>Are you sure?`,
+                            App.formatPetDialog`This will age up ${App.petDefinition}<br>Are you sure?`,
                             [
                                 {
                                     name: "yes",
@@ -5138,10 +5386,10 @@ App.handlers = {
                         const price = 250;
                         const { goToVacation } = Activities;
                         App.displayConfirm(
-                            `Are you sure you want to send ${App.petDefinition.name} on a vacation? <br> it will cost you $${price} and ${App.petDefinition.name} will stay there until you decide to end their vacation <hr> <b>while on vacation, ${App.petDefinition.name}'s needs will not drop</b>`,
+                            App.formatPetDialog`Are you sure you want to send ${App.petDefinition} on a vacation? <br> it will cost you $${String(price)} and ${App.petDefinition} will stay there until you decide to end their vacation <hr> <b>while on vacation, ${App.petDefinition}'s needs will not drop</b>`,
                             [
                                 {
-                                    name: `Start vacation ($${price})`,
+                                    name: App.formatPetDialog`Start vacation ($${String(price)})`,
                                     onclick: () => {
                                         const commitFn = () => {
                                             goToVacation(
@@ -5182,7 +5430,7 @@ App.handlers = {
                     onclick: () => {
                         const { moveOut } = Activities;
                         App.displayConfirm(
-                            `Send this pet back to their home planet?<br>${App.petDefinition.getAvatar()}<br>They will move out and you'll receive a fresh new egg to raise.`,
+                            App.formatPetDialog`Send this pet back to their home planet?<br>${App.petDefinition.getAvatar()}<br>They will move out and you'll receive a fresh new egg to raise.`,
                             [
                                 {
                                     name: `yes`,
@@ -5230,10 +5478,11 @@ App.handlers = {
         if (!App.temp.seenSocialMediaPosts) {
             App.temp.seenSocialMediaPosts = 0;
         }
-        const displayName = (name) => {
+        const socialText = (text) => App.translateText(text, { protectExactName: false });
+        const displayName = (pet) => {
             const label = document.createElement("span");
             label.setAttribute("translate", "no");
-            label.textContent = name;
+            label.textContent = App.getPetDisplayName(pet);
             return label;
         };
         function showPost(petDefinition, noMood, isSelfPost) {
@@ -5243,7 +5492,7 @@ App.handlers = {
 
             if (App.temp.seenSocialMediaPosts >= 12 && !isSelfPost) {
                 return App.displayPopup(
-                    "There are no more social media posts, comeback later!",
+                    socialText("There are no more social media posts, comeback later!"),
                 );
             }
 
@@ -5321,7 +5570,7 @@ App.handlers = {
                 y: 55 + (petDefinition.spritesheet.offsetY * 2 || 0),
             });
 
-            post.querySelector(".post-header").replaceChildren(displayName(petDefinition.name));
+            post.querySelector(".post-header").replaceChildren(displayName(petDefinition));
 
             switch (App.pet.state) {
                 default:
@@ -5365,7 +5614,7 @@ App.handlers = {
                 }
             }
             postText.setAttribute("translate", "no");
-            postText.textContent = App.translateText(caption, { protectExactName: false });
+            postText.textContent = socialText(caption);
         }
 
         const showRandomPost = () => {
@@ -5392,7 +5641,7 @@ App.handlers = {
 
         App.displayList([
             {
-                name: "make post",
+                name: socialText("make post"),
                 onclick: () => {
                     App.petDefinition.stats.current_fun += random(1, 5);
                     App.pet.stats.current_expression += 0.5;
@@ -5401,14 +5650,14 @@ App.handlers = {
                 },
             },
             {
-                name: "explore posts",
+                name: socialText("explore posts"),
                 onclick: () => {
                     showRandomPost();
                     return true;
                 },
             },
             {
-                name: "find friends",
+                name: socialText("find friends"),
                 onclick: () => {
                     const seed = App.getDayId(true);
                     let potentialFriends = new Array(8)
@@ -5425,7 +5674,7 @@ App.handlers = {
                                 name: `${otherPetDef.getFullCSprite()}`,
                                 class: "bg-bef-1",
                                 onclick: () => {
-                                    const recipient = displayName(otherPetDef.name).outerHTML;
+                                    const recipient = displayName(otherPetDef).outerHTML;
                                     App.displayConfirm(
                                         `Send a friend request to this pet?<br><b>${otherPetDef.getCSprite()} ${recipient}</b>`,
                                         [
@@ -5449,7 +5698,7 @@ App.handlers = {
                                                             Boolean(
                                                                 random(0, 3),
                                                             );
-                                                    const sender = displayName(App.petDefinition.name).outerHTML;
+                                                    const sender = displayName(App.petDefinition).outerHTML;
                                                     if (
                                                         !willAcceptFriendRequest
                                                     ) {
@@ -5494,12 +5743,12 @@ App.handlers = {
                 },
             },
             {
-                name: `send message`,
+                name: socialText("send message"),
                 onclick: () => {
                     App.handlers.open_friends_list((friendDef) => {
                         if (friendDef.sentMessage) {
                             App.displayPopup(
-                                `${App.petDefinition.name} shouldn't spam ${friendDef.name}'s inbox!`,
+                                App.formatPetDialog`${App.petDefinition} shouldn't spam ${friendDef}'s inbox!`,
                                 3000,
                             );
                             return;
@@ -5536,7 +5785,7 @@ App.handlers = {
                                         App.renderStoryText(
                                             dialog.querySelector(".pocket-message-answer"),
                                             answer,
-                                            { sentence: true, protectedText: [value], speakers: [friendDef.name] },
+                                            { sentence: true, protectedText: [value], speakers: [App.getPetDisplayName(friendDef)] },
                                         );
                                     },
                                 },
@@ -5548,7 +5797,7 @@ App.handlers = {
                             ],
                             null,
                             "textarea",
-                            `enter your message for ${friendDef.name}`,
+                            `enter your message for ${App.getPetDisplayName(friendDef)}`,
                         );
                     });
                     return true;
@@ -6385,6 +6634,8 @@ App.handlers = {
     ) {
         if (!friendDef) return;
 
+        const callQuote = (text) =>
+            `<q>${App.translateText(text, { protectExactName: false })}</q>`;
         const getCallConfig = () => {
             let screenContent = UIComponent.PetDefMessageHead({
                 friendDef,
@@ -6398,7 +6649,7 @@ App.handlers = {
                         "mall",
                         "game center",
                     ]);
-                    screenContent += `<q>Do you want to go hang out at the ${hangOutLocation}?</q>`;
+                    screenContent += callQuote(`Do you want to go hang out at the ${hangOutLocation}?`);
                     onAccept = () => {
                         let hangOutScene = App.scene.park;
                         if (hangOutLocation === "mall")
@@ -6413,7 +6664,7 @@ App.handlers = {
                     };
                     break;
                 default:
-                    screenContent += `<q>Can I come over to hang out?</q>`;
+                    screenContent += callQuote("Can I come over to hang out?");
                     onAccept = () => {
                         Activities.talkingSequence({
                             isPlayerHost: true,

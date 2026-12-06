@@ -122,7 +122,7 @@ body .work-main > .calendar-footer * {
   min-height: 0;
 }
 .summary-pet,
-.top-pets-layer > :is(.top-pet-sprite, .top-pet-ball) {
+.top-pets-layer > .top-pet-ball {
   --workspace-pet-fade: 240ms;
   opacity: 1;
   visibility: visible;
@@ -131,9 +131,7 @@ body .work-main > .calendar-footer * {
     visibility 0s;
 }
 .workspace.is-game-expanded .summary-pet,
-body:has(.workspace.is-game-expanded)
-  > .top-pets-layer
-  > :is(.top-pet-sprite, .top-pet-ball) {
+body:has(.workspace.is-game-expanded) > .top-pets-layer > .top-pet-ball {
   opacity: 0;
   visibility: hidden;
   transition-delay: 0s, var(--workspace-pet-fade);

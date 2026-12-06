@@ -206,6 +206,8 @@ WorkTimeApp.ui.createBackupController = function (options) {
           });
         });
       if (disposed || lifetime !== generation) return;
+      // Successful folder setup or authorization requests another check.
+      if (runtime.state.status !== "available") return;
       const pagePreferences = WorkTimeApp.services.preferences.page;
       waitingForPreferences = pagePreferences.dirty;
       if (

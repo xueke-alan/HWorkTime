@@ -27,6 +27,13 @@ function assertOverlayStyles(styles) {
     styles,
     /\.top-pets-layer\s*>\s*:is\(\.top-pet-sprite,\s*\.top-pet-ball,\s*\.top-pet-menu\)\s*\{[^}]*position:\s*fixed/,
   );
+  const ballStyles = styles.match(
+    /\.top-pet-ball,\s*\.top-pet-sprite\[data-holding-ball\]::?after\s*\{([^}]+)\}/,
+  )?.[1];
+  assert(ballStyles, "the free and carried ball share the same style");
+  assert.match(ballStyles, /box-sizing:\s*border-box/);
+  assert.match(ballStyles, /inline-size:\s*8px/);
+  assert.match(ballStyles, /block-size:\s*8px/);
 }
 assertOverlayStyles(overlayCss);
 const assertSpriteStyles = (styles) => {
@@ -89,6 +96,7 @@ const { catalog, colorLabel, petLabel } = load("pet-catalog");
 const { PetScene, canCross, spriteSizes } = load("pet-scene");
 const { petSpriteFrame, petPoseDuration, paintPetSprite } = load("pet-art");
 const sprites = load("sprite-catalog.json");
+const appearanceCount = 384;
 assert.deepEqual(
   load("pet-store").getTopPets().pets,
   [],
@@ -137,8 +145,9 @@ assert.deepEqual(
     ["fox", "red-fox", "right"],
   ],
 );
-assert.equal(Object.keys(catalog).length, 31);
+assert.equal(Object.keys(catalog).length, 32);
 assert(!Object.hasOwn(catalog, "cat-extra"));
+assert(!Object.hasOwn(catalog, "kitten"));
 const creativeCatColor = "creative-mirror-lake-cat";
 assert.deepEqual(catalog.cat.colors, [
   "warm-brown",
@@ -146,20 +155,22 @@ assert.deepEqual(catalog.cat.colors, [
   "light-blue-gray",
   "orange-tabby",
   "gray-light-face",
+  "cream-point",
+  "silver-tabby",
+  "black-orange-tortoiseshell",
   creativeCatColor,
   "creative-crimson-siamese",
   "creative-snowy-night-cat",
+  "creative-bay-leaf-silver-dapple",
 ]);
-for (const [type, { colors }] of Object.entries(catalog))
+for (const [type, { colors }] of Object.entries(catalog)) {
+  assert.equal(colors.length, 12, type);
   assert.equal(
     colors.filter((color) => color.startsWith("creative-")).length,
-    3,
+    4,
     type,
   );
-assert.equal(
-  Object.values(catalog).reduce((n, { colors }) => n + colors.length, 0),
-  215,
-);
+}
 assert.equal(new Set(Object.values(spriteSizes)).size, 4);
 const localizedLanguages = ["zh-CN", "zh-TW", "zh-HK", "ja", "ko"];
 const palette = new Set(Object.values(catalog).flatMap(({ colors }) => colors));
@@ -183,6 +194,10 @@ assert.equal(colorLabel("orange-tabby", "zh-CN"), "橘虎斑");
 assert.equal(colorLabel(creativeCatColor, "zh-CN"), "镜湖青猫");
 assert.equal(colorLabel("gold-eyed-black", "zh-HK"), "黑毛金眼");
 assert.equal(colorLabel("warm-brown", "unknown"), "Warm brown");
+assert.equal(colorLabel("creative-turquoise-tail", "zh-CN"), "松石尾鸡");
+assert.equal(colorLabel("creative-pistachio-squirrel", "zh-CN"), "开心果鼠");
+assert.equal(petLabel("bear", "zh-CN"), "熊");
+assert.equal(petLabel("dragonfly", "zh-CN"), "蜻蜓");
 const assetsRoot = path.join(root, published ? "_site" : "");
 async function verifySpriteSheets() {
   const atlases = await unpackAtlasPack(assetsRoot, sprites);
@@ -231,7 +246,7 @@ async function verifySpriteSheets() {
       }
     }
   }
-  assert.equal(usedAtlases.size, 220);
+  assert.equal(usedAtlases.size, appearanceCount);
   const images = path.join(assetsRoot, "assets/images");
   assert.deepEqual(
     fs
@@ -379,7 +394,7 @@ async function verifyPetMedia() {
     ]);
     assert.equal(fetches, 1, "one archive fetch across two cold tabs");
     assert.equal(received.type, "image/png");
-    assert.equal(images.size, 221);
+    assert.equal(images.size, appearanceCount + 1);
     assert.equal(await images.get(marker).clone().text(), pack.hash);
 
     network = undefined;
@@ -408,7 +423,7 @@ async function verifyPetMedia() {
     failWrite = false;
     changeFolder("available");
     await first.prepareTopPetMedia();
-    assert.equal(files.size, 221);
+    assert.equal(files.size, appearanceCount + 1);
     assert.equal(await files.get(folderPath + ".complete").text(), pack.hash);
     assert.equal(fetches, 1, "authorizing a folder reuses the browser cache");
     stop();
@@ -420,7 +435,7 @@ async function verifyPetMedia() {
       1,
       "an authorized folder can restore the missing browser cache offline",
     );
-    assert.equal(images.size, 221);
+    assert.equal(images.size, appearanceCount + 1);
 
     // A bad extracted file and a wrong archive of the same length cannot become ready.
     changeFolder("permission");
@@ -469,13 +484,14 @@ assert.equal(
 );
 const specialClips = {
   bat: "fly-idle",
+  bear: "roar",
   cat: "sit",
-  kitten: "sit",
   chicken: "peck",
   crane: "dance",
   crow: "caw",
   deer: "eat",
   dog: "bark",
+  dragonfly: "fly-idle",
   falcon: "call",
   fox: "howl",
   frog: "croak",
@@ -508,18 +524,18 @@ for (const [type, { colors, next, special, start }] of Object.entries(
       assert.equal(petSpriteFrame(type, color, pose).url, variant.url);
     const poses = { idle: [variant, layout.poses.idle] };
     if (special) poses.gesture = [variant, specialClips[type]];
-    const extra = type === "cat" && sprites.pets["cat-extra"].variants[color];
-    if (extra) {
+    if (type === "cat") {
       Object.assign(poses, {
-        idle: [extra, "slow-blink"],
-        groom: [extra, "groom"],
-        yawn: [extra, "yawn"],
+        idle: [variant, "slow-blink"],
+        groom: [variant, "groom"],
+        yawn: [variant, "yawn"],
       });
     }
-    if (type === "cat" && !extra) {
-      assert.equal(petPoseDuration(type, color, "groom"), 0);
-      assert.equal(petPoseDuration(type, color, "yawn"), 0);
+    if (type === "bear") {
+      poses.walk = [variant, "run"];
+      poses.lie = [variant, "sleep"];
     }
+    if (type === "dragonfly") poses.jump = [variant, "fly-forward"];
     for (const [pose, [source, clipName]] of Object.entries(poses)) {
       const clip = sprites.layouts[source.layout].clips[clipName];
       const duration = petPoseDuration(type, color, pose);
@@ -584,6 +600,172 @@ const rails = {
 const stacked = { ...rails, right: { left: 50, right: 350, top: 900 } };
 assert(canCross(rails));
 assert(!canCross(stacked));
+
+const { closestPetGate, PetPassage, randomPetGate } = loader()("pet-passage");
+{
+  const ground = { side: "left", upper: false, ...rails.left };
+  const leftGate = {
+    x: 73,
+    y: ground.top,
+    header: "left",
+    edge: "left",
+    surface: ground,
+  };
+  const fromButton = new PetPassage(false, leftGate, 36, 0.0625, {
+    x: 160,
+    y: 64,
+    facing: -1,
+    surface: ground,
+  });
+  const dropped = fromButton.advance(32, leftGate).frame;
+  assert.equal(dropped.motion, "fall");
+  assert.equal(
+    dropped.x,
+    160,
+    "a perched pet drops to the rail under its feet",
+  );
+  assert(dropped.y > 64 && dropped.y < ground.top);
+  let walking;
+  for (let i = 0; i < 20; i++) {
+    const { frame } = fromButton.advance(32, leftGate);
+    if (!frame.motion) {
+      walking = frame;
+      break;
+    }
+  }
+  assert.equal(walking.y, ground.top, "the pet walks only after it lands");
+
+  const other = { side: "right", upper: false, left: 370, right: 680, top: 90 };
+  const rightGate = {
+    x: 680,
+    y: other.top,
+    header: "right",
+    edge: "right",
+    surface: other,
+  };
+  const across = new PetPassage(false, rightGate, 36, 0.0625, {
+    x: 330,
+    y: ground.top,
+    facing: 1,
+    surface: ground,
+  });
+  let sawJump = false;
+  let sawLanding = false;
+  for (let i = 0; i < 500; i++) {
+    const { done, frame } = across.advance(32, rightGate);
+    if (done) break;
+    if (frame.x > ground.right && frame.x < other.left) {
+      assert.equal(
+        frame.motion,
+        "jump",
+        "the pet jumps across the unsupported gap",
+      );
+      sawJump = true;
+    }
+    if (sawJump && !frame.motion) {
+      assert.equal(frame.y, other.top);
+      sawLanding = true;
+      break;
+    }
+  }
+  assert(sawJump && sawLanding);
+
+  const upper = { ...ground, upper: true, left: 8, top: 25 };
+  const fromLogo = new PetPassage(false, leftGate, 36, 0.0625, {
+    x: 30,
+    y: upper.top,
+    facing: -1,
+    surface: upper,
+  });
+  const aligning = fromLogo.advance(32, leftGate, ground).frame;
+  assert(aligning.x > 30 && aligning.y === upper.top && !aligning.clip);
+  let fell = false;
+  let crossed = false;
+  for (let i = 0; i < 180; i++) {
+    const { done, frame } = fromLogo.advance(32, leftGate, ground);
+    if (done) break;
+    if (frame.motion === "fall") {
+      fell = true;
+      assert.equal(
+        frame.x,
+        ground.left + 18,
+        "the animal drops above the lower header rail",
+      );
+    }
+    if (frame.clip) {
+      assert(fell, "the animal lands before it reaches the exit");
+      assert.equal(frame.y, ground.top);
+      crossed = true;
+    }
+  }
+  assert(fell && crossed);
+
+  const otherUpper = { ...other, upper: true, top: 33 };
+  const fallback = new PetPassage(false, leftGate, 36, 0.0625, {
+    x: 470,
+    y: otherUpper.top,
+    facing: -1,
+    surface: otherUpper,
+  });
+  assert.equal(fallback.advance(32, leftGate, other).frame.motion, "fall");
+  let jumpedAcross = false;
+  for (let i = 0; i < 200; i++) {
+    const { frame } = fallback.advance(32, leftGate, other);
+    if (frame.motion === "jump") {
+      assert(
+        frame.y < other.top && frame.y > otherUpper.top,
+        "the transfer jumps from the lower rail after dropping, not from the upper rim",
+      );
+      jumpedAcross = true;
+      break;
+    }
+  }
+  assert(jumpedAcross);
+
+  const mainRight = { ...leftGate, x: 350, edge: "right" };
+  const sidebarLeft = { ...rightGate, x: 370, edge: "left" };
+  const available = [leftGate, mainRight, sidebarLeft, rightGate];
+  for (const [index, gate] of available.entries()) {
+    assert.equal(
+      randomPetGate(available, () => (index + 0.5) / 4),
+      gate,
+    );
+  }
+  assert.equal(
+    randomPetGate([mainRight, rightGate], () => 0),
+    mainRight,
+  );
+  assert.equal(
+    randomPetGate([], () => {
+      throw new Error("no available gates");
+    }),
+    undefined,
+  );
+  assert.equal(closestPetGate(available, "left", { x: 312, y: 90 }), mainRight);
+  assert.equal(
+    closestPetGate(available, "right", { x: 385, y: 90 }),
+    sidebarLeft,
+  );
+  assert.equal(
+    closestPetGate([mainRight, rightGate], "right", { x: 390, y: 90 }),
+    rightGate,
+  );
+  for (const gate of [mainRight, sidebarLeft]) {
+    const outward = gate.edge === "left" ? -1 : 1;
+    const position = {
+      x: gate.x - 18 * outward,
+      y: gate.y,
+      facing: outward,
+      surface: gate.surface,
+    };
+    const exit = new PetPassage(false, gate, 36, 0.0625, position);
+    const { frame } = exit.advance(32, gate);
+    assert.equal(frame.clip, gate, "either inner border can be used for exit");
+    assert.equal(frame.x, position.x + 2 * outward);
+    assert.equal(frame.facing, outward);
+  }
+}
+
 const moved = [];
 const scene = new PetScene(
   (...args) => moved.push(args),
@@ -592,6 +774,50 @@ const scene = new PetScene(
 const advance = (scene, ms, area = rails) => {
   for (let i = 0; i < ms; i += 25) scene.advance(Math.min(25, ms - i), area);
 };
+
+{
+  const [first, second] = pets;
+  const home = [
+    { ...first, side: "left" },
+    { ...second, side: "right" },
+  ];
+  const adjacent = {
+    left: rails.left,
+    right: { left: 375, right: 675, top: 90 },
+  };
+  const entered = [];
+  const patrol = new PetScene(
+    (id, side) => entered.push([id, side]),
+    () => 0,
+  );
+  patrol.setRoster(home, () => undefined);
+  patrol.joinPatrol(first.id, "right", 393, false, 1, adjacent);
+  patrol.joinPatrol(second.id, "left", 332, false, -1, adjacent);
+  patrol.setRoster([{ ...home[0], side: "right" }, home[1]], () => undefined);
+  assert.equal(
+    patrol.sideOf(second.id),
+    "left",
+    "a save for the first animal leaves the second animal on its entry header",
+  );
+  patrol.setRoster(
+    [
+      { ...home[0], side: "right" },
+      { ...home[1], side: "left" },
+    ],
+    () => undefined,
+  );
+  const firstX = patrol.petFrame(first.id, adjacent).x;
+  const secondX = patrol.petFrame(second.id, adjacent).x;
+  advance(patrol, 650, adjacent);
+  assert(patrol.petFrame(first.id, adjacent).x > firstX);
+  assert(patrol.petFrame(second.id, adjacent).x < secondX);
+  assert.equal(patrol.petFrame(first.id, adjacent).y, adjacent.right.top);
+  assert.equal(patrol.petFrame(second.id, adjacent).y, adjacent.left.top);
+  assert.deepEqual(entered, [
+    [first.id, "right"],
+    [second.id, "left"],
+  ]);
+}
 
 function specialScene(
   type,
@@ -648,17 +874,10 @@ function advanceToPose(view, pose, area = rails, timeoutMs = 20000) {
 {
   const view = specialScene("cat", undefined, undefined, creativeCatColor);
   advance(view.scene, 1100);
-  assert.equal(view.frame().animationPose, "idle");
+  assert.equal(view.frame().animationPose, "groom");
   advanceToPose(view, "walk");
   advanceToPose(view, "gesture");
-}
-
-{
-  const view = specialScene("kitten");
-  advance(view.scene, 2399);
-  assert.equal(view.frame().animationPose, "idle");
-  advanceToPose(view, "walk");
-  advanceToPose(view, "gesture");
+  advanceToPose(view, "yawn", rails, 30000);
 }
 
 {
@@ -1398,6 +1617,39 @@ for (let i = 0; i < 210 && !caught; i++) {
 assert(caught, "at least one eligible pet catches the cross-rail throw");
 assert.equal(shot.ballFrame(rails), undefined);
 
+{
+  const { scene, frame } = specialScene("turtle", {
+    position: 0,
+    facing: 1,
+  });
+  const wide = { left: { ...rails.left, right: 1150 } };
+  const aim = { startX: 60, endX: 1100 };
+  assert(scene.throwBall(wide, "left", aim));
+  const launch = scene.ballFrame(wide);
+  assert(!scene.throwBall(wide, "left", { startX: 900, endX: 800 }));
+  assert.deepEqual(scene.ballFrame(wide), launch);
+  advance(scene, 12500, wide);
+  assert(scene.hasBall, "a slow animal keeps chasing beyond 12 seconds");
+  assert(!scene.throwBall(wide, "left", aim));
+  for (let elapsed = 0; scene.hasBall && elapsed < 20000; elapsed += 25)
+    scene.advance(25, wide);
+  assert(!scene.hasBall);
+  assert.equal(frame(wide).pose, "with_ball");
+  assert(scene.throwBall(wide, "left", aim), "pickup unlocks a new throw");
+  scene.advance(25, {});
+  assert(!scene.hasBall, "a removed rail clears the unreachable ball");
+}
+
+{
+  const { scene } = specialScene("dog");
+  const aim = { startX: 150, endX: 250 };
+  assert(scene.throwBall(stacked, "right", aim));
+  assert(scene.ballFrame(stacked).y < stacked.left.top);
+  scene.setRoster([], () => undefined);
+  assert(!scene.hasBall);
+  assert(!scene.throwBall(stacked, "right", aim));
+}
+
 const crowdedRoster = [
   "cat",
   "fox",
@@ -1412,6 +1664,101 @@ const crowdedRoster = [
   type,
   color: catalog[type].colors[0],
 }));
+
+{
+  const overlap = new PetScene(
+    () => {},
+    () => 0.95,
+  );
+  const pair = ["cat", "dog"].map((type) => ({
+    ...walker,
+    id: type,
+    type,
+    color: catalog[type].colors[0],
+    size: "nano",
+    side: "left",
+  }));
+  overlap.setRoster(pair, () => ({
+    position: 0.5,
+    action: "walk-right",
+    facing: 1,
+  }));
+  const centers = () => pair.map(({ id }) => overlap.petFrame(id, rails).x);
+  assert.equal(centers()[0], centers()[1]);
+  for (let i = 0; i < 45; i++) {
+    const previous = centers();
+    overlap.advance(25, rails);
+    for (const [index, x] of centers().entries()) {
+      assert(
+        Math.abs(x - previous[index]) <= 1.563,
+        "animals separate at walking speed",
+      );
+    }
+  }
+  const [one, other] = centers();
+  assert(
+    Math.abs(one - other) >= spriteSizes.nano + 4,
+    "two same-speed animals walk apart when they start at the exact same position",
+  );
+}
+
+{
+  const transfers = [];
+  const distribution = new PetScene(
+    (id, side) => transfers.push([id, side]),
+    () => 0.95,
+  );
+  const herd = crowdedRoster
+    .slice(0, 4)
+    .map((pet) => ({ ...pet, side: "right" }));
+  const asymmetric = {
+    left: { left: 20, right: 1220, top: 105 },
+    right: { left: 1240, right: 1540, top: 105 },
+  };
+  distribution.setRoster(herd, (id) => ({
+    position: (herd.findIndex((pet) => pet.id === id) + 1) / 5,
+    action: "stand-right",
+    facing: 1,
+  }));
+  advance(distribution, 16000, asymmetric);
+  assert.equal(
+    herd.filter(({ id }) => distribution.sideOf(id) === "right").length,
+    1,
+    "the larger left header receives animals from the crowded right header",
+  );
+  assert.equal(transfers.length, 3);
+  assert(transfers.every(([, side]) => side === "left"));
+  advance(distribution, 12000, asymmetric);
+  assert.equal(
+    herd.filter(({ id }) => distribution.sideOf(id) === "right").length,
+    1,
+    "the animals spread out without continually switching headers",
+  );
+
+  const blocked = [];
+  const landing = new PetScene(
+    (id, side, checkpoint) => blocked.push([id, side, checkpoint.position]),
+    () => 0.95,
+  );
+  const guard = { ...herd[0], id: "landing-guard", side: "left" };
+  landing.setRoster([herd[2], herd[1], guard], (id) => ({
+    position: id === guard.id ? 1 : id === herd[2].id ? 0 : 0.75,
+    action: "sit-idle",
+    facing: -1,
+  }));
+  advance(landing, 3200, asymmetric);
+  assert.equal(
+    blocked.length,
+    1,
+    "an occupied landing point does not block the transfer",
+  );
+  assert.equal(blocked[0][1], "left");
+  assert(
+    blocked[0][2] < 0.98,
+    "the transferring animal lands in free space farther inside",
+  );
+}
+
 const fresh = new PetScene(() => {});
 fresh.setRoster(crowdedRoster, () => undefined);
 assert.equal(
@@ -1491,6 +1838,15 @@ const chasers = () =>
 advance(fetching, 150, crowdedRails);
 assert.equal(chasers().length, 1, "one pet pursues a throw");
 const [firstChaser] = chasers();
+const beforePause = fetching.checkpoints().get(firstChaser);
+const pausedBall = fetching.ballFrame(crowdedRails);
+fetching.setPaused(firstChaser, true);
+advance(fetching, 300, crowdedRails);
+assert.deepEqual(fetching.checkpoints().get(firstChaser), beforePause);
+assert.deepEqual(fetching.ballFrame(crowdedRails), pausedBall);
+fetching.setPaused(firstChaser, false);
+advance(fetching, 75, crowdedRails);
+assert.notDeepEqual(fetching.ballFrame(crowdedRails), pausedBall);
 fetching.setRoster(
   crowdedRoster.filter(({ id }) => id !== firstChaser),
   () => undefined,
@@ -1503,40 +1859,33 @@ assert.equal(
 );
 assert.notEqual(chasers()[0], firstChaser);
 
-store.savePetCheckpoints(friends.checkpoints());
+store.saveRanchCheckpoints(pets, friends.checkpoints());
 const restore = loader()("pet-store");
-assert.equal(restore.getTopPets().pets.length, 2);
-assert.equal(restore.getPetCheckpoint(pets[0].id).friendId, pets[1].id);
-store.moveTopPet(pets[1].id, "right", {
-  position: 0.35,
-  action: "sit-idle",
-  facing: -1,
-  upper: true,
-});
-const restoredUpper = loader()("pet-store");
-restoredUpper.getTopPets();
-assert.equal(restoredUpper.getPetCheckpoint(pets[1].id).upper, true);
-const adultDog = { type: "dog", size: "large", color: "chocolate" };
-while (store.getTopPets().pets.length < store.maxTopPets) {
-  assert(store.addTopPet(adultDog));
-}
-assert.equal(store.addTopPet(adultDog), false);
-assert.equal(store.getTopPets().pets[2].side, "left");
-const firstPet = store.getTopPets().pets[0];
-store.editTopPet(firstPet.id, adultDog);
-assert.deepEqual(store.getTopPets().pets[0], {
-  ...adultDog,
-  id: firstPet.id,
-  side: firstPet.side,
-});
-store.removeTopPet(firstPet.id);
-assert(store.addTopPet(adultDog));
-for (const { id } of store.getTopPets().pets) store.removeTopPet(id);
-restore.savePetCheckpoints(friends.checkpoints());
-assert.deepEqual(
-  loader()("pet-store").getTopPets().pets,
-  [],
-  "removing every pet survives stale animation snapshots and a reload",
+assert.equal(
+  restore.readRanchCheckpoints(pets).get(pets[0].id).friendId,
+  pets[1].id,
+);
+const movedPets = pets.map((pet, index) =>
+  index === 1 ? { ...pet, side: "right" } : pet,
+);
+store.saveRanchCheckpoints(
+  movedPets,
+  new Map([
+    [
+      pets[1].id,
+      { position: 0.35, action: "sit-idle", facing: -1, upper: true },
+    ],
+  ]),
+);
+assert.equal(
+  restore.readRanchCheckpoints(movedPets).get(pets[1].id).upper,
+  true,
+);
+store.saveRanchCheckpoints([], friends.checkpoints());
+assert.equal(
+  JSON.parse(storage.get("worktime.zoo-ranch.positions.v1"))[pets[0].id],
+  undefined,
+  "a stale animation snapshot does not save positions for removed pets",
 );
 const checkpointsKey = "worktime.top-pets.positions.v1";
 {
@@ -1548,6 +1897,13 @@ const checkpointsKey = "worktime.top-pets.positions.v1";
       type: "cat-extra",
       side: "right",
       size: "large",
+    },
+    {
+      ...pets[0],
+      id: "old-kitten",
+      type: "kitten",
+      color: "creative-dawn-and-dusk-kittens",
+      size: "nano",
     },
   ];
   const catCheckpoints = {
@@ -1565,6 +1921,13 @@ const checkpointsKey = "worktime.top-pets.positions.v1";
       upper: false,
       friendId: "old-cat",
     },
+    "old-kitten": {
+      position: 0.46,
+      action: "walk-right",
+      facing: 1,
+      upper: false,
+      friendId: "old-cat",
+    },
   };
   storage.set(rosterKey, JSON.stringify({ pets: oldCats }));
   storage.set(
@@ -1578,16 +1941,28 @@ const checkpointsKey = "worktime.top-pets.positions.v1";
       ),
     ),
   );
-  const migratedCats = oldCats.map((pet) => ({ ...pet, type: "cat" }));
+  const migratedCats = oldCats.map((pet) => ({
+    ...pet,
+    type: "cat",
+    color: pet.type === "kitten" ? "creative-snowy-night-cat" : pet.color,
+  }));
   const firstLoad = loader()("pet-store");
   assert.deepEqual(firstLoad.getTopPets().pets, migratedCats);
   assert.deepEqual(JSON.parse(storage.get(rosterKey)).pets, migratedCats);
   const nextLoad = loader()("pet-store");
   assert.deepEqual(nextLoad.getTopPets().pets, migratedCats);
   for (const { id } of migratedCats)
-    assert.deepEqual(nextLoad.getPetCheckpoint(id), catCheckpoints[id]);
-  nextLoad.savePetCheckpoints(new Map(Object.entries(catCheckpoints)));
-  const savedCheckpoints = JSON.parse(storage.get(checkpointsKey));
+    assert.deepEqual(
+      nextLoad.readRanchCheckpoints(migratedCats).get(id),
+      catCheckpoints[id],
+    );
+  nextLoad.saveRanchCheckpoints(
+    migratedCats,
+    new Map(Object.entries(catCheckpoints)),
+  );
+  const savedCheckpoints = JSON.parse(
+    storage.get("worktime.zoo-ranch.positions.v1"),
+  );
   for (const { id, side } of migratedCats)
     assert.deepEqual(savedCheckpoints[id], {
       ...catCheckpoints[id],
@@ -1596,7 +1971,8 @@ const checkpointsKey = "worktime.top-pets.positions.v1";
     });
 }
 const legacy = Array.from({ length: 9 }, (_, index) => ({
-  ...adultDog,
+  type: "dog",
+  size: "large",
   color: "akita",
   id: `old-${index}`,
   side: "right",
@@ -1642,7 +2018,10 @@ assert(
 );
 assert.equal(migrated.enabled, false);
 assert.equal(migrated.pointerThrow, true);
-assert.equal(migration.getPetCheckpoint("old-0").position, 0.6);
+assert.equal(
+  migration.readRanchCheckpoints(migrated.pets).get("old-0").position,
+  0.6,
+);
 assert.deepEqual(JSON.parse(storage.get(rosterKey)), migrated);
 storage.set(
   rosterKey,
@@ -1678,6 +2057,14 @@ if (published) {
   assert.match(bundle, /planPatrol/);
   assert.match(bundle, /assignBallChaser/);
   assert.match(bundle, /advanceSpecial/);
+  assert.match(bundle, /surfaceOf\(/);
+  assert.match(bundle, /joinPatrol\(/);
+  assert.match(bundle, /spacingGoals\(/);
+  assert.match(bundle, /balancePatrol\(/);
+  assert.match(bundle, /exitPriority/);
+  assert.match(bundle, /inset\(0 \$\{[^}]+\} 0 \$\{[^}]+\}\)/);
+  assert.match(bundle, /inset\(-100% -100% -100% \$\{[^}]+\}px\)/);
+  assert.match(bundle, /workspace-column-divider/);
   for (const clip of [
     "groom",
     "yawn",
@@ -1700,9 +2087,22 @@ if (published) {
   );
   assert.doesNotMatch(bundle, /top-pets-present/);
   assert.match(bundle, /worktime\.top-pets\.v1/);
-  assert.match(bundle, /openZooRanchSettings/);
+  assert.doesNotMatch(
+    bundle,
+    /openZooRanchSettings|topPetSettingsTitle|toggleTopPets/,
+  );
   assert.match(bundle, /worktime-zoo-ranch/);
   assert.match(bundle, /zoo-ranch-coin/);
+  const dropHover = bundle.match(
+    /className:["']zoo-ranch-coin["'][^\n]*?onPointerEnter:([^\n]*?),onClick:/,
+  )?.[1];
+  assert(dropHover, "the published bundle attaches a drop hover handler");
+  assert.match(dropHover, /\bpointerType\b/);
+  assert.match(dropHover, /["']mouse["']/);
+  assert.doesNotMatch(
+    bundle,
+    /toggleTopPetPointerThrow|Throw with the pointer/,
+  );
   for (const label of [
     "橘虎斑",
     "鹦鹉",
@@ -1714,8 +2114,6 @@ if (published) {
     assert(bundle.includes(label), `Published pet catalog contains ${label}`);
   const html = fs.readFileSync(path.join(root, "_site/index.html"), "utf8");
   assert.match(html, /id="icon-show"/);
-  assert.match(html, /id="icon-sphere"/);
-  assert.match(html, /id="icon-sphere-off"/);
   const sprite = bundle.match(
     /className:["']top-pet-sprite["'][\s\S]*?className:["']top-pet-bubble["']/,
   )?.[0];
@@ -1732,6 +2130,23 @@ if (published) {
   assertSpriteStyles(styles);
   assert.doesNotMatch(styles, /top-pets-present/);
   assert.match(styles, /\.zoo-ranch-coin\s*\{[^}]*pointer-events:\s*auto/);
+  assert.match(styles, /\.zoo-ranch-pickup\{[^}]*pointer-events:none/);
+  assert.match(
+    styles,
+    /\.zoo-ranch-pickup:{1,2}before\{[^}]*zoo-ranch-pickup-flash/,
+  );
+  const pickupCountStyles = styles.match(
+    /\.zoo-ranch-pickup-count\{([^}]+)\}/,
+  )?.[1];
+  assert(pickupCountStyles, "the published bundle styles the pickup count");
+  assert.match(pickupCountStyles, /top:max\(-10px,/);
+  assert.match(pickupCountStyles, /left:min\(8px,/);
+  assert.doesNotMatch(pickupCountStyles, /(?:^|;)background(?:-color)?:/);
+  assert.match(
+    pickupCountStyles,
+    /-webkit-text-stroke:1px var\(--ranch-pickup-outline\)/,
+  );
+  assert.match(pickupCountStyles, /animation:zoo-ranch-pickup-rise/);
   assert(fs.existsSync(path.join(root, "_site/licenses/vscode-pets.txt")));
   assert(!fs.existsSync(path.join(root, "_site/assets/vendor/top-pets")));
   assert.doesNotMatch(bundle, /assets\/vendor\/top-pets\//);
@@ -1763,12 +2178,14 @@ async function verifyControls() {
     <button id="monthTitle">2026 / 12</button>
     <div class="toolbar-segmented workspace-views">Work views</div>
     <div id="yearViewToggle" hidden><div class="toolbar-segmented">Heatmap and year calendar</div></div>
-    </div></header></section>
+    </div></header><span class="workspace-column-divider"></span></section>
     <aside class="editor"><header id="sidebarHeader"><div data-sidebar-heading><h2>Current date</h2>
     <button id="rightTitleButton">Title action</button></div></header></aside>
-    </div><h3 id="topPetSettingsTitle" tabindex="-1"></h3>`);
+    </div>`);
   const { window } = dom;
   const { document } = window;
+  window.innerWidth = 1920;
+  window.innerHeight = 720;
   Object.defineProperties(document.documentElement, {
     clientWidth: { value: 1280 },
     clientHeight: { value: 720 },
@@ -1780,6 +2197,7 @@ async function verifyControls() {
   let queued;
   let ranchOpened = 0;
   let development = false;
+  let delayImages = true;
   const images = new Map();
   const drawn = new WeakMap();
   window.Image = class extends window.EventTarget {
@@ -1789,6 +2207,7 @@ async function verifyControls() {
     set src(url) {
       this.url = url;
       images.set(url, this);
+      if (!delayImages) this.finishLoading();
     }
 
     finishLoading() {
@@ -1847,6 +2266,7 @@ async function verifyControls() {
   const left = workspace.querySelector(".workspace-header");
   const panel = workspace.querySelector(".work-main");
   const divider = left.querySelector(".workspace-header-divider");
+  const columnDivider = workspace.querySelector(".workspace-column-divider");
   const controls = left.querySelector(".workspace-header-controls");
   const realButton = controls.querySelector("button");
   const hiddenButton = controls.querySelector("button[hidden]");
@@ -1859,12 +2279,15 @@ async function verifyControls() {
   const title = right.querySelector("h2");
   const rightTitleButton = right.querySelector("#rightTitleButton");
   const leftHeader = { ...rails.left, top: 20, bottom: 88 };
+  const leftPanelBox = { left: 8, right: 350, top: 18, bottom: 470 };
   const rightHeader = { ...rails.right, top: 20, bottom: 89 };
   const leftControls = { ...leftHeader, top: 36, bottom: 72 };
   const rightTitle = { ...rightHeader, top: 38, bottom: 68 };
   const rightPanelBox = { ...rightHeader, top: 18, bottom: 470 };
+  const leftBorder = { left: 72, right: 74, top: 18, bottom: 470 };
   setBox(left, leftHeader);
-  setBox(panel, { left: 8, right: 350, top: 18, bottom: 470 });
+  setBox(panel, leftPanelBox);
+  setBox(columnDivider, leftBorder);
   setBox(divider, { ...leftHeader, top: 88, bottom: 89 });
   setBox(controls, leftControls);
   setBox(right, rightHeader);
@@ -1879,36 +2302,150 @@ async function verifyControls() {
 
   storage.clear();
   let ranchSnapshot = { failed: false };
-  let pickedCoin;
-  function Button({ htmlType, type, size, wrap, variant, color, ...props }) {
-    return createElement("button", { ...props, type: htmlType });
-  }
+  const pickedCoins = [];
+  let pickedAmethyst;
   const widgets = loader({
-    "antd/es/button": Button,
-    "antd/es/modal": () => null,
-    "../../components/Btn": Button,
     "../../ApplicationTheme": { useLanguage: () => "en" },
     "./ranch-store": {
       getRanch: () => ranchSnapshot,
-      useRanch: (enabled) => (enabled ? ranchSnapshot : { failed: false }),
+      useRanch: () => ranchSnapshot,
       runRanch: async (command) => {
+        if (command.kind === "pickupCrown") {
+          pickedAmethyst = command.id;
+          ranchSnapshot.save.crowns = [];
+          return "ok";
+        }
         if (command.kind !== "pickup") return "unchanged";
-        pickedCoin = command.id;
+        pickedCoins.push(command.id);
+        ranchSnapshot.save.coins = ranchSnapshot.save.coins.filter(
+          ({ id }) => id !== command.id,
+        );
         return "ok";
       },
     },
   });
   const TopPets = widgets("TopPets").default;
+  const passages = widgets("pet-passage");
+  const pickEntry = passages.randomPetGate;
+  const draws = [0, 0.99];
+  passages.randomPetGate = (gates) =>
+    pickEntry(gates, () => draws.shift() ?? 0);
   const sceneClass = widgets("pet-scene").PetScene;
   const originalAdvance = sceneClass.prototype.advance;
   let measured;
+  let liveScene;
   sceneClass.prototype.advance = function (delta, rails) {
     measured = rails;
+    liveScene = this;
     return originalAdvance.call(this, delta, rails);
   };
   const rootView = createRoot(document.getElementById("mount"));
   const widgetStore = widgets("pet-store");
   const sprite = () => document.querySelector(".top-pet-sprite");
+  const leftPet = () => document.querySelector('[data-pet-type="cat"]');
+  const fox = () => document.querySelector('[data-pet-type="fox"]');
+  const topOf = (pet) => parseFloat(pet.style.top);
+  const leftOf = (pet) => parseFloat(pet.style.left);
+  const positionOf = (pet) => [pet.style.left, pet.style.top];
+  const sizeOf = (pet) =>
+    parseFloat(pet.style.getPropertyValue("--top-pet-size"));
+  const nearExit = (pet, left, right) =>
+    leftOf(pet) + sizeOf(pet) / 2 <= (left + right) / 2
+      ? [pet, "left", left]
+      : [pet, "right", right];
+  const assertClip = (pet, side, edge) => {
+    assert(!pet.hidden && pet.hasAttribute("inert"));
+    const [, amount] =
+      pet.style.clipPath.match(
+        side === "left"
+          ? /^inset\(0 0 0 ([\d.]+)px\)$/
+          : /^inset\(0 ([\d.]+)px 0 0\)$/,
+      ) ?? [];
+    const inset = Number(amount);
+    assert(
+      inset > 0 && inset < sizeOf(pet),
+      "the border reveals part of the sprite",
+    );
+    assert.equal(
+      side === "left" ? leftOf(pet) + inset : leftOf(pet) + sizeOf(pet) - inset,
+      edge,
+    );
+    return sizeOf(pet) - inset;
+  };
+  let frameTime = 0;
+  const frames = (count = 1, step = 60) => {
+    for (let i = 0; i < count && queued; i++) {
+      const callback = queued;
+      queued = undefined;
+      frameTime = Math.max(frameTime, performance.now() + 50) + step;
+      callback(frameTime);
+    }
+  };
+  const waitForPatrol = async () => {
+    const entering = () => document.querySelector(".top-pet-sprite[inert]");
+    await act(() => {
+      for (let i = 0; i < 1200 && entering(); i++) frames();
+    });
+    assert(
+      !entering(),
+      "the animals reach their patrol positions at walking pace",
+    );
+  };
+  const waitForExit = async (exits) => {
+    const pending = exits.map(([pet, side, edge, crossesGap]) => ({
+      pet,
+      side,
+      edge,
+      crossesGap,
+      width: sizeOf(pet),
+      x: leftOf(pet),
+      y: topOf(pet),
+      step: widgets("pet-scene").petWalkSpeed(pet.dataset.petType) * 32,
+    }));
+    await act(() => {
+      for (let i = 0; i < 1200 && pending.length; i++) {
+        frames();
+        for (let j = pending.length - 1; j >= 0; j--) {
+          const exit = pending[j];
+          const { pet, side, edge, step } = exit;
+          if (pet.hidden) {
+            assert(
+              exit.width > 0 && exit.width <= step + 0.001,
+              "the last visible part walks through the border before the sprite hides",
+            );
+            pending.splice(j, 1);
+            continue;
+          }
+          const x = leftOf(pet);
+          const y = topOf(pet);
+          if (!exit.crossesGap) {
+            assert.equal(
+              y,
+              exit.y,
+              "the animal stays on the same edge while walking out",
+            );
+            assert(
+              Math.abs(x - exit.x) <= step + 1,
+              "the approach uses normal walking pace",
+            );
+          }
+          if (pet.style.clipPath) {
+            const width = assertClip(pet, side, edge);
+            if (exit.width < sizeOf(pet)) {
+              assert(
+                Math.abs(exit.width - width - step) < 0.001,
+                "the sprite keeps its walking pace while crossing the border",
+              );
+            }
+            exit.width = width;
+          }
+          exit.x = x;
+          exit.y = y;
+        }
+      }
+    });
+    assert.equal(pending.length, 0, "the animals finish walking out");
+  };
   const menu = () => document.querySelector("[role=menu]");
   const pointer = (type, pointerType, options) =>
     Object.assign(new window.MouseEvent(type, { bubbles: true, ...options }), {
@@ -1926,15 +2463,11 @@ async function verifyControls() {
       }),
     );
   try {
+    const workspaceRef = { current: workspace };
     const renderPets = () =>
-      rootView.render(
-        createElement(TopPets, { workspace: { current: workspace } }),
-      );
+      rootView.render(createElement(TopPets, { workspace: workspaceRef }));
     await act(renderPets);
     assert.equal(sprite(), null, "a new standard page has no default top pets");
-    development = true;
-    await act(() => window.dispatchEvent(new window.Event("hashchange")));
-    assert.equal(sprite(), null, "no pet appears before the ranch loads");
     const { initialRanch, applyRanchAction } = widgets("ranch-rules");
     const save = initialRanch(widgetStore.getTopPets());
     ranchSnapshot = { failed: false, outside: [], save };
@@ -1976,6 +2509,36 @@ async function verifyControls() {
     );
     yearSwitch.hidden = true;
     segmented.style.visibility = "";
+    assert(
+      leftPet().hidden && fox().hidden,
+      "both pets wait for their atlases",
+    );
+    const [firstImage, ...otherImages] = images.values();
+    assert(otherImages.length, "both atlases are requested in parallel");
+    firstImage.finishLoading();
+    await act(() => frames());
+    assert(
+      leftPet().hidden && fox().hidden,
+      "the group waits for the remaining atlas",
+    );
+    delayImages = false;
+    for (const image of otherImages) image.finishLoading();
+    await act(() => frames());
+    assert(
+      leftPet().hidden && fox().hidden,
+      "the first entry frame is covered by the border",
+    );
+    await act(() => frames());
+    assertClip(leftPet(), "left", 73);
+    assertClip(fox(), "right", rightPanelBox.right);
+    assert.equal(leftOf(leftPet()) + sizeOf(leftPet()) - 73, 2);
+    assert(Math.abs(rightPanelBox.right - leftOf(fox()) - 8 / 3) < 0.001);
+    const leftWalk = leftOf(leftPet());
+    const rightWalk = leftOf(fox());
+    await act(() => frames(1, 16));
+    assert.equal(leftOf(leftPet()) - leftWalk, 1);
+    assert(Math.abs(rightWalk - leftOf(fox()) - 4 / 3) < 0.001);
+    await waitForPatrol();
     assert(!sprite().hidden);
     assert.equal(
       document.querySelectorAll(".top-pet-sprite:not([hidden])").length,
@@ -1986,10 +2549,6 @@ async function verifyControls() {
       0,
       "the overlay has no in-flow host",
     );
-    const topOf = (pet) => parseFloat(pet.style.top);
-    const positionOf = (pet) => [pet.style.left, pet.style.top];
-    const sizeOf = (pet) =>
-      parseFloat(pet.style.getPropertyValue("--top-pet-size"));
     const rightPet = document.querySelector('[data-pet-type="fox"]');
     assert.equal(
       topOf(sprite()) + sizeOf(sprite()),
@@ -2005,6 +2564,19 @@ async function verifyControls() {
     assert.equal(sizeOf(rightPet), 36);
     assert.equal(sprite().style.transform, "");
     assert.equal(rightPet.style.transform, "");
+    const movedPanelLeft = leftOf(leftPet()) + 20;
+    setBox(panel, { ...leftPanelBox, left: movedPanelLeft });
+    await act(() => frames());
+    assert(leftOf(leftPet()) < movedPanelLeft, "the frame keeps its route");
+    assert.equal(
+      leftPet().style.clipPath,
+      `inset(-100% -100% -100% ${movedPanelLeft - leftOf(leftPet())}px)`,
+      "only the portion to the left of the moving main panel is clipped",
+    );
+    assert.equal(topOf(leftPet()) + sizeOf(leftPet()), 89);
+    setBox(panel, leftPanelBox);
+    await act(() => frames());
+    assert.equal(leftPet().style.clipPath, "");
     assert(
       topOf(sprite()) < leftControls.bottom,
       "the sprite can overlap toolbar controls",
@@ -2071,9 +2643,10 @@ async function verifyControls() {
     );
     assert(!menu(), "a right click does not open the pet menu");
     await act(() => key(sprite(), "F10", true));
-    assert.equal(document.activeElement.textContent, "Throw ball");
-    await act(() => key(menu(), "ArrowDown"));
+    assert.equal(menu().querySelectorAll("button").length, 2);
     assert.equal(document.activeElement.textContent, "Jump to the other side");
+    await act(() => key(menu(), "ArrowDown"));
+    assert.equal(document.activeElement, menu().querySelectorAll("button")[1]);
     await act(() => key(menu(), "Escape"));
     assert(!menu());
     assert.equal(document.activeElement, sprite());
@@ -2081,21 +2654,66 @@ async function verifyControls() {
     await act(() => key(sprite(), "F10", true));
     const layer = sprite().closest(".top-pets-layer");
     const positions = [positionOf(sprite()), positionOf(rightPet)];
+    const rightExit = nearExit(
+      rightPet,
+      rightPanelBox.left,
+      rightPanelBox.right,
+    );
+    const towardRightExit = rightExit[1] === "right" ? 1 : -1;
     await act(async () => {
       workspace.classList.add("is-game-expanded");
     });
     assert(!menu(), "workspace expansion closes the pet menu");
     assert(layer.hasAttribute("inert"));
-    assert.equal(queued, undefined, "the expanded workspace pauses pet motion");
     assert.deepEqual([positionOf(sprite()), positionOf(rightPet)], positions);
-    assert(!sprite().hidden && !rightPet.hidden, "both sprites can fade out");
+    await act(() => frames());
+    assert(leftOf(sprite()) < parseFloat(positions[0][0]));
+    assert(
+      (leftOf(rightPet) - parseFloat(positions[1][0])) * towardRightExit > 0,
+    );
     await act(() => key(sprite(), "F10", true));
     assert(!menu(), "the pets remain inactive while the workspace is expanded");
+    const reversing = [positionOf(sprite()), positionOf(rightPet)];
     await act(async () => {
       workspace.classList.remove("is-game-expanded");
     });
     assert(!layer.hasAttribute("inert"));
-    await act(() => queued(performance.now()));
+    assert.deepEqual([positionOf(sprite()), positionOf(rightPet)], reversing);
+    await act(() => frames(3));
+    assert(leftOf(sprite()) > parseFloat(reversing[0][0]));
+    assert(
+      (leftOf(rightPet) - parseFloat(reversing[1][0])) * towardRightExit < 0,
+    );
+    await waitForPatrol();
+
+    await act(async () => {
+      rightPanel.setAttribute("inert", "");
+      setBox(rightPanel, { ...rightPanelBox, left: 1850, right: 2150 });
+      workspace.classList.add("is-game-expanded");
+    });
+    await waitForExit([
+      nearExit(sprite(), 73, leftPanelBox.right),
+      nearExit(rightPet, rightPanelBox.left, rightPanelBox.right),
+    ]);
+    assert(
+      sprite().hidden && rightPet.hidden,
+      "both sprites clear their borders",
+    );
+    assert.equal(
+      queued,
+      undefined,
+      "motion pauses once the full-screen exits finish",
+    );
+    draws.push(0.25, 0.5);
+    await act(async () => {
+      setBox(rightPanel, rightPanelBox);
+      rightPanel.removeAttribute("inert");
+      workspace.classList.remove("is-game-expanded");
+    });
+    await act(() => frames(2));
+    assertClip(sprite(), "right", leftPanelBox.right);
+    assertClip(rightPet, "left", rightPanelBox.left);
+    await waitForPatrol();
     assert(!sprite().hidden && !rightPet.hidden, "both pets return");
     await act(() => key(sprite(), "F10", true));
     assert(menu(), "pet controls resume when the workspace returns");
@@ -2127,8 +2745,10 @@ async function verifyControls() {
       left.dispatchEvent(pointer("pointerup", "touch", petCenter));
     });
     assert(menu(), "a touch long press still opens the pet menu");
-    assert(menu().querySelectorAll("button")[1].disabled);
-    await act(() => menu().querySelectorAll("button")[2].click());
+    const [jumpButton, manageButton] = menu().querySelectorAll("button");
+    assert(jumpButton.disabled);
+    assert.equal(document.activeElement, manageButton);
+    await act(() => manageButton.click());
     assert.equal(ranchOpened, 1);
 
     await act(() => rootView.render(null));
@@ -2147,9 +2767,11 @@ async function verifyControls() {
       ),
     );
     setBox(panel, { left: 8, right: 350, top: 7, bottom: 470 });
+    setBox(columnDivider, { ...leftBorder, right: leftBorder.left });
     setBox(right, rightHeader);
     setBox(rightPanel, { ...rightPanelBox, top: 9 });
     setBox(title, rightTitle);
+    draws.push(0, 0.99);
     await act(() =>
       rootView.render(
         createElement(TopPets, {
@@ -2157,77 +2779,437 @@ async function verifyControls() {
         }),
       ),
     );
-    await act(() => queued(performance.now() + 20));
+    await act(() => frames(2));
+    assertClip(sprite(), "left", 8);
+    assertClip(fox(), "right", rightPanelBox.right);
+    assert.equal(
+      topOf(sprite()) + sizeOf(sprite()),
+      89,
+      "a saved upper rail position still enters at the header's lower border",
+    );
+    await waitForPatrol();
+    setBox(columnDivider, leftBorder);
     for (const [pet, edge] of [
-      [sprite(), 7],
-      [document.querySelector('[data-pet-type="fox"]'), 9],
+      [sprite(), 89],
+      [fox(), 89],
     ]) {
-      assert(!pet.hidden, "a partially clipped pet remains displayed");
+      assert(!pet.hidden, "both animals are visible on their lower rails");
       assert.equal(sizeOf(pet), 36);
       assert.equal(topOf(pet), edge - 36, "the feet stay on the panel border");
     }
-
-    const settings = widgets("TopPetSettings").default;
-    document.getElementById("topPetSettingsTitle").remove();
-    await act(() => rootView.render(createElement(settings)));
-    const shortcut = document.querySelector("#openZooRanchSettings");
-    assert(shortcut, "top pet settings link to the ranch");
-    await act(() => shortcut.click());
-    assert.equal(ranchOpened, 2);
-    assert(
-      !document.querySelector("#addTopPet"),
-      "the ranch owns roster management",
-    );
 
     ranchSnapshot = {
       failed: false,
       outside: pets,
       save: {
         enabled: true,
-        pointerThrow: true,
+        pointerThrow: false,
         animals: pets,
-        coins: [{ id: 17, animal: pets[0].id, side: "left", position: 0.4 }],
+        coins: [
+          { id: 17, animal: pets[0].id, side: "left", position: 0.4 },
+          { id: 19, animal: pets[0].id, side: "left", position: 0.5 },
+        ],
       },
     };
+    draws.push(0, 0.99);
     await act(() =>
       rootView.render(
         createElement(TopPets, { workspace: { current: workspace } }),
       ),
     );
-    await act(() => queued(performance.now() + 20));
-    const coin = document.querySelector(".zoo-ranch-coin");
+    await act(() => frames(2));
+    await waitForPatrol();
+    const [coin, keyboardCoin] = document.querySelectorAll(".zoo-ranch-coin");
     assert(coin && !coin.hidden, "a saved coin is placed on a visible rail");
+    const ball = document.querySelector(".top-pet-ball");
+    const tap = (node, kind, point) => {
+      node.dispatchEvent(pointer("pointerdown", kind, point));
+      node.dispatchEvent(pointer("pointerup", kind, point));
+    };
     const spot = {
       clientX: Number.parseFloat(coin.style.left),
       clientY: Number.parseFloat(coin.style.top),
-      button: 0,
     };
-    await act(() => {
-      coin.dispatchEvent(pointer("pointerdown", "mouse", spot));
-      coin.dispatchEvent(pointer("pointerup", "mouse", spot));
+    setBox(coin, {
+      left: spot.clientX - 14,
+      right: spot.clientX + 14,
+      top: spot.clientY - 14,
+      bottom: spot.clientY + 14,
     });
+    await act(() => tap(coin, "mouse", spot));
     await act(() => queued(performance.now() + 20));
-    assert(
-      document.querySelector(".top-pet-ball").hidden,
-      "coin interaction does not trigger a throw",
+    assert(ball.hidden, "coin interaction does not trigger a throw");
+    await act(() => coin.dispatchEvent(pointer("pointerover", "touch", spot)));
+    assert.deepEqual(pickedCoins, [], "touch entry leaves the coin in place");
+    await act(async () => {
+      coin.dispatchEvent(pointer("pointerover", "mouse", spot));
+      assert.deepEqual(pickedCoins, [17], "mouse entry collects the coin");
+      coin.click();
+    });
+    assert.deepEqual(pickedCoins, [17], "a click during pickup is ignored");
+    assert.equal(coin.isConnected, false);
+    const coinEffects = document.querySelectorAll(
+      '.zoo-ranch-pickup[data-kind="coin"]',
+    );
+    assert.equal(coinEffects.length, 1, "the coin plays one pickup effect");
+    const [coinEffect] = coinEffects;
+    assert.equal(
+      coinEffect.style.getPropertyValue("--ranch-pickup-x"),
+      `${spot.clientX}px`,
+    );
+    assert.equal(
+      coinEffect.style.getPropertyValue("--ranch-pickup-y"),
+      `${spot.clientY}px`,
+    );
+    assert.equal(
+      coinEffect.querySelector(".zoo-ranch-pickup-count").textContent,
+      "+1",
     );
     await act(async () => {
-      coin.focus();
-      coin.click();
+      keyboardCoin.focus();
+      keyboardCoin.click();
       await Promise.resolve();
     });
-    assert.equal(pickedCoin, 17);
+    assert.deepEqual(pickedCoins, [17, 19], "keyboard activation still works");
     assert.equal(document.activeElement, sprite());
-    development = false;
-    await act(() => window.dispatchEvent(new window.Event("hashchange")));
-    assert.equal(document.querySelector(".zoo-ranch-coin"), null);
-    assert.equal(sprite(), null, "standard mode does not show ranch animals");
-    await act(() => rootView.render(createElement(settings)));
-    assert(!document.querySelector("#openZooRanchSettings"));
-    assert(
-      document.querySelector("#addTopPet"),
-      "standard mode keeps pet settings",
+
+    ranchSnapshot.save.coins = [
+      {
+        id: 20,
+        animal: pets[0].id,
+        side: "left",
+        position: 0.7,
+        diamond: true,
+      },
+    ];
+    await act(() =>
+      rootView.render(
+        createElement(TopPets, { workspace: { current: workspace } }),
+      ),
     );
+    await act(() => frames(2));
+    const diamond = document.querySelector(
+      '[aria-label="games.zooRanch.pickupDiamond"]',
+    );
+    assert(diamond && !diamond.hidden, "a saved diamond appears on the rail");
+    assert.match(
+      diamond.style.getPropertyValue("--ranch-sprite"),
+      /\/diamond\.png/,
+    );
+    await act(() => diamond.click());
+    assert.deepEqual(pickedCoins, [17, 19, 20]);
+    assert.equal(diamond.isConnected, false);
+    const diamondEffect = document.querySelector(
+      '.zoo-ranch-pickup[data-kind="diamond"]',
+    );
+    assert.match(
+      diamondEffect
+        .querySelector(".zoo-ranch-spark")
+        .style.getPropertyValue("--ranch-sprite"),
+      /\/diamond-spark\.png/,
+    );
+    assert.equal(
+      diamondEffect.querySelector(".zoo-ranch-pickup-count").textContent,
+      "+10",
+    );
+
+    ranchSnapshot.save.crowns = [
+      { id: 18, animal: pets[0].id, side: "left", position: 0.7 },
+    ];
+    await act(() =>
+      rootView.render(
+        createElement(TopPets, { workspace: { current: workspace } }),
+      ),
+    );
+    await act(() => frames(2));
+    const amethyst = document.querySelector(
+      '[aria-label="games.zooRanch.pickupAmethyst"]',
+    );
+    assert(amethyst && !amethyst.hidden, "a saved reward appears as amethyst");
+    assert.equal(amethyst.className, coin.className);
+    assert.equal(
+      amethyst.firstElementChild.tagName,
+      coin.firstElementChild.tagName,
+    );
+    assert.match(
+      amethyst.style.getPropertyValue("--ranch-sprite"),
+      /\/amethyst\.png/,
+    );
+    await act(() => amethyst.dispatchEvent(pointer("pointerover", "mouse")));
+    assert.equal(pickedAmethyst, 18, "mouse entry collects the amethyst");
+    assert.equal(amethyst.isConnected, false);
+    const amethystEffect = document.querySelector(
+      '.zoo-ranch-pickup[data-kind="amethyst"]',
+    );
+    assert(amethystEffect, "the amethyst plays its own pickup effect");
+    const amethystSpark = amethystEffect.querySelector(".zoo-ranch-spark");
+    const amethystCount = amethystEffect.querySelector(
+      ".zoo-ranch-pickup-count",
+    );
+    assert.match(
+      amethystSpark.style.getPropertyValue("--ranch-sprite"),
+      /\/amethyst-spark\.png/,
+    );
+    assert.equal(amethystCount.textContent, "+1");
+    await act(() =>
+      amethystSpark.dispatchEvent(
+        new window.Event("animationend", { bubbles: true }),
+      ),
+    );
+    assert(amethystEffect.isConnected, "the count outlasts the spark");
+    await act(() =>
+      amethystCount.dispatchEvent(
+        new window.Event("animationend", { bubbles: true }),
+      ),
+    );
+    assert.equal(amethystEffect.isConnected, false);
+    assert(coinEffect.isConnected, "each pickup effect ends independently");
+
+    const leftBlank = { clientX: leftHeader.right - 8, clientY: 25 };
+    const rightBlank = { clientX: 1780, clientY: 25 };
+    const buttonPoint = { clientX: 250, clientY: 50 };
+    const dragTo = { ...leftBlank, clientX: 160 };
+    setBox(sprite(), { left: 100, right: 136, top: 40, bottom: 76 });
+    await act(() => {
+      tap(realButton, "mouse", buttonPoint);
+      tap(title, "mouse", { clientX: 1580, clientY: 50 });
+      tap(panel, "mouse", { clientX: 75, clientY: 200 });
+      tap(left, "mouse", { clientX: 118, clientY: 58 });
+      left.dispatchEvent(pointer("pointerdown", "mouse", leftBlank));
+      left.dispatchEvent(pointer("pointermove", "mouse", dragTo));
+      left.dispatchEvent(pointer("pointerup", "mouse", leftBlank));
+      left.dispatchEvent(pointer("pointerdown", "touch", leftBlank));
+      left.dispatchEvent(pointer("pointercancel", "touch", leftBlank));
+      left.dispatchEvent(pointer("pointerup", "touch", leftBlank));
+      left.dispatchEvent(pointer("pointerdown", "mouse", buttonPoint));
+      realButton.dispatchEvent(pointer("pointerup", "mouse", buttonPoint));
+    });
+    let now = performance.now() + 60;
+    const paint = () => queued((now += 25));
+    await act(paint);
+    assert(ball.hidden, "controls, pets, the page body and drags never throw");
+
+    await act(() => {
+      tap(left, "mouse", leftBlank);
+      tap(right, "touch", rightBlank);
+      paint();
+    });
+    assert(!ball.hidden, "a legacy off setting still permits a mouse throw");
+    assert(Number.parseFloat(ball.style.left) < leftHeader.right);
+    await act(() => {
+      for (let i = 0; i < 30; i++) paint();
+    });
+    assert(!ball.hidden, "a landed ball stays visible until the catch");
+    await act(() => {
+      tap(right, "touch", rightBlank);
+      paint();
+    });
+    assert(Number.parseFloat(ball.style.left) < leftHeader.right);
+    await act(() => {
+      for (let i = 0; i < 600 && !ball.hidden; i++) paint();
+    });
+    assert(ball.hidden);
+    assert(document.querySelector("[data-holding-ball]"));
+    await act(() => {
+      tap(right, "touch", rightBlank);
+      paint();
+    });
+    assert(!ball.hidden, "a touch tap throws again after pickup");
+    assert(Number.parseFloat(ball.style.left) > rightHeader.left);
+
+    setBox(columnDivider, { ...leftBorder, left: -20, right: -18 });
+    setBox(panel, { ...leftPanelBox, right: 1950 });
+    setBox(rightPanel, { ...rightPanelBox, left: -20, right: 1950 });
+    const recalled = [leftPet(), fox()];
+    const beforeRecall = recalled.map(positionOf);
+    ranchSnapshot = {
+      ...ranchSnapshot,
+      outside: [],
+      save: {
+        ...ranchSnapshot.save,
+        coins: [{ id: 20, animal: pets[0].id, side: "left", position: 0.4 }],
+      },
+    };
+    await act(renderPets);
+    await act(() => {
+      tap(left, "mouse", leftBlank);
+      frames();
+    });
+    assert.deepEqual(recalled.map(positionOf), beforeRecall);
+    assert(recalled.every((pet) => !pet.hidden && pet.hasAttribute("inert")));
+    setBox(rightPanel, { ...rightPanelBox, left: -20 });
+    await waitForExit(
+      recalled.map((pet) => [pet, "right", rightPanelBox.right, true]),
+    );
+    assert(!sprite(), "recall removes each pet after its exit");
+    assert(document.querySelector(".zoo-ranch-coin"));
+    assert(ball.hidden, "a visible coin alone does not enable throwing");
+    setBox(columnDivider, leftBorder);
+    setBox(panel, leftPanelBox);
+    setBox(rightPanel, rightPanelBox);
+    for (const hashEnabled of [true, false]) {
+      development = hashEnabled;
+      await act(() => window.dispatchEvent(new window.Event("hashchange")));
+      assert(document.querySelector(".zoo-ranch-coin"));
+    }
+
+    const pair = [
+      {
+        id: "brown-cat",
+        type: "cat",
+        color: "warm-brown",
+        size: "nano",
+        side: "left",
+      },
+      {
+        id: "aurora-dog",
+        type: "dog",
+        color: "creative-aurora-shepherd",
+        size: "nano",
+        side: "left",
+      },
+    ];
+    ranchSnapshot = {
+      failed: false,
+      outside: pair,
+      save: { enabled: true, animals: pair, coins: [] },
+    };
+    draws.length = 0;
+    await act(renderPets);
+    const cat = () => document.querySelector('[data-pet-type="cat"]');
+    const dog = () => document.querySelector('[data-pet-type="dog"]');
+    await act(() => frames(2));
+    assert.notDeepEqual(
+      positionOf(cat()),
+      positionOf(dog()),
+      "both animals are visible at separate positions even with identical random draws",
+    );
+    assertClip(cat(), "left", 73);
+    assertClip(dog(), "right", leftPanelBox.right);
+    await waitForPatrol();
+    assert(!cat().hidden && !dog().hidden);
+    assert(
+      Math.abs(leftOf(cat()) - leftOf(dog())) > sizeOf(cat()),
+      "matching random draws do not stack one released animal over the other",
+    );
+
+    await act(() => {
+      liveScene.joinPatrol(pair[0].id, "left", 255, false, 1, measured);
+      liveScene.joinPatrol(pair[1].id, "left", 310, false, 1, measured);
+      frames();
+    });
+    const departingPair = [cat(), dog()];
+    const exitStarts = departingPair.map(leftOf);
+    ranchSnapshot = { ...ranchSnapshot, outside: [] };
+    await act(renderPets);
+    await act(() => frames());
+    assert(
+      leftOf(departingPair[0]) < exitStarts[0],
+      "the farther animal takes the free left exit",
+    );
+    assert(
+      leftOf(departingPair[1]) > exitStarts[1],
+      "the nearer animal takes the right exit",
+    );
+    await waitForExit([
+      [departingPair[0], "left", 73],
+      [departingPair[1], "right", leftPanelBox.right],
+    ]);
+    assert(!sprite());
+
+    await act(() => rootView.render(null));
+    setBox(panel, { ...leftPanelBox, right: 1950 });
+    setBox(right, { ...rightHeader, right: rightHeader.left });
+    ranchSnapshot = { ...ranchSnapshot, outside: pair };
+    await act(renderPets);
+    await act(() => frames(2));
+    assertClip(cat(), "left", 73);
+    assert(
+      dog().hidden,
+      "the second animal waits if only one entrance is available",
+    );
+    await waitForPatrol();
+    assert(!cat().hidden && !dog().hidden);
+    assert(
+      leftOf(cat()) - leftOf(dog()) >= sizeOf(dog()),
+      "the animals stay visibly separated when sharing the only entrance",
+    );
+    const lead = dog();
+    const follower = cat();
+    const waitingPosition = positionOf(follower);
+    ranchSnapshot = { ...ranchSnapshot, outside: [] };
+    await act(renderPets);
+    let leadWasClipped = false;
+    await act(() => {
+      for (let i = 0; i < 1200 && !lead.hidden; i++) {
+        frames();
+        if (lead.hidden) break;
+        if (lead.style.clipPath) leadWasClipped = true;
+        assert.deepEqual(
+          positionOf(follower),
+          waitingPosition,
+          "the next animal waits in place until the first crosses the only exit completely",
+        );
+        assert(!follower.hidden);
+      }
+    });
+    assert(leadWasClipped && lead.hidden);
+    await waitForExit([[follower, "left", 73]]);
+    assert(!sprite());
+
+    setBox(panel, leftPanelBox);
+    setBox(right, rightHeader);
+    ranchSnapshot = { ...ranchSnapshot, outside: pair };
+    await act(renderPets);
+    await act(() => frames(2));
+    await waitForPatrol();
+    const third = {
+      ...pair[0],
+      id: "third-pet",
+      type: "fox",
+      color: sprites.defaults.fox,
+      side: "right",
+    };
+    const trio = [...pair, third];
+    ranchSnapshot = {
+      ...ranchSnapshot,
+      outside: trio,
+      save: { ...ranchSnapshot.save, animals: trio },
+    };
+    draws.push(0.99);
+    await act(renderPets);
+    await act(() => frames(2));
+    assertClip(fox(), "right", rightPanelBox.right);
+    setBox(right, { ...rightHeader, right: rightHeader.left });
+    await waitForPatrol();
+    await act(() => frames());
+    assert.equal(
+      document.querySelectorAll(".top-pet-sprite:not([hidden])").length,
+      3,
+      "all three roaming animals stay visible when the third loses its entrance rail",
+    );
+    assert.equal(liveScene.sideOf(third.id), "left");
+
+    setBox(right, rightHeader);
+    await act(() => {
+      frames();
+      liveScene.joinPatrol(third.id, "right", 1660, false, 1, measured);
+      frames();
+    });
+    assert(!fox().hidden);
+    const belowViewport = window.innerHeight + 20;
+    setBox(right, {
+      ...rightHeader,
+      top: belowViewport,
+      bottom: belowViewport + 69,
+    });
+    await act(() => frames());
+    await waitForPatrol();
+    assert(
+      !fox().hidden,
+      "an animal already patrolling returns to a visible header",
+    );
+    assert.equal(liveScene.sideOf(third.id), "left");
   } finally {
     await act(() => rootView.unmount());
     window.close();

@@ -229,7 +229,7 @@ class PetDefinition {
             frameTime: 250,
         }
     }
-    stats = PocketPetOffline.createStats(Date.now(), random, App.constants.GENDERS);
+    stats = PocketPetOffline.createStats(Date.now(), random);
     friends = [];
     family = [];
     deceasedPredecessors = [];
@@ -251,7 +251,12 @@ class PetDefinition {
 
     constructor(config) {
         if(config){
-            Object.assign(this, config);
+            const { stats, fixedGenderKey, ...properties } = config;
+            Object.assign(this, properties);
+            Object.assign(this.stats, stats);
+            if (config.sprite && !config.nameParts && !stats?.gender) {
+                this.stats.gender = PocketPetOffline.genderForIdentity(fixedGenderKey ?? config.sprite);
+            }
         }
 
         this.prepareSprite();
@@ -268,6 +273,8 @@ class PetDefinition {
 
     serializables = [
         'name',
+        'nameOrigin',
+        'nameParts',
         'stats',
         'inventory',
         'friends',
@@ -279,6 +286,11 @@ class PetDefinition {
         'deceasedPredecessors',
         'spriteSkin',
         'traits',
+        'petId',
+        'restrictPartnerGender',
+        'evolutionMode',
+        'evolutionFate',
+        'fortuneViews',
     ];
     serializeStats(noStringify){
         let s = {};
@@ -296,6 +308,7 @@ class PetDefinition {
                     has_poop_out: this.stats.has_poop_out,
                     is_sleeping: this.stats.is_sleeping,
                     is_egg: this.stats.is_egg,
+                    egg_hatch_at: this.stats.egg_hatch_at,
                     is_player_family: this.stats.is_player_family,
                     player_friendship: this.stats.player_friendship,
                     is_at_parents: this.stats.is_at_parents,
@@ -358,6 +371,14 @@ class PetDefinition {
     }
     loadStats(json){
         this.serializables.forEach(serializable => {
+            if (serializable === 'nameParts') {
+                if (json.name) this.nameParts = getGeneratedNameParts(json);
+                return;
+            }
+            if (serializable === 'evolutionFate' || serializable === 'fortuneViews') {
+                this[serializable] = json[serializable];
+                return;
+            }
             if(!json[serializable]) return;
 
             // if(serializable == 'lastBirthday' || serializable == 'birthday'){
@@ -471,6 +492,7 @@ class PetDefinition {
 
         this.lastBirthday = new Date();
         this.prepareSprite();
+        if (!isNpc) PocketPetOffline.syncEvolutionFate(this);
 
         this.friends?.forEach(friendDef => {
             if(friendDef.ageUp) friendDef.ageUp(true);
@@ -496,24 +518,22 @@ class PetDefinition {
         });
     }
 
-    addFriend(friendDef, friendship){
-        if(this.friends.indexOf(friendDef) === -1){ // checking friends list
-            let friendDefS = friendDef.name + friendDef.sprite;
-            let haveMatchingDef = this.friends.some(activeFriendDef => {
-                let activeFriendDefS = activeFriendDef.name + activeFriendDef.sprite;
-                if(activeFriendDefS == friendDefS) return true;
-                return false;
-            });
-            if(!haveMatchingDef){ // new friend
-                this.friends.push(friendDef);
-                friendDef.increaseFriendship(friendship);
-                return true;
-            } else { // not new friend
-                return false;
-            }
-        }
+    hasFriend(friendDef){
+        const parts = getGeneratedNameParts(friendDef);
+        return this.friends.some(friend => {
+            if (friend === friendDef) return true;
+            if (friend.name !== friendDef.name || friend.sprite !== friendDef.sprite) return false;
+            const existing = getGeneratedNameParts(friend);
+            return !existing || !parts || (existing.root === parts.root && existing.suffix === parts.suffix);
+        });
+    }
 
-        return false;
+    addFriend(friendDef, friendship){
+        if (this.hasFriend(friendDef)) return false;
+        friendDef.petId ||= PocketPetOffline.newPetId();
+        this.friends.push(friendDef);
+        friendDef.increaseFriendship(friendship);
+        return true;
     }
 
     getCSprite(noMargin, sprite = this.spriteSkin || this.sprite){
@@ -527,7 +547,7 @@ class PetDefinition {
     }
 
     getAvatar(){
-        return `<div class="persona-avatar">${this.getCSprite(true)} ${this.name}</div>`
+        return `<div class="persona-avatar">${this.getCSprite(true)} <span translate="no">${App.petNameHtml(this)}</span></div>`
     }
 
     getParents(){
@@ -658,7 +678,7 @@ class PetDefinition {
             case App.constants.WANT_TYPES.food:
                 return this.stats.current_want.item;
             case App.constants.WANT_TYPES.playdate:
-                return this.friends?.at(this.stats.current_want.item)?.name || "Friend";
+                return App.getPetDisplayName(this.friends?.at(this.stats.current_want.item)) || "Friend";
             case App.constants.WANT_TYPES.minigame:
                 return "Game Center";
         }

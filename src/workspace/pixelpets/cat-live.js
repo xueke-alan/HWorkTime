@@ -2039,17 +2039,6 @@ export function createCat(canvas, options = {}) {
       eyeMode = "happy";
       lean = treat.side * 0.14;
       sqY = 0.87 + 0.05 * Math.sin(t / 78);
-    } else if (state === "STRETCH") {
-      const se = clamp((t - stretchT0) / REEL_MS.STRETCH, 0, 1);
-      let k;
-      if (se < 0.16) k = -Math.sin((se / 0.16) * Math.PI) * 0.5;
-      else {
-        const r = (se - 0.16) / 0.84;
-        k = Math.sin(r * Math.PI);
-      }
-      sqY = 1 + k * 0.42;
-      sqX = 1 - k * 0.14;
-      eyeMode = "happy";
     } else if (state === "ZOOMIES") {
       fx = clamp(
         footX + Math.sin(t / 165) * (playWidth * 0.26),
@@ -2109,6 +2098,20 @@ export function createCat(canvas, options = {}) {
       // Keep the paws planted while breathing moves the upper body.
       sqY *= 1 - bob / SH;
       bob = 0;
+    } else if (state === "STRETCH") {
+      const progress = clamp((t - stretchT0) / REEL_MS.STRETCH, 0, 1);
+      const amount =
+        progress < 0.16
+          ? -0.5 * Math.sin((progress / 0.16) * Math.PI)
+          : Math.sin(((progress - 0.16) / 0.84) * Math.PI);
+      sqX = 1 - amount * 0.14;
+      // Fit the upper corners of the tilted sprite while keeping the foot anchor.
+      const tiltRise = (Math.abs(Math.sin(lean)) * SW * sqX) / 2;
+      const maxScaleY =
+        ((footY - 2) / scale - tiltRise) / ((SH - bob) * Math.cos(lean));
+      const amplitude = amount > 0 ? clamp(maxScaleY - 1, 0, 0.42) : 0.42;
+      sqY = 1 + amount * amplitude;
+      eyeMode = "happy";
     }
 
     // tail behind (sit poses only; loaf has a baked wrapped tail)

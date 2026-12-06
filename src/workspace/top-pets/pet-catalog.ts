@@ -1,8 +1,7 @@
 import behavior from "./pet-behavior.json";
 import sprites from "./sprite-catalog.json";
 
-type SpriteKind = keyof typeof sprites.pets;
-export type PetKind = Exclude<SpriteKind, "cat-extra">;
+export type PetKind = keyof typeof sprites.pets;
 export type SpecialTrigger = "rest" | "patrol" | "land" | "catch";
 export type SpecialPose = "gesture" | "groom" | "yawn";
 
@@ -43,16 +42,15 @@ const generic: PetBehavior = {
 // These behavior profiles adapt VS Code Pets under licenses/vscode-pets.txt.
 const existing: Partial<Record<PetKind, PetBehavior>> = behavior;
 const related: Partial<Record<PetKind, PetKind>> = {
-  kitten: "cat",
   puppy: "dog",
   "baby-fox": "fox",
 };
 
 const atRest: PetSpecial = { actions: [{ trigger: "rest" }] };
-const afterPatrol: PetSpecial = { actions: [{ trigger: "patrol" }] };
 const afterLanding: PetSpecial = { actions: [{ trigger: "land" }] };
 const specials: Partial<Record<PetKind, PetSpecial>> = {
   bat: { ...atRest, maxLift: 10 },
+  bear: atRest,
   cat: {
     actions: [
       { trigger: "rest", pose: "groom" },
@@ -60,12 +58,12 @@ const specials: Partial<Record<PetKind, PetSpecial>> = {
       { trigger: "rest", pose: "yawn" },
     ],
   },
-  kitten: afterPatrol,
   chicken: atRest,
   crane: { ...atRest, needsSpace: true },
   crow: afterLanding,
   deer: atRest,
   dog: { actions: [{ trigger: "catch" }] },
+  dragonfly: { ...atRest, maxLift: 10 },
   falcon: afterLanding,
   fox: atRest,
   frog: atRest,
@@ -79,8 +77,7 @@ const specials: Partial<Record<PetKind, PetSpecial>> = {
 };
 
 export const catalog = {} as Record<PetKind, PetDefinition>;
-for (const kind of Object.keys(sprites.pets) as SpriteKind[]) {
-  if (kind === "cat-extra") continue;
+for (const kind of Object.keys(sprites.pets) as PetKind[]) {
   const { variants, labels } = sprites.pets[kind];
   catalog[kind] = {
     ...(existing[related[kind] ?? kind] ?? generic),
@@ -93,6 +90,17 @@ for (const kind of Object.keys(sprites.pets) as SpriteKind[]) {
 export const defaultCatColor = sprites.defaults.cat;
 export const defaultFoxColor = sprites.defaults.fox;
 const colors: Record<string, Record<string, string>> = sprites.colorLabels;
+const kittenCoats = new Map([
+  ["creative-dawn-and-dusk-kittens", "creative-snowy-night-cat"],
+  ["creative-sea-salt-kittens", "creative-mirror-lake-cat"],
+  ["creative-candy-wrapper-kittens", "creative-crimson-siamese"],
+  ["creative-amber-mint-twins", "creative-bay-leaf-silver-dapple"],
+]);
+
+export function migrateKittenColor(color: string) {
+  if (catalog.cat.colors.includes(color)) return color;
+  return kittenCoats.get(color) ?? defaultCatColor;
+}
 
 function translatedLabel(labels: Record<string, string>, language: string) {
   return labels[language.toLowerCase()] ?? labels.en;
@@ -102,7 +110,7 @@ export function petLabel(type: PetKind, language: string) {
   return translatedLabel(catalog[type].labels, language);
 }
 
-export function colorLabel(color: string, language: string) {
+export function colorLabel(color: string, language: string, fallback = color) {
   const labels = colors[color];
-  return labels ? translatedLabel(labels, language) : color;
+  return (labels && translatedLabel(labels, language)) ?? fallback;
 }

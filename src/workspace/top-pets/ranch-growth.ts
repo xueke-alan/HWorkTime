@@ -1,11 +1,26 @@
 import profiles from "./ranch-growth-profiles.json";
 import type { PetKind } from "./pet-catalog";
+import { recordRanchEvent } from "./ranch-history";
 import type { RanchAnimal, RanchSave } from "./ranch-rules";
+import {
+  generateMatureTraits,
+  traitEffect,
+  type RanchTrait,
+} from "./ranch-traits";
 
 const hour = 60 * 60 * 1000;
-const offlineLimit = 12 * hour;
+export const offlineGrowthLimitHours = 12;
+export const offlineGrowthRate = 0.5;
 export const growthHeartbeat = 30_000;
+export const pennedGrowthRate = 0.2;
 export const freeRangeGrowthRate = 1.5;
+
+export const growthStageBySize = {
+  nano: "juvenile",
+  small: "juvenile",
+  medium: "subadult",
+  large: "adult",
+} as const satisfies Record<RanchAnimal["size"], string>;
 
 const twoStages = { adultAt: 6 * hour, subadultAt: undefined };
 const threeStages = { adultAt: 9 * hour, subadultAt: 3 * hour };
@@ -14,17 +29,29 @@ function growthThresholds(type: PetKind) {
   return profiles[type] === 3 ? threeStages : twoStages;
 }
 
-function growthRate(outside: boolean) {
-  return outside ? freeRangeGrowthRate : 1;
+export function firstMatureStage(type: PetKind) {
+  const { adultAt, subadultAt } = growthThresholds(type);
+  return subadultAt === undefined
+    ? { size: "large" as const, growthMs: adultAt }
+    : { size: "medium" as const, growthMs: subadultAt };
+}
+
+function growthRate(outside: boolean, traits: readonly RanchTrait[]) {
+  const baseRate = outside ? freeRangeGrowthRate : pennedGrowthRate;
+  return (baseRate * (100 + traitEffect(traits, "growth"))) / 100;
 }
 
 export function nextGrowthStage({
   type,
   growthMs,
   outside,
-}: Pick<RanchAnimal, "type" | "growthMs" | "outside">) {
+  traits,
+}: Pick<RanchAnimal, "type" | "growthMs" | "outside" | "traits">) {
   const { adultAt, subadultAt } = growthThresholds(type);
-  const rate = growthRate(outside);
+  const rate = growthRate(
+    outside,
+    growthMs < (subadultAt ?? adultAt) ? [] : traits,
+  );
   if (subadultAt !== undefined && growthMs < subadultAt)
     return {
       size: "medium" as const,
@@ -46,6 +73,16 @@ export interface GrowthPresence {
   visibleSince?: number;
 }
 
+export interface OfflineGrowthStage {
+  size: RanchAnimal["size"];
+  from: number;
+}
+
+export interface OfflineGrowth {
+  offlineTime: number;
+  offlineStages: ReadonlyMap<string, readonly OfflineGrowthStage[]>;
+}
+
 export const initialGrowthClock = (now: number): GrowthClock => ({
   at: now,
   offlineUsed: 0,
@@ -58,12 +95,23 @@ export function settleGrowth(
   presence?: GrowthPresence,
 ) {
   const clock = save.growthClock;
+  const offlineStages = new Map<string, OfflineGrowthStage[]>();
   if (now < clock.at) {
     // A rollback must neither rewind the checkpoint nor renew a stale lease.
     if (!presence || presence.visible || !(presence.id in clock.visibleUntil))
-      return { changed: false, stageChanged: false };
+      return {
+        changed: false,
+        stageChanged: false,
+        offlineTime: 0,
+        offlineStages,
+      };
     delete clock.visibleUntil[presence.id];
-    return { changed: true, stageChanged: false };
+    return {
+      changed: true,
+      stageChanged: false,
+      offlineTime: 0,
+      offlineStages,
+    };
   }
 
   let onlineUntil = clock.at;
@@ -77,24 +125,80 @@ export function settleGrowth(
     onlineUntil = now;
 
   const online = onlineUntil - clock.at;
+  const offlineTime = now - onlineUntil;
   const offlineUsed = online > 0 ? 0 : clock.offlineUsed;
-  const offline = Math.min(now - onlineUntil, offlineLimit - offlineUsed);
-  const earned = online + offline / 2;
+  const offline = Math.min(
+    offlineTime,
+    offlineGrowthLimitHours * hour - offlineUsed,
+  );
+  const earned = online + offline * offlineGrowthRate;
+  const stageTime = (after: number) =>
+    clock.at +
+    (after <= online ? after : online + (after - online) / offlineGrowthRate);
   let stageChanged = false;
   if (earned > 0) {
     for (const pet of save.animals) {
       const { adultAt, subadultAt } = growthThresholds(pet.type);
-      pet.growthMs = Math.min(
-        adultAt,
-        pet.growthMs + earned * growthRate(pet.outside),
-      );
+      const start = pet.growthMs;
+      const maturityAt = subadultAt ?? adultAt;
+      const juvenile = start < maturityAt;
+      const rate = growthRate(pet.outside, juvenile ? [] : pet.traits);
+      const subadultAfter =
+        subadultAt === undefined ? Infinity : (subadultAt - start) / rate;
+      let adultAfter = (adultAt - start) / rate;
+      let growth = start + earned * rate;
+      const maturityAfter = (maturityAt - start) / rate;
+      if (juvenile && earned >= maturityAfter) {
+        pet.traits = generateMatureTraits(pet.id, pet.traitSource);
+        delete pet.traitSource;
+        if (subadultAt !== undefined) {
+          // Apply the new rate only to the part of the interval after maturation.
+          const matureRate = growthRate(pet.outside, pet.traits);
+          adultAfter = maturityAfter + (adultAt - maturityAt) / matureRate;
+          growth = maturityAt + (earned - maturityAfter) * matureRate;
+        }
+      }
       const size =
-        pet.growthMs >= adultAt
+        earned >= adultAfter
           ? "large"
-          : subadultAt !== undefined && pet.growthMs >= subadultAt
+          : earned >= subadultAfter
             ? "medium"
             : "small";
+      pet.growthMs = size === "large" ? adultAt : growth;
+      if (offline > 0 && pet.outside) {
+        const startSize =
+          online >= adultAfter
+            ? "large"
+            : online >= subadultAfter
+              ? "medium"
+              : "small";
+        if (startSize !== size) {
+          const stages: OfflineGrowthStage[] = [{ size: startSize, from: 0 }];
+          if (startSize === "small" && earned >= subadultAfter)
+            stages.push({
+              size: "medium",
+              from: (subadultAfter - online) / offlineGrowthRate,
+            });
+          if (size === "large")
+            stages.push({
+              size: "large",
+              from: (adultAfter - online) / offlineGrowthRate,
+            });
+          offlineStages.set(pet.id, stages);
+        }
+      }
       if (pet.size !== size) {
+        if (
+          growthStageBySize[pet.size] === "juvenile" &&
+          subadultAt !== undefined &&
+          earned >= subadultAfter
+        )
+          recordRanchEvent(pet, {
+            kind: "subadult",
+            at: stageTime(subadultAfter),
+          });
+        if (size === "large")
+          recordRanchEvent(pet, { kind: "adult", at: stageTime(adultAfter) });
         pet.size = size;
         stageChanged = true;
       }
@@ -117,5 +221,5 @@ export function settleGrowth(
     clock.visibleUntil[presence.id] = now + growthHeartbeat;
     changed = true;
   }
-  return { changed, stageChanged };
+  return { changed, stageChanged, offlineTime, offlineStages };
 }

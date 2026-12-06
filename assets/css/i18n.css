@@ -82,14 +82,22 @@ body .site-hint.site-pet-hint:not([hidden]) {
 .site-pet-hint-identity {
   display: grid;
   flex: 1 1 auto;
-  justify-items: start;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1px;
   min-inline-size: 0;
   text-align: start;
 }
 .site-pet-hint-identity > strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
   font-weight: 650;
+}
+.site-pet-hint-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .site-pet-hint-growth {
   color: var(--ui-muted, var(--muted));
@@ -99,7 +107,7 @@ body .site-hint.site-pet-hint:not([hidden]) {
 .site-pet-hint-open {
   display: grid;
   flex: none;
-  align-self: flex-start;
+  margin-inline-start: auto;
   place-items: center;
   inline-size: 28px;
   block-size: 28px;

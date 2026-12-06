@@ -1,0 +1,168 @@
+--- a/assets/vendor/pocket-companion/src/Activities.js
++++ b/assets/vendor/pocket-companion/src/Activities.js
+@@ -3005,26 +3005,43 @@
+             return mainList;
+         }
+ 
+-        const screen = Activities.showOutdoorControls([
+-            { icon: 'seedling', label: 'Garden', run: displayMainList },
+-        ]);
++        const screen = Activities.showOutdoorControls({
++            left: [{ icon: 'seedling', label: 'Garden', run: displayMainList }],
++            right: [{
++                image: 'economy-art/backyard-gate.svg',
++                label: 'Backyard',
++                run: Activities.outdoorTransition(Activities.goToGarden),
++            }],
++        });
+         App.toggleGameplayControls(false);
+     }
+-    static showOutdoorControls(actions){
++    static outdoorTransition(middleFn){
++        return (screen) => {
++            screen.remove();
++            App.fadeScreen({ middleFn });
++        };
++    }
++    static showOutdoorControls({ left, right = [] }){
+         document.querySelector('.pocket-outdoor-controls')?.remove();
+         const screen = UI.empty('pocket-outdoor-controls');
+-        const tools = UI.create({ parent: screen, className: 'pocket-outdoor-tools' });
+-        const addButton = (parent, { icon, label, run }, showLabel = false) => {
++        const leftTools = UI.create({ parent: screen, className: 'pocket-outdoor-tools pocket-outdoor-left' });
++        const rightTools = UI.create({ parent: screen, className: 'pocket-outdoor-tools pocket-outdoor-right' });
++        const addButton = (parent, { icon, image, label, run, disabled = false, className = '' }) => {
+             const name = App.translateText(label, { protectExactName: false });
+             UI.create({
+                 parent,
+                 componentType: 'button',
+                 type: 'button',
+-                className: `generic-btn stylized ${showLabel ? 'pocket-outdoor-home' : 'slide-action'}`,
+-                title: name,
++                className: `generic-btn stylized slide-action ${className}`.trimEnd(),
++                disabled,
+                 attributes: [['aria-label', name]],
+-                innerHTML: App.getIcon(icon, true),
+-                children: showLabel ? [{ componentType: 'span', textContent: name }] : [],
++                innerHTML: image ? '' : App.getIcon(icon, true),
++                children: image ? [{
++                    componentType: 'img',
++                    className: 'pocket-outdoor-icon',
++                    src: PocketHost.asset(image),
++                    alt: '',
++                }] : [],
+                 onclick: () => {
+                     if (!screen.isConnected || screen.inert || App.haveAnyDisplays()) return;
+                     App.playSound('resources/sounds/ui_click_01.ogg', true);
+@@ -3032,8 +3049,10 @@
+                 },
+             });
+         };
+-        for (const action of actions) addButton(tools, action);
+-        addButton(screen, {
++        for (const action of left) addButton(leftTools, action);
++        for (const action of right) addButton(rightTools, action);
++        addButton(rightTools, {
++            className: 'pocket-outdoor-home',
+             icon: 'home',
+             label: 'go inside',
+             run: () => {
+@@ -3043,7 +3062,7 @@
+                 App.pet.x = '0%';
+                 App.pet.targetX = 50;
+             },
+-        }, true);
++        });
+         document.querySelector('.screen-wrapper').appendChild(screen);
+         return screen;
+     }
+@@ -3098,17 +3117,20 @@
+         App.pet.x = '100%';
+         App.pet.targetX = 50;
+ 
+-        const transitionTo = (middleFn) => (screen) => {
+-            screen.remove();
+-            App.fadeScreen({ middleFn });
+-        };
+         const actions = [
+-            { icon: 'seedling', label: 'Garden', run: transitionTo(Activities.goToInnerGarden) },
++            { icon: 'seedling', label: 'Garden', run: Activities.outdoorTransition(Activities.goToInnerGarden) },
++            {
++                className: 'pocket-outdoor-attract',
++                icon: 'paw',
++                label: 'Attract Animal',
++                run: Activities.openAnimalAttraction,
++                disabled: App.animals.list.length >= App.constants.MAX_ANIMALS,
++            },
+         ];
+         if (App.temp.hasActiveDigSpot) {
+-            actions.push({ icon: 'person-digging', label: 'Dig up treasure', run: transitionTo(Activities.digGardenTreasure) });
+-        }
+-        Activities.showOutdoorControls(actions);
++            actions.push({ icon: 'person-digging', label: 'Dig up treasure', run: Activities.outdoorTransition(Activities.digGardenTreasure) });
++        }
++        Activities.showOutdoorControls({ left: actions });
+         App.toggleGameplayControls(false);
+     }
+     static openAnimalNameDialog(animalDef, onEndFn){
+@@ -3306,35 +3328,37 @@
+             {
+                 _disable: App.animals.list.length >= App.constants.MAX_ANIMALS,
+                 name: '<i class="fa-solid fa-plus icon"></i> Attract Animal',
+-                onclick: () => {
+-                    return App.displayList([
+-                        {
+-                            name: App.animals.treat ? 'Replace food' : 'Place food',
+-                            onclick: () => {
+-                                const onUseFn = (selectedFood) => {
+-                                    App.closeAllDisplays();
+-                                    App.animals.treat = selectedFood.sprite;
+-                                    App.animals.treatBiteCount = 0;
+-                                    App.animals.nextAttractMs = Activities.nextAnimalAttractTime(Date.now());
+-                                    if (App.currentScene === App.scene.garden) App.reloadScene(true);
+-                                    App.displayPopup("The food has been placed!<br><br>Check back in a few hours to see if you've gotten a visitor!", 4000);
+-                                    return true;
+-                                }
+-                                return App.handlers.open_food_list({buyMode: false, filterType: 'food', useMode: onUseFn, age: PetDefinition.LIFE_STAGE.adult});
+-                            }
+-                        },
+-                        {
+-                            type: 'info',
+-                            name: `Placing food out may attract new animals!`
+-                        }
+-                    ])
+-                }
++                onclick: Activities.openAnimalAttraction,
+             },
+             {
+                 name: 'active buffs',
+                 onclick: () => App.handlers.open_active_buffs(),
+             },
+         ], null, 'Animals');
++    }
++    static openAnimalAttraction(){
++        if (App.animals.list.length >= App.constants.MAX_ANIMALS) return;
++        return App.displayList([
++            {
++                name: App.animals.treat ? 'Replace food' : 'Place food',
++                onclick: () => {
++                    const onUseFn = (selectedFood) => {
++                        App.closeAllDisplays();
++                        App.animals.treat = selectedFood.sprite;
++                        App.animals.treatBiteCount = 0;
++                        App.animals.nextAttractMs = Activities.nextAnimalAttractTime(Date.now());
++                        if (App.currentScene === App.scene.garden) App.reloadScene(true);
++                        App.displayPopup("The food has been placed!<br><br>Check back in a few hours to see if you've gotten a visitor!", 4000);
++                        return true;
++                    }
++                    return App.handlers.open_food_list({buyMode: false, filterType: 'food', useMode: onUseFn, age: PetDefinition.LIFE_STAGE.adult});
++                }
++            },
++            {
++                type: 'info',
++                name: `Placing food out may attract new animals!`
++            }
++        ]);
+     }
+     static getMail({onEndFn = App.handlers.show_newspaper, noSceneSwitch} = {}){
+         App.pet.stopMove();

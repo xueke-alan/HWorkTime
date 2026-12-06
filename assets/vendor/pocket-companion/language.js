@@ -1,10 +1,33 @@
 "use strict";
-const PocketLanguage = (() => {
+const PocketLanguage = globalThis.PocketLanguage = (() => {
   const normalize = (text) => text.trim().replace(/\s+/g, " ").toLowerCase();
   const storyWordPrefix = "story.word.";
   const storyPhrasePrefix = "story.phrase.";
   const storySentencePrefix = "story.sentence.";
+  const petSpeechPrefix = "speech.";
   const escape = (s) => s.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, "\\$&");
+  function petNameResolver({ roots = {}, suffixes = {}, fixed = {} } = {}) {
+    const endings = Object.keys(suffixes).sort((a, b) => b.length - a.length);
+    const find = (table, name) => Object.hasOwn(table, name) ? table[name] : undefined;
+    return (pet, legacyFriend = false) => {
+      const name = String(pet?.name ?? "");
+      if (pet?.nameOrigin === "fixed") return find(fixed, name) ?? name;
+      if (pet?.nameOrigin === "animal") return find(roots, name) ?? name;
+      if (pet?.nameOrigin !== "companion" && (pet?.nameOrigin || !legacyFriend))
+        return name;
+      if (pet?.nameOrigin === "companion") {
+        const parts = getGeneratedNameParts(pet);
+        if (parts && Object.hasOwn(roots, parts.root) && Object.hasOwn(suffixes, parts.suffix))
+          return roots[parts.root] + suffixes[parts.suffix];
+      }
+      for (const suffix of endings) {
+        if (!name.endsWith(suffix)) continue;
+        const root = find(roots, name.slice(0, -suffix.length));
+        if (root) return root + suffixes[suffix];
+      }
+      return name;
+    };
+  }
   function translator(
     { dictionary = {}, reviewed = {} },
     names = () => [],
@@ -14,7 +37,12 @@ const PocketLanguage = (() => {
     for (const source of [dictionary, reviewed]) {
       const preserveValues = source === reviewed;
       for (const [label, entry] of Object.entries(source)) {
-        if (label.startsWith("story.")) continue;
+        if (
+          label.startsWith("story.") ||
+          label.startsWith(petSpeechPrefix) ||
+          label.startsWith("befriending.")
+        )
+          continue;
         const translation = entry?.replace(/▁/g, "");
         if (
           !translation ||
@@ -39,7 +67,12 @@ const PocketLanguage = (() => {
         continue;
       patterns.push({
         parts,
-        re: new RegExp("^" + parts.map(escape).join("(.+?)") + "$", "i"),
+        re: new RegExp(
+          "^" +
+            parts.map((part) => escape(part).replaceAll(" ", "\\s+")).join("(.+?)") +
+            "$",
+          "is",
+        ),
         translation,
         preserveValues,
       });
@@ -52,11 +85,18 @@ const PocketLanguage = (() => {
       ja: { d: "日", h: "時間", m: "分", s: "秒" },
       ko: { d: "일", h: "시간", m: "분", s: "초" },
     }[locale];
-    return (value, { protectExactName = true } = {}) => {
-      const text = value.trim().replace(/\s+/g, " ");
-      if (!/[a-z]/i.test(text) || (protectExactName && names().includes(text)))
+    return (value, { protectExactName = true, context } = {}) => {
+      const original = value.trim();
+      const text = original.replace(/\s+/g, " ");
+      if (
+        !/[a-z]/i.test(text) ||
+        (protectExactName &&
+          names().some((name) => name === original || name === text))
+      )
         return value;
-      let result = words.get(normalize(text));
+      const key = normalize(text);
+      let result =
+        (context && words.get(`${context}.${key}`)) || words.get(key);
       const mission = /^(.*?) (\d+) times?\.$/i.exec(text);
       if (!result && mission && words.has(normalize(mission[1]))) {
         const count = {
@@ -71,7 +111,7 @@ const PocketLanguage = (() => {
             words.get(normalize(mission[1])) + " " + mission[2] + " " + count;
       }
       const quantity = /^(★\s*)?(.+?)\s*\(x(\d+|∞)\)$/i.exec(text);
-      if (!result && quantity && !names().includes(quantity[2])) {
+      if (!result && quantity && (!protectExactName || !names().includes(quantity[2]))) {
         const [, marker = "", item, count] = quantity;
         let label = words.get(normalize(item));
         const seed = /^(.+) seeds$/i.exec(item);
@@ -102,8 +142,10 @@ const PocketLanguage = (() => {
             !text.toLowerCase().endsWith(parts.at(-1))
           )
             continue;
-          const captures = re.exec(text);
-          if (!captures) continue;
+          // Match flexible spacing in the template while keeping each inserted value intact.
+          const captures = re.exec(original);
+          if (!captures || captures.slice(1).some((capture) => !capture.trim()))
+            continue;
           let i = 0;
           result = translation.replace(/◆/g, () => {
             const s = captures[++i];
@@ -114,7 +156,45 @@ const PocketLanguage = (() => {
           break;
         }
       }
-      return result ? value.replace(value.trim(), () => result) : value;
+      return result ? value.replace(original, () => result) : value;
+    };
+  }
+
+  function petSpeechRenderer(reviewed = {}) {
+    const entry = (group, key) => reviewed[`${petSpeechPrefix}${group}.${key}`];
+    const actionFrame = entry("frame", "action");
+    const roleFrame = entry("frame", "role");
+    // Templates can select a Korean particle based on the final syllable.
+    const render = (template, parts) =>
+      template.replace(
+        /\{(subject|action|role|topic)(?::([^/{}]+)\/([^{}]+))?\}/g,
+        (_, slot, withFinal, withoutFinal) => {
+          const text = parts[slot];
+          if (!withFinal) return text;
+          const last = text.charCodeAt(text.length - 1);
+          const hasFinal =
+            last >= 0xac00 && last <= 0xd7a3 && (last - 0xac00) % 28 !== 0;
+          return text + (hasFinal ? withFinal : withoutFinal);
+        },
+      );
+    return (words) => {
+      const topic = entry("topic", words.at(-1));
+      if (topic && words.length === 2) {
+        const question = entry("question", words[0]);
+        if (question) return render(question, { topic });
+      } else if (topic) {
+        const subject = entry("subject", words[0]);
+        const action = entry("action", words[1]);
+        const role = entry("role", words[1]);
+        if (subject && action && actionFrame)
+          return render(actionFrame, {
+            subject,
+            action: render(action, { topic }),
+          });
+        if (subject && role && roleFrame)
+          return render(roleFrame, { subject, role, topic });
+      }
+      return words.join(" ");
     };
   }
 
@@ -342,5 +422,12 @@ const PocketLanguage = (() => {
       attributeFilter: attributes,
     });
   }
-  return { translator, storyRenderer, dialogPages, install };
+  return {
+    petNameResolver,
+    translator,
+    petSpeechRenderer,
+    storyRenderer,
+    dialogPages,
+    install,
+  };
 })();

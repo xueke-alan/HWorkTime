@@ -20,18 +20,11 @@ const painted = new WeakMap<
   HTMLCanvasElement,
   { url: string; index: number }
 >();
-const extraCatPoses = new Map([
-  ["idle", "idle"],
-  ["groom", "gesture"],
-  ["yawn", "lie"],
-]);
 const oneShot = new Set(["jump", "fall", "land", "gesture", "groom", "yawn"]);
 
 function spriteForPose(type: PetKind, color: string, pose: string) {
-  const extraPose = type === "cat" ? extraCatPoses.get(pose) : undefined;
-  const extra = extraPose ? pets["cat-extra"].variants[color] : undefined;
-  const action = (extra && extraPose) ?? (pose === "walk_fast" ? "walk" : pose);
-  const { url, layout } = extra ?? pets[type].variants[color];
+  const action = pose === "walk_fast" ? "walk" : pose;
+  const { url, layout } = pets[type].variants[color];
   const { size, poses, clips } = layouts[layout];
   const clip = clips[poses[action] ?? ""];
   return { url, size, clip, idle: clips[poses.idle]! };

@@ -1,0 +1,155 @@
+--- a/assets/vendor/pocket-companion/src/Activities.js
++++ b/assets/vendor/pocket-companion/src/Activities.js
+@@ -2415,7 +2415,7 @@
+             reviverNpc.removeObject();
+             App.setScene(App.scene.home);
+             App.toggleGameplayControls(true);
+-            App.displayConfirm(`<b>${App.petNameHtml(App.petDefinition)} has been revived!</b> <br><br> please take better care of them from now on since you won't be able to revive them again!`, [
++            App.displayConfirm(App.formatPetDialog`<b>${App.petDefinition} has been revived!</b> <br><br> please take better care of them from now on since you won't be able to revive them again!`, [
+                 {
+                     name: 'ok',
+                     onclick:() => {}
+@@ -3903,7 +3903,7 @@
+         }
+ 
+         App.toggleGameplayControls(false, () => {
+-            App.displayConfirm(`Pickup ${App.petNameHtml(App.petDefinition)} from their parents house?`, [
++            App.displayConfirm(App.formatPetDialog`Pickup ${App.petDefinition} from their parents house?`, [
+                 {
+                     name: 'yes',
+                     onclick: () => {
+@@ -4838,15 +4838,11 @@
+                 else if(health <= App.pet.stats.max_health * 0.45) state = 'sick';
+                 else if(health <= App.pet.stats.max_health * 0.75) state = 'healthy'
+ 
+-                if(state == 'very sick' || state == 'sick'){
+-                    App.pet.triggerScriptedState('shocked', 2000, false, true, () => {
+-                        App.displayPopup(`${App.petNameHtml(App.pet.petDefinition)} is ${state}`, 5000);
+-                    })
+-                } else {
+-                    App.pet.triggerScriptedState('cheering', 2000, false, true, () => {
+-                        App.displayPopup(`${App.petNameHtml(App.pet.petDefinition)} is ${state}`, 5000);
+-                    })
+-                }
++                const reaction = state === 'very sick' || state === 'sick' ? 'shocked' : 'cheering';
++                App.pet.triggerScriptedState(reaction, 2000, false, true, () => {
++                    const report = App.formatPetDialog(['', ` is ${state}`], App.pet.petDefinition);
++                    App.displayPopup(report, 5000);
++                });
+ 
+                 App.drawer.removeObject(otherPet);
+                 App.toggleGameplayControls(true);
+--- a/assets/vendor/pocket-companion/src/App.js
++++ b/assets/vendor/pocket-companion/src/App.js
+@@ -3307,7 +3307,7 @@
+         });
+     },
+     formatTo12Hours: function (hour) {
+-        return hour > 12 ? hour - 12 + "pm" : hour + "am";
++        return `${hour % 12 || 12}:00 ${hour < 12 ? "AM" : "PM"}`;
+     },
+     getDayId: function (forCurrentUser) {
+         if (forCurrentUser) {
+--- a/assets/vendor/pocket-companion/src/Definitions.js
++++ b/assets/vendor/pocket-companion/src/Definitions.js
+@@ -1114,7 +1114,7 @@
+                         App.pet.playCheeringAnimationIfTrue(wasGhost, () => {
+                             App.toggleGameplayControls(true);
+                             if(wasGhost){
+-                                    App.displayPopup(`${App.petNameHtml(App.petDefinition)} is no longer an immortal!`);
++                                    App.displayPopup(App.formatPetDialog`${App.petDefinition} is no longer an immortal!`);
+                             } else {
+                                     App.displayPopup(`Nothing happened!`);
+                                 }
+--- a/assets/vendor/pocket-companion/src/Pet.js
++++ b/assets/vendor/pocket-companion/src/Pet.js
+@@ -412,7 +412,7 @@
+                 ], false);
+             } else {
+                 const revivalPrice = clamp(Math.floor(App.pet.stats.gold / 2), App.constants.MIN_REVIVE_GOLDS, App.constants.MAX_REVIVE_GOLDS);
+-                App.displayConfirm(`<b>${App.petNameHtml(App.petDefinition)}</b> is dead but you can choose to revive them only <b>once</b>, do you want to revive them?`, [
++                App.displayConfirm(App.formatPetDialog`<b>${App.petDefinition}</b> is dead but you can choose to revive them only <b>once</b>, do you want to revive them?`, [
+                     {
+                         name: `revive ($${revivalPrice})`,
+                         onclick: () => {
+--- a/assets/vendor/pocket-companion/src/app/handlers.js
++++ b/assets/vendor/pocket-companion/src/app/handlers.js
+@@ -119,10 +119,10 @@
+                     _disable:
+                         App.petDefinition.lifeStage ===
+                         PetDefinition.LIFE_STAGE.elder,
+-                    name: "Next Evolution",
++                    name: App.translateText("Next Evolution", { protectExactName: false }),
+                     onclick: () => {
+                         return App.displayConfirm(
+-                            `Do you want to see ${App.petNameHtml(App.petDefinition)}'s <b>next possible evolution(s)</b> based on different <b>care ratings</b>?`,
++                            App.formatPetDialog`Do you want to see ${App.petDefinition}'s <b>next possible evolution(s)</b> based on different <b>care ratings</b>?`,
+                             [
+                                 {
+                                     name: "yes ($100)",
+@@ -145,7 +145,7 @@
+                     _disable:
+                         App.petDefinition.lifeStage <
+                         PetDefinition.LIFE_STAGE.adult,
+-                    name: "Offspring with ...",
++                    name: App.translateText("Offspring with ...", { protectExactName: false }),
+                     onclick: () => {
+                         const filter = (petDefinition) =>
+                             !petDefinition.stats.is_player_family &&
+@@ -155,7 +155,7 @@
+                                 PetDefinition.LIFE_STAGE.adult;
+                         App.handlers.open_friends_list((friendDef) => {
+                             return App.displayConfirm(
+-                                `Do you want to see ${App.petNameHtml(friendDef)} and ${App.petNameHtml(App.petDefinition)}'s baby <b>offspring</b>?`,
++                                App.formatPetDialog`Do you want to see ${friendDef} and ${App.petDefinition}'s baby <b>offspring</b>?`,
+                                 [
+                                     {
+                                         name: "yes ($100)",
+@@ -549,18 +549,20 @@
+                     _ignore: !App.petDefinition.getParents(),
+                     name: `stay with parents`,
+                     onclick: () => {
++                        const start = App.formatTo12Hours(App.constants.PARENT_DAYCARE_START);
++                        const end = App.formatTo12Hours(App.constants.PARENT_DAYCARE_END);
+                         if (
+                             App.hour < App.constants.PARENT_DAYCARE_START ||
+                             App.hour >= App.constants.PARENT_DAYCARE_END
+                         ) {
+                             return App.displayPopup(
+-                                `You can only leave ${App.petNameHtml(App.petDefinition)} at their parents house between <b>${App.formatTo12Hours(App.constants.PARENT_DAYCARE_START)}</b> and <b>${App.formatTo12Hours(App.constants.PARENT_DAYCARE_END)}</b>`,
++                                App.formatPetDialog`You can only leave ${App.petDefinition} at their parents house between <b>${start}</b> and <b>${end}</b>`,
+                                 4000,
+                             );
+                         }
+ 
+                         App.displayConfirm(
+-                            `${App.petNameHtml(App.petDefinition)} will be with their parents, who will look after them from <b>${App.formatTo12Hours(App.constants.PARENT_DAYCARE_START)}</b> to <b>${App.formatTo12Hours(App.constants.PARENT_DAYCARE_END)}</b>, is that ok?`,
++                            App.formatPetDialog`${App.petDefinition} will be with their parents, who will look after them from <b>${start}</b> to <b>${end}</b>, is that ok?`,
+                             [
+                                 {
+                                     name: "yes",
+@@ -5156,19 +5158,20 @@
+                     _ignore:
+                         App.petDefinition.lifeStage >=
+                         PetDefinition.LIFE_STAGE.elder,
+-                    name: "have bday",
++                    name: App.translateText("have bday", { protectExactName: false }),
+                     icon: "cake",
+                     onclick: () => {
+-                        let nextBirthday =
++                        const nextBirthday =
+                             App.petDefinition.getNextBirthdayDate();
+                         if (moment().isBefore(nextBirthday)) {
++                            const remaining = moment(nextBirthday).fromNow(true);
+                             return App.displayPopup(
+-                                `${App.petNameHtml(App.petDefinition)} hasn't grown enough to age up<br><br>Time until the next birthday: <b>${moment(nextBirthday).fromNow(true)}</b>`,
++                                App.formatPetDialog`${App.petDefinition} hasn't grown enough to age up<br><br>Time until the next birthday: <b>${remaining}</b>`,
+                                 5000,
+                             );
+                         }
+                         App.displayConfirm(
+-                            `This will age up ${App.petNameHtml(App.petDefinition)}<br>Are you sure?`,
++                            App.formatPetDialog`This will age up ${App.petDefinition}<br>Are you sure?`,
+                             [
+                                 {
+                                     name: "yes",

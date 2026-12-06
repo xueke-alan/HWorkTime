@@ -201,7 +201,7 @@ const UIComponent = {
             <div class="persona-avatar width-fit">
                 ${friendDef.getCSprite(true)}
             </div>
-            <small class="bold" translate="no">${friendDef.name}</small>
+            <small class="bold" translate="no">${App.petNameHtml(friendDef)}</small>
         </div>
     `
 }

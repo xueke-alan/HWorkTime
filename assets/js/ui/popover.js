@@ -457,9 +457,10 @@ WorkTimeApp.ui.popover = (() => {
       const identity = document.createElement("div");
       identity.className = "site-pet-hint-identity";
       const title = document.createElement("strong");
+      const meta = document.createElement("div");
+      meta.className = "site-pet-hint-meta";
       const growth = document.createElement("span");
       growth.className = "site-pet-hint-growth";
-      identity.append(title, growth);
       const tile = document.createElement("span");
       tile.className = "site-pet-hint-portrait";
       const frame = document.createElement("span");
@@ -477,16 +478,20 @@ WorkTimeApp.ui.popover = (() => {
         anchor.focus({ preventScroll: true });
         WorkTimeApp.services.appBridge.dispatch("game-pocket-pet", "open");
       };
-      header.append(identity, tile, action);
+      meta.append(growth, action);
+      identity.append(title, meta);
+      header.append(identity, tile);
       const details = document.createElement("div");
       details.className = "site-pet-hint-details";
       hint.replaceChildren(header, details);
     }
     const [header, details] = hint.children;
-    const [identity, tile, action] = header.children;
-    const [title, growth] = identity.children;
+    const [identity, tile] = header.children;
+    const [title, meta] = identity.children;
+    const [growth, action] = meta.children;
     const frame = tile.firstElementChild;
     title.textContent = name;
+    title.title = name;
     const openLabel = target.dataset.hintPetOpenLabel || "";
     action.hidden = !openLabel;
     action.setAttribute("aria-label", openLabel);

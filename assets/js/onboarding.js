@@ -27,175 +27,129 @@ WorkTimeApp.ui.onboarding = (() => {
     } catch {}
   };
   const copy = {
-    title: ["欢迎使用 HWorkTime", "Welcome to HWorkTime"],
-    folderTitle: [
-      "选择一个运行文件夹以保存数据",
-      "Choose a workspace folder to save your data",
-    ],
-    folderText: [
-      "选择一个文件夹后，网站可以自动把备份保存到这里。文件只保存在你的设备上。",
-      "Choose a folder so backups can be saved there automatically. Files stay on your device.",
-    ],
-    folderUnsupported: [
-      "当前浏览器不支持直接选择文件夹，可以稍后在支持的浏览器中设置。",
-      "This browser cannot choose a folder directly. You can set one later in a supported browser.",
-    ],
-    choose: ["选择文件夹", "Choose folder"],
-    skip: ["稍后设置", "Set up later"],
-    installTitle: [
-      "把 HWorkTime 安装为浏览器应用",
-      "Install HWorkTime as an app",
-    ],
-    installText: [
-      "安装后可以从桌面或应用列表快速打开，并获得更适合独立窗口的体验。",
-      "Install it for quick access from your desktop or app list and a focused standalone window.",
-    ],
-    install: ["安装应用", "Install app"],
-    manual: [
-      "浏览器暂未提供安装弹窗，可在浏览器菜单中选择“安装应用”或“添加到主屏幕”。本地文件请先打开网站在线地址再安装。",
-      "The browser has not provided an installation prompt. Use Install app or Add to home screen in its menu. For local files, open the online website first.",
-    ],
-    finish: ["开始使用", "Start using HWorkTime"],
-    installed: [
-      "应用已安装，可以从应用列表打开。",
-      "The app is installed. Open it from your app list.",
-    ],
-    error: [
-      "文件夹选择失败，请重试或稍后设置。",
-      "Folder selection failed. Try again or set it up later.",
-    ],
-  };
-  const languages = ["zh-CN", "en", "zh-TW", "zh-HK", "ja", "ko"];
-  const translations = {
     title: [
+      "欢迎使用 HWorkTime",
+      "Welcome to HWorkTime",
       "歡迎使用 HWorkTime",
       "HWorkTime へようこそ",
       "HWorkTime에 오신 것을 환영합니다",
     ],
-    folderTitle: [
-      "選擇一個執行資料夾以儲存資料",
-      "データを保存する作業フォルダーを選択",
-      "데이터를 저장할 작업 폴더를 선택하세요",
-    ],
     folderText: [
-      "選擇資料夾後可自動儲存備份，檔案只保存在你的裝置上。",
-      "バックアップの保存先を選択してください。ファイルは端末内に保存されます。",
-      "백업을 자동 저장할 폴더를 선택하세요. 파일은 기기에만 저장됩니다.",
+      "在本机保存备份、导入文件和离线资源。",
+      "Store backups, imports, and offline resources on this device.",
+      "在本機儲存備份、匯入檔案和離線資源。",
+      "バックアップ、取り込んだファイル、オフライン用データを端末に保存します。",
+      "백업, 가져온 파일, 오프라인 리소스를 기기에 저장합니다.",
     ],
-    folderUnsupported: [
-      "此瀏覽器不支援選擇資料夾，可稍後設定。",
-      "このブラウザーではフォルダーを選択できません。後で設定できます。",
-      "이 브라우저는 폴더 선택을 지원하지 않습니다. 나중에 설정할 수 있습니다.",
-    ],
-    choose: ["選擇資料夾", "フォルダーを選択", "폴더 선택"],
-    skip: ["稍後設定", "後で設定", "나중에 설정"],
-    installTitle: [
-      "將 HWorkTime 安裝為應用程式",
-      "HWorkTime をアプリとしてインストール",
-      "HWorkTime을 앱으로 설치",
-    ],
-    installText: [
-      "安裝後可從桌面或應用程式清單快速開啟。",
-      "インストールするとデスクトップから専用ウィンドウで開けます。",
-      "설치하면 바탕 화면이나 앱 목록에서 전용 창으로 열 수 있습니다.",
-    ],
-    install: ["安裝應用程式", "インストール", "앱 설치"],
-    manual: [
-      "請使用瀏覽器選單中的「安裝應用程式」或「加入主畫面」。本機檔案請改用網站網址安裝。",
-      "ブラウザーの「アプリをインストール」または「ホーム画面に追加」を使用してください。ローカルファイルの場合は公開サイトを開いてください。",
-      "브라우저 메뉴의 앱 설치 또는 홈 화면에 추가를 사용하세요. 로컬 파일은 게시된 웹사이트를 열어 설치하세요.",
-    ],
-    finish: ["開始使用", "使い始める", "시작하기"],
-    installed: [
-      "應用程式已安裝，可從應用程式清單開啟。",
-      "インストール済みです。アプリ一覧から開けます。",
-      "설치되었습니다. 앱 목록에서 열 수 있습니다.",
-    ],
-    error: [
-      "資料夾選擇失敗，請重試或稍後設定。",
-      "フォルダーを選択できません。再試行するか後で設定してください。",
-      "폴더 선택에 실패했습니다. 재시도하거나 나중에 설정하세요.",
-    ],
-  };
-  const timelineCopy = {
     folderSelected: [
       "已选择：",
       "Selected: ",
       "已選擇：",
-      "已選擇：",
       "選択済み：",
       "선택됨: ",
     ],
-    dontRemindInstall: [
-      "不再提示",
-      "Don't remind me again",
-      "不再提示",
-      "不再提示",
-      "今後表示しない",
-      "다시 알리지 않기",
-    ],
     folderRequired: [
       "请选择运行文件夹",
-      "Please choose a workspace folder",
-      "請選擇執行資料夾",
+      "Choose a workspace folder to continue",
       "請選擇執行資料夾",
       "作業フォルダーを選択してください",
       "작업 폴더를 선택하세요",
     ],
-    backup: [
-      "自动备份",
-      "Automatic backups",
-      "自動備份",
-      "自動備份",
-      "自動バックアップ",
-      "자동 백업",
+    choose: [
+      "选择文件夹",
+      "Choose folder",
+      "選擇資料夾",
+      "フォルダーを選択",
+      "폴더 선택",
     ],
     launch: [
-      "推荐创建快捷启动",
-      "Recommended: create quick access",
-      "建議建立快速啟動",
-      "建議建立快速啟動",
-      "クイックアクセスの作成を推奨",
-      "빠른 실행 만들기 권장",
+      "快捷启动",
+      "Quick launch",
+      "快速啟動",
+      "クイック起動",
+      "빠른 실행",
     ],
-    optional: ["可选", "Optional", "可選", "可選", "任意", "선택 사항"],
-    current: [
-      "当前步骤",
-      "Current step",
-      "目前步驟",
-      "目前步驟",
-      "現在のステップ",
-      "현재 단계",
+    install: [
+      "安装应用",
+      "Install app",
+      "安裝應用程式",
+      "アプリをインストール",
+      "앱 설치",
     ],
-    completed: ["已完成", "Complete", "已完成", "已完成", "完了", "완료"],
-    later: [
-      "稍后设置",
-      "Set up later",
-      "稍後設定",
-      "稍後設定",
-      "後で設定",
-      "나중에 설정",
+    installText: [
+      "从桌面或应用列表快速打开。",
+      "Open HWorkTime from your desktop or app list.",
+      "從桌面或應用程式清單快速開啟。",
+      "デスクトップやアプリ一覧から開けます。",
+      "바탕 화면이나 앱 목록에서 빠르게 엽니다.",
     ],
-    back: ["上一步", "Back", "上一步", "上一步", "前へ", "이전"],
-    busy: [
-      "正在连接…",
-      "Connecting…",
-      "正在連接…",
-      "正在連接…",
-      "接続中…",
-      "연결 중…",
+    dontRemindInstall: [
+      "不再提示安装",
+      "Don’t remind me to install",
+      "不再提示安裝",
+      "インストールを再案内しない",
+      "설치 안내 다시 보지 않기",
     ],
+    manual: [
+      "在浏览器菜单中安装，或添加到主屏幕。",
+      "Use your browser menu to install or add to Home Screen.",
+      "在瀏覽器選單中安裝，或加入主畫面。",
+      "ブラウザーのメニューからインストールするか、ホーム画面に追加できます。",
+      "브라우저 메뉴에서 설치하거나 홈 화면에 추가하세요.",
+    ],
+    installOnline: [
+      "请打开网站的在线地址后安装。",
+      "Open the website online to install it.",
+      "請從網站網址開啟後安裝。",
+      "公開サイトを開いてインストールしてください。",
+      "웹사이트를 온라인으로 열어 설치하세요.",
+    ],
+    clipboard: [
+      "剪贴板授权",
+      "Clipboard access",
+      "剪貼簿授權",
+      "クリップボードの許可",
+      "클립보드 권한",
+    ],
+    clipboardText: [
+      "从 OA 返回时，自动预览复制的考勤。",
+      "Preview copied attendance when you return from OA.",
+      "從 OA 返回時，自動預覽複製的出勤紀錄。",
+      "OA から戻ると、コピーした勤怠データを自動でプレビューします。",
+      "OA에서 돌아오면 복사한 근태 기록을 자동으로 미리 봅니다.",
+    ],
+    clipboardDenied: [
+      "可在网站权限中开启，或手动粘贴。",
+      "Enable access in site settings, or paste manually.",
+      "可在網站權限中開啟，或手動貼上。",
+      "サイトの設定で許可するか、手動で貼り付けてください。",
+      "사이트 설정에서 허용하거나 직접 붙여넣으세요.",
+    ],
+    clipboardRetry: [
+      "未能读取，可重试或手动粘贴。",
+      "Couldn’t read the clipboard. Try again or paste manually.",
+      "未能讀取，可重試或手動貼上。",
+      "読み取れませんでした。再試行するか、手動で貼り付けてください。",
+      "읽지 못했습니다. 다시 시도하거나 직접 붙여넣으세요.",
+    ],
+    clipboardUnavailable: [
+      "当前页面无法读取，请手动粘贴。",
+      "Clipboard access is unavailable here. You can paste manually.",
+      "目前頁面無法讀取，請手動貼上。",
+      "このページでは読み取れません。手動で貼り付けてください。",
+      "이 페이지에서는 읽을 수 없습니다. 직접 붙여넣으세요.",
+    ],
+    optional: ["可选", "Optional", "可選", "任意", "선택 사항"],
+    required: ["必需", "Required", "必須", "必須", "필수"],
+    completed: ["已完成", "Complete", "已完成", "完了", "완료"],
+    finish: ["开始使用", "Get started", "開始使用", "使い始める", "시작하기"],
   };
+  const languages = ["zh-CN", "en", "zh-TW", "ja", "ko"];
   const t = (key) => {
-    if (timelineCopy[key])
-      return timelineCopy[key][
-        Math.max(0, languages.indexOf(WorkTimeApp.i18n.language))
-      ];
-    const values = copy[key] || [key, key];
-    const index = languages.indexOf(WorkTimeApp.i18n.language);
-    return index < 2
-      ? values[Math.max(0, index)]
-      : translations[key]?.[index < 4 ? 0 : index - 3] || values[0];
+    const language = WorkTimeApp.i18n.language;
+    return copy[key][
+      Math.max(0, languages.indexOf(language === "zh-HK" ? "zh-TW" : language))
+    ];
   };
   const read = () => {
     try {
@@ -210,10 +164,16 @@ WorkTimeApp.ui.onboarding = (() => {
     } catch {}
   };
   let permissionsDialog = null;
+  let renderOnboarding = null;
   let setupReady = false;
+  let clipboardPermission =
+    location.protocol !== "file:" &&
+    typeof navigator.clipboard?.readText === "function"
+      ? "checking"
+      : "unavailable";
   let clipboardChecking = false;
-  let clipboardChecked = false;
   let clipboardOffered = false;
+  let clipboardDeferred = false;
   let clipboardPending = false;
   let folderOffered = false;
   let recoveryPending = false;
@@ -224,10 +184,9 @@ WorkTimeApp.ui.onboarding = (() => {
     document.dispatchEvent(new Event("worktime:clipboarddenied"));
   async function checkClipboard() {
     if (
-      location.protocol === "file:" ||
+      clipboardPermission !== "checking" ||
       closed ||
       clipboardChecking ||
-      clipboardChecked ||
       document.documentElement.dataset.appState !== "ready" ||
       document.hidden ||
       !document.hasFocus()
@@ -237,25 +196,32 @@ WorkTimeApp.ui.onboarding = (() => {
     const state =
       await WorkTimeApp.services.clipboard.readPermission(navigator);
     clipboardChecking = false;
-    clipboardChecked = true;
     if (closed) return;
-    clipboardOffered = state === "prompt";
-    if (state === "denied") notifyClipboardDenied();
+    // A browser can support reading without exposing a permission query.
+    clipboardPermission = state || "prompt";
+    clipboardOffered = state === "prompt" && !clipboardDeferred;
+    if (state === "denied" && !renderOnboarding && !clipboardDeferred)
+      notifyClipboardDenied();
+    renderOnboarding?.();
     renderPermissions();
   }
   async function authorizeClipboard() {
-    if (!clipboardOffered || clipboardPending || recoveryPending) return;
+    if (closed || clipboardPending || recoveryPending) return;
     clipboardPending = true;
     try {
       // Start the browser request in the click gesture and discard its contents.
       const read = navigator.clipboard.readText();
+      renderOnboarding?.();
       renderPermissions();
       await read;
+      clipboardPermission = "granted";
     } catch {
-      if (!closed) notifyClipboardDenied();
+      clipboardPermission = "retry";
+      if (!closed && !renderOnboarding) notifyClipboardDenied();
     } finally {
       clipboardPending = false;
       clipboardOffered = false;
+      if (!closed) renderOnboarding?.();
       renderPermissions();
     }
   }
@@ -277,7 +243,7 @@ WorkTimeApp.ui.onboarding = (() => {
     }
   }
   function renderPermissions() {
-    if (closed || !setupReady || clipboardChecking) return;
+    if (closed || !setupReady || clipboardChecking || renderOnboarding) return;
     const state = WorkTimeApp.services.autoBackupFolder.state;
     folderOffered = Boolean(
       state.name &&
@@ -307,7 +273,8 @@ WorkTimeApp.ui.onboarding = (() => {
       dialog.querySelector("#clipboardPermissionSkip").onclick = () => {
         clipboardOffered = false;
         renderPermissions();
-        dialog.querySelector("#startupFolderAuthorize").focus();
+        if (folderOffered)
+          dialog.querySelector("#startupFolderAuthorize").focus();
       };
       dialog.addEventListener("cancel", (event) => {
         if (folderOffered || clipboardPending) event.preventDefault();
@@ -448,92 +415,103 @@ WorkTimeApp.ui.onboarding = (() => {
     const pwa = WorkTimeApp.services.pwaInstall;
     const folder = dialog.querySelector('[data-onboarding-step="folder"]');
     const install = dialog.querySelector('[data-onboarding-step="install"]');
+    const clipboard = dialog.querySelector(
+      '[data-onboarding-step="clipboard"]',
+    );
     const choose = folder.querySelector(".onboarding-folder-button");
     const error = folder.querySelector("[data-onboarding-error]");
     const next = dialog.querySelector("[data-onboarding-next]");
     const installButton = dialog.querySelector("[data-onboarding-install]");
+    const allowClipboard = clipboard.querySelector(
+      "[data-onboarding-clipboard]",
+    );
     const dismissInstall = dialog.querySelector(
       "[data-onboarding-dismiss-install]",
     );
     dismissInstall.addEventListener("change", () => {
       setSkipInstallReminder(dismissInstall.checked);
     });
-    let pending = false;
+    let pending = null;
+    let showManualInstall = false;
+    const busy = () => Boolean(pending || clipboardPending);
     const folderReady = () => service.state.status === "available";
+    const canAuthorizeClipboard = () =>
+      clipboardPermission === "prompt" || clipboardPermission === "retry";
+    function renderStage(item, title, done, required = false) {
+      const current = required && !done;
+      item.dataset.state = done ? "complete" : current ? "current" : "optional";
+      if (current) item.setAttribute("aria-current", "step");
+      else item.removeAttribute("aria-current");
+      item.querySelector("[data-stage-title]").textContent = title;
+      item.querySelector(".onboarding-stage-status").textContent = t(
+        done ? "completed" : current ? "required" : "optional",
+      );
+    }
     function render() {
       const state = service.state;
       const installState = pwa.state;
       dialog.querySelector("#onboardingTitle").textContent = t("title");
-      dialog.setAttribute("aria-busy", String(pending));
-      for (const item of dialog.querySelectorAll("[data-stage]")) {
-        const active =
-          item.dataset.stage ===
-          (state.status === "available" ? "install" : "folder");
-        const done =
-          item.dataset.stage === "folder"
-            ? state.status === "available"
-            : installState.installed;
-        item.dataset.state = done
-          ? "complete"
-          : active
-            ? "current"
-            : "upcoming";
-        if (active) item.setAttribute("aria-current", "step");
-        else item.removeAttribute("aria-current");
-        item.querySelector("[data-stage-title]").textContent =
-          item.dataset.stage === "folder"
-            ? WorkTimeApp.ui.runtimeFolderText("label")
-            : t("launch");
-        item.querySelector(".onboarding-stage-status").textContent = t(
-          done
-            ? "completed"
-            : active
-              ? "current"
-              : item.dataset.stage === "folder"
-                ? "later"
-                : "optional",
-        );
-        const node = item.querySelector(".onboarding-node-text");
-        node.hidden = done;
-        item
-          .querySelector(".onboarding-node-check")
-          .toggleAttribute("hidden", !done);
-      }
-      folder.querySelector("[data-onboarding-title]").textContent =
-        t("folderTitle");
+      dialog.setAttribute("aria-busy", String(busy()));
+      renderStage(
+        folder,
+        WorkTimeApp.ui.runtimeFolderText("folderLabel"),
+        folderReady(),
+        true,
+      );
+      renderStage(install, t("launch"), installState.installed);
+      renderStage(clipboard, t("clipboard"), clipboardPermission === "granted");
       folder.querySelector("[data-onboarding-text]").textContent =
-        WorkTimeApp.ui.runtimeFolderText("description");
+        t("folderText");
       folder.querySelector("[data-onboarding-support]").textContent =
         state.supported ? "" : WorkTimeApp.ui.runtimeFolderText("unsupported");
-      choose.textContent = pending
-        ? WorkTimeApp.ui.runtimeFolderText("initializing", {
-            name: state.progress || state.name,
-          })
-        : state.name
-          ? t("folderSelected") + state.name
-          : t("choose");
+      choose.textContent =
+        pending === "folder"
+          ? WorkTimeApp.ui.runtimeFolderText("initializing", {
+              name: state.progress || state.name,
+            })
+          : state.name
+            ? t("folderSelected") + state.name
+            : t("choose");
       choose.classList.toggle("is-selected", !!state.name);
-      choose.disabled = pending || !state.supported;
+      choose.disabled = busy() || !state.supported;
       choose.hidden = !state.supported;
-      install.querySelector("[data-onboarding-title]").textContent =
-        t("installTitle");
-      install.querySelector("[data-onboarding-text]").textContent = t(
-        installState.installed ? "installed" : "installText",
-      );
+      install.querySelector("[data-onboarding-text]").textContent =
+        t("installText");
       install.querySelector("[data-onboarding-manual]").textContent =
-        installState.installable || installState.installed ? "" : t("manual");
-      installButton.textContent = t(
-        installState.installed ? "installed" : "install",
-      );
-      installButton.disabled = pending || installState.installed;
+        showManualInstall &&
+        !installState.installable &&
+        !installState.installed
+          ? t(location.protocol === "file:" ? "installOnline" : "manual")
+          : "";
+      installButton.textContent = t("install");
+      installButton.disabled = busy() || installState.installed;
+      installButton.hidden = installState.installed;
       dismissInstall.checked = skipInstallReminder();
+      dismissInstall.disabled = busy();
+      dismissInstall.closest("label").hidden = installState.installed;
       dialog.querySelector(".onboarding-install-dismiss span").textContent =
         t("dontRemindInstall");
-      // Keep the entry visible even before the browser offers its native prompt.
-      installButton.hidden = false;
-      installButton.setAttribute("aria-busy", String(pending));
+      clipboard.querySelector("[data-onboarding-text]").textContent =
+        t("clipboardText");
+      allowClipboard.textContent = WorkTimeApp.i18n.t(
+        "clipboard.permissionAllow",
+      );
+      allowClipboard.hidden =
+        !canAuthorizeClipboard() && clipboardPermission !== "checking";
+      allowClipboard.disabled = busy() || !canAuthorizeClipboard();
+      const clipboardStatus = clipboard.querySelector(
+        "[data-onboarding-clipboard-status]",
+      );
+      clipboardStatus.textContent =
+        clipboardPermission === "denied"
+          ? t("clipboardDenied")
+          : clipboardPermission === "unavailable"
+            ? t("clipboardUnavailable")
+            : clipboardPermission === "retry"
+              ? t("clipboardRetry")
+              : "";
       next.textContent = t("finish");
-      next.disabled = pending || !folderReady();
+      next.disabled = busy() || !folderReady();
       const required = dialog.querySelector("#onboardingFolderRequired");
       required.textContent = t("folderRequired");
       required.hidden = folderReady();
@@ -541,13 +519,15 @@ WorkTimeApp.ui.onboarding = (() => {
       else next.setAttribute("aria-describedby", required.id);
     }
     function finish() {
-      if (pending || !folderReady()) return;
+      if (busy() || !folderReady()) return;
+      clipboardDeferred = true;
+      clipboardOffered = false;
       complete();
       dialog.close();
     }
     choose.addEventListener("click", async () => {
-      if (pending) return;
-      pending = true;
+      if (busy() || choose.disabled) return;
+      pending = "folder";
       error.textContent = "";
       render();
       try {
@@ -561,29 +541,41 @@ WorkTimeApp.ui.onboarding = (() => {
           { name: service.state.detail || problem.message },
         );
       } finally {
-        pending = false;
+        pending = null;
         render();
         choose.focus({ preventScroll: true });
       }
     });
     installButton.addEventListener("click", async () => {
-      if (pending || pwa.state.installed) return;
+      if (busy() || pwa.state.installed) return;
       if (!pwa.state.installable) {
-        install.querySelector("[data-onboarding-manual]").textContent =
-          t("manual");
+        showManualInstall = true;
+        render();
         return;
       }
-      pending = true;
+      showManualInstall = false;
+      pending = "install";
       try {
         const result = pwa.prompt();
         render();
         await result;
       } finally {
-        pending = false;
+        pending = null;
         render();
         if (!installButton.disabled)
           installButton.focus({ preventScroll: true });
       }
+    });
+    allowClipboard.addEventListener("click", async () => {
+      if (busy() || !canAuthorizeClipboard()) return;
+      await authorizeClipboard();
+      if (closed) return;
+      const focus = allowClipboard.hidden
+        ? folderReady()
+          ? next
+          : choose
+        : allowClipboard;
+      focus.focus({ preventScroll: true });
     });
     next.addEventListener("click", () => {
       finish();
@@ -599,14 +591,17 @@ WorkTimeApp.ui.onboarding = (() => {
     dialog.addEventListener(
       "close",
       () => {
+        renderOnboarding = null;
         unsubscribeFolder();
         unsubscribePwa();
         document.removeEventListener("worktime:languagechange", render);
         WorkTimeApp.ui.workspaceViews.dispose(dialog);
         dialog.remove();
+        renderPermissions();
       },
       { once: true },
     );
+    renderOnboarding = render;
     render();
     dialog.showModal();
     setupReady = true;

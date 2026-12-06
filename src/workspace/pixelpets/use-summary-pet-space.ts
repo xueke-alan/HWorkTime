@@ -72,14 +72,16 @@ export function useSummaryPetSpace(summary: RefObject<HTMLElement | null>) {
         if (!metrics.includes(metric)) sizes.observe(metric);
       metrics = currentMetrics;
 
+      // The desktop footer track stays in place as sidebar pages slide past.
       if (
         mainPanel.hidden ||
         mainPanel.inert ||
-        cards.dataset.leftPlace !== "center" ||
-        cards.hidden ||
-        cards.inert ||
-        viewport.hasAttribute("data-left-running") ||
-        (!desktop && !metrics.length)
+        (!desktop &&
+          (cards.dataset.leftPlace !== "center" ||
+            cards.hidden ||
+            cards.inert ||
+            viewport.hasAttribute("data-left-running") ||
+            !metrics.length))
       ) {
         setPosition(null);
         return;

@@ -15,9 +15,10 @@ const {
 const root = path.resolve(__dirname, "../..");
 const previousCatalog = require("../../src/workspace/top-pets/sprite-catalog.json");
 const columns = 8;
-const creativeColorsPerPet = 3;
+const regularColorsPerPet = 8;
+const creativeColorsPerPet = 4;
 const expectedCount =
-  127 + creativeColorsPerPet * (Object.keys(packs).length - 1);
+  (regularColorsPerPet + creativeColorsPerPet) * Object.keys(packs).length;
 const traditional = Converter({ from: "cn", to: "twp" });
 const cantonese = Converter({ from: "cn", to: "hk" });
 const goatActions = {
@@ -135,6 +136,8 @@ function clipsFor(actions, options) {
       ),
       with_ball: first("sit", "crouch", idle),
       gesture: first(options.gesture),
+      groom: first(options.groom),
+      yawn: first(options.yawn),
     }).filter(([, action]) => action),
   );
 }
@@ -260,13 +263,13 @@ function paintSample(ctx, sheet, size, index, x, y, mirror = false) {
   ctx.restore();
 }
 
-function variantFiles(source, creativeSource, type, folder) {
+function variantFiles(source, creativeSource, folder) {
   const base = path.join(source, folder);
   const files = fs
     .readdirSync(base)
     .filter((file) => /^\d+_.+\.png$/.test(file))
     .sort();
-  assert(files.length, `No PNG files in ${base}`);
+  assert.equal(files.length, regularColorsPerPet, base);
   const regular = files.map((file) => ({
     colorName: file.replace(/^\d+_|\.png$/g, ""),
     image: path.join(base, file),
@@ -274,9 +277,6 @@ function variantFiles(source, creativeSource, type, folder) {
     palette: colors,
     prefix: "",
   }));
-  // The extra cat sheets supplement the matching regular cat colors.
-  if (type === "cat-extra") return regular;
-
   const creative = path.join(creativeSource, folder);
   const variants = fs
     .readdirSync(creative, { withFileTypes: true })
@@ -315,7 +315,7 @@ async function importSprites(source, creativeSource, contactFile) {
   for (const [type, [folder, names, options = {}]] of Object.entries(packs)) {
     const variants = {};
     const [en, zh, ja, ko] = names.split("|");
-    const files = variantFiles(source, creativeSource, type, folder);
+    const files = variantFiles(source, creativeSource, folder);
     for (const file of files) {
       const { colorName, palette, prefix } = file;
       assert(
@@ -335,10 +335,14 @@ async function importSprites(source, creativeSource, contactFile) {
       ctx.drawImage(image, 0, 0);
       const actions = cells(file.index, image.width, image.height);
       const poses = clipsFor(actions, options);
-      assert(
-        poses.idle && (poses.walk || options.movement),
-        `${folder} needs idle and movement`,
-      );
+      assert(poses.idle && poses.walk, `${file.image} needs idle and movement`);
+      if (type === "cat") {
+        assert.equal(actions.size, 25, file.image);
+        assert(
+          poses.idle === options.idle && poses.groom && poses.yawn,
+          `${file.image} needs the merged cat poses`,
+        );
+      }
       const { sheet, size, clips } = spriteSheet(actions, poses, ctx, options);
       const layout = { size, poses, clips };
       const key = JSON.stringify(layout);
@@ -376,10 +380,14 @@ async function importSprites(source, creativeSource, contactFile) {
       }
       ++count;
     }
+    for (const color of Object.keys(previousCatalog.pets[type]?.variants ?? {}))
+      assert(
+        Object.hasOwn(variants, color),
+        `Missing saved color ${type}/${color}`,
+      );
     pets[type] = {
       labels: labels(en, zh, ja, ko),
       variants,
-      ...(options.movement && { movement: options.movement }),
     };
   }
   const defaults = { cat: "orange-tabby", fox: "red-fox" };

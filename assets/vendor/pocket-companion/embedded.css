@@ -113,6 +113,35 @@ body .screen-wrapper {
   height: 100%;
   width: 100%;
 }
+.pocket-outdoor-controls {
+  position: absolute;
+  inset: 4px 4px auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  pointer-events: none;
+}
+.screen-wrapper:has(> .display) > .pocket-outdoor-controls {
+  visibility: hidden;
+}
+.pocket-outdoor-tools {
+  display: flex;
+  gap: 4px;
+}
+.pocket-outdoor-controls .slide-action {
+  margin: 0;
+  /* Offset the thicker bottom border to center the glyph in the outer circle. */
+  padding: 2px 0 0;
+  pointer-events: auto;
+}
+.pocket-outdoor-controls .slide-action > i {
+  font-size: 18px;
+  line-height: 1;
+}
+.pocket-outdoor-icon {
+  width: 18px;
+  height: 18px;
+}
 @supports not selector(::-webkit-scrollbar) {
   body .screen-wrapper * {
     scrollbar-width: thin;
@@ -374,6 +403,47 @@ body .screen-wrapper .pocket-list-with-header {
   letter-spacing: normal;
   white-space: nowrap;
 }
+.pocket-status-care {
+  display: grid;
+  gap: 4px;
+  padding: 6px 8px 8px;
+  border-top: 1px solid var(--prim-clr-b-border);
+  font-size: 14px;
+}
+.pocket-status-care h2 {
+  margin: 0 0 2px;
+  font-size: inherit;
+}
+.pocket-status-care-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.pocket-status-care .generic-btn {
+  min-width: 0;
+  height: auto;
+  margin: 0;
+  padding: 3px 4px;
+  gap: 3px;
+  justify-content: center;
+  flex-wrap: wrap;
+  text-align: center;
+  white-space: normal;
+}
+.pocket-status-discipline {
+  display: grid;
+  gap: 4px;
+  padding: 4px;
+}
+.pocket-status-discipline .generic-btn > .fa-solid {
+  font-size: 16px;
+}
+.pocket-status-discipline [data-care-action="praise"] > .fa-solid {
+  color: #218337;
+}
+.pocket-status-discipline [data-care-action="scold"] > .fa-solid {
+  color: #c72d3b;
+}
 .pocket-skill-stats .stats-label {
   flex-basis: 84px;
 }
@@ -401,6 +471,7 @@ body .screen-wrapper .pocket-list-with-header {
     linear-gradient(currentColor 0 0) 1px 5px / 8px 1px;
   background-repeat: no-repeat;
 }
+
 .pocket-status-summary .progressbar-background {
   height: 10px;
   background: #e3e3e3 !important;
@@ -417,6 +488,9 @@ body .screen-wrapper .pocket-list-with-header {
 }
 .pocket-menu-scroll.menu-animation > * {
   animation-delay: calc(0.025s * var(--child-index, 1)) !important;
+}
+.pocket-dialog-pet-name {
+  white-space: pre-wrap;
 }
 .pocket-story-text {
   white-space: pre-wrap;

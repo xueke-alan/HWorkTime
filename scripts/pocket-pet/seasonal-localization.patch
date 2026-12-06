@@ -1,0 +1,65 @@
+--- a/assets/vendor/pocket-companion/src/Activities.js
++++ b/assets/vendor/pocket-companion/src/Activities.js
+@@ -2299,7 +2299,8 @@
+             "we all come back wrong",
+             "the others are watching",
+             "help me"
+-        ].map(q => q.replaceAll(' ', randomFromArray(['*', '^', '%', '#', '!!', '^^^', '***', '%%%'])))
++        ].map(quote => App.translateText(quote, { protectExactName: false })
++            .replaceAll(' ', randomFromArray(['*', '^', '%', '#', '!!', '^^^', '***', '%%%'])));
+ 
+         App.toggleGameplayControls(false, () => {
+             setTimeout(() => {
+@@ -3179,7 +3180,7 @@
+                     _ignore: !App.temp.hasActiveDigSpot,
+                     name: `
+                         <span class="overflow-hidden ellipsis" style="color: #914f15;">
+-                            ${App.getIcon('person-digging icon', true)} Dig up treasure
++                            ${App.getIcon('person-digging icon', true)} ${App.translateText('Dig up treasure', { protectExactName: false })}
+                         </span>
+                     `,
+                     onclick: () => {
+@@ -5077,15 +5078,15 @@
+         }
+         const isAccessoryNew = !App.pet.inventory.accessory[randomAccessory];
+         App.pet.inventory.accessory[randomAccessory] = true;
+-        const accessoryLabel = App.translateText(randomAccessory, { protectExactName: false });
++        const giftText = (text) => App.translateText(text, { protectExactName: false });
+         App.displayPopup(`
+-            <small>Gift</small>
++            <small>${giftText('Gift')}</small>
+             <div class="pulse">
+                 ${App.getAccessoryCSprite(randomAccessory)}
+             </div>
+-            <div>${accessoryLabel}${isAccessoryNew ? App.getBadge('New!') : ''}</div>
++            <div>${giftText(randomAccessory)}${isAccessoryNew ? App.getBadge(giftText('New!')) : ''}</div>
+             <div>
+-                <small>Accessory</small>
++                <small>${giftText('Accessory')}</small>
+             </div>
+         `, 4000, false, true)
+         await TimelineDirector.wait(4500);
+--- a/assets/vendor/pocket-companion/src/App.js
++++ b/assets/vendor/pocket-companion/src/App.js
+@@ -3469,7 +3469,7 @@
+             <span>×${count}</span>
+             <br>
+             <span>${App.translateText(randomPull.type, { protectExactName: false })}</span>
+-            ${isDuringChristmas ? App.getBadge("doubled!") : ""}
++            ${isDuringChristmas ? App.getBadge(App.translateText("doubled!", { protectExactName: false })) : ""}
+         `,
+             5000,
+             null,
+--- a/assets/vendor/pocket-companion/src/Missions.js
++++ b/assets/vendor/pocket-companion/src/Missions.js
+@@ -261,8 +261,8 @@
+                 _ignore: !App.isDuringChristmas(),
+                 name: `<small class="flex flex-gap-1 flex-dir-row align-center">
+                     <img src="resources/img/misc/xmas_tree_01.png"></img>
+-                    Double rewards during the xmas event!
+-                    ${App.getBadge('active!', 'neutral')}
++                     ${App.translateText('Double rewards during the xmas event!', { protectExactName: false })}
++                     ${App.getBadge(App.translateText('active!', { protectExactName: false }), 'neutral')}
+                 </small>`,
+                 type: 'text'
+             },

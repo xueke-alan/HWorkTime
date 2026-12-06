@@ -1,8 +1,8 @@
-import { useSyncExternalStore } from "react";
 import {
   catalog,
   defaultCatColor,
   defaultFoxColor,
+  migrateKittenColor,
   type PetKind,
 } from "./pet-catalog";
 
@@ -18,8 +18,6 @@ export interface TopPet {
   size: PetSize;
   side: PetSide;
 }
-
-export type TopPetDraft = Pick<TopPet, "type" | "color" | "size">;
 
 export interface PetCheckpoint {
   position: number;
@@ -49,10 +47,6 @@ const defaults: PetState = {
 };
 
 export const isStarterTopPet = (id: string) => legacyStarters.has(id);
-
-const checkpoints = new Map<string, PetCheckpoint>();
-const listeners = new Set<() => void>();
-let current: PetState | undefined;
 
 const legacyColors: Partial<Record<PetKind, Record<string, string>>> = {
   bunny: { white: "snow-white", purple: "taupe", gray: "taupe" },
@@ -108,7 +102,7 @@ function object(value: unknown): value is Record<string, unknown> {
 }
 
 function storedPetKind(type: unknown) {
-  return type === "cat-extra" ? "cat" : type;
+  return type === "cat-extra" || type === "kitten" ? "cat" : type;
 }
 
 function parsePet(value: unknown, index: number): Omit<TopPet, "id"> {
@@ -129,15 +123,17 @@ function parsePet(value: unknown, index: number): Omit<TopPet, "id"> {
   return {
     type,
     color:
-      migratedColor && colors.includes(migratedColor)
-        ? migratedColor
-        : colors[0],
+      value.type === "kitten"
+        ? migrateKittenColor(migratedColor ?? "")
+        : migratedColor && colors.includes(migratedColor)
+          ? migratedColor
+          : colors[0],
     size: (value.size as PetSize | undefined) ?? "small",
     side: value.side ?? (index % 2 ? "right" : "left"),
   };
 }
 
-function readState(): PetState {
+export function getTopPets(): PetState {
   try {
     const saved: unknown = JSON.parse(
       localStorage.getItem(storageKey) ?? "null",
@@ -180,14 +176,6 @@ function readState(): PetState {
   } catch {
     return defaults;
   }
-}
-
-export function getTopPets() {
-  if (current) return current;
-  current = readState();
-  for (const [id, checkpoint] of readCheckpoints(current.pets, checkpointKey))
-    checkpoints.set(id, checkpoint);
-  return current;
 }
 
 function readCheckpoints(pets: readonly TopPet[], key: string) {
@@ -260,112 +248,4 @@ function persist(state: PetState) {
   } catch {
     // Keep the current roster usable if browser storage is unavailable.
   }
-}
-
-function syncRoster(event: StorageEvent) {
-  if (event.key !== storageKey && event.key !== null) return;
-  current = readState();
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void) {
-  if (!listeners.size) window.addEventListener("storage", syncRoster);
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-    if (!listeners.size) window.removeEventListener("storage", syncRoster);
-  };
-}
-
-export function useTopPets() {
-  return useSyncExternalStore(subscribe, getTopPets);
-}
-
-function updateTopPets(update: (state: PetState) => PetState) {
-  const state = getTopPets();
-  const next = update(state);
-  if (next === state) return;
-  current = next;
-  persist(next);
-  for (const listener of listeners) listener();
-}
-
-export function setTopPetPreferences(
-  changes: Partial<Pick<PetState, "enabled" | "pointerThrow">>,
-) {
-  updateTopPets((state) => ({ ...state, ...changes }));
-}
-
-export function getPetCheckpoint(id: string) {
-  return checkpoints.get(id);
-}
-
-export function savePetCheckpoints(values: ReadonlyMap<string, PetCheckpoint>) {
-  for (const { id } of getTopPets().pets) {
-    const checkpoint = values.get(id);
-    if (checkpoint) checkpoints.set(id, checkpoint);
-  }
-  // Animation snapshots must never overwrite roster edits from another tab.
-  try {
-    localStorage.setItem(
-      checkpointKey,
-      JSON.stringify(
-        Object.fromEntries(
-          getTopPets().pets.flatMap(({ id, type, side }) => {
-            const checkpoint = checkpoints.get(id);
-            return checkpoint ? [[id, { ...checkpoint, type, side }]] : [];
-          }),
-        ),
-      ),
-    );
-  } catch {
-    // The scene continues to hold the positions in memory.
-  }
-}
-
-let idSequence = 0;
-function newPetId() {
-  return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${++idSequence}`;
-}
-
-export function addTopPet(pet: TopPetDraft) {
-  const { pets } = getTopPets();
-  if (pets.length >= maxTopPets) return false;
-  const left = pets.filter(({ side }) => side === "left").length;
-  const side = left <= pets.length - left ? "left" : "right";
-  const entry = { ...parsePet({ ...pet, side }, 0), id: newPetId() };
-  updateTopPets((state) => ({ ...state, pets: [...state.pets, entry] }));
-  return true;
-}
-
-export function removeTopPet(id: string) {
-  checkpoints.delete(id);
-  updateTopPets((state) => ({
-    ...state,
-    pets: state.pets.filter((pet) => pet.id !== id),
-  }));
-  savePetCheckpoints(checkpoints);
-}
-
-export function editTopPet(id: string, draft: TopPetDraft) {
-  const fields = parsePet(draft, 0);
-  updateTopPets((state) => ({
-    ...state,
-    pets: state.pets.map((pet) =>
-      pet.id === id ? { ...fields, id, side: pet.side } : pet,
-    ),
-  }));
-}
-
-export function moveTopPet(
-  id: string,
-  side: PetSide,
-  checkpoint?: PetCheckpoint,
-) {
-  if (checkpoint) checkpoints.set(id, checkpoint);
-  updateTopPets((state) => ({
-    ...state,
-    pets: state.pets.map((pet) => (pet.id === id ? { ...pet, side } : pet)),
-  }));
-  if (checkpoint) savePetCheckpoints(checkpoints);
 }

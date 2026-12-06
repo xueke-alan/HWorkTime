@@ -746,27 +746,29 @@ WorkTimeApp.services.bootstrap.run(
         validate: () =>
           typeof WorkTimeApp.ui.createGamesController === "function",
       });
-    let games, openingGames;
+    let games, openingGames, gamesRetryButton;
     function openGamesPanel() {
       if (gamesPanel.hidden || games || lifecycle.closed) return;
       if (openingGames) return openingGames;
       gameMenuWarmup.abort();
       openingGames = loadGamesMenu()
         .then(() => {
-          if (!gamesPanel.hidden && !lifecycle.closed)
-            games = WorkTimeApp.ui.createGamesController({
-              document,
-              window,
-              ...workspaceSettingsNavigation,
-            });
+          if (gamesPanel.hidden || lifecycle.closed) return;
+          games = WorkTimeApp.ui.createGamesController({
+            document,
+            window,
+            ...workspaceSettingsNavigation,
+          });
+          gamesRetryButton?.remove();
+          gamesRetryButton = null;
         })
         .catch((error) => {
           if (lifecycle.closed) return;
-          const retry = document.createElement("button");
-          retry.textContent = WorkTimeApp.i18n.t("copy.e2d53a6d3a");
-          retry.dataset.hintText = error.message;
-          retry.onclick = openGamesPanel;
-          gamesPanel.replaceChildren(retry);
+          gamesRetryButton = document.createElement("button");
+          gamesRetryButton.textContent = WorkTimeApp.i18n.t("copy.e2d53a6d3a");
+          gamesRetryButton.dataset.hintText = error.message;
+          gamesRetryButton.onclick = openGamesPanel;
+          gamesPanel.replaceChildren(gamesRetryButton);
         })
         .finally(() => (openingGames = null));
       return openingGames;
@@ -796,8 +798,7 @@ WorkTimeApp.services.bootstrap.run(
       });
     };
     WorkTimeApp.ui.openZooRanch = async () => {
-      if (WorkTimeApp.isDevelopmentEnabled())
-        await openSidebarGame("game-zoo-ranch");
+      await openSidebarGame("game-zoo-ranch");
     };
     lifecycle.defer(() => {
       delete WorkTimeApp.ui.openZooRanch;

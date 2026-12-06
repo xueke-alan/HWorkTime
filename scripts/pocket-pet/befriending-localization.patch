@@ -1,0 +1,50 @@
+--- a/assets/vendor/pocket-companion/src/Activities.js
++++ b/assets/vendor/pocket-companion/src/Activities.js
+@@ -985,6 +985,12 @@
+         App.displayPopup(`Try to use the words that best describe the ${isTargetNegative ? App.constants.SPANS.monster : App.constants.SPANS.angel}`, 3000);
+         await TimelineDirector.wait(3000);
+ 
++        const { reviewed = {} } = PocketHost.words;
++        const question = reviewed["befriending.question"] ?? `◆ ${App.translateText("is...", { protectExactName: false })}`;
++        const petName = `<b>${App.petNameHtml(otherPetDef)}</b>`;
++        const choiceLabel = (word) => reviewed[`befriending.choice.${word}`]
++            ?? App.translateText(word, { protectExactName: false });
++
+         let remainingRounds = 3, wonRounds = 0;
+ 
+         const showNewRound = () => {
+@@ -994,14 +1000,11 @@
+                 <div class="flex flex-dir-col justify-between height-100p width-full" style="position: absolute; top: 0; left: 0;">
+                     <div class="display inner-padding height-100p flex flex-dir-col justify-between menu-animation">
+                         <div class="message-bubble m-0 text-center">
+-                            <small>
+-                            <b translate="no">${App.petNameHtml(otherPetDef)}</b>
+-                            is...
+-                            </small>
++                            <small translate="no">${question.replace("◆", () => petName)}</small>
+                         </div>
+-                        <button class="btn message-bubble" id="a1"></button>
+-                        <button class="btn message-bubble" id="a2"></button>
+-                        <button class="btn message-bubble" id="a3"></button>
++                        <button class="btn message-bubble" id="a1" translate="no"></button>
++                        <button class="btn message-bubble" id="a2" translate="no"></button>
++                        <button class="btn message-bubble" id="a3" translate="no"></button>
+                     </div>
+                 </div>
+             `;
+@@ -1073,13 +1076,13 @@
+             }
+ 
+             const shuffledButtons = shuffleArray(buttons);
+-            shuffledButtons[0].textContent = randomTargetWord;
++            shuffledButtons[0].textContent = choiceLabel(randomTargetWord);
+             shuffledButtons[0].onclick = () => {
+                 progressRound(true);
+             };
+ 
+             shuffledButtons.slice(1).forEach((btn, i) => {
+-                btn.textContent = randomNonTargetWords[i];
++                btn.textContent = choiceLabel(randomNonTargetWords[i]);
+                 btn.onclick = () => {
+                     progressRound(false);
+                 }

@@ -399,7 +399,7 @@ class Pet extends Object2d {
             const handleReceiveEgg = () => App.transferAndGetFreshEgg();
 
             if(App.pet.stats.is_revived_once){
-                App.displayConfirm(`Do you want to receive a new egg?`, [
+                App.displayConfirm(App.translateText("Do you want to receive a new egg?", { protectExactName: false }), [
                     {
                         name: 'yes',
                         onclick: handleReceiveEgg
@@ -412,9 +412,9 @@ class Pet extends Object2d {
                 ], false);
             } else {
                 const revivalPrice = clamp(Math.floor(App.pet.stats.gold / 2), App.constants.MIN_REVIVE_GOLDS, App.constants.MAX_REVIVE_GOLDS);
-                App.displayConfirm(`<b>${App.petDefinition.name}</b> is dead but you can choose to revive them only <b>once</b>, do you want to revive them?`, [
+                App.displayConfirm(App.formatPetDialog`<b>${App.petDefinition}</b> is dead but you can choose to revive them only <b>once</b>, do you want to revive them?`, [
                     {
-                        name: `revive ($${revivalPrice})`,
+                        name: App.translateText(`revive ($${revivalPrice})`, { protectExactName: false }),
                         onclick: () => {
                             if(App.pay(revivalPrice)){
                                 Activities.revive()
@@ -454,12 +454,11 @@ class Pet extends Object2d {
             });
         }
     }
+    startEggIncubation(){
+        this.stats.egg_hatch_at = Date.now() + random(15000, 30000);
+    }
     handleEgg(){
         this.x = -200;
-
-        App.toggleGameplayControls(false, () => {
-            App.displayPopup('Wait for your egg to hatch');
-        })
 
         const getEggSpritesheet = () => {
             if(this.stats.is_ghost === PetDefinition.GHOST_TYPE.angel)
@@ -472,8 +471,6 @@ class Pet extends Object2d {
         }
 
         if(!this.eggObject){
-            this.eggStartTime = Date.now();
-            this.hatchTime = this.eggStartTime + random(15000, 30000);
             this.eggObject = new Object2d({
                 img: getEggSpritesheet(),
                 spritesheet: {
@@ -487,7 +484,31 @@ class Pet extends Object2d {
             });
             this.eggMotionFloat = 0;
             this.eggMotionFloatSpeed = 0.001;
+        }
+
+        // A null deadline holds a new egg until its name is confirmed.
+        if(this.stats.egg_hatch_at === null){
+            App.toggleGameplayControls(false);
+            if(this.playEggArrival){
+                this.playEggArrival = false;
+                this.eggArrivalPlaying = true;
+                Activities.playEggUfoAnimation(() => {
+                    this.eggArrivalPlaying = false;
+                });
+            }
+            if(!this.eggArrivalPlaying && !App.haveAnyDisplays()){
+                App.handlers.show_set_pet_name_dialog();
+            }
             return;
+        }
+
+        App.toggleGameplayControls(false, () => {
+            App.displayPopup('Wait for your egg to hatch');
+        });
+        // Old saves may have an egg without a persisted countdown.
+        if(!Number.isFinite(this.stats.egg_hatch_at)){
+            this.startEggIncubation();
+            App.save();
         }
 
         this.eggMotionFloatSpeed = clamp(this.eggMotionFloatSpeed + (0.000001 * App.deltaTime), 0, 0.02);
@@ -505,12 +526,16 @@ class Pet extends Object2d {
         this.eggObject.x = 40 + (motion * 1.5);
         this.setLocalZBasedOnSelf(this.eggObject);
 
-        if(Date.now() > this.hatchTime){
+        if(Date.now() >= this.stats.egg_hatch_at){
             this.stats.is_egg = false;
+            delete this.stats.egg_hatch_at;
+            this.petDefinition.birthday = this.petDefinition.lastBirthday = new Date();
+            PocketPetOffline.syncEvolutionFate(this.petDefinition);
             App.setScene(App.scene.home);
             App.toggleGameplayControls(true);
             this.eggObject?.removeObject();
             this.eggObject = null;
+            App.save();
             this.triggerScriptedState('uncomfortable', 5000);
             this.playCheeringAnimation(false, true);
             App.playSound('resources/sounds/task_complete_02.ogg', true);
@@ -841,7 +866,7 @@ class Pet extends Object2d {
             if(!this.nextRandomSentenceQueued){
                 this.nextRandomSentenceQueued = true;
                 App.queueEvent(() => {
-                    me.say(generateRandomSentence());
+                    me.say(generateRandomSentence(App.renderPetSpeech));
                     me.nextRandomSentenceQueued = false;
                 })
             }
@@ -1278,8 +1303,9 @@ class Pet extends Object2d {
         }
     }
     ageUp(){
-        this.petDefinition.ageUp()
+        const grown = this.petDefinition.ageUp();
         this.recreateAsMainPet();
+        if (grown && this.petDefinition.evolutionMode === 'random') App.save();
     }
     recreateAsMainPet(){
         this.removeObject();

@@ -32,24 +32,110 @@ body .top-pets-layer .zoo-ranch-coin {
 }
 
 .zoo-ranch-coin > span,
+.zoo-ranch-shop-amethyst-icon,
 .zoo-ranch-spark {
   display: block;
   width: 16px;
   height: 16px;
-  background-image: var(--ranch-sprite);
   image-rendering: pixelated;
   pointer-events: none;
 }
 
-.zoo-ranch-coin > span {
+.zoo-ranch-coin > span,
+.zoo-ranch-spark {
+  background-image: var(--ranch-sprite);
+}
+
+.zoo-ranch-coin > span,
+.zoo-ranch-shop-amethyst-icon {
   animation: zoo-ranch-coin-shine 1500ms steps(4, end) infinite;
 }
 
-.zoo-ranch-spark {
+.zoo-ranch-pickup {
+  --ranch-pickup-light: #ffe48a;
+  --ranch-pickup-outline: #fff4d8;
+  --ranch-pickup-ink: #754a11;
   position: fixed;
+  top: var(--ranch-pickup-y);
+  left: var(--ranch-pickup-x);
   z-index: 13;
+  pointer-events: none;
+  user-select: none;
+}
+
+.zoo-ranch-pickup[data-kind="amethyst"] {
+  --ranch-pickup-light: #ebc7ff;
+  --ranch-pickup-outline: #f6e8ff;
+  --ranch-pickup-ink: #693480;
+}
+
+.zoo-ranch-pickup[data-kind="diamond"] {
+  --ranch-pickup-light: #aeecff;
+  --ranch-pickup-outline: #e4faff;
+  --ranch-pickup-ink: #135978;
+}
+
+.zoo-ranch-pickup::before {
+  position: absolute;
+  top: -14px;
+  left: -14px;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--ranch-pickup-light);
+  border-radius: 50%;
+  box-shadow: 0 0 8px var(--ranch-pickup-light);
+  content: "";
+  animation: zoo-ranch-pickup-flash 420ms ease-out both;
+}
+
+.zoo-ranch-spark {
+  position: absolute;
+  top: 0;
+  left: 0;
   translate: -50% -50%;
+  scale: 1.5;
+  background-repeat: no-repeat;
   animation: zoo-ranch-coin-shine 320ms steps(4, end) both;
+}
+
+.zoo-ranch-pickup-count {
+  position: absolute;
+  top: max(-10px, 4px - var(--ranch-pickup-y));
+  left: min(8px, 100vw - var(--ranch-pickup-x) - 24px);
+  width: 22px;
+  padding: 1px 0;
+  color: var(--ranch-pickup-ink);
+  -webkit-text-stroke: 1px var(--ranch-pickup-outline);
+  paint-order: stroke fill;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+  animation: zoo-ranch-pickup-rise 620ms linear both;
+}
+
+@keyframes zoo-ranch-pickup-flash {
+  from {
+    opacity: 1;
+    scale: 0.55;
+  }
+  to {
+    opacity: 0;
+    scale: 1.5;
+  }
+}
+
+@keyframes zoo-ranch-pickup-rise {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(clamp(-16px, 10px - var(--ranch-pickup-y), -4px));
+  }
 }
 
 @keyframes zoo-ranch-coin-shine {
@@ -103,11 +189,6 @@ body .top-pets-layer .top-pet-sprite {
   content: "";
   position: absolute;
   inset: auto 15% 4% auto;
-  inline-size: max(4px, 16%);
-  aspect-ratio: 1;
-  border: 1px solid #524d38;
-  border-radius: 50%;
-  background: #dbdd70;
 }
 
 .top-pet-sprite[data-holding-ball][data-facing-left]::after {
@@ -142,6 +223,11 @@ body .top-pets-layer .top-pet-sprite {
 
 .top-pet-ball {
   inset: 0 auto auto 0;
+}
+
+.top-pet-ball,
+.top-pet-sprite[data-holding-ball]::after {
+  box-sizing: border-box;
   inline-size: 8px;
   block-size: 8px;
   border: 1px solid #524d38;
@@ -166,181 +252,4 @@ body .top-pets-layer .top-pet-sprite {
 .top-pet-menu > button {
   justify-content: flex-start;
   text-align: start;
-}
-
-.top-pet-settings {
-  --pet-button-hover: color-mix(in srgb, var(--ui-accent) 8%, transparent);
-  --pet-button-selected: color-mix(in srgb, var(--ui-accent) 15%, transparent);
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-}
-
-.top-pet-settings :is(h3, p, ul) {
-  margin: 0;
-}
-
-.top-pet-settings-header,
-.top-pet-settings-header > h3 {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.top-pet-settings-header {
-  justify-content: space-between;
-}
-.top-pet-settings-header > h3 {
-  font-size: inherit;
-}
-.top-pet-settings-header > h3 > .ui-icon {
-  inline-size: 16px;
-  block-size: 16px;
-  color: var(--accent);
-}
-.top-pet-header-actions {
-  display: flex;
-  align-items: center;
-  flex: none;
-  gap: 4px;
-}
-body .editor .top-pet-header-actions .ant-btn.icon-only {
-  flex: none;
-  width: auto;
-  min-width: 0;
-  height: 28px;
-  min-height: 28px;
-  aspect-ratio: 1.414213562 / 1;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-}
-body
-  .editor
-  .top-pet-header-actions
-  .ant-btn.icon-only:not(:disabled):is(:hover, :focus-visible) {
-  background: var(--pet-button-hover);
-  color: var(--ui-accent);
-}
-body .editor .top-pet-header-actions .ant-btn.icon-only[aria-pressed="true"] {
-  background: var(--pet-button-selected);
-  color: var(--ui-accent);
-}
-body
-  .editor
-  .top-pet-header-actions
-  .ant-btn.icon-only[aria-pressed="true"]:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, var(--ui-accent) 22%, transparent);
-}
-body .editor .top-pet-header-actions .ant-btn.icon-only:disabled {
-  opacity: 0.45;
-}
-
-body .editor .sidebar-modal.top-pet-modal {
-  max-inline-size: min(100%, 360px);
-}
-body .editor .top-pet-modal .ant-modal-container {
-  padding-block: 14px;
-}
-body .editor .top-pet-modal .ant-modal-header {
-  margin-block-end: 10px;
-}
-body .editor .top-pet-modal .ant-modal-title {
-  font-size: 15px;
-}
-body .editor .top-pet-modal .ant-modal-footer {
-  margin-block-start: 14px;
-}
-
-.top-pet-form {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 8px;
-}
-
-.top-pet-editor-preview {
-  display: grid;
-  grid-column: 1 / -1;
-  place-items: center;
-  block-size: 72px;
-  border-radius: var(--ui-radius, 8px);
-  background: color-mix(in srgb, var(--ui-text) 5%, transparent);
-}
-
-.top-pet-editor-preview canvas {
-  display: block;
-  object-fit: contain;
-  image-rendering: pixelated;
-}
-
-.top-pet-form > .hw-label {
-  gap: 4px;
-}
-.top-pet-form > .hw-label > .hw-label-title {
-  color: var(--ui-muted, var(--muted));
-  font: 400 12px/18px var(--font-ui-medium);
-}
-.top-pet-form .hw-combobox {
-  --select-height: 34px;
-  font-size: 13px;
-}
-.top-pet-form > :is(.top-pet-role-field, p) {
-  grid-column: 1 / -1;
-}
-.top-pet-form > p {
-  margin: 0;
-  font-size: 12px;
-}
-
-.top-pet-roster {
-  display: grid;
-  grid-template-columns:
-    20px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.8fr)
-    28px;
-  column-gap: 8px;
-  list-style: none;
-  padding: 0;
-}
-.top-pet-roster:empty {
-  display: none;
-}
-
-.top-pet-roster li {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  align-items: center;
-  padding-block: 3px;
-  border-block-end: 1px solid var(--line);
-}
-
-.top-pet-roster canvas {
-  inline-size: 20px;
-  block-size: 20px;
-  object-fit: contain;
-  image-rendering: pixelated;
-}
-
-.top-pet-roster li > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-body .editor .top-pet-roster .ant-btn.top-pet-edit {
-  width: 28px;
-  min-width: 28px;
-  height: 24px;
-  min-height: 24px;
-  padding: 0;
-  border: 0;
-  box-shadow: none;
-  background: var(--pet-button-hover);
-  color: var(--ui-accent);
-}
-body .editor .top-pet-roster .ant-btn.top-pet-edit:is(:hover, :focus-visible) {
-  background: var(--pet-button-selected);
-}
-body .editor .top-pet-roster .ant-btn.top-pet-edit .ui-icon {
-  width: 15px;
-  height: 15px;
 }

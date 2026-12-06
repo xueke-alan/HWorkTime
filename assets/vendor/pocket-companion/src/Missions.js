@@ -261,24 +261,25 @@ const Missions = {
                 _ignore: !App.isDuringChristmas(),
                 name: `<small class="flex flex-gap-1 flex-dir-row align-center">
                     <img src="resources/img/misc/xmas_tree_01.png"></img>
-                    Double rewards during the xmas event!
-                    ${App.getBadge('active!', 'neutral')}
+                     ${App.translateText('Double rewards during the xmas event!', { protectExactName: false })}
+                     ${App.getBadge(App.translateText('active!', { protectExactName: false }), 'neutral')}
                 </small>`,
                 type: 'text'
             },
             ...chests.map(chest => {
+                const title = App.translateText(chest.name, { protectExactName: false });
                 return {
                     name:
                         '<div class="pointer-events-none">'
                         + `<div><small>${App.getIcon('coins', true)} <span>${chest.price}</span></small></div>`
-                        + chest.name
+                        + title
                         + `<br><small class="inline-list">${chest.info}</small>`
                         + (chest.isNew ? App.getBadge('New!') : '')
                         + '</div>',
                     _disable: chest.price > Missions.currentPts,
                     class: 'large',
                     onclick: () => {
-                        App.displayConfirm(`Open the <br> <b>${chest.name}</b> <br> for <br> ${App.getIcon('coins') + chest.price}?`, [
+                        App.displayConfirm(`Open the <br> <b>${title}</b> <br> for <br> ${App.getIcon('coins') + chest.price}?`, [
                             {
                                 name: `yes`,
                                 onclick: () => {
@@ -356,7 +357,7 @@ const Missions = {
                         >
                             <span class="overflow-hidden" style="margin-right: 10px">
                                 <div style="width: fit-content" class="${title.length > 10 ? 'marquee' : ''}">
-                                    ${title}
+                                    ${App.translateText(title, { protectExactName: false })}
                                 </div>
                             </span>
 
@@ -381,10 +382,10 @@ const Missions = {
                 }
             }),
             {
-                name: `refreshes ${moment(Missions.refreshTime).fromNow()}`,
+                name: `refreshes in ${moment(Missions.refreshTime).fromNow(true)}`,
                 type: 'info'
             },
-        ], null, 'Missions')
+        ], null, 'Mission board')
 
         return list;
     }

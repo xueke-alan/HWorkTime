@@ -5,6 +5,7 @@ const path = require("node:path");
 const { createCanvas } = require("@napi-rs/canvas");
 
 const output = path.resolve(__dirname, "../../assets/images/zoo-ranch");
+const requested = new Set(process.argv.slice(2));
 const palette = {
   ink: "#2b4133",
   wood: "#584734",
@@ -22,6 +23,7 @@ const palette = {
 };
 
 function png(name, width, height, draw) {
+  if (requested.size && !requested.has(name)) return;
   const canvas = createCanvas(width, height);
   const context = canvas.getContext("2d");
   const rect = (color, x, y, w, h) => {
@@ -34,6 +36,135 @@ function png(name, width, height, draw) {
     canvas.toBuffer("image/png"),
   );
 }
+
+png("amethyst", 64, 16, (rect) => {
+  const facets = [
+    "      ooo",
+    "     olhbo",
+    "    ollhpbo",
+    "   ollvhppdo",
+    "  ohlvvhppddo",
+    "  ovlvvphppdo",
+    "   ovvlhppdo",
+    "    ovlppdo",
+    "     ovpdo",
+    "      ovdo",
+    "       odo",
+    "        o",
+  ];
+  const colors = {
+    o: "#40254f",
+    l: "#c586ec",
+    b: "#9d63c2",
+    v: "#9a52cd",
+    p: "#783eb2",
+    d: "#5b337c",
+  };
+  const highlights = ["#e0a9f5", "#f3ccff", "#fff0ff", "#eac0fa"];
+  for (const [frame, highlight] of highlights.entries()) {
+    facets.forEach((row, y) => {
+      [...row].forEach((pixel, x) => {
+        if (pixel === " ") return;
+        rect(
+          pixel === "h" ? highlight : colors[pixel],
+          frame * 16 + x,
+          y + 2,
+          1,
+          1,
+        );
+      });
+    });
+    if (frame === 2) {
+      rect("#fff4ff", 42, 4, 1, 3);
+      rect("#fff4ff", 41, 5, 3, 1);
+    }
+  }
+});
+
+png("diamond", 64, 16, (rect) => {
+  const facets = [
+    "   ooooooooo",
+    "  olhlhhhmddo",
+    " olhlhlhhmdddo",
+    "olllllllllllmdo",
+    " odllmmlllmmdo",
+    "  odlmlllmmdo",
+    "   odllmmddo",
+    "    odlmddo",
+    "     olddo",
+    "      odo",
+    "       o",
+  ];
+  const colors = { o: "#14374c", l: "#8ce7fc", m: "#4bb5d9", d: "#24789e" };
+  const highlights = ["#bcefff", "#d6f8ff", "#f7ffff", "#a9e9ff"];
+  for (const [frame, highlight] of highlights.entries()) {
+    facets.forEach((row, y) => {
+      [...row].forEach((pixel, x) => {
+        if (pixel === " ") return;
+        rect(
+          pixel === "h" ? highlight : colors[pixel],
+          frame * 16 + x,
+          y + 3,
+          1,
+          1,
+        );
+      });
+    });
+    if (frame === 2) {
+      rect("#f7ffff", 37, 1, 1, 5);
+      rect("#f7ffff", 35, 3, 5, 1);
+    }
+  }
+});
+
+function sparkStrip(name, { center, bright, speck, light, mid, dark }) {
+  const frames = [
+    [[7, 7, 1, center]],
+    [
+      [7, 7, 3, bright],
+      [4, 4, 1, speck],
+      [11, 10, 1, speck],
+    ],
+    [
+      [4, 4, 2, bright],
+      [12, 4, 1, light],
+      [9, 11, 2, mid],
+      [3, 10, 1, dark],
+    ],
+    [
+      [2, 3, 0, mid],
+      [13, 3, 0, bright],
+      [4, 12, 0, light],
+      [11, 13, 0, dark],
+    ],
+  ];
+  png(name, 64, 16, (rect) => {
+    frames.forEach((particles, frame) => {
+      for (const [x, y, radius, color] of particles) {
+        rect(color, frame * 16 + x - radius, y, radius * 2 + 1, 1);
+        rect(color, frame * 16 + x, y - radius, 1, radius * 2 + 1);
+      }
+    });
+  });
+}
+
+sparkStrip("amethyst-spark", {
+  center: "#f9deff",
+  bright: "#edb6fc",
+  speck: "#b36ae0",
+  light: "#d498f4",
+  mid: "#bd79ed",
+  dark: "#a25bd0",
+});
+
+sparkStrip("diamond-spark", {
+  center: "#ecfcff",
+  bright: "#b6efff",
+  speck: "#408fd1",
+  light: "#8ed9f4",
+  mid: "#6fc8ec",
+  dark: "#3578ad",
+});
 
 // These frames have a clear center strip for nine-slice stretching.
 function frame(name, edge, bevel, fill, light, shade, inset = 2, innerEdge) {

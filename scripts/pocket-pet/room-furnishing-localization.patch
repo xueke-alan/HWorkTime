@@ -1,0 +1,46 @@
+--- a/assets/vendor/pocket-companion/src/app/handlers.js
++++ b/assets/vendor/pocket-companion/src/app/handlers.js
+@@ -3518,7 +3518,9 @@
+                     <b class="flex-center flex-dir-row">
+                     ${
+                         owned
+-                            ? "OWNED"
++                            ? App.translateText("OWNED", {
++                                  protectExactName: false,
++                              })
+                             : App.getHarvestIcons(
+                                   current.craftingRecipe,
+                                   undefined,
+@@ -4015,15 +4017,19 @@
+         return sliderInstance;
+     },
+     open_active_furniture_list: function () {
++        const furniturePersona = (definition) =>
++            App.getPersona(
++                App.translateText(definition?.name ?? "", {
++                    protectExactName: false,
++                }),
++                definition?.image,
++            );
+         const list = [
+             ...App.activeFurnitureObjects.map((savedFurniture) => {
+                 const furnitureDef = App.getFurnitureDefFromId(
+                     savedFurniture.def.id,
+                 );
+-                const persona = App.getPersona(
+-                    furnitureDef.name,
+-                    furnitureDef.image,
+-                );
++                const persona = furniturePersona(furnitureDef);
+                 return {
+                     name: persona,
+                     onclick: () => {
+@@ -4090,7 +4096,7 @@
+                             const def = App.getFurnitureDefFromId(furniture.id);
+                             return {
+                                 _ignore: !def,
+-                                name: App.getPersona(def?.name, def?.image),
++                                name: furniturePersona(def),
+                                 onclick: () => {
+                                     furniture.isActive = true;
+                                     App.closeAllDisplays();

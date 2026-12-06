@@ -6,9 +6,10 @@
          notifications: false,
 -        automaticAging: true,
 -        sleepingHoursOffset: 0,
-+        ...PocketPetOffline.restoreSettings,
-         classicMainMenuUI: false,
+-        classicMainMenuUI: false,
 -        isTester: false,
++        ...PocketPetOffline.restoreSettings,
++        classicMainMenuUI: true,
          theme: false,
          shellAdditionalSize: 0,
          showWantName: true,
@@ -66,7 +67,7 @@
          GENDERS: ["genderless", "mars", "venus", "transgender", "venus-mars"],
          UNDERWORLD_TREAT_CURRENCY: "spookandy",
          SPANS: {
-@@ -355,37 +345,28 @@
+@@ -355,63 +345,44 @@
                  Object2d.animations.flip(me, me.flipSpeed);
              },
          });
@@ -86,7 +87,7 @@
 -            .loadStats(loadedData.pet)
 +            .loadStats(restored.pet ?? {})
              .loadAccessories(loadedData.accessories);
--
+
 -        // check automatic age up
 -        if (App.settings.automaticAging) {
 -            while (
@@ -104,19 +105,27 @@
 -            App.petDefinition.stats.is_sleeping =
 -                App.isSleepHour() && !loadedData.pet?.stats?.is_egg;
 -        }
++        if (!restored.pet) App.petDefinition.stats.egg_hatch_at = null;
  
          App.pet = App.createActivePet(App.petDefinition, {
              state: "",
-         });
+-        });
 -
 -        if (!loadedData.pet || !Object.keys(loadedData.pet).length) {
+-            // first time
+-            setTimeout(() => {
+-                Activities.playEggUfoAnimation(() =>
+-                    App.handlers.show_set_pet_name_dialog(),
+-                );
+-            }, 100);
+-        }
++            playEggArrival: !restored.pet,
++        });
 +        App.pet.isMainPet = true;
 +
-+        if (!restored.pet) {
-             // first time
-             setTimeout(() => {
-                 Activities.playEggUfoAnimation(() =>
-@@ -399,19 +380,14 @@
+         App.setScene(App.scene.home);
+         this.applySky();
+
          // check if in rabbit hole
          if (App.pet.stats.current_rabbit_hole.name) {
              Activities.goToCurrentRabbitHole(false);
@@ -143,7 +152,16 @@
  
              let message;
              if (awaySeconds < 60) message = `${awaySeconds} seconds`;
-@@ -450,6 +426,7 @@
+@@ -420,7 +391,7 @@
+
+             App.awayTime = message;
+
+-            if (awaySeconds > 30 && App.ENV !== "dev") {
++            if (awaySeconds > 30 && App.ENV !== "dev" && App.pet.stats.egg_hatch_at !== null) {
+                 const welcome = App.displayConfirm(
+                     `Welcome back!\n<b>◆</b> missed you in those <b>${message}</b> you were away`,
+                     [
+@@ -454,6 +425,7 @@
          if (App.pet.stats.is_at_vacation) {
              Activities.seaVacation();
          }
@@ -151,7 +169,7 @@
  
          /* // routing
          const historyIndex = window.history.length;
-@@ -476,8 +453,10 @@
+@@ -480,8 +452,10 @@
  
          // hide loading
          setTimeout(() => {
@@ -163,7 +181,7 @@
          }, 50);
  
          // periodic update
-@@ -1065,7 +1044,9 @@
+@@ -1069,7 +1043,9 @@
              // everything here capped to targetFps
              // time and playtime
              App.time = time;
@@ -174,7 +192,7 @@
              App.playTime += App.accurateDeltaTime;
              App.lastTime = time;
              App.fpsLastTime = App.fullTime - (fpsElapsedTime % App.fpsInterval);
-@@ -1078,10 +1059,17 @@
+@@ -1082,10 +1058,17 @@
              // deltaTime
              App.deltaTime = clamp(App.accurateDeltaTime, 0, 100);
  
@@ -192,6 +210,74 @@
          }
  
          // App.drawer.pixelate();
+@@ -1171,7 +1154,7 @@
+                             onEndFn: () => {
+                                 App.handlers.show_letter({
+                                     headline: "Official School Invitation",
+-                                    text: `Dear ${App.userName},<br>${App.petDefinition.name} is now old enough to start school.<br><br>Please make sure they show up to their classes every day, no skipping!`,
++                                    text: `${App.userName ? `Dear ${App.userName},` : "Hi!"}<br>${App.petDefinition.name} is now old enough to start school.<br><br>Please make sure they show up to their classes every day, no skipping!`,
+                                     sender: "School Administration",
+                                 });
+                             },
+@@ -1855,29 +1838,9 @@
+         // add active pet to collection
+         App.handlers.add_active_pet_to_collection();
+
+-        if (!App.awayTime || App.awayTime === -1) {
++        if (!App.awayTime || App.awayTime === -1 || App.pet.stats.egg_hatch_at === null) {
+             App.handlers.show_onboarding();
+-            return;
+-        }
+-
+-        const { addEvent } = App;
+-
+-        if (!App.userName) {
+-            App.handlers.show_set_username_dialog();
+-            return;
+-        }
+-
+-        // if(addEvent(`bugfix_notice_02`, () => {
+-        //     App.displayConfirm('<b>Important Update</b><br>The Issue regarding not being able to age up your pet is', [
+-        //         {
+-        //             name: 'ok',
+-        //             class: 'solid primary',
+-        //             onclick: () => {}
+-        //         },
+-        //     ])
+-        // })) return;
+-
+-
++        }
+     },
+     setScene(scene, noPositionChange, onLoadArg) {
+         App.currentSceneObject?.removeObject();
+@@ -2466,7 +2429,7 @@
+         App.petDefinition = new PetDefinition({
+             name: getRandomName(),
+             sprite: randomFromArray(PET_BABY_CHARACTERS),
+-        }).setStats({ is_egg: true });
++        }).setStats({ is_egg: true, egg_hatch_at: null });
+
+         App.petDefinition.inventory = lastPet.inventory;
+         App.petDefinition.stats.gold = lastPet.stats.gold;
+@@ -2482,14 +2445,10 @@
+             });
+         }
+
+-        App.pet = App.createActivePet(App.petDefinition);
+-        setTimeout(() => {
+-            Activities.playEggUfoAnimation(() =>
+-                App.handlers.show_set_pet_name_dialog(),
+-            );
+-        }, 100);
++        App.pet = App.createActivePet(App.petDefinition, { playEggArrival: true });
+         App.setScene(App.scene.home);
+-        App.toggleGameplayControls(true);
++        App.toggleGameplayControls(false);
++        App.save();
+     },
+     _queueEventKeys: {},
+     queueEvent: function (payloadFn, eventKey = App.time + Math.random()) {
 --- a/assets/vendor/pocket-companion/src/Definitions.js
 +++ b/assets/vendor/pocket-companion/src/Definitions.js
 @@ -3452,197 +3452,7 @@
@@ -395,7 +481,81 @@
          pools: {
 --- a/assets/vendor/pocket-companion/src/Pet.js
 +++ b/assets/vendor/pocket-companion/src/Pet.js
-@@ -907,140 +907,41 @@
+@@ -454,12 +454,11 @@
+             });
+         }
+     }
++    startEggIncubation(){
++        this.stats.egg_hatch_at = Date.now() + random(15000, 30000);
++    }
+     handleEgg(){
+         this.x = -200;
+-
+-        App.toggleGameplayControls(false, () => {
+-            App.displayPopup('Wait for your egg to hatch');
+-        })
+
+         const getEggSpritesheet = () => {
+             if(this.stats.is_ghost === PetDefinition.GHOST_TYPE.angel)
+@@ -472,8 +471,6 @@
+         }
+
+         if(!this.eggObject){
+-            this.eggStartTime = Date.now();
+-            this.hatchTime = this.eggStartTime + random(15000, 30000);
+             this.eggObject = new Object2d({
+                 img: getEggSpritesheet(),
+                 spritesheet: {
+@@ -487,7 +484,31 @@
+             });
+             this.eggMotionFloat = 0;
+             this.eggMotionFloatSpeed = 0.001;
++        }
++
++        // A null deadline holds a new egg until its name is confirmed.
++        if(this.stats.egg_hatch_at === null){
++            App.toggleGameplayControls(false);
++            if(this.playEggArrival){
++                this.playEggArrival = false;
++                this.eggArrivalPlaying = true;
++                Activities.playEggUfoAnimation(() => {
++                    this.eggArrivalPlaying = false;
++                });
++            }
++            if(!this.eggArrivalPlaying && !App.haveAnyDisplays()){
++                App.handlers.show_set_pet_name_dialog();
++            }
+             return;
++        }
++
++        App.toggleGameplayControls(false, () => {
++            App.displayPopup('Wait for your egg to hatch');
++        });
++        // Old saves may have an egg without a persisted countdown.
++        if(!Number.isFinite(this.stats.egg_hatch_at)){
++            this.startEggIncubation();
++            App.save();
+         }
+
+         this.eggMotionFloatSpeed = clamp(this.eggMotionFloatSpeed + (0.000001 * App.deltaTime), 0, 0.02);
+@@ -505,12 +526,15 @@
+         this.eggObject.x = 40 + (motion * 1.5);
+         this.setLocalZBasedOnSelf(this.eggObject);
+
+-        if(Date.now() > this.hatchTime){
++        if(Date.now() >= this.stats.egg_hatch_at){
+             this.stats.is_egg = false;
++            delete this.stats.egg_hatch_at;
++            this.petDefinition.birthday = this.petDefinition.lastBirthday = new Date();
+             App.setScene(App.scene.home);
+             App.toggleGameplayControls(true);
+             this.eggObject?.removeObject();
+             this.eggObject = null;
++            App.save();
+             this.triggerScriptedState('uncomfortable', 5000);
+             this.playCheeringAnimation(false, true);
+             App.playSound('resources/sounds/task_complete_02.ogg', true);
+@@ -907,140 +931,41 @@
      statsManager(isOfflineProgression, hour = App.hour){
          if(!this.isMainPet || this.stats.is_dead) return;
  
@@ -571,7 +731,7 @@
          // spawning poop objects
          const spawnedPoopObjects = App.drawer.selectObjects('poop');
          const poopObjectsToBeSpawned = this.stats.has_poop_out - spawnedPoopObjects.length;
-@@ -1065,87 +966,8 @@
+@@ -1065,87 +990,8 @@
          }
  
          this.needsToiletOverlay.hidden = stats.current_bladder > stats.max_bladder / 4;
@@ -661,7 +821,7 @@
  
          // moodlets
          const hasGrumpyTrait = hasTrait('grumpy');
-@@ -1155,9 +977,6 @@
+@@ -1155,9 +1001,6 @@
  
          let sleep_min_desire = stats.sleep_min_desire;
          if(hasGrumpyTrait) sleep_min_desire *= 2;
@@ -671,7 +831,7 @@
  
          this.triggerMoodlet(
              stats.current_hunger,
-@@ -1169,11 +988,11 @@
+@@ -1169,11 +1012,11 @@
              sleep_min_desire, 'sleepy',
              stats.sleep_satisfaction, 'rested'
          );
@@ -688,7 +848,7 @@
          if(stats.has_toothache) {
              this.addMoodlet('sick');
          } else {
-@@ -1456,32 +1275,6 @@
+@@ -1456,32 +1299,6 @@
                  continue;
              }
              this.statsManager();
@@ -837,7 +997,15 @@
      friends = [];
      family = [];
      deceasedPredecessors = [];
-@@ -563,40 +458,8 @@
+@@ -401,6 +296,7 @@
+                     has_poop_out: this.stats.has_poop_out,
+                     is_sleeping: this.stats.is_sleeping,
+                     is_egg: this.stats.is_egg,
++                    egg_hatch_at: this.stats.egg_hatch_at,
+                     is_player_family: this.stats.is_player_family,
+                     player_friendship: this.stats.player_friendship,
+                     is_at_parents: this.stats.is_at_parents,
+@@ -563,40 +459,8 @@
      }
  
      getNextAutomaticBirthdayDate(){
@@ -880,7 +1048,7 @@
      }
  
      ageUp(isNpc){
-@@ -624,54 +487,13 @@
+@@ -624,54 +488,13 @@
      }
  
      getPossibleEvolutions(isNpc, returnAll){
@@ -942,7 +1110,7 @@
      }
  
      addFriend(friendDef, friendship){
-@@ -843,9 +665,7 @@
+@@ -843,9 +666,7 @@
          return "Unknown";
      }
      adjustCare(add){
@@ -953,7 +1121,7 @@
      }
      getCharHash(){
          const sprite = this.sprite.split('/').at(-1) || this.sprite;
-@@ -855,40 +675,13 @@
+@@ -855,40 +676,13 @@
          return this?.traits?.includes?.(key)
      }
      developTrait(traitKey, ignoreCountLimitation){
@@ -1001,7 +1169,7 @@
      }
      removeTrait(traitName){
          const traitIndex = this.traits?.indexOf(traitName);
-@@ -1007,11 +800,7 @@
+@@ -1007,11 +801,7 @@
      }
  
      static getLifeStage(sprite){
@@ -1014,7 +1182,7 @@
      }
      static getLifeStageLabel(lifeStage){
          let age;
-@@ -1057,13 +846,7 @@
+@@ -1057,13 +847,7 @@
          return current;
      }
  
@@ -1029,3 +1197,222 @@
  
      static GHOST_TYPE = {
          angel: 1,
+--- a/assets/vendor/pocket-companion/src/app/handlers.js
++++ b/assets/vendor/pocket-companion/src/app/handlers.js
+@@ -230,9 +230,12 @@
+                 {
+                     name: "set",
+                     onclick: (value) => {
+-                        if (!value) return false;
++                        if (!value.trim()) return true;
+
+                         App.pet.petDefinition.name = [...value].slice(0, 32).join("");
++                        if (App.pet.stats.is_egg && App.pet.stats.egg_hatch_at === null) {
++                            App.pet.startEggIncubation();
++                        }
+                         App.save();
+                         const popup = App.displayPopup(
+                             '<span translate="no" style="white-space: pre-wrap; overflow-wrap: anywhere"></span>',
+@@ -260,25 +263,34 @@
+         }
+     },
+     show_set_username_dialog: function () {
+-        App.displayPrompt(`Set your username`, [
+-            {
+-                name: "set",
+-                onclick: (username) => {
+-                    username = username.trim();
+-                    if (!/^[\p{L}\p{Nd}][\p{L}\p{M}\p{Nd}]*$/u.test(username))
+-                        return App.displayPopup(
+-                            "Use letters or numbers in your username.",
+-                        );
+-                    if ([...username].length > 18)
+-                        return App.displayPopup(
+-                            "Your username cannot have more than 18 characters.",
+-                        );
+-                    App.userName = username;
+-                    App.save();
+-                    App.sendAnalytics("new_user", username);
+-                },
+-            },
+-        ]);
++        App.displayPrompt(
++            "Set your username",
++            [
++                {
++                    name: "set",
++                    onclick: (username) => {
++                        username = username.trim();
++                        if (!/^[\p{L}\p{Nd}][\p{L}\p{M}\p{Nd}]*$/u.test(username))
++                            return App.displayPopup(
++                                "Use letters or numbers in your username.",
++                            );
++                        if ([...username].length > 18)
++                            return App.displayPopup(
++                                "Your username cannot have more than 18 characters.",
++                            );
++                        App.userName = username;
++                        App.save();
++                        App.sendAnalytics("new_user", username);
++                    },
++                },
++                {
++                    name: "cancel",
++                    class: "back-btn",
++                    onclick: () => {},
++                },
++            ],
++            App.userName ?? "",
++        );
+     },
+     show_letter: function ({ headline, text, sender, onClose }) {
+         const container = App.displayEmpty("letter");
+@@ -841,6 +853,24 @@
+         const ignoreFirstDivider = !(
+             App.deferredInstallPrompt || !App.isOnItch
+         );
++        let resetting = false;
++        const resetSave = async ({ petOnly = false } = {}) => {
++            if (resetting) return false;
++            resetting = true;
++            const save = App.save;
++            if (petOnly) App.save();
++            App.save = () => {};
++            const progress = App.displayPopup("resetting...", App.INF);
++            const store = window.idbKeyval;
++            if (await (petOnly ? store.resetPet() : store.clear())) {
++                PocketHost.host.restart();
++            } else {
++                App.save = save;
++                progress.close();
++                resetting = false;
++            }
++            return false;
++        };
+
+         const settings = App.displayList(
+             [
+@@ -915,6 +945,13 @@
+                         App.save();
+                         me.disabled = true;
+                         me.querySelector("span").textContent = "Saved!";
++                        return true;
++                    },
++                },
++                {
++                    name: "Set your username",
++                    onclick: () => {
++                        App.handlers.show_set_username_dialog();
+                         return true;
+                     },
+                 },
+@@ -1760,28 +1797,7 @@
+                             [
+                                 {
+                                     name: "yes (delete)",
+-                                    onclick: async () => {
+-                                        App.save();
+-                                        App.save = () => {};
+-
+-                                        App.displayPopup(
+-                                            "resetting...",
+-                                            App.INF,
+-                                        );
+-
+-
+-
+-                                        await window.idbKeyval.delMany([
+-                                            "last_time",
+-                                            "pet",
+-                                        ]);
+-
+-                                        setTimeout(() => {
+-                                            location.reload();
+-                                        }, 1000);
+-
+-                                        return false;
+-                                    },
++                                    onclick: () => resetSave({ petOnly: true }),
+                                 },
+                                 {
+                                     name: "no",
+@@ -1807,22 +1823,7 @@
+                                             [
+                                                 {
+                                                     name: "yes (delete)",
+-                                                    onclick: async () => {
+-                                                        App.save = () => {};
+-                                                        App.displayPopup(
+-                                                            "resetting...",
+-                                                            App.INF,
+-                                                        );
+-
+-
+-                                                        await window.idbKeyval.clear();
+-
+-                                                        setTimeout(() => {
+-                                                            location.reload();
+-                                                        }, 1000);
+-
+-                                                        return false;
+-                                                    },
++                                                    onclick: () => resetSave(),
+                                                 },
+                                                 {
+                                                     name: "no",
+@@ -2838,10 +2839,6 @@
+                 {
+                     name: "profile",
+                     onclick: () => {
+-                        if (!App.userName) {
+-                            App.handlers.show_set_username_dialog();
+-                            return true;
+-                        }
+                         App.handlers.open_profile();
+                         return true;
+                     },
+@@ -3000,7 +2997,7 @@
+                 <div data-fb-focusable class="flex-center flex-1 flex flex-gap-05 inner-padding surface-stylized height-auto relative">
+                     ${App.petDefinition.getCSprite(true)}
+                     <b>
+-                        <span>${App.settings.genderedPets ? App.getIcon(App.pet.stats.gender, true) : ""} ${App.petDefinition.name} </span>
++                        <span>${App.settings.genderedPets ? App.getIcon(App.pet.stats.gender, true) : ""} <span data-pet-profile-name translate="no" class="text-transform-none"></span></span>
+                         <br>
+                         <small>${App.petDefinition.getLifeStageLabel()} - gen ${App.petDefinition.family.length + 1}</small>
+                     </b>
+@@ -3071,6 +3068,7 @@
+                 </div>
+             `;
+
++        content.querySelector("[data-pet-profile-name]").textContent = App.petDefinition.name;
+         list.scrollArea.appendChild(content);
+     },
+     copyToClipboard: (content) => {
+--- a/assets/vendor/pocket-companion/src/Activities.js
++++ b/assets/vendor/pocket-companion/src/Activities.js
+@@ -562,7 +562,7 @@
+                     sender: 'The Collective',
+                 };
+                 case 'leaveEarly': return {
+-                    title: `Dear ${App.userName}`,
++                    title: App.userName ? `Dear ${App.userName}` : 'Hi!',
+                     msg: `You and ${App.petDefinition.name} barely had any time together!<br>A day wasn't enough to really get to know each other.<br><br>Maybe your paths will cross again when you have more time to spare.`,
+                     sender: 'The Collective',
+                 }
+@@ -3848,8 +3848,6 @@
+         egg.opacity = 0;
+         egg.positionOffset.y = -120;
+
+-        window.egg = egg;
+-
+         App.playSound('resources/sounds/cute.ogg', true);
+         setTimeout(() => App.playSound('resources/sounds/cute.ogg', true), 200);
+
+@@ -3867,7 +3865,6 @@
+                     App.playSound('resources/sounds/task_complete.ogg', true);
+                     me.targetOpacity = 0;
+                     setTimeout(() => {
+-                        App.toggleGameplayControls(true);
+                         if(callback) callback();
+                         me.removeObject();
+                     }, 1000);

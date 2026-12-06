@@ -10,35 +10,57 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import useDevelopmentEnabled from "../../useDevelopmentEnabled";
 import { isOverPet, isPetBackground } from "../pet-pointer";
 import { paintPetSprite, petSpriteFrame } from "./pet-art";
 import { colorLabel, petLabel, type PetKind } from "./pet-catalog";
 import { usePetCopy } from "./pet-copy";
 import { watchTopPetMedia } from "./pet-media";
 import {
+  closestPetGate,
+  PetPassage,
+  randomPetGate,
+  samePetGate,
+  type PassageFrame,
+  type PassageSurface,
+  type PetGate,
+} from "./pet-passage";
+import {
   canCross,
   PetScene,
+  petWalkSpeed,
   railHeight,
   type Rail,
   type Rails,
 } from "./pet-scene";
 import {
-  getPetCheckpoint,
-  moveTopPet,
   readRanchCheckpoints,
-  savePetCheckpoints,
   saveRanchCheckpoints,
-  useTopPets,
   type PetSide,
   type TopPet,
 } from "./pet-store";
 import { RanchActivity, type PlayPoint } from "./ranch-activity";
-import type { RanchCoin } from "./ranch-rules";
+import { diamondCoinValue, type RanchCoin } from "./ranch-rules";
 import { getRanch, runRanch, useRanch } from "./ranch-store";
 import "./top-pets.css";
 
 const noOutsidePets: TopPet[] = [];
+const tapSlop = 8;
+
+type PetView = NonNullable<ReturnType<PetScene["petFrame"]>> & PassageFrame;
+type RanchDropKind = "coin" | "diamond" | "amethyst";
+const pickupLabels = {
+  coin: "games.zooRanch.pickup",
+  diamond: "games.zooRanch.pickupDiamond",
+  amethyst: "games.zooRanch.pickupAmethyst",
+};
+
+interface PetPresentation {
+  side: PetSide;
+  arrived: boolean;
+  elapsed: number;
+  view?: PetView;
+  passage?: PetPassage;
+}
 
 interface PetMenu {
   pet: TopPet;
@@ -55,21 +77,21 @@ interface Press {
   timer: number;
 }
 
-function placeCoin(
-  coin: RanchCoin,
+function placeDrop(
+  drop: RanchCoin,
   rails: Rails,
   occupied: { x: number; y: number }[],
 ) {
   for (const side of [
-    coin.side,
-    coin.side === "left" ? "right" : "left",
+    drop.side,
+    drop.side === "left" ? "right" : "left",
   ] as const) {
     const rail = rails[side];
     if (!rail) continue;
     const left = Math.max(14, rail.left + 14);
     const right = Math.min(window.innerWidth - 14, rail.right - 14);
     if (right < left) continue;
-    const preferred = left + coin.position * (right - left);
+    const preferred = left + drop.position * (right - left);
     const candidates = [preferred];
     for (let offset = 28; offset < right - left + 28; offset += 28) {
       candidates.push(
@@ -109,10 +131,18 @@ function railFor(
   if (!header?.getClientRects().length || header.closest("[hidden], [inert]"))
     return;
   const rect = header.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return;
+  if (
+    rect.width <= 0 ||
+    rect.height <= 0 ||
+    rect.right <= 0 ||
+    rect.left >= window.innerWidth ||
+    rect.top >= window.innerHeight
+  )
+    return;
   const top = divider?.getClientRects().length
     ? divider.getBoundingClientRect().bottom
     : rect.bottom;
+  if (top <= 0) return;
   const panelBounds = panel?.getBoundingClientRect();
   const rail = {
     left: rect.left + 3,
@@ -155,6 +185,151 @@ function railFor(
   return railHeight(rail) >= 10 ? rail : undefined;
 }
 
+function headerFloor(side: PetSide, rail: Rail): PassageSurface {
+  return {
+    side,
+    upper: false,
+    left: rail.left,
+    right: rail.right,
+    top: rail.top,
+  };
+}
+
+function measureGates(
+  header: PetSide,
+  rail: Rail | undefined,
+  panel: Element | null | undefined,
+  divider?: Element | null,
+): PetGate[] {
+  if (
+    !rail ||
+    !panel?.getClientRects().length ||
+    rail.top <= 0 ||
+    rail.top > window.innerHeight
+  )
+    return [];
+  const panelBounds = panel.getBoundingClientRect();
+  const dividerBounds = divider?.getBoundingClientRect();
+  const left = dividerBounds?.width
+    ? dividerBounds.left + dividerBounds.width / 2
+    : panelBounds.left;
+  const surface = headerFloor(header, rail);
+  return (["left", "right"] as const)
+    .map((edge) => ({
+      header,
+      edge,
+      x: edge === "left" ? left : panelBounds.right,
+      y: rail.top,
+      surface,
+    }))
+    .filter(({ x }) => x >= 0 && x <= window.innerWidth);
+}
+
+function inViewport(view: PetView) {
+  return (
+    view.x + view.size / 2 > 0 &&
+    view.x - view.size / 2 < window.innerWidth &&
+    view.y > 0 &&
+    view.y - view.size < window.innerHeight
+  );
+}
+
+function freePassageGates(
+  gates: readonly PetGate[],
+  pets: Iterable<PetPresentation>,
+  pet: PetPresentation,
+  entrySize?: number,
+) {
+  const occupants = Array.from(pets).filter((other) => other !== pet);
+  return gates.filter((gate) =>
+    occupants.every(({ passage, view }) => {
+      if (passage && samePetGate(passage.gate, gate)) return false;
+      return (
+        entrySize === undefined ||
+        view?.surface?.side !== gate.header ||
+        view.y <= gate.y - entrySize ||
+        gate.y <= view.y - view.size ||
+        Math.abs(view.x - gate.x) >= entrySize + view.size / 2 + 4
+      );
+    }),
+  );
+}
+
+function departurePriority(
+  pet: PetPresentation | undefined,
+  entering: boolean,
+  gates: readonly PetGate[],
+) {
+  const view = pet?.view;
+  if (entering || !view || !pet) return Infinity;
+  if (pet.passage && !pet.passage.entering) return -1;
+  const gate = closestPetGate(gates, view.surface?.side ?? pet.side, view);
+  return gate ? Math.abs(gate.x - view.x) : Infinity;
+}
+
+function presentPet(
+  pet: PetPresentation,
+  entering: boolean,
+  target: PetView | undefined,
+  sceneSize: number | undefined,
+  gates: readonly PetGate[],
+  rails: Rails,
+  delta: number,
+  type: PetKind,
+): PetView | undefined {
+  if (entering && pet.arrived) return target;
+  const previous = pet.view;
+  const size = entering ? sceneSize : previous?.size;
+  if (!size) return;
+
+  const current = pet.passage;
+  const clip = previous?.clip;
+  const chosen = clip ?? current?.gate;
+  const gate =
+    (chosen && gates.find((gate) => samePetGate(chosen, gate))) ??
+    clip ??
+    (entering
+      ? randomPetGate(gates)
+      : previous &&
+        closestPetGate(gates, previous.surface?.side ?? pet.side, previous));
+  pet.arrived = false;
+  if (!gate) return previous;
+
+  const passage =
+    current?.entering === entering && samePetGate(current.gate, gate)
+      ? current
+      : new PetPassage(entering, gate, size, petWalkSpeed(type), previous);
+  if (passage !== current) {
+    pet.passage = passage;
+    pet.elapsed = 0;
+    if (entering && !previous) delta = 0;
+  }
+  delta = Math.min(delta, 32);
+  pet.elapsed += delta;
+  const side = previous?.surface?.side;
+  const origin = !entering && side ? rails[side] : undefined;
+  const next = passage.advance(
+    delta,
+    gate,
+    side && origin ? headerFloor(side, origin) : undefined,
+  );
+  if ("done" in next) {
+    pet.passage = undefined;
+    pet.arrived = !!next.arrival;
+  }
+  const frame = "done" in next ? next.arrival : next.frame;
+  if (!frame) return;
+  return {
+    ...frame,
+    size,
+    pose: frame.motion ?? "walk",
+    animationPose: frame.motion ?? "walk",
+    animationElapsed: frame.motionElapsed ?? pet.elapsed,
+    tilt: 0,
+    bubble: "",
+  };
+}
+
 function activeRailAt(rails: Rails, x: number, y: number): PetSide | undefined {
   const nearby = (["left", "right"] as const).filter((side) => {
     const rail = rails[side];
@@ -181,20 +356,27 @@ export default function TopPets({
   workspace: RefObject<HTMLDivElement | null>;
 }) {
   const { text, language } = usePetCopy();
-  const legacy = useTopPets();
-  const development = useDevelopmentEnabled();
-  const ranch = useRanch(development);
-  const enabled = ranch.save?.enabled ?? legacy.enabled;
-  const pets = development ? (ranch.outside ?? noOutsidePets) : legacy.pets;
-  const pointerThrow = ranch.save?.pointerThrow ?? legacy.pointerThrow;
+  const ranch = useRanch();
+  const enabled = ranch.save?.enabled ?? false;
+  const pets = ranch.outside ?? noOutsidePets;
   const coins = ranch.save?.coins;
+  const crowns = ranch.save?.crowns;
+  const wanted = enabled ? pets : noOutsidePets;
+  const [renderedPets, setRenderedPets] = useState<TopPet[]>(noOutsidePets);
   const [menu, setMenu] = useState<PetMenu | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const [sparks, setSparks] = useState<{ id: number; x: number; y: number }[]>(
-    [],
-  );
+  const [pickupEffects, setPickupEffects] = useState<
+    { id: string; kind: RanchDropKind; x: number; y: number }[]
+  >([]);
   const nodes = useRef(new Map<string, HTMLButtonElement>());
-  const coinNodes = useRef(new Map<number, HTMLButtonElement>());
+  const presentations = useRef(new Map<string, PetPresentation>());
+  const paintedCanvases = useRef(new WeakSet<HTMLCanvasElement>());
+  const wantedIds = useRef(new Set<string>());
+  const gates = useRef<PetGate[]>([]);
+  const dropNodes = useRef(
+    new Map<string, { drop: RanchCoin; element: HTMLButtonElement }>(),
+  );
+  const pendingPickups = useRef(new Set<string>());
   const rails = useRef<Rails>({});
   const ball = useRef<HTMLSpanElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -202,8 +384,6 @@ export default function TopPets({
   const scene = useMemo(
     () =>
       new PetScene((id, side, checkpoint) => {
-        if (!development || !getRanch().save)
-          return moveTopPet(id, side, checkpoint);
         void runRanch({ kind: "moveSide", id, side }).then((result) => {
           const current = getRanch();
           if (!checkpoint || result === "failed" || !current.save) return;
@@ -213,11 +393,13 @@ export default function TopPets({
           );
         });
       }),
-    [development],
+    [],
   );
-  const active = enabled && (pets.length > 0 || !!coins?.length);
+  const active =
+    renderedPets.length > 0 ||
+    (enabled && (!!coins?.length || !!crowns?.length));
   const selected =
-    active && !expanded && menu && pets.find((pet) => pet.id === menu.pet.id);
+    enabled && !expanded && menu && pets.find((pet) => pet.id === menu.pet.id);
 
   useEffect(watchTopPetMedia, []);
 
@@ -228,7 +410,7 @@ export default function TopPets({
 
   const openMenu = useCallback(
     (pet: TopPet, anchor: HTMLButtonElement) => {
-      if (expanded) return;
+      if (expanded || anchor.hidden || anchor.hasAttribute("inert")) return;
       const rect = anchor.getBoundingClientRect();
       setMenu({
         pet,
@@ -242,58 +424,228 @@ export default function TopPets({
   );
 
   useLayoutEffect(() => {
-    const checkpoints = ranch.outside ? readRanchCheckpoints(pets) : undefined;
-    scene.setRoster(
-      pets,
-      checkpoints ? (id) => checkpoints.get(id) : getPetCheckpoint,
-    );
-  }, [pets, ranch.outside, scene]);
+    const save = getRanch().save;
+    if (save) saveRanchCheckpoints(save.animals, scene.checkpoints());
+    const checkpoints = readRanchCheckpoints(pets);
+    scene.setRoster(pets, (id) => checkpoints.get(id));
+  }, [pets, scene]);
+
+  useLayoutEffect(() => {
+    const ids = new Set(wanted.map(({ id }) => id));
+    wantedIds.current = ids;
+    for (const pet of pets) {
+      scene.setPaused(
+        pet.id,
+        !ids.has(pet.id) || !presentations.current.get(pet.id)?.arrived,
+      );
+    }
+    for (const [id, node] of nodes.current) {
+      if (!ids.has(id)) node.setAttribute("inert", "");
+    }
+    setRenderedPets((previous) => [
+      ...wanted,
+      ...previous.filter(({ id }) => !ids.has(id)),
+    ]);
+  }, [pets, scene, wanted]);
 
   useLayoutEffect(() => {
     const root = workspace.current;
     if (!active || !root) return;
     const leftHeader = root.querySelector(".workspace-header");
     const leftDivider = leftHeader?.querySelector(".workspace-header-divider");
+    const columnDivider = root.querySelector(".workspace-column-divider");
     const leftPanel = root.querySelector(".work-main");
     const rightHeader = root.querySelector("#sidebarHeader");
     const rightPanel = rightHeader?.closest(".editor");
     let frame: number | undefined;
+    let fullScreen = false;
     let lastTime = performance.now();
     let savedAt = lastTime;
     const save = () => {
-      const current = development ? getRanch().save : undefined;
+      const current = getRanch().save;
       if (current) saveRanchCheckpoints(current.animals, scene.checkpoints());
-      else savePetCheckpoints(scene.checkpoints());
     };
     const activity = new RanchActivity((samples) => {
       const ranch = getRanch();
-      if (development && ranch.save && !ranch.failed)
-        void runRanch({ kind: "play", samples });
+      if (ranch.save && !ranch.failed) void runRanch({ kind: "play", samples });
     });
 
     function paint(now: number) {
-      // Read the two anchors before updating sprite positions.
-      rails.current = {
-        left: railFor(leftHeader, leftDivider, leftPanel),
-        right: railFor(rightHeader, undefined, rightPanel),
-      };
-      scene.advance(Math.max(0, Math.min(now - lastTime, 60)), rails.current);
+      frame = undefined;
+      const delta = Math.max(0, Math.min(now - lastTime, 60));
       lastTime = now;
-      const current = development ? getRanch() : undefined;
-      const canPlay = !document.hidden && !!current?.save && !current.failed;
+      // Read both headers and their borders before updating sprite positions.
+      const panelLeft = leftPanel?.getBoundingClientRect().left ?? 0;
+      if (!fullScreen) {
+        rails.current = {
+          left: railFor(leftHeader, leftDivider, leftPanel),
+          right: railFor(rightHeader, undefined, rightPanel),
+        };
+        gates.current = [
+          ...measureGates("left", rails.current.left, leftPanel, columnDivider),
+          ...measureGates("right", rails.current.right, rightPanel),
+        ];
+        scene.advance(delta, rails.current);
+      }
+      const current = getRanch();
+      const canPlay =
+        !fullScreen && !document.hidden && !!current.save && !current.failed;
       const points: PlayPoint[] = [];
-      for (const [id, element] of nodes.current) {
-        const view = scene.petFrame(id, rails.current);
-        const hidden =
-          !view || view.y <= 0 || view.y > window.innerHeight + view.size;
-        if (element.hidden !== hidden) element.hidden = hidden;
-        if (!view || hidden) continue;
-        element.style.left = `${Math.round(view.x - view.size / 2)}px`;
-        element.style.top = `${Math.round(view.y - view.size)}px`;
-        element.style.setProperty("--top-pet-size", `${view.size}px`);
+      const departed = new Set<string>();
+      let exiting = false;
+      const sprites = Array.from(nodes.current, ([id, element]) => {
+        const side = scene.sideOf(id);
+        let pet = presentations.current.get(id);
+        if (!pet && side) {
+          pet = { side, arrived: false, elapsed: 0 };
+          presentations.current.set(id, pet);
+        }
+        if (pet && side) pet.side = side;
         const canvas = element.firstElementChild as HTMLCanvasElement;
         const type = element.dataset.petType as PetKind;
         const color = element.dataset.color!;
+        const requested = wantedIds.current.has(id);
+        const entering = requested && !fullScreen;
+        const size = entering ? scene.sizeOf(id) : undefined;
+        const frame = entering ? scene.petFrame(id, rails.current) : undefined;
+        const target = frame && {
+          ...frame,
+          surface: scene.surfaceOf(id, rails.current),
+        };
+        if (pet && entering) {
+          const entry = pet.passage?.entering ? pet.passage.gate : undefined;
+          const lostEntrance =
+            entry && !gates.current.some((gate) => samePetGate(entry, gate));
+          if (
+            lostEntrance ||
+            (pet.arrived && !target && gates.current.length)
+          ) {
+            // A vanished header cannot finish an entry or host a patrol.
+            pet.arrived = false;
+            pet.view = undefined;
+            pet.passage = undefined;
+          }
+        }
+        const waiting =
+          !!pet && entering && !pet.arrived && !pet.view && !pet.passage;
+        return {
+          id,
+          element,
+          canvas,
+          type,
+          color,
+          requested,
+          entering,
+          target,
+          size,
+          pet,
+          side,
+          waiting,
+          exitPriority: departurePriority(pet, entering, gates.current),
+        };
+      });
+      // The pet nearest the exit leads so it doesn't have to pass another departing pet.
+      sprites.sort((a, b) =>
+        a.exitPriority === b.exitPriority ? 0 : a.exitPriority - b.exitPriority,
+      );
+      // Start the visible members of a new group on the same animation frame.
+      let waitingForAtlases = false;
+      for (const { waiting, size, canvas, type, color } of sprites) {
+        if (
+          waiting &&
+          size &&
+          gates.current.length &&
+          !paintPetSprite(canvas, petSpriteFrame(type, color, "walk"))
+        )
+          waitingForAtlases = true;
+      }
+      for (const {
+        id,
+        element,
+        canvas,
+        type,
+        color,
+        requested,
+        entering,
+        target,
+        size,
+        pet,
+        side,
+        waiting,
+      } of sprites) {
+        const wasArrived = pet?.arrived;
+        // A passage reserves its border until the whole sprite clears it.
+        const availableGates =
+          pet && (!entering || !wasArrived)
+            ? freePassageGates(
+                gates.current,
+                presentations.current.values(),
+                pet,
+                waiting ? size : undefined,
+              )
+            : gates.current;
+        const view =
+          pet && !(waiting && waitingForAtlases)
+            ? presentPet(
+                pet,
+                entering,
+                target,
+                size,
+                availableGates,
+                rails.current,
+                delta,
+                type,
+              )
+            : undefined;
+        const arrived = entering && !!pet?.arrived;
+        if (arrived && !wasArrived && view?.surface) {
+          scene.joinPatrol(
+            id,
+            view.surface.side,
+            view.x,
+            view.surface.upper,
+            view.facing,
+            rails.current,
+          );
+        }
+        if (side) scene.setPaused(id, !arrived);
+        element.toggleAttribute("inert", !arrived);
+        if (!view) {
+          element.hidden = true;
+          if (pet) pet.view = undefined;
+          if (!requested) departed.add(id);
+          continue;
+        }
+        const left = view.x - view.size / 2;
+        const x = view.clip ? left : Math.round(left);
+        const clip =
+          view.clip &&
+          (view.clip.edge === "left"
+            ? view.clip.x - x
+            : x + view.size - view.clip.x);
+        const inset = Math.max(0, Math.min(view.size, clip ?? 0));
+        const leftGateInset = view.clip?.edge === "left" ? inset : 0;
+        const rightGateInset = view.clip?.edge === "right" ? inset : 0;
+        const panelInset = panelLeft - x;
+        const angle = (view.tilt * Math.PI) / 180;
+        const rotatedOverhang =
+          (view.size / 2) *
+          (Math.abs(Math.cos(angle)) + Math.abs(Math.sin(angle)) - 1);
+        // Keep the live panel edge even when a passage still uses an older position.
+        if (inset) {
+          const leftInset = Math.max(leftGateInset, panelInset);
+          const rightClip = rightGateInset ? `${rightGateInset}px` : 0;
+          const leftClip = leftInset ? `${leftInset}px` : 0;
+          element.style.clipPath = `inset(0 ${rightClip} 0 ${leftClip})`;
+        } else {
+          element.style.clipPath =
+            panelInset + rotatedOverhang > 0
+              ? `inset(-100% -100% -100% ${panelInset}px)`
+              : "";
+        }
+        element.style.left = `${x}px`;
+        element.style.top = `${Math.round(view.y - view.size)}px`;
+        element.style.setProperty("--top-pet-size", `${view.size}px`);
         const drawn = paintPetSprite(
           canvas,
           petSpriteFrame(
@@ -309,37 +661,55 @@ export default function TopPets({
         const bubble = element.lastElementChild!;
         if (bubble.textContent !== view.bubble)
           bubble.textContent = view.bubble;
+        if (drawn) paintedCanvases.current.add(canvas);
+        element.hidden =
+          !paintedCanvases.current.has(canvas) ||
+          !inViewport(view) ||
+          inset >= view.size;
+        if (pet) pet.view = element.hidden && !pet.passage ? undefined : view;
+        if (!entering && (pet?.passage || !element.hidden)) exiting = true;
         if (
           !canPlay ||
-          !drawn ||
+          !arrived ||
+          element.hidden ||
           view.x <= 0 ||
           view.x >= window.innerWidth ||
           view.y - view.size >= window.innerHeight
         )
           continue;
-        const side =
+        const playSide =
           activeRailAt(rails.current, view.x, view.y - 1) ??
           (rails.current.left && view.x <= rails.current.left.right
             ? "left"
             : "right");
-        const rail = rails.current[side];
+        const rail = rails.current[playSide];
         if (rail)
           points.push({
             id,
-            side,
+            side: playSide,
             position: Math.max(
               0,
               Math.min(1, (view.x - rail.left) / (rail.right - rail.left)),
             ),
           });
       }
+      if (departed.size) {
+        for (const id of departed) presentations.current.delete(id);
+        setRenderedPets((previous) =>
+          previous.filter(
+            ({ id }) => !departed.has(id) || wantedIds.current.has(id),
+          ),
+        );
+      }
       if (canPlay) activity.observe(performance.timeOrigin + now, points);
       else activity.pause();
+      if (fullScreen) {
+        if (exiting) frame = requestAnimationFrame(paint);
+        return;
+      }
       const occupied: { x: number; y: number }[] = [];
-      for (const coin of current?.save?.coins ?? []) {
-        const element = coinNodes.current.get(coin.id);
-        if (!element) continue;
-        const position = placeCoin(coin, rails.current, occupied);
+      for (const { drop, element } of dropNodes.current.values()) {
+        const position = placeDrop(drop, rails.current, occupied);
         if (element.hidden === !!position) element.hidden = !position;
         if (!position) continue;
         occupied.push(position);
@@ -363,13 +733,18 @@ export default function TopPets({
     const syncWorkspace = () => {
       const isExpanded = root.classList.contains("is-game-expanded");
       setExpanded(isExpanded);
-      if (isExpanded) {
+      if (isExpanded && !fullScreen) {
+        for (const [id, presentation] of presentations.current) {
+          presentation.arrived = false;
+          if (scene.sideOf(id)) scene.setPaused(id, true);
+        }
         activity.pause();
-        if (frame !== undefined) cancelAnimationFrame(frame);
-        frame = undefined;
         finishPress();
         setMenu(null);
-      } else if (frame === undefined) {
+        save();
+      }
+      fullScreen = isExpanded;
+      if (frame === undefined) {
         lastTime = performance.now();
         frame = requestAnimationFrame(paint);
       }
@@ -391,24 +766,55 @@ export default function TopPets({
       document.removeEventListener("visibilitychange", pauseActivity);
       pauseActivity();
     };
-  }, [active, development, finishPress, scene, workspace]);
+  }, [active, finishPress, scene, wanted, workspace]);
 
   useEffect(() => {
-    if (!active || expanded) return;
-    let start: { id: number; x: number; side: PetSide } | undefined;
-    function down(event: PointerEvent) {
+    const root = workspace.current;
+    if (!enabled || !pets.length || expanded || !root) return;
+    const leftHeader = root.querySelector(".workspace-header");
+    const rightHeader = root.querySelector("#sidebarHeader");
+    let start: { id: number; x: number; y: number; side: PetSide } | undefined;
+
+    function petAt(x: number, y: number) {
+      for (let index = pets.length - 1; index >= 0; index--) {
+        const pet = pets[index];
+        const anchor = nodes.current.get(pet.id);
+        if (anchor && !anchor.hasAttribute("inert") && isOverPet(anchor, x, y))
+          return { pet, anchor };
+      }
+    }
+
+    function backgroundSide(target: EventTarget | null, x: number, y: number) {
       if (
-        !event.isPrimary ||
-        event.button !== 0 ||
-        !isPetBackground(event.target)
+        !(target instanceof Element) ||
+        !isPetBackground(target) ||
+        target.closest(
+          "h1, h2, h3, h4, h5, h6, [role=heading], .toolbar-segmented",
+        )
       )
         return;
+      const header = target.closest(".workspace-header, #sidebarHeader");
+      if (!header || root?.classList.contains("is-game-expanded")) return;
+      const side =
+        header === leftHeader
+          ? "left"
+          : header === rightHeader
+            ? "right"
+            : undefined;
+      if (!side || !rails.current[side]) return;
+      const { left, right, top, bottom } = header.getBoundingClientRect();
+      if (x >= left && x < right && y >= top && y < bottom) return side;
+    }
+
+    function down(event: PointerEvent) {
+      if (!event.isPrimary || event.button !== 0) return;
+      start = undefined;
+      if (!isPetBackground(event.target)) return;
       const { clientX: x, clientY: y, pointerId } = event;
-      if (event.pointerType !== "mouse") {
-        for (let index = pets.length - 1; index >= 0; index--) {
-          const pet = pets[index];
-          const anchor = nodes.current.get(pet.id);
-          if (!anchor || !isOverPet(anchor, x, y)) continue;
+      const hit = petAt(x, y);
+      if (hit) {
+        if (event.pointerType !== "mouse") {
+          const { pet, anchor } = hit;
           finishPress();
           press.current = {
             pointer: pointerId,
@@ -419,37 +825,44 @@ export default function TopPets({
               if (!anchor.hidden) openMenu(pet, anchor);
             }, 480),
           };
-          return;
         }
+        return;
       }
-      if (pointerThrow) {
-        const side = activeRailAt(rails.current, x, y);
-        if (side) start = { id: pointerId, x, side };
-      }
+      if (scene.hasBall) return;
+      const side = backgroundSide(event.target, x, y);
+      if (side) start = { id: pointerId, x, y, side };
     }
     function move(event: PointerEvent) {
+      const { clientX: x, clientY: y, pointerId } = event;
       const holding = press.current;
       if (
-        holding?.pointer === event.pointerId &&
-        Math.hypot(event.clientX - holding.x, event.clientY - holding.y) > 8
+        holding?.pointer === pointerId &&
+        Math.hypot(x - holding.x, y - holding.y) > tapSlop
       )
         finishPress();
+      if (
+        start?.id === pointerId &&
+        Math.hypot(x - start.x, y - start.y) > tapSlop
+      )
+        start = undefined;
     }
     function up(event: PointerEvent) {
-      if (press.current?.pointer === event.pointerId) finishPress();
-      if (!start || start.id !== event.pointerId) return;
-      const vx = event.clientX - start.x;
-      const rail = rails.current[start.side];
-      if (rail)
-        scene.throwBall(rails.current, start.side, {
-          startX: start.x,
-          endX:
-            Math.abs(vx) >= 8
-              ? event.clientX + 3 * vx
-              : start.x +
-                (rail.right - start.x > start.x - rail.left ? 90 : -90),
-        });
+      const { clientX: x, clientY: y, pointerId } = event;
+      if (press.current?.pointer === pointerId) finishPress();
+      if (start?.id !== pointerId) return;
+      const tap = start;
       start = undefined;
+      if (event.button !== 0 || !isPetBackground(event.target)) return;
+      const rail = rails.current[tap.side];
+      if (!rail || Math.hypot(x - tap.x, y - tap.y) > tapSlop || petAt(x, y))
+        return;
+      // Touch can keep targeting the pressed element even when released over a control.
+      const target = document.elementFromPoint?.(x, y) ?? event.target;
+      if (backgroundSide(target, x, y) !== tap.side) return;
+      scene.throwBall(rails.current, tap.side, {
+        startX: tap.x,
+        endX: tap.x + (rail.right - tap.x > tap.x - rail.left ? 90 : -90),
+      });
     }
     const cancel = () => {
       start = undefined;
@@ -468,7 +881,7 @@ export default function TopPets({
       window.removeEventListener("blur", cancel);
       cancel();
     };
-  }, [active, expanded, finishPress, openMenu, pets, pointerThrow, scene]);
+  }, [enabled, expanded, finishPress, openMenu, pets, scene, workspace]);
 
   useEffect(() => {
     if (!menu) return;
@@ -498,7 +911,7 @@ export default function TopPets({
   useLayoutEffect(() => {
     if (menu)
       menuRef.current
-        ?.querySelector<HTMLButtonElement>("button")
+        ?.querySelector<HTMLButtonElement>("button:not([disabled])")
         ?.focus({ preventScroll: true });
   }, [menu]);
 
@@ -528,39 +941,47 @@ export default function TopPets({
 
   function openManagement() {
     setMenu(null);
-    if (development) void WorkTimeApp.ui.openZooRanch?.();
-    else
-      void WorkTimeApp.ui.openPageSettingsTab?.("pets", () => {
-        const heading = document.getElementById("topPetSettingsTitle");
-        heading?.focus({ preventScroll: true });
-        if (heading?.getClientRects().length)
-          heading.scrollIntoView({ block: "nearest" });
-      });
+    void WorkTimeApp.ui.openZooRanch?.();
   }
 
   async function pickUp(
-    coin: RanchCoin,
+    drop: RanchCoin,
+    kind: RanchDropKind,
     element: HTMLButtonElement,
     keyboard: boolean,
   ) {
+    const id = `${kind}-${drop.id}`;
+    if (pendingPickups.current.has(id)) return;
     const { left, top, width, height } = element.getBoundingClientRect();
-    const result = await runRanch({ kind: "pickup", id: coin.id });
+    pendingPickups.current.add(id);
+    const result = await runRanch({
+      kind: kind === "amethyst" ? "pickupCrown" : "pickup",
+      id: drop.id,
+    }).finally(() => {
+      pendingPickups.current.delete(id);
+    });
     if (result !== "ok") return;
-    setSparks((current) => [
+    setPickupEffects((current) => [
       ...current,
-      { id: coin.id, x: left + width / 2, y: top + height / 2 },
+      {
+        id,
+        kind,
+        x: left + width / 2,
+        y: top + height / 2,
+      },
     ]);
     if (
       keyboard &&
       (document.activeElement === element ||
         document.activeElement === document.body)
     ) {
-      const remaining = [...coinNodes.current.values()].find(
-        (button) => button !== element && !button.hidden,
-      );
+      const remaining = Array.from(
+        dropNodes.current.values(),
+        ({ element }) => element,
+      ).find((button) => button !== element && !button.hidden);
       (
         remaining ??
-        nodes.current.get(coin.animal) ??
+        nodes.current.get(drop.animal) ??
         document.getElementById("date-tab-games")
       )?.focus({ preventScroll: true });
     }
@@ -573,75 +994,111 @@ export default function TopPets({
   const petDescription = (pet: TopPet) =>
     `${petLabel(pet.type, language)} · ${colorLabel(pet.color, language)}`;
 
-  if (!active && !sparks.length) return null;
+  if (!active && !pickupEffects.length) return null;
   return createPortal(
     <div className="top-pets-layer" inert={expanded}>
       <span className="top-pet-ball" aria-hidden="true" ref={ball} hidden />
-      {enabled &&
-        pets.map((pet) => (
-          <button
-            key={pet.id}
-            className="top-pet-sprite"
-            type="button"
-            hidden
-            ref={(element) => {
-              if (element) nodes.current.set(pet.id, element);
-              else nodes.current.delete(pet.id);
-            }}
-            data-pet-type={pet.type}
-            data-color={pet.color}
-            aria-label={petDescription(pet)}
-            aria-haspopup="menu"
-            aria-expanded={menu?.pet.id === pet.id}
-            onClick={(event) => {
-              if (event.detail === 0) openMenu(pet, event.currentTarget);
-            }}
-            onKeyDown={(event) => {
-              if (
-                (event.shiftKey && event.key === "F10") ||
-                event.key === "ContextMenu"
-              ) {
-                event.preventDefault();
-                openMenu(pet, event.currentTarget);
-              }
-            }}
-          >
-            <canvas key={`${pet.type}/${pet.color}`} aria-hidden="true" />
-            <span className="top-pet-bubble" aria-hidden="true" />
-          </button>
-        ))}
-      {enabled &&
-        coins?.map((coin) => (
-          <button
-            key={coin.id}
-            type="button"
-            className="zoo-ranch-coin"
-            style={spriteStyle("coin")}
-            hidden
-            ref={(element) => {
-              if (element) coinNodes.current.set(coin.id, element);
-              else coinNodes.current.delete(coin.id);
-            }}
-            aria-label={WorkTimeApp.i18n.t("games.zooRanch.pickup")}
-            onClick={(event) =>
-              void pickUp(coin, event.currentTarget, event.detail === 0)
+      {renderedPets.map((pet) => (
+        <button
+          key={pet.id}
+          className="top-pet-sprite"
+          type="button"
+          hidden
+          ref={(element) => {
+            if (element) nodes.current.set(pet.id, element);
+            else nodes.current.delete(pet.id);
+          }}
+          data-pet-type={pet.type}
+          data-color={pet.color}
+          aria-label={petDescription(pet)}
+          aria-haspopup="menu"
+          aria-expanded={menu?.pet.id === pet.id}
+          onClick={(event) => {
+            if (event.detail === 0) openMenu(pet, event.currentTarget);
+          }}
+          onKeyDown={(event) => {
+            if (
+              (event.shiftKey && event.key === "F10") ||
+              event.key === "ContextMenu"
+            ) {
+              event.preventDefault();
+              openMenu(pet, event.currentTarget);
             }
-          >
-            <span aria-hidden="true" />
-          </button>
-        ))}
-      {development &&
-        sparks.map(({ id, x, y }) => (
+          }}
+        >
+          <canvas aria-hidden="true" />
+          <span className="top-pet-bubble" aria-hidden="true" />
+        </button>
+      ))}
+      {enabled &&
+        (
+          [
+            ["amethyst", crowns],
+            ["coin", coins],
+          ] as const
+        ).map(([group, drops]) =>
+          drops?.map((drop) => {
+            const kind = group === "coin" && drop.diamond ? "diamond" : group;
+            const key = `${kind}-${drop.id}`;
+            return (
+              <button
+                key={key}
+                type="button"
+                className="zoo-ranch-coin"
+                style={spriteStyle(kind)}
+                hidden
+                ref={(element) => {
+                  if (element) dropNodes.current.set(key, { drop, element });
+                  else dropNodes.current.delete(key);
+                }}
+                aria-label={WorkTimeApp.i18n.t(pickupLabels[kind])}
+                onPointerEnter={(event) => {
+                  if (event.pointerType === "mouse")
+                    void pickUp(drop, kind, event.currentTarget, false);
+                }}
+                onClick={(event) =>
+                  void pickUp(
+                    drop,
+                    kind,
+                    event.currentTarget,
+                    event.detail === 0,
+                  )
+                }
+              >
+                <span aria-hidden="true" />
+              </button>
+            );
+          }),
+        )}
+      {pickupEffects.map(({ id, kind, x, y }) => (
+        <span
+          key={id}
+          className="zoo-ranch-pickup"
+          data-kind={kind}
+          aria-hidden="true"
+          style={
+            {
+              "--ranch-pickup-x": `${x}px`,
+              "--ranch-pickup-y": `${y}px`,
+            } as CSSProperties
+          }
+        >
           <span
-            key={id}
             className="zoo-ranch-spark"
-            aria-hidden="true"
-            style={{ ...spriteStyle("spark"), left: x, top: y }}
-            onAnimationEnd={() =>
-              setSparks((current) => current.filter((spark) => spark.id !== id))
-            }
+            style={spriteStyle(kind === "coin" ? "spark" : `${kind}-spark`)}
           />
-        ))}
+          <span
+            className="zoo-ranch-pickup-count"
+            onAnimationEnd={() =>
+              setPickupEffects((current) =>
+                current.filter((pickup) => pickup.id !== id),
+              )
+            }
+          >
+            {kind === "diamond" ? `+${diamondCoinValue}` : "+1"}
+          </span>
+        </span>
+      ))}
       {menu && selected && (
         <div
           ref={menuRef}
@@ -654,18 +1111,6 @@ export default function TopPets({
           }}
           onKeyDown={menuKey}
         >
-          <button
-            className="ui-button"
-            role="menuitem"
-            type="button"
-            onClick={() => {
-              scene.throwBall(rails.current, selected.side);
-              menu.anchor.focus({ preventScroll: true });
-              setMenu(null);
-            }}
-          >
-            {text.throw}
-          </button>
           <button
             className="ui-button"
             role="menuitem"

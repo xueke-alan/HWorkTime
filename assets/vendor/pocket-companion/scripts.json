@@ -25,6 +25,7 @@
   "src/Missions.js",
   "src/StoryGen.js",
   "language.js",
+  "letter-chain.js",
   "embedded.js",
   "src/Main.js"
 ]

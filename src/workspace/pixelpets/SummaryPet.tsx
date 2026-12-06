@@ -228,14 +228,16 @@ export default function SummaryPet({
   useLayoutEffect(() => {
     const button = trigger.current;
     if (!interactive || !host || !button) return;
+    const pressTarget = isDog ? host : button;
+    const isPetTarget = (target: EventTarget | null) =>
+      isDog ? isPetBackground(target) : target === button;
 
-    // Let the page receive the real pointer target, including controls under the sprite.
     const startPress = (event: PointerEvent) => {
       if (
         event.button !== 0 ||
         !event.isPrimary ||
         press.current ||
-        !isPetBackground(event.target) ||
+        !isPetTarget(event.target) ||
         !isOverPet(button, event.clientX, event.clientY)
       )
         return;
@@ -270,7 +272,7 @@ export default function SummaryPet({
       if (active.moved)
         renderer.current?.moveDrag(event.clientX, event.clientY);
       finishPress(active.moved);
-      if (active.moved || !isPetBackground(event.target)) return;
+      if (active.moved || !isPetTarget(event.target)) return;
       if (performance.now() - active.startedAt >= holdDuration) play();
       else renderer.current?.pet();
     };
@@ -289,23 +291,25 @@ export default function SummaryPet({
       if (press.current?.touch) event.preventDefault();
     };
 
-    host.addEventListener("pointerdown", startPress);
-    host.addEventListener("touchmove", keepTouchDrag, { passive: false });
-    host.addEventListener("contextmenu", cancelTouchMenu);
+    pressTarget.addEventListener("pointerdown", startPress);
+    pressTarget.addEventListener("touchmove", keepTouchDrag, {
+      passive: false,
+    });
+    pressTarget.addEventListener("contextmenu", cancelTouchMenu);
     window.addEventListener("pointermove", movePress);
     window.addEventListener("pointerup", releasePress);
     window.addEventListener("pointercancel", cancelPointer);
     button.addEventListener("lostpointercapture", cancelPointer);
     return () => {
-      host.removeEventListener("pointerdown", startPress);
-      host.removeEventListener("touchmove", keepTouchDrag);
-      host.removeEventListener("contextmenu", cancelTouchMenu);
+      pressTarget.removeEventListener("pointerdown", startPress);
+      pressTarget.removeEventListener("touchmove", keepTouchDrag);
+      pressTarget.removeEventListener("contextmenu", cancelTouchMenu);
       window.removeEventListener("pointermove", movePress);
       window.removeEventListener("pointerup", releasePress);
       window.removeEventListener("pointercancel", cancelPointer);
       button.removeEventListener("lostpointercapture", cancelPointer);
     };
-  }, [finishPress, host, interactive, play]);
+  }, [finishPress, host, interactive, isDog, play]);
 
   function finishPlacement() {
     setPlacingTreat(false);
@@ -335,6 +339,7 @@ export default function SummaryPet({
         ref={trigger}
         type="button"
         className="summary-pet-trigger"
+        data-species={species}
         aria-label={t(isDog ? "pixelpets.dog" : "pixelpets.cat")}
         aria-description={gestures}
         aria-keyshortcuts="Shift+Enter"

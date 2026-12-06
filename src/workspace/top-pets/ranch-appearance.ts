@@ -2,14 +2,15 @@ import type { PetKind } from "./pet-catalog";
 
 const goldAppearances = {
   bat: "creative-neon-echo",
+  bear: "creative-lava-rock-bear",
   bunny: "creative-moon-frost-bunny",
   cat: "creative-snowy-night-cat",
-  kitten: "creative-dawn-and-dusk-kittens",
   chicken: "creative-blue-porcelain-chicken",
   crane: "creative-porcelain-crane",
   crow: "creative-iridescent-raven",
   deer: "creative-star-dapple-deer",
   dog: "creative-aurora-shepherd",
+  dragonfly: "creative-aurora-wings",
   falcon: "creative-electric-blue-falcon",
   fox: "creative-ghostfire-fox",
   frog: "creative-obsidian-gold-frog",

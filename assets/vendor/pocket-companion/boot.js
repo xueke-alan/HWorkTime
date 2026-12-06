@@ -86,8 +86,10 @@ const PocketHost = (() => {
   let offline;
   let localMedia;
   const asset = (path) => {
-    if (!localMedia || typeof path !== "string") return path;
-    return localMedia.url(path.replace(/^\.\//, "")) || path;
+    if (typeof path !== "string") return path;
+    const name = path.replace(/^\.\//, "");
+    if (name.startsWith("economy-art/")) return host?.codeURL?.(name) || path;
+    return localMedia?.url(name) || path;
   };
   const mediaMarkup = (markup) =>
     localMedia && typeof markup === "string"
@@ -128,11 +130,13 @@ const PocketHost = (() => {
       return resource(locale + ".json");
     if (locale !== "zh-CN")
       return { reviewed: await resource(locale + ".json") };
-    const [dictionary, reviewed] = await Promise.all([
+    const [dictionary, reviewed, names, letterCorpus] = await Promise.all([
       resource("zh-CN.json"),
       resource("zh-CN-reviewed.json"),
+      resource("zh-CN-names.json"),
+      resource("zh-CN-letters.json"),
     ]);
-    return { dictionary, reviewed };
+    return { dictionary, reviewed, names, letterCorpus };
   }
   async function start() {
     if (!host) throw Error("请从口袋伙伴小窗打开游戏。");
@@ -221,32 +225,61 @@ const PocketHost = (() => {
     document.body.insertAdjacentHTML("beforeend", mediaMarkup(markup));
     // Every batch is committed to the site archive in the same JS turn as App.save.
     let current = data;
-    const commit = (next) => {
+    let writeRevision = 0;
+    let appliedRevision = 0;
+    const commit = async (next, confirmed = false, fallback) => {
+      const revision = ++writeRevision;
       next = JSON.parse(JSON.stringify(next));
       try {
-        host.write(next);
-        current = next;
+        const written = host.write(next, confirmed, fallback);
+        const accepted = confirmed || fallback ? await written : undefined;
+        if (revision > appliedRevision) {
+          current = accepted ?? next;
+          appliedRevision = revision;
+        }
       } catch (error) {
-        fail(error);
+        if (!confirmed && !fallback) fail(error);
         throw error;
       }
     };
-    const omit = (keys) =>
-      commit(
-        Object.fromEntries(
-          Object.entries(current).filter(([k]) => !keys.includes(k)),
-        ),
+    const withoutKeys = (keys) =>
+      Object.fromEntries(
+        Object.entries(current).filter(([key]) => !keys.includes(key)),
       );
+    const resetSave = async (retained = {}) => {
+      const revision = ++writeRevision;
+      // Keep the reset newer than a portable copy that is unavailable now.
+      const next = {
+        ...retained,
+        reset_at: Math.max(
+          Date.now(),
+          current.last_time ?? 0,
+          (current.reset_at ?? 0) + 1,
+        ),
+      };
+      if (!(await host.clear(next))) return false;
+      if (revision > appliedRevision) {
+        current = next;
+        appliedRevision = revision;
+      }
+      return true;
+    };
     window.idbKeyval = {
       get: async (key) => current[key],
       entries: async () => Object.entries(current),
       keys: async () => Object.keys(current),
-      setMany: async (entries) =>
-        commit({ ...current, ...Object.fromEntries(entries) }),
+      setMany: async (entries, confirmed, rollbackPet) => {
+        const snapshot = { ...current, ...Object.fromEntries(entries) };
+        const fallback = rollbackPet &&
+          JSON.parse(JSON.stringify({ ...snapshot, pet: rollbackPet }));
+        return commit(snapshot, confirmed, fallback);
+      },
+      replace: (next) => commit(next, true),
       set: async (key, value) => commit({ ...current, [key]: value }),
-      del: async (key) => omit([key]),
-      delMany: async (keys) => omit(keys),
-      clear: async () => commit({}),
+      del: async (key) => commit(withoutKeys([key])),
+      delMany: async (keys) => commit(withoutKeys(keys)),
+      resetPet: () => resetSave(withoutKeys(["last_time", "pet"])),
+      clear: () => resetSave(),
     };
     PocketHost.words = words;
     for (const file of scripts) {

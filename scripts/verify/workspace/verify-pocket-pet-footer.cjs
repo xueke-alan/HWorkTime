@@ -48,18 +48,27 @@ async function verify() {
   let useDisk = false;
   let blockRead = false;
   let failWrite = false;
+  let failDiskWrite = false;
+  let diskWriteGate;
   let writes = 0;
   let lastFooter;
   let latest;
   let entry;
   let open;
   const opened = [];
+  const loadedScripts = new Set();
   const WorkTimeApp = {
     i18n: { locale: "en", t: (name) => name.split(".").at(-1) },
     ui: {},
     services: {
       assets: {
-        scripts: async (files) => files.forEach(run),
+        scripts: async (files) => {
+          for (const file of files) {
+            if (loadedScripts.has(file)) continue;
+            run(file);
+            loadedScripts.add(file);
+          }
+        },
         url: (file) => file,
       },
       gameArchive: {
@@ -102,12 +111,18 @@ async function verify() {
         entry = value;
       },
       pocketPetMedia: {
+        async words(locale) {
+          run("assets/vendor/pocket-companion/offline-" + locale + ".js");
+          return WorkTimeApp.games.pocketOfflineWords[locale];
+        },
         async openSave() {
           if (!useDisk) return null;
           return {
             readSave: async () => folder,
             async writeSave(previous, next) {
               assert.equal(previous, folder);
+              if (failDiskWrite) throw Error("Failed folder commit");
+              if (diskWriteGate) await diskWriteGate.promise;
               folder = next;
             },
           };
@@ -301,8 +316,124 @@ async function verify() {
     assert.equal(JSON.parse(browser).data.last_time, freshSave.last_time);
     assertFooter(model.status(freshState.pet));
 
+    failWrite = false;
+    const oldSave = (browser = folder = encode(saved(71, 68)));
+    const reset = { reset_at: now };
     useDisk = true;
+    game.resume();
+    let hostAfterReset = frame().pocketHost;
+    await hostAfterReset.read();
+    let saveStatus;
+    frame().contentWindow.PocketHostStatus = (key) => (saveStatus = key);
+    failDiskWrite = true;
+    assert.equal(await hostAfterReset.clear(reset), false);
+    assert.equal(saveStatus, "clearFailed");
+    assert.equal(browser, oldSave);
+    assert.equal(folder, oldSave);
+
+    failDiskWrite = false;
+    diskWriteGate = Promise.withResolvers();
+    const clearing = hostAfterReset.clear(reset);
+    await tick();
+    assert.equal(browser, oldSave, "Clear waits for the folder write");
+    diskWriteGate.resolve();
+    diskWriteGate = undefined;
+    assert.equal(await clearing, true);
+    assert.equal(browser, encode(reset));
+    assert.equal(folder, browser);
+    hostAfterReset.restart();
+    hostAfterReset = frame().pocketHost;
+    assert.equal(encode(await hostAfterReset.read()), encode(reset));
+    assert.equal((await hostAfterReset.prepareRestore()).pet, null);
+
+    for (const succeeds of [true, false]) {
+      game.pause();
+      blockRead = true;
+      const initial = saved(71, 68);
+      initial.pet.stats.gold = 250;
+      folder = encode(initial);
+      game.resume();
+      const closing = frame();
+      const host = closing.pocketHost;
+      await host.read();
+      const paid = structuredClone(initial);
+      paid.pet.stats.gold = 150;
+      const later = { ...paid, settings: { evolutionMode: "classic" } };
+      const rollback = { ...later, pet: initial.pet };
+      const gate = (diskWriteGate = Promise.withResolvers());
+      const commit = host.write(paid, true).then(
+        () => true,
+        () => false,
+      );
+      await tick();
+      let deferred;
+      closing.pocketGame = {
+        save: () => {
+          deferred = host.write(later, false, rollback);
+        },
+      };
+      game.pause();
+      assert.equal(frame(), null);
+      game.resume();
+      const readBack = frame().pocketHost.read();
+      diskWriteGate = undefined;
+      if (succeeds) gate.resolve();
+      else gate.reject(Error("Fortune write failed"));
+      assert.equal(await commit, succeeds);
+      const expected = succeeds ? later : rollback;
+      assert.deepEqual(await deferred, expected);
+      assert.equal(encode(await readBack), encode(expected));
+      assert.equal(folder, encode(expected));
+    }
+    game.pause();
+    blockRead = false;
+
+    // An unavailable portable copy can return after either kind of reset.
+    const portable = encode({ ...saved(71, 68, now), user_name: "Player" });
+    for (const result of [reset, { ...reset, user_name: "Player" }]) {
+      game.pause();
+      browser = folder = portable;
+      useDisk = false;
+      game.resume();
+      hostAfterReset = frame().pocketHost;
+      await hostAfterReset.read();
+      assert.equal(await hostAfterReset.clear(result), true);
+      assert.equal(folder, portable);
+      useDisk = true;
+      hostAfterReset.restart();
+      hostAfterReset = frame().pocketHost;
+      assert.equal(encode(await hostAfterReset.read()), encode(result));
+      assert.equal((await hostAfterReset.prepareRestore()).pet, null);
+      assert.equal(folder, encode(result));
+    }
+    game.pause();
+
+    const damaged = "{invalid JSON";
+    const intact = encode(saved(71, 68));
+    for (const [browserCopy, folderCopy] of [
+      [damaged, intact],
+      [intact, damaged],
+    ]) {
+      browser = browserCopy;
+      folder = folderCopy;
+      game.resume();
+      await assert.rejects(frame().pocketHost.read(), {
+        message: "invalidSave",
+      });
+      assert.equal(browser, browserCopy);
+      assert.equal(folder, folderCopy);
+      game.pause();
+    }
+
+    useDisk = false;
     blockRead = true;
+    game.resume();
+    await assert.rejects(frame().pocketHost.read(), {
+      message: "saveLoadFailed",
+    });
+    game.pause();
+
+    useDisk = true;
     const olderPet = saved(54, 68);
     delete olderPet.pet.birthday;
     folder = encode(olderPet);
@@ -334,6 +465,63 @@ async function verify() {
     await tick();
     assert.equal(lastFooter.pose, "empty");
 
+    function setLanguage(locale) {
+      WorkTimeApp.i18n.locale = locale;
+      document.dispatchEvent(new window.Event("worktime:languagechange"));
+    }
+    const localizedSave = saved(80, 60);
+    Object.assign(localizedSave.pet, {
+      name: "Candischi",
+      nameOrigin: "companion",
+      nameParts: { root: "Candis", suffix: "chi" },
+    });
+    blockRead = false;
+    useDisk = false;
+    browser = encode(localizedSave);
+    setLanguage("zh-CN");
+    window.dispatchEvent(new window.StorageEvent("storage", { key }));
+    await tick();
+    assert.equal(
+      lastFooter.name,
+      "坎迪斯奇",
+      "Restored names match the profile",
+    );
+    assert.equal(JSON.parse(browser).data.pet.name, "Candischi");
+
+    game = launch();
+    const localizedHost = frame().pocketHost;
+    const livePet = {
+      ...localizedSave.pet,
+      name: "Janetchi",
+      nameParts: { root: "Janet", suffix: "chi" },
+    };
+    localizedHost.publishPetStatus(model.status(livePet));
+    await tick();
+    assert.equal(
+      lastFooter.name,
+      "珍妮特奇",
+      "Live names use the saved name parts",
+    );
+    livePet.nameParts = { root: "Jane", suffix: "tchi" };
+    localizedHost.publishPetStatus(model.status(livePet));
+    await tick();
+    assert.equal(lastFooter.name, "简奇");
+    setLanguage("zh-TW");
+    await tick();
+    assert.equal(lastFooter.name, "簡奇");
+    setLanguage("zh-HK");
+    setLanguage("en");
+    await tick();
+    assert.equal(lastFooter.name, "Janetchi", "The latest locale wins");
+    setLanguage("zh-CN");
+    localizedHost.publishPetStatus(
+      model.status({ ...livePet, nameOrigin: "player" }),
+    );
+    assert.equal(lastFooter.name, "Janetchi", "Player names stay as entered");
+    game.pause();
+    await tick();
+    assert.equal(lastFooter.name, "坎迪斯奇");
+
     window.localStorage.removeItem(footerKey);
     window.dispatchEvent(
       new window.StorageEvent("storage", { key: footerKey }),
@@ -347,7 +535,7 @@ async function verify() {
   }
   assert.equal(lastFooter, undefined);
   console.log(
-    "Pocket Companion footer visibility, save selection, single restoration, cancellation and save handoff passed.",
+    "Pocket Companion footer, save selection, restoration and factory reset passed.",
   );
 }
 

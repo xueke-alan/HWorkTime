@@ -1,0 +1,81 @@
+--- a/assets/vendor/pocket-companion/src/Activities.js
++++ b/assets/vendor/pocket-companion/src/Activities.js
+@@ -2810,6 +2810,7 @@
+         App.pet.targetX = 50;
+         App.setScene(App.scene.garden_inner);
+ 
++        const gardenLabel = (label) => App.translateText(label, { protectExactName: false });
+         const displayPlantsList = ({
+             onPlantClick,
+             filterFn = () => true,
+@@ -2818,7 +2819,7 @@
+             const allPlantsList = App.plants
+                 .filter(filterFn)
+                 .map((currentPlant, currentPlantIndex) => {
+-                    const plantNameText = `<span style="${currentPlant.isDead ? 'color: red': ''}"> ${currentPlant.name} </span>`
++                    const plantNameText = `<span style="${currentPlant.isDead ? 'color: red': ''}"> ${gardenLabel(currentPlant.name)} </span>`
+                     return {
+                         name: `<span class="icon ${currentPlant.isDead ? 'opacity-half' : ''}">${currentPlant.getCSprite()}</span> ${plantNameText}`,
+                         onclick: () => onPlantClick(currentPlant, currentPlantIndex)
+@@ -2910,7 +2911,7 @@
+                                     App.addNumToObject(App.pet.inventory.harvests, plant.name, amount);
+                                     App.displayConfirm(`
+                                             <div>${plant.getCSprite()}</div>
+-                                            <div>${plant.name}</div>
++                                            <div>${gardenLabel(plant.name)}</div>
+                                             <div>(x${amount})</div>
+                                         `, [
+                                         {
+@@ -2971,7 +2972,7 @@
+                             ] : [],
+                             onPlantClick: (plant, plantIndex) => {
+                                 const stage = plant.isDead ? 'wilted' : Plant.AGE_LABELS[plant.age];
+-                                return App.displayConfirm(`Are you sure you want to remove <b><span>${plant.name}</span> (<span>${stage}</span>)</b>?`, [
++                                return App.displayConfirm(`Are you sure you want to remove <b><span>${gardenLabel(plant.name)}</span> (<span>${gardenLabel(stage)}</span>)</b>?`, [
+                                     {
+                                         name: 'yes',
+                                         onclick: () => {
+@@ -3634,7 +3635,8 @@
+                                         amount += random(0, 2);
+                                     }
+                                     if(App.petDefinition.hasTrait('naturalChef')) amount *= 2;
+-                                    App.displayPopup(`${App.petNameHtml(App.petDefinition)} <br>made x${amount}<br> <b>${randomFoodName}</b>!`, 3000, () => {
++                                    const foodLabel = App.translateText(randomFoodName, { protectExactName: false });
++                                    App.displayPopup(`${App.petNameHtml(App.petDefinition)} <br>made x${amount}<br> <b>${foodLabel}</b>!`, 3000, () => {
+                                         end();
+                                         App.pet.playCheeringAnimation();
+                                         App.pet.stats.current_fun += random(10, 25);
+--- a/assets/vendor/pocket-companion/src/App.js
++++ b/assets/vendor/pocket-companion/src/App.js
+@@ -3420,10 +3420,10 @@
+ 
+         return `
+         ${harvestsToShow
+-            .map(
+-                (item) =>
+-                    `<div data-popup="${item.name} <div><b>x${item.amount}</b></div>" class="flex align-center flex-gap-05">${Plant.getCSprite(item.name)} <span><small>x</small>${item.amount}</span></div>`,
+-            )
++            .map((item) => {
++                const label = App.translateText(item.name, { protectExactName: false });
++                return `<div data-popup="${label} <div><b>x${item.amount}</b></div>" class="flex align-center flex-gap-05">${Plant.getCSprite(item.name)} <span><small>x</small>${item.amount}</span></div>`;
++            })
+             .join("")}
+         `;
+     },
+--- a/assets/vendor/pocket-companion/src/Plant.js
++++ b/assets/vendor/pocket-companion/src/Plant.js
+@@ -138,12 +138,13 @@
+         return App.definitions.plant[name];
+     }
+     static getCSprite(plantName, age = Plant.AGE.grown, className){
++        const label = App.translateText(plantName.toUpperCase(), { protectExactName: false });
+         return App.getGenericCSprite(
+             Plant.getDefinitionByName(plantName)?.sprite + age,
+             App.constants.PLANT_SPRITESHEET,
+             App.constants.PLANT_SPRITESHEET_DIMENSIONS,
+             className,
+-            `title="${plantName.toUpperCase()}"`
++            `title="${label}"`
+         );
+     }
+     static getPackCSprite(plantName, age, className){

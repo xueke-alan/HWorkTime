@@ -1,4 +1,9 @@
-import { catalog, type SpecialPose, type SpecialTrigger } from "./pet-catalog";
+import {
+  catalog,
+  type PetKind,
+  type SpecialPose,
+  type SpecialTrigger,
+} from "./pet-catalog";
 import { petPoseDuration } from "./pet-art";
 import type { PetCheckpoint, PetSide, TopPet } from "./pet-store";
 
@@ -24,11 +29,14 @@ export const opposite = (side: PetSide): PetSide =>
   side === "left" ? "right" : "left";
 const innerEdge = (side: PetSide) => (side === "left" ? 1 : 0);
 export const spriteSizes = { nano: 22, small: 36, medium: 48, large: 60 };
-const groundSpeedScale = 0.5;
+const groundSpeed = 0.5 / 24;
+export const petWalkSpeed = (type: PetKind) =>
+  catalog[type].speed * groundSpeed;
 
 interface Flight {
   to: PetSide;
   upper: boolean;
+  balanceLanding?: number;
   elapsed: number;
   duration: number;
   launch: Point;
@@ -64,6 +72,11 @@ const buttonHopMs = perchEndMs + jumpDownMs;
 const specialRestMs = 1100;
 const specialCooldownMs = 12000;
 const specialFallbackMs = 15000;
+const crossCooldownMs = 4500;
+const maxRoamGap = 96;
+const patrolGap = 8;
+const balanceIntervalMs = 1800;
+const minBalanceGain = 0.015;
 
 type SpecialEvent = Exclude<SpecialTrigger, "rest">;
 
@@ -75,6 +88,7 @@ interface SpecialPlayback {
 
 interface MovingPet extends PetCheckpoint {
   spec: TopPet;
+  savedSide: PetSide;
   elapsed: number;
   restDuration: number;
   special?: SpecialPlayback;
@@ -86,6 +100,7 @@ interface MovingPet extends PetCheckpoint {
   lastFetchAt: number;
   flight?: Flight;
   crossing?: boolean;
+  balanceLanding?: number;
   bubbleUntil: number;
   bubble: string;
   crossedAt: number;
@@ -106,6 +121,20 @@ interface Ball {
   duration: number;
   chaserId?: string;
 }
+
+interface RailLoad {
+  count: number;
+  width: number;
+}
+
+const petWidth = (pet: MovingPet) => spriteSizes[pet.spec.size] + patrolGap;
+const railWidth = (rail: Rail) =>
+  Math.max(
+    1,
+    rail.right -
+      rail.left +
+      (rail.upper ? rail.upper.right - rail.upper.left : 0),
+  );
 
 const clamp = (number: number, low = 0, high = 1) =>
   Math.max(low, Math.min(high, number));
@@ -280,13 +309,19 @@ function isRest(action: string) {
 
 export class PetScene {
   private pets = new Map<string, MovingPet>();
+  private paused = new Set<string>();
   private now = 0;
+  private nextBalanceAt = balanceIntervalMs;
   private ball?: Ball;
 
   constructor(
     private moved: (id: string, side: PetSide, state: PetCheckpoint) => void,
     private random = Math.random,
   ) {}
+
+  get hasBall() {
+    return this.ball !== undefined;
+  }
 
   setRoster(
     roster: readonly TopPet[],
@@ -302,17 +337,21 @@ export class PetScene {
         const slots = spec.side === "left" ? leftCount : rightCount;
         const existing = previous.get(spec.id);
         if (existing) {
+          // A save for one pet can arrive while another pet's move is still pending.
+          const side =
+            spec.side === existing.savedSide ? existing.spec.side : spec.side;
           if (
-            existing.spec.side !== spec.side ||
+            existing.spec.side !== side ||
             existing.spec.color !== spec.color ||
             existing.spec.size !== spec.size
           ) {
             existing.special = undefined;
             existing.specialEvent = undefined;
           }
-          if (existing.spec.side !== spec.side) {
+          if (existing.spec.side !== side) {
             existing.flight = undefined;
             existing.crossing = false;
+            existing.balanceLanding = undefined;
             existing.buttonHop = undefined;
             existing.edgeJump = undefined;
             existing.returningToHeader = false;
@@ -325,7 +364,8 @@ export class PetScene {
             existing.nextSpecialIndex = 0;
             this.setAction(existing, catalog[spec.type].start);
           }
-          existing.spec = spec;
+          existing.savedSide = spec.side;
+          existing.spec = { ...spec, side };
           return [spec.id, existing];
         }
         const resume = getResume(spec.id);
@@ -338,6 +378,7 @@ export class PetScene {
           spec.id,
           {
             spec,
+            savedSide: spec.side,
             action,
             elapsed: 0,
             restDuration:
@@ -359,10 +400,74 @@ export class PetScene {
         ];
       }),
     );
+    if (!this.pets.size) this.forgetBall();
+    for (const id of this.paused) {
+      if (!this.pets.has(id)) this.paused.delete(id);
+    }
     for (const pet of this.pets.values()) {
       if (pet.friendId && !this.pets.has(pet.friendId))
         pet.friendId = undefined;
     }
+  }
+
+  setPaused(id: string, paused: boolean) {
+    if (paused) this.paused.add(id);
+    else this.paused.delete(id);
+  }
+
+  sideOf(id: string) {
+    return this.pets.get(id)?.spec.side;
+  }
+
+  sizeOf(id: string) {
+    const pet = this.pets.get(id);
+    return pet && spriteSizes[pet.spec.size];
+  }
+
+  surfaceOf(id: string, rails: Rails) {
+    const pet = this.pets.get(id);
+    if (!pet) return;
+    const side = pet.spec.side;
+    const rail = rails[side];
+    const upper = !!(pet.upper && rail?.upper);
+    const surface = upper ? rail?.upper : rail;
+    return (
+      surface && {
+        side,
+        upper,
+        left: surface.left,
+        right: surface.right,
+        top: surface.top,
+      }
+    );
+  }
+
+  joinPatrol(
+    id: string,
+    side: PetSide,
+    x: number,
+    upper: boolean,
+    facing: -1 | 1,
+    rails: Rails,
+  ) {
+    const pet = this.pets.get(id);
+    const rail = rails[side];
+    const surface = upper ? rail?.upper : rail;
+    if (!pet || !surface) return;
+    const changedSide = pet.spec.side !== side;
+    pet.spec = { ...pet.spec, side };
+    pet.position = railPosition(surface, x, spriteSizes[pet.spec.size] / 2);
+    pet.upper = upper;
+    pet.flight = undefined;
+    pet.crossing = false;
+    pet.balanceLanding = undefined;
+    pet.buttonHop = undefined;
+    pet.edgeJump = undefined;
+    pet.returningToHeader = false;
+    pet.approachedButton = undefined;
+    pet.crossedAt = this.now;
+    this.setAction(pet, facing === 1 ? "walk-right" : "walk-left");
+    if (changedSide) this.moved(id, side, this.checkpoint(pet));
   }
 
   private showBubble(pet: MovingPet, text: string) {
@@ -372,8 +477,10 @@ export class PetScene {
 
   jump(id: string, rails: Rails) {
     const pet = this.pets.get(id);
-    if (!pet || pet.flight || !canCross(rails)) return false;
+    if (!pet || this.paused.has(id) || pet.flight || !canCross(rails))
+      return false;
     pet.crossing = true;
+    pet.balanceLanding = undefined;
     pet.special = undefined;
     pet.specialEvent = undefined;
     pet.patrolGoal = undefined;
@@ -397,15 +504,17 @@ export class PetScene {
     const inset = spriteSizes[pet.spec.size] / 2;
     const launch = groundPoint(pet, surface);
     const landing = pet.upper ? (target.upper ?? target) : target;
-    const end = horizontal(landing, innerEdge(to), inset);
+    const end = horizontal(landing, pet.balanceLanding ?? innerEdge(to), inset);
     pet.flight = {
       to,
       upper: !!pet.upper,
+      balanceLanding: pet.balanceLanding,
       elapsed: 0,
       duration: clamp(Math.abs(launch.x - end) / 0.9, 650, 1750),
       launch,
     };
     pet.crossing = false;
+    pet.balanceLanding = undefined;
     pet.returningToHeader = false;
     pet.facing = to === "right" ? 1 : -1;
   }
@@ -416,32 +525,46 @@ export class PetScene {
     aim?: { startX: number; endX: number },
   ) {
     const origin = rails[from];
-    if (!origin || !this.pets.size) return false;
+    if (this.ball || !origin) return false;
     const other = opposite(from);
     const target = rails[other];
+    const crossing = canCross(rails);
     const midpoint =
       target && (origin.left + origin.right + target.left + target.right) / 4;
     const directedAcross =
       aim &&
       midpoint !== undefined &&
       (from === "left" ? aim.endX >= midpoint : aim.endX <= midpoint);
-    const hasPetAcross = [...this.pets.values()].some(
-      (pet) => pet.spec.side === other,
-    );
+    const pets = [...this.pets.values()];
+    const hasPet = (side: PetSide) =>
+      pets.some(
+        (pet) =>
+          pet.spec.side === side &&
+          !this.paused.has(pet.spec.id) &&
+          catalog[pet.spec.type].speed,
+      );
+    const launchFrom =
+      !crossing && target && !hasPet(from) && hasPet(other) ? other : from;
     const to =
-      canCross(rails) && (aim ? directedAcross : hasPetAcross) ? other : from;
+      crossing && (aim ? directedAcross : hasPet(other)) ? other : launchFrom;
     const landing = rails[to]!;
     const ratio = (rail: Rail, x: number) =>
       clamp((x - rail.left - 6) / Math.max(1, rail.right - rail.left - 12));
-    this.ball = {
-      from,
+    const ball: Ball = {
+      from: launchFrom,
       to,
       elapsed: 0,
       start: aim ? ratio(origin, aim.startX) : from === "left" ? 0.2 : 0.8,
-      end: aim ? ratio(landing, aim.endX) : to === "left" ? 0.25 : 0.75,
-      duration: from === to ? 630 : 970,
+      end: aim
+        ? ratio(launchFrom === from ? landing : origin, aim.endX)
+        : to === "left"
+          ? 0.25
+          : 0.75,
+      duration: launchFrom === to ? 630 : 970,
     };
-    this.assignBallChaser(rails, this.ball);
+    this.assignBallChaser(rails, ball);
+    if (!ball.chaserId) return false;
+    this.ball = ball;
     return true;
   }
 
@@ -452,6 +575,7 @@ export class PetScene {
   private canFetch(pet: MovingPet | undefined, rails: Rails, ball: Ball) {
     return (
       !!pet &&
+      !this.paused.has(pet.spec.id) &&
       !!catalog[pet.spec.type].speed &&
       !!rails[pet.spec.side] &&
       (pet.spec.side === ball.to || canCross(rails))
@@ -468,7 +592,7 @@ export class PetScene {
       const rail = rails[pet.spec.side]!;
       const surface = pet.upper ? (rail.upper ?? rail) : rail;
       const x = groundPoint(pet, surface).x;
-      const speed = (catalog[pet.spec.type].speed * groundSpeedScale) / 24;
+      const speed = petWalkSpeed(pet.spec.type);
       const across = pet.spec.side !== ball.to;
       const crossingX = across
         ? horizontal(
@@ -525,12 +649,17 @@ export class PetScene {
   ) {
     const occupants: { x: number; radius: number }[] = [];
     for (const other of this.pets.values()) {
-      if (other === pet || other.buttonHop) continue;
+      if (other === pet || other.buttonHop || this.paused.has(other.spec.id))
+        continue;
       const radius = spriteSizes[other.spec.size] / 2;
       if (other.flight) {
         if (other.flight.to === side && other.flight.upper === upper)
           occupants.push({
-            x: horizontal(rail, innerEdge(side), radius),
+            x: horizontal(
+              rail,
+              other.flight.balanceLanding ?? innerEdge(side),
+              radius,
+            ),
             radius,
           });
       } else if (
@@ -655,6 +784,204 @@ export class PetScene {
     const action = `${moving}-${goal < x ? "left" : "right"}`;
     if (pet.action !== action) this.setAction(pet, action);
     pet.patrolGoal = railPosition(rail, goal, radius);
+  }
+
+  private canSteerPatrol(pet: MovingPet) {
+    return (
+      !this.paused.has(pet.spec.id) &&
+      !!catalog[pet.spec.type].speed &&
+      !pet.flight &&
+      !pet.crossing &&
+      !pet.buttonHop &&
+      !pet.edgeJump &&
+      !pet.returningToHeader &&
+      !pet.special &&
+      !wallHeights[pet.action] &&
+      pet.action !== "land" &&
+      pet.action !== "idle-with-ball" &&
+      !this.isChasingBall(pet)
+    );
+  }
+
+  private spacingGoals(rails: Rails) {
+    const goals = new Map<MovingPet, number>();
+    for (const side of ["left", "right"] as const) {
+      const rail = rails[side];
+      if (!rail) continue;
+      for (const surface of [rail, rail.upper]) {
+        if (!surface) continue;
+        const occupants = [...this.pets.values()]
+          .filter(
+            (pet) =>
+              pet.spec.side === side &&
+              (pet.upper ? (rail.upper ?? rail) : rail) === surface &&
+              this.canSteerPatrol(pet),
+          )
+          .map((pet) => ({
+            pet,
+            x: groundPoint(pet, surface).x,
+            radius: spriteSizes[pet.spec.size] / 2,
+          }))
+          .sort(
+            (a, b) => a.x - b.x || a.pet.spec.id.localeCompare(b.pet.spec.id),
+          );
+        for (let start = 0; start < occupants.length;) {
+          let end = start + 1;
+          let span = 0;
+          while (end < occupants.length) {
+            const before = occupants[end - 1];
+            const after = occupants[end];
+            const clearance = before.radius + after.radius;
+            if (after.x - before.x >= clearance + patrolGap / 2) break;
+            span += clearance + patrolGap;
+            end++;
+          }
+          if (span) {
+            const first = occupants[start];
+            const last = occupants[end - 1];
+            const min = surface.left + first.radius;
+            const max = Math.max(min, surface.right - last.radius);
+            const spread = Math.min(span, max - min);
+            const settled = occupants
+              .slice(start, end)
+              .find(
+                ({ pet }) => isRest(pet.action) && pet.elapsed >= specialRestMs,
+              );
+            let x = clamp((first.x + last.x - spread) / 2, min, max - spread);
+            let othersCanYield = false;
+            for (let i = start; i < end; i++) {
+              const { pet, radius, x: current } = occupants[i];
+              const goal = railPosition(surface, x, radius);
+              if (Math.abs(goal - pet.position) > 0.0001) goals.set(pet, goal);
+              if (
+                settled &&
+                pet !== settled.pet &&
+                Math.abs(horizontal(surface, goal, radius) - settled.x) >
+                  Math.abs(current - settled.x) + 1
+              )
+                othersCanYield = true;
+              if (i + 1 < end)
+                x +=
+                  ((radius + occupants[i + 1].radius + patrolGap) * spread) /
+                  span;
+            }
+            if (settled && othersCanYield) goals.delete(settled.pet);
+          }
+          start = end;
+        }
+      }
+    }
+    return goals;
+  }
+
+  private railLoads(): Record<PetSide, RailLoad> {
+    const loads = {
+      left: { count: 0, width: 0 },
+      right: { count: 0, width: 0 },
+    };
+    for (const pet of this.pets.values()) {
+      if (this.paused.has(pet.spec.id)) continue;
+      const side =
+        pet.flight?.to ??
+        (pet.crossing ? opposite(pet.spec.side) : pet.spec.side);
+      loads[side].count++;
+      loads[side].width += petWidth(pet);
+    }
+    return loads;
+  }
+
+  private roomGained(
+    pet: MovingPet,
+    rails: Rails,
+    loads: Record<PetSide, RailLoad>,
+  ) {
+    const side = pet.spec.side;
+    const other = opposite(side);
+    const here = railWidth(rails[side]!);
+    const there = railWidth(rails[other]!);
+    const before = loads[side].width / here - loads[other].width / there;
+    const after = before - petWidth(pet) * (1 / here + 1 / there);
+    return Math.abs(before) - Math.abs(after);
+  }
+
+  private canLandAcross(pet: MovingPet, rails: Rails) {
+    const side = opposite(pet.spec.side);
+    const rail = rails[side]!;
+    const upper = !!(pet.upper && rail.upper);
+    const surface = upper ? rail.upper! : rail;
+    const landing = horizontal(
+      surface,
+      innerEdge(side),
+      spriteSizes[pet.spec.size] / 2,
+    );
+    return this.hasLandingSpace(pet, surface, side, upper, landing);
+  }
+
+  private findBalanceLanding(pet: MovingPet, rails: Rails) {
+    const side = opposite(pet.spec.side);
+    const rail = rails[side]!;
+    const upper = !!(pet.upper && rail.upper);
+    const surface = upper ? rail.upper! : rail;
+    const inset = spriteSizes[pet.spec.size] / 2;
+    const start = horizontal(surface, innerEdge(side), inset);
+    for (const distance of [0, 48, 96, 144]) {
+      const position = railPosition(
+        surface,
+        start + (side === "left" ? -distance : distance),
+        inset,
+      );
+      if (
+        this.hasLandingSpace(
+          pet,
+          surface,
+          side,
+          upper,
+          horizontal(surface, position, inset),
+        )
+      )
+        return position;
+    }
+  }
+
+  private balancePatrol(rails: Rails) {
+    if (
+      this.now < this.nextBalanceAt ||
+      !canCross(rails) ||
+      rails.right!.left - rails.left!.right > maxRoamGap
+    )
+      return;
+    this.nextBalanceAt = this.now + balanceIntervalMs;
+    if (
+      this.ball ||
+      [...this.pets.values()].some((pet) => pet.crossing || pet.flight)
+    )
+      return;
+    const loads = this.railLoads();
+    let candidate: { pet: MovingPet; landing: number } | undefined;
+    let best = 0;
+    for (const pet of this.pets.values()) {
+      if (
+        loads[pet.spec.side].count < 2 ||
+        !this.canSteerPatrol(pet) ||
+        this.now - pet.crossedAt < crossCooldownMs ||
+        this.now < pet.nextCrossAttempt
+      )
+        continue;
+      const gain = this.roomGained(pet, rails, loads);
+      if (gain <= minBalanceGain) continue;
+      const landing = this.findBalanceLanding(pet, rails);
+      if (landing === undefined) continue;
+      const side = pet.spec.side;
+      const rail = rails[side]!;
+      const distance =
+        Math.abs(pet.position - innerEdge(side)) * (rail.right - rail.left);
+      const score = gain / (1 + distance / 300);
+      if (score <= best) continue;
+      candidate = { pet, landing };
+      best = score;
+    }
+    if (candidate && this.jump(candidate.pet.spec.id, rails))
+      candidate.pet.balanceLanding = candidate.landing;
   }
 
   private restAfterPatrol(pet: MovingPet) {
@@ -801,26 +1128,20 @@ export class PetScene {
       !canCross(rails) ||
       this.isChasingBall(pet) ||
       this.now < pet.nextCrossAttempt ||
-      this.now - pet.crossedAt < 4500
+      this.now - pet.crossedAt < crossCooldownMs
     )
       return false;
     const left = rails.left!;
     const right = rails.right!;
     const side = opposite(pet.spec.side);
-    const target = rails[side]!;
-    const upper = !!pet.upper && !!target.upper;
-    const surface = upper ? target.upper! : target;
-    const landing = horizontal(
-      surface,
-      innerEdge(side),
-      spriteSizes[pet.spec.size] / 2,
-    );
+    const loads = this.railLoads();
     return (
-      right.left - left.right <= 96 &&
+      right.left - left.right <= maxRoamGap &&
       (pet.spec.side === "left"
         ? left.right - x <= 64
         : x - right.left <= 64) &&
-      this.hasLandingSpace(pet, surface, side, upper, landing)
+      (!loads[side].count || this.roomGained(pet, rails, loads) >= 0) &&
+      this.canLandAcross(pet, rails)
     );
   }
 
@@ -990,13 +1311,12 @@ export class PetScene {
 
   advance(delta: number, rails: Rails) {
     this.now += delta;
-    if (this.ball) {
+    if (this.ball && !this.paused.has(this.ball.chaserId ?? "")) {
       this.ball.elapsed += delta;
       if (
         !rails[this.ball.from] ||
         !rails[this.ball.to] ||
-        (this.ball.from !== this.ball.to && !canCross(rails)) ||
-        this.ball.elapsed > 12000
+        (this.ball.from !== this.ball.to && !canCross(rails))
       )
         this.forgetBall();
       else if (
@@ -1005,24 +1325,32 @@ export class PetScene {
           rails,
           this.ball,
         )
-      )
+      ) {
         this.assignBallChaser(rails, this.ball);
+        if (!this.ball.chaserId) this.forgetBall();
+      }
     }
 
     const canTransfer = canCross(rails);
+    this.balancePatrol(rails);
+    const spacing = this.spacingGoals(rails);
     for (const pet of this.pets.values()) {
+      if (this.paused.has(pet.spec.id)) continue;
       const rail = rails[pet.spec.side];
-      if (!canTransfer) pet.crossing = false;
+      if (!canTransfer) {
+        pet.crossing = false;
+        pet.balanceLanding = undefined;
+      }
       if (pet.flight) {
         pet.flight.elapsed += delta;
         if (!canTransfer) pet.flight = undefined;
         else if (pet.flight.elapsed >= pet.flight.duration) {
-          const { to, upper } = pet.flight;
+          const { to, upper, balanceLanding } = pet.flight;
           pet.flight = undefined;
           pet.approachedButton = undefined;
           pet.spec = { ...pet.spec, side: to };
           pet.upper = upper && !!rails[to]?.upper;
-          pet.position = innerEdge(to);
+          pet.position = balanceLanding ?? innerEdge(to);
           pet.crossedAt = this.now;
           this.setAction(pet, "land", "land");
           this.moved(pet.spec.id, to, this.checkpoint(pet));
@@ -1061,16 +1389,25 @@ export class PetScene {
       }
       const surface = pet.upper ? (rail.upper ?? rail) : rail;
       const stride =
-        (groundSpeedScale * delta) /
-        Math.max(1, surface.right - surface.left - inset * 2) /
-        24;
+        (groundSpeed * delta) /
+        Math.max(1, surface.right - surface.left - inset * 2);
       const step = definition.speed * stride;
       if (pet.crossing) {
         const target = rails[opposite(pet.spec.side)]!;
         this.advanceCrossing(pet, rail, surface, target, step || 3 * stride);
         continue;
       }
-      const friend = pet.friendId ? this.pets.get(pet.friendId) : undefined;
+      const nearbyGoal = spacing.get(pet);
+      if (nearbyGoal !== undefined && step) {
+        pet.patrolGoal = undefined;
+        pet.nextPatrolCheck = this.now + 300;
+        this.walkTo(pet, nearbyGoal, step);
+        continue;
+      }
+      const friend =
+        pet.friendId && !this.paused.has(pet.friendId)
+          ? this.pets.get(pet.friendId)
+          : undefined;
       const ball = this.isChasingBall(pet) ? this.ball : undefined;
       if (step && pet.upper && pet.returningToHeader) {
         this.returnToHeader(pet, rail, surface, step);
@@ -1088,7 +1425,7 @@ export class PetScene {
         }
         const following =
           friend &&
-          (friend.flight ||
+          ((friend.flight && friend.flight.balanceLanding === undefined) ||
             (!friend.edgeJump &&
               !friend.buttonHop &&
               friend.spec.side === pet.spec.side &&
@@ -1184,6 +1521,7 @@ export class PetScene {
       const lonely = [...this.pets.values()]
         .filter(
           (pet) =>
+            !this.paused.has(pet.spec.id) &&
             !pet.friendId &&
             !pet.flight &&
             !pet.buttonHop &&
@@ -1267,7 +1605,11 @@ export class PetScene {
     if (flight && target) {
       const progress = clamp(flight.elapsed / flight.duration);
       const land = {
-        x: horizontal(target, innerEdge(flight.to), size / 2),
+        x: horizontal(
+          target,
+          flight.balanceLanding ?? innerEdge(flight.to),
+          size / 2,
+        ),
         y: target.top,
       };
       const height = clamp(Math.abs(land.x - flight.launch.x) / 8, 14, 32);

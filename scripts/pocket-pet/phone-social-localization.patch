@@ -1,0 +1,156 @@
+--- a/assets/vendor/pocket-companion/src/App.js
++++ b/assets/vendor/pocket-companion/src/App.js
+@@ -2660,7 +2660,9 @@
+                             {
+                                 componentType: "span",
+                                 className: "ellipsis",
+-                                innerHTML: item.name,
++                                 innerHTML: App.translateText(item.name, {
++                                     protectExactName: false,
++                                 }),
+                             },
+                         ],
+                     })),
+--- a/assets/vendor/pocket-companion/src/app/handlers.js
++++ b/assets/vendor/pocket-companion/src/app/handlers.js
+@@ -473,13 +473,15 @@
+             );
+         }
+ 
++        const newsText = (copy) =>
++            App.translateText(String(copy), { protectExactName: false });
+         const salesDaySection = !App.isSalesDay()
+             ? ""
+             : `
+                 <div>
+-                    <b style="color: orangered;">Discount Day!</b>
++                    <b style="color: orangered;">${newsText("Discount Day!")}</b>
+                     <br>
+-                    Local shops are slashing prices for today only. Don't miss out on huge savings! Check them out and save big!
++                    ${newsText("Local shops are slashing prices for today only. Don't miss out on huge savings! Check them out and save big!")}
+                     <br><br><br>
+                 </div>
+             `;
+@@ -488,12 +490,12 @@
+             ? ""
+             : `
+                 <div>
+-                    <b style="color: darkgreen;">Happy Xmas!</b>
++                    <b style="color: darkgreen;">${newsText("Happy Xmas!")}</b>
+                     <br>
+-                    DayMail sends you warm holiday wishes and a joyous New Year!
++                    ${newsText("DayMail sends you warm holiday wishes and a joyous New Year!")}
+                     <br><br>
+                     <small>
+-                        During xmas, you'll receive 2x rewards from opening mission chests, so don't forget to check them out!
++                        ${newsText("During xmas, you'll receive 2x rewards from opening mission chests, so don't forget to check them out!")}
+                     </small>
+                     <br><br><br>
+                 </div>
+@@ -506,10 +508,10 @@
+             <div style="text-align: left;" class="inner-padding">
+                 ${christmasSection}
+                 ${salesDaySection}
+-                <b>${headline}</b>
++                <b>${newsText(headline)}</b>
+                 <hr style="background: #0000003d; display: none">
+                 <br><br>
+-                <span>${text}</span>
++                <span>${newsText(text)}</span>
+                 <br>
+                 </div>
+             <button style="margin: 10px; margin-top: 10px; flex: 1" class="generic-btn stylized back-btn news-close">Ok</button>
+@@ -5468,6 +5470,7 @@
+         if (!App.temp.seenSocialMediaPosts) {
+             App.temp.seenSocialMediaPosts = 0;
+         }
++        const socialText = (text) => App.translateText(text, { protectExactName: false });
+         const displayName = (pet) => {
+             const label = document.createElement("span");
+             label.setAttribute("translate", "no");
+@@ -5481,7 +5484,7 @@
+ 
+             if (App.temp.seenSocialMediaPosts >= 12 && !isSelfPost) {
+                 return App.displayPopup(
+-                    "There are no more social media posts, comeback later!",
++                    socialText("There are no more social media posts, comeback later!"),
+                 );
+             }
+ 
+@@ -5603,7 +5606,7 @@
+                 }
+             }
+             postText.setAttribute("translate", "no");
+-            postText.textContent = App.translateText(caption, { protectExactName: false });
++            postText.textContent = socialText(caption);
+         }
+ 
+         const showRandomPost = () => {
+@@ -5630,7 +5633,7 @@
+ 
+         App.displayList([
+             {
+-                name: "make post",
++                name: socialText("make post"),
+                 onclick: () => {
+                     App.petDefinition.stats.current_fun += random(1, 5);
+                     App.pet.stats.current_expression += 0.5;
+@@ -5639,14 +5642,14 @@
+                 },
+             },
+             {
+-                name: "explore posts",
++                name: socialText("explore posts"),
+                 onclick: () => {
+                     showRandomPost();
+                     return true;
+                 },
+             },
+             {
+-                name: "find friends",
++                name: socialText("find friends"),
+                 onclick: () => {
+                     const seed = App.getDayId(true);
+                     let potentialFriends = new Array(8)
+@@ -5732,12 +5735,12 @@
+                 },
+             },
+             {
+-                name: `send message`,
++                name: socialText("send message"),
+                 onclick: () => {
+                     App.handlers.open_friends_list((friendDef) => {
+                         if (friendDef.sentMessage) {
+                             App.displayPopup(
+-                                `${App.petNameHtml(App.petDefinition)} shouldn't spam ${App.petNameHtml(friendDef)}'s inbox!`,
++                                App.formatPetDialog`${App.petDefinition} shouldn't spam ${friendDef}'s inbox!`,
+                                 3000,
+                             );
+                             return;
+@@ -6623,6 +6626,8 @@
+     ) {
+         if (!friendDef) return;
+ 
++        const callQuote = (text) =>
++            `<q>${App.translateText(text, { protectExactName: false })}</q>`;
+         const getCallConfig = () => {
+             let screenContent = UIComponent.PetDefMessageHead({
+                 friendDef,
+@@ -6636,7 +6641,7 @@
+                         "mall",
+                         "game center",
+                     ]);
+-                    screenContent += `<q>Do you want to go hang out at the ${hangOutLocation}?</q>`;
++                    screenContent += callQuote(`Do you want to go hang out at the ${hangOutLocation}?`);
+                     onAccept = () => {
+                         let hangOutScene = App.scene.park;
+                         if (hangOutLocation === "mall")
+@@ -6651,7 +6656,7 @@
+                     };
+                     break;
+                 default:
+-                    screenContent += `<q>Can I come over to hang out?</q>`;
++                    screenContent += callQuote("Can I come over to hang out?");
+                     onAccept = () => {
+                         Activities.talkingSequence({
+                             isPlayerHost: true,

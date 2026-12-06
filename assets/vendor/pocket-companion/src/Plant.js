@@ -138,12 +138,13 @@ class Plant {
         return App.definitions.plant[name];
     }
     static getCSprite(plantName, age = Plant.AGE.grown, className){
+        const label = App.translateText(plantName.toUpperCase(), { protectExactName: false });
         return App.getGenericCSprite(
             Plant.getDefinitionByName(plantName)?.sprite + age,
             App.constants.PLANT_SPRITESHEET,
             App.constants.PLANT_SPRITESHEET_DIMENSIONS,
             className,
-            `title="${plantName.toUpperCase()}"`
+            `title="${label}"`
         );
     }
     static getPackCSprite(plantName, age, className){

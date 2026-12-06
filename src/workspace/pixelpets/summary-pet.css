@@ -25,6 +25,10 @@ body .summary-pet .summary-pet-trigger {
   pointer-events: none;
 }
 
+body .summary-pet .summary-pet-trigger[data-species="cat"] {
+  pointer-events: auto;
+}
+
 body .summary-pet .summary-pet-placement {
   position: absolute;
   inset: 0;

@@ -1,0 +1,69 @@
+--- a/assets/vendor/pocket-companion/src/Activities.js
++++ b/assets/vendor/pocket-companion/src/Activities.js
+@@ -5077,12 +5077,13 @@
+         }
+         const isAccessoryNew = !App.pet.inventory.accessory[randomAccessory];
+         App.pet.inventory.accessory[randomAccessory] = true;
++        const accessoryLabel = App.translateText(randomAccessory, { protectExactName: false });
+         App.displayPopup(`
+             <small>Gift</small>
+             <div class="pulse">
+                 ${App.getAccessoryCSprite(randomAccessory)}
+             </div>
+-            <div>${randomAccessory}${isAccessoryNew ? App.getBadge('New!') : ''}</div>
++            <div>${accessoryLabel}${isAccessoryNew ? App.getBadge('New!') : ''}</div>
+             <div>
+                 <small>Accessory</small>
+             </div>
+--- a/assets/vendor/pocket-companion/src/app/handlers.js
++++ b/assets/vendor/pocket-companion/src/app/handlers.js
+@@ -757,7 +757,7 @@
+                     },
+                 },
+                 {
+-                    name: `accessories`,
++                    name: App.translateText("accessories", { protectExactName: false }),
+                     onclick: () => {
+                         App.handlers.open_accessory_list();
+                         return true;
+@@ -3851,6 +3851,12 @@
+             const label = App.translateText(accessoryName.toUpperCase(), {
+                 protectExactName: false,
+             });
++            const status = buyMode
++                ? (owned ? "OWNED" : `$${price}`)
++                : (equipped ? "EQUIPPED" : "NOT EQUIPPED");
++            const statusLabel = App.translateText(status, {
++                protectExactName: false,
++            });
+ 
+             list.push({
+                 isNew: !!current.isNew,
+@@ -3858,17 +3864,7 @@
+                 name: `
+                         ${accessoryIcon}
+                         ${label}
+-                        <b>
+-                        ${
+-                            buyMode
+-                                ? owned
+-                                    ? "OWNED"
+-                                    : `$${price}`
+-                                : equipped
+-                                  ? "EQUIPPED"
+-                                  : "NOT EQUIPPED"
+-                        }
+-                        </b>
++                        <b>${statusLabel}</b>
+                         ${current.isNew ? App.getBadge("new!") : ""}
+                     `,
+                 onclick: (btn, list) => {
+@@ -4977,7 +4973,7 @@
+                                         },
+                                     },
+                                     {
+-                                        name: `Accessories`,
++                                        name: actionLabel("Accessories"),
+                                         onclick: () => {
+                                             return App.handlers.open_accessory_list(
+                                                 {

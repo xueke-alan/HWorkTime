@@ -1,0 +1,285 @@
+--- a/assets/vendor/pocket-companion/src/App.js
++++ b/assets/vendor/pocket-companion/src/App.js
+@@ -2939,8 +2939,10 @@
+         cancelBtn.innerHTML =
+             options?.cancel ||
+             /* '<i class="fa-solid fa-arrow-left"></i>' || */ '<i class="fa-solid fa-arrow-left"></i>';
+-        acceptBtn.innerHTML = options?.accept || "Accept";
+-        const defaultAcceptButtonLabel = acceptBtn.innerHTML;
++        const defaultAcceptButtonLabel = App.translateText(
++            options?.accept || "Accept",
++            { protectExactName: false },
++        );
+ 
+         list.getCurrentIndex = () => currentIndex;
+ 
+@@ -2962,7 +2964,9 @@
+                 "slider-item" + (item.class ? item.class : "");
+             itemContent.innerHTML = item.name;
+             itemContent.setAttribute("data-index", currentIndex);
+-            acceptBtn.innerHTML = item.acceptLabel || defaultAcceptButtonLabel;
++            acceptBtn.innerHTML = item.acceptLabel
++                ? App.translateText(item.acceptLabel, { protectExactName: false })
++                : defaultAcceptButtonLabel;
+             acceptBtn.disabled = item.disabled;
+             acceptBtn.onclick = () => {
+                 let result = item.onclick(itemContent, list);
+@@ -4029,7 +4033,11 @@
+         let finalAmount = amount;
+ 
+         if (App.pet.stats.gold < finalAmount) {
+-            App.displayPopup(`Don't have enough money!`);
++            App.displayPopup(
++                App.translateText("Don't have enough money!", {
++                    protectExactName: false,
++                }),
++            );
+             return false;
+         }
+ 
+--- a/assets/vendor/pocket-companion/src/Definitions.js
++++ b/assets/vendor/pocket-companion/src/Definitions.js
+@@ -1114,7 +1114,7 @@
+                         App.pet.playCheeringAnimationIfTrue(wasGhost, () => {
+                             App.toggleGameplayControls(true);
+                             if(wasGhost){
+-                                    App.displayPopup(`${App.petDefinition.name} is no longer an immortal!`);
++                                    App.displayPopup(`${App.petNameHtml(App.petDefinition)} is no longer an immortal!`);
+                             } else {
+                                     App.displayPopup(`Nothing happened!`);
+                                 }
+--- a/assets/vendor/pocket-companion/src/app/handlers.js
++++ b/assets/vendor/pocket-companion/src/app/handlers.js
+@@ -1985,7 +1985,8 @@
+ 
+         /* bugs out with negative values */
+ 
+-        const list = UI.genericListContainer(null, foodName);
++        const label = App.translateText(foodName, { protectExactName: false });
++        const list = UI.genericListContainer(null, label);
+         const content = UI.empty();
+         content.innerHTML = `
+             <div class="inner-padding b-radius-10 m surface-stylized">
+@@ -2225,6 +2226,12 @@
+             if (salesDay) price = Math.round(price / 2);
+ 
+             const foodIcon = App.getFoodCSprite(current.sprite);
++            const name = food.toUpperCase();
++            const count = ownedAmount > 0 ? ownedAmount : !current.price ? "∞" : 0;
++            const label = App.translateText(name, { protectExactName: false });
++            const stockLabel = App.translateText(`${name} (x${count})`, {
++                protectExactName: false,
++            });
+ 
+             const isFavorite = App.petDefinition.isFavorite(
+                 current.sprite,
+@@ -2237,13 +2244,12 @@
+                 foodName: food,
+                 price,
+                 icon: foodIcon,
+-                shortName: `<div class="icon">${foodIcon}</div> <span class="ellipsis">${food.toUpperCase()}</span>  ${isFavorite ? App.getBadge(App.getIcon("heart", true)) : ""}`,
++                shortName: `<div class="icon">${foodIcon}</div> <span class="ellipsis">${label}</span>  ${isFavorite ? App.getBadge(App.getIcon("heart", true)) : ""}`,
+                 name: `
+                         ${foodIcon}
+                         ${current.cookableOnly ? "★ " : ""}
+                         ${isFavorite ? App.getFavoriteItemUI() : ""}
+-                        ${food.toUpperCase()}
+-                        (x${ownedAmount > 0 ? ownedAmount : !current.price ? "∞" : 0})
++                        ${stockLabel}
+                         ${
+                             isOutOfStock
+                                 ? `<b class="red-label">OUT OF STOCK</b>`
+@@ -2400,12 +2406,13 @@
+         );
+         for (let plant of Object.keys(App.definitions.plant)) {
+             let current = App.definitions.plant[plant];
++            const ownedAmount = App.pet.inventory.seeds[plant];
+ 
+             // buy mode and is free
+             if (buyMode && current.price == 0) continue;
+ 
+             // check if current pet has this seed on its inventory
+-            if (current.price && !App.pet.inventory.seeds[plant] && !buyMode) {
++            if (current.price && !ownedAmount && !buyMode) {
+                 continue;
+             }
+ 
+@@ -2421,14 +2428,19 @@
+                 Plant.AGE.grown,
+                 "seed-pack",
+             );
++            const name = plant.toUpperCase();
++            const count = ownedAmount > 0 ? ownedAmount : current.price ? 0 : "∞";
++            const label = App.translateText(name, { protectExactName: false });
++            const stockLabel = App.translateText(`${name} seeds (x${count})`, {
++                protectExactName: false,
++            });
+ 
+             list.push({
+                 disabled: isOutOfStock,
+-                shortName: `<div class="icon">${Plant.getCSprite(plant, Plant.AGE.grown)}</div> <span class="ellipsis">${plant.toUpperCase()}</span>`,
++                shortName: `<div class="icon">${Plant.getCSprite(plant, Plant.AGE.grown)}</div> <span class="ellipsis">${label}</span>`,
+                 name: `
+                         ${plantIcon}
+-                        ${plant.toUpperCase()} seeds
+-                        (x${App.pet.inventory.seeds[plant] > 0 ? App.pet.inventory.seeds[plant] : !current.price ? "∞" : 0})
++                        ${stockLabel}
+                         ${
+                             isOutOfStock
+                                 ? `<b class="red-label">OUT OF STOCK</b>`
+@@ -2644,6 +2656,10 @@
+                                                     ${food.cookableOnly ? App.getBadge("★", "gold") : ""}
+                                                 `,
+                                                 onclick: () => {
++                                                    const foodLabel =
++                                                        App.translateText(food.name, {
++                                                            protectExactName: false,
++                                                        });
+                                                     const maxBatchCookingAmount =
+                                                         getMinOwnedIngredients(
+                                                             food.ingredients,
+@@ -2712,10 +2728,14 @@
+                                                                     name: `<span class="icon">${App.getFoodCSprite(food.sprite)}</span> <span class="mr-auto">Cook</span> x<span id="cook-amount">${currentCookAmount}</span>`,
+                                                                     onclick:
+                                                                         () => {
++                                                                            const label = `${food.cookableOnly ? "★ " : ""}${foodLabel}`;
++                                                                            const question = App.translateText(
++                                                                                `Cook <div>${App.getFoodCSprite(food.sprite)}</div> <b>${label}</b> <span>x${currentCookAmount}</span>?`,
++                                                                            );
+                                                                             const confirm =
+                                                                                 App.displayConfirm(
+                                                                                     `
+-                                                                    Cook <div>${App.getFoodCSprite(food.sprite)}</div> <b>${food.cookableOnly ? "★ " : ""}${food.name}</b> <span>x${currentCookAmount}</span>?
++                                                                    ${question}
+                                                                     <button id="effects" style="display: none; position: absolute; bottom: 0; right: 0" class="generic-btn stylized"><b>effects</b></button>
+                                                                 `,
+                                                                                     [
+@@ -2809,7 +2829,7 @@
+                                                                 },
+                                                             ],
+                                                             null,
+-                                                            food.name,
++                                                            foodLabel,
+                                                         );
+                                                     return true;
+                                                 },
+@@ -3242,13 +3262,19 @@
+             if (salesDay) price = Math.round(price / 2);
+ 
+             const iconElement = App.getItemCSprite(current.sprite);
++            const name = item.toUpperCase();
++            const label = App.translateText(name, { protectExactName: false });
++            const stockLabel = App.translateText(
++                `${name} (x${App.pet.inventory.item[item] || 0})`,
++                { protectExactName: false },
++            );
+ 
+             list.push({
+                 isNew: !!current.isNew,
+-                shortName: `<div class="icon">${iconElement}</div> <span class="ellipsis">${item.toUpperCase()}</span>`,
++                shortName: `<div class="icon">${iconElement}</div> <span class="ellipsis">${label}</span>`,
+                 name: `
+                         ${iconElement}
+-                        ${item.toUpperCase()} (x${App.pet.inventory.item[item] || 0})
++                        ${stockLabel}
+                         <b>${buyMode ? `$${price}` : ""}</b>
+                         ${current.isNew ? App.getBadge("new!") : ""}
+                     `,
+@@ -3312,11 +3338,16 @@
+             if (App.pet.inventory.harvests[name] > 0)
+                 App.pet.inventory.harvests[name] -= 1;
+         };
++        const craftableLabel = (name, type) =>
++            App.translateText(name, {
++                context: type === "room" ? "room" : undefined,
++                protectExactName: false,
++            });
+ 
+         const getCraftableUIDef = (current, type, owned) => ({
+             current,
+             isNew: !!current.isNew,
+-            shortName: `<span class="ellipsis">${current.name.toUpperCase()}</span>`,
++            shortName: `<span class="ellipsis">${craftableLabel(current.name.toUpperCase(), type)}</span>`,
+             name: `
+                     ${
+                         current.icon ??
+@@ -3325,8 +3356,8 @@
+                             align-self: center;
+                         " src="${App.checkResourceOverride(current.image)}"></img>`
+                     }
+-                    ${current.name.toUpperCase()}
+-                    <small>${type}</small>
++                    ${craftableLabel(current.name.toUpperCase(), type)}
++                    <small>${App.translateText(type, { protectExactName: false })}</small>
+                     <b class="flex-center flex-dir-row">
+                     ${
+                         owned
+@@ -3359,7 +3390,7 @@
+                     removeOneHarvestFromInventory(ingredient),
+                 );
+ 
+-                App.displayPopup(`Crafted x1 <b>${current.name}</b>!`);
++                App.displayPopup(`Crafted x1 <b>${craftableLabel(current.name, type)}</b>!`);
+ 
+                 switch (type) {
+                     case "room":
+@@ -3658,13 +3689,16 @@
+             };
+ 
+             const accessoryIcon = App.getAccessoryCSprite(accessoryName);
++            const label = App.translateText(accessoryName.toUpperCase(), {
++                protectExactName: false,
++            });
+ 
+             list.push({
+                 isNew: !!current.isNew,
+-                shortName: `<span class="ellipsis">${accessoryName.toUpperCase()}</span>`,
++                shortName: `<span class="ellipsis">${label}</span>`,
+                 name: `
+                         ${accessoryIcon}
+-                        ${accessoryName.toUpperCase()}
++                        ${label}
+                         <b>
+                         ${
+                             buyMode
+@@ -3777,9 +3811,12 @@
+             };
+ 
+             const image = App.checkResourceOverride(current.image);
++            const label = App.translateText(current.name.toUpperCase(), {
++                protectExactName: false,
++            });
+             const name = `
+                 <img style="min-height: 64px; object-fit: contain;" src="${image}"></img>
+-                ${current.name.toUpperCase()}
++                ${label}
+                 <b>
+                 ${owned ? "OWNED" : `$${price}`}
+                 </b>
+@@ -3788,7 +3825,7 @@
+ 
+             list.push({
+                 isNew: !!current.isNew,
+-                shortName: `<span class="ellipsis">${current.name.toUpperCase()}</span>`,
++                shortName: `<span class="ellipsis">${label}</span>`,
+                 name,
+                 onclick: (btn, list) => {
+                     if (owned)
+@@ -4120,12 +4157,15 @@
+                 }),
+             ];
+             const allItems = [...itemDefs].map((current) => {
++                const label = App.translateText(current.name.toUpperCase(), {
++                    protectExactName: false,
++                });
+                 return {
+                     ...current,
+-                    shortName: `<div class="icon">${current.icon}</div> <span class="ellipsis">${current.name?.toUpperCase()}</span>`,
++                    shortName: `<div class="icon">${current.icon}</div> <span class="ellipsis">${label}</span>`,
+                     name: `
+                             ${current.icon}
+-                            <span>${current.name?.toUpperCase()}</span>
++                            <span>${label}</span>
+                             <span>(x${current.ownedAmount || 0})</span>
+                             <b class="flex align-center flex-gap-025 justify-center">
+                                 ${CURRENCY_ICON} <span>X${current.price || 0}</span>

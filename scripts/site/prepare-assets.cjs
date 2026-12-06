@@ -917,8 +917,9 @@ function prepareAssets({ check = false } = {}) {
     entries.flatMap((entry) => [entry.nameKey, entry.descriptionKey]),
   );
   gameLabels.add("games.pocketPet.shortcut");
-  gameLabels.add("games.zooRanch.open");
   gameLabels.add("games.zooRanch.pickup");
+  gameLabels.add("games.zooRanch.pickupAmethyst");
+  gameLabels.add("games.zooRanch.pickupDiamond");
   for (const mode of ["casual", "challenge", "relay", "rainbow"])
     gameLabels.add("games.memory." + mode);
   for (const stat of ["score", "best"])

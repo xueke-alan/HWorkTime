@@ -5,6 +5,7 @@ WorkTimeApp.games.pocketPetRules = (() => {
     "pet",
     "settings",
     "last_time",
+    "reset_at",
     "user_id",
     "user_name",
     "ingame_events_history",
@@ -51,11 +52,13 @@ WorkTimeApp.games.pocketPetRules = (() => {
         typeof data.pet.sprite !== "string")
     )
       return null;
-    if (
-      data.last_time !== undefined &&
-      !(Number.isSafeInteger(data.last_time) && data.last_time >= 0)
-    )
-      return null;
+    for (const timestamp of [data.last_time, data.reset_at]) {
+      if (
+        timestamp !== undefined &&
+        !(Number.isSafeInteger(timestamp) && timestamp >= 0)
+      )
+        return null;
+    }
     if (
       data.mods !== undefined &&
       (!Array.isArray(data.mods) ||
@@ -103,6 +106,17 @@ WorkTimeApp.games.pocketPetRules = (() => {
     }
     throw Error("invalidSave");
   }
+  function newer(candidate, current) {
+    if (!candidate || !current) return Boolean(candidate);
+    const candidateReset = candidate.reset_at ?? 0;
+    const currentReset = current.reset_at ?? 0;
+    const candidateTime = Math.max(candidate.last_time ?? 0, candidateReset);
+    const currentTime = Math.max(current.last_time ?? 0, currentReset);
+    return (
+      candidateTime > currentTime ||
+      (candidateTime === currentTime && candidateReset > currentReset)
+    );
+  }
   async function readSave(storage, media) {
     const disk = await media.openSave().catch(() => null);
     let browserText = null;
@@ -116,9 +130,7 @@ WorkTimeApp.games.pocketPetRules = (() => {
     const folderText = disk ? await disk.readSave() : null;
     const browser = unpackSave(browserText);
     const folder = unpackSave(folderText);
-    const fromFolder =
-      !!folder &&
-      (!browser || (folder.last_time || 0) > (browser.last_time || 0));
+    const fromFolder = newer(folder, browser);
     return {
       disk,
       browserAvailable,

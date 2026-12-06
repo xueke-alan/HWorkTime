@@ -67,6 +67,8 @@ function prepareOffline(root, write) {
           ? {
               dictionary: json("zh-CN.json"),
               reviewed: json("zh-CN-reviewed.json"),
+              names: json("zh-CN-names.json"),
+              letterCorpus: json("zh-CN-letters.json"),
             }
           : ["ja", "ko"].includes(locale)
             ? {

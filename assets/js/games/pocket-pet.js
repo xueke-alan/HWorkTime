@@ -64,6 +64,7 @@ WorkTimeApp.games.register({
       let browserAvailable = true;
       let bootSave;
       let preparing;
+      let pendingDiskCommit;
       const active = () =>
         frame === view && !view.pocketClosing && !disposed && !signal.aborted;
       const writeBrowser = (next) => {
@@ -79,35 +80,53 @@ WorkTimeApp.games.register({
           browserAvailable = false;
         }
       };
-      const queueDiskSave = (next) => {
+      const queueDiskSave = (next, failure) =>
         status.queueSave(async () => {
           try {
-            if (diskText !== next) {
-              await disk.writeSave(diskText, next);
-              diskText = next;
+            const text = typeof next === "function" ? await next() : next;
+            if (diskText !== text) {
+              await disk.writeSave(diskText, text);
+              diskText = text;
             }
             view.contentWindow?.PocketHostStatus?.("");
+            return true;
           } catch (error) {
             view.contentWindow?.PocketHostStatus?.(
               error.message === "saveConflict"
                 ? "saveConflict"
-                : browserAvailable
-                  ? "diskSaveFailed"
-                  : "saveFailed",
+                : (failure ??
+                    (browserAvailable ? "diskSaveFailed" : "saveFailed")),
             );
+            return false;
           }
         });
+      const verifyBrowserSave = () => {
+        if (browserAvailable && storage.getItem(rules.key) !== lastRead)
+          throw Error(t("saveConflict"));
+      };
+      const validateSave = (data) =>
+        rules.restore({ format: "tamaweb-1.15.3", data });
+      const encodeSave = (data) => {
+        const save = validateSave(data);
+        if (!save) throw Error(t("saveFailed"));
+        return JSON.stringify(save);
       };
       async function readLatest() {
         try {
           return await status.readSave(storage);
         } catch (error) {
-          if (error.message === "invalidSave") throw Error(t("invalidSave"));
-          throw error;
+          throw Error(
+            t(
+              error.message === "invalidSave"
+                ? "invalidSave"
+                : "saveLoadFailed",
+            ),
+          );
         }
       }
       view.pocketHost = {
         language: WorkTimeApp.i18n.locale,
+        validateSave,
         isPaused: () => suspended,
         t,
         isFooterVisible: status.isFooterVisible,
@@ -191,16 +210,60 @@ WorkTimeApp.games.register({
         publishPetStatus(snapshot) {
           if (active()) status.showLive(view, snapshot);
         },
-        write(data) {
-          if (frame !== view || disposed) return;
-          if (browserAvailable && storage.getItem(rules.key) !== lastRead)
-            throw Error(t("saveConflict"));
-          const save = rules.restore({ format: "tamaweb-1.15.3", data });
-          if (!save) throw Error(t("saveFailed"));
-          const text = JSON.stringify(save);
+        write(data, confirmed, fallback) {
+          if (frame !== view || disposed) {
+            if (confirmed) throw Error(t("saveFailed"));
+            return;
+          }
+          verifyBrowserSave();
+          const text = encodeSave(data);
+          if (fallback && pendingDiskCommit) {
+            const pending = pendingDiskCommit;
+            const fallbackText = encodeSave(fallback);
+            let accepted = data;
+            // Queue the snapshot in the host before the game iframe can close.
+            return queueDiskSave(async () => {
+              if (await pending) return text;
+              accepted = fallback;
+              return fallbackText;
+            }).then((ok) => {
+              if (!ok) throw Error(t("saveFailed"));
+              return accepted;
+            });
+          }
           writeBrowser(text);
           lastRead = text;
-          if (disk) queueDiskSave(text);
+          if (disk) {
+            const saved = queueDiskSave(text);
+            if (confirmed && !browserAvailable) {
+              pendingDiskCommit = saved;
+              return saved.then((ok) => {
+                if (pendingDiskCommit === saved) pendingDiskCommit = null;
+                if (!ok) throw Error(t("saveFailed"));
+              });
+            }
+          }
+        },
+        async clear(data) {
+          if (!active()) return false;
+          try {
+            verifyBrowserSave();
+            const text = encodeSave(data);
+            if (disk && !(await queueDiskSave(text, "clearFailed")))
+              return false;
+            if (!active()) return false;
+            verifyBrowserSave();
+            writeBrowser(text);
+            lastRead = text;
+            return true;
+          } catch (error) {
+            view.contentWindow?.PocketHostStatus?.(
+              error.message === t("saveConflict")
+                ? "saveConflict"
+                : "clearFailed",
+            );
+            return false;
+          }
         },
         exit() {
           if (frame === view) onReturn();

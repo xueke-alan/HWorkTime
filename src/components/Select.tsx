@@ -48,6 +48,7 @@ export type SelectProps<
 > = SelectSelection<T> & {
   id?: string;
   className?: string;
+  popupMinWidth?: number;
   options: readonly O[];
   disabled?: boolean;
   showSearch?: boolean;
@@ -58,6 +59,7 @@ export type SelectProps<
   removeLabel?: (label: string) => string;
   filterOption?: (query: string, option: O) => boolean;
   renderOption?: (option: O) => ReactNode;
+  renderOptions?: (rows: readonly ReactNode[]) => ReactNode;
   ref?: Ref<SelectHandle>;
   "aria-label"?: string;
   "aria-labelledby"?: string;
@@ -70,6 +72,7 @@ export default function Select<
 >(props: SelectProps<T, O>) {
   const {
     className,
+    popupMinWidth,
     options,
     disabled = false,
     showSearch = false,
@@ -80,7 +83,9 @@ export default function Select<
     removeLabel = (label) => `Remove ${label}`,
     filterOption = filterSelectOption,
     renderOption,
+    renderOptions,
   } = props;
+  const hasCustomOptions = Boolean(renderOptions);
   const baseId = useId();
   const id = props.id ?? baseId;
   const listId = `${id}-listbox`;
@@ -156,6 +161,12 @@ export default function Select<
         close();
         return;
       }
+      const scrollRegion = content.querySelector<HTMLElement>(
+        "[data-select-scroll]",
+      );
+      const hiddenContentHeight = scrollRegion
+        ? scrollRegion.scrollHeight - scrollRegion.clientHeight
+        : 0;
       const placement = placeSelectPopup(
         control.getBoundingClientRect(),
         {
@@ -164,7 +175,8 @@ export default function Select<
           width: viewport?.width ?? doc.documentElement.clientWidth,
           height: viewport?.height ?? doc.documentElement.clientHeight,
         },
-        panel.scrollHeight + 2,
+        panel.scrollHeight + hiddenContentHeight + 2,
+        popupMinWidth,
       );
       panel.style.left = `${placement.left}px`;
       panel.style.top = `${placement.top}px`;
@@ -212,19 +224,23 @@ export default function Select<
       visibility.disconnect();
       hidden.disconnect();
     };
-  }, [open, close, popupHost]);
+  }, [open, close, popupHost, popupMinWidth]);
 
   useLayoutEffect(() => {
     if (!open || !popup.current || activeIndex === -1) return;
     const panel = popup.current;
     const row = panel.ownerDocument.getElementById(`${listId}-${activeIndex}`);
     if (!row) return;
+    const scrollRegion = hasCustomOptions
+      ? row.closest<HTMLElement>("[data-select-scroll]")
+      : panel;
+    if (!scrollRegion) return;
     const item = row.getBoundingClientRect();
-    const list = panel.getBoundingClientRect();
-    if (item.top < list.top) panel.scrollTop -= list.top - item.top;
+    const list = scrollRegion.getBoundingClientRect();
+    if (item.top < list.top) scrollRegion.scrollTop -= list.top - item.top;
     else if (item.bottom > list.bottom)
-      panel.scrollTop += item.bottom - list.bottom;
-  }, [activeIndex, listId, open, visible]);
+      scrollRegion.scrollTop += item.bottom - list.bottom;
+  }, [activeIndex, hasCustomOptions, listId, open, visible]);
 
   function openMenu(direction: 1 | -1 = 1) {
     if (disabled) return;
@@ -320,6 +336,34 @@ export default function Select<
     disabled,
     onKeyDown,
   } as const;
+
+  function renderOptionRows() {
+    const rows = visible.map((option, index) => {
+      const chosen = selected.includes(option.value);
+      return (
+        <div
+          key={`${typeof option.value}:${option.value}`}
+          id={optionId(index)}
+          role="option"
+          className="hw-combobox-option"
+          aria-selected={chosen}
+          aria-disabled={option.disabled || undefined}
+          data-active={index === activeIndex}
+          onMouseDown={(event) => event.preventDefault()}
+          onMouseMove={() => {
+            if (!option.disabled) setActive(option.value);
+          }}
+          onClick={() => selectOption(option)}
+        >
+          <div className="hw-combobox-option-text">
+            {renderOption?.(option) ?? option.label}
+          </div>
+          {chosen && <CheckIcon size={16} />}
+        </div>
+      );
+    });
+    return renderOptions ? renderOptions(rows) : rows;
+  }
 
   return (
     <div
@@ -446,30 +490,7 @@ export default function Select<
               aria-labelledby={props["aria-labelledby"]}
               aria-multiselectable={multiple || undefined}
             >
-              {visible.map((option, index) => {
-                const chosen = selected.includes(option.value);
-                return (
-                  <div
-                    key={`${typeof option.value}:${option.value}`}
-                    id={optionId(index)}
-                    role="option"
-                    className="hw-combobox-option"
-                    aria-selected={chosen}
-                    aria-disabled={option.disabled || undefined}
-                    data-active={index === activeIndex}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onMouseMove={() => {
-                      if (!option.disabled) setActive(option.value);
-                    }}
-                    onClick={() => selectOption(option)}
-                  >
-                    <div className="hw-combobox-option-text">
-                      {renderOption?.(option) ?? option.label}
-                    </div>
-                    {chosen && <CheckIcon size={16} />}
-                  </div>
-                );
-              })}
+              {renderOptionRows()}
             </div>
             {visible.length === 0 && (
               <div className="hw-combobox-empty" role="status">

@@ -1,0 +1,866 @@
+--- a/assets/vendor/pocket-companion/src/App.js
++++ b/assets/vendor/pocket-companion/src/App.js
+@@ -353,8 +353,9 @@
+         // The parent can retire this frame while it verifies the save.
+         if (!restored) return;
+ 
++        const initialName = getRandomNameFields();
+         App.petDefinition = new PetDefinition({
+-            name: getRandomName(),
++            ...(restored.pet?.name ? { name: restored.pet.name } : initialName),
+             sprite: randomFromArray(PET_BABY_CHARACTERS),
+         })
+             .setStats({ is_egg: true })
+@@ -404,7 +405,7 @@
+                 const petName = welcome.querySelector(".surface-stylized b");
+                 petName.classList.add("text-transform-none");
+                 petName.setAttribute("translate", "no");
+-                petName.textContent = App.petDefinition.name;
++                petName.textContent = App.getPetDisplayName(App.petDefinition);
+             }
+         }
+ 
+@@ -1154,7 +1155,7 @@
+                             onEndFn: () => {
+                                 App.handlers.show_letter({
+                                     headline: "Official School Invitation",
+-                                    text: `${App.userName ? `Dear ${App.userName},` : "Hi!"}<br>${App.petDefinition.name} is now old enough to start school.<br><br>Please make sure they show up to their classes every day, no skipping!`,
++                                    text: `${App.userName ? `Dear ${App.petNameHtml({ name: App.userName })},` : "Hi!"}<br>${App.petNameHtml(App.petDefinition)} is now old enough to start school.<br><br>Please make sure they show up to their classes every day, no skipping!`,
+                                     sender: "School Administration",
+                                 });
+                             },
+@@ -1267,7 +1268,7 @@
+                 };
+ 
+                 const giftPool = getGift();
+-                const response = `${getLetterResponse().replaceAll("%name%", App.petDefinition.name)} ${giftPool ? `<br><br>I've sent you a gift, hope you like!` : ""}`;
++                const response = `${getLetterResponse().replaceAll("%name%", () => App.petNameHtml(App.petDefinition))} ${giftPool ? `<br><br>I've sent you a gift, hope you like!` : ""}`;
+                 const friendshipGain = getFriendshipGain();
+ 
+                 return setTimeout(
+@@ -1542,7 +1543,7 @@
+                 )
+                     return showAlreadyUsed();
+                 App.displayPopup(
+-                    `Congratulations! ${App.petDefinition.name} got $250!`,
++                    `Congratulations! ${App.petNameHtml(App.petDefinition)} got $250!`,
+                     5000,
+                 );
+                 break;
+@@ -1686,13 +1687,13 @@
+                             let def = new PetDefinition().loadStats(petDef);
+ 
+                             App.displayConfirm(
+-                                `Are you trying to load <div style="font-weight: bold">${def.getCSprite()} ${def.name}?</div>`,
++                                `Are you trying to load <div style="font-weight: bold">${def.getCSprite()} ${App.petNameHtml(def)}?</div>`,
+                                 [
+                                     {
+                                         name: "yes",
+                                         onclick: () => {
+                                             App.displayConfirm(
+-                                                `What do you want to do with ${def.name}?`,
++                                                `What do you want to do with ${App.petNameHtml(def)}?`,
+                                                 [
+                                                     {
+                                                         name: "as active pet",
+@@ -1713,7 +1714,7 @@
+                                                                                     json,
+                                                                                     () => {
+                                                                                         App.displayPopup(
+-                                                                                            `${def.name} is now your pet!`,
++                                                                                            `${App.petNameHtml(def)} is now your pet!`,
+                                                                                             App.INF,
+                                                                                         );
+                                                                                         setTimeout(
+@@ -1747,7 +1748,7 @@
+                                                             );
+                                                             App.closeAllDisplays();
+                                                             return App.displayPopup(
+-                                                                `${def.name} was added to the friends list!`,
++                                                                `${App.petNameHtml(def)} was added to the friends list!`,
+                                                                 3000,
+                                                             );
+                                                         },
+@@ -2270,7 +2271,7 @@
+         const sprite = randomFromArray(randomFromArray(typesArray));
+ 
+         const animal = new AnimalDefinition({
+-            name: getRandomName(false, true),
++            ...getRandomNameFields(false, true),
+             sprite,
+         });
+ 
+@@ -2306,7 +2307,7 @@
+ 
+         let pet = new PetDefinition({
+             sprite,
+-            name: getRandomName(seed ? seed : false),
++            ...getRandomNameFields(seed),
+         });
+         pet.setStats({
+             current_hunger: 100,
+@@ -2328,7 +2329,7 @@
+         // new pet
+         const sprite = PetDefinition.getOffspringSprite(parentA, parentB);
+         const newPetDefinition = new PetDefinition({
+-            name: getRandomName(),
++            ...getRandomNameFields(),
+             sprite,
+         }).setStats({ is_egg: true, is_ghost: parentB.stats.is_ghost });
+         if (parentA.traits?.length) {
+@@ -2350,7 +2351,7 @@
+     minimalizePetDef: function (petDef) {
+         return {
+             sprite: petDef.sprite,
+-            name: petDef.name,
++            ...getPetNameFields(petDef),
+             birthday: petDef.birthday,
+             accessories: petDef.accessories || [],
+             lastBirthday: petDef.lastBirthday,
+@@ -2427,7 +2428,7 @@
+         const lastPet = App.petDefinition;
+         App.pet.removeObject();
+         App.petDefinition = new PetDefinition({
+-            name: getRandomName(),
++            ...getRandomNameFields(),
+             sprite: randomFromArray(PET_BABY_CHARACTERS),
+         }).setStats({ is_egg: true, egg_hatch_at: null });
+ 
+@@ -2441,7 +2442,7 @@
+                 birthday: lastPet.birthday,
+                 family: lastPet.family,
+                 sprite: lastPet.sprite,
+-                name: lastPet.name,
++                ...getPetNameFields(lastPet),
+             });
+         }
+ 
+--- a/assets/vendor/pocket-companion/src/PetDefinition.js
++++ b/assets/vendor/pocket-companion/src/PetDefinition.js
+@@ -268,6 +268,8 @@
+ 
+     serializables = [
+         'name',
++        'nameOrigin',
++        'nameParts',
+         'stats',
+         'inventory',
+         'friends',
+@@ -359,6 +361,10 @@
+     }
+     loadStats(json){
+         this.serializables.forEach(serializable => {
++            if (serializable === 'nameParts') {
++                if (json.name) this.nameParts = getGeneratedNameParts(json);
++                return;
++            }
+             if(!json[serializable]) return;
+ 
+             // if(serializable == 'lastBirthday' || serializable == 'birthday'){
+@@ -498,23 +504,17 @@
+     }
+ 
+     addFriend(friendDef, friendship){
+-        if(this.friends.indexOf(friendDef) === -1){ // checking friends list
+-            let friendDefS = friendDef.name + friendDef.sprite;
+-            let haveMatchingDef = this.friends.some(activeFriendDef => {
+-                let activeFriendDefS = activeFriendDef.name + activeFriendDef.sprite;
+-                if(activeFriendDefS == friendDefS) return true;
+-                return false;
+-            });
+-            if(!haveMatchingDef){ // new friend
+-                this.friends.push(friendDef);
+-                friendDef.increaseFriendship(friendship);
+-                return true;
+-            } else { // not new friend
+-                return false;
+-            }
+-        }
+-
+-        return false;
++        const parts = getGeneratedNameParts(friendDef);
++        const alreadyAdded = this.friends.some(friend => {
++            if (friend === friendDef) return true;
++            if (friend.name !== friendDef.name || friend.sprite !== friendDef.sprite) return false;
++            const existing = getGeneratedNameParts(friend);
++            return !existing || !parts || (existing.root === parts.root && existing.suffix === parts.suffix);
++        });
++        if (alreadyAdded) return false;
++        this.friends.push(friendDef);
++        friendDef.increaseFriendship(friendship);
++        return true;
+     }
+ 
+     getCSprite(noMargin, sprite = this.spriteSkin || this.sprite){
+@@ -528,7 +528,7 @@
+     }
+ 
+     getAvatar(){
+-        return `<div class="persona-avatar">${this.getCSprite(true)} ${this.name}</div>`
++        return `<div class="persona-avatar">${this.getCSprite(true)} <span translate="no">${App.petNameHtml(this)}</span></div>`
+     }
+ 
+     getParents(){
+@@ -659,7 +659,7 @@
+             case App.constants.WANT_TYPES.food:
+                 return this.stats.current_want.item;
+             case App.constants.WANT_TYPES.playdate:
+-                return this.friends?.at(this.stats.current_want.item)?.name || "Friend";
++                return App.getPetDisplayName(this.friends?.at(this.stats.current_want.item)) || "Friend";
+             case App.constants.WANT_TYPES.minigame:
+                 return "Game Center";
+         }
+--- a/assets/vendor/pocket-companion/src/Activities.js
++++ b/assets/vendor/pocket-companion/src/Activities.js
+@@ -554,12 +554,12 @@
+                 case 'abandoned': return {
+                     title: 'Abandonment',
+                     // msg: `Already letting me go? I guess some connections just aren't meant to form. Hope you find what you are looking for.`,
+-                    msg: `Already letting ${App.petDefinition.name} go? Guess some connections just aren't meant to form.<br><br>You weren't really ready for this responsibility, were you?<br><br>Please think twice before getting another pet.`,
++                    msg: `Already letting ${App.petNameHtml(App.petDefinition)} go? Guess some connections just aren't meant to form.<br><br>You weren't really ready for this responsibility, were you?<br><br>Please think twice before getting another pet.`,
+                     sender: 'The Collective',
+                 };
+                 case 'leaveEarly': return {
+                     title: App.userName ? `Dear ${App.userName}` : 'Hi!',
+-                    msg: `You and ${App.petDefinition.name} barely had any time together!<br>A day wasn't enough to really get to know each other.<br><br>Maybe your paths will cross again when you have more time to spare.`,
++                    msg: `You and ${App.petNameHtml(App.petDefinition)} barely had any time together!<br>A day wasn't enough to really get to know each other.<br><br>Maybe your paths will cross again when you have more time to spare.`,
+                     sender: 'The Collective',
+                 }
+                 case 'lowCare': return {
+@@ -995,7 +995,7 @@
+                     <div class="display inner-padding height-100p flex flex-dir-col justify-between menu-animation">
+                         <div class="message-bubble m-0 text-center">
+                             <small>
+-                            <b translate="no">${otherPetDef.name}</b>
++                            <b translate="no">${App.petNameHtml(otherPetDef)}</b>
+                             is...
+                             </small>
+                         </div>
+@@ -1014,7 +1014,7 @@
+                 if(remainingRounds <= 0){
+                     const hasWon = wonRounds >= 3;
+ 
+-                    const friendSpan = `<div> ${otherPetDef.getCSprite()} <b>${otherPetDef.name}</b> </div>`
++                    const friendSpan = `<div> ${otherPetDef.getCSprite()} <b>${App.petNameHtml(otherPetDef)}</b> </div>`
+ 
+                     if(hasWon){
+                         otherPet.setState('cheering');
+@@ -1500,7 +1500,7 @@
+                 ...[npcB, npcA].map(npc => ({
+                     name: `
+                     ${npc.actor.petDefinition.getCSprite()}
+-                    ${npc.actor.petDefinition.name}
++                    ${App.petNameHtml(npc.actor.petDefinition)}
+                     ${App.getBadge(`<img src="resources/img/misc/${npc.actor.petDefinition.stats.is_ghost === PetDefinition.GHOST_TYPE.devil ? 'devil_icon' : 'angel_icon'}.png"></img>`, 'transparent')}
+                     `,
+                     onclick: () => {
+@@ -2402,7 +2402,7 @@
+             reviverNpc.removeObject();
+             App.setScene(App.scene.home);
+             App.toggleGameplayControls(true);
+-            App.displayConfirm(`<b>${App.petDefinition.name} has been revived!</b> <br><br> please take better care of them from now on since you won't be able to revive them again!`, [
++            App.displayConfirm(`<b>${App.petNameHtml(App.petDefinition)} has been revived!</b> <br><br> please take better care of them from now on since you won't be able to revive them again!`, [
+                 {
+                     name: 'ok',
+                     onclick:() => {}
+@@ -2432,7 +2432,7 @@
+ 
+             if(!isInterrupted){
+                 rabbitHoleDefinition?.onEnd?.();
+-                App.displayConfirm(`<b>"${rabbitHoleLabel}"</b> activity has ended and ${App.petDefinition.name} is back home!`, [
++                App.displayConfirm(`<b>"${rabbitHoleLabel}"</b> activity has ended and ${App.petNameHtml(App.petDefinition)} is back home!`, [
+                     {
+                         name: 'ok',
+                         onclick: () => {}
+@@ -2482,7 +2482,7 @@
+ 
+         App.toggleGameplayControls(false, () => {
+             const duration = humanizeExactDuration(moment(currentRabbitHole.endTime).diff(moment()));
+-            const name = App.petDefinition.name;
++            const name = App.petNameHtml(App.petDefinition);
+             const status = hasVisualizer
+                 ? `${name} will be done in <b>${duration}</b>.`
+                 : `${name} will be back in <b>${duration}</b>.`;
+@@ -2728,11 +2728,11 @@
+             if(!petEnjoyment || !otherEnjoyment){
+                 let text = '';
+                 if (!otherEnjoyment && !petEnjoyment) {
+-                    text = `Oh no! ${App.petDefinition.name} and ${otherPetDef.name} didn't really hit it off!`;
++                    text = `Oh no! ${App.petNameHtml(App.petDefinition)} and ${App.petNameHtml(otherPetDef)} didn't really hit it off!`;
+                 } else if (!otherEnjoyment && petEnjoyment) {
+-                    text = `${otherPetDef.name} didn't quite connect with ${App.petDefinition.name}!`;
++                    text = `${App.petNameHtml(otherPetDef)} didn't quite connect with ${App.petNameHtml(App.petDefinition)}!`;
+                 } else {
+-                    text = `${App.petDefinition.name} didn't quite connect with ${otherPetDef.name}!`;
++                    text = `${App.petNameHtml(App.petDefinition)} didn't quite connect with ${App.petNameHtml(otherPetDef)}!`;
+                 }
+                 return App.displayPopup(text, 5000, () => {
+                     end();
+@@ -2743,11 +2743,11 @@
+             }
+ 
+             App.pet.stats.current_fun += 40;
+-            App.displayConfirm(`${App.petDefinition.name} and ${otherPetDef.name} had a wonderful time together! <br><br> Do you want to propose to ${otherPetDef.name}?`, [
++            App.displayConfirm(`${App.petNameHtml(App.petDefinition)} and ${App.petNameHtml(otherPetDef)} had a wonderful time together! <br><br> Do you want to propose to ${App.petNameHtml(otherPetDef)}?`, [
+                 {
+                     name: 'propose',
+                     onclick: () => {
+-                        App.displayConfirm(`Confirm the wedding of ${App.petDefinition.name} and ${otherPetDef.name}?<br>You'll receive their egg.<br>${otherPetDef.getCSprite()}`, [
++                        App.displayConfirm(`Confirm the wedding of ${App.petNameHtml(App.petDefinition)} and ${App.petNameHtml(otherPetDef)}?<br>You'll receive their egg.<br>${otherPetDef.getCSprite()}`, [
+                             {
+                                 name: 'yes',
+                                 onclick: () => {
+@@ -3049,9 +3049,13 @@
+                 {
+                     name: 'set',
+                     onclick: (text) => {
+-                        animalDef.name = text;
++                        if (text !== App.getPetDisplayName(animalDef)) {
++                            animalDef.name = text;
++                            animalDef.nameOrigin = "player";
++                            delete animalDef.nameParts;
++                        }
+                         onEndFn?.();
+-                        App.displayPopup(`Name set to ${animalDef.name}!`);
++                        App.displayPopup(`Name set to ${App.petNameHtml(animalDef)}!`);
+                     }
+                 },
+                 {
+@@ -3059,7 +3063,7 @@
+                     class: 'back-btn',
+                     onclick: () => {}
+                 }
+-            ], animalDef.name)
++            ], App.getPetDisplayName(animalDef))
+         }
+ 
+         const getNextAttractMs = (fromMs = App.animals.nextAttractMs) => {
+@@ -3079,7 +3083,7 @@
+             if(!random(0, 2)){
+                 resetTreat();
+                 const newAnimal = new AnimalDefinition({
+-                    name: getRandomName(false, true),
++                    ...getRandomNameFields(false, true),
+                     sprite: randomFromArray(ANIMAL_CHARACTERS)
+                 });
+                 App.animals.list.push(newAnimal);
+@@ -3185,7 +3189,7 @@
+                     onclick: () => {
+                         return App.displayList([
+                             ...App.animals.list.map(animalDef => ({
+-                                name: `${animalDef.getFullCSprite()}${animalDef.name}`,
++                                name: `${animalDef.getFullCSprite()}${App.petNameHtml(animalDef)}`,
+                                 onclick: () => {
+                                     return App.displayList([
+                                         {
+@@ -3233,7 +3237,7 @@
+                                         {
+                                             name: `<span style="color: red;">Release</span>`,
+                                             onclick: () => {
+-                                                return App.displayConfirm(`Are you sure you want release ${animalDef.name} back into the wild?`, [
++                                                return App.displayConfirm(`Are you sure you want release ${App.petNameHtml(animalDef)} back into the wild?`, [
+                                                     {
+                                                         name: 'yes',
+                                                         onclick: async () => {
+@@ -3254,7 +3258,7 @@
+                                                             App.toggleGameplayControls(false, previousController);
+                                                             App.pet.stopScriptedState();
+ 
+-                                                            App.displayPopup(`${animalDef.name} has been released back into the wild.`, 4000);
++                                                            App.displayPopup(`${App.petNameHtml(animalDef)} has been released back into the wild.`, 4000);
+                                                             App.animals.list.splice(
+                                                                 App.animals.list.indexOf(animalDef),
+                                                                 1
+@@ -3354,7 +3358,8 @@
+         App.pet.triggerScriptedState('idle_side', App.INF, false, true);
+         const mailManDef = new PetDefinition({
+             sprite: NPC_CHARACTERS[1],
+-            name: 'Nazotchi'
++            name: 'Nazotchi',
++            nameOrigin: 'fixed'
+         });
+         const mailMan = new Pet(mailManDef, {
+             x: '0%',
+@@ -3464,7 +3469,7 @@
+         })
+ 
+         App.toggleGameplayControls(false, () => {
+-            App.displayConfirm(`Are you sure you want to end ${App.petDefinition.name}'s vacation?`, [
++            App.displayConfirm(`Are you sure you want to end ${App.petNameHtml(App.petDefinition)}'s vacation?`, [
+                 {
+                     name: 'yes',
+                     onclick: end
+@@ -3617,7 +3622,7 @@
+                                         amount += random(0, 2);
+                                     }
+                                     if(App.petDefinition.hasTrait('naturalChef')) amount *= 2;
+-                                    App.displayPopup(`${App.petDefinition.name} <br>made x${amount}<br> <b>${randomFoodName}</b>!`, 3000, () => {
++                                    App.displayPopup(`${App.petNameHtml(App.petDefinition)} <br>made x${amount}<br> <b>${randomFoodName}</b>!`, 3000, () => {
+                                         end();
+                                         App.pet.playCheeringAnimation();
+                                         App.pet.stats.current_fun += random(10, 25);
+@@ -3626,7 +3631,7 @@
+                                         else App.definitions.achievements.camera_cook_x_times.advance();
+                                     });
+                                 } else {
+-                                    App.displayPopup(`${App.petDefinition.name} <br>failed to make anything edible!<br>`, 3000, () => {
++                                    App.displayPopup(`${App.petNameHtml(App.petDefinition)} <br>failed to make anything edible!<br>`, 3000, () => {
+                                         end();
+                                         App.pet.stats.current_fun -= random(5, 15);
+                                         App.pet.playUncomfortableAnimation();
+@@ -3883,7 +3888,7 @@
+         }
+ 
+         App.toggleGameplayControls(false, () => {
+-            App.displayConfirm(`Pickup ${App.petDefinition.name} from their parents house?`, [
++            App.displayConfirm(`Pickup ${App.petNameHtml(App.petDefinition)} from their parents house?`, [
+                 {
+                     name: 'yes',
+                     onclick: () => {
+@@ -4820,11 +4825,11 @@
+ 
+                 if(state == 'very sick' || state == 'sick'){
+                     App.pet.triggerScriptedState('shocked', 2000, false, true, () => {
+-                        App.displayPopup(`${App.pet.petDefinition.name} is ${state}`, 5000);
++                        App.displayPopup(`${App.petNameHtml(App.pet.petDefinition)} is ${state}`, 5000);
+                     })
+                 } else {
+                     App.pet.triggerScriptedState('cheering', 2000, false, true, () => {
+-                        App.displayPopup(`${App.pet.petDefinition.name} is ${state}`, 5000);
++                        App.displayPopup(`${App.petNameHtml(App.pet.petDefinition)} is ${state}`, 5000);
+                     })
+                 }
+ 
+@@ -6172,14 +6177,14 @@
+                 App.pet.stats.gold += winningGold;
+                 App.pet.stats.current_fun += 35;
+                 App.pet.playCheeringAnimation(() => {
+-                    App.displayPopup(`${App.petDefinition.name} won $${winningGold}`);
++                    App.displayPopup(`${App.petNameHtml(App.petDefinition)} won $${winningGold}`);
+                     App.toggleGameplayControls(true);
+                     App.setScene(App.scene.home);
+                     App.handlers.open_game_list();
+                 });
+             } else {
+                 App.pet.playAngryAnimation(() => {
+-                    App.displayPopup(`${App.petDefinition.name} lost!`);
++                    App.displayPopup(`${App.petNameHtml(App.petDefinition)} lost!`);
+                     App.pet.stats.current_fun -= 15;
+                     App.toggleGameplayControls(true);
+                     App.setScene(App.scene.home);
+@@ -7621,14 +7626,14 @@
+         }
+ 
+         let clampedMoneyMade = clamp(moneyMade, 0, 400);
+-        App.displayPopup(`${App.petDefinition.name} worked for ${elapsedTime} seconds`, 2500, () => {
++        App.displayPopup(`${App.petNameHtml(App.petDefinition)} worked for ${elapsedTime} seconds`, 2500, () => {
+             if(elapsedTime > 10){
+                 App.pet.stats.gold += clampedMoneyMade;
+             } else clampedMoneyMade = 0;
+             App.pet.stats.current_fun -= elapsedTime / 3.5;
+             App.pet.stats.current_expression -= 0.5;
+             App.pet.stats.current_logic += 3;
+-            App.displayConfirm(`${App.petDefinition.name} made $${clampedMoneyMade}`, [
++            App.displayConfirm(`${App.petNameHtml(App.petDefinition)} made $${clampedMoneyMade}`, [
+                 {
+                     name: 'ok',
+                     onclick: () => {
+@@ -7775,7 +7780,7 @@
+                         <br><br>
+                         ${leavingAnimals.map(animalDef => (`
+                             <span style="color: red;">
+-                                ${animalDef.getFullCSprite()}${animalDef.name}
++                                ${animalDef.getFullCSprite()}${App.petNameHtml(animalDef)}
+                             </span>
+                         `)).join('<br>')}
+                     `,
+--- a/assets/vendor/pocket-companion/src/app/handlers.js
++++ b/assets/vendor/pocket-companion/src/app/handlers.js
+@@ -18,7 +18,7 @@
+             App.constants.SCHOOL.resetTime,
+         ).format("h:mmA");
+         return App.displayPopup(
+-            `<b>${App.petDefinition.name}</b> has attended all of their classes today!<br><br>Come back tomorrow after <b>${formattedResetTime}</b>`,
++            `<b>${App.petNameHtml(App.petDefinition)}</b> has attended all of their classes today!<br><br>Come back tomorrow after <b>${formattedResetTime}</b>`,
+             4000,
+         );
+     },
+@@ -71,7 +71,7 @@
+                     return App.displayConfirm(
+                         ...GenericUIDef.binaryConfirm({
+                             text: `
+-                            ${App.petDefinition.name} will work as
++                            ${App.petNameHtml(App.petDefinition)} will work as
+                             <b>${hole.label}</b>
+                             for
+                             <b>${humanizeExactDuration(hole.duration)}</b>
+@@ -122,7 +122,7 @@
+                     name: "Next Evolution",
+                     onclick: () => {
+                         return App.displayConfirm(
+-                            `Do you want to see ${App.petDefinition.name}'s <b>next possible evolution(s)</b> based on different <b>care ratings</b>?`,
++                            `Do you want to see ${App.petNameHtml(App.petDefinition)}'s <b>next possible evolution(s)</b> based on different <b>care ratings</b>?`,
+                             [
+                                 {
+                                     name: "yes ($100)",
+@@ -155,7 +155,7 @@
+                                 PetDefinition.LIFE_STAGE.adult;
+                         App.handlers.open_friends_list((friendDef) => {
+                             return App.displayConfirm(
+-                                `Do you want to see ${friendDef.name} and ${App.petDefinition.name}'s baby <b>offspring</b>?`,
++                                `Do you want to see ${App.petNameHtml(friendDef)} and ${App.petNameHtml(App.petDefinition)}'s baby <b>offspring</b>?`,
+                                 [
+                                     {
+                                         name: "yes ($100)",
+@@ -232,7 +232,12 @@
+                     onclick: (value) => {
+                         if (!value.trim()) return true;
+ 
+-                        App.pet.petDefinition.name = [...value].slice(0, 32).join("");
++                        const pet = App.pet.petDefinition;
++                        if (value !== App.getPetDisplayName(pet)) {
++                            pet.name = [...value].slice(0, 32).join("");
++                            pet.nameOrigin = "player";
++                            delete pet.nameParts;
++                        }
+                         if (App.pet.stats.is_egg && App.pet.stats.egg_hatch_at === null) {
+                             App.pet.startEggIncubation();
+                         }
+@@ -243,12 +248,12 @@
+                         popup.querySelector("span").textContent =
+                             App.translateText('Name set to "◆"').replace(
+                                 "◆",
+-                                () => App.pet.petDefinition.name,
++                                () => App.getPetDisplayName(pet),
+                             );
+                     },
+                 },
+             ],
+-            App.pet.petDefinition.name || "",
++            App.getPetDisplayName(App.pet.petDefinition),
+         );
+         const submit = element.querySelector(".buttons-container button");
+         element.querySelector("input").addEventListener("keydown", (event) => {
+@@ -549,13 +554,13 @@
+                             App.hour >= App.constants.PARENT_DAYCARE_END
+                         ) {
+                             return App.displayPopup(
+-                                `You can only leave ${App.petDefinition.name} at their parents house between <b>${App.formatTo12Hours(App.constants.PARENT_DAYCARE_START)}</b> and <b>${App.formatTo12Hours(App.constants.PARENT_DAYCARE_END)}</b>`,
++                                `You can only leave ${App.petNameHtml(App.petDefinition)} at their parents house between <b>${App.formatTo12Hours(App.constants.PARENT_DAYCARE_START)}</b> and <b>${App.formatTo12Hours(App.constants.PARENT_DAYCARE_END)}</b>`,
+                                 4000,
+                             );
+                         }
+ 
+                         App.displayConfirm(
+-                            `${App.petDefinition.name} will be with their parents, who will look after them from <b>${App.formatTo12Hours(App.constants.PARENT_DAYCARE_START)}</b> to <b>${App.formatTo12Hours(App.constants.PARENT_DAYCARE_END)}</b>, is that ok?`,
++                            `${App.petNameHtml(App.petDefinition)} will be with their parents, who will look after them from <b>${App.formatTo12Hours(App.constants.PARENT_DAYCARE_START)}</b> to <b>${App.formatTo12Hours(App.constants.PARENT_DAYCARE_END)}</b>, is that ok?`,
+                             [
+                                 {
+                                     name: "yes",
+@@ -2069,7 +2074,7 @@
+ 
+         if (!petDefinition.family.length && !usePastTense) {
+             return App.displayPopup(
+-                `${petDefinition.name} is the pioneer of the family!<br> come back when your family has grown!`,
++                `${App.petNameHtml(petDefinition)} is the pioneer of the family!<br> come back when your family has grown!`,
+             );
+         }
+ 
+@@ -2112,14 +2117,14 @@
+ 
+                                     <div class="family-tree__member-container">
+                                         ${PetDefinition.generateFullCSprite(b.sprite, null, PetDefinition.getSpriteClassName(b))}
+-                                        <small>${b.name}</small>
++                                        <small translate="no">${App.petNameHtml(b)}</small>
+                                     </div>
+ 
+                                     <div class="family-tree__vertical-line"></div>
+ 
+                                     <div class="family-tree__member-container">
+                                         ${PetDefinition.generateFullCSprite(a.sprite, null, PetDefinition.getSpriteClassName(a))}
+-                                        <small>${a.name}</small>
++                                        <small translate="no">${App.petNameHtml(a)}</small>
+                                     </div>
+                                 </div>
+                                 <div class="family-tree__horizontal-line"></div>
+@@ -2128,7 +2133,7 @@
+                         .join("")}
+                     <div data-fb-focusable style="margin-left: 76px" class="family-tree__member-container">
+                         ${petDefinition.getFullCSprite()}
+-                        <small>${petDefinition.name}</small>
++                        <small translate="no">${App.petNameHtml(petDefinition)}</small>
+                     </div>
+                 </div>
+ 
+@@ -2887,7 +2892,7 @@
+                                         def,
+                                     );
+                                     return {
+-                                        name: `${petDefinition.getCSprite()} ${petDefinition.name}`,
++                                        name: `${petDefinition.getCSprite()} ${App.petNameHtml(petDefinition)}`,
+                                         onclick: () => {
+                                             App.handlers.open_family_tree(
+                                                 petDefinition,
+@@ -3068,7 +3073,7 @@
+                 </div>
+             `;
+ 
+-        content.querySelector("[data-pet-profile-name]").textContent = App.petDefinition.name;
++        content.querySelector("[data-pet-profile-name]").textContent = App.getPetDisplayName(App.petDefinition);
+         list.scrollArea.appendChild(content);
+     },
+     copyToClipboard: (content) => {
+@@ -3264,7 +3269,7 @@
+                         !current.age?.includes(App.petDefinition.lifeStage)
+                     ) {
+                         return App.displayPopup(
+-                            `This item is not appropriate for ${App.petDefinition.name}'s age!`,
++                            `This item is not appropriate for ${App.petNameHtml(App.petDefinition)}'s age!`,
+                         );
+                     }
+                     Activities.useItem({ ...current, name: item });
+@@ -4226,7 +4231,7 @@
+                         onclick: () => {
+                             const confirmFn = (otherPet) => {
+                                 App.displayConfirm(
+-                                    `Are you sure you want to <b>${hole.name}</b>${otherPet ? ` with <i>${otherPet.name}</i>` : ""}? <br><br> ${App.petDefinition.name} will go out for <b>${moment(hole.duration + Date.now()).toNow(true)}</b>`,
++                                    `Are you sure you want to <b>${hole.name}</b>${otherPet ? ` with <i>${App.petNameHtml(otherPet)}</i>` : ""}? <br><br> ${App.petNameHtml(App.petDefinition)} will go out for <b>${moment(hole.duration + Date.now()).toNow(true)}</b>`,
+                                     [
+                                         {
+                                             name: "yes",
+@@ -4298,7 +4303,7 @@
+                     })),
+                 {
+                     type: "info",
+-                    name: `${App.petDefinition.name} will visit their home planet to do one of <i>Homeworld Getaway</i> activities`,
++                    name: `${App.petNameHtml(App.petDefinition)} will visit their home planet to do one of <i>Homeworld Getaway</i> activities`,
+                 },
+             ],
+             backFn,
+@@ -4315,7 +4320,7 @@
+ 
+         if (!friends.length && !additionalButtons.length) {
+             App.displayPopup(
+-                `${App.petDefinition.name} doesn't have any friends right now<br><br><small>Visit the park to find new friends</small>`,
++                `${App.petNameHtml(App.petDefinition)} doesn't have any friends right now<br><br><small>Visit the park to find new friends</small>`,
+                 4000,
+             );
+             return;
+@@ -4328,7 +4333,8 @@
+ 
+         let friendsList;
+         const mappedFriendsList = friends.map((friendDef, index) => {
+-            const name = friendDef.name || "Unknown";
++            const displayName = App.getPetDisplayName(friendDef);
++            const name = App.petNameHtml(friendDef) || "Unknown";
+             const icon = friendDef.getCSprite();
+ 
+             const getInteractionSet = (set, condition) =>
+@@ -4363,7 +4369,7 @@
+                         }
+ 
+                         App.displayConfirm(
+-                            `Turn ${friendDef.name} into a monster?<br>${monsterSpan}`,
++                            `Turn ${App.petNameHtml(friendDef)} into a monster?<br>${monsterSpan}`,
+                             [
+                                 {
+                                     name: "yes",
+@@ -4416,7 +4422,7 @@
+                         }
+ 
+                         App.displayConfirm(
+-                            `Turn ${friendDef.name} into an angel?<br>${angelSpan}`,
++                            `Turn ${App.petNameHtml(friendDef)} into an angel?<br>${angelSpan}`,
+                             [
+                                 {
+                                     name: "yes",
+@@ -4464,7 +4470,10 @@
+                                                 <div class="flex align-center">
+                                                     ${icon}
+                                                     <div class="flex flex-dir-col overflow-hidden">
+-                                                        <span class="ellipsis overflow-hidden" translate="no">${friendDef.name}</span>
++                                                        <span class="ellipsis overflow-hidden" translate="no">${name}</span>
++                                                        ${displayName !== friendDef.name && friendDef.name
++                                                            ? `<small class="font-x-small ellipsis text-transform-none" translate="no">${App.petNameHtml({ name: friendDef.name })}</small>`
++                                                            : ""}
+                                                         <small class="font-x-small">(${friendDef.getLifeStageLabel()})</small>
+                                                     </div>
+                                                 </div>
+@@ -4495,7 +4504,7 @@
+                                 if (friendDef.stats.player_friendship <= 98) {
+                                     return App.displayPopup(
+                                         `
+-                                            You need to be best friends with ${friendDef.name} before asking to transform.
++                                            You need to be best friends with ${App.petNameHtml(friendDef)} before asking to transform.
+                                             <div>
+                                                 ${isMonsterGhost ? monsterSpan : angelSpan}
+                                             </div>
+@@ -4553,13 +4562,13 @@
+                                     !App.petDefinition.hasTrait("romantic")
+                                 ) {
+                                     return App.displayPopup(
+-                                        `${App.petDefinition.name}'s friendship with ${friendDef.name} is too low <br><br> they don't want to go on a date.`,
++                                        `${App.petNameHtml(App.petDefinition)}'s friendship with ${App.petNameHtml(friendDef)} is too low <br><br> they don't want to go on a date.`,
+                                         5000,
+                                     );
+                                 }
+ 
+                                 App.displayConfirm(
+-                                    `Do you want to go on a date with ${friendDef.name}?<br>${icon}`,
++                                    `Do you want to go on a date with ${App.petNameHtml(friendDef)}?<br>${icon}`,
+                                     [
+                                         {
+                                             name: "yes",
+@@ -5088,12 +5097,12 @@
+                             App.petDefinition.getNextBirthdayDate();
+                         if (moment().isBefore(nextBirthday)) {
+                             return App.displayPopup(
+-                                `${App.petDefinition.name} hasn't grown enough to age up<br><br>Time until the next birthday: <b>${moment(nextBirthday).fromNow(true)}</b>`,
++                                `${App.petNameHtml(App.petDefinition)} hasn't grown enough to age up<br><br>Time until the next birthday: <b>${moment(nextBirthday).fromNow(true)}</b>`,
+                                 5000,
+                             );
+                         }
+                         App.displayConfirm(
+-                            `This will age up ${App.petDefinition.name}<br>Are you sure?`,
++                            `This will age up ${App.petNameHtml(App.petDefinition)}<br>Are you sure?`,
+                             [
+                                 {
+                                     name: "yes",
+@@ -5136,7 +5145,7 @@
+                         const price = 250;
+                         const { goToVacation } = Activities;
+                         App.displayConfirm(
+-                            `Are you sure you want to send ${App.petDefinition.name} on a vacation? <br> it will cost you $${price} and ${App.petDefinition.name} will stay there until you decide to end their vacation <hr> <b>while on vacation, ${App.petDefinition.name}'s needs will not drop</b>`,
++                            `Are you sure you want to send ${App.petNameHtml(App.petDefinition)} on a vacation? <br> it will cost you $${price} and ${App.petNameHtml(App.petDefinition)} will stay there until you decide to end their vacation <hr> <b>while on vacation, ${App.petNameHtml(App.petDefinition)}'s needs will not drop</b>`,
+                             [
+                                 {
+                                     name: `Start vacation ($${price})`,
+@@ -5228,10 +5237,10 @@
+         if (!App.temp.seenSocialMediaPosts) {
+             App.temp.seenSocialMediaPosts = 0;
+         }
+-        const displayName = (name) => {
++        const displayName = (pet) => {
+             const label = document.createElement("span");
+             label.setAttribute("translate", "no");
+-            label.textContent = name;
++            label.textContent = App.getPetDisplayName(pet);
+             return label;
+         };
+         function showPost(petDefinition, noMood, isSelfPost) {
+@@ -5319,7 +5328,7 @@
+                 y: 55 + (petDefinition.spritesheet.offsetY * 2 || 0),
+             });
+ 
+-            post.querySelector(".post-header").replaceChildren(displayName(petDefinition.name));
++            post.querySelector(".post-header").replaceChildren(displayName(petDefinition));
+ 
+             switch (App.pet.state) {
+                 default:
+@@ -5423,7 +5432,7 @@
+                                 name: `${otherPetDef.getFullCSprite()}`,
+                                 class: "bg-bef-1",
+                                 onclick: () => {
+-                                    const recipient = displayName(otherPetDef.name).outerHTML;
++                                    const recipient = displayName(otherPetDef).outerHTML;
+                                     App.displayConfirm(
+                                         `Send a friend request to this pet?<br><b>${otherPetDef.getCSprite()} ${recipient}</b>`,
+                                         [
+@@ -5447,7 +5456,7 @@
+                                                             Boolean(
+                                                                 random(0, 3),
+                                                             );
+-                                                    const sender = displayName(App.petDefinition.name).outerHTML;
++                                                    const sender = displayName(App.petDefinition).outerHTML;
+                                                     if (
+                                                         !willAcceptFriendRequest
+                                                     ) {
+@@ -5497,7 +5506,7 @@
+                     App.handlers.open_friends_list((friendDef) => {
+                         if (friendDef.sentMessage) {
+                             App.displayPopup(
+-                                `${App.petDefinition.name} shouldn't spam ${friendDef.name}'s inbox!`,
++                                `${App.petNameHtml(App.petDefinition)} shouldn't spam ${App.petNameHtml(friendDef)}'s inbox!`,
+                                 3000,
+                             );
+                             return;
+@@ -5534,7 +5543,7 @@
+                                         App.renderStoryText(
+                                             dialog.querySelector(".pocket-message-answer"),
+                                             answer,
+-                                            { sentence: true, protectedText: [value], speakers: [friendDef.name] },
++                                            { sentence: true, protectedText: [value], speakers: [App.getPetDisplayName(friendDef)] },
+                                         );
+                                     },
+                                 },
+@@ -5546,7 +5555,7 @@
+                             ],
+                             null,
+                             "textarea",
+-                            `enter your message for ${friendDef.name}`,
++                            `enter your message for ${App.getPetDisplayName(friendDef)}`,
+                         );
+                     });
+                     return true;
+--- a/assets/vendor/pocket-companion/src/UiHelper.js
++++ b/assets/vendor/pocket-companion/src/UiHelper.js
+@@ -201,7 +201,7 @@
+             <div class="persona-avatar width-fit">
+                 ${friendDef.getCSprite(true)}
+             </div>
+-            <small class="bold" translate="no">${friendDef.name}</small>
++            <small class="bold" translate="no">${App.petNameHtml(friendDef)}</small>
+         </div>
+     `
+ }
+--- a/assets/vendor/pocket-companion/src/Pet.js
++++ b/assets/vendor/pocket-companion/src/Pet.js
+@@ -412,7 +412,7 @@
+                 ], false);
+             } else {
+                 const revivalPrice = clamp(Math.floor(App.pet.stats.gold / 2), App.constants.MIN_REVIVE_GOLDS, App.constants.MAX_REVIVE_GOLDS);
+-                App.displayConfirm(`<b>${App.petDefinition.name}</b> is dead but you can choose to revive them only <b>once</b>, do you want to revive them?`, [
++                App.displayConfirm(`<b>${App.petNameHtml(App.petDefinition)}</b> is dead but you can choose to revive them only <b>once</b>, do you want to revive them?`, [
+                     {
+                         name: `revive ($${revivalPrice})`,
+                         onclick: () => {
+--- a/assets/vendor/pocket-companion/src/Utils.js
++++ b/assets/vendor/pocket-companion/src/Utils.js
+@@ -373,18 +373,30 @@
+     const minute = now.getMinutes();
+     return `${year}-${month}-${day}_${hour}-${minute}`;
+ }
+-function getRandomName(seed, noSuffix){
++function getRandomNameFields(seed, noSuffix){
+     const firstNames = ["Aaren","Aarika","Abagael","Abagail","Abbe","Abbey","Abbi","Abbie","Abby","Abbye","Abigael","Abigail","Abigale","Abra","Ada","Adah","Adaline","Adan","Adara","Adda","Addi","Addia","Addie","Addy","Adel","Adela","Adelaida","Adelaide","Adele","Adelheid","Adelice","Adelina","Adelind","Adeline","Adella","Adelle","Adena","Adey","Adi","Adiana","Adina","Adora","Adore","Adoree","Adorne","Adrea","Adria","Adriaens","Adrian","Adriana","Adriane","Adrianna","Adrianne","Adriena","Adrienne","Aeriel","Aeriela","Aeriell","Afton","Ag","Agace","Agata","Agatha","Agathe","Aggi","Aggie","Aggy","Agna","Agnella","Agnes","Agnese","Agnesse","Agneta","Agnola","Agretha","Aida","Aidan","Aigneis","Aila","Aile","Ailee","Aileen","Ailene","Ailey","Aili","Ailina","Ailis","Ailsun","Ailyn","Aime","Aimee","Aimil","Aindrea","Ainslee","Ainsley","Ainslie","Ajay","Alaine","Alameda","Alana","Alanah","Alane","Alanna","Alayne","Alberta","Albertina","Albertine","Albina","Alecia","Aleda","Aleece","Aleen","Alejandra","Alejandrina","Alena","Alene","Alessandra","Aleta","Alethea","Alex","Alexa","Alexandra","Alexandrina","Alexi","Alexia","Alexina","Alexine","Alexis","Alfi","Alfie","Alfreda","Alfy","Ali","Alia","Alica","Alice","Alicea","Alicia","Alida","Alidia","Alie","Alika","Alikee","Alina","Aline","Alis","Alisa","Alisha","Alison","Alissa","Alisun","Alix","Aliza","Alla","Alleen","Allegra","Allene","Alli","Allianora","Allie","Allina","Allis","Allison","Allissa","Allix","Allsun","Allx","Ally","Allyce","Allyn","Allys","Allyson","Alma","Almeda","Almeria","Almeta","Almira","Almire","Aloise","Aloisia","Aloysia","Alta","Althea","Alvera","Alverta","Alvina","Alvinia","Alvira","Alyce","Alyda","Alys","Alysa","Alyse","Alysia","Alyson","Alyss","Alyssa","Amabel","Amabelle","Amalea","Amalee","Amaleta","Amalia","Amalie","Amalita","Amalle","Amanda","Amandi","Amandie","Amandy","Amara","Amargo","Amata","Amber","Amberly","Ambur","Ame","Amelia","Amelie","Amelina","Ameline","Amelita","Ami","Amie","Amii","Amil","Amitie","Amity","Ammamaria","Amy","Amye","Ana","Anabal","Anabel","Anabella","Anabelle","Analiese","Analise","Anallese","Anallise","Anastasia","Anastasie","Anastassia","Anatola","Andee","Andeee","Anderea","Andi","Andie","Andra","Andrea","Andreana","Andree","Andrei","Andria","Andriana","Andriette","Andromache","Andy","Anestassia","Anet","Anett","Anetta","Anette","Ange","Angel","Angela","Angele","Angelia","Angelica","Angelika","Angelina","Angeline","Angelique","Angelita","Angelle","Angie","Angil","Angy","Ania","Anica","Anissa","Anita","Anitra","Anjanette","Anjela","Ann","Ann-Marie","Anna","Anna-Diana","Anna-Diane","Anna-Maria","Annabal","Annabel","Annabela","Annabell","Annabella","Annabelle","Annadiana","Annadiane","Annalee","Annaliese","Annalise","Annamaria","Annamarie","Anne","Anne-Corinne","Anne-Marie","Annecorinne","Anneliese","Annelise","Annemarie","Annetta","Annette","Anni","Annice","Annie","Annis","Annissa","Annmaria","Annmarie","Annnora","Annora","Anny","Anselma","Ansley","Anstice","Anthe","Anthea","Anthia","Anthiathia","Antoinette","Antonella","Antonetta","Antonia","Antonie","Antonietta","Antonina","Anya","Appolonia","April","Aprilette","Ara","Arabel","Arabela","Arabele","Arabella","Arabelle","Arda","Ardath","Ardeen","Ardelia","Ardelis","Ardella","Ardelle","Arden","Ardene","Ardenia","Ardine","Ardis","Ardisj","Ardith","Ardra","Ardyce","Ardys","Ardyth","Aretha","Ariadne","Ariana","Aridatha","Ariel","Ariela","Ariella","Arielle","Arlana","Arlee","Arleen","Arlen","Arlena","Arlene","Arleta","Arlette","Arleyne","Arlie","Arliene","Arlina","Arlinda","Arline","Arluene","Arly","Arlyn","Arlyne","Aryn","Ashely","Ashia","Ashien","Ashil","Ashla","Ashlan","Ashlee","Ashleigh","Ashlen","Ashley","Ashli","Ashlie","Ashly","Asia","Astra","Astrid","Astrix","Atalanta","Athena","Athene","Atlanta","Atlante","Auberta","Aubine","Aubree","Aubrette","Aubrey","Aubrie","Aubry","Audi","Audie","Audra","Audre","Audrey","Audrie","Audry","Audrye","Audy","Augusta","Auguste","Augustina","Augustine","Aundrea","Aura","Aurea","Aurel","Aurelea","Aurelia","Aurelie","Auria","Aurie","Aurilia","Aurlie","Auroora","Aurora","Aurore","Austin","Austina","Austine","Ava","Aveline","Averil","Averyl","Avie","Avis","Aviva","Avivah","Avril","Avrit","Ayn","Bab","Babara","Babb","Babbette","Babbie","Babette","Babita","Babs","Bambi","Bambie","Bamby","Barb","Barbabra","Barbara","Barbara-Anne","Barbaraanne","Barbe","Barbee","Barbette","Barbey","Barbi","Barbie","Barbra","Barby","Bari","Barrie","Barry","Basia","Bathsheba","Batsheva","Bea","Beatrice","Beatrisa","Beatrix","Beatriz","Bebe","Becca","Becka","Becki","Beckie","Becky","Bee","Beilul","Beitris","Bekki","Bel","Belia","Belicia","Belinda","Belita","Bell","Bella","Bellanca","Belle","Bellina","Belva","Belvia","Bendite","Benedetta","Benedicta","Benedikta","Benetta","Benita","Benni","Bennie","Benny","Benoite","Berenice","Beret","Berget","Berna","Bernadene","Bernadette","Bernadina","Bernadine","Bernardina","Bernardine","Bernelle","Bernete","Bernetta","Bernette","Berni","Bernice","Bernie","Bernita","Berny","Berri","Berrie","Berry","Bert","Berta","Berte","Bertha","Berthe","Berti","Bertie","Bertina","Bertine","Berty","Beryl","Beryle","Bess","Bessie","Bessy","Beth","Bethanne","Bethany","Bethena","Bethina","Betsey","Betsy","Betta","Bette","Bette-Ann","Betteann","Betteanne","Betti","Bettina","Bettine","Betty","Bettye","Beulah","Bev","Beverie","Beverlee","Beverley","Beverlie","Beverly","Bevvy","Bianca","Bianka","Bibbie","Bibby","Bibbye","Bibi","Biddie","Biddy","Bidget","Bili","Bill","Billi","Billie","Billy","Billye","Binni","Binnie","Binny","Bird","Birdie","Birgit","Birgitta","Blair","Blaire","Blake","Blakelee","Blakeley","Blanca","Blanch","Blancha","Blanche","Blinni","Blinnie","Blinny","Bliss","Blisse","Blithe","Blondell","Blondelle","Blondie","Blondy","Blythe","Bobbe","Bobbee","Bobbette","Bobbi","Bobbie","Bobby","Bobbye","Bobette","Bobina","Bobine","Bobinette","Bonita","Bonnee","Bonni","Bonnibelle","Bonnie","Bonny","Brana","Brandais","Brande","Brandea","Brandi","Brandice","Brandie","Brandise","Brandy","Breanne","Brear","Bree","Breena","Bren","Brena","Brenda","Brenn","Brenna","Brett","Bria","Briana","Brianna","Brianne","Bride","Bridget","Bridgette","Bridie","Brier","Brietta","Brigid","Brigida","Brigit","Brigitta","Brigitte","Brina","Briney","Brinn","Brinna","Briny","Brit","Brita","Britney","Britni","Britt","Britta","Brittan","Brittaney","Brittani","Brittany","Britte","Britteny","Brittne","Brittney","Brittni","Brook","Brooke","Brooks","Brunhilda","Brunhilde","Bryana","Bryn","Bryna","Brynn","Brynna","Brynne","Buffy","Bunni","Bunnie","Bunny","Cacilia","Cacilie","Cahra","Cairistiona","Caitlin","Caitrin","Cal","Calida","Calla","Calley","Calli","Callida","Callie","Cally","Calypso","Cam","Camala","Camel","Camella","Camellia","Cami","Camila","Camile","Camilla","Camille","Cammi","Cammie","Cammy","Candace","Candi","Candice","Candida","Candide","Candie","Candis","Candra","Candy","Caprice","Cara","Caralie","Caren","Carena","Caresa","Caressa","Caresse","Carey","Cari","Caria","Carie","Caril","Carilyn","Carin","Carina","Carine","Cariotta","Carissa","Carita","Caritta","Carla","Carlee","Carleen","Carlen","Carlene","Carley","Carlie","Carlin","Carlina","Carline","Carlita","Carlota","Carlotta","Carly","Carlye","Carlyn","Carlynn","Carlynne","Carma","Carmel","Carmela","Carmelia","Carmelina","Carmelita","Carmella","Carmelle","Carmen","Carmencita","Carmina","Carmine","Carmita","Carmon","Caro","Carol","Carol-Jean","Carola","Carolan","Carolann","Carole","Carolee","Carolin","Carolina","Caroline","Caroljean","Carolyn","Carolyne","Carolynn","Caron","Carree","Carri","Carrie","Carrissa","Carroll","Carry","Cary","Caryl","Caryn","Casandra","Casey","Casi","Casie","Cass","Cassandra","Cassandre","Cassandry","Cassaundra","Cassey","Cassi","Cassie","Cassondra","Cassy","Catarina","Cate","Caterina","Catha","Catharina","Catharine","Cathe","Cathee","Catherin","Catherina","Catherine","Cathi","Cathie","Cathleen","Cathlene","Cathrin","Cathrine","Cathryn","Cathy","Cathyleen","Cati","Catie","Catina","Catlaina","Catlee","Catlin","Catrina","Catriona","Caty","Caye","Cayla","Cecelia","Cecil","Cecile","Ceciley","Cecilia","Cecilla","Cecily","Ceil","Cele","Celene","Celesta","Celeste","Celestia","Celestina","Celestine","Celestyn","Celestyna","Celia","Celie","Celina","Celinda","Celine","Celinka","Celisse","Celka","Celle","Cesya","Chad","Chanda","Chandal","Chandra","Channa","Chantal","Chantalle","Charil","Charin","Charis","Charissa","Charisse","Charita","Charity","Charla","Charlean","Charleen","Charlena","Charlene","Charline","Charlot","Charlotta","Charlotte","Charmain","Charmaine","Charmane","Charmian","Charmine","Charmion","Charo","Charyl","Chastity","Chelsae","Chelsea","Chelsey","Chelsie","Chelsy","Cher","Chere","Cherey","Cheri","Cherianne","Cherice","Cherida","Cherie","Cherilyn","Cherilynn","Cherin","Cherise","Cherish","Cherlyn","Cherri","Cherrita","Cherry","Chery","Cherye","Cheryl","Cheslie","Chiarra","Chickie","Chicky","Chiquia","Chiquita","Chlo","Chloe","Chloette","Chloris","Chris","Chrissie","Chrissy","Christa","Christabel","Christabella","Christal","Christalle","Christan","Christean","Christel","Christen","Christi","Christian","Christiana","Christiane","Christie","Christin","Christina","Christine","Christy","Christye","Christyna","Chrysa","Chrysler","Chrystal","Chryste","Chrystel","Cicely","Cicily","Ciel","Cilka","Cinda","Cindee","Cindelyn","Cinderella","Cindi","Cindie","Cindra","Cindy","Cinnamon","Cissiee","Cissy","Clair","Claire","Clara","Clarabelle","Clare","Claresta","Clareta","Claretta","Clarette","Clarey","Clari","Claribel","Clarice","Clarie","Clarinda","Clarine","Clarissa","Clarisse","Clarita","Clary","Claude","Claudelle","Claudetta","Claudette","Claudia","Claudie","Claudina","Claudine","Clea","Clem","Clemence","Clementia","Clementina","Clementine","Clemmie","Clemmy","Cleo","Cleopatra","Clerissa","Clio","Clo","Cloe","Cloris","Clotilda","Clovis","Codee","Codi","Codie","Cody","Coleen","Colene","Coletta","Colette","Colleen","Collen","Collete","Collette","Collie","Colline","Colly","Con","Concettina","Conchita","Concordia","Conni","Connie","Conny","Consolata","Constance","Constancia","Constancy","Constanta","Constantia","Constantina","Constantine","Consuela","Consuelo","Cookie","Cora","Corabel","Corabella","Corabelle","Coral","Coralie","Coraline","Coralyn","Cordelia","Cordelie","Cordey","Cordi","Cordie","Cordula","Cordy","Coreen","Corella","Corenda","Corene","Coretta","Corette","Corey","Cori","Corie","Corilla","Corina","Corine","Corinna","Corinne","Coriss","Corissa","Corliss","Corly","Cornela","Cornelia","Cornelle","Cornie","Corny","Correna","Correy","Corri","Corrianne","Corrie","Corrina","Corrine","Corrinne","Corry","Cortney","Cory","Cosetta","Cosette","Costanza","Courtenay","Courtnay","Courtney","Crin","Cris","Crissie","Crissy","Crista","Cristabel","Cristal","Cristen","Cristi","Cristie","Cristin","Cristina","Cristine","Cristionna","Cristy","Crysta","Crystal","Crystie","Cthrine","Cyb","Cybil","Cybill","Cymbre","Cynde","Cyndi","Cyndia","Cyndie","Cyndy","Cynthea","Cynthia","Cynthie","Cynthy","Dacey","Dacia","Dacie","Dacy","Dael","Daffi","Daffie","Daffy","Dagmar","Dahlia","Daile","Daisey","Daisi","Daisie","Daisy","Dale","Dalenna","Dalia","Dalila","Dallas","Daloris","Damara","Damaris","Damita","Dana","Danell","Danella","Danette","Dani","Dania","Danica","Danice","Daniela","Daniele","Daniella","Danielle","Danika","Danila","Danit","Danita","Danna","Danni","Dannie","Danny","Dannye","Danya","Danyelle","Danyette","Daphene","Daphna","Daphne","Dara","Darb","Darbie","Darby","Darcee","Darcey","Darci","Darcie","Darcy","Darda","Dareen","Darell","Darelle","Dari","Daria","Darice","Darla","Darleen","Darlene","Darline","Darlleen","Daron","Darrelle","Darryl","Darsey","Darsie","Darya","Daryl","Daryn","Dasha","Dasi","Dasie","Dasya","Datha","Daune","Daveen","Daveta","Davida","Davina","Davine","Davita","Dawn","Dawna","Dayle","Dayna","Ddene","De","Deana","Deane","Deanna","Deanne","Deb","Debbi","Debbie","Debby","Debee","Debera","Debi","Debor","Debora","Deborah","Debra","Dede","Dedie","Dedra","Dee","Dee Dee","Deeann","Deeanne","Deedee","Deena","Deerdre","Deeyn","Dehlia","Deidre","Deina","Deirdre","Del","Dela","Delcina","Delcine","Delia","Delila","Delilah","Delinda","Dell","Della","Delly","Delora","Delores","Deloria","Deloris","Delphine","Delphinia","Demeter","Demetra","Demetria","Demetris","Dena","Deni","Denice","Denise","Denna","Denni","Dennie","Denny","Deny","Denys","Denyse","Deonne","Desdemona","Desirae","Desiree","Desiri","Deva","Devan","Devi","Devin","Devina","Devinne","Devon","Devondra","Devonna","Devonne","Devora","Di","Diahann","Dian","Diana","Diandra","Diane","Diane-Marie","Dianemarie","Diann","Dianna","Dianne","Diannne","Didi","Dido","Diena","Dierdre","Dina","Dinah","Dinnie","Dinny","Dion","Dione","Dionis","Dionne","Dita","Dix","Dixie","Dniren","Dode","Dodi","Dodie","Dody","Doe","Doll","Dolley","Dolli","Dollie","Dolly","Dolores","Dolorita","Doloritas","Domeniga","Dominga","Domini","Dominica","Dominique","Dona","Donella","Donelle","Donetta","Donia","Donica","Donielle","Donna","Donnamarie","Donni","Donnie","Donny","Dora","Doralia","Doralin","Doralyn","Doralynn","Doralynne","Dore","Doreen","Dorelia","Dorella","Dorelle","Dorena","Dorene","Doretta","Dorette","Dorey","Dori","Doria","Dorian","Dorice","Dorie","Dorine","Doris","Dorisa","Dorise","Dorita","Doro","Dorolice","Dorolisa","Dorotea","Doroteya","Dorothea","Dorothee","Dorothy","Dorree","Dorri","Dorrie","Dorris","Dorry","Dorthea","Dorthy","Dory","Dosi","Dot","Doti","Dotti","Dottie","Dotty","Dre","Dreddy","Dredi","Drona","Dru","Druci","Drucie","Drucill","Drucy","Drusi","Drusie","Drusilla","Drusy","Dulce","Dulcea","Dulci","Dulcia","Dulciana","Dulcie","Dulcine","Dulcinea","Dulcy","Dulsea","Dusty","Dyan","Dyana","Dyane","Dyann","Dyanna","Dyanne","Dyna","Dynah","Eachelle","Eada","Eadie","Eadith","Ealasaid","Eartha","Easter","Eba","Ebba","Ebonee","Ebony","Eda","Eddi","Eddie","Eddy","Ede","Edee","Edeline","Eden","Edi","Edie","Edin","Edita","Edith","Editha","Edithe","Ediva","Edna","Edwina","Edy","Edyth","Edythe","Effie","Eileen","Eilis","Eimile","Eirena","Ekaterina","Elaina","Elaine","Elana","Elane","Elayne","Elberta","Elbertina","Elbertine","Eleanor","Eleanora","Eleanore","Electra","Eleen","Elena","Elene","Eleni","Elenore","Eleonora","Eleonore","Elfie","Elfreda","Elfrida","Elfrieda","Elga","Elianora","Elianore","Elicia","Elie","Elinor","Elinore","Elisa","Elisabet","Elisabeth","Elisabetta","Elise","Elisha","Elissa","Elita","Eliza","Elizabet","Elizabeth","Elka","Elke","Ella","Elladine","Elle","Ellen","Ellene","Ellette","Elli","Ellie","Ellissa","Elly","Ellyn","Ellynn","Elmira","Elna","Elnora","Elnore","Eloisa","Eloise","Elonore","Elora","Elsa","Elsbeth","Else","Elset","Elsey","Elsi","Elsie","Elsinore","Elspeth","Elsy","Elva","Elvera","Elvina","Elvira","Elwira","Elyn","Elyse","Elysee","Elysha","Elysia","Elyssa","Em","Ema","Emalee","Emalia","Emelda","Emelia","Emelina","Emeline","Emelita","Emelyne","Emera","Emilee","Emili","Emilia","Emilie","Emiline","Emily","Emlyn","Emlynn","Emlynne","Emma","Emmalee","Emmaline","Emmalyn","Emmalynn","Emmalynne","Emmeline","Emmey","Emmi","Emmie","Emmy","Emmye","Emogene","Emyle","Emylee","Engracia","Enid","Enrica","Enrichetta","Enrika","Enriqueta","Eolanda","Eolande","Eran","Erda","Erena","Erica","Ericha","Ericka","Erika","Erin","Erina","Erinn","Erinna","Erma","Ermengarde","Ermentrude","Ermina","Erminia","Erminie","Erna","Ernaline","Ernesta","Ernestine","Ertha","Eryn","Esma","Esmaria","Esme","Esmeralda","Essa","Essie","Essy","Esta","Estel","Estele","Estell","Estella","Estelle","Ester","Esther","Estrella","Estrellita","Ethel","Ethelda","Ethelin","Ethelind","Etheline","Ethelyn","Ethyl","Etta","Etti","Ettie","Etty","Eudora","Eugenia","Eugenie","Eugine","Eula","Eulalie","Eunice","Euphemia","Eustacia","Eva","Evaleen","Evangelia","Evangelin","Evangelina","Evangeline","Evania","Evanne","Eve","Eveleen","Evelina","Eveline","Evelyn","Evey","Evie","Evita","Evonne","Evvie","Evvy","Evy","Eyde","Eydie","Ezmeralda","Fae","Faina","Faith","Fallon","Fan","Fanchette","Fanchon","Fancie","Fancy","Fanechka","Fania","Fanni","Fannie","Fanny","Fanya","Fara","Farah","Farand","Farica","Farra","Farrah","Farrand","Faun","Faunie","Faustina","Faustine","Fawn","Fawne","Fawnia","Fay","Faydra","Faye","Fayette","Fayina","Fayre","Fayth","Faythe","Federica","Fedora","Felecia","Felicdad","Felice","Felicia","Felicity","Felicle","Felipa","Felisha","Felita","Feliza","Fenelia","Feodora","Ferdinanda","Ferdinande","Fern","Fernanda","Fernande","Fernandina","Ferne","Fey","Fiann","Fianna","Fidela","Fidelia","Fidelity","Fifi","Fifine","Filia","Filide","Filippa","Fina","Fiona","Fionna","Fionnula","Fiorenze","Fleur","Fleurette","Flo","Flor","Flora","Florance","Flore","Florella","Florence","Florencia","Florentia","Florenza","Florette","Flori","Floria","Florida","Florie","Florina","Florinda","Floris","Florri","Florrie","Florry","Flory","Flossi","Flossie","Flossy","Flss","Fran","Francene","Frances","Francesca","Francine","Francisca","Franciska","Francoise","Francyne","Frank","Frankie","Franky","Franni","Frannie","Franny","Frayda","Fred","Freda","Freddi","Freddie","Freddy","Fredelia","Frederica","Fredericka","Frederique","Fredi","Fredia","Fredra","Fredrika","Freida","Frieda","Friederike","Fulvia","Gabbey","Gabbi","Gabbie","Gabey","Gabi","Gabie","Gabriel","Gabriela","Gabriell","Gabriella","Gabrielle","Gabriellia","Gabrila","Gaby","Gae","Gael","Gail","Gale","Gale","Galina","Garland","Garnet","Garnette","Gates","Gavra","Gavrielle","Gay","Gaye","Gayel","Gayla","Gayle","Gayleen","Gaylene","Gaynor","Gelya","Gena","Gene","Geneva","Genevieve","Genevra","Genia","Genna","Genni","Gennie","Gennifer","Genny","Genovera","Genvieve","George","Georgeanna","Georgeanne","Georgena","Georgeta","Georgetta","Georgette","Georgia","Georgiana","Georgianna","Georgianne","Georgie","Georgina","Georgine","Geralda","Geraldine","Gerda","Gerhardine","Geri","Gerianna","Gerianne","Gerladina","Germain","Germaine","Germana","Gerri","Gerrie","Gerrilee","Gerry","Gert","Gerta","Gerti","Gertie","Gertrud","Gertruda","Gertrude","Gertrudis","Gerty","Giacinta","Giana","Gianina","Gianna","Gigi","Gilberta","Gilberte","Gilbertina","Gilbertine","Gilda","Gilemette","Gill","Gillan","Gilli","Gillian","Gillie","Gilligan","Gilly","Gina","Ginelle","Ginevra","Ginger","Ginni","Ginnie","Ginnifer","Ginny","Giorgia","Giovanna","Gipsy","Giralda","Gisela","Gisele","Gisella","Giselle","Giuditta","Giulia","Giulietta","Giustina","Gizela","Glad","Gladi","Gladys","Gleda","Glen","Glenda","Glenine","Glenn","Glenna","Glennie","Glennis","Glori","Gloria","Gloriana","Gloriane","Glory","Glyn","Glynda","Glynis","Glynnis","Gnni","Godiva","Golda","Goldarina","Goldi","Goldia","Goldie","Goldina","Goldy","Grace","Gracia","Gracie","Grata","Gratia","Gratiana","Gray","Grayce","Grazia","Greer","Greta","Gretal","Gretchen","Grete","Gretel","Grethel","Gretna","Gretta","Grier","Griselda","Grissel","Guendolen","Guenevere","Guenna","Guglielma","Gui","Guillema","Guillemette","Guinevere","Guinna","Gunilla","Gus","Gusella","Gussi","Gussie","Gussy","Gusta","Gusti","Gustie","Gusty","Gwen","Gwendolen","Gwendolin","Gwendolyn","Gweneth","Gwenette","Gwenneth","Gwenni","Gwennie","Gwenny","Gwenora","Gwenore","Gwyn","Gwyneth","Gwynne","Hadria","Hailee","Haily","Haleigh","Halette","Haley","Hali","Halie","Halimeda","Halley","Halli","Hallie","Hally","Hana","Hanna","Hannah","Hanni","Hannie","Hannis","Hanny","Happy","Harlene","Harley","Harli","Harlie","Harmonia","Harmonie","Harmony","Harri","Harrie","Harriet","Harriett","Harrietta","Harriette","Harriot","Harriott","Hatti","Hattie","Hatty","Hayley","Hazel","Heath","Heather","Heda","Hedda","Heddi","Heddie","Hedi","Hedvig","Hedvige","Hedwig","Hedwiga","Hedy","Heida","Heidi","Heidie","Helaina","Helaine","Helen","Helen-Elizabeth","Helena","Helene","Helenka","Helga","Helge","Helli","Heloise","Helsa","Helyn","Hendrika","Henka","Henrie","Henrieta","Henrietta","Henriette","Henryetta","Hephzibah","Hermia","Hermina","Hermine","Herminia","Hermione","Herta","Hertha","Hester","Hesther","Hestia","Hetti","Hettie","Hetty","Hilary","Hilda","Hildagard","Hildagarde","Hilde","Hildegaard","Hildegarde","Hildy","Hillary","Hilliary","Hinda","Holli","Hollie","Holly","Holly-Anne","Hollyanne","Honey","Honor","Honoria","Hope","Horatia","Hortense","Hortensia","Hulda","Hyacinth","Hyacintha","Hyacinthe","Hyacinthia","Hyacinthie","Hynda","Ianthe","Ibbie","Ibby","Ida","Idalia","Idalina","Idaline","Idell","Idelle","Idette","Ileana","Ileane","Ilene","Ilise","Ilka","Illa","Ilsa","Ilse","Ilysa","Ilyse","Ilyssa","Imelda","Imogen","Imogene","Imojean","Ina","Indira","Ines","Inesita","Inessa","Inez","Inga","Ingaberg","Ingaborg","Inge","Ingeberg","Ingeborg","Inger","Ingrid","Ingunna","Inna","Iolande","Iolanthe","Iona","Iormina","Ira","Irena","Irene","Irina","Iris","Irita","Irma","Isa","Isabel","Isabelita","Isabella","Isabelle","Isadora","Isahella","Iseabal","Isidora","Isis","Isobel","Issi","Issie","Issy","Ivett","Ivette","Ivie","Ivonne","Ivory","Ivy","Izabel","Jacenta","Jacinda","Jacinta","Jacintha","Jacinthe","Jackelyn","Jacki","Jackie","Jacklin","Jacklyn","Jackquelin","Jackqueline","Jacky","Jaclin","Jaclyn","Jacquelin","Jacqueline","Jacquelyn","Jacquelynn","Jacquenetta","Jacquenette","Jacquetta","Jacquette","Jacqui","Jacquie","Jacynth","Jada","Jade","Jaime","Jaimie","Jaine","Jami","Jamie","Jamima","Jammie","Jan","Jana","Janaya","Janaye","Jandy","Jane","Janean","Janeczka","Janeen","Janel","Janela","Janella","Janelle","Janene","Janenna","Janessa","Janet","Janeta","Janetta","Janette","Janeva","Janey","Jania","Janice","Janie","Janifer","Janina","Janine","Janis","Janith","Janka","Janna","Jannel","Jannelle","Janot","Jany","Jaquelin","Jaquelyn","Jaquenetta","Jaquenette","Jaquith","Jasmin","Jasmina","Jasmine","Jayme","Jaymee","Jayne","Jaynell","Jazmin","Jean","Jeana","Jeane","Jeanelle","Jeanette","Jeanie","Jeanine","Jeanna","Jeanne","Jeannette","Jeannie","Jeannine","Jehanna","Jelene","Jemie","Jemima","Jemimah","Jemmie","Jemmy","Jen","Jena","Jenda","Jenelle","Jeni","Jenica","Jeniece","Jenifer","Jeniffer","Jenilee","Jenine","Jenn","Jenna","Jennee","Jennette","Jenni","Jennica","Jennie","Jennifer","Jennilee","Jennine","Jenny","Jeralee","Jere","Jeri","Jermaine","Jerrie","Jerrilee","Jerrilyn","Jerrine","Jerry","Jerrylee","Jess","Jessa","Jessalin","Jessalyn","Jessamine","Jessamyn","Jesse","Jesselyn","Jessi","Jessica","Jessie","Jessika","Jessy","Jewel","Jewell","Jewelle","Jill","Jillana","Jillane","Jillayne","Jilleen","Jillene","Jilli","Jillian","Jillie","Jilly","Jinny","Jo","Jo Ann","Jo-Ann","Jo-Anne","Joan","Joana","Joane","Joanie","Joann","Joanna","Joanne","Joannes","Jobey","Jobi","Jobie","Jobina","Joby","Jobye","Jobyna","Jocelin","Joceline","Jocelyn","Jocelyne","Jodee","Jodi","Jodie","Jody","Joeann","Joela","Joelie","Joell","Joella","Joelle","Joellen","Joelly","Joellyn","Joelynn","Joete","Joey","Johanna","Johannah","Johna","Johnath","Johnette","Johnna","Joice","Jojo","Jolee","Joleen","Jolene","Joletta","Joli","Jolie","Joline","Joly","Jolyn","Jolynn","Jonell","Joni","Jonie","Jonis","Jordain","Jordan","Jordana","Jordanna","Jorey","Jori","Jorie","Jorrie","Jorry","Joscelin","Josee","Josefa","Josefina","Josepha","Josephina","Josephine","Josey","Josi","Josie","Josselyn","Josy","Jourdan","Joy","Joya","Joyan","Joyann","Joyce","Joycelin","Joye","Jsandye","Juana","Juanita","Judi","Judie","Judith","Juditha","Judy","Judye","Juieta","Julee","Juli","Julia","Juliana","Juliane","Juliann","Julianna","Julianne","Julie","Julienne","Juliet","Julieta","Julietta","Juliette","Julina","Juline","Julissa","Julita","June","Junette","Junia","Junie","Junina","Justina","Justine","Justinn","Jyoti","Kacey","Kacie","Kacy","Kaela","Kai","Kaia","Kaila","Kaile","Kailey","Kaitlin","Kaitlyn","Kaitlynn","Kaja","Kakalina","Kala","Kaleena","Kali","Kalie","Kalila","Kalina","Kalinda","Kalindi","Kalli","Kally","Kameko","Kamila","Kamilah","Kamillah","Kandace","Kandy","Kania","Kanya","Kara","Kara-Lynn","Karalee","Karalynn","Kare","Karee","Karel","Karen","Karena","Kari","Karia","Karie","Karil","Karilynn","Karin","Karina","Karine","Kariotta","Karisa","Karissa","Karita","Karla","Karlee","Karleen","Karlen","Karlene","Karlie","Karlotta","Karlotte","Karly","Karlyn","Karmen","Karna","Karol","Karola","Karole","Karolina","Karoline","Karoly","Karon","Karrah","Karrie","Karry","Kary","Karyl","Karylin","Karyn","Kasey","Kass","Kassandra","Kassey","Kassi","Kassia","Kassie","Kat","Kata","Katalin","Kate","Katee","Katerina","Katerine","Katey","Kath","Katha","Katharina","Katharine","Katharyn","Kathe","Katherina","Katherine","Katheryn","Kathi","Kathie","Kathleen","Kathlin","Kathrine","Kathryn","Kathryne","Kathy","Kathye","Kati","Katie","Katina","Katine","Katinka","Katleen","Katlin","Katrina","Katrine","Katrinka","Katti","Kattie","Katuscha","Katusha","Katy","Katya","Kay","Kaycee","Kaye","Kayla","Kayle","Kaylee","Kayley","Kaylil","Kaylyn","Keeley","Keelia","Keely","Kelcey","Kelci","Kelcie","Kelcy","Kelila","Kellen","Kelley","Kelli","Kellia","Kellie","Kellina","Kellsie","Kelly","Kellyann","Kelsey","Kelsi","Kelsy","Kendra","Kendre","Kenna","Keri","Keriann","Kerianne","Kerri","Kerrie","Kerrill","Kerrin","Kerry","Kerstin","Kesley","Keslie","Kessia","Kessiah","Ketti","Kettie","Ketty","Kevina","Kevyn","Ki","Kiah","Kial","Kiele","Kiersten","Kikelia","Kiley","Kim","Kimberlee","Kimberley","Kimberli","Kimberly","Kimberlyn","Kimbra","Kimmi","Kimmie","Kimmy","Kinna","Kip","Kipp","Kippie","Kippy","Kira","Kirbee","Kirbie","Kirby","Kiri","Kirsten","Kirsteni","Kirsti","Kirstin","Kirstyn","Kissee","Kissiah","Kissie","Kit","Kitti","Kittie","Kitty","Kizzee","Kizzie","Klara","Klarika","Klarrisa","Konstance","Konstanze","Koo","Kora","Koral","Koralle","Kordula","Kore","Korella","Koren","Koressa","Kori","Korie","Korney","Korrie","Korry","Kris","Krissie","Krissy","Krista","Kristal","Kristan","Kriste","Kristel","Kristen","Kristi","Kristien","Kristin","Kristina","Kristine","Kristy","Kristyn","Krysta","Krystal","Krystalle","Krystle","Krystyna","Kyla","Kyle","Kylen","Kylie","Kylila","Kylynn","Kym","Kynthia","Kyrstin","La Verne","Lacee","Lacey","Lacie","Lacy","Ladonna","Laetitia","Laina","Lainey","Lana","Lanae","Lane","Lanette","Laney","Lani","Lanie","Lanita","Lanna","Lanni","Lanny","Lara","Laraine","Lari","Larina","Larine","Larisa","Larissa","Lark","Laryssa","Latashia","Latia","Latisha","Latrena","Latrina","Laura","Lauraine","Laural","Lauralee","Laure","Lauree","Laureen","Laurel","Laurella","Lauren","Laurena","Laurene","Lauretta","Laurette","Lauri","Laurianne","Laurice","Laurie","Lauryn","Lavena","Laverna","Laverne","Lavina","Lavinia","Lavinie","Layla","Layne","Layney","Lea","Leah","Leandra","Leann","Leanna","Leanor","Leanora","Lebbie","Leda","Lee","Leeann","Leeanne","Leela","Leelah","Leena","Leesa","Leese","Legra","Leia","Leigh","Leigha","Leila","Leilah","Leisha","Lela","Lelah","Leland","Lelia","Lena","Lenee","Lenette","Lenka","Lenna","Lenora","Lenore","Leodora","Leoine","Leola","Leoline","Leona","Leonanie","Leone","Leonelle","Leonie","Leonora","Leonore","Leontine","Leontyne","Leora","Leshia","Lesley","Lesli","Leslie","Lesly","Lesya","Leta","Lethia","Leticia","Letisha","Letitia","Letizia","Letta","Letti","Lettie","Letty","Lexi","Lexie","Lexine","Lexis","Lexy","Leyla","Lezlie","Lia","Lian","Liana","Liane","Lianna","Lianne","Lib","Libbey","Libbi","Libbie","Libby","Licha","Lida","Lidia","Liesa","Lil","Lila","Lilah","Lilas","Lilia","Lilian","Liliane","Lilias","Lilith","Lilla","Lilli","Lillian","Lillis","Lilllie","Lilly","Lily","Lilyan","Lin","Lina","Lind","Linda","Lindi","Lindie","Lindsay","Lindsey","Lindsy","Lindy","Linea","Linell","Linet","Linette","Linn","Linnea","Linnell","Linnet","Linnie","Linzy","Lira","Lisa","Lisabeth","Lisbeth","Lise","Lisetta","Lisette","Lisha","Lishe","Lissa","Lissi","Lissie","Lissy","Lita","Liuka","Liv","Liva","Livia","Livvie","Livvy","Livvyy","Livy","Liz","Liza","Lizabeth","Lizbeth","Lizette","Lizzie","Lizzy","Loella","Lois","Loise","Lola","Loleta","Lolita","Lolly","Lona","Lonee","Loni","Lonna","Lonni","Lonnie","Lora","Lorain","Loraine","Loralee","Loralie","Loralyn","Loree","Loreen","Lorelei","Lorelle","Loren","Lorena","Lorene","Lorenza","Loretta","Lorette","Lori","Loria","Lorianna","Lorianne","Lorie","Lorilee","Lorilyn","Lorinda","Lorine","Lorita","Lorna","Lorne","Lorraine","Lorrayne","Lorri","Lorrie","Lorrin","Lorry","Lory","Lotta","Lotte","Lotti","Lottie","Lotty","Lou","Louella","Louisa","Louise","Louisette","Loutitia","Lu","Luce","Luci","Lucia","Luciana","Lucie","Lucienne","Lucila","Lucilia","Lucille","Lucina","Lucinda","Lucine","Lucita","Lucky","Lucretia","Lucy","Ludovika","Luella","Luelle","Luisa","Luise","Lula","Lulita","Lulu","Lura","Lurette","Lurleen","Lurlene","Lurline","Lusa","Luz","Lyda","Lydia","Lydie","Lyn","Lynda","Lynde","Lyndel","Lyndell","Lyndsay","Lyndsey","Lyndsie","Lyndy","Lynea","Lynelle","Lynett","Lynette","Lynn","Lynna","Lynne","Lynnea","Lynnell","Lynnelle","Lynnet","Lynnett","Lynnette","Lynsey","Lyssa","Mab","Mabel","Mabelle","Mable","Mada","Madalena","Madalyn","Maddalena","Maddi","Maddie","Maddy","Madel","Madelaine","Madeleine","Madelena","Madelene","Madelin","Madelina","Madeline","Madella","Madelle","Madelon","Madelyn","Madge","Madlen","Madlin","Madonna","Mady","Mae","Maegan","Mag","Magda","Magdaia","Magdalen","Magdalena","Magdalene","Maggee","Maggi","Maggie","Maggy","Mahala","Mahalia","Maia","Maible","Maiga","Maighdiln","Mair","Maire","Maisey","Maisie","Maitilde","Mala","Malanie","Malena","Malia","Malina","Malinda","Malinde","Malissa","Malissia","Mallissa","Mallorie","Mallory","Malorie","Malory","Malva","Malvina","Malynda","Mame","Mamie","Manda","Mandi","Mandie","Mandy","Manon","Manya","Mara","Marabel","Marcela","Marcelia","Marcella","Marcelle","Marcellina","Marcelline","Marchelle","Marci","Marcia","Marcie","Marcile","Marcille","Marcy","Mareah","Maren","Marena","Maressa","Marga","Margalit","Margalo","Margaret","Margareta","Margarete","Margaretha","Margarethe","Margaretta","Margarette","Margarita","Margaux","Marge","Margeaux","Margery","Marget","Margette","Margi","Margie","Margit","Margo","Margot","Margret","Marguerite","Margy","Mari","Maria","Mariam","Marian","Mariana","Mariann","Marianna","Marianne","Maribel","Maribelle","Maribeth","Marice","Maridel","Marie","Marie-Ann","Marie-Jeanne","Marieann","Mariejeanne","Mariel","Mariele","Marielle","Mariellen","Marietta","Mariette","Marigold","Marijo","Marika","Marilee","Marilin","Marillin","Marilyn","Marin","Marina","Marinna","Marion","Mariquilla","Maris","Marisa","Mariska","Marissa","Marita","Maritsa","Mariya","Marj","Marja","Marje","Marji","Marjie","Marjorie","Marjory","Marjy","Marketa","Marla","Marlane","Marleah","Marlee","Marleen","Marlena","Marlene","Marley","Marlie","Marline","Marlo","Marlyn","Marna","Marne","Marney","Marni","Marnia","Marnie","Marquita","Marrilee","Marris","Marrissa","Marsha","Marsiella","Marta","Martelle","Martguerita","Martha","Marthe","Marthena","Marti","Martica","Martie","Martina","Martita","Marty","Martynne","Mary","Marya","Maryann","Maryanna","Maryanne","Marybelle","Marybeth","Maryellen","Maryjane","Maryjo","Maryl","Marylee","Marylin","Marylinda","Marylou","Marylynne","Maryrose","Marys","Marysa","Masha","Matelda","Mathilda","Mathilde","Matilda","Matilde","Matti","Mattie","Matty","Maud","Maude","Maudie","Maura","Maure","Maureen","Maureene","Maurene","Maurine","Maurise","Maurita","Maurizia","Mavis","Mavra","Max","Maxi","Maxie","Maxine","Maxy","May","Maybelle","Maye","Mead","Meade","Meagan","Meaghan","Meara","Mechelle","Meg","Megan","Megen","Meggi","Meggie","Meggy","Meghan","Meghann","Mehetabel","Mei","Mel","Mela","Melamie","Melania","Melanie","Melantha","Melany","Melba","Melesa","Melessa","Melicent","Melina","Melinda","Melinde","Melisa","Melisande","Melisandra","Melisenda","Melisent","Melissa","Melisse","Melita","Melitta","Mella","Melli","Mellicent","Mellie","Mellisa","Mellisent","Melloney","Melly","Melodee","Melodie","Melody","Melonie","Melony","Melosa","Melva","Mercedes","Merci","Mercie","Mercy","Meredith","Meredithe","Meridel","Meridith","Meriel","Merilee","Merilyn","Meris","Merissa","Merl","Merla","Merle","Merlina","Merline","Merna","Merola","Merralee","Merridie","Merrie","Merrielle","Merrile","Merrilee","Merrili","Merrill","Merrily","Merry","Mersey","Meryl","Meta","Mia","Micaela","Michaela","Michaelina","Michaeline","Michaella","Michal","Michel","Michele","Michelina","Micheline","Michell","Michelle","Micki","Mickie","Micky","Midge","Mignon","Mignonne","Miguela","Miguelita","Mikaela","Mil","Mildred","Mildrid","Milena","Milicent","Milissent","Milka","Milli","Millicent","Millie","Millisent","Milly","Milzie","Mimi","Min","Mina","Minda","Mindy","Minerva","Minetta","Minette","Minna","Minnaminnie","Minne","Minni","Minnie","Minnnie","Minny","Minta","Miof Mela","Miquela","Mira","Mirabel","Mirabella","Mirabelle","Miran","Miranda","Mireielle","Mireille","Mirella","Mirelle","Miriam","Mirilla","Mirna","Misha","Missie","Missy","Misti","Misty","Mitzi","Modesta","Modestia","Modestine","Modesty","Moina","Moira","Moll","Mollee","Molli","Mollie","Molly","Mommy","Mona","Monah","Monica","Monika","Monique","Mora","Moreen","Morena","Morgan","Morgana","Morganica","Morganne","Morgen","Moria","Morissa","Morna","Moselle","Moyna","Moyra","Mozelle","Muffin","Mufi","Mufinella","Muire","Mureil","Murial","Muriel","Murielle","Myra","Myrah","Myranda","Myriam","Myrilla","Myrle","Myrlene","Myrna","Myrta","Myrtia","Myrtice","Myrtie","Myrtle","Nada","Nadean","Nadeen","Nadia","Nadine","Nadiya","Nady","Nadya","Nalani","Nan","Nana","Nananne","Nance","Nancee","Nancey","Nanci","Nancie","Nancy","Nanete","Nanette","Nani","Nanice","Nanine","Nannette","Nanni","Nannie","Nanny","Nanon","Naoma","Naomi","Nara","Nari","Nariko","Nat","Nata","Natala","Natalee","Natalie","Natalina","Nataline","Natalya","Natasha","Natassia","Nathalia","Nathalie","Natividad","Natka","Natty","Neala","Neda","Nedda","Nedi","Neely","Neila","Neile","Neilla","Neille","Nelia","Nelie","Nell","Nelle","Nelli","Nellie","Nelly","Nerissa","Nerita","Nert","Nerta","Nerte","Nerti","Nertie","Nerty","Nessa","Nessi","Nessie","Nessy","Nesta","Netta","Netti","Nettie","Nettle","Netty","Nevsa","Neysa","Nichol","Nichole","Nicholle","Nicki","Nickie","Nicky","Nicol","Nicola","Nicole","Nicolea","Nicolette","Nicoli","Nicolina","Nicoline","Nicolle","Nikaniki","Nike","Niki","Nikki","Nikkie","Nikoletta","Nikolia","Nina","Ninetta","Ninette","Ninnetta","Ninnette","Ninon","Nissa","Nisse","Nissie","Nissy","Nita","Nixie","Noami","Noel","Noelani","Noell","Noella","Noelle","Noellyn","Noelyn","Noemi","Nola","Nolana","Nolie","Nollie","Nomi","Nona","Nonah","Noni","Nonie","Nonna","Nonnah","Nora","Norah","Norean","Noreen","Norene","Norina","Norine","Norma","Norri","Norrie","Norry","Novelia","Nydia","Nyssa","Octavia","Odele","Odelia","Odelinda","Odella","Odelle","Odessa","Odetta","Odette","Odilia","Odille","Ofelia","Ofella","Ofilia","Ola","Olenka","Olga","Olia","Olimpia","Olive","Olivette","Olivia","Olivie","Oliy","Ollie","Olly","Olva","Olwen","Olympe","Olympia","Olympie","Ondrea","Oneida","Onida","Oona","Opal","Opalina","Opaline","Ophelia","Ophelie","Ora","Oralee","Oralia","Oralie","Oralla","Oralle","Orel","Orelee","Orelia","Orelie","Orella","Orelle","Oriana","Orly","Orsa","Orsola","Ortensia","Otha","Othelia","Othella","Othilia","Othilie","Ottilie","Page","Paige","Paloma","Pam","Pamela","Pamelina","Pamella","Pammi","Pammie","Pammy","Pandora","Pansie","Pansy","Paola","Paolina","Papagena","Pat","Patience","Patrica","Patrice","Patricia","Patrizia","Patsy","Patti","Pattie","Patty","Paula","Paule","Pauletta","Paulette","Pauli","Paulie","Paulina","Pauline","Paulita","Pauly","Pavia","Pavla","Pearl","Pearla","Pearle","Pearline","Peg","Pegeen","Peggi","Peggie","Peggy","Pen","Penelopa","Penelope","Penni","Pennie","Penny","Pepi","Pepita","Peri","Peria","Perl","Perla","Perle","Perri","Perrine","Perry","Persis","Pet","Peta","Petra","Petrina","Petronella","Petronia","Petronilla","Petronille","Petunia","Phaedra","Phaidra","Phebe","Phedra","Phelia","Phil","Philipa","Philippa","Philippe","Philippine","Philis","Phillida","Phillie","Phillis","Philly","Philomena","Phoebe","Phylis","Phyllida","Phyllis","Phyllys","Phylys","Pia","Pier","Pierette","Pierrette","Pietra","Piper","Pippa","Pippy","Polly","Pollyanna","Pooh","Poppy","Portia","Pris","Prisca","Priscella","Priscilla","Prissie","Pru","Prudence","Prudi","Prudy","Prue","Queenie","Quentin","Querida","Quinn","Quinta","Quintana","Quintilla","Quintina","Rachael","Rachel","Rachele","Rachelle","Rae","Raeann","Raf","Rafa","Rafaela","Rafaelia","Rafaelita","Rahal","Rahel","Raina","Raine","Rakel","Ralina","Ramona","Ramonda","Rana","Randa","Randee","Randene","Randi","Randie","Randy","Ranee","Rani","Rania","Ranice","Ranique","Ranna","Raphaela","Raquel","Raquela","Rasia","Rasla","Raven","Ray","Raychel","Raye","Rayna","Raynell","Rayshell","Rea","Reba","Rebbecca","Rebe","Rebeca","Rebecca","Rebecka","Rebeka","Rebekah","Rebekkah","Ree","Reeba","Reena","Reeta","Reeva","Regan","Reggi","Reggie","Regina","Regine","Reiko","Reina","Reine","Remy","Rena","Renae","Renata","Renate","Rene","Renee","Renell","Renelle","Renie","Rennie","Reta","Retha","Revkah","Rey","Reyna","Rhea","Rheba","Rheta","Rhetta","Rhiamon","Rhianna","Rhianon","Rhoda","Rhodia","Rhodie","Rhody","Rhona","Rhonda","Riane","Riannon","Rianon","Rica","Ricca","Rici","Ricki","Rickie","Ricky","Riki","Rikki","Rina","Risa","Rita","Riva","Rivalee","Rivi","Rivkah","Rivy","Roana","Roanna","Roanne","Robbi","Robbie","Robbin","Robby","Robbyn","Robena","Robenia","Roberta","Robin","Robina","Robinet","Robinett","Robinetta","Robinette","Robinia","Roby","Robyn","Roch","Rochell","Rochella","Rochelle","Rochette","Roda","Rodi","Rodie","Rodina","Rois","Romola","Romona","Romonda","Romy","Rona","Ronalda","Ronda","Ronica","Ronna","Ronni","Ronnica","Ronnie","Ronny","Roobbie","Rora","Rori","Rorie","Rory","Ros","Rosa","Rosabel","Rosabella","Rosabelle","Rosaleen","Rosalia","Rosalie","Rosalind","Rosalinda","Rosalinde","Rosaline","Rosalyn","Rosalynd","Rosamond","Rosamund","Rosana","Rosanna","Rosanne","Rose","Roseann","Roseanna","Roseanne","Roselia","Roselin","Roseline","Rosella","Roselle","Rosemaria","Rosemarie","Rosemary","Rosemonde","Rosene","Rosetta","Rosette","Roshelle","Rosie","Rosina","Rosita","Roslyn","Rosmunda","Rosy","Row","Rowe","Rowena","Roxana","Roxane","Roxanna","Roxanne","Roxi","Roxie","Roxine","Roxy","Roz","Rozalie","Rozalin","Rozamond","Rozanna","Rozanne","Roze","Rozele","Rozella","Rozelle","Rozina","Rubetta","Rubi","Rubia","Rubie","Rubina","Ruby","Ruperta","Ruth","Ruthann","Ruthanne","Ruthe","Ruthi","Ruthie","Ruthy","Ryann","Rycca","Saba","Sabina","Sabine","Sabra","Sabrina","Sacha","Sada","Sadella","Sadie","Sadye","Saidee","Sal","Salaidh","Sallee","Salli","Sallie","Sally","Sallyann","Sallyanne","Saloma","Salome","Salomi","Sam","Samantha","Samara","Samaria","Sammy","Sande","Sandi","Sandie","Sandra","Sandy","Sandye","Sapphira","Sapphire","Sara","Sara-Ann","Saraann","Sarah","Sarajane","Saree","Sarena","Sarene","Sarette","Sari","Sarina","Sarine","Sarita","Sascha","Sasha","Sashenka","Saudra","Saundra","Savina","Sayre","Scarlet","Scarlett","Sean","Seana","Seka","Sela","Selena","Selene","Selestina","Selia","Selie","Selina","Selinda","Seline","Sella","Selle","Selma","Sena","Sephira","Serena","Serene","Shae","Shaina","Shaine","Shalna","Shalne","Shana","Shanda","Shandee","Shandeigh","Shandie","Shandra","Shandy","Shane","Shani","Shanie","Shanna","Shannah","Shannen","Shannon","Shanon","Shanta","Shantee","Shara","Sharai","Shari","Sharia","Sharity","Sharl","Sharla","Sharleen","Sharlene","Sharline","Sharon","Sharona","Sharron","Sharyl","Shaun","Shauna","Shawn","Shawna","Shawnee","Shay","Shayla","Shaylah","Shaylyn","Shaylynn","Shayna","Shayne","Shea","Sheba","Sheela","Sheelagh","Sheelah","Sheena","Sheeree","Sheila","Sheila-Kathryn","Sheilah","Shel","Shela","Shelagh","Shelba","Shelbi","Shelby","Shelia","Shell","Shelley","Shelli","Shellie","Shelly","Shena","Sher","Sheree","Sheri","Sherie","Sherill","Sherilyn","Sherline","Sherri","Sherrie","Sherry","Sherye","Sheryl","Shina","Shir","Shirl","Shirlee","Shirleen","Shirlene","Shirley","Shirline","Shoshana","Shoshanna","Siana","Sianna","Sib","Sibbie","Sibby","Sibeal","Sibel","Sibella","Sibelle","Sibilla","Sibley","Sibyl","Sibylla","Sibylle","Sidoney","Sidonia","Sidonnie","Sigrid","Sile","Sileas","Silva","Silvana","Silvia","Silvie","Simona","Simone","Simonette","Simonne","Sindee","Siobhan","Sioux","Siouxie","Sisely","Sisile","Sissie","Sissy","Siusan","Sofia","Sofie","Sondra","Sonia","Sonja","Sonni","Sonnie","Sonnnie","Sonny","Sonya","Sophey","Sophi","Sophia","Sophie","Sophronia","Sorcha","Sosanna","Stace","Stacee","Stacey","Staci","Stacia","Stacie","Stacy","Stafani","Star","Starla","Starlene","Starlin","Starr","Stefa","Stefania","Stefanie","Steffane","Steffi","Steffie","Stella","Stepha","Stephana","Stephani","Stephanie","Stephannie","Stephenie","Stephi","Stephie","Stephine","Stesha","Stevana","Stevena","Stoddard","Storm","Stormi","Stormie","Stormy","Sue","Suellen","Sukey","Suki","Sula","Sunny","Sunshine","Susan","Susana","Susanetta","Susann","Susanna","Susannah","Susanne","Susette","Susi","Susie","Susy","Suzann","Suzanna","Suzanne","Suzette","Suzi","Suzie","Suzy","Sybil","Sybila","Sybilla","Sybille","Sybyl","Sydel","Sydelle","Sydney","Sylvia","Tabatha","Tabbatha","Tabbi","Tabbie","Tabbitha","Tabby","Tabina","Tabitha","Taffy","Talia","Tallia","Tallie","Tallou","Tallulah","Tally","Talya","Talyah","Tamar","Tamara","Tamarah","Tamarra","Tamera","Tami","Tamiko","Tamma","Tammara","Tammi","Tammie","Tammy","Tamqrah","Tamra","Tana","Tandi","Tandie","Tandy","Tanhya","Tani","Tania","Tanitansy","Tansy","Tanya","Tara","Tarah","Tarra","Tarrah","Taryn","Tasha","Tasia","Tate","Tatiana","Tatiania","Tatum","Tawnya","Tawsha","Ted","Tedda","Teddi","Teddie","Teddy","Tedi","Tedra","Teena","TEirtza","Teodora","Tera","Teresa","Terese","Teresina","Teresita","Teressa","Teri","Teriann","Terra","Terri","Terrie","Terrijo","Terry","Terrye","Tersina","Terza","Tess","Tessa","Tessi","Tessie","Tessy","Thalia","Thea","Theadora","Theda","Thekla","Thelma","Theo","Theodora","Theodosia","Theresa","Therese","Theresina","Theresita","Theressa","Therine","Thia","Thomasa","Thomasin","Thomasina","Thomasine","Tiena","Tierney","Tiertza","Tiff","Tiffani","Tiffanie","Tiffany","Tiffi","Tiffie","Tiffy","Tilda","Tildi","Tildie","Tildy","Tillie","Tilly","Tim","Timi","Timmi","Timmie","Timmy","Timothea","Tina","Tine","Tiphani","Tiphanie","Tiphany","Tish","Tisha","Tobe","Tobey","Tobi","Toby","Tobye","Toinette","Toma","Tomasina","Tomasine","Tomi","Tommi","Tommie","Tommy","Toni","Tonia","Tonie","Tony","Tonya","Tonye","Tootsie","Torey","Tori","Torie","Torrie","Tory","Tova","Tove","Tracee","Tracey","Traci","Tracie","Tracy","Trenna","Tresa","Trescha","Tressa","Tricia","Trina","Trish","Trisha","Trista","Trix","Trixi","Trixie","Trixy","Truda","Trude","Trudey","Trudi","Trudie","Trudy","Trula","Tuesday","Twila","Twyla","Tybi","Tybie","Tyne","Ula","Ulla","Ulrica","Ulrika","Ulrikaumeko","Ulrike","Umeko","Una","Ursa","Ursala","Ursola","Ursula","Ursulina","Ursuline","Uta","Val","Valaree","Valaria","Vale","Valeda","Valencia","Valene","Valenka","Valentia","Valentina","Valentine","Valera","Valeria","Valerie","Valery","Valerye","Valida","Valina","Valli","Vallie","Vally","Valma","Valry","Van","Vanda","Vanessa","Vania","Vanna","Vanni","Vannie","Vanny","Vanya","Veda","Velma","Velvet","Venita","Venus","Vera","Veradis","Vere","Verena","Verene","Veriee","Verile","Verina","Verine","Verla","Verna","Vernice","Veronica","Veronika","Veronike","Veronique","Vevay","Vi","Vicki","Vickie","Vicky","Victoria","Vida","Viki","Vikki","Vikky","Vilhelmina","Vilma","Vin","Vina","Vinita","Vinni","Vinnie","Vinny","Viola","Violante","Viole","Violet","Violetta","Violette","Virgie","Virgina","Virginia","Virginie","Vita","Vitia","Vitoria","Vittoria","Viv","Viva","Vivi","Vivia","Vivian","Viviana","Vivianna","Vivianne","Vivie","Vivien","Viviene","Vivienne","Viviyan","Vivyan","Vivyanne","Vonni","Vonnie","Vonny","Vyky","Wallie","Wallis","Walliw","Wally","Waly","Wanda","Wandie","Wandis","Waneta","Wanids","Wenda","Wendeline","Wendi","Wendie","Wendy","Wendye","Wenona","Wenonah","Whitney","Wileen","Wilhelmina","Wilhelmine","Wilie","Willa","Willabella","Willamina","Willetta","Willette","Willi","Willie","Willow","Willy","Willyt","Wilma","Wilmette","Wilona","Wilone","Wilow","Windy","Wini","Winifred","Winna","Winnah","Winne","Winni","Winnie","Winnifred","Winny","Winona","Winonah","Wren","Wrennie","Wylma","Wynn","Wynne","Wynnie","Wynny","Xaviera","Xena","Xenia","Xylia","Xylina","Yalonda","Yasmeen","Yasmin","Yelena","Yetta","Yettie","Yetty","Yevette","Ynes","Ynez","Yoko","Yolanda","Yolande","Yolane","Yolanthe","Yoshi","Yoshiko","Yovonnda","Ysabel","Yvette","Yvonne","Zabrina","Zahara","Zandra","Zaneta","Zara","Zarah","Zaria","Zarla","Zea","Zelda","Zelma","Zena","Zenia","Zia","Zilvia","Zita","Zitella","Zoe","Zola","Zonda","Zondra","Zonnya","Zora","Zorah","Zorana","Zorina","Zorine","Zsa Zsa","Zsazsa","Zulema","Zuzana", "Saman", "Farahnaz", "Sepehr", "Naaz"];
+     const suffixes = ['tchi', 'chu', 'chi', 'ko'];
+     if(seed) {
+         pRandom.save();
+         pRandom.seed = seed;
+-        const n = pRandomFromArray(firstNames);
+-        const s = pRandomFromArray(suffixes);
+-        pRandom.load();
+-        return n + s;
+-    }
+-    return randomFromArray(firstNames) + (noSuffix ? '' : randomFromArray(suffixes));
++    }
++    const pick = seed ? pRandomFromArray : randomFromArray;
++    const root = pick(firstNames);
++    const suffix = noSuffix ? '' : pick(suffixes);
++    if (seed) pRandom.load();
++    return {
++        name: root + suffix,
++        nameOrigin: noSuffix ? 'animal' : 'companion',
++        nameParts: { root, suffix },
++    };
++}
++function getPetNameFields(pet) {
++    const nameParts = getGeneratedNameParts(pet);
++    return {
++        name: pet.name,
++        ...(pet.nameOrigin ? { nameOrigin: pet.nameOrigin } : {}),
++        ...(nameParts ? { nameParts } : {}),
++    };
+ }
+ function normalizeVector({ x, y }) {
+     const magnitude = Math.sqrt(x * x + y * y);

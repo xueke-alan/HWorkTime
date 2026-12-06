@@ -1,0 +1,636 @@
+diff --git a/assets/vendor/pocket-companion/src/Activities.js b/assets/vendor/pocket-companion/src/Activities.js
+index 9d057f28..c2719b6d 100644
+--- a/assets/vendor/pocket-companion/src/Activities.js
++++ b/assets/vendor/pocket-companion/src/Activities.js
+@@ -553,26 +553,22 @@ class Activities {
+             switch(getCareState()){
+                 case 'abandoned': return {
+                     title: 'Abandonment',
+-                    // msg: `Already letting me go? I guess some connections just aren't meant to form. Hope you find what you are looking for.`,
+-                    msg: `Already letting ${App.petNameHtml(App.petDefinition)} go? Guess some connections just aren't meant to form.<br><br>You weren't really ready for this responsibility, were you?<br><br>Please think twice before getting another pet.`,
++                    msg: App.formatPetDialog`Already letting ${App.petDefinition} go? Guess some connections just aren't meant to form.<br><br>You weren't really ready for this responsibility, were you?<br><br>Please think twice before getting another pet.`,
+                     sender: 'The Collective',
+                 };
+                 case 'leaveEarly': return {
+-                    title: App.userName ? `Dear ${App.userName}` : 'Hi!',
+-                    msg: `You and ${App.petNameHtml(App.petDefinition)} barely had any time together!<br>A day wasn't enough to really get to know each other.<br><br>Maybe your paths will cross again when you have more time to spare.`,
++                    title: App.userName ? App.formatPetDialog`Dear ${{ name: App.userName, nameOrigin: 'player' }}` : 'Hi!',
++                    msg: App.formatPetDialog`You and ${App.petDefinition} barely had any time together!<br>A day wasn't enough to really get to know each other.<br><br>Maybe your paths will cross again when you have more time to spare.`,
+                     sender: 'The Collective',
+                 }
+                 case 'lowCare': return {
+                     msg: `Even though you didn't take very good care of me, I still fondly look back on our journey. Please take care.`,
+-                    sender: App.petDefinition.name,
+                 }
+                 case 'mediumCare': return {
+-                    msg: `Time we've spent together: <b>${moment(App.petDefinition.birthday).fromNow(true)}</b><br>We've had our ups and downs, but I'll remember the good times most. Thank you for being there when it mattered. Take care!`,
+-                    sender: App.petDefinition.name,
++                    msg: App.formatPetDialog`Time we've spent together: <b>${moment(App.petDefinition.birthday).fromNow(true)}</b><br>We've had our ups and downs, but I'll remember the good times most. Thank you for being there when it mattered. Take care!`,
+                 }
+                 case 'highCare': return {
+-                    msg: `Time we've spent together: <b>${moment(App.petDefinition.birthday).fromNow(true)}</b><br>Thank you for taking care of me. I'll cherish every moment we shared. ♥`,
+-                    sender: App.petDefinition.name,
++                    msg: App.formatPetDialog`Time we've spent together: <b>${moment(App.petDefinition.birthday).fromNow(true)}</b><br>Thank you for taking care of me. I'll cherish every moment we shared. ♥`,
+                 }
+             }
+         }
+@@ -584,7 +580,7 @@ class Activities {
+         }
+ 
+         const dialog = getDialogMessage();
+-        const isSenderPet = App.petDefinition.name === dialog.sender;
++        const isSenderPet = !dialog.sender;
+ 
+         const main = new TimelineDirector(App.pet, {
+             driverFn: (me) => {
+@@ -2437,7 +2433,7 @@ class Activities {
+             invisible: hasVisualizer,
+         });
+ 
+-        const rabbitHoleLabel = rabbitHoleDefinition?.label || App.pet.stats.current_rabbit_hole.name;
++        const rabbitHoleLabel = App.translateText(rabbitHoleDefinition?.label || currentRabbitHole.name, { protectExactName: false });
+ 
+         const onEndFn = (isInterrupted) => {
+             App.unregisterOnDrawEvent(driverFrameEvent);
+@@ -2445,7 +2441,7 @@ class Activities {
+ 
+             if(!isInterrupted){
+                 rabbitHoleDefinition?.onEnd?.();
+-                App.displayConfirm(`<b>"${rabbitHoleLabel}"</b> activity has ended and ${App.petNameHtml(App.petDefinition)} is back home!`, [
++                App.displayConfirm(App.formatPetDialog`<b>"${rabbitHoleLabel}"</b> activity has ended and ${App.petDefinition} is back home!`, [
+                     {
+                         name: 'ok',
+                         onclick: () => {}
+@@ -2494,17 +2490,17 @@ class Activities {
+         if(isAlreadyEnded) return;
+ 
+         App.toggleGameplayControls(false, () => {
+-            const duration = humanizeExactDuration(moment(currentRabbitHole.endTime).diff(moment()));
+-            const name = App.petNameHtml(App.petDefinition);
++            const duration = App.translateText(humanizeExactDuration(moment(currentRabbitHole.endTime).diff(moment())), { protectExactName: false });
++            const pet = App.petDefinition;
+             const status = hasVisualizer
+-                ? `${name} will be done in <b>${duration}</b>.`
+-                : `${name} will be back in <b>${duration}</b>.`;
++                ? App.formatPetDialog`${pet} will be done in <b>${duration}</b>.`
++                : App.formatPetDialog`${pet} will be back in <b>${duration}</b>.`;
+             App.displayConfirm(`
+                 <div style="font-size: x-small;" class="solid-surface-stylized b-radius-10">
+                     <i  class="fa-solid fa-clock" style="margin-right: 2px;"></i>
+                     <span>${rabbitHoleLabel}</span>
+                 </div>
+-                ${App.translateText?.(status) ?? status}
++                ${status}
+                 `, [
+                 {
+                     name: 'end early',
+@@ -3485,7 +3481,7 @@ class Activities {
+         })
+ 
+         App.toggleGameplayControls(false, () => {
+-            App.displayConfirm(`Are you sure you want to end ${App.petNameHtml(App.petDefinition)}'s vacation?`, [
++            App.displayConfirm(App.formatPetDialog`Are you sure you want to end ${App.petDefinition}'s vacation?`, [
+                 {
+                     name: 'yes',
+                     onclick: end
+diff --git a/assets/vendor/pocket-companion/src/App.js b/assets/vendor/pocket-companion/src/App.js
+index 648431d6..b3450c02 100644
+--- a/assets/vendor/pocket-companion/src/App.js
++++ b/assets/vendor/pocket-companion/src/App.js
+@@ -1673,113 +1673,10 @@ const App = {
+                     showInvalidError();
+                     break;
+                 }
+-                [, commandType, commandPayload] = command;
++                const [, commandType, commandPayload] = command;
+                 switch (commandType) {
+                     case "save":
+-                        try {
+-                            const b64 = decodeURIComponent(
+-                                atob(commandPayload.replace(":endsave", "")),
+-                            );
+-                            console.log(b64);
+-                            let json = JSON.parse(b64);
+-                            if (!json.pet || typeof json.pet !== "object") {
+-                                throw "error";
+-                            }
+-                            console.log(json);
+-                            let petDef = json.pet;
+-
+-                            let def = new PetDefinition().loadStats(petDef);
+-
+-                            App.displayConfirm(
+-                                `Are you trying to load <div style="font-weight: bold">${def.getCSprite()} ${App.petNameHtml(def)}?</div>`,
+-                                [
+-                                    {
+-                                        name: "yes",
+-                                        onclick: () => {
+-                                            App.displayConfirm(
+-                                                `What do you want to do with ${App.petNameHtml(def)}?`,
+-                                                [
+-                                                    {
+-                                                        name: "as active pet",
+-                                                        onclick: () => {
+-                                                            App.displayConfirm(
+-                                                                `Are you sure? This will <b>remove</b> your current pet`,
+-                                                                [
+-                                                                    {
+-                                                                        name: "yes",
+-                                                                        onclick:
+-                                                                            () => {
+-                                                                                App.displayPopup(
+-                                                                                    "Loading...",
+-                                                                                    App.INF,
+-                                                                                );
+-
+-                                                                                App.loadFromJson(
+-                                                                                    json,
+-                                                                                    () => {
+-                                                                                        App.displayPopup(
+-                                                                                            `${App.petNameHtml(def)} is now your pet!`,
+-                                                                                            App.INF,
+-                                                                                        );
+-                                                                                        setTimeout(
+-                                                                                            () => {
+-                                                                                                location.reload();
+-                                                                                            },
+-                                                                                            3000,
+-                                                                                        );
+-                                                                                    },
+-                                                                                );
+-                                                                            },
+-                                                                    },
+-                                                                    {
+-                                                                        name: "no",
+-                                                                        onclick:
+-                                                                            () => {},
+-                                                                    },
+-                                                                ],
+-                                                            );
+-                                                            return true;
+-                                                        },
+-                                                    },
+-                                                    {
+-                                                        _ignore:
+-                                                            json.user_id ===
+-                                                            App.userId,
+-                                                        name: "add friend",
+-                                                        onclick: () => {
+-                                                            App.petDefinition.addFriend(
+-                                                                def,
+-                                                            );
+-                                                            App.closeAllDisplays();
+-                                                            return App.displayPopup(
+-                                                                `${App.petNameHtml(def)} was added to the friends list!`,
+-                                                                3000,
+-                                                            );
+-                                                        },
+-                                                    },
+-                                                    {
+-                                                        name: "cancel",
+-                                                        class: "back-btn",
+-                                                        onclick: () => {},
+-                                                    },
+-                                                ],
+-                                            );
+-                                        },
+-                                    },
+-                                    {
+-                                        name: "no",
+-                                        class: "back-btn",
+-                                        onclick: () => {},
+-                                    },
+-                                ],
+-                            );
+-                        } catch (e) {
+-                            console.error(e);
+-                            return App.displayPopup(
+-                                "Character code is corrupted",
+-                            );
+-                        }
+-                        break;
++                        return App.importSaveCode(rawCode);
+ 
+                     case "setchar":
+                         const sprite =
+@@ -3758,8 +3655,9 @@ const App = {
+         } catch (e) {
+             const _save = App.save;
+             App.save = () => {};
++            const errorLabel = App.translateText("Something went wrong when trying to initialize the load system.", { protectExactName: false });
+             const display = App.displayConfirm(
+-                `${App.getIcon("warning")} Something went wrong when trying to initialize the load system.`,
++                `${App.getIcon("warning")} ${errorLabel}`,
+                 [
+                     {
+                         name: "Reload",
+@@ -3813,6 +3711,7 @@ const App = {
+         return mainData;
+     },
+     save: function (noIndicator, confirmed = false) {
++        if (App.temp.replacingSave) return;
+         const IS_SAVING_DISABLED = false;
+ 
+         if (IS_SAVING_DISABLED) {
+@@ -3967,41 +3866,104 @@ const App = {
+ 
+         return items;
+     },
+-    loadFromJson: async function (json, callbackFn) {
+-        const ignoreKeys = [
++    importSaveCode: function (rawCode) {
++        const retainedKeys = [
+             "user_name",
+             "user_id",
+             "play_time",
+             "last_time",
++            "reset_at",
+             "mods",
+             "shell_background_v2.2",
+         ];
+-        App.save();
+-        App.save = () => {};
+-
+-        // handle animals to update their lastStatsUpdate time to now
+-        json.animals?.list?.forEach((a) => {
+-            a.lastStatsUpdate = Date.now();
+-        });
+-
+-        // handle auto-age on by resetting last birthday
+-        if (json.pet) {
+-            json.pet.birthday = Date.now();
++        const words = (text) => App.translateText(text, { protectExactName: false });
++        let data, pet, sourceUserId;
++        try {
++            const code = rawCode.trim();
++            const prefix = /^save\s*:\s*/i.exec(code);
++            if (!prefix) throw Error("Invalid save prefix");
++            const payload = code.slice(prefix[0].length).replace(/:endsave$/i, "");
++            const decoded = JSON.parse(decodeURIComponent(atob(payload)));
++            data = Object.fromEntries(
++                Object.entries(decoded)
++                    .filter(([key]) => !retainedKeys.includes(key)),
++            );
++            if (!data.pet || !PocketHost.host.validateSave(data)) throw Error("Invalid save");
++            pet = new PetDefinition().loadStats(data.pet);
++            sourceUserId = decoded.user_id;
++        } catch {
++            return App.displayPopup(words("Save file is corrupted"), 5000);
+         }
+ 
+-        for (let key of Object.keys(json)) {
+-            if (ignoreKeys.includes(key)) continue;
+-            await window.idbKeyval.set(key, json[key]);
+-        }
+-        const allowedKeys = [...Object.keys(json), ...ignoreKeys];
+-        const currentKeys = await window.idbKeyval.keys();
+-        for (let key of currentKeys) {
+-            if (!allowedKeys.includes(key)) {
+-                await window.idbKeyval.del(key);
++        const switchSave = async () => {
++            if (App.temp.replacingSave) return;
++            App.temp.replacingSave = true;
++            const progress = App.displayPopup(words("Loading..."), App.INF);
++            try {
++                await App.loadFromJson(data, retainedKeys);
++                App.closeAllDisplays();
++                App.displayPopup(
++                    App.formatPetDialog`${pet} is now your pet!`,
++                    3000,
++                    () => PocketHost.host.restart(),
++                );
++            } catch {
++                App.temp.replacingSave = false;
++                progress.close();
++                App.displayPopup(PocketHost.host.t("saveFailed"), 5000);
+             }
+-        }
++        };
+ 
+-        callbackFn?.();
++        return App.displayConfirm(
++            App.formatPetDialog`Are you trying to load <div style="font-weight: bold">${pet.getCSprite()} ${pet}?</div>`,
++            [
++                {
++                    name: "yes",
++                    onclick: () => {
++                        App.displayConfirm(App.formatPetDialog`What do you want to do with ${pet}?`, [
++                            {
++                                name: words("as active pet"),
++                                onclick: () => {
++                                    App.displayConfirm(
++                                        words("Are you sure? This will <b>remove</b> your current pet"),
++                                        [
++                                            { name: "yes", onclick: () => { void switchSave(); } },
++                                            { name: "no", class: "back-btn", onclick: () => {} },
++                                        ],
++                                    );
++                                    return true;
++                                },
++                            },
++                            {
++                                _ignore: sourceUserId === App.userId,
++                                name: words("add friend"),
++                                onclick: () => {
++                                    App.petDefinition.addFriend(pet);
++                                    App.closeAllDisplays();
++                                    App.displayPopup(App.formatPetDialog`${pet} was added to the friends list!`, 3000);
++                                },
++                            },
++                            { name: "cancel", class: "back-btn", onclick: () => {} },
++                        ]);
++                    },
++                },
++                { name: "no", class: "back-btn", onclick: () => {} },
++            ],
++        );
++    },
++    loadFromJson: async function (data, retainedKeys) {
++        const now = Date.now();
++        const retained = Object.fromEntries(
++            (await window.idbKeyval.entries()).filter(([key]) => retainedKeys.includes(key)),
++        );
++        const next = { ...retained, ...data, last_time: now };
++        if (data.animals) {
++            next.animals = {
++                ...data.animals,
++                list: data.animals.list.map((animal) => ({ ...animal, lastStatsUpdate: now })),
++            };
++        }
++        await window.idbKeyval.replace(next);
+     },
+     getSaveCode: async function (providedStorage) {
+         const storage = providedStorage ?? (await App.getDBItems());
+@@ -4014,13 +3976,17 @@ const App = {
+         return charCode;
+     },
+     exportSaveCode: async function (providedCode) {
+-        const loadingPopup = App.displayPopup("loading...");
+-        const code = providedCode ?? (await App.getSaveCode());
+-        loadingPopup.close();
+-        downloadTextFile(
+-            `${App.petDefinition.name}_${generateTimestamp()}.tws`,
+-            code,
+-        );
++        const progress = App.displayPopup(App.translateText("loading...", { protectExactName: false }));
++        try {
++            const code = providedCode ?? (await App.getSaveCode());
++            await downloadTextFile(`${App.petDefinition.name}_${generateTimestamp()}.tws`, code);
++            return true;
++        } catch (error) {
++            if (error.name !== "AbortError") console.error(error);
++            return false;
++        } finally {
++            progress.close();
++        }
+     },
+     vibrate: function (dur, force) {
+         if (!App.settings.vibrate && !force) return;
+diff --git a/assets/vendor/pocket-companion/src/Pet.js b/assets/vendor/pocket-companion/src/Pet.js
+index 73c750d6..f25e6595 100644
+--- a/assets/vendor/pocket-companion/src/Pet.js
++++ b/assets/vendor/pocket-companion/src/Pet.js
+@@ -399,7 +399,7 @@ class Pet extends Object2d {
+             const handleReceiveEgg = () => App.transferAndGetFreshEgg();
+ 
+             if(App.pet.stats.is_revived_once){
+-                App.displayConfirm(`Do you want to receive a new egg?`, [
++                App.displayConfirm(App.translateText("Do you want to receive a new egg?", { protectExactName: false }), [
+                     {
+                         name: 'yes',
+                         onclick: handleReceiveEgg
+@@ -414,7 +414,7 @@ class Pet extends Object2d {
+                 const revivalPrice = clamp(Math.floor(App.pet.stats.gold / 2), App.constants.MIN_REVIVE_GOLDS, App.constants.MAX_REVIVE_GOLDS);
+                 App.displayConfirm(App.formatPetDialog`<b>${App.petDefinition}</b> is dead but you can choose to revive them only <b>once</b>, do you want to revive them?`, [
+                     {
+-                        name: `revive ($${revivalPrice})`,
++                        name: App.translateText(`revive ($${revivalPrice})`, { protectExactName: false }),
+                         onclick: () => {
+                             if(App.pay(revivalPrice)){
+                                 Activities.revive()
+diff --git a/assets/vendor/pocket-companion/src/app/handlers.js b/assets/vendor/pocket-companion/src/app/handlers.js
+index 22f12188..1842f8d8 100644
+--- a/assets/vendor/pocket-companion/src/app/handlers.js
++++ b/assets/vendor/pocket-companion/src/app/handlers.js
+@@ -14,11 +14,9 @@ App.handlers = {
+         Activities.goToPostOffice(() => App.handlers.open_activity_list(true));
+     },
+     show_attended_school_limit_message: function () {
+-        const formattedResetTime = moment(
+-            App.constants.SCHOOL.resetTime,
+-        ).format("h:mmA");
++        const time = App.translateText(moment(App.constants.SCHOOL.resetTime).format("h:mm A"), { protectExactName: false });
+         return App.displayPopup(
+-            `<b>${App.petNameHtml(App.petDefinition)}</b> has attended all of their classes today!<br><br>Come back tomorrow after <b>${formattedResetTime}</b>`,
++            App.formatPetDialog`<b>${App.petDefinition}</b> has attended all of their classes today!<br><br>Come back tomorrow after <b>${time}</b>`,
+             4000,
+         );
+     },
+@@ -26,6 +24,7 @@ App.handlers = {
+         Activities.goToSchool(() => App.handlers.open_activity_list(true));
+     },
+     open_works_list: function () {
++        const words = (text) => App.translateText(text, { protectExactName: false });
+         const backFn = () => App.handlers.open_activity_list(true);
+ 
+         const list = App.definitions.rabbit_hole_activities
+@@ -60,7 +59,7 @@ App.handlers = {
+ 
+                             ${
+                                 hole.skillDescription
+-                                    ? `<small class="marquee opacity-07 font-small">${App.translateText?.(hole.skillDescription) ?? hole.skillDescription}</small>`
++                                    ? `<small class="marquee opacity-07 font-small">${words(hole.skillDescription)}</small>`
+                                     : ""
+                             }
+                         </div>
+@@ -70,14 +69,7 @@ App.handlers = {
+                 onclick: () => {
+                     return App.displayConfirm(
+                         ...GenericUIDef.binaryConfirm({
+-                            text: `
+-                            ${App.petNameHtml(App.petDefinition)} will work as
+-                            <b>${hole.label}</b>
+-                            for
+-                            <b>${humanizeExactDuration(hole.duration)}</b>
+-                            and gets paid
+-                            <b>${App.getIcon("special:gold", true)} ${App.handlers.getJobPay(hole)}</b>
+-                            `,
++                            text: App.formatPetDialog`${App.petDefinition} will work as <b>${words(hole.label)}</b> for <b>${words(humanizeExactDuration(hole.duration))}</b> and gets paid <b>${App.getIcon("special:gold", true)} ${String(App.handlers.getJobPay(hole))}</b>`,
+                             acceptLabel: "Accept",
+                             declineLabel: "Cancel",
+                             onAccept: () => {
+@@ -97,7 +89,7 @@ App.handlers = {
+             [
+                 ...list,
+                 {
+-                    name: `${App.getIcon("clock", true)} Work progresses in real time. You can close the game while your pet is at work and come back later.`,
++                    name: `${App.getIcon("clock", true)} ${words("Work progresses in real time. You can close the game while your pet is at work and come back later.")}`,
+                     type: "info",
+                 },
+                 {
+@@ -549,7 +541,7 @@ App.handlers = {
+         App.pet.stats.current_fun -= funLoss;
+         App.displayConfirm(
+             ...GenericUIDef.singleConfirm(
+-                `${App.petDefinition.getAvatar()} made $${payAmount}!`,
++                App.formatPetDialog`<div class="persona-avatar">${App.petDefinition.getCSprite(true)} ${App.petDefinition}</div> made $${String(payAmount)}!`,
+             ),
+         );
+     },
+@@ -1015,6 +1007,7 @@ App.handlers = {
+         ]);
+     },
+     open_settings: function () {
++        const words = (text) => App.translateText(text, { protectExactName: false });
+         const ignoreFirstDivider = !(
+             App.deferredInstallPrompt || !App.isOnItch
+         );
+@@ -1025,7 +1018,7 @@ App.handlers = {
+             const save = App.save;
+             if (petOnly) App.save();
+             App.save = () => {};
+-            const progress = App.displayPopup("resetting...", App.INF);
++            const progress = App.displayPopup(words("resetting..."), App.INF);
+             const store = window.idbKeyval;
+             if (await (petOnly ? store.resetPet() : store.clear())) {
+                 PocketHost.host.restart();
+@@ -1109,7 +1102,7 @@ App.handlers = {
+                     onclick: (me) => {
+                         App.save();
+                         me.disabled = true;
+-                        me.querySelector("span").textContent = "Saved!";
++                        me.querySelector("span").textContent = words("Saved!");
+                         return true;
+                     },
+                 },
+@@ -1154,7 +1147,7 @@ App.handlers = {
+                     onclick: () => {
+                         return App.displayList([
+                             {
+-                                name: `<i class="fa-solid fa-download icon"></i> <label class="custom-file-upload"><input id="save-file" type="file"></input>Import</label>`,
++                                name: `<i class="fa-solid fa-download icon"></i> <label class="custom-file-upload"><input id="save-file" type="file"></input>${words("Import")}</label>`,
+                                 _mount: (element) => {
+                                     const input =
+                                         element.querySelector("#save-file");
+@@ -1162,7 +1155,7 @@ App.handlers = {
+                                         input,
+                                         "readAsText",
+                                         (data) => {
+-                                            App.handleInputCode(data);
++                                            App.importSaveCode(data);
+                                             input.value = "";
+                                             return true;
+                                         },
+@@ -1173,7 +1166,7 @@ App.handlers = {
+                                 },
+                             },
+                             {
+-                                name: `<i class="fa-solid fa-upload icon"></i> Export`,
++                                name: `<i class="fa-solid fa-upload icon"></i> ${words("Export")}`,
+                                 onclick: () => App.exportSaveCode(),
+                             },
+                         ]);
+@@ -2239,7 +2232,7 @@ App.handlers = {
+ 
+         if (!petDefinition.family.length && !usePastTense) {
+             return App.displayPopup(
+-                `${App.petNameHtml(petDefinition)} is the pioneer of the family!<br> come back when your family has grown!`,
++                App.formatPetDialog`${petDefinition} is the pioneer of the family!<br> come back when your family has grown!`,
+             );
+         }
+ 
+@@ -2298,7 +2291,7 @@ App.handlers = {
+                         .join("")}
+                     <div data-fb-focusable style="margin-left: 76px" class="family-tree__member-container">
+                         ${petDefinition.getFullCSprite()}
+-                        <small translate="no">${App.petNameHtml(petDefinition)}</small>
++                        <small>${App.formatPetDialog`${petDefinition}`}</small>
+                     </div>
+                 </div>
+ 
+@@ -3076,7 +3069,7 @@ App.handlers = {
+                                         def,
+                                     );
+                                     return {
+-                                        name: `${petDefinition.getCSprite()} ${App.petNameHtml(petDefinition)}`,
++                                        name: `${petDefinition.getCSprite()} ${App.formatPetDialog`${petDefinition}`}`,
+                                         onclick: () => {
+                                             App.handlers.open_family_tree(
+                                                 petDefinition,
+@@ -3188,7 +3181,7 @@ App.handlers = {
+                     <b>
+                         <span>${App.settings.genderedPets ? App.getIcon(App.pet.stats.gender, true) : ""} <span data-pet-profile-name translate="no" class="text-transform-none"></span></span>
+                         <br>
+-                        <small>${App.petDefinition.getLifeStageLabel()} - gen ${App.petDefinition.family.length + 1}</small>
++                        <small>${App.translateText(`${App.petDefinition.getLifeStageLabel()} - gen ${App.petDefinition.family.length + 1}`, { protectExactName: false })}</small>
+                     </b>
+                     ${
+                         App.pet.stats.is_ghost
+@@ -4440,6 +4433,7 @@ App.handlers = {
+         );
+     },
+     open_rabbitholes_list: function () {
++        const words = (text) => App.translateText(text, { protectExactName: false });
+         if (!App.temp.rabbitholeTraveledFriends)
+             App.temp.rabbitholeTraveledFriends = [];
+ 
+@@ -4453,13 +4447,15 @@ App.handlers = {
+                     .filter((hole) => !hole.type)
+                     .map((hole) => ({
+                         name: `
+-                            <span class="ellipsis">${hole.name}<span>
++                            <span class="ellipsis">${words(hole.name)}</span>
+                             ${App.getBadge(`${hole.isNew ? "New!" : ""} <span> <i class="fa-solid fa-clock fa-xs"></i> ${Math.ceil(hole.duration / 1000 / 60)}</span>`, hole.isNew ? false : "neutral")}
+                         `,
+                         onclick: () => {
+                             const confirmFn = (otherPet) => {
+                                 App.displayConfirm(
+-                                    `Are you sure you want to <b>${hole.name}</b>${otherPet ? ` with <i>${App.petNameHtml(otherPet)}</i>` : ""}? <br><br> ${App.petNameHtml(App.petDefinition)} will go out for <b>${moment(hole.duration + Date.now()).toNow(true)}</b>`,
++                                    otherPet
++                                        ? App.formatPetDialog`Are you sure you want to <b>${words(hole.name)}</b> with <i>${otherPet}</i>? <br><br> ${App.petDefinition} will go out for <b>${words(humanizeExactDuration(hole.duration))}</b>`
++                                        : App.formatPetDialog`Are you sure you want to <b>${words(hole.name)}</b>? <br><br> ${App.petDefinition} will go out for <b>${words(humanizeExactDuration(hole.duration))}</b>`,
+                                     [
+                                         {
+                                             name: "yes",
+@@ -4495,8 +4491,8 @@ App.handlers = {
+                                 [
+                                     {
+                                         name: `
+-                                        ${hole.name} ${hole.isNew ? App.getBadge("new!") : ""}
+-                                        <i>for about ${moment.duration(hole.duration).humanize()}</i>
++                                        ${words(hole.name)} ${hole.isNew ? App.getBadge("new!") : ""}
++                                        <i>${App.formatPetDialog`for about ${words(humanizeExactDuration(hole.duration))}`}</i>
+                                     `,
+                                         icon: "lemon",
+                                         type: "info",
+@@ -4531,7 +4527,7 @@ App.handlers = {
+                     })),
+                 {
+                     type: "info",
+-                    name: `${App.petNameHtml(App.petDefinition)} will visit their home planet to do one of <i>Homeworld Getaway</i> activities`,
++                    name: App.formatPetDialog`${App.petDefinition} will visit their home planet to do one of <i>Homeworld Getaway</i> activities`,
+                 },
+             ],
+             backFn,
+@@ -5378,10 +5374,10 @@ App.handlers = {
+                         const price = 250;
+                         const { goToVacation } = Activities;
+                         App.displayConfirm(
+-                            `Are you sure you want to send ${App.petNameHtml(App.petDefinition)} on a vacation? <br> it will cost you $${price} and ${App.petNameHtml(App.petDefinition)} will stay there until you decide to end their vacation <hr> <b>while on vacation, ${App.petNameHtml(App.petDefinition)}'s needs will not drop</b>`,
++                            App.formatPetDialog`Are you sure you want to send ${App.petDefinition} on a vacation? <br> it will cost you $${String(price)} and ${App.petDefinition} will stay there until you decide to end their vacation <hr> <b>while on vacation, ${App.petDefinition}'s needs will not drop</b>`,
+                             [
+                                 {
+-                                    name: `Start vacation ($${price})`,
++                                    name: App.formatPetDialog`Start vacation ($${String(price)})`,
+                                     onclick: () => {
+                                         const commitFn = () => {
+                                             goToVacation(
+@@ -5422,7 +5418,7 @@ App.handlers = {
+                     onclick: () => {
+                         const { moveOut } = Activities;
+                         App.displayConfirm(
+-                            `Send this pet back to their home planet?<br>${App.petDefinition.getAvatar()}<br>They will move out and you'll receive a fresh new egg to raise.`,
++                            App.formatPetDialog`Send this pet back to their home planet?<br>${App.petDefinition.getAvatar()}<br>They will move out and you'll receive a fresh new egg to raise.`,
+                             [
+                                 {
+                                     name: `yes`,
