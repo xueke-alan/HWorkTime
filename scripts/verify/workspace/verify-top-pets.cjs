@@ -27,6 +27,11 @@ function assertOverlayStyles(styles) {
     styles,
     /\.top-pets-layer\s*>\s*:is\(\.top-pet-sprite,\s*\.top-pet-ball,\s*\.top-pet-menu\)\s*\{[^}]*position:\s*fixed/,
   );
+  assert.match(
+    styles,
+    /\.zoo-ranch-coin:not\(\[data-restored\]\)\s*>\s*span\s*\{[^}]*zoo-ranch-coin-drop/,
+    "restored drops use the overlay fade without replaying the drop animation",
+  );
   const ballStyles = styles.match(
     /\.top-pet-ball,\s*\.top-pet-sprite\[data-holding-ball\]::?after\s*\{([^}]+)\}/,
   )?.[1];
@@ -2195,6 +2200,17 @@ async function verifyControls() {
     disconnect() {}
   }
   let queued;
+  const sampledOpacity = new WeakMap();
+  const getComputedStyle = window.getComputedStyle.bind(window);
+  window.getComputedStyle = (element) => {
+    const style = getComputedStyle(element);
+    if (
+      sampledOpacity.has(element) &&
+      element.style.transition.startsWith("opacity ")
+    )
+      style.opacity = String(sampledOpacity.get(element));
+    return style;
+  };
   let ranchOpened = 0;
   let development = false;
   let delayImages = true;
@@ -2304,6 +2320,7 @@ async function verifyControls() {
   let ranchSnapshot = { failed: false };
   const pickedCoins = [];
   let pickedAmethyst;
+  let completePickup;
   const widgets = loader({
     "../../ApplicationTheme": { useLanguage: () => "en" },
     "./ranch-store": {
@@ -2316,6 +2333,10 @@ async function verifyControls() {
           return "ok";
         }
         if (command.kind !== "pickup") return "unchanged";
+        if (command.id === 44)
+          await new Promise((resolve) => {
+            completePickup = resolve;
+          });
         pickedCoins.push(command.id);
         ranchSnapshot.save.coins = ranchSnapshot.save.coins.filter(
           ({ id }) => id !== command.id,
@@ -2349,10 +2370,6 @@ async function verifyControls() {
   const positionOf = (pet) => [pet.style.left, pet.style.top];
   const sizeOf = (pet) =>
     parseFloat(pet.style.getPropertyValue("--top-pet-size"));
-  const nearExit = (pet, left, right) =>
-    leftOf(pet) + sizeOf(pet) / 2 <= (left + right) / 2
-      ? [pet, "left", left]
-      : [pet, "right", right];
   const assertClip = (pet, side, edge) => {
     assert(!pet.hidden && pet.hasAttribute("inert"));
     const [, amount] =
@@ -2447,6 +2464,55 @@ async function verifyControls() {
     assert.equal(pending.length, 0, "the animals finish walking out");
   };
   const menu = () => document.querySelector("[role=menu]");
+  const overlay = () => document.querySelector(".top-pets-layer");
+  const setExpanded = (expanded) =>
+    act(async () => {
+      workspace.classList.toggle("is-game-expanded", expanded);
+      workspace.dispatchEvent(
+        new window.Event("worktime:workspaceexpansionchange"),
+      );
+    });
+  const fading = () =>
+    Array.from(overlay()?.children ?? []).filter((item) =>
+      item.style.transition.startsWith("opacity "),
+    );
+  const endFade = (item, propertyName = "opacity") =>
+    item.dispatchEvent(
+      Object.assign(new window.Event("transitionend", { bubbles: true }), {
+        propertyName,
+      }),
+    );
+  const finishFades = () =>
+    act(async () => {
+      for (const item of fading()) endFade(item);
+    });
+  const assertFades = (elements, from, to) => {
+    assert.deepEqual(fading(), elements);
+    for (const item of elements) {
+      assert.equal(item.style.opacity, String(to));
+      assert.equal(
+        item.style.transition,
+        `opacity ${Math.round(240 * Math.abs(to - from))}ms cubic-bezier(0.3, 0.1, 0.35, 1)`,
+      );
+    }
+  };
+  const startStagedFade = async (elements) => {
+    for (let frame = 0; frame < 2; frame++) {
+      assert(
+        elements.every(
+          (item) =>
+            !item.hidden &&
+            item.style.opacity === "0" &&
+            item.style.transition === "none",
+        ),
+        "the mounted items stay transparent through their first paint",
+      );
+      assert(queued, "a frame is scheduled to start the shared fade");
+      await act(() => frames());
+    }
+    assertFades(elements, 0, 1);
+    assert.equal(queued, undefined, "patrol stays paused throughout the fade");
+  };
   const pointer = (type, pointerType, options) =>
     Object.assign(new window.MouseEvent(type, { bubbles: true, ...options }), {
       isPrimary: true,
@@ -2652,69 +2718,77 @@ async function verifyControls() {
     assert.equal(document.activeElement, sprite());
 
     await act(() => key(sprite(), "F10", true));
-    const layer = sprite().closest(".top-pets-layer");
-    const positions = [positionOf(sprite()), positionOf(rightPet)];
-    const rightExit = nearExit(
-      rightPet,
-      rightPanelBox.left,
-      rightPanelBox.right,
-    );
-    const towardRightExit = rightExit[1] === "right" ? 1 : -1;
-    await act(async () => {
-      workspace.classList.add("is-game-expanded");
-    });
+    const layer = overlay();
+    const originalPets = [sprite(), rightPet];
+    const positions = originalPets.map(positionOf);
+    const canvases = originalPets.map((pet) => pet.querySelector("canvas"));
+    const checkpoints = liveScene.checkpoints();
+    await setExpanded(true);
+    assertFades(originalPets, 1, 0);
     assert(!menu(), "workspace expansion closes the pet menu");
     assert(layer.hasAttribute("inert"));
-    assert.deepEqual([positionOf(sprite()), positionOf(rightPet)], positions);
-    await act(() => frames());
-    assert(leftOf(sprite()) < parseFloat(positions[0][0]));
-    assert(
-      (leftOf(rightPet) - parseFloat(positions[1][0])) * towardRightExit > 0,
+    assert.deepEqual(originalPets.map(positionOf), positions);
+    assert.equal(
+      queued,
+      undefined,
+      "patrol frames stop as soon as fade-out begins",
     );
     await act(() => key(sprite(), "F10", true));
     assert(!menu(), "the pets remain inactive while the workspace is expanded");
-    const reversing = [positionOf(sprite()), positionOf(rightPet)];
-    await act(async () => {
-      workspace.classList.remove("is-game-expanded");
-    });
-    assert(!layer.hasAttribute("inert"));
-    assert.deepEqual([positionOf(sprite()), positionOf(rightPet)], reversing);
-    await act(() => frames(3));
-    assert(leftOf(sprite()) > parseFloat(reversing[0][0]));
-    assert(
-      (leftOf(rightPet) - parseFloat(reversing[1][0])) * towardRightExit < 0,
+    for (const pet of originalPets) sampledOpacity.set(pet, 0.4);
+    await setExpanded(false);
+    assertFades(originalPets, 0.4, 1);
+    assert.equal(
+      overlay(),
+      layer,
+      "an interrupted exit keeps the original canvas nodes",
     );
-    await waitForPatrol();
-
-    await act(async () => {
-      rightPanel.setAttribute("inert", "");
-      setBox(rightPanel, { ...rightPanelBox, left: 1850, right: 2150 });
-      workspace.classList.add("is-game-expanded");
-    });
-    await waitForExit([
-      nearExit(sprite(), 73, leftPanelBox.right),
-      nearExit(rightPet, rightPanelBox.left, rightPanelBox.right),
-    ]);
     assert(
-      sprite().hidden && rightPet.hidden,
-      "both sprites clear their borders",
+      layer.hasAttribute("inert"),
+      "controls stay dormant through fade-in",
+    );
+    assert.deepEqual(originalPets.map(positionOf), positions);
+    for (const pet of originalPets) sampledOpacity.set(pet, 0.7);
+
+    await setExpanded(true);
+    assertFades(originalPets, 0.7, 0);
+    assert(
+      layer.isConnected,
+      "stale fade completions leave the current exit mounted",
+    );
+    await finishFades();
+    assert.equal(overlay(), null);
+    assert(
+      canvases.every((canvas) => !canvas.isConnected),
+      "fade-out unmounts the canvases",
     );
     assert.equal(
       queued,
       undefined,
-      "motion pauses once the full-screen exits finish",
+      "the expanded workspace has no pet frame pending",
     );
-    draws.push(0.25, 0.5);
+    assert.deepEqual(liveScene.checkpoints(), checkpoints);
+
+    await setExpanded(false);
+    const returnedPets = [sprite(), fox()];
+    assert.deepEqual(returnedPets.map(positionOf), positions);
+    assert(returnedPets.every((pet) => !pet.hidden && !pet.style.clipPath));
+    await startStagedFade(returnedPets);
     await act(async () => {
-      setBox(rightPanel, rightPanelBox);
-      rightPanel.removeAttribute("inert");
-      workspace.classList.remove("is-game-expanded");
+      endFade(returnedPets[0].firstElementChild);
+      endFade(returnedPets[0]);
+      endFade(returnedPets[1], "transform");
     });
-    await act(() => frames(2));
-    assertClip(sprite(), "right", leftPanelBox.right);
-    assertClip(rightPet, "left", rightPanelBox.left);
-    await waitForPatrol();
-    assert(!sprite().hidden && !rightPet.hidden, "both pets return");
+    assert(
+      overlay().hasAttribute("inert"),
+      "only the last item's opacity transition unlocks the overlay",
+    );
+    await finishFades();
+    assert(!overlay().hasAttribute("inert"));
+    assert(
+      returnedPets.every((pet) => !pet.style.opacity && !pet.style.transition),
+    );
+    assert(queued, "patrol frames resume after fade-in");
     await act(() => key(sprite(), "F10", true));
     assert(menu(), "pet controls resume when the workspace returns");
     await act(() => key(menu(), "Escape"));
@@ -3210,6 +3284,126 @@ async function verifyControls() {
       "an animal already patrolling returns to a visible header",
     );
     assert.equal(liveScene.sideOf(third.id), "left");
+
+    setBox(right, rightHeader);
+    const reward = (id, position) => ({
+      id,
+      animal: pair[0].id,
+      side: "left",
+      position,
+    });
+    ranchSnapshot.save.coins = [
+      reward(41, 0.15),
+      { ...reward(42, 0.35), diamond: true },
+      reward(43, 0.6),
+      reward(44, 0.85),
+    ];
+    ranchSnapshot.save.crowns = [reward(45, 0.5)];
+    await act(renderPets);
+    await act(() => frames());
+    const firstDrop = document.querySelectorAll(
+      '[aria-label="games.zooRanch.pickup"]',
+    );
+    await act(() => firstDrop[1].click());
+    const pickupEffect = overlay().querySelector(".zoo-ranch-pickup");
+    assert(pickupEffect, "a live pickup effect is present before expansion");
+    const pendingDrop = firstDrop[2];
+    await act(() => pendingDrop.click());
+    assert(
+      completePickup,
+      "the pickup finishes while the workspace is expanded",
+    );
+    await act(() => {
+      if (!liveScene.hasBall) assert(liveScene.throwBall(measured, "left"));
+      frames();
+    });
+    const visible = [...overlay().children].filter(
+      (element) => !element.hidden,
+    );
+    assert.equal(
+      visible.filter((element) => element.matches(".zoo-ranch-coin")).length,
+      4,
+    );
+    assert(
+      visible.some((element) => element.matches(".top-pet-ball")),
+      "the live ball joins the fade",
+    );
+    await setExpanded(true);
+    assertFades(visible, 1, 0);
+    await act(async () => completePickup());
+    await act(renderPets);
+    assert(pickedCoins.includes(44));
+    assert(
+      pendingDrop.isConnected,
+      "the pending drop finishes its visual fade",
+    );
+    assert.deepEqual(
+      [...overlay().querySelectorAll(".zoo-ranch-pickup")],
+      [pickupEffect],
+    );
+    await finishFades();
+    assert.equal(overlay(), null);
+    assert.equal(queued, undefined);
+    assert.deepEqual(
+      ranchSnapshot.save.coins.map(({ id }) => id),
+      [41, 42],
+    );
+
+    ranchSnapshot = { ...ranchSnapshot, outside: [] };
+    await act(renderPets);
+    await setExpanded(false);
+    const returnedDrops = [...overlay().querySelectorAll(".zoo-ranch-coin")];
+    assert.equal(returnedDrops.length, 3);
+    assert(
+      returnedDrops.every(
+        (drop) => drop.hasAttribute("data-restored") && !drop.hidden,
+      ),
+    );
+    assert(!sprite() && !overlay().querySelector(".zoo-ranch-pickup"));
+    await startStagedFade(returnedDrops);
+    await finishFades();
+    ranchSnapshot.save.coins.push(reward(46, 0.8));
+    await act(renderPets);
+    await act(() => frames());
+    const newDrop = overlay().querySelector(
+      ".zoo-ranch-coin:not([data-restored])",
+    );
+    assert(newDrop && !newDrop.hidden, "new drops keep their normal entrance");
+    await setExpanded(true);
+    assertFades([...returnedDrops, newDrop], 1, 0);
+    await finishFades();
+    assert.equal(
+      overlay(),
+      null,
+      "a drops-only overlay is unmounted after fade-out",
+    );
+    assert.equal(queued, undefined);
+
+    await setExpanded(false);
+    await act(() => frames());
+    assert(queued, "the remounted drops are waiting on their first paint");
+    await setExpanded(true);
+    assert.equal(
+      overlay(),
+      null,
+      "reopening during the transparent frame cancels the pending fade-in",
+    );
+    assert.equal(queued, undefined);
+
+    setBox(left, { ...leftHeader, right: leftHeader.left });
+    setBox(right, { ...rightHeader, right: rightHeader.left });
+    await setExpanded(false);
+    const waitingDrops = [...overlay().querySelectorAll(".zoo-ranch-coin")];
+    assert(waitingDrops.every((drop) => drop.hidden));
+    setBox(left, leftHeader);
+    await act(() => frames());
+    assertFades(waitingDrops, 0, 1);
+    assert(
+      waitingDrops.every((drop) => !drop.hidden && drop.hasAttribute("inert")),
+    );
+    await finishFades();
+    await act(() => frames());
+    assert(waitingDrops.every((drop) => !drop.hasAttribute("inert")));
   } finally {
     await act(() => rootView.unmount());
     window.close();

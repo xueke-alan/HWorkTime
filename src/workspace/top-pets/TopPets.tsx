@@ -39,20 +39,80 @@ import {
   type TopPet,
 } from "./pet-store";
 import { RanchActivity, type PlayPoint } from "./ranch-activity";
-import { diamondCoinValue, type RanchCoin } from "./ranch-rules";
+import {
+  diamondCoinValue,
+  type RanchCoin,
+  type RanchSave,
+} from "./ranch-rules";
 import { getRanch, runRanch, useRanch } from "./ranch-store";
 import "./top-pets.css";
 
 const noOutsidePets: TopPet[] = [];
 const tapSlop = 8;
+const fadeDuration = 240;
+const fadeEase = "cubic-bezier(0.3, 0.1, 0.35, 1)";
 
 type PetView = NonNullable<ReturnType<PetScene["petFrame"]>> & PassageFrame;
 type RanchDropKind = "coin" | "diamond" | "amethyst";
+type OverlayPhase = "home" | "leaving" | "away" | "returning";
+type DropItem = { key: string; kind: RanchDropKind; drop: RanchCoin };
+type Fade = { start(): void; finished: Promise<void>; cancel(): void };
 const pickupLabels = {
   coin: "games.zooRanch.pickup",
   diamond: "games.zooRanch.pickupDiamond",
   amethyst: "games.zooRanch.pickupAmethyst",
 };
+
+function ranchDrops(save: RanchSave | null | undefined): DropItem[] {
+  if (!save?.enabled) return [];
+  return [
+    ...(save.crowns ?? []).map((drop) => ({
+      key: `amethyst-${drop.id}`,
+      kind: "amethyst" as const,
+      drop,
+    })),
+    ...(save.coins ?? []).map((drop): DropItem => {
+      const kind = drop.diamond ? "diamond" : "coin";
+      return { key: `${kind}-${drop.id}`, kind, drop };
+    }),
+  ];
+}
+
+function opacityFade(element: HTMLElement, from: number, to: number): Fade {
+  const duration = Math.round(fadeDuration * Math.abs(to - from));
+  let timer: ReturnType<typeof setTimeout>;
+  let resolve = () => {};
+  const finished = new Promise<void>((finish) => {
+    resolve = finish;
+  });
+  const finish = () => {
+    clearTimeout(timer);
+    element.removeEventListener("transitionend", onEnd);
+    resolve();
+  };
+  const onEnd = (event: TransitionEvent) => {
+    if (event.target === element && event.propertyName === "opacity") finish();
+  };
+  // Keep the initial opacity in the DOM even before a transition has started.
+  element.style.transition = "none";
+  element.style.opacity = String(from);
+  return {
+    start() {
+      if (duration) {
+        element.addEventListener("transitionend", onEnd);
+        element.style.transition = `opacity ${duration}ms ${fadeEase}`;
+        timer = setTimeout(finish, duration + 100);
+      }
+      element.style.opacity = String(to);
+      if (!duration) finish();
+    },
+    finished,
+    cancel() {
+      finish();
+      element.style.transition = "";
+    },
+  };
+}
 
 interface PetPresentation {
   side: PetSide;
@@ -359,12 +419,12 @@ export default function TopPets({
   const ranch = useRanch();
   const enabled = ranch.save?.enabled ?? false;
   const pets = ranch.outside ?? noOutsidePets;
-  const coins = ranch.save?.coins;
-  const crowns = ranch.save?.crowns;
   const wanted = enabled ? pets : noOutsidePets;
   const [renderedPets, setRenderedPets] = useState<TopPet[]>(noOutsidePets);
   const [menu, setMenu] = useState<PetMenu | null>(null);
-  const [expanded, setExpanded] = useState(false);
+  const [phase, setPhase] = useState<OverlayPhase>("home");
+  const phaseRef = useRef<OverlayPhase>("home");
+  const phaseVersion = useRef(0);
   const [pickupEffects, setPickupEffects] = useState<
     { id: string; kind: RanchDropKind; x: number; y: number }[]
   >([]);
@@ -372,12 +432,19 @@ export default function TopPets({
   const presentations = useRef(new Map<string, PetPresentation>());
   const paintedCanvases = useRef(new WeakSet<HTMLCanvasElement>());
   const wantedIds = useRef(new Set<string>());
+  const restoringIds = useRef(new Set<string>());
   const gates = useRef<PetGate[]>([]);
   const dropNodes = useRef(
-    new Map<string, { drop: RanchCoin; element: HTMLButtonElement }>(),
+    new Map<string, DropItem & { element: HTMLButtonElement }>(),
   );
+  const frozenDrops = useRef<DropItem[]>([]);
+  const restoredDrops = useRef(new Set<string>());
+  const pendingDropFades = useRef(new Set<string>());
+  const fades = useRef(new Map<HTMLElement, Fade>());
+  const startFadeFrame = useRef<number | undefined>(undefined);
   const pendingPickups = useRef(new Set<string>());
   const rails = useRef<Rails>({});
+  const layer = useRef<HTMLDivElement>(null);
   const ball = useRef<HTMLSpanElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const press = useRef<Press | undefined>(undefined);
@@ -395,11 +462,16 @@ export default function TopPets({
       }),
     [],
   );
-  const active =
-    renderedPets.length > 0 ||
-    (enabled && (!!coins?.length || !!crowns?.length));
+  const shownPets = phase === "returning" ? wanted : renderedPets;
+  const drops =
+    phase === "leaving" ? frozenDrops.current : ranchDrops(ranch.save);
+  const active = shownPets.length > 0 || drops.length > 0;
+  const interactive = phase === "home";
   const selected =
-    enabled && !expanded && menu && pets.find((pet) => pet.id === menu.pet.id);
+    enabled &&
+    interactive &&
+    menu &&
+    pets.find((pet) => pet.id === menu.pet.id);
 
   useEffect(watchTopPetMedia, []);
 
@@ -408,20 +480,66 @@ export default function TopPets({
     press.current = undefined;
   }, []);
 
-  const openMenu = useCallback(
-    (pet: TopPet, anchor: HTMLButtonElement) => {
-      if (expanded || anchor.hidden || anchor.hasAttribute("inert")) return;
-      const rect = anchor.getBoundingClientRect();
-      setMenu({
-        pet,
-        anchor,
-        x: rect.left,
-        y: rect.bottom + 5,
-        canJump: canCross(rails.current),
-      });
-    },
-    [expanded],
-  );
+  const openMenu = useCallback((pet: TopPet, anchor: HTMLButtonElement) => {
+    if (
+      phaseRef.current !== "home" ||
+      anchor.hidden ||
+      anchor.hasAttribute("inert")
+    )
+      return;
+    const rect = anchor.getBoundingClientRect();
+    setMenu({
+      pet,
+      anchor,
+      x: rect.left,
+      y: rect.bottom + 5,
+      canJump: canCross(rails.current),
+    });
+  }, []);
+
+  const changePhase = useCallback((next: OverlayPhase) => {
+    phaseRef.current = next;
+    phaseVersion.current++;
+    setPhase(next);
+  }, []);
+
+  useLayoutEffect(() => {
+    const root = workspace.current;
+    if (!root) return;
+    const syncWorkspace = () => {
+      const expanded = root.classList.contains("is-game-expanded");
+      const current = phaseRef.current;
+      if (expanded === (current === "leaving" || current === "away")) return;
+      if (expanded) {
+        frozenDrops.current = Array.from(
+          dropNodes.current.values(),
+          ({ key, drop, kind }) => ({ key, drop, kind }),
+        );
+        finishPress();
+        setMenu(null);
+        changePhase("leaving");
+      } else {
+        restoringIds.current = new Set(wantedIds.current);
+        restoredDrops.current = new Set(
+          ranchDrops(getRanch().save).map(({ key }) => key),
+        );
+        pendingDropFades.current = new Set(restoredDrops.current);
+        setPickupEffects([]);
+        changePhase("returning");
+      }
+    };
+    const observer = new MutationObserver(syncWorkspace);
+    observer.observe(root, { attributes: true, attributeFilter: ["class"] });
+    root.addEventListener("worktime:workspaceexpansionchange", syncWorkspace);
+    syncWorkspace();
+    return () => {
+      observer.disconnect();
+      root.removeEventListener(
+        "worktime:workspaceexpansionchange",
+        syncWorkspace,
+      );
+    };
+  }, [changePhase, finishPress, workspace]);
 
   useLayoutEffect(() => {
     const save = getRanch().save;
@@ -433,6 +551,15 @@ export default function TopPets({
   useLayoutEffect(() => {
     const ids = new Set(wanted.map(({ id }) => id));
     wantedIds.current = ids;
+    if (!enabled) restoredDrops.current.clear();
+    if (phase === "leaving" || phase === "away") return;
+    if (phase === "returning") {
+      setRenderedPets(wanted);
+      for (const id of presentations.current.keys()) {
+        if (!ids.has(id)) presentations.current.delete(id);
+      }
+      return;
+    }
     for (const pet of pets) {
       scene.setPaused(
         pet.id,
@@ -446,11 +573,11 @@ export default function TopPets({
       ...wanted,
       ...previous.filter(({ id }) => !ids.has(id)),
     ]);
-  }, [pets, scene, wanted]);
+  }, [enabled, pets, phase, scene, wanted]);
 
   useLayoutEffect(() => {
     const root = workspace.current;
-    if (!active || !root) return;
+    if (!active || !root || (phase !== "home" && phase !== "returning")) return;
     const leftHeader = root.querySelector(".workspace-header");
     const leftDivider = leftHeader?.querySelector(".workspace-header-divider");
     const columnDivider = root.querySelector(".workspace-column-divider");
@@ -458,7 +585,6 @@ export default function TopPets({
     const rightHeader = root.querySelector("#sidebarHeader");
     const rightPanel = rightHeader?.closest(".editor");
     let frame: number | undefined;
-    let fullScreen = false;
     let lastTime = performance.now();
     let savedAt = lastTime;
     const save = () => {
@@ -470,29 +596,40 @@ export default function TopPets({
       if (ranch.save && !ranch.failed) void runRanch({ kind: "play", samples });
     });
 
-    function paint(now: number) {
+    function prepareLateFade(element: HTMLElement) {
+      const fade = opacityFade(element, 0, 1);
+      fades.current.set(element, fade);
+      void fade.finished.then(() => {
+        if (fades.current.get(element) !== fade) return;
+        fades.current.delete(element);
+        fade.cancel();
+        element.style.opacity = "";
+      });
+      return { element, fade };
+    }
+
+    function paint(now: number, restoring = false) {
       frame = undefined;
+      if (phaseRef.current !== (restoring ? "returning" : "home")) return;
       const delta = Math.max(0, Math.min(now - lastTime, 60));
       lastTime = now;
       // Read both headers and their borders before updating sprite positions.
       const panelLeft = leftPanel?.getBoundingClientRect().left ?? 0;
-      if (!fullScreen) {
-        rails.current = {
-          left: railFor(leftHeader, leftDivider, leftPanel),
-          right: railFor(rightHeader, undefined, rightPanel),
-        };
-        gates.current = [
-          ...measureGates("left", rails.current.left, leftPanel, columnDivider),
-          ...measureGates("right", rails.current.right, rightPanel),
-        ];
-        scene.advance(delta, rails.current);
-      }
+      rails.current = {
+        left: railFor(leftHeader, leftDivider, leftPanel),
+        right: railFor(rightHeader, undefined, rightPanel),
+      };
+      gates.current = [
+        ...measureGates("left", rails.current.left, leftPanel, columnDivider),
+        ...measureGates("right", rails.current.right, rightPanel),
+      ];
+      if (!restoring) scene.advance(delta, rails.current);
       const current = getRanch();
       const canPlay =
-        !fullScreen && !document.hidden && !!current.save && !current.failed;
+        !restoring && !document.hidden && !!current.save && !current.failed;
       const points: PlayPoint[] = [];
       const departed = new Set<string>();
-      let exiting = false;
+      const lateFades: ReturnType<typeof prepareLateFade>[] = [];
       const sprites = Array.from(nodes.current, ([id, element]) => {
         const side = scene.sideOf(id);
         let pet = presentations.current.get(id);
@@ -505,14 +642,17 @@ export default function TopPets({
         const type = element.dataset.petType as PetKind;
         const color = element.dataset.color!;
         const requested = wantedIds.current.has(id);
-        const entering = requested && !fullScreen;
+        const entering = requested;
         const size = entering ? scene.sizeOf(id) : undefined;
         const frame = entering ? scene.petFrame(id, rails.current) : undefined;
         const target = frame && {
           ...frame,
           surface: scene.surfaceOf(id, rails.current),
         };
-        if (pet && entering) {
+        if (pet && entering && (restoring || restoringIds.current.has(id))) {
+          pet.arrived = true;
+          pet.passage = undefined;
+        } else if (pet && entering) {
           const entry = pet.passage?.entering ? pet.passage.gate : undefined;
           const lostEntrance =
             entry && !gates.current.some((gate) => samePetGate(entry, gate));
@@ -609,7 +749,10 @@ export default function TopPets({
           );
         }
         if (side) scene.setPaused(id, !arrived);
-        element.toggleAttribute("inert", !arrived);
+        element.toggleAttribute(
+          "inert",
+          !arrived || fades.current.has(element),
+        );
         if (!view) {
           element.hidden = true;
           if (pet) pet.view = undefined;
@@ -667,7 +810,15 @@ export default function TopPets({
           !inViewport(view) ||
           inset >= view.size;
         if (pet) pet.view = element.hidden && !pet.passage ? undefined : view;
-        if (!entering && (pet?.passage || !element.hidden)) exiting = true;
+        if (
+          entering &&
+          !element.hidden &&
+          restoringIds.current.delete(id) &&
+          !restoring
+        ) {
+          element.setAttribute("inert", "");
+          lateFades.push(prepareLateFade(element));
+        }
         if (
           !canPlay ||
           !arrived ||
@@ -703,18 +854,18 @@ export default function TopPets({
       }
       if (canPlay) activity.observe(performance.timeOrigin + now, points);
       else activity.pause();
-      if (fullScreen) {
-        if (exiting) frame = requestAnimationFrame(paint);
-        return;
-      }
       const occupied: { x: number; y: number }[] = [];
-      for (const { drop, element } of dropNodes.current.values()) {
+      for (const { key, drop, element } of dropNodes.current.values()) {
         const position = placeDrop(drop, rails.current, occupied);
         if (element.hidden === !!position) element.hidden = !position;
         if (!position) continue;
         occupied.push(position);
         element.style.left = `${Math.round(position.x)}px`;
         element.style.top = `${Math.round(position.y)}px`;
+        if (pendingDropFades.current.delete(key) && !restoring) {
+          lateFades.push(prepareLateFade(element));
+        }
+        element.toggleAttribute("inert", fades.current.has(element));
       }
       const shot = scene.ballFrame(rails.current);
       if (ball.current) {
@@ -724,34 +875,23 @@ export default function TopPets({
           ball.current.style.top = `${shot.y - 4}px`;
         }
       }
+      if (restoring) return;
+      if (lateFades.length) {
+        // Commit the initial styles for every newly positioned item together.
+        void window.getComputedStyle(lateFades[0].element).opacity;
+        for (const { fade } of lateFades) fade.start();
+      }
       if (now - savedAt > 1500) {
         save();
         savedAt = now;
       }
       frame = requestAnimationFrame(paint);
     }
-    const syncWorkspace = () => {
-      const isExpanded = root.classList.contains("is-game-expanded");
-      setExpanded(isExpanded);
-      if (isExpanded && !fullScreen) {
-        for (const [id, presentation] of presentations.current) {
-          presentation.arrived = false;
-          if (scene.sideOf(id)) scene.setPaused(id, true);
-        }
-        activity.pause();
-        finishPress();
-        setMenu(null);
-        save();
-      }
-      fullScreen = isExpanded;
-      if (frame === undefined) {
-        lastTime = performance.now();
-        frame = requestAnimationFrame(paint);
-      }
-    };
-    const layout = new MutationObserver(syncWorkspace);
-    layout.observe(root, { attributes: true, attributeFilter: ["class"] });
-    syncWorkspace();
+    if (phase === "returning") {
+      paint(lastTime, true);
+      return;
+    }
+    frame = requestAnimationFrame(paint);
     const pauseActivity = () => {
       activity.pause();
       save();
@@ -759,18 +899,81 @@ export default function TopPets({
     window.addEventListener("pagehide", pauseActivity);
     document.addEventListener("visibilitychange", pauseActivity);
     return () => {
-      layout.disconnect();
       if (frame !== undefined) cancelAnimationFrame(frame);
       finishPress();
       window.removeEventListener("pagehide", pauseActivity);
       document.removeEventListener("visibilitychange", pauseActivity);
       pauseActivity();
     };
-  }, [active, finishPress, scene, wanted, workspace]);
+  }, [active, finishPress, phase, scene, workspace]);
+
+  const cancelFades = useCallback(() => {
+    if (startFadeFrame.current !== undefined) {
+      cancelAnimationFrame(startFadeFrame.current);
+      startFadeFrame.current = undefined;
+    }
+    for (const fade of fades.current.values()) fade.cancel();
+    fades.current.clear();
+  }, []);
+  useLayoutEffect(
+    () => () => {
+      phaseVersion.current++;
+      cancelFades();
+    },
+    [cancelFades],
+  );
+
+  useLayoutEffect(() => {
+    if (phase !== "leaving" && phase !== "returning") return;
+    const version = phaseVersion.current;
+    const entering = phase === "returning";
+    const to = entering ? 1 : 0;
+    const elements = layer.current?.querySelectorAll<HTMLElement>(
+      ":scope > :is(.top-pet-sprite, .top-pet-ball, .zoo-ranch-coin, .zoo-ranch-pickup)",
+    );
+    const items = Array.from(elements ?? []).flatMap((node) => {
+      if (node.hidden) return [];
+      const defaultOpacity = entering ? 0 : 1;
+      const from = fades.current.has(node)
+        ? Number.parseFloat(window.getComputedStyle(node).opacity)
+        : defaultOpacity;
+      return [{ node, from: Number.isFinite(from) ? from : defaultOpacity }];
+    });
+    // Sample every interrupted effect before cancelling their fills.
+    const freshReturn = entering && !fades.current.size;
+    cancelFades();
+    for (const { node, from } of items) {
+      fades.current.set(node, opacityFade(node, from, to));
+    }
+    const group = Array.from(fades.current.values());
+    const start = () => {
+      startFadeFrame.current = undefined;
+      if (version !== phaseVersion.current) return;
+      const first = items[0]?.node;
+      if (first) void window.getComputedStyle(first).opacity;
+      for (const fade of group) fade.start();
+    };
+    if (freshReturn && group.length) {
+      // The remounted items need a transparent paint before setting their target.
+      startFadeFrame.current = requestAnimationFrame(() => {
+        startFadeFrame.current = requestAnimationFrame(start);
+      });
+    } else start();
+    void Promise.all(group.map(({ finished }) => finished)).then(() => {
+      if (version !== phaseVersion.current) return;
+      if (!entering) {
+        setPickupEffects([]);
+        frozenDrops.current = [];
+      }
+      cancelFades();
+      if (entering) for (const { node } of items) node.style.opacity = "";
+      changePhase(entering ? "home" : "away");
+    });
+  }, [cancelFades, changePhase, phase]);
 
   useEffect(() => {
     const root = workspace.current;
-    if (!enabled || !pets.length || expanded || !root) return;
+    if (!enabled || !pets.length || !interactive || !root) return;
     const leftHeader = root.querySelector(".workspace-header");
     const rightHeader = root.querySelector("#sidebarHeader");
     let start: { id: number; x: number; y: number; side: PetSide } | undefined;
@@ -807,7 +1010,8 @@ export default function TopPets({
     }
 
     function down(event: PointerEvent) {
-      if (!event.isPrimary || event.button !== 0) return;
+      if (phaseRef.current !== "home" || !event.isPrimary || event.button !== 0)
+        return;
       start = undefined;
       if (!isPetBackground(event.target)) return;
       const { clientX: x, clientY: y, pointerId } = event;
@@ -847,6 +1051,7 @@ export default function TopPets({
         start = undefined;
     }
     function up(event: PointerEvent) {
+      if (phaseRef.current !== "home") return;
       const { clientX: x, clientY: y, pointerId } = event;
       if (press.current?.pointer === pointerId) finishPress();
       if (start?.id !== pointerId) return;
@@ -881,7 +1086,7 @@ export default function TopPets({
       window.removeEventListener("blur", cancel);
       cancel();
     };
-  }, [enabled, expanded, finishPress, openMenu, pets, scene, workspace]);
+  }, [enabled, finishPress, interactive, openMenu, pets, scene, workspace]);
 
   useEffect(() => {
     if (!menu) return;
@@ -950,8 +1155,10 @@ export default function TopPets({
     element: HTMLButtonElement,
     keyboard: boolean,
   ) {
+    if (phaseRef.current !== "home" || element.hasAttribute("inert")) return;
     const id = `${kind}-${drop.id}`;
     if (pendingPickups.current.has(id)) return;
+    const version = phaseVersion.current;
     const { left, top, width, height } = element.getBoundingClientRect();
     pendingPickups.current.add(id);
     const result = await runRanch({
@@ -960,7 +1167,7 @@ export default function TopPets({
     }).finally(() => {
       pendingPickups.current.delete(id);
     });
-    if (result !== "ok") return;
+    if (result !== "ok" || phaseVersion.current !== version) return;
     setPickupEffects((current) => [
       ...current,
       {
@@ -994,11 +1201,15 @@ export default function TopPets({
   const petDescription = (pet: TopPet) =>
     `${petLabel(pet.type, language)} · ${colorLabel(pet.color, language)}`;
 
-  if (!active && !pickupEffects.length) return null;
+  if (
+    phase === "away" ||
+    (!active && !pickupEffects.length && phase !== "leaving")
+  )
+    return null;
   return createPortal(
-    <div className="top-pets-layer" inert={expanded}>
+    <div className="top-pets-layer" inert={!interactive} ref={layer}>
       <span className="top-pet-ball" aria-hidden="true" ref={ball} hidden />
-      {renderedPets.map((pet) => (
+      {shownPets.map((pet) => (
         <button
           key={pet.id}
           className="top-pet-sprite"
@@ -1030,46 +1241,31 @@ export default function TopPets({
           <span className="top-pet-bubble" aria-hidden="true" />
         </button>
       ))}
-      {enabled &&
-        (
-          [
-            ["amethyst", crowns],
-            ["coin", coins],
-          ] as const
-        ).map(([group, drops]) =>
-          drops?.map((drop) => {
-            const kind = group === "coin" && drop.diamond ? "diamond" : group;
-            const key = `${kind}-${drop.id}`;
-            return (
-              <button
-                key={key}
-                type="button"
-                className="zoo-ranch-coin"
-                style={spriteStyle(kind)}
-                hidden
-                ref={(element) => {
-                  if (element) dropNodes.current.set(key, { drop, element });
-                  else dropNodes.current.delete(key);
-                }}
-                aria-label={WorkTimeApp.i18n.t(pickupLabels[kind])}
-                onPointerEnter={(event) => {
-                  if (event.pointerType === "mouse")
-                    void pickUp(drop, kind, event.currentTarget, false);
-                }}
-                onClick={(event) =>
-                  void pickUp(
-                    drop,
-                    kind,
-                    event.currentTarget,
-                    event.detail === 0,
-                  )
-                }
-              >
-                <span aria-hidden="true" />
-              </button>
-            );
-          }),
-        )}
+      {drops.map(({ key, kind, drop }) => (
+        <button
+          key={key}
+          type="button"
+          className="zoo-ranch-coin"
+          style={spriteStyle(kind)}
+          data-restored={restoredDrops.current.has(key) || undefined}
+          hidden
+          ref={(element) => {
+            if (element)
+              dropNodes.current.set(key, { key, kind, drop, element });
+            else dropNodes.current.delete(key);
+          }}
+          aria-label={WorkTimeApp.i18n.t(pickupLabels[kind])}
+          onPointerEnter={(event) => {
+            if (event.pointerType === "mouse")
+              void pickUp(drop, kind, event.currentTarget, false);
+          }}
+          onClick={(event) =>
+            void pickUp(drop, kind, event.currentTarget, event.detail === 0)
+          }
+        >
+          <span aria-hidden="true" />
+        </button>
+      ))}
       {pickupEffects.map(({ id, kind, x, y }) => (
         <span
           key={id}
@@ -1089,11 +1285,12 @@ export default function TopPets({
           />
           <span
             className="zoo-ranch-pickup-count"
-            onAnimationEnd={() =>
+            onAnimationEnd={() => {
+              if (phaseRef.current === "leaving") return;
               setPickupEffects((current) =>
                 current.filter((pickup) => pickup.id !== id),
-              )
-            }
+              );
+            }}
           >
             {kind === "diamond" ? `+${diamondCoinValue}` : "+1"}
           </span>

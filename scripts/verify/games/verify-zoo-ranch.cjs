@@ -929,15 +929,17 @@ function verifyRanchHistory() {
     destination: "europe",
     completed: 0,
   };
+  save.growthClock.visibleUntil.ranch = 40 * hour;
+  const departure = 15 * hour;
+  assert.equal(settleGrowth(save, departure).stageChanged, true);
   assert.equal(
-    applyRanchAction(save, trip, () => 0, 0),
+    applyRanchAction(save, trip, () => 0, departure),
     "ok",
   );
   assert.equal(
-    applyRanchAction(save, trip, () => 0, 0),
+    applyRanchAction(save, trip, () => 0, departure),
     "unchanged",
   );
-  save.growthClock.visibleUntil.ranch = 40 * hour;
   const now = 50 * hour;
   assert.equal(settleGrowth(save, now).stageChanged, true);
   const historyBeforeReturn = structuredClone(fox.history);
@@ -949,8 +951,8 @@ function verifyRanchHistory() {
   assert.deepEqual(cat.history, [{ kind: "adult", at: 30 * hour }]);
   assert.deepEqual(bunny.history, cat.history);
   assert.deepEqual(fox.history, [
-    { kind: "study", destination: "europe", term: 1, at: 0 },
-    { kind: "subadult", at: 15 * hour },
+    { kind: "subadult", at: departure },
+    { kind: "study", destination: "europe", term: 1, at: departure },
     { kind: "adult", at: now },
   ]);
 
@@ -960,9 +962,14 @@ function verifyRanchHistory() {
   legacyFox.studyCompleted = { europe: 1, northAmerica: 1 };
   legacyFox.studyTrip = { destination: "europe", returnAt: 85 * hour };
   legacyFox.history = [
-    { kind: "departed", destination: "europe", term: 1, at: 0 },
-    { kind: "returned", destination: "europe", term: 1, at: 12 * hour },
-    { kind: "subadult", at: 15 * hour },
+    { kind: "subadult", at: departure },
+    { kind: "departed", destination: "europe", term: 1, at: departure },
+    {
+      kind: "returned",
+      destination: "europe",
+      term: 1,
+      at: departure + 12 * hour,
+    },
     { kind: "adult", at: now },
     { kind: "returned", destination: "northAmerica", term: 1, at: 60 * hour },
     { kind: "departed", destination: "europe", term: 2, at: 61 * hour },
@@ -997,7 +1004,7 @@ function verifyStudyRules() {
   const { getTopPets } = load("pet-store");
   const fresh = () => initialRanch(getTopPets(), 0, () => 0);
   const state = fresh();
-  const [pet] = state.animals;
+  const [, pet] = state.animals;
   const [firstTerm, secondTerm] = studyDestinations.europe;
   assert.deepEqual(ranchStudyTerms(pet, "europe"), firstTerm);
   assert.deepEqual(
@@ -1035,6 +1042,11 @@ function verifyStudyRules() {
     false,
   );
   assert.equal(pet.size, "small");
+  state.balance = 55;
+  assert.equal(start(), "unavailable");
+  assert.equal(state.balance, 55);
+  assert.equal(pet.studyTrip, undefined);
+  Object.assign(pet, { size: "medium", growthMs: 3 * hour });
   state.balance = 19;
   assert.equal(start(), "balance");
   assert.equal(pet.outside, true);
@@ -1048,6 +1060,11 @@ function verifyStudyRules() {
     "unchanged",
   );
   assert.equal(pet.studyTrip.returnAt, firstTerm.duration);
+  const olderSave = structuredClone(state);
+  Object.assign(olderSave.animals[1], { size: "small", growthMs: 0 });
+  const resumed = migrateRanch(olderSave, 0);
+  assert.equal(settleStudyTrips(resumed, firstTerm.duration), true);
+  assert.deepEqual(resumed.animals[1].studyCompleted, { europe: 1 });
   assert.equal(settleStudyTrips(state, firstTerm.duration - 1), false);
   assert.equal(settleStudyTrips(state, firstTerm.duration), true);
   assert.equal(settleStudyTrips(state, firstTerm.duration), false);
@@ -4668,11 +4685,7 @@ async function verifyViews() {
     const actions = details().querySelector(".zoo-ranch-roster-detail-actions");
     assert.deepEqual(
       [...actions.children],
-      [
-        button("open"),
-        details().querySelector("button.zoo-ranch-roster-sale"),
-        button("send"),
-      ],
+      [details().querySelector("button.zoo-ranch-roster-sale"), button("send")],
     );
     assert(actions.nextElementSibling.matches(".zoo-ranch-roster-history"));
     assert.deepEqual(history(), ["founder"]);
@@ -5263,6 +5276,15 @@ async function verifyViews() {
         .textContent,
       "juvenile",
     );
+    assert.equal(button("open"), undefined);
+    await seed((save) => {
+      Object.assign(save.animals[1], { size: "medium", growthMs: 3 * hour });
+    });
+    assert.equal(
+      details().querySelector(".zoo-ranch-roster-growth").firstChild
+        .textContent,
+      "subadult",
+    );
     await click("open");
     const europe = button("europe");
     assert.equal(document.activeElement, europe);
@@ -5565,8 +5587,8 @@ async function verifyViews() {
     await seed((save) => {
       save.balance = 0;
       Object.assign(save.animals[1], {
-        size: "small",
-        growthMs: 0,
+        size: "medium",
+        growthMs: 3 * hour,
         traits: ["scholar"],
       });
     });
@@ -5804,6 +5826,9 @@ async function verifyViews() {
       `common · effect ${asiaReward}`,
     );
     await click("dismissReturn");
+    await click("open");
+    await click("asia");
+    assert(details().querySelector("dialog"));
     await seed((save) => {
       Object.assign(save.animals[1], {
         size: "small",
@@ -5811,18 +5836,15 @@ async function verifyViews() {
         traits: ["frail"],
       });
     });
-    await click("open");
-    await click("asia");
-    const asiaPreview = details().querySelector("dialog");
-    assert.match(asiaPreview.textContent, /asiaSubadultOnly/);
-    assert.equal(button("confirm"), undefined);
+    assert.equal(details().querySelector(".zoo-ranch-study-map"), null);
+    assert.equal(details().querySelector("dialog"), null);
+    assert.equal(button("open"), undefined);
+    assert.equal(document.activeElement, button("close"));
     await act(() => {
       development = true;
       window.dispatchEvent(new window.Event("hashchange"));
     });
-    assert.match(asiaPreview.textContent, /asiaSubadultOnly/);
-    assert.equal(button("confirm"), undefined);
-    await click("close");
+    assert.equal(button("open"), undefined);
     await act(() => {
       development = false;
       window.dispatchEvent(new window.Event("hashchange"));

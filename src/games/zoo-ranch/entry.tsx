@@ -67,6 +67,7 @@ import {
 import {
   crownDropChance,
   crownDropInterval,
+  meetsMinimumStudyAge,
   offlineCrownRate,
   studyCount,
   studyDestinations,
@@ -494,7 +495,8 @@ function RosterDetails({
   const [studyView, setStudyView] = useState<"map" | StudyDestination>();
   const visitedMap = useRef(false);
   const trip = pet.studyTrip;
-  const showMap = !!studyView && !trip && !busy;
+  const canOpenStudy = !trip && !busy && meetsMinimumStudyAge(pet);
+  const showMap = !!studyView && canOpenStudy;
   const studyDestination = studyView === "map" ? undefined : studyView;
   const grade = appearanceGrade(pet.type, pet.color);
   const canChangeMode = pet.outside || canSend;
@@ -552,15 +554,15 @@ function RosterDetails({
       return;
     }
     const target = visitedMap.current
-      ? (studyButton.current ?? tripStatus.current)
+      ? (studyButton.current ?? tripStatus.current ?? closeButton.current)
       : closeButton.current;
     target?.focus({ preventScroll: true });
     visitedMap.current = false;
   }, [showMap]);
 
   useEffect(() => {
-    if (trip || busy) setStudyView(undefined);
-  }, [trip, busy]);
+    if (!canOpenStudy) setStudyView(undefined);
+  }, [canOpenStudy]);
 
   function back() {
     if (selling) return;
@@ -678,7 +680,7 @@ function RosterDetails({
             </span>
           </div>
           <div className="zoo-ranch-roster-detail-actions">
-            {!trip && !busy && (
+            {canOpenStudy && (
               <Button
                 ref={studyButton}
                 onClick={() => {

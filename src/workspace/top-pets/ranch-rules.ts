@@ -52,11 +52,11 @@ import {
   type RanchTraitSource,
 } from "./ranch-traits";
 import {
-  asiaStudyRestriction,
   coatEditOdds,
   coatSampleContribution,
   completedStudyTerm,
   crownDropInterval,
+  meetsMinimumStudyAge,
   nextStudy,
   northAmericaStudyRestriction,
   offlineCrownRate,
@@ -1388,6 +1388,7 @@ export function applyRanchAction(
         return "unchanged";
       const term = ranchStudyTerms(pet, action.destination);
       if (!term) return "unchanged";
+      if (!meetsMinimumStudyAge(pet)) return "unavailable";
       if (action.destination === "africa" && !canStudyInAfrica(pet))
         return "unavailable";
       const samples = state.coatSamples?.[pet.type] ?? 0;
@@ -1395,8 +1396,6 @@ export function applyRanchAction(
         if (northAmericaStudyRestriction(pet)) return "unavailable";
         if (action.expectedSamples !== samples) return "unchanged";
       }
-      if (action.destination === "asia" && asiaStudyRestriction(pet))
-        return "unavailable";
       if (state.balance < term.price) return "balance";
       const departure = Math.max(now, state.growthClock.at);
       const returnAt = departure + term.duration;

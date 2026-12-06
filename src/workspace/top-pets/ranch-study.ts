@@ -73,6 +73,10 @@ export function studyCount(
   return pet.studyCompleted?.[destination] ?? 0;
 }
 
+export function meetsMinimumStudyAge(pet: Pick<RanchAnimal, "size">) {
+  return growthStageBySize[pet.size] !== "juvenile";
+}
+
 export function northAmericaStudyRestriction(pet: RanchAnimal) {
   if (studyCount(pet, "northAmerica") >= studyDestinations.northAmerica.length)
     return "northAmericaComplete";
@@ -82,7 +86,7 @@ export function northAmericaStudyRestriction(pet: RanchAnimal) {
 }
 
 export function asiaStudyRestriction(pet: RanchAnimal) {
-  if (growthStageBySize[pet.size] === "juvenile") return "asiaSubadultOnly";
+  if (!meetsMinimumStudyAge(pet)) return "asiaSubadultOnly";
 }
 
 export function coatSampleContribution(pet: EditableCoat) {

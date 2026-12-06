@@ -1592,13 +1592,13 @@ function verifyPublished() {
   assert(css.includes("summary-pet-placement"));
   assert.match(
     css,
-    /\.summary-pet,\s*\.top-pets-layer\s*>\s*\.top-pet-ball\s*\{[^}]*--workspace-pet-fade:\s*(?:240ms|\.24s)[^}]*transition:[^}]*opacity/,
-    "the summary pet and ball share the published opacity transition",
+    /\.summary-pet\s*\{[^}]*--workspace-pet-fade:\s*(?:240ms|\.24s)[^}]*transition:[^}]*opacity/,
+    "the summary pet has a published opacity transition",
   );
   assert.match(
     css,
-    /\.workspace\.is-game-expanded\s+\.summary-pet,\s*body:has\(\.workspace\.is-game-expanded\)\s*>\s*\.top-pets-layer\s*>\s*\.top-pet-ball\s*\{[^}]*opacity:\s*0/,
-    "workspace expansion fades the summary pet and the ball",
+    /\.workspace\.is-game-expanded\s+\.summary-pet\s*\{[^}]*opacity:\s*0/,
+    "workspace expansion fades the summary pet",
   );
   const petLayer = css.match(/\.summary-pet\{[^}]*?z-index:\s*(\d+)/);
   assert.match(css, /\.summary-pet\s*\{[^}]*pointer-events:\s*none/);

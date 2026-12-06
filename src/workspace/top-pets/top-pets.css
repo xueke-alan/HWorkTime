@@ -28,7 +28,6 @@ body .top-pets-layer .zoo-ranch-coin {
   padding: 0;
   pointer-events: auto;
   cursor: pointer;
-  animation: zoo-ranch-coin-drop 240ms ease-out both;
 }
 
 .zoo-ranch-coin > span,
@@ -49,6 +48,12 @@ body .top-pets-layer .zoo-ranch-coin {
 .zoo-ranch-coin > span,
 .zoo-ranch-shop-amethyst-icon {
   animation: zoo-ranch-coin-shine 1500ms steps(4, end) infinite;
+}
+
+.zoo-ranch-coin:not([data-restored]) > span {
+  animation:
+    zoo-ranch-coin-drop 240ms ease-out both,
+    zoo-ranch-coin-shine 1500ms steps(4, end) infinite;
 }
 
 .zoo-ranch-pickup {
