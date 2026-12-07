@@ -10,10 +10,16 @@
 WorkTimeApp.games = (() => {
   const entries = new Map();
   const definitions = new Map();
+  let catalogLoaded = false;
+  async function ensureCatalog() {
+    if (!catalogLoaded)
+      await WorkTimeApp.services.assets.script("assets/js/games/catalog.js");
+  }
   const isVisible = (id) =>
     !(definitions.get(id) ?? entries.get(id))?.development ||
     WorkTimeApp.isDevelopmentEnabled();
   async function load(id, rulesOnly = false) {
+    if (!definitions.has(id) && !entries.has(id)) await ensureCatalog();
     if (!rulesOnly) {
       if (!isVisible(id)) throw Error("Game unavailable: " + id);
       WorkTimeApp.services.gamePrefetch?.cancel();
@@ -24,7 +30,8 @@ WorkTimeApp.games = (() => {
       throw Error("Unknown game: " + id);
     }
     const { assets } = WorkTimeApp.services;
-    const rules = assets.scripts(definition.rules);
+    const play = !rulesOnly && definition.play;
+    const rules = play ? undefined : assets.scripts(definition.rules);
     if (rulesOnly) await rules;
     else {
       const feature =
@@ -35,7 +42,7 @@ WorkTimeApp.games = (() => {
         feature ? WorkTimeApp.ui.loadFeature(feature) : undefined,
         assets.style(definition.style),
       ]);
-      await assets.script(definition.source, {
+      await assets.script(play || definition.source, {
         validate: () => typeof entries.get(id)?.create === "function",
       });
     }
@@ -52,18 +59,21 @@ WorkTimeApp.games = (() => {
           Object.freeze({ ...definition, lazy: true }),
         );
       }
+      catalogLoaded = true;
     },
     load,
     resources: () =>
       [...definitions.values()].filter(({ id }) => isVisible(id)),
-    prepareArchive: (ids = [...definitions.keys()]) =>
-      Promise.all(
-        ids
+    async prepareArchive(ids) {
+      await ensureCatalog();
+      return Promise.all(
+        (ids ?? [...definitions.keys()])
           .filter((id) => id !== "game-tile-meld")
           .map((id) =>
             load(id === "game-tamaweb" ? "game-pocket-pet" : id, true),
           ),
-      ),
+      );
+    },
     register(entry) {
       if (
         !entry ||

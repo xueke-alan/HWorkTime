@@ -58,10 +58,22 @@ function pocketCompanionAssets(root) {
   const media = JSON.parse(
     fs.readFileSync(path.join(root, pocketDirectory, "media.json"), "utf8"),
   );
+  const scripts = JSON.parse(
+    fs.readFileSync(path.join(root, pocketDirectory, "scripts.json"), "utf8"),
+  );
+  const bundled = new Set(
+    scripts.bundle
+      ? scripts.files.map((file) => `${pocketDirectory}/${file}`)
+      : [],
+  );
+  // The parent uses these two scripts independently of the game frame.
+  bundled.delete(`${pocketDirectory}/language.js`);
+  bundled.delete(`${pocketDirectory}/src/OfflinePet.js`);
   // Imported media uses the stylesheet embedded in offline-data.js, whose
   // image and font references are resolved against the installed folder.
   return files(root, pocketDirectory, () => true).filter(
-    (name) => include(name) && (media.ready || name !== css),
+    (name) =>
+      include(name) && (media.ready || name !== css) && !bundled.has(name),
   );
 }
 function extraGameAssets(root, name) {
@@ -73,6 +85,8 @@ function extraGameAssets(root, name) {
       "licenses/fusion-pixel-font.txt",
       ...files(root, "assets/images/zoo-ranch", (file) =>
         file.endsWith(".png"),
+      ).filter(
+        (file) => !require("../zoo-ranch/prepare-loot.cjs").strips.has(file),
       ),
     );
   if (name === "pocket-pet")
@@ -223,7 +237,7 @@ function offlineResources(root) {
         ],
       })),
     ...games.map(
-      ({ id, nameKey, development, rules, source, style, offline }) => {
+      ({ id, nameKey, development, rules, source, play, style, offline }) => {
         const gameView = gameViews.get(id) ?? session;
         return {
           id,
@@ -235,9 +249,11 @@ function offlineResources(root) {
               ...featureAssets(menu),
               ...featureAssets(gameView),
               ...rules,
-              source,
+              play || source,
               style,
-              ...offline,
+              ...(id === "game-pocket-pet"
+                ? extraGameAssets(root, "pocket-pet")
+                : offline),
             ]),
           ],
         };

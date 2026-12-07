@@ -4123,7 +4123,7 @@ async function verifyPublished() {
   assert(amethystBackground, "the shop stylesheet sets a direct sprite URL");
   assert.equal(
     path.posix.normalize(path.posix.join("assets/css", amethystBackground[1])),
-    "assets/images/zoo-ranch/amethyst.png",
+    "assets/images/zoo-ranch/loot-atlas.png",
   );
   assert.match(styles, /\.zoo-ranch-study-destination:disabled/);
   assert.match(
@@ -4136,7 +4136,7 @@ async function verifyPublished() {
   );
   assert.match(
     workspaceStyles,
-    /\.zoo-ranch-coin>span,\.zoo-ranch-spark\{background-image:var\(--ranch-sprite\)\}/,
+    /\.zoo-ranch-coin>span,\.zoo-ranch-spark\{[^}]*background-image:var\(--ranch-sprite\)[^}]*background-position-y:var\(--ranch-sprite-row,\s*0px\)/,
   );
   assert.match(
     workspaceStyles,
@@ -4303,22 +4303,10 @@ async function verifyPublished() {
     "frame",
   ];
   const covers = require("../../../src/games/zoo-ranch/catalog-covers.json");
-  const topBarSprites = [
-    "coin",
-    "spark",
-    "amethyst",
-    "amethyst-spark",
-    "diamond",
-    "diamond-spark",
-  ];
+  const lootRows = require("../../../src/games/zoo-ranch/loot-atlas.json");
   for (const [id, width, height] of [
     ["icon", 32, 32],
-    ["coin", 64, 16],
-    ["spark", 64, 16],
-    ["amethyst", 64, 16],
-    ["amethyst-spark", 64, 16],
-    ["diamond", 64, 16],
-    ["diamond-spark", 64, 16],
+    ["loot-atlas", 64, 16 * lootRows.length],
     ["pasture", 160, 160],
     ["controls", 112, 16],
     ["paper", 12, 12],
@@ -4339,27 +4327,32 @@ async function verifyPublished() {
     const image = fs.readFileSync(path.join(root, base, file));
     assert.equal(image.readUInt32BE(16), width);
     assert.equal(image.readUInt32BE(20), height);
-    if (id !== "icon" && (!topBarSprites.includes(id) || id === "coin"))
-      assert(styles.includes(`/${id}.png`));
-    const cache = topBarSprites.includes(id) ? assets : ranchAssets;
+    if (id !== "icon") assert(styles.includes(`/${id}.png`));
+    const cache = id === "loot-atlas" ? assets : ranchAssets;
     assert(cache.includes(file), `${file} is available offline`);
   }
   const { createCanvas, loadImage } = require("@napi-rs/canvas");
-  for (const name of [
-    "amethyst",
-    "amethyst-spark",
-    "diamond",
-    "diamond-spark",
-  ]) {
+  const atlas = await loadImage(
+    path.join(root, base, "assets/images/zoo-ranch/loot-atlas.png"),
+  );
+  for (const [row, name] of lootRows.entries()) {
     const strip = await loadImage(
-      path.join(root, base, "assets/images/zoo-ranch", name + ".png"),
+      path.join(root, "assets/images/zoo-ranch", name + ".png"),
     );
     const frames = new Set();
     const context = createCanvas(16, 16).getContext("2d");
+    const original = createCanvas(16, 16).getContext("2d");
     for (let index = 0; index < 4; index++) {
       context.clearRect(0, 0, 16, 16);
-      context.drawImage(strip, index * 16, 0, 16, 16, 0, 0, 16, 16);
+      original.clearRect(0, 0, 16, 16);
+      context.drawImage(atlas, index * 16, row * 16, 16, 16, 0, 0, 16, 16);
+      original.drawImage(strip, index * 16, 0, 16, 16, 0, 0, 16, 16);
       const { data } = context.getImageData(0, 0, 16, 16);
+      assert.deepEqual(
+        data,
+        original.getImageData(0, 0, 16, 16).data,
+        `${name} pixels match`,
+      );
       assert(
         data.some((channel, i) => i % 4 === 3 && channel > 0),
         `${name} frame ${index} is visible`,

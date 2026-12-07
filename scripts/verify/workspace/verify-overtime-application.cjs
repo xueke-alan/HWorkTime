@@ -1980,6 +1980,7 @@ async function ocrProgressTests(cachedRecognition, unreadableCache = false) {
     },
     {
       URL,
+      WorkTimeApp: { services: {} },
       document: { baseURI: "https://example.test/HWorkTime/" },
       fetch(url, options) {
         if (options.cache === "only-if-cached") {
@@ -2046,6 +2047,81 @@ async function ocrProgressTests(cachedRecognition, unreadableCache = false) {
     ),
   );
   assert.deepEqual(phases, [], "aborted requests must not report progress");
+}
+
+async function localOcrTests() {
+  const directory = path.join(root, "assets/vendor/overtime-ocr");
+  const models = ["PP-OCRv6_tiny_det.tar", "PP-OCRv6_tiny_rec.tar"].map(
+    (file) => fs.readFileSync(path.join(directory, file)),
+  );
+  for (const missing of [false, true]) {
+    const paths = [];
+    let used = false;
+    const { recognizeScreenshot } = loader(
+      {
+        "@paddleocr/paddleocr-js": {
+          PaddleOCR: {
+            async create(options) {
+              assert(!missing);
+              for (const [index, asset] of [
+                options.textDetectionModelAsset,
+                options.textRecognitionModelAsset,
+              ].entries()) {
+                const bytes = await (await fetch(asset.url)).arrayBuffer();
+                assert.deepEqual(Buffer.from(bytes), models[index]);
+              }
+              return {
+                async predict(image) {
+                  used = true;
+                  assert.deepEqual(
+                    Buffer.from(await image.arrayBuffer()),
+                    Buffer.from(png),
+                  );
+                  return [{ items: [] }];
+                },
+                async dispose() {},
+              };
+            },
+          },
+        },
+        "./chat-screenshot": {
+          filterChatScreenshot: () => ({ text: "accepted" }),
+        },
+      },
+      {
+        URL,
+        WorkTimeApp: {
+          services: {
+            resources: {
+              modelUrl(url) {
+                const target = new URL(url);
+                target.searchParams.set("source", "local");
+                return target;
+              },
+            },
+          },
+        },
+        document: { baseURI: "https://example.test/HWorkTime/" },
+        async fetch(url, options) {
+          assert.equal(options.cache, "only-if-cached");
+          assert.equal(url.searchParams.get("source"), "local");
+          const recognition = url.pathname.endsWith("_rec.tar");
+          paths.push(url.pathname);
+          return missing && recognition
+            ? new Response(null, { status: 404 })
+            : new Response(models[Number(recognition)]);
+        },
+      },
+    )("src/overtime/ocr.ts");
+    const task = recognizeScreenshot(
+      { bytes: png },
+      new AbortController().signal,
+    );
+    if (missing) await assert.rejects(task, /Local OCR model unavailable/);
+    else assert.equal((await task).text, "accepted");
+    assert.equal(used, !missing);
+    assert.equal(paths.length, 2);
+  }
 }
 
 async function publishedTests() {
@@ -2590,6 +2666,7 @@ function calendarWaveThemeTests() {
   await ocrProgressTests(false);
   await ocrProgressTests(false, true);
   await ocrProgressTests(true);
+  await localOcrTests();
   await formTests();
   await storageTests();
   await imageAndStateTests();

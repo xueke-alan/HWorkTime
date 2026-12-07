@@ -419,6 +419,7 @@ function prepareAssets({ check = false } = {}) {
       ...archiveMetadata,
       rules,
       source: gameScript,
+      ...(id === "2048" ? { play: "assets/js/games/2048-play.min.js" } : {}),
       style,
       offline: extraGameAssets(root, id),
       prefetchBytes: [...rules, gameScript, style].reduce(
@@ -438,6 +439,17 @@ function prepareAssets({ check = false } = {}) {
     '"use strict";\n// Generated menu identities; game implementations load only on demand.\nWorkTimeApp.games.define(' +
       JSON.stringify(entries) +
       ");\n",
+  );
+  write(
+    "assets/js/games/2048-play.min.js",
+    minify(
+      ["2048-rules.js", "2048.js"]
+        .map((file) =>
+          fs.readFileSync(path.join(root, "assets/js/games", file), "utf8"),
+        )
+        .join("\n;\n"),
+      { compress: true, mangle: true },
+    ).code + "\n",
   );
   // Calendar cells only use the lunar month and day. Generate their month
   // boundaries from the same provider used for the detailed almanac.
@@ -731,7 +743,6 @@ function prepareAssets({ check = false } = {}) {
       "view",
       [
         "games/registry",
-        "games/catalog",
         "services/game-archive",
         "services/pocket-pet-status",
         "ui/media-text-runtime.min",
@@ -750,7 +761,14 @@ function prepareAssets({ check = false } = {}) {
     ],
     [
       "startup",
-      ["app", "onboarding", "background", "notification-motion", "startup"],
+      [
+        "services/resources",
+        "app",
+        "onboarding",
+        "background",
+        "notification-motion",
+        "startup",
+      ],
     ],
   ]) {
     const runtime = minify(
@@ -1013,6 +1031,7 @@ function prepareAssets({ check = false } = {}) {
 if (require.main === module) {
   const check = process.argv.includes("--check");
   (async () => {
+    await require("../zoo-ranch/prepare-loot.cjs").prepareLoot(root, check);
     if (!check) {
       const atlases = await prepareAtlasFiles(root, topPetCatalog);
       await prepareCovers(root, topPetCatalog, atlases);

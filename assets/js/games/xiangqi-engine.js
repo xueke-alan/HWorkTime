@@ -67,6 +67,18 @@ WorkTimeApp.games.pikafishResources = (() => {
   }
   async function readResource(info, priority) {
     const target = url(base + info.name);
+    const managed = WorkTimeApp.services.resources;
+    if (managed?.managed()) {
+      const response = await fetch(managed.modelUrl(new URL(target)), {
+        signal: AbortSignal.timeout(120000),
+        priority,
+      });
+      if (!response.ok) throw Error("Unable to load engine resource");
+      const bytes = await response.arrayBuffer();
+      if (!(await valid(bytes, info)))
+        throw Error("Engine resource integrity check failed");
+      return { bytes, persistence: Promise.resolve() };
+    }
     const disk = await directory(async (folder) => {
       try {
         const bytes = await (

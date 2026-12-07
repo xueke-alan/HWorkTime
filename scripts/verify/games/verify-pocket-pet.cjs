@@ -11,6 +11,7 @@ const site = process.argv.includes("--published")
 const dir = path.join(site, "assets/vendor/pocket-companion");
 const read = (file) => fs.readFileSync(path.join(dir, file), "utf8");
 const files = JSON.parse(read("asset-list.json"));
+const startupScripts = JSON.parse(read("scripts.json"));
 const base = "https://unit.invalid/game/";
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const locales = Object.fromEntries(
@@ -34,12 +35,17 @@ function local(url) {
   return decodeURIComponent(url.slice(base.length));
 }
 class LocalScripts extends ResourceLoader {
+  constructor(scriptRequests) {
+    super();
+    this.scriptRequests = scriptRequests;
+  }
   fetch(url) {
     const name = local(url);
     if (name.endsWith(".css")) {
       require("postcss").parse(read(name)); // jsdom lacks CSS nesting support.
       return Promise.resolve(Buffer.alloc(0));
     }
+    if (name.endsWith(".js")) this.scriptRequests.push(name);
     return Promise.resolve(Buffer.from(read(name)));
   }
 }
@@ -58,6 +64,7 @@ async function session(
     publishPetStatus,
     clearSave,
     failedSave,
+    startupProbe,
   },
   run,
 ) {
@@ -66,6 +73,7 @@ async function session(
     restarts = 0,
     exits = 0;
   const requested = [];
+  const scriptRequests = [];
   const external = [];
   const requestPath = (url) => {
     const absolute = new URL(url, base).href;
@@ -123,6 +131,10 @@ async function session(
     folderState: () => ({ supported: true, status: "available" }),
     importZip: async () => true,
   };
+  if (startupProbe) {
+    host.prefetchSave = startupProbe.prefetchSave;
+    host.startup = startupProbe.timing;
+  }
   if (prepareRestore) host.prepareRestore = prepareRestore;
   if (publishPetStatus) host.publishPetStatus = publishPetStatus;
   const virtualConsole = new VirtualConsole();
@@ -144,8 +156,9 @@ async function session(
     host.offlineData = () => offlineData;
     host.words = () => offline.WorkTimeApp.games.pocketOfflineWords[language];
     host.codeURL = (file) => (direct ? directBase : base) + file;
-    host.openMedia = () => {
+    host.openMedia = async () => {
       verifyLoading();
+      if (startupProbe) await startupProbe.media();
       assert.ok(bootWindow.document.querySelector("#import").hidden);
       return {
         url: (name) =>
@@ -159,12 +172,14 @@ async function session(
     ? new (class extends ResourceLoader {
         fetch(url) {
           assert.ok(url.startsWith(directBase), url);
+          if (url.endsWith(".js"))
+            scriptRequests.push(url.slice(directBase.length));
           return Promise.resolve(
             Buffer.from(read(url.slice(directBase.length))),
           );
         }
       })()
-    : new LocalScripts();
+    : new LocalScripts(scriptRequests);
   const dom = new JSDOM(direct ? host.offline.frame : read("index.html"), {
     url: (direct ? directBase : base) + "index.html",
     resources,
@@ -295,6 +310,7 @@ async function session(
       window,
       evaluate,
       requested,
+      scriptRequests,
       frame,
       get data() {
         return data;
@@ -4787,7 +4803,13 @@ async function verifyInstalledScreen(shell, pack) {
       },
     },
   );
-  for (const file of ["index.html", "boot.js", "embedded.css", "media.json"]) {
+  for (const file of [
+    "index.html",
+    "boot.js",
+    "embedded.css",
+    "media.json",
+    ...(startupScripts.bundle ? [startupScripts.bundle] : []),
+  ]) {
     const url = scope + "assets/vendor/pocket-companion/" + file;
     let response;
     listeners.fetch({
@@ -7438,7 +7460,92 @@ async function verifyEconomyBalance() {
   );
 }
 
+async function verifyStartupTiming() {
+  const begun = new Set();
+  const finished = new Set();
+  const milestones = [];
+  let finishSave;
+  const save = new Promise((resolve) => (finishSave = resolve));
+  let finishMedia;
+  const media = new Promise((resolve) => (finishMedia = resolve));
+  const timing = {
+    frameReady: () => begun.add("iframe"),
+    phase(name) {
+      begun.add(name);
+      if (name === "styles") finishSave();
+      if (name === "scriptPreload") finishMedia();
+      return () => finished.add(name);
+    },
+    milestone: (name) => milestones.push(name),
+  };
+  await session(
+    {
+      bundled: true,
+      startupProbe: {
+        timing,
+        prefetchSave: () => save,
+        media: () => {
+          assert(
+            begun.has("saveRead"),
+            "save read starts before media resolves",
+          );
+          assert(
+            begun.has("embeddedData"),
+            "offline metadata starts before media resolves",
+          );
+          assert(!finished.has("saveRead"));
+          return startupScripts.bundle ? media : undefined;
+        },
+      },
+    },
+    async (s) => {
+      const expected = startupScripts.bundle
+        ? [startupScripts.bundle]
+        : startupScripts;
+      assert.deepEqual(
+        s.scriptRequests.filter((name) => name !== "boot.js"),
+        expected,
+      );
+      assert.equal(timing.scriptRequests, expected.length);
+      for (const phase of [
+        "media",
+        "saveRead",
+        "embeddedData",
+        "interfaceData",
+        "styles",
+        "scripts",
+        "gameInit",
+        "images",
+        "saveRestore",
+      ])
+        assert(finished.has(phase), phase);
+      s.evaluate("App.fpsLastTime = 0; App.onFrameUpdate(performance.now())");
+      assert(milestones.includes("firstFrameMs"));
+      await wait(330);
+      assert(milestones.includes("loadingHiddenMs"));
+    },
+  );
+  if (site !== root) {
+    const original = JSON.parse(
+      fs.readFileSync(
+        path.join(root, "assets/vendor/pocket-companion/scripts.json"),
+      ),
+    );
+    assert.deepEqual(startupScripts.files, original);
+    const source = read(startupScripts.bundle);
+    const sourceOrder = original.map((file) => source.indexOf(`/* ${file} */`));
+    assert(
+      sourceOrder.every(
+        (position, i) =>
+          position >= 0 && (i === 0 || position > sourceOrder[i - 1]),
+      ),
+    );
+  }
+}
+
 async function main() {
+  await verifyStartupTiming();
+  if (process.argv.includes("--startup-only")) return;
   const outdoorOnly = process.argv.includes("--outdoor-only");
   if (!outdoorOnly) await verifyEconomyBalance();
   if (process.argv.includes("--economy-only")) return;
@@ -7471,7 +7578,7 @@ async function main() {
     if (published)
       assert.equal(fs.existsSync(path.join(dir, name)), false, name);
   }
-  for (const name of JSON.parse(read("scripts.json"))) {
+  for (const name of startupScripts.files ?? startupScripts) {
     if (name.includes("/libs/") || name.endsWith("StoryGen.js")) continue;
     assert.doesNotMatch(
       read(name),
@@ -7527,6 +7634,11 @@ async function main() {
   );
   const pack = offline.self.WORKTIME_SHELL.apps.find((e) => e.id === entry.id);
   assert.equal(pack.development, undefined);
+  if (startupScripts.bundle) {
+    const installed = new Set(pack.files.map((file) => file.split("?")[0]));
+    assert(installed.has(`${directory}/${startupScripts.bundle}`));
+    assert(!installed.has(`${directory}/src/Main.js`));
+  }
   assert.ok(pack.files.every((file) => !/online_hub/i.test(file)));
   if (manifest.ready) {
     for (const locale of [
@@ -7560,7 +7672,13 @@ async function main() {
       (url) => url.split("?")[0],
     ),
   );
-  for (const file of entry.offline) assert.ok(installedFiles.has(file), file);
+  const bundledFiles = new Set(
+    (startupScripts.files ?? []).map((file) => `${directory}/${file}`),
+  );
+  for (const file of entry.offline)
+    assert(installedFiles.has(file) || bundledFiles.has(file), file);
+  for (const file of ["language.js", "src/OfflinePet.js"])
+    assert(installedFiles.has(`${directory}/${file}`), file);
   await verifyOfflineRestore();
   await verifyGenderRules();
   await verifyPendingLetter();

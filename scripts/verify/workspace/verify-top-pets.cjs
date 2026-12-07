@@ -341,7 +341,7 @@ async function verifyPetMedia() {
 
   let fetches = 0;
   let network = zip;
-  let queue = Promise.resolve();
+  const queues = new Map();
   const window = Object.assign(new EventTarget(), {
     location: { protocol: "https:" },
   });
@@ -354,9 +354,12 @@ async function verifyPetMedia() {
     WorkTimeApp: { services: { assets, runtimeFolder: folderService } },
     navigator: {
       locks: {
-        request(_name, action) {
-          const task = queue.then(action);
-          queue = task.catch(() => {});
+        request(name, action) {
+          const task = (queues.get(name) || Promise.resolve()).then(action);
+          queues.set(
+            name,
+            task.catch(() => {}),
+          );
           return task;
         },
       },
@@ -464,6 +467,80 @@ async function verifyPetMedia() {
     assert.equal(fetches, 3, "a validated retry repairs a corrupt cache");
     assert.equal(await images.get(marker).clone().text(), pack.hash);
     stopRecovery();
+
+    // The managed path prioritizes visible animals and reads only requested warm entries.
+    const managedImages = new Map();
+    globalThis.caches = {
+      open: async () => ({
+        match: async (key) => managedImages.get(key)?.clone(),
+        put: async (key, response) => managedImages.set(key, response.clone()),
+        delete: async (key) => managedImages.delete(key),
+      }),
+    };
+    let delivered = false;
+    let completed = false;
+    let batches = 0;
+    const requested = [];
+    globals.WorkTimeApp.services.resources = {
+      managed: () => true,
+      async storeAtlases(entries, _local, complete) {
+        if (complete) {
+          assert.equal(complete, pack.file);
+          assert.equal(managedImages.size, appearanceCount);
+          completed = true;
+          return true;
+        }
+        if (!batches++) {
+          assert(
+            delivered,
+            "first visible atlas is delivered before the first backup batch",
+          );
+          assert.equal(entries[0][0], imagePath);
+        }
+        assert(entries.length <= 16);
+        for (const [file, blob] of entries)
+          managedImages.set(assets.url(file), new Response(blob));
+        return true;
+      },
+    };
+    globalThis.fetch = async (url, options) => {
+      if (url === assets.url(pack.file)) return globals.fetch(url, options);
+      assert.equal(options.cache, "only-if-cached");
+      requested.push(url);
+      return (
+        managedImages.get(url)?.clone() || new Response(null, { status: 404 })
+      );
+    };
+    const managed = loader()("pet-media");
+    managed.withTopPetAtlas(variant, () => {
+      delivered = true;
+    });
+    await managed.prepareTopPetMedia();
+    assert(
+      delivered && completed,
+      JSON.stringify({
+        delivered,
+        completed,
+        batches,
+        fetches,
+        entries: managedImages.size,
+      }),
+    );
+    assert.equal(fetches, 4, "a managed install fetches a single archive");
+    requested.length = 0;
+    const warm = loader()("pet-media");
+    let warmResult;
+    warm.withTopPetAtlas(variant, (blob) => {
+      warmResult = blob;
+    });
+    await warm.prepareTopPetMedia();
+    assert.equal(warmResult.type, "image/png");
+    assert.deepEqual(
+      requested,
+      [imageKey],
+      "a warm start reads one visible atlas",
+    );
+    assert.equal(fetches, 4);
   } finally {
     for (const key of Object.keys(globals)) {
       if (previous[key]) Object.defineProperty(globalThis, key, previous[key]);
@@ -2968,8 +3045,9 @@ async function verifyControls() {
     assert(diamond && !diamond.hidden, "a saved diamond appears on the rail");
     assert.match(
       diamond.style.getPropertyValue("--ranch-sprite"),
-      /\/diamond\.png/,
+      /\/loot-atlas\.png/,
     );
+    assert.equal(diamond.style.getPropertyValue("--ranch-sprite-row"), "-64px");
     await act(() => diamond.click());
     assert.deepEqual(pickedCoins, [17, 19, 20]);
     assert.equal(diamond.isConnected, false);
@@ -2980,7 +3058,13 @@ async function verifyControls() {
       diamondEffect
         .querySelector(".zoo-ranch-spark")
         .style.getPropertyValue("--ranch-sprite"),
-      /\/diamond-spark\.png/,
+      /\/loot-atlas\.png/,
+    );
+    assert.equal(
+      diamondEffect
+        .querySelector(".zoo-ranch-spark")
+        .style.getPropertyValue("--ranch-sprite-row"),
+      "-80px",
     );
     assert.equal(
       diamondEffect.querySelector(".zoo-ranch-pickup-count").textContent,
@@ -3007,7 +3091,11 @@ async function verifyControls() {
     );
     assert.match(
       amethyst.style.getPropertyValue("--ranch-sprite"),
-      /\/amethyst\.png/,
+      /\/loot-atlas\.png/,
+    );
+    assert.equal(
+      amethyst.style.getPropertyValue("--ranch-sprite-row"),
+      "-32px",
     );
     await act(() => amethyst.dispatchEvent(pointer("pointerover", "mouse")));
     assert.equal(pickedAmethyst, 18, "mouse entry collects the amethyst");
@@ -3022,7 +3110,11 @@ async function verifyControls() {
     );
     assert.match(
       amethystSpark.style.getPropertyValue("--ranch-sprite"),
-      /\/amethyst-spark\.png/,
+      /\/loot-atlas\.png/,
+    );
+    assert.equal(
+      amethystSpark.style.getPropertyValue("--ranch-sprite-row"),
+      "-48px",
     );
     assert.equal(amethystCount.textContent, "+1");
     await act(() =>

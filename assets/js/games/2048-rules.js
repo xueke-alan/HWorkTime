@@ -1,6 +1,6 @@
 "use strict";
 /** Pure 2048 rules. Boards are row-major arrays; animation paths describe sources. */
-WorkTimeApp.games.rules2048 = (() => {
+WorkTimeApp.games.rules2048 ||= (() => {
   const directions = ["left", "right", "up", "down"];
   function move(board, direction) {
     if (!directions.includes(direction)) throw Error("Unknown 2048 direction");

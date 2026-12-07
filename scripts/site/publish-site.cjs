@@ -24,6 +24,25 @@ function discardSiteStage(root, stage) {
   fs.rmSync(target, { recursive: true, force: true });
 }
 
+function renameSite(source, destination) {
+  const signal = new Int32Array(new SharedArrayBuffer(4));
+  for (let retry = 0; ; retry++) {
+    try {
+      fs.renameSync(source, destination);
+      return;
+    } catch (error) {
+      if (
+        process.platform !== "win32" ||
+        !["EPERM", "EBUSY", "EACCES"].includes(error.code) ||
+        retry === 8
+      )
+        throw error;
+      // Windows scanners can briefly hold the staged directory during validation.
+      Atomics.wait(signal, 0, 0, Math.min(1000, 25 * 2 ** retry));
+    }
+  }
+}
+
 // Prepare and validate everything before replacing the site used by preview.
 // Keep the last complete site available to its HTTP fallback during the swap.
 function publishSite(root, stage) {
@@ -44,11 +63,11 @@ function publishSite(root, stage) {
   // Both mutation targets are fixed, resolved children of this workspace.
   fs.rmSync(previous, { recursive: true, force: true });
   const existing = fs.existsSync(site);
-  if (existing) fs.renameSync(site, previous);
+  if (existing) renameSite(site, previous);
   try {
-    fs.renameSync(stage, site);
+    renameSite(stage, site);
   } catch (error) {
-    if (existing) fs.renameSync(previous, site);
+    if (existing) renameSite(previous, site);
     throw error;
   }
 }

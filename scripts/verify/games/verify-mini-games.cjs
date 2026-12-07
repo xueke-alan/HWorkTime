@@ -496,7 +496,7 @@ function environment({
     Event,
     CustomEvent,
     AbortController,
-    console: { error: (...args) => errors.push(args) },
+    console: { error: (...args) => errors.push(args), info() {} },
     Date: class extends Date {
       constructor(...args) {
         super(...(args.length ? args : [now]));
@@ -837,17 +837,36 @@ async function run() {
       disk = next;
     },
   });
-  portable.app.games.pocketPetMedia.open = async () => ({
-    release() {
-      released++;
-    },
-  });
+  portable.app.games.pocketPetMedia.open = async (details) => {
+    details.urlCreateMs = 7;
+    return {
+      release() {
+        released++;
+      },
+    };
+  };
   await portable.launch();
   await flush();
   const importedFrame = portable.el("iframe");
   const bridge = importedFrame.pocketHost;
+  bridge.startup.frameReady();
+  const mediaRead = bridge.startup.phase("media");
+  await bridge.prefetchSave();
+  assert.equal(
+    portable.values.has(key),
+    false,
+    "prefetch does not apply the portable save",
+  );
   await bridge.openMedia();
+  mediaRead();
   assert.equal((await bridge.read()).pet.name, "小安");
+  bridge.startup.milestone("firstFrameMs");
+  bridge.startup.milestone("loadingHiddenMs");
+  const timing = portable.app.games.pocketPetStartupTiming;
+  assert.equal(timing.firstInPage, true);
+  assert(timing.loadingHiddenMs >= timing.firstFrameMs);
+  assert(timing.stages.media.durationMs >= 0);
+  assert.equal(timing.mediaDetails.urlCreateMs, 7);
   assert.equal(JSON.parse(portable.values.get(key)).data.last_time, 1000);
   importedFrame.pocketGame = {
     save: () => bridge.write({ ...progress, last_time: 6000 }),

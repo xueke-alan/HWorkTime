@@ -1,0 +1,1078 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const { createHash } = require("node:crypto");
+const {
+  resourceManifest,
+  validateManifest,
+} = require("../../lib/resource-manifest.cjs");
+const { unpackAtlasPack } = require("../../top-pets/atlas-pack.cjs");
+const atlasCatalog = require("../../../src/workspace/top-pets/sprite-catalog.json");
+
+const root = path.resolve(__dirname, "../../..");
+const scope = "https://example.test/worktime/";
+const bytes = (n) => new Response("x".repeat(n));
+const pathKey = (key) => (typeof key === "string" ? key : key.url);
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+function storage(onKeys = () => {}, onMatch = () => {}) {
+  const names = new Map();
+  const open = async (name) => {
+    if (!names.has(name)) names.set(name, new Map());
+    const bucket = names.get(name);
+    return {
+      keys: async () => {
+        onKeys(bucket.size);
+        return [...bucket.keys()].map((url) => ({ url }));
+      },
+      match: async (key) => {
+        onMatch(pathKey(key));
+        return bucket.get(pathKey(key))?.clone();
+      },
+      put: async (key, response) =>
+        bucket.set(
+          pathKey(key),
+          await new Response(await response.arrayBuffer(), response),
+        ),
+      delete: async (key) => bucket.delete(pathKey(key)),
+    };
+  };
+  return {
+    open,
+    keys: async () => [...names.keys()],
+    match: async (key, opts) => {
+      onMatch(pathKey(key));
+      const buckets = opts?.cacheName
+        ? [names.get(opts.cacheName)]
+        : names.values();
+      for (const bucket of buckets) {
+        const value = bucket?.get(pathKey(key));
+        if (value) return value.clone();
+      }
+    },
+    delete: async (name) => names.delete(name),
+  };
+}
+
+function browserServices(caches = storage(), navigator = {}) {
+  const scope = {
+    self: {},
+    navigator,
+    caches,
+    Response,
+    Headers,
+    URL,
+  };
+  for (const module of ["cache", "reader", "scheduler"])
+    vm.runInNewContext(
+      fs.readFileSync(
+        path.join(root, `assets/js/services/resource-${module}.js`),
+        "utf8",
+      ),
+      scope,
+    );
+  return scope.self;
+}
+
+async function verifyManifest() {
+  const site = path.join(root, "_site");
+  const output = JSON.parse(
+    fs.readFileSync(path.join(site, "resource-manifest.json"), "utf8"),
+  );
+  const worker = { self: {} };
+  vm.runInNewContext(
+    fs.readFileSync(path.join(site, "offline-shell.js"), "utf8"),
+    worker,
+  );
+  const regenerated = await resourceManifest(site, worker.self.WORKTIME_SHELL);
+  const digest = (body) => createHash("sha256").update(body).digest("hex");
+  assert.equal(
+    digest(JSON.stringify(output)),
+    digest(JSON.stringify(regenerated)),
+    "deterministic manifest",
+  );
+  for (const [id, spec] of Object.entries(output.resources)) {
+    if (spec.archive) continue;
+    const buffer = fs.readFileSync(path.join(site, id));
+    assert.equal(buffer.byteLength, spec.bytes, id);
+    assert.equal(digest(buffer), spec.hash, id);
+  }
+  assert.equal(
+    output.budget - 2 * output.baseline.residentBytes,
+    output.baseline.wholeUpdateRemainingBytes,
+  );
+  assert.equal(output.budget, 128 * 1024 * 1024);
+  assert.equal(output.resources[atlasCatalog.pack.file].expandedBytes, 3095274);
+  const { features, resources } = output;
+  const pocketArchive = features["game-pocket-pet"].archive;
+  const pocketEntries = Object.values(resources).filter(
+    (spec) => spec.archive === pocketArchive,
+  );
+  assert.equal(pocketEntries.length, 864);
+  assert.equal(resources[pocketArchive].expandedBytes, 13_027_550);
+  assert(features["game-pocket-pet"].prefetch.includes(pocketArchive));
+  assert(
+    pocketEntries.every(
+      (entry) => !features["game-pocket-pet"].prefetch.includes(entry.url),
+    ),
+  );
+  const rules = "assets/js/games/2048-rules.js";
+  assert(features["game-2048"].prefetchPriority > 0);
+  assert(features["game-2048"].files.includes(rules));
+  assert(!features["game-2048"].prefetch.includes(rules));
+  assert(
+    features["game-2048"].prefetch.includes("assets/js/games/2048-play.min.js"),
+  );
+  assert(features.ocr.prefetch.length > 0);
+  assert(features.ocr.prefetch.every((id) => resources[id].tier === 3));
+  assert(
+    features["game-pocket-pet"].prefetch.some((id) => resources[id].tier === 3),
+  );
+  const mahjongPrefetch = features["game-mahjong"].prefetch.map(
+    (id) => resources[id],
+  );
+  assert(
+    mahjongPrefetch.some(({ tier, gameModel }) => tier === 3 && gameModel),
+  );
+  assert(
+    mahjongPrefetch.every(
+      ({ tier, gameModel }) => tier === 2 || (tier === 3 && gameModel),
+    ),
+  );
+  const queued = new Set(
+    Object.values(features).flatMap((group) => group.prefetch),
+  );
+  for (const [id, spec] of Object.entries(resources)) {
+    if (!spec.model || id.startsWith("assets/vendor/overtime-ocr/")) continue;
+    assert.equal(spec.tier, 3, id);
+    assert(spec.gameModel && queued.has(id), id);
+    assert.equal(Boolean(spec.preferFolder), spec.bytes > 5 * 1024 * 1024, id);
+  }
+  assert(resources["assets/data/history/12.js"].currentHistory);
+  assert(Object.values(resources).some((spec) => spec.locale === "zh-CN"));
+  assert.throws(
+    () => validateManifest({ a: { archive: "b" }, b: { archive: "a" } }, {}),
+    /cycle/,
+  );
+  assert.throws(
+    () =>
+      validateManifest({ a: { tier: 1, archive: "b" }, b: { tier: 2 } }, {}),
+    /later stage/,
+  );
+  assert.throws(
+    () =>
+      validateManifest(
+        { a: { tier: 2 } },
+        { test: { files: [], prefetch: ["a"] } },
+      ),
+    /Invalid prefetch resource/,
+  );
+}
+
+async function verifyBudgetAndReads() {
+  const platform = browserServices();
+  const manifest = {
+    budget: 20,
+    baseline: { residentBytes: 3 },
+    resources: {
+      "one.js": { url: "one.js", tier: 1, hash: "one", bytes: 5 },
+      "two.js": { url: "two.js", tier: 2, hash: "two", bytes: 5 },
+      "old.tar": { url: "old.tar", tier: 3, hash: "old", bytes: 6 },
+      "new.tar": { url: "new.tar", tier: 3, hash: "new", bytes: 6 },
+    },
+  };
+  const cache = platform.WorkTimeResourceCache(manifest, scope);
+  for (const id of ["one.js", "two.js", "old.tar", "new.tar"]) {
+    const spec = manifest.resources[id];
+    assert.equal(await cache.store(id, spec, bytes(spec.bytes)), true);
+  }
+  for (const id of ["one.js", "two.js", "new.tar"])
+    assert(await cache.match(id, manifest.resources[id]));
+  assert.equal(
+    await cache.match("old.tar", manifest.resources["old.tar"]),
+    undefined,
+  );
+  assert.equal(
+    await cache.put("worktime-shell-test", scope + "large.js", bytes(16)),
+    false,
+  );
+
+  let hits = 0;
+  let writes = 0;
+  let local;
+  const reader = platform.WorkTimeResourceReader({
+    manifest,
+    cache,
+    fromLocal: async () => local && bytes(6),
+    fromInstalled: async () => undefined,
+    toLocal: async () => {
+      writes++;
+      return false;
+    },
+    verify: async (_id, response, spec) =>
+      response && (await response.clone().text()).length === spec.bytes,
+    fetchAsset: async () => {
+      hits++;
+      await tick();
+      return bytes(6);
+    },
+  });
+  const read = () => reader.get("old.tar");
+  const first = await Promise.all([read(), read(), read()]);
+  assert.deepEqual(await Promise.all(first.map(({ saved }) => saved)), [
+    true,
+    true,
+    true,
+  ]);
+  assert.equal(hits, 1, "foreground and preload share one download");
+  assert.equal(writes, 1, "the shared download makes one backup attempt");
+  await assert.rejects(
+    reader.get("old.tar", null, { localOnly: true }),
+    /Local model unavailable/,
+  );
+  local = true;
+  const { response, saved } = await reader.get("old.tar", null, {
+    localOnly: true,
+  });
+  assert.equal(await saved, true);
+  assert.equal(await response.text(), "xxxxxx");
+  assert.equal(hits, 1, "local-only never fetches");
+  assert.equal(writes, 1, "local-only never writes");
+  await cache.dropCopies(["old.tar"]);
+  assert.equal(
+    await cache.match("old.tar", manifest.resources["old.tar"]),
+    undefined,
+  );
+  assert(await cache.match("one.js", manifest.resources["one.js"]));
+
+  const persistence = platform.WorkTimeResourceReader({
+    manifest,
+    cache: {
+      match: async () => {
+        throw Error("Cache unavailable");
+      },
+      store: async () => {
+        if (browserRejects) throw Error("Quota exceeded");
+        return false;
+      },
+    },
+    fromLocal: async () => undefined,
+    fromInstalled: async () => undefined,
+    toLocal: async () => folderSaved,
+    verify: async (_id, response) => Boolean(response),
+    fetchAsset: async () => bytes(5),
+  });
+  let folderSaved = false;
+  let browserRejects = false;
+  async function readWithoutCache() {
+    const { response, saved } = await persistence.get("two.js");
+    assert.equal(await response.text(), "xxxxx");
+    return saved;
+  }
+  assert.equal(await readWithoutCache(), false, "a refused write is reported");
+  browserRejects = true;
+  assert.equal(await readWithoutCache(), false, "a rejected write is reported");
+  folderSaved = true;
+  assert.equal(
+    await readWithoutCache(),
+    true,
+    "a valid folder copy is sufficient",
+  );
+}
+
+async function verifyBatchWrites() {
+  let scans = 0;
+  let enumerated = 0;
+  let estimates = 0;
+  const caches = storage((count) => {
+    enumerated += count;
+  });
+  const keys = caches.keys;
+  caches.keys = async () => {
+    scans++;
+    return keys();
+  };
+  const platform = browserServices(caches, {
+    storage: {
+      estimate: async () => {
+        estimates++;
+        return { quota: 1024, usage: 0 };
+      },
+    },
+  });
+  const resources = Object.fromEntries(
+    Array.from({ length: 384 }, (_, n) => [
+      `atlas-${n}.png`,
+      { tier: 2, hash: `a${n}`, bytes: 1 },
+    ]),
+  );
+  const cache = platform.WorkTimeResourceCache(
+    {
+      budget: 384,
+      baseline: { residentBytes: 0 },
+      resources,
+    },
+    scope,
+  );
+  const entries = Object.entries(resources);
+  const batch = (items) =>
+    items.map(([id, spec]) => ({ id, spec, response: bytes(spec.bytes) }));
+  for (let i = 0; i < entries.length; i += 16)
+    assert.equal(await cache.storeBatch(batch(entries.slice(i, i + 16))), true);
+  assert.equal(scans, 24, "scan once per batch");
+  assert.equal(estimates, 24, "read device quota once per batch");
+  assert.equal(
+    enumerated,
+    4416,
+    "only inspect cache entries present at batch start",
+  );
+  assert.equal(await cache.hasAll(entries), true);
+  assert.equal(
+    await cache.storeBatch(batch(entries.slice(0, 16))),
+    true,
+    "replacing the same keys uses no extra budget",
+  );
+
+  const smallResources = {
+    "old.tar": { tier: 3, hash: "old", bytes: 4 },
+    "new.tar": { tier: 3, hash: "new", bytes: 4 },
+    "extra.tar": { tier: 3, hash: "extra", bytes: 4 },
+  };
+  const small = browserServices().WorkTimeResourceCache(
+    {
+      budget: 10,
+      baseline: { residentBytes: 5 },
+      resources: smallResources,
+    },
+    scope,
+  );
+  assert.equal(
+    await small.storeBatch(batch(Object.entries(smallResources).slice(0, 1))),
+    true,
+  );
+  assert.equal(
+    await small.storeBatch(batch(Object.entries(smallResources).slice(1))),
+    false,
+  );
+  assert.equal(
+    await small.match("old.tar", smallResources["old.tar"]),
+    undefined,
+  );
+  assert(
+    await small.match("new.tar", smallResources["new.tar"]),
+    "a batch retains writes completed before a budget refusal",
+  );
+  assert.equal(
+    await small.match("extra.tar", smallResources["extra.tar"]),
+    undefined,
+  );
+  assert.equal(
+    await small.hasSpace("extra.tar", smallResources["extra.tar"]),
+    false,
+  );
+  assert.equal(
+    await small.store(
+      "extra.tar",
+      smallResources["extra.tar"],
+      bytes(4),
+      false,
+      { evict: false },
+    ),
+    false,
+    "a background model must not evict an earlier third-tier resource",
+  );
+  assert(await small.match("new.tar", smallResources["new.tar"]));
+}
+
+async function verifyScheduler() {
+  const platform = browserServices();
+  const started = [];
+  const stop = new Map();
+  const resources = {
+    a: { tier: 2, bytes: 1 },
+    b: { tier: 2, bytes: 1, locale: "zh-CN" },
+    c: { tier: 2, bytes: 1, currentHistory: true },
+    inactiveLanguage: { tier: 2, bytes: 1, locale: "en" },
+    inactiveHistory: { tier: 2, bytes: 1, currentHistory: true },
+    onDemand: { tier: 2, bytes: 1 },
+    model: { tier: 3, bytes: 4 },
+    local: { tier: 3, bytes: 4 },
+    largeGame: { tier: 3, bytes: 20, gameModel: true },
+    smallGame: { tier: 3, bytes: 10, gameModel: true },
+  };
+  const features = {
+    regular: { prefetch: ["c", "inactiveHistory"] },
+    puzzle: {
+      files: ["a", "b", "onDemand", "inactiveLanguage"],
+      prefetch: ["a", "b", "inactiveLanguage"],
+      prefetchPriority: 1,
+    },
+    models: { prefetch: ["model", "local"] },
+    games: { prefetch: ["largeGame", "smallGame"], prefetchPriority: 2 },
+  };
+  const queue = platform.WorkTimeResourceScheduler(
+    { resources, features },
+    (id) => {
+      started.push(id);
+      return new Promise((resolve) =>
+        stop.set(id, () =>
+          resolve({ response: new Response(), saved: Promise.resolve(true) }),
+        ),
+      );
+    },
+  );
+  const active = {
+    visible: true,
+    locale: "zh-CN",
+    history: "c",
+    localModels: ["local"],
+  };
+  await queue.page("hidden", { ...active, visible: false });
+  await queue.prioritize("games");
+  assert.deepEqual(started, []);
+  const done = queue.page("first", active);
+  void queue.page("second", active);
+  await tick();
+  assert.deepEqual(started, ["a", "b"], "two total downloads across both tabs");
+  stop.get("a")();
+  await tick();
+  assert.deepEqual(started, ["a", "b", "c"]);
+  stop.get("c")();
+  await tick();
+  assert.deepEqual(
+    started,
+    ["a", "b", "c"],
+    "stage three waits for every stage-two task",
+  );
+  stop.get("b")();
+  await tick();
+  assert.deepEqual(
+    started,
+    ["a", "b", "c", "model"],
+    "local-only models are excluded",
+  );
+  stop.get("model")();
+  await tick();
+  assert.deepEqual(started, ["a", "b", "c", "model", "smallGame"]);
+  stop.get("smallGame")();
+  await tick();
+  assert.deepEqual(started, ["a", "b", "c", "model", "smallGame", "largeGame"]);
+  stop.get("largeGame")();
+  await done;
+
+  const attempts = [];
+  let unavailable = true;
+  const retry = platform.WorkTimeResourceScheduler(
+    {
+      resources,
+      features: {
+        puzzle: { prefetch: ["a"] },
+        models: { prefetch: ["model"] },
+      },
+    },
+    async (id) => {
+      attempts.push(id);
+      return {
+        response: new Response(),
+        saved: Promise.resolve(id !== "a" || !unavailable),
+      };
+    },
+  );
+  await retry.page("retry", active);
+  assert.deepEqual(
+    attempts,
+    ["a", "a", "model"],
+    "a second-stage resource with no durable copy is deferred after two attempts",
+  );
+  unavailable = false;
+  await retry.page("retry", { ...active, retry: true });
+  assert.deepEqual(
+    attempts,
+    ["a", "a", "model", "a"],
+    "a reconnect can retry deferred work",
+  );
+}
+
+async function verifyPublishedWorker() {
+  const site = path.join(root, "_site");
+  const handlers = new Map();
+  const requestLog = [];
+  const fixture = "assets/vendor/overtime-ocr/PP-OCRv6_tiny_det.tar";
+  const data = fs.readFileSync(path.join(site, fixture));
+  let allowed = true;
+  let corrupted = false;
+  let online = true;
+  let mediaWriteFails = false;
+  let quotaFull = false;
+  let pocketEntryLookups = 0;
+  let lookupsBeforePocketDownload;
+  const mediaFiles = new Map();
+  const mediaFolders = new Set();
+  const missing = () => new DOMException("Missing", "NotFoundError");
+  const mediaTree = (prefix) => ({
+    async getDirectoryHandle(name, { create } = {}) {
+      const key = `${prefix}/${name}`;
+      if (create) mediaFolders.add(key);
+      if (!mediaFolders.has(key)) throw missing();
+      return mediaTree(key);
+    },
+    async getFileHandle(name, { create } = {}) {
+      const key = `${prefix}/${name}`;
+      if (create && !mediaFiles.has(key)) mediaFiles.set(key, new Blob());
+      if (!mediaFiles.has(key)) throw missing();
+      return {
+        getFile: async () => mediaFiles.get(key),
+        createWritable: async () => {
+          if (name.endsWith(".onnx")) {
+            const chunks = [];
+            return new WritableStream({
+              write: (chunk) => chunks.push(chunk),
+              close: () => mediaFiles.set(key, new Blob(chunks)),
+            });
+          }
+          let content;
+          return {
+            write: async (bytes) => {
+              if (mediaWriteFails && name.endsWith(".png"))
+                throw Error("Interrupted write");
+              content = new Blob([bytes]);
+            },
+            close: async () => mediaFiles.set(key, content),
+            abort: async () => {},
+          };
+        },
+      };
+    },
+  });
+  const folder = {
+    queryPermission: async () => (allowed ? "granted" : "denied"),
+    async getDirectoryHandle(name, options) {
+      if (name === "game")
+        return mediaTree("").getDirectoryHandle(name, options);
+      assert(["models", "overtime-ocr", "resources"].includes(name));
+      return folder;
+    },
+    async getFileHandle(name) {
+      if (name !== path.basename(fixture)) throw Error("Missing file");
+      return { getFile: async () => new Blob([corrupted ? "corrupt" : data]) };
+    },
+  };
+  const request = (result) => {
+    const outcome = { result };
+    queueMicrotask(() => outcome.onsuccess?.());
+    return outcome;
+  };
+  const self = {
+    location: new URL(scope),
+    registration: { scope },
+    addEventListener: (type, fn) => handlers.set(type, fn),
+  };
+  const cached = storage(undefined, (url) => {
+    if (url.includes("/pocket-pet-media-1.15.3/resources/"))
+      pocketEntryLookups++;
+  });
+  const context = vm.createContext({
+    self,
+    navigator: {
+      storage: {
+        estimate: async () => (quotaFull ? { quota: 1, usage: 1 } : undefined),
+      },
+    },
+    caches: cached,
+    crypto,
+    Response,
+    Headers,
+    Request,
+    URL,
+    TextDecoder,
+    TextEncoder,
+    Blob,
+    ArrayBuffer,
+    Uint8Array,
+    AbortSignal,
+    setImmediate,
+    clearImmediate,
+    setTimeout,
+    clearTimeout,
+    indexedDB: {
+      open: (name) =>
+        request({
+          transaction() {
+            const transaction = {
+              objectStore: () => ({
+                get: () =>
+                  request(
+                    name === "worktime-backup-folder"
+                      ? { layoutVersion: 1, handle: folder }
+                      : [fixture],
+                  ),
+              }),
+            };
+            queueMicrotask(() => transaction.oncomplete?.());
+            return transaction;
+          },
+          close() {},
+        }),
+    },
+    importScripts: (...files) =>
+      files.forEach((file) =>
+        vm.runInContext(
+          fs.readFileSync(path.join(site, file), "utf8"),
+          context,
+        ),
+      ),
+    fetch: async (input) => {
+      const url = new URL(input.url);
+      const id = url.pathname.slice(new URL(scope).pathname.length);
+      requestLog.push(id);
+      if (id.endsWith("/pocket-pet-media-1.15.3.zip"))
+        lookupsBeforePocketDownload ??= pocketEntryLookups;
+      if (!online) throw Error("Offline");
+      return new Response(fs.readFileSync(path.join(site, id)), {
+        headers: {
+          "Content-Type": /\.m?js$/.test(id)
+            ? "text/javascript"
+            : id.endsWith(".css")
+              ? "text/css"
+              : "application/octet-stream",
+        },
+      });
+    },
+  });
+  vm.runInContext(
+    fs.readFileSync(path.join(site, "service-worker.js"), "utf8"),
+    context,
+  );
+  async function fetchThroughWorker(id, options) {
+    let response;
+    let wait;
+    handlers.get("fetch")({
+      request: new Request(scope + id, options),
+      respondWith: (value) => {
+        response = value;
+      },
+      waitUntil: (value) => {
+        wait = value;
+      },
+    });
+    const actual = await response;
+    await wait;
+    return actual;
+  }
+  const local = await fetchThroughWorker(fixture + "?source=local");
+  assert.equal((await local.blob()).size, data.length);
+  assert.equal(
+    (await fetchThroughWorker(fixture + "?source=local")).status,
+    200,
+  );
+  const partial = await fetchThroughWorker(fixture, {
+    headers: { Range: "bytes=8-15" },
+  });
+  assert.equal(partial.status, 206);
+  assert.equal(
+    partial.headers.get("Content-Range"),
+    `bytes 8-15/${data.length}`,
+  );
+  assert.deepEqual(
+    Buffer.from(await partial.arrayBuffer()),
+    data.subarray(8, 16),
+  );
+  assert.equal(
+    (
+      await fetchThroughWorker(fixture, {
+        headers: { Range: `bytes=${data.length}-` },
+      })
+    ).status,
+    416,
+  );
+  assert.equal((await fetchThroughWorker(fixture + "?v=unknown")).status, 200);
+  corrupted = true;
+  assert.equal((await fetchThroughWorker(fixture)).type, "error");
+  corrupted = false;
+  allowed = false;
+  assert.equal(
+    (await fetchThroughWorker(fixture + "?source=local")).type,
+    "error",
+  );
+  assert.equal(
+    (
+      await fetchThroughWorker(fixture + "?v=unknown", {
+        headers: { Range: "bytes=0-3" },
+      })
+    ).type,
+    "error",
+  );
+  assert.deepEqual(requestLog, []);
+  assert.deepEqual(
+    await cached.keys(),
+    [],
+    "local-only flow does not open a browser cache",
+  );
+
+  const oldChunk = "workspace/assets/previous-edition-AbCdEf12.js";
+  await (
+    await cached.open("worktime-shell-previous")
+  ).put(
+    scope + oldChunk,
+    new Response("old edition", {
+      headers: { "Content-Type": "text/javascript" },
+    }),
+  );
+  online = false;
+  assert.equal(
+    await (await fetchThroughWorker(oldChunk)).text(),
+    "old edition",
+  );
+  assert.deepEqual(
+    requestLog,
+    [],
+    "old hashed chunk uses its exact cached URL",
+  );
+  online = true;
+
+  const script = "assets/js/games/2048-play.min.js";
+  const pair = await Promise.all([
+    fetchThroughWorker(script),
+    fetchThroughWorker(script),
+  ]);
+  assert(pair.every((result) => result.ok));
+  assert.equal((await fetchThroughWorker(script)).status, 200);
+  assert.deepEqual(requestLog, [script]);
+
+  async function message(data, source) {
+    let wait;
+    let answer;
+    handlers.get("message")({
+      data,
+      source,
+      ports: [
+        {
+          postMessage: (result) => {
+            answer = result;
+          },
+        },
+      ],
+      waitUntil: (value) => {
+        wait = value;
+      },
+    });
+    await wait;
+    return answer;
+  }
+  const offline = (action) => message({ action, id: "game-2048" });
+  assert.equal((await offline("offline:download")).ready, true);
+  const installed = self.WORKTIME_SHELL.apps.find(
+    ({ id }) => id === "game-2048",
+  );
+  const references = await (await cached.open(installed.cache)).keys();
+  assert.deepEqual(
+    references.map(({ url }) => url),
+    [scope + ".worktime-offline-pack"],
+  );
+  assert.equal(
+    requestLog.filter((id) => id === script).length,
+    1,
+    "the offline pack reuses the cached launch script",
+  );
+  assert.equal((await offline("offline:remove")).ready, false);
+
+  const atlasPack = atlasCatalog.pack.file;
+  const atlases = [...(await unpackAtlasPack(site, atlasCatalog))].map(
+    ([id, buffer]) => [id, new Blob([buffer])],
+  );
+  const storeAtlases = (entries, complete) =>
+    message({ action: "resources:atlas", entries, complete, local: true });
+  assert.equal(
+    (await storeAtlases([atlases[0], [atlases[1][0], new Blob(["invalid"])]]))
+      .ok,
+    false,
+  );
+  const firstAtlas = atlases[0][0];
+  const atlasKey = new URL(firstAtlas, scope);
+  atlasKey.searchParams.set(
+    "sha256",
+    self.WORKTIME_RESOURCES.resources[firstAtlas].hash,
+  );
+  assert.equal(await cached.match(atlasKey.href), undefined);
+  assert.equal(
+    (await storeAtlases(atlases.slice(0, 16), atlasPack)).ok,
+    false,
+    "partial atlas set cannot be marked complete",
+  );
+  for (let i = 16; i < atlases.length; i += 16)
+    assert.equal((await storeAtlases(atlases.slice(i, i + 16))).ok, true);
+  assert.equal((await storeAtlases([], atlasPack)).ok, true);
+  assert.equal((await fetchThroughWorker(firstAtlas)).status, 200);
+
+  const pocket = self.WORKTIME_RESOURCES;
+  const zip = pocket.features["game-pocket-pet"].archive;
+  const sampleName = "resources/img/misc/egg_normal_01.png";
+  const sample = Object.values(pocket.resources).find(
+    (spec) => spec.archive === zip && spec.entry === sampleName,
+  );
+  const hashURL = (resource) => {
+    const url = new URL(resource.url, scope);
+    url.searchParams.set("sha256", resource.hash);
+    return url.href;
+  };
+  const managed = await cached.open("worktime-resources-v1");
+  const legacy = await cached.open("worktime-pocket-pet-media");
+  const mediaDirectory = "/game/pocket-pet/media/1.15.3/";
+  let expansions = 0;
+  let mediaHashes = 0;
+  const digestMedia = context.WorkTimePocketMedia.digest;
+  context.WorkTimePocketMedia.digest = (...args) => {
+    mediaHashes++;
+    return digestMedia(...args);
+  };
+  const readZip = context.PocketPetZip.loadAsync.bind(context.PocketPetZip);
+  context.PocketPetZip.loadAsync = (...args) => {
+    expansions++;
+    return readZip(...args);
+  };
+  const media = (options) =>
+    message({ action: "resources:pocket-pet-media", ...options });
+  allowed = true;
+  mediaWriteFails = true;
+  const [launch, prefetch] = await Promise.all([
+    media(),
+    media({ warm: true }),
+  ]);
+  assert.equal(launch.files.length, 864);
+  assert.equal(launch.timing.browserFiles, 0);
+  assert.equal(launch.timing.zipSource, "network");
+  assert(launch.timing.zipDownloadMs >= 0);
+  assert(launch.timing.zipLookupMs >= launch.timing.zipDownloadMs);
+  assert(launch.timing.zipUnpackMs >= 0);
+  assert.equal(prefetch.ok, true);
+  assert.equal(expansions, 1);
+  assert.equal(
+    lookupsBeforePocketDownload,
+    0,
+    "cold launch does not query every absent cache entry",
+  );
+  assert.equal(
+    mediaHashes,
+    1,
+    "verified release ZIP has no repeated per-file hash work",
+  );
+  assert.equal(requestLog.filter((id) => id === zip).length, 1);
+  assert.equal(await managed.match(hashURL(pocket.resources[zip])), undefined);
+  assert.equal(await legacy.match(scope + zip), undefined);
+  assert(await managed.match(hashURL(sample)));
+  assert.equal(await mediaFiles.get(mediaDirectory + "edition").text(), "");
+
+  const { features, resources } = self.WORKTIME_RESOURCES;
+  const folderModel = features["game-ultimate-ttt"].prefetch.find(
+    (id) => resources[id].preferFolder,
+  );
+  const browserModel = features["game-chess"].prefetch.find(
+    (id) => resources[id].gameModel,
+  );
+  assert(folderModel && browserModel);
+  const originalPrefetch = new Map(
+    Object.values(features).map((group) => [group, group.prefetch]),
+  );
+  for (const group of originalPrefetch.keys()) group.prefetch = [];
+  const historyId = "assets/data/history/12.js";
+  const page = (visible = true) =>
+    message(
+      {
+        action: "resources:page",
+        visible,
+        retry: true,
+        locale: "zh-CN",
+        history: historyId,
+        localModels: [fixture],
+      },
+      { id: "model-test" },
+    );
+  try {
+    allowed = false;
+    quotaFull = true;
+    features["game-chess"].prefetch = [browserModel];
+    let start = requestLog.length;
+    await page();
+    assert.deepEqual(
+      requestLog.slice(start),
+      [],
+      "a full cache does not cause a model download",
+    );
+
+    allowed = true;
+    quotaFull = false;
+    features["game-chess"].prefetch = [];
+    features["game-ultimate-ttt"].prefetch = [folderModel];
+    features.date.prefetch = [historyId];
+    start = requestLog.length;
+    await page();
+    assert.deepEqual(requestLog.slice(start), [historyId, folderModel]);
+    assert.equal(
+      mediaFiles.get(`/game/utttai/${path.basename(folderModel)}`).size,
+      resources[folderModel].bytes,
+    );
+    assert.equal(
+      await managed.match(hashURL(resources[folderModel])),
+      undefined,
+    );
+    online = false;
+    const fromFolder = await fetchThroughWorker(folderModel + "?source=local");
+    assert.equal((await fromFolder.blob()).size, resources[folderModel].bytes);
+    assert.deepEqual(requestLog.slice(start), [historyId, folderModel]);
+    online = true;
+    assert.equal(
+      (await message({ action: "offline:download", id: "game-ultimate-ttt" }))
+        .ready,
+      true,
+    );
+    assert.equal(
+      await managed.match(hashURL(resources[folderModel])),
+      undefined,
+    );
+
+    allowed = false;
+    features["game-chess"].prefetch = [browserModel];
+    start = requestLog.length;
+    await page();
+    assert.deepEqual(requestLog.slice(start), [browserModel]);
+    assert(await managed.match(hashURL(resources[browserModel])));
+  } finally {
+    await page(false);
+    for (const [group, prefetch] of originalPrefetch) group.prefetch = prefetch;
+    allowed = true;
+    quotaFull = false;
+    online = true;
+  }
+
+  online = false;
+  allowed = false;
+  assert.equal(
+    (await media()).files.length,
+    864,
+    "browser cache opens independently offline",
+  );
+  assert.equal(expansions, 1);
+  allowed = true;
+  mediaWriteFails = false;
+  assert.equal((await media({ warm: true })).ok, true);
+  assert.equal(
+    await mediaFiles.get(mediaDirectory + "edition").text(),
+    pocket.resources[zip].edition,
+  );
+  assert.equal(mediaFiles.get(mediaDirectory + sampleName).size, sample.bytes);
+  await managed.put(hashURL(sample), new Response("damaged"));
+  assert.equal((await media({ name: sampleName })).blob.size, sample.bytes);
+  assert.equal(
+    expansions,
+    1,
+    "the runtime folder repairs an invalid extracted entry without ZIP access",
+  );
+  await cached.delete("worktime-resources-v1");
+  quotaFull = true;
+  assert.equal(
+    (await media({ warm: true })).ok,
+    false,
+    "quota failure leaves the existing folder copy usable",
+  );
+  assert.equal((await media()).files.length, 864);
+  quotaFull = false;
+  const runtimeLaunch = await media();
+  assert.equal(
+    runtimeLaunch.files.length,
+    864,
+    "runtime folder restores a missing browser cache offline",
+  );
+  assert.equal(runtimeLaunch.timing.runtimeFiles, 864);
+  assert(runtimeLaunch.timing.runtimeFolderReadMs >= 0);
+  assert.equal(runtimeLaunch.timing.zipSource, undefined);
+  assert.equal((await media({ name: sampleName })).blob.size, sample.bytes);
+  assert.equal(expansions, 1);
+
+  await cached.delete("worktime-resources-v1");
+  allowed = false;
+  await legacy.put(
+    scope + zip,
+    new Response(fs.readFileSync(path.join(site, zip))),
+  );
+  const migrated = await media();
+  assert.equal(migrated.files.length, 864);
+  assert.equal(migrated.timing.zipSource, "legacyBrowserZip");
+  assert.equal(migrated.timing.zipDownloadMs, undefined);
+  assert.equal(await legacy.match(scope + zip), undefined);
+  assert.equal(expansions, 2);
+  assert.equal(
+    requestLog.filter((id) => id === zip).length,
+    1,
+    "cached ZIP migration uses no network",
+  );
+}
+
+async function verify2048Launch() {
+  const requests = [];
+  const app = {
+    games: {},
+    services: { assets: {} },
+    ui: {},
+    isDevelopmentEnabled: () => false,
+  };
+  const site = path.join(root, "_site");
+  const context = vm.createContext({ WorkTimeApp: app, URLSearchParams });
+  const declare = (file) =>
+    vm.runInContext(fs.readFileSync(path.join(site, file), "utf8"), context);
+  const loaded = new Set();
+  const script = async (file, opts) => {
+    if (loaded.has(file)) return;
+    loaded.add(file);
+    requests.push(file);
+    declare(file);
+    if (opts?.validate) assert(opts.validate());
+  };
+  app.services.assets = {
+    script,
+    scripts: async (files) => {
+      for (const file of files) await script(file);
+    },
+    style: async () => {},
+  };
+  app.ui.loadFeature = async () => {};
+  declare("assets/js/games/registry.js");
+  await app.games.prepareArchive(["game-2048"]);
+  assert.deepEqual(requests, [
+    "assets/js/games/catalog.js",
+    "assets/js/games/2048-rules.js",
+  ]);
+  const rules = app.games.rules2048;
+  assert.equal(typeof rules.move, "function");
+  const puzzle = await app.games.load("game-2048");
+  assert.equal(typeof puzzle.create, "function");
+  assert.equal(
+    app.games.rules2048,
+    rules,
+    "the combined entry reuses already loaded rules",
+  );
+  assert.equal(requests.at(-1), "assets/js/games/2048-play.min.js");
+  await app.games.load("game-2048");
+  assert.equal(requests.length, 3);
+}
+
+(async () => {
+  const unitOnly = process.argv.includes("--unit");
+  if (!unitOnly) await verifyManifest();
+  await verifyBudgetAndReads();
+  await verifyBatchWrites();
+  await verifyScheduler();
+  if (!unitOnly) {
+    await verifyPublishedWorker();
+    await verify2048Launch();
+  }
+  console.log(
+    "Verified cache budget, local-only reads, and shared stage ordering" +
+      (unitOnly ? "." : ", plus the published manifest and worker routes."),
+  );
+})().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

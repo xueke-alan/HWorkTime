@@ -14,6 +14,11 @@ function versionHtml(html, root, { entryPath = "index.html" } = {}) {
     /\b(src|href)="([^"?#]+)(?:\?[^"#]*)?(#[^"]*)?"/g,
     (original, attribute, asset, fragment = "") => {
       if (/^(?:[a-z][a-z\d+.-]*:|\/\/|\/)/i.test(asset)) return original;
+      // Vite names already include a content hash. The module graph requests this URL without a query.
+      if (
+        /^(?:\.\.\/)*workspace\/assets\/[^/]+-[\w-]{8}\.(?:js|css)$/.test(asset)
+      )
+        return original;
       if (!/^(?:\.\.\/)*assets\//.test(asset) && !/\.(?:js|css)$/.test(asset))
         return original;
       const file = path.resolve(root, path.dirname(entryPath), asset);

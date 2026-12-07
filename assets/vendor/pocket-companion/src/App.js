@@ -167,6 +167,7 @@ const App = {
         },
     },
     async init() {
+        const initDone = PocketHost.host?.startup?.phase("gameInit");
         // window load events
         this.registerLoadEvents();
 
@@ -231,7 +232,9 @@ const App = {
             ...NPC_CHARACTERS,
             ...ANIMAL_CHARACTERS,
         ];
+        const imagesDone = PocketHost.host?.startup?.phase("images");
         const preloadedResources = await this.preloadImages(forPreload);
+        imagesDone?.();
         preloadedResources.forEach((resource, i) => {
             // let name = forPreload[i].slice(forPreload[i].lastIndexOf('/') + 1);
             const name = forPreload[i];
@@ -344,11 +347,13 @@ const App = {
                 Object2d.animations.flip(me, me.flipSpeed);
             },
         });
+        const restoreDone = PocketHost.host?.startup?.phase("saveRestore");
         const restored = PocketHost.host?.prepareRestore
             ? await PocketHost.host.prepareRestore()
             : await PocketPetOffline.restore(await App.getDBItems(), Date.now(), {
                   offline: App.ENV !== "dev",
               });
+        restoreDone?.();
         // The parent can retire this frame while it verifies the save.
         if (!restored) return;
 
@@ -460,7 +465,8 @@ const App = {
             App.startLiveOnNextFrame = true;
             App.loadingEnded = true;
             App.publishPetStatus?.();
-            UI.fadeOut(document.querySelector(".loading-text"));
+            UI.fadeOut(document.querySelector(".loading-text"), undefined,
+                () => PocketHost.host?.startup?.milestone("loadingHiddenMs"));
         }, 50);
 
         // periodic update
@@ -479,6 +485,7 @@ const App = {
             App.constants.AUTO_SAVE_INTERVAL_SECS * App.constants.ONE_SECOND,
             false,
         );
+        initDone?.();
     },
     registerInputUpdates: function () {
         const moveEventHandler = (evt) => {
@@ -1071,6 +1078,7 @@ const App = {
 
             // drawing
             App.drawer?.draw();
+            if (firstLiveFrame) PocketHost.host?.startup?.milestone("firstFrameMs");
             App.onDraw?.();
             App.registeredDrawEvents.forEach((fn) => fn?.());
             if (App.loadingEnded) App.publishPetStatus?.();

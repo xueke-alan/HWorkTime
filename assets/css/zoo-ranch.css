@@ -146,7 +146,7 @@
 }
 
 .zoo-ranch-coin-icon {
-  background: url("../images/zoo-ranch/coin.png") 0 0 no-repeat;
+  background: url("../images/zoo-ranch/loot-atlas.png") 0 0 no-repeat;
 }
 
 .zoo-ranch-balance {
@@ -1407,7 +1407,9 @@ button.zoo-ranch-catalog-tile:not(
 }
 
 .zoo-ranch-shop-amethyst-icon {
-  background-image: url("../images/zoo-ranch/amethyst.png");
+  background-image: url("../images/zoo-ranch/loot-atlas.png");
+  background-position-y: -32px;
+  background-repeat: no-repeat;
 }
 
 .zoo-ranch-shop-milestones > li {

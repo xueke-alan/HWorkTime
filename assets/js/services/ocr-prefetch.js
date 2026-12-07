@@ -13,6 +13,7 @@
   let running = false;
   async function warm() {
     if (
+      WorkTimeApp.services.resources?.configured() ||
       !ready ||
       running ||
       lifetime.signal.aborted ||

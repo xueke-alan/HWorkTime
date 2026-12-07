@@ -1,8 +1,23 @@
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
+const { createHash } = require("node:crypto");
 
 const directory = "assets/vendor/pocket-companion";
+
+function mediaManifest(root) {
+  const manifest = Object.fromEntries(
+    Object.entries(
+      JSON.parse(
+        fs.readFileSync(path.join(root, directory, "asset-list.json")),
+      ),
+    ).filter(([name]) => name.startsWith("resources/")),
+  );
+  const edition = createHash("sha256")
+    .update(JSON.stringify(manifest))
+    .digest("hex");
+  return { manifest, edition };
+}
 
 const isLocalMedia = (name) =>
   /^(?:resources\/(?:img|sounds|font)\/|main-menu-icons\.png$)/.test(name);
@@ -29,4 +44,4 @@ function pocketMediaFilter(root) {
   };
 }
 
-module.exports = { directory, isLocalMedia, pocketMediaFilter };
+module.exports = { directory, isLocalMedia, mediaManifest, pocketMediaFilter };

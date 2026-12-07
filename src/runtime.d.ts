@@ -156,6 +156,17 @@ declare global {
       preferences: { themes: { id: string; name: string; color: string }[] };
     };
     services: {
+      resources?: {
+        managed(): boolean;
+        localModels(): string[];
+        setLocalModels(ids: string[]): void;
+        modelUrl(url: URL): URL;
+        storeAtlases(
+          entries: [string, Blob][],
+          local: boolean,
+          complete?: string,
+        ): Promise<boolean>;
+      };
       appBridge: ReturnType<
         typeof import("./workspace/app-bridge").createAppBridge
       >;

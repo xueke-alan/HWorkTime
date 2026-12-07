@@ -91,6 +91,8 @@
         root.classList.add("app-revealing");
       }
       root.classList.remove("app-loading", "app-splash-hidden");
+      WorkTimeApp.services.resources?.start();
+      document.dispatchEvent(new Event("worktime:resources-ready"));
       const afterIntro = () => {
         if (disposed) return;
         homeTimer = null;

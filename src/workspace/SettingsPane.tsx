@@ -132,6 +132,15 @@ export default function SettingsPane() {
                 }
               />
             </div>
+            <details
+              id="resourceModelSettings"
+              data-sidebar-motion-group=""
+              hidden
+            >
+              <summary id="resourceModelHeading" />
+              <p id="resourceModelHelp" className="help" />
+              <div id="resourceModelList" />
+            </details>
           </div>
         </section>
         <section

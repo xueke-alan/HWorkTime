@@ -9,7 +9,7 @@ async function verify() {
     workers = [],
     timers = new Set();
   const context = vm.createContext({
-    WorkTimeApp: { games: {}, data: {} },
+    WorkTimeApp: { games: {}, data: {}, services: {} },
     document: {
       baseURI: "file:///worktime/index.html",
       createElement: () => ({

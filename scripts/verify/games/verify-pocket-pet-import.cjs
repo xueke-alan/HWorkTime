@@ -49,7 +49,6 @@ async function main() {
   const savedFiles = new MemoryDirectory();
   let available = true;
   let bundle = null;
-  let discarded = 0;
   const context = vm.createContext({
     ArrayBuffer,
     Blob,
@@ -88,11 +87,7 @@ async function main() {
         },
         pocketPetPack: {
           get: async () => bundle,
-          async discard(file) {
-            assert.equal(file, bundle);
-            bundle = null;
-            discarded++;
-          },
+          portrait: async (name) => bundle?.get(name),
         },
       },
     },
@@ -148,8 +143,13 @@ async function main() {
     assert.equal(savedFiles.entries.size, 0);
   }
   await first.importZip(new Blob([source]));
-  const installed = await first.open();
+  const details = {};
+  const installed = await first.open(details);
   assert.ok(installed);
+  assert.equal(details.path, "runtimeFolder");
+  assert(details.pageFolderReadMs >= 0);
+  assert(details.urlCreateMs >= 0);
+  assert(details.urlCount > 0);
   const sample = fixture
     ? fileName
     : Object.keys(context.WorkTimeApp.games.pocketOfflineData.manifest).find(
@@ -174,12 +174,7 @@ async function main() {
     assert.equal(portrait.type, "image/png");
     assert.deepEqual(Buffer.from(await portrait.arrayBuffer()), bytes);
     const bundledBytes = "release sprite bytes";
-    bundle = new Blob([
-      await new Zip()
-        .file(fileName, bundledBytes)
-        .file("extra.txt", "unused")
-        .generateAsync({ type: "nodebuffer" }),
-    ]);
+    bundle = new Map([[fileName, new Blob([bundledBytes])]]);
     assert.equal(
       await (await first.readPortrait(fileName)).text(),
       bundledBytes,
@@ -203,13 +198,12 @@ async function main() {
     noFolder.release();
     available = true;
 
-    bundle = new Blob([await archive("other.png", bytes)]);
+    bundle = null;
     assert.deepEqual(
       Buffer.from(await (await first.readPortrait(fileName)).arrayBuffer()),
       bytes,
     );
     const fallback = await first.open();
-    assert.equal(discarded, 1);
     assert.deepEqual(
       Buffer.from(await (await fetch(fallback.url(fileName))).arrayBuffer()),
       bytes,

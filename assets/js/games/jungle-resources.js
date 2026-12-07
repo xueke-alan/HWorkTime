@@ -36,6 +36,18 @@ WorkTimeApp.games.jungleResources = (() => {
     await assets.script(base + "manifest.js", { fetchPriority: priority });
     const info = WorkTimeApp.games.mistyJungleResources;
     const resourceUrl = new URL(url(base + info.name));
+    if (WorkTimeApp.services.resources?.managed()) {
+      await waitForIdle();
+      const response = await fetch(resourceUrl, {
+        priority,
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!response.ok) throw Error("Unable to load Jungle engine");
+      const bytes = await response.arrayBuffer();
+      if (!(await valid(bytes, info)))
+        throw Error("Jungle engine integrity check failed");
+      return bytes;
+    }
     resourceUrl.searchParams.set("sha256", info.hash);
     const target = resourceUrl.href;
     let storage = null;

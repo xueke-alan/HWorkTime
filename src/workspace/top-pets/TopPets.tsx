@@ -10,6 +10,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import lootRows from "../../games/zoo-ranch/loot-atlas.json";
 import { isOverPet, isPetBackground } from "../pet-pointer";
 import { paintPetSprite, petSpriteFrame } from "./pet-art";
 import { colorLabel, petLabel, type PetKind } from "./pet-catalog";
@@ -1196,7 +1197,8 @@ export default function TopPets({
 
   const spriteStyle = (name: string) =>
     ({
-      "--ranch-sprite": `url("${WorkTimeApp.services.assets.url(`assets/images/zoo-ranch/${name}.png`)}")`,
+      "--ranch-sprite": `url("${WorkTimeApp.services.assets.url("assets/images/zoo-ranch/loot-atlas.png")}")`,
+      "--ranch-sprite-row": `${-16 * lootRows.indexOf(name)}px`,
     }) as CSSProperties;
   const petDescription = (pet: TopPet) =>
     `${petLabel(pet.type, language)} · ${colorLabel(pet.color, language)}`;

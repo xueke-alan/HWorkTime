@@ -2,7 +2,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { directory } = require("./assets.cjs");
+const { directory, mediaManifest } = require("./assets.cjs");
 
 function prepareOffline(root, write) {
   const read = (name) =>
@@ -28,15 +28,7 @@ function prepareOffline(root, write) {
       '<script src="boot.js"></script>',
       () => "<script>" + boot + "</script>",
     );
-  const manifest = Object.fromEntries(
-    Object.entries(json("asset-list.json")).filter(([name]) =>
-      name.startsWith("resources/"),
-    ),
-  );
-  const edition = crypto
-    .createHash("sha256")
-    .update(JSON.stringify(manifest))
-    .digest("hex");
+  const { manifest, edition } = mediaManifest(root);
   const data = {
     frame,
     edition,

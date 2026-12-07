@@ -918,7 +918,8 @@ async function unit() {
   );
   assert.equal((await message("offline:download", "absent")).error, true);
   readPack = true;
-  const asset = game.files.find((file) => file.includes("/2048.js"));
+  const asset = game.files.find((file) => file.includes("/2048-play.min.js"));
+  assert(asset, "2048 offline pack contains its combined launch script");
   corrupt = asset;
   assert.equal((await message("offline:download", game.id)).error, true);
   assert.equal(

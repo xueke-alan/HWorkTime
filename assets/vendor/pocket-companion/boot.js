@@ -138,16 +138,54 @@ const PocketHost = (() => {
     ]);
     return { dictionary, reviewed, names, letterCorpus };
   }
+  async function measured(name, read) {
+    const end = host.startup?.phase(name);
+    try {
+      return await read();
+    } finally {
+      end?.();
+    }
+  }
+  function prefetch(name, read) {
+    const pending = measured(name, read);
+    // The result is used only after the media path has been selected.
+    void pending.catch(() => {});
+    return pending;
+  }
+  const bundleURL = (file) => host.codeURL?.(file) ?? file;
+  let preloadedBundle;
+  function preloadBundle(file) {
+    if (!file || host.offline || preloadedBundle === file) return;
+    preloadedBundle = file;
+    const preload = document.createElement("link");
+    preload.rel = "preload";
+    preload.as = "script";
+    preload.href = bundleURL(file);
+    const done = host.startup?.phase("scriptPreload");
+    preload.onload = preload.onerror = done ?? null;
+    document.head.append(preload);
+  }
   async function start() {
     if (!host) throw Error("请从口袋伙伴小窗打开游戏。");
+    host.startup?.frameReady();
+    const saveRead =
+      host.prefetchSave && prefetch("saveRead", () => host.prefetchSave());
+    const embeddedData =
+      !host.offline &&
+      host.offlineData &&
+      prefetch("embeddedData", () => host.offlineData());
+    if (embeddedData)
+      void embeddedData
+        .then((data) => preloadBundle(data.resources["scripts.json"]?.bundle))
+        .catch(() => {});
     try {
-      localMedia = await host.openMedia?.();
+      localMedia = await measured("media", () => host.openMedia?.());
     } catch (error) {
       showImport();
       throw Error(translateError(error, "folderFailed"));
     }
     mediaReady = Boolean(localMedia);
-    offline = host.offline || (localMedia && (await host.offlineData()));
+    offline = host.offline || (localMedia && (await embeddedData));
     const media = await resource("media.json").catch((error) => {
       if (!localMedia) showImport();
       throw error;
@@ -170,12 +208,6 @@ const PocketHost = (() => {
         'url("main-menu-icons.png")',
       );
     }
-    const data = await host.read();
-    const [markup, scripts, words] = await Promise.all([
-      resource("screen.html", false),
-      resource("scripts.json"),
-      vocabulary(),
-    ]);
     const link = (file) => {
       if (offline) {
         const style = document.createElement("style");
@@ -212,14 +244,37 @@ const PocketHost = (() => {
         );
       });
     };
-    await Promise.all(
-      [
-        "themes.css",
-        "styles.css",
-        "src/libs/font-awesome/css/fontawesome.min.css",
-        "src/libs/font-awesome/css/solid.min.css",
-      ].map(link),
-    );
+    const scriptPlan = async () => {
+      const config = await resource("scripts.json");
+      if (Array.isArray(config))
+        return config.map((file) => [
+          file,
+          offline ? host.codeURL(file) : file,
+        ]);
+      if (typeof config?.bundle !== "string" || !config.bundle)
+        throw resourceError("scripts.json");
+      preloadBundle(config.bundle);
+      return [[config.bundle, bundleURL(config.bundle)]];
+    };
+    const [data, [markup, words], scripts] = await Promise.all([
+      saveRead
+        ? saveRead.then(() => host.read())
+        : measured("saveRead", () => host.read()),
+      measured("interfaceData", () =>
+        Promise.all([resource("screen.html", false), vocabulary()]),
+      ),
+      scriptPlan(),
+      measured("styles", () =>
+        Promise.all(
+          [
+            "themes.css",
+            "styles.css",
+            "src/libs/font-awesome/css/fontawesome.min.css",
+            "src/libs/font-awesome/css/solid.min.css",
+          ].map(link),
+        ),
+      ),
+    ]);
     document.body.className = "theme-default";
     if (localMedia) useMediaMarkup();
     document.body.insertAdjacentHTML("beforeend", mediaMarkup(markup));
@@ -270,7 +325,8 @@ const PocketHost = (() => {
       keys: async () => Object.keys(current),
       setMany: async (entries, confirmed, rollbackPet) => {
         const snapshot = { ...current, ...Object.fromEntries(entries) };
-        const fallback = rollbackPet &&
+        const fallback =
+          rollbackPet &&
           JSON.parse(JSON.stringify({ ...snapshot, pet: rollbackPet }));
         return commit(snapshot, confirmed, fallback);
       },
@@ -282,15 +338,18 @@ const PocketHost = (() => {
       clear: () => resetSave(),
     };
     PocketHost.words = words;
-    for (const file of scripts) {
-      await new Promise((resolve, reject) => {
-        const script = document.createElement("script");
-        script.src = offline ? host.codeURL(file) : file;
-        script.onload = resolve;
-        script.onerror = () => reject(resourceError(file));
-        document.body.append(script);
-      });
-    }
+    if (host.startup) host.startup.scriptRequests = scripts.length;
+    await measured("scripts", async () => {
+      for (const [file, url] of scripts) {
+        await new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = url;
+          script.onload = resolve;
+          script.onerror = () => reject(resourceError(file));
+          document.body.append(script);
+        });
+      }
+    });
   }
   function saveStatus(key) {
     const hint = document.querySelector("#save-status");

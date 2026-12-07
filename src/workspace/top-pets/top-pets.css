@@ -43,6 +43,8 @@ body .top-pets-layer .zoo-ranch-coin {
 .zoo-ranch-coin > span,
 .zoo-ranch-spark {
   background-image: var(--ranch-sprite);
+  background-position-y: var(--ranch-sprite-row, 0px);
+  background-repeat: no-repeat;
 }
 
 .zoo-ranch-coin > span,

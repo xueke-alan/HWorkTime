@@ -5,7 +5,7 @@ WorkTimeApp.games.register({
   descriptionKey: "games.pocketPet.description",
   icon: "game-pocket-pet",
   presentation: "mini",
-  create({ container, signal, onReturn }) {
+  create({ container, signal, onReturn, startedAt }) {
     const rules = WorkTimeApp.games.pocketPetRules;
     const media = WorkTimeApp.games.pocketPetMedia;
     const status = WorkTimeApp.services.pocketPetStatus;
@@ -17,6 +17,8 @@ WorkTimeApp.games.register({
     let frame = null;
     let disposed = false;
     let suspended = false;
+    let initialStart = startedAt;
+    const now = () => window.performance?.now() ?? Date.now();
     function closeFrame() {
       if (!frame) return;
       const previous = frame;
@@ -51,6 +53,9 @@ WorkTimeApp.games.register({
         frame.pocketGame?.resume?.();
         return;
       }
+      const frameStart = now();
+      const launchStart = initialStart ?? frameStart;
+      initialStart = undefined;
       const view = document.createElement("iframe");
       view.className = "pocket-pet-frame";
       view.title = t("name");
@@ -63,10 +68,46 @@ WorkTimeApp.games.register({
       let disk;
       let browserAvailable = true;
       let bootSave;
+      let bootReading;
       let preparing;
       let pendingDiskCommit;
       const active = () =>
         frame === view && !view.pocketClosing && !disposed && !signal.aborted;
+      const rounded = (value) => Math.round(value * 10) / 10;
+      const stages = {
+        launcher: { fromMs: 0, durationMs: rounded(frameStart - launchStart) },
+      };
+      const milestones = {};
+      const mediaDetails = {};
+      const startup = {
+        phase(name, start = now()) {
+          return () => {
+            stages[name] = {
+              fromMs: rounded(start - launchStart),
+              durationMs: rounded(now() - start),
+            };
+          };
+        },
+        milestone(name) {
+          if (!active() || Object.hasOwn(milestones, name)) return;
+          milestones[name] = rounded(now() - launchStart);
+          if (
+            milestones.firstFrameMs === undefined ||
+            milestones.loadingHiddenMs === undefined
+          )
+            return;
+          const report = {
+            firstInPage: !WorkTimeApp.games.pocketPetStartupTiming,
+            scriptRequests: startup.scriptRequests,
+            ...milestones,
+            stages: { ...stages },
+            mediaDetails: { ...mediaDetails },
+          };
+          WorkTimeApp.games.pocketPetStartupTiming = report;
+          console.info("[口袋伙伴] 启动计时 (ms)", report);
+        },
+      };
+      startup.frameReady = startup.phase("iframe", frameStart);
       const writeBrowser = (next) => {
         if (!browserAvailable) return;
         try {
@@ -126,6 +167,7 @@ WorkTimeApp.games.register({
       }
       view.pocketHost = {
         language: WorkTimeApp.i18n.locale,
+        startup,
         validateSave,
         isPaused: () => suspended,
         t,
@@ -139,7 +181,7 @@ WorkTimeApp.games.register({
           WorkTimeApp.services.assets.url(media.directory + file),
         folderState: () => WorkTimeApp.services.runtimeFolder?.state || {},
         async openMedia() {
-          const local = await media?.open();
+          const local = await media?.open(mediaDetails);
           if (frame !== view) {
             local?.release();
             return null;
@@ -165,8 +207,13 @@ WorkTimeApp.games.register({
           resume();
           frame?.focus();
         },
+        prefetchSave() {
+          bootReading ??= readLatest();
+          return bootReading;
+        },
         async read() {
-          const save = await readLatest();
+          const save = await (bootReading ?? readLatest());
+          bootReading = undefined;
           if (!active()) return {};
           bootSave = save.text;
           disk = save.disk;

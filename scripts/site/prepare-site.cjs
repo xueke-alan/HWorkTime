@@ -11,24 +11,24 @@ const {
   publishSite,
 } = require("./publish-site.cjs");
 const { pocketMediaFilter } = require("../pocket-pet/assets.cjs");
+const { bundlePocketStartup } = require("../pocket-pet/bundle-startup.cjs");
 const { atlasDirectory, packPath } = require("../top-pets/atlas-pack.cjs");
+const { strips } = require("../zoo-ranch/prepare-loot.cjs");
 const {
   pack: topPetPack,
 } = require("../../src/workspace/top-pets/sprite-catalog.json");
 const root = path.resolve(__dirname, "../..");
 const site = createSiteStage(root);
-try {
-  prepareSite(site);
-} catch (error) {
+prepareSite(site).catch((error) => {
   try {
     discardSiteStage(root, site);
   } catch (cleanupError) {
     console.error("Could not remove the incomplete site build.", cleanupError);
   }
   throw error;
-}
+});
 
-function prepareSite(site) {
+async function prepareSite(site) {
   const pocketPack =
     "assets/vendor/pocket-pet-media/pocket-pet-media-1.15.3.zip";
   if (
@@ -55,6 +55,7 @@ function prepareSite(site) {
       filter: (file) => {
         const relative = path.relative(root, file);
         const webPath = relative.split(path.sep).join("/");
+        if (strips.has(webPath)) return false;
         if (relative === path.join("assets", "vendor", "top-pets"))
           return false;
         if (webPath === atlasDirectory) return false;
@@ -63,6 +64,7 @@ function prepareSite(site) {
       },
     });
   }
+  bundlePocketStartup(site);
   bundleSite(site);
   fs.cpSync(path.join(root, "dist/workspace"), path.join(site, "workspace"), {
     recursive: true,
@@ -92,7 +94,7 @@ function prepareSite(site) {
       .readFileSync(entry, "utf8")
       .replace(
         "</head>",
-        `<link rel="stylesheet" href="workspace/${stylesheet}"><meta name="workspace-module" content="workspace/${manifest["src/workspace-entry.ts"].file}"><meta name="agenda-editor-module" content="workspace/${agendaModule}"></head>`,
+        `<link rel="stylesheet" href="workspace/${stylesheet}"><meta name="resource-manifest" content="resource-manifest.json"><meta name="workspace-module" content="workspace/${manifest["src/workspace-entry.ts"].file}"><meta name="agenda-editor-module" content="workspace/${agendaModule}"></head>`,
       ),
   );
   const converter = path.join(site, "tools/convert-backup.html");
@@ -106,12 +108,25 @@ function prepareSite(site) {
       ),
   );
   versionSite(site);
+  const {
+    offlineShellData,
+    serializeOfflineShell,
+  } = require("../lib/offline-shell.cjs");
+  const shell = offlineShellData(site, { published: true, version });
+  const resources =
+    await require("../lib/resource-manifest.cjs").resourceManifest(site, shell);
   fs.writeFileSync(
     path.join(site, "offline-shell.js"),
-    require("../lib/offline-shell.cjs").offlineShell(site, {
-      published: true,
-      version,
-    }),
+    serializeOfflineShell(shell),
+  );
+  const resourceJson = JSON.stringify(resources);
+  fs.writeFileSync(
+    path.join(site, "resource-manifest.json"),
+    resourceJson + "\n",
+  );
+  fs.writeFileSync(
+    path.join(site, "resource-manifest.js"),
+    "self.WORKTIME_RESOURCES = " + resourceJson + ";\n",
   );
   fs.writeFileSync(
     path.join(site, ".worktime-installed-version"),

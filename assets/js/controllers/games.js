@@ -326,6 +326,7 @@ WorkTimeApp.ui.createGamesController = function ({
       state === "closed" &&
       !sidebar.hidden;
     if (!isCurrent()) return;
+    if (WorkTimeApp.services.resources?.prioritize(id)) return;
     void WorkTimeApp.services.assets
       .script("assets/js/services/game-prefetch.js", { fetchPriority: "low" })
       .then(() => {
@@ -414,6 +415,10 @@ WorkTimeApp.ui.createGamesController = function ({
     refreshIdleCover();
   }
   async function launchMini(id, validRequest = () => true) {
+    const startedAt =
+      id === "game-pocket-pet"
+        ? (window.performance?.now() ?? Date.now())
+        : undefined;
     releaseGame();
     const token = loadGeneration;
     const ownsLoad = () => !disposed && token === loadGeneration;
@@ -440,6 +445,7 @@ WorkTimeApp.ui.createGamesController = function ({
         container: miniContent,
         signal: abort.signal,
         onReturn: returnFromMini,
+        startedAt,
       });
       if (!instance || typeof instance.dispose !== "function")
         throw Error("Game must return a disposable instance");

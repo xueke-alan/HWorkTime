@@ -21,6 +21,8 @@ interface AtlasStore {
 const waiting = new Map<string, (blob: Blob) => void>();
 let prepared: Map<string, Blob> | undefined;
 let pending: Promise<void> | undefined;
+let started = false;
+const atlasReads = new Map<string, Promise<Blob | undefined>>();
 
 function missing(error: unknown) {
   if (!(error instanceof DOMException) || error.name !== "NotFoundError")
@@ -142,7 +144,7 @@ async function writeAtlases(store: AtlasStore, atlases: Map<string, Blob>) {
   await store.write(marker, new Blob([pack.hash]));
 }
 
-async function download() {
+async function openArchive() {
   const response = await fetch(WorkTimeApp.services.assets.url(pack.file), {
     cache: "no-store",
     mode: "same-origin",
@@ -157,14 +159,108 @@ async function download() {
   const archive = await Zip.loadAsync(bytes);
   if (Object.keys(archive.files).length !== catalog.size)
     throw new Error("Unexpected top pet ZIP contents");
-  const atlases = new Map<string, Blob>();
-  await inBatches(catalog.keys(), async (name) => {
+  return async (name: string) => {
     const entry = archive.file(name);
     if (!entry || entry.unsafeOriginalName !== name)
       throw new Error(`Invalid top pet ZIP entry ${name}`);
-    atlases.set(name, await png(name, await entry.async("arraybuffer")));
+    return png(name, await entry.async("arraybuffer"));
+  };
+}
+
+async function download() {
+  const unpack = await openArchive();
+  const atlases = new Map<string, Blob>();
+  await inBatches(catalog.keys(), async (name) => {
+    atlases.set(name, await unpack(name));
   });
   return atlases;
+}
+
+function deliver(name: string, blob: Blob) {
+  const receive = waiting.get(name);
+  if (!receive) return;
+  (prepared ??= new Map()).set(name, blob);
+  waiting.delete(name);
+  receive(blob);
+}
+
+function readManaged(name: string) {
+  let task = atlasReads.get(name);
+  if (!task) {
+    const local = async () => {
+      const blob = await useLocal(false, (store) => store.read(name));
+      return blob && png(name, await blob.arrayBuffer());
+    };
+    const cached = async () => {
+      const url = WorkTimeApp.services.assets.url(base + name);
+      const response = await fetch(url, {
+        cache: "only-if-cached",
+        mode: "same-origin",
+      });
+      return response.ok ? png(name, await response.arrayBuffer()) : undefined;
+    };
+    task = Promise.any(
+      [local(), cached()].map(async (read) => {
+        const blob = await read;
+        if (!blob) throw Error(`Missing atlas ${name}`);
+        return blob;
+      }),
+    )
+      .catch(() => undefined)
+      .finally(() => atlasReads.delete(name));
+    atlasReads.set(name, task);
+  }
+  return task;
+}
+
+async function prepareManaged() {
+  const service = WorkTimeApp.services.resources!;
+  const markers = await browserStore();
+  const requested = [...waiting.keys()];
+  await inBatches(requested, async (name) => {
+    const blob = await readManaged(name);
+    if (blob) deliver(name, blob);
+  });
+  const localComplete = await useLocal(false, complete);
+  const cachedComplete =
+    markers && (await complete(markers).catch(() => false));
+  if ((localComplete || cachedComplete) && !waiting.size) return;
+
+  const unpack = await openArchive();
+  let savedLocal = true;
+  let savedCache = true;
+  const remaining = new Set(catalog.keys());
+  while (remaining.size) {
+    const names = [...new Set([...waiting.keys(), ...remaining])]
+      .filter((name) => remaining.has(name))
+      .slice(0, 16);
+    const processBatch = async () => {
+      const entries = await Promise.all(
+        names.map(async (name) => {
+          const blob = (await readManaged(name)) || (await unpack(name));
+          deliver(name, blob);
+          remaining.delete(name);
+          return [name, blob] as const;
+        }),
+      );
+      const local = await useLocal(true, async (store) => {
+        for (const [name, blob] of entries) await store.write(name, blob);
+        return true;
+      });
+      savedLocal &&= Boolean(local);
+      savedCache &&= await service.storeAtlases(
+        entries.map(([name, blob]) => [base + name, blob]),
+        Boolean(local),
+      );
+    };
+    if (navigator.locks)
+      await navigator.locks.request("worktime-resource-heavy", processBatch);
+    else await processBatch();
+  }
+  if (savedLocal)
+    await useLocal(true, (store) => store.write(marker, new Blob([pack.hash])));
+  if (savedCache && (await service.storeAtlases([], savedLocal, pack.file)))
+    await markers?.write(marker, new Blob([pack.hash])).catch(() => {});
 }
 
 async function prepare() {
@@ -191,9 +287,12 @@ async function prepare() {
 export function prepareTopPetMedia() {
   if (!pending) {
     const locks = navigator.locks;
+    const load = WorkTimeApp.services.resources?.managed()
+      ? prepareManaged
+      : prepare;
     const task = locks
-      ? locks.request(`worktime-top-pets-${revision}`, prepare)
-      : prepare();
+      ? locks.request(`worktime-top-pets-${revision}`, load)
+      : load();
     pending = Promise.resolve(task)
       .catch(() => {})
       .finally(() => {
@@ -204,6 +303,7 @@ export function prepareTopPetMedia() {
 }
 
 function startWatching() {
+  started = true;
   const runtime = WorkTimeApp.services.runtimeFolder;
   let watching = true;
   const refresh = () => {
@@ -229,6 +329,7 @@ function startWatching() {
   window.addEventListener("online", refresh);
   void prepareTopPetMedia();
   return () => {
+    started = false;
     watching = false;
     unsubscribe?.();
     window.removeEventListener("online", refresh);
@@ -241,10 +342,18 @@ export function watchTopPetMedia() {
   const start = () => {
     stop = startWatching();
   };
-  if (document.documentElement.dataset.appState === "ready") start();
-  else document.addEventListener("worktime:ready", start, { once: true });
+  const root = document.documentElement;
+  if (
+    root.dataset.appState === "ready" &&
+    !root.classList?.contains("app-loading")
+  )
+    start();
+  else
+    document.addEventListener("worktime:resources-ready", start, {
+      once: true,
+    });
   return () => {
-    document.removeEventListener("worktime:ready", start);
+    document.removeEventListener("worktime:resources-ready", start);
     stop?.();
   };
 }
@@ -253,5 +362,13 @@ export function withTopPetAtlas(url: string, receive: (blob: Blob) => void) {
   const name = url.slice(base.length).split("?")[0];
   const blob = prepared?.get(name);
   if (blob) receive(blob);
-  else if (catalog.has(name)) waiting.set(name, receive);
+  else if (catalog.has(name)) {
+    waiting.set(name, receive);
+    if (started && WorkTimeApp.services.resources?.managed()) {
+      void readManaged(name).then((available) => {
+        if (available) deliver(name, available);
+        else void prepareTopPetMedia();
+      });
+    }
+  }
 }

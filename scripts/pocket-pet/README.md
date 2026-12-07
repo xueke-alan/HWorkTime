@@ -18,7 +18,11 @@ Tamaweb 1.15.3 固定在 `7b4efb3ec7bb83b414c246a083d805949f81ecfa`。从本机�
 
 ## 素材和运行
 
-站点随版本发布获准分发的 `pocket-pet-media-1.15.3.zip`，并在网页闲时缓存。打开游戏时优先使用该 ZIP。替换发布包时使用新的文件名，并同步下载服务和发布检查中的路径，以更新缓存。
+站点随版本发布获准分发的 `pocket-pet-media-1.15.3.zip`。网页闲时预下载或打开游戏时会解包并缓存素材，运行文件夹已授权时也会写入展开文件。重开游戏从浏览器缓存或运行文件夹读取素材。之后授权运行文件夹时，已有浏览器缓存可补齐本地文件。替换发布包时使用新的文件名，并同步下载服务和发布检查中的路径，以更新缓存。
+
+发布构建按 `scripts.json` 的原始顺序生成一个启动脚本。刷新网页后打开游戏，控制台的 `[口袋伙伴] 启动计时 (ms)` 会记录首帧、加载遮罩消失及各阶段的耗时。最近一次数据也可从 `WorkTimeApp.games.pocketPetStartupTiming` 读取。`firstInPage` 标记当前网页的首次成功打开。各阶段可以重叠，阶段耗时不直接相加。
+
+`mediaDetails.serviceWorker` 记录确认和回包等待。页面缓存完整时直接读取，状态为 `skippedCacheHit`。需要询问 Service Worker 时，`ackTimeout` 表示在 3 秒内未收到确认，随后会尝试页面读取。`mediaDetails.read` 记录浏览器缓存、运行文件夹、ZIP 获取与解包，以及各来源读到的文件数量。`zipDownloadMs` 包含在 `zipLookupMs` 里，页面备用请求也可能由当前 Service Worker 提供。`urlCreateMs` 单独记录素材 URL 创建耗时。复用当前页面内存时，`path` 为 `pageMemory`。
 
 发布素材和此前导入的素材均不可用时，在小窗选择运行文件夹，再点「导入素材包」并选择兼容的 ZIP。网页校验手动导入的素材，并安装到 `game/pocket-pet/media/1.15.3/`。若浏览器提示重新授权，选回原文件夹即可。素材授权见 `licenses/pocket-pet.txt`。
 

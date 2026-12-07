@@ -60,9 +60,12 @@ WorkTimeApp.games.mahjongRules = (() => {
   }
   async function resources(mode, signal, progress, localFiles, lineup) {
     const { resources: specs } = WorkTimeApp.games.mahjongAssets;
-    const cache = await globalThis.caches
-      ?.open("worktime-mahjong-resources-v1")
-      .catch(() => null);
+    const managedResources = WorkTimeApp.services.resources?.managed();
+    const cache = managedResources
+      ? null
+      : await globalThis.caches
+          ?.open("worktime-mahjong-resources-v1")
+          .catch(() => null);
     const filesToLoad = filesFor(mode, lineup);
     const total = filesToLoad.reduce((n, key) => n + specs[key].size, 0);
     let received = 0;
@@ -70,7 +73,10 @@ WorkTimeApp.games.mahjongRules = (() => {
     for (const key of filesToLoad) {
       signal.throwIfAborted();
       const { sha256, size } = specs[key];
-      const url = new URL("assets/vendor/mahjong/" + key, document.baseURI);
+      const entry = new URL("assets/vendor/mahjong/" + key, document.baseURI);
+      const url = managedResources
+        ? WorkTimeApp.services.resources.modelUrl(entry)
+        : entry;
       const cacheKey =
         url.protocol === "file:"
           ? new URL(key, "https://mahjong.invalid/")

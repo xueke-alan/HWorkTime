@@ -128,6 +128,10 @@ async function fixture({
   };
   const frames = new Map();
   const timers = new Map();
+  const resourceEvents = [];
+  document.addEventListener("worktime:resources-ready", () =>
+    resourceEvents.push("ready"),
+  );
   let sequence = 0,
     animation,
     backgroundRequests = 0,
@@ -161,6 +165,7 @@ async function fixture({
     document,
     window,
     AbortController,
+    Event,
     addEventListener: window.addEventListener.bind(window),
     removeEventListener: window.removeEventListener.bind(window),
     requestAnimationFrame: (callback) => {
@@ -191,6 +196,7 @@ async function fixture({
       },
       services: {
         backgroundActivity: { whenIdle: () => new Promise(() => {}) },
+        resources: { start: () => resourceEvents.push("start") },
       },
     },
   });
@@ -209,6 +215,7 @@ async function fixture({
     document,
     window,
     timers,
+    resourceEvents,
     animation: () => animation,
     warmed: () => warmed,
     backgroundRequests: () => backgroundRequests,
@@ -223,6 +230,7 @@ async function fixture({
   );
   assert.ok(!normal.classes.has("app-revealing"));
   assert.equal(normal.backgroundRequests(), 0);
+  assert.deepEqual(normal.resourceEvents, []);
   const { keyframes, options } = normal.animation();
   assert.equal(keyframes[0].opacity, 1);
   assert.equal(keyframes[1].opacity, 0);
@@ -247,6 +255,7 @@ async function fixture({
     "Remove the splash from painting before starting the pause",
   );
   assert.ok(!normal.classes.has("app-revealing"));
+  assert.deepEqual(normal.resourceEvents, []);
   function runTimer(fixture, delay) {
     const timer = [...fixture.timers.entries()].find(
       ([, timer]) => timer.delay === delay,
@@ -263,6 +272,7 @@ async function fixture({
     "Start homepage animation only after the 100ms pause",
   );
   assert.equal(normal.warmed(), 0);
+  assert.deepEqual(normal.resourceEvents, ["start", "ready"]);
   assert.equal(
     normal.backgroundRequests(),
     0,

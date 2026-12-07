@@ -10,6 +10,7 @@ assets/js/emoji-kitchen-edition.js
 assets/emoji-kitchen/
 assets/js/locales/runtime/
 assets/js/games/catalog.js
+assets/js/games/2048-play.min.js
 assets/js/ui/agenda-runtime.min.js
 assets/js/ui/agenda-feature.min.js
 assets/js/ui/games-panel-runtime.min.js
