@@ -412,7 +412,7 @@ export function LevelPicker({
           autoInsertSpace={false}
           onClick={() => run("return", () => data.onReturn?.())}
         >
-          {t("returnGame")}
+          {data.returnLabel ?? t("returnGame")}
         </Btn>
       )}
       {!!data.actions?.length && (
@@ -545,6 +545,18 @@ export function LevelPicker({
                 {section.description && <p>{section.description}</p>}
                 {fields(section.fields, section.id)}
                 {actions(section.actions, section.actionLabel)}
+                {section.content && (
+                  <div
+                    ref={(host) => {
+                      if (
+                        host &&
+                        section.content &&
+                        section.content.parentNode !== host
+                      )
+                        host.append(section.content);
+                    }}
+                  />
+                )}
                 {section.details?.map((detail) => (
                   <details
                     key={detail.id}

@@ -354,6 +354,13 @@ function prepareAssets({ check = false } = {}) {
       );
     else if (id !== "zoo-ranch")
       rules.push("assets/js/games/" + id + "-rules.js");
+    if (id === "battleship" || id === "gomoku")
+      rules.push(
+        "assets/js/services/shared-folder-transport.js",
+        "assets/js/services/game-online-session.js",
+        "assets/js/games/online-lobby.js",
+        "assets/js/games/" + id + "-online.js",
+      );
     if (id === "pocket-pet") rules.push("assets/js/games/pocket-pet-media.js");
     if (id === "uno")
       rules.push(
@@ -526,6 +533,8 @@ function prepareAssets({ check = false } = {}) {
         "services/typing-storage",
         "services/vocabulary-storage",
         "services/background-activity",
+        "services/usage-stats-store",
+        "services/usage-stats",
         "archive",
         "ui/presentation",
         "ui/elements",

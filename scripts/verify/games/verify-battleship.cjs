@@ -32,6 +32,10 @@ for (const name of [
   "sea-clear-ring",
   "sea-mark-in",
   "sea-settle",
+  "sea-ending-wave",
+  "sea-ending-shine",
+  "sea-ending-shade",
+  "sea-ending-title",
 ])
   assert.ok(effects.has(name), name);
 const locales = ["zh-CN", "zh-TW", "zh-HK", "en", "ja", "ko"];
@@ -296,6 +300,12 @@ ctx.setTimeout = (fn) => {
   return timerID;
 };
 ctx.clearTimeout = (id) => timers.delete(id);
+function runTimer() {
+  assert.equal(timers.size, 1);
+  const [id, callback] = [...timers][0];
+  timers.delete(id);
+  callback();
+}
 ctx.document = new Element("document");
 ctx.ResizeObserver = class {
   observe() {}
@@ -372,6 +382,16 @@ saved = JSON.stringify({
   state: R.encode(match("single", "ai", "placement")),
 });
 let ui = mount();
+const deploymentSave = saved;
+assert.equal(
+  ui.root.querySelector('[data-action="resume"]').textContent,
+  "Continue match",
+);
+assert.equal(ui.root.querySelector('[data-action="ready"]'), undefined);
+ui.action("local");
+ui.action("ai");
+assert.equal(saved, deploymentSave);
+ui.action("resume");
 assert.equal(
   ui.root.all().find((el) => el.className.includes("sea-placement")).dataset
     .player,
@@ -424,7 +444,7 @@ const categories = ui.root
   .find((e) => e.className === "game-level-picker-categories");
 assert.deepEqual(
   categories.children.map((e) => e.dataset.action),
-  ["ai", "local"],
+  ["ai", "local", "online"],
 );
 assert.equal(ui.root.querySelector('[data-action="resume"]'), undefined);
 ui.action("hard");
@@ -741,12 +761,55 @@ for (const rule of ["single", "streak"]) {
       2 + Math.floor(ship[0] / 10) + " / span " + (vertical ? ship.length : 1),
     );
   }
-  assert.ok(
-    ui.root
-      .all()
-      .some((e) => e.textContent === "Player 1 wins · Enemy fleet sunk"),
+  assert.equal(byClass("sea-result").hidden, true);
+  assert.equal(byClass("sea-board-result"), undefined);
+  assert.equal(byClass("sea-local-match").dataset.outcome, undefined);
+  const finalBoard = target();
+  runTimer();
+  assert.equal(target(), finalBoard);
+  assert.equal(byClass("sea-result").hidden, false);
+  assert.equal(byClass("sea-result-title").textContent, "Victory");
+  assert.equal(byClass("sea-result").children[1].textContent, "Player 1 wins");
+  assert.deepEqual(
+    [waters(0), waters(1)].map(
+      (board) =>
+        board.all().find((e) => e.className === "sea-board-result").textContent,
+    ),
+    ["Victory", "Defeat"],
   );
+  assert.equal(byClass("sea-local-match").dataset.resultAnimation, "");
   assert.equal(ui.root.querySelector('[data-action="pass"]'), undefined);
+  ui.action("setup");
+  ui.action("resume");
+  assert.equal(byClass("sea-result").hidden, false);
+  assert.equal(byClass("sea-local-match").dataset.resultAnimation, undefined);
+  ui.close();
+}
+
+{
+  const s = match("streak", "ai");
+  const shots = s.fleets[0].flat();
+  R.fire(s, 99);
+  for (const p of shots.slice(0, -1)) R.fire(s, p);
+  saved = JSON.stringify({ version: 1, state: R.encode(s) });
+  const choose = R.choose;
+  R.choose = () => shots.at(-1);
+  ui = mount();
+  ui.action("resume");
+  runTimer();
+  R.choose = choose;
+  assert.equal(JSON.parse(saved).state.phase, "finished");
+  assert.equal(byClass("sea-result").hidden, true);
+  const ownBoard = byClass("sea-own");
+  runTimer();
+  assert.equal(byClass("sea-own"), ownBoard);
+  assert.equal(ownBoard.dataset.fleetResult, "loser");
+  assert.equal(byClass("sea-result-title").textContent, "Defeat");
+  const badge = byClass("sea-board-result");
+  assert.ok(ownBoard.contains(badge));
+  assert.equal(badge.dataset.outcome, "defeat");
+  assert.equal(badge.textContent, "Defeat");
+  assert.equal(byClass("sea-layout").dataset.resultAnimation, "");
   ui.close();
 }
 for (const level of ["easy", "normal", "hard"]) {
@@ -782,6 +845,15 @@ for (const level of ["easy", "normal", "hard"]) {
   ui.close();
   assert.equal(timers.size, 0);
   ui = mount();
+  ui.api.resume();
+  assert.equal(timers.size, 0);
+  assert.equal(byClass("sea-own"), undefined);
+  assert.equal(
+    ui.root.querySelector('[data-action="resume"]').textContent,
+    "Continue match",
+  );
+  ui.action("resume");
+  assert.equal(saved, before);
   assert.equal(timers.size, 1);
   const [timer, callback] = [...timers][0];
   timers.delete(timer);
@@ -806,6 +878,7 @@ for (const level of ["easy", "normal", "hard"]) {
     state = R.restore(JSON.parse(saved).state);
   }
   assert.equal(state.charts[state.winner].hits, expanded ? 24 : 17);
+  runTimer();
   assert.equal(timers.size, 0);
   ui.close();
 }

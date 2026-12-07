@@ -24,6 +24,7 @@ type ToolbarProps<T extends string | number> = Pick<
   className?: string;
   compactOnNarrow?: boolean;
   instantSelection?: boolean;
+  selectBoundaryOnHomeEnd?: boolean;
   size?: "small" | "middle";
   "data-hint-text"?: string;
   value: T;
@@ -43,6 +44,7 @@ export default function ToolbarSegmented<T extends string | number>({
   className = "",
   compactOnNarrow = false,
   instantSelection = false,
+  selectBoundaryOnHomeEnd = false,
   size = "middle",
   ...props
 }: ToolbarProps<T>) {
@@ -90,6 +92,21 @@ export default function ToolbarSegmented<T extends string | number>({
     )
       ? pending.value
       : (getValue?.() ?? value);
+  const isEnabled = (option: ToolbarProps<T>["options"][number] | undefined) =>
+    option !== undefined &&
+    !disabled &&
+    !(typeof option === "object" && option.disabled);
+  const requestOption = (
+    option: ToolbarProps<T>["options"][number],
+    item: Element | null,
+  ) => {
+    item
+      ?.querySelector<HTMLInputElement>('input[type="radio"]')
+      ?.focus({ preventScroll: true });
+    selection.current?.request(
+      typeof option === "object" ? option.value : option,
+    );
+  };
   const control = (
     <Segmented<T>
       {...props}
@@ -104,21 +121,29 @@ export default function ToolbarSegmented<T extends string | number>({
           event.currentTarget.querySelectorAll(".ant-segmented-item"),
         ).indexOf(item!);
         const option = options[index];
-        if (
-          option === undefined ||
-          disabled ||
-          (typeof option === "object" && option.disabled)
-        )
-          return;
+        if (option === undefined || !isEnabled(option)) return;
         // Include clicks on the checked radio. The native label must not
         // rewrite selection while the shared queue is completing a motion.
         event.preventDefault();
-        item
-          ?.querySelector<HTMLInputElement>('input[type="radio"]')
-          ?.focus({ preventScroll: true });
-        selection.current?.request(
-          typeof option === "object" ? option.value : option,
+        requestOption(option, item);
+      }}
+      onKeyDownCapture={(event) => {
+        if (
+          !selectBoundaryOnHomeEnd ||
+          (event.key !== "Home" && event.key !== "End")
+        )
+          return;
+        const enabledIndices = options.flatMap((option, index) =>
+          isEnabled(option) ? [index] : [],
         );
+        const index =
+          event.key === "Home" ? enabledIndices[0] : enabledIndices.at(-1);
+        if (index === undefined) return;
+        event.preventDefault();
+        const item = event.currentTarget.querySelectorAll(
+          ".ant-segmented-item",
+        )[index];
+        requestOption(options[index], item);
       }}
       onChange={(next) => selection.current?.request(next)}
       size={size}

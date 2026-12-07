@@ -76,6 +76,7 @@ export interface PickerSection {
   actions?: PickerAction[];
   actionLabel?: string;
   fields?: PickerField[];
+  content?: HTMLElement;
   details?: { id: string; title: string; paragraphs: string[] }[];
   link?: { label: string; href: string };
 }
@@ -93,6 +94,7 @@ export interface PickerData {
   maxStars?: number;
   notice?: string;
   introduction?: string;
+  returnLabel?: string;
   canInteract?(): boolean;
   emptyText?: string;
   onCategoryChange?(id: LevelKey): void;

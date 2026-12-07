@@ -81,6 +81,7 @@ WorkTimeApp.ui.typing = (() => {
         pause();
         if (replayState) replayState.playing = false;
       }
+      syncUsage();
     },
   });
   function node(tag, cls = "", parent, text) {
@@ -249,6 +250,7 @@ WorkTimeApp.ui.typing = (() => {
   }
   function render() {
     if (disposed) return;
+    syncUsage();
     view.setPage(page);
 
     view.practice.reset();
@@ -800,6 +802,7 @@ WorkTimeApp.ui.typing = (() => {
           session.started = true;
           stamp = performance.now();
         }
+        syncUsage();
       }
     });
     textArea.addEventListener("compositionend", () => {
@@ -890,6 +893,18 @@ WorkTimeApp.ui.typing = (() => {
     }
     stamp = now;
   }
+  function syncUsage() {
+    WorkTimeApp.services.usageStats?.setTool(
+      "typing",
+      Boolean(
+        !disposed &&
+        shell.dataset.state === "open" &&
+        session?.started &&
+        !paused &&
+        !session.finished,
+      ),
+    );
+  }
   function pause() {
     tickTime();
     if (session && !session.finished) {
@@ -898,10 +913,12 @@ WorkTimeApp.ui.typing = (() => {
       checkpoint();
       void persist();
     }
+    syncUsage();
   }
   function unpause() {
     paused = false;
     stamp = performance.now();
+    syncUsage();
   }
   function acceptInput() {
     if (!session || paused || session.finished || !textArea) return;
@@ -913,6 +930,7 @@ WorkTimeApp.ui.typing = (() => {
     const value = textArea.value.replace(/\r\n/g, "\n").normalize("NFC");
     if (value === session.input) return;
     E.input(session, value);
+    syncUsage();
     if (textArea.value !== session.input) textArea.value = session.input;
     if (data.settings.sound) sound();
     checkpoint();
@@ -1146,6 +1164,7 @@ WorkTimeApp.ui.typing = (() => {
     session.elapsed = Math.floor(session.elapsed);
     session.finished = true;
     paused = true;
+    syncUsage();
     const m = E.metrics(session),
       stars = E.stars(m.speed, m.accuracy, session.goal, m.focusAccuracy);
     const attempt = {

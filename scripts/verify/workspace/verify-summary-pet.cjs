@@ -163,7 +163,9 @@ async function verifyPet() {
   let stageCoatCells = 0;
   let currentBehavior;
   let stretchTop = Infinity;
+  let lastCoatBitmap;
   const coatPixels = new WeakMap();
+  const lostCoatContexts = new WeakSet();
   let snowDraws = 0;
   let mochiMiddle;
   const capturedPointers = new WeakMap();
@@ -247,6 +249,7 @@ async function verifyPet() {
     }
     return new Proxy(
       {
+        isContextLost: () => lostCoatContexts.has(canvas),
         setTransform(a, b, c, d, e, f) {
           matrix = { a, b, c, d, e, f };
         },
@@ -279,6 +282,7 @@ async function verifyPet() {
                   "The coat bitmap contains rasterized cells",
                 );
                 assert.equal(target.imageSmoothingEnabled, false);
+                lastCoatBitmap = source;
                 coatBlits++;
                 if (currentBehavior === "big stretch~") {
                   const [x, y] = args;
@@ -303,11 +307,12 @@ async function verifyPet() {
             };
           if (name === "fillRect")
             return (x, y, width, height) => {
+              if (lostCoatContexts.has(canvas)) return;
               if (target.fillStyle === "#7d97ad") snowDraws++;
               if (width === 4 && height === 4) {
                 const isCoatCell =
                   x % 4 === 0 &&
-                  y % 4 === 0 &&
+                  (onStage || y % 4 === 0) &&
                   target.fillStyle?.startsWith("rgb(");
                 if (!isCoatCell) return;
                 if (onStage) {
@@ -414,7 +419,14 @@ async function verifyPet() {
   const imports = {
     "../../ApplicationTheme": { useLanguage: () => "en" },
     "../ApplicationTheme": { useLanguage: noop },
+    "antd/es/button": ({ children }) => createElement("button", null, children),
+    "antd/es/modal": () => null,
     "antd/es/radio": {},
+    "antd/es/steps": () => null,
+    "./ToolbarSegmented": ({ options }) =>
+      options.map(({ value, label }) =>
+        createElement("span", { key: value }, label),
+      ),
     "../components/Select": ({ options, onChange, ...props }) =>
       createElement(
         "select",
@@ -649,6 +661,32 @@ async function verifyPet() {
     assert(draws > 0, "The original Canvas renderer painted the initial cat");
     assert(coatBlits > 0, "The stage draws the cat coat as one bitmap");
     assert.equal(stageCoatCells, 0, "Coat cells bypass the scaled stage");
+    const coatBitmap = lastCoatBitmap;
+    const originalCoatPixels = coatPixels.get(coatBitmap);
+    const beforeCoatLoss = coatBlits;
+    lostCoatContexts.add(coatBitmap);
+    coatPixels.delete(coatBitmap);
+    event(coatBitmap, "contextlost");
+    await flush(55);
+    assert.equal(coatBlits, beforeCoatLoss, "The lost bitmap is skipped");
+    assert.equal(
+      stageCoatCells,
+      originalCoatPixels.length,
+      "The stage draws every coat cell while the bitmap is unavailable",
+    );
+    lostCoatContexts.delete(coatBitmap);
+    event(coatBitmap, "contextrestored");
+    await flush(55);
+    assert(coatBlits > beforeCoatLoss, "Bitmap drawing resumes after recovery");
+    assert.deepEqual(coatPixels.get(lastCoatBitmap), originalCoatPixels);
+
+    // The browser can restore the backing store while no frame is drawn.
+    const beforeRestore = coatBlits;
+    coatPixels.delete(lastCoatBitmap);
+    event(lastCoatBitmap, "contextrestored");
+    await flush(55);
+    assert(coatBlits > beforeRestore);
+    assert.deepEqual(coatPixels.get(lastCoatBitmap), originalCoatPixels);
     assert(
       center() > 135 && center() < 165,
       "A new cat still starts below the summary cards",

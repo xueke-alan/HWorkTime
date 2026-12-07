@@ -385,6 +385,30 @@ function verifyPointerRequests() {
     preventDefault() {},
   });
   assert.equal(requests.at(-1), 0, "Numeric zero is a valid pointer request");
+  ref = 0;
+  const bounded = Toolbar({
+    ...props,
+    options: ["calendar", { value: "disabled", disabled: true }, "analysis"],
+    selectBoundaryOnHomeEnd: true,
+  });
+  const boundaryItems = [items[0], null, items[1]];
+  for (const [key, value] of [
+    ["End", "analysis"],
+    ["Home", "calendar"],
+  ]) {
+    const before = focused;
+    let prevented = false;
+    bounded.props.onKeyDownCapture({
+      key,
+      currentTarget: { querySelectorAll: () => boundaryItems },
+      preventDefault() {
+        prevented = true;
+      },
+    });
+    assert.ok(prevented);
+    assert.equal(requests.at(-1), value);
+    assert.equal(focused, before + 1);
+  }
   pending = { value: "agenda" };
   assert.equal(
     Toolbar({ ...props, options: [...props.options, "agenda"] }).props.value,
@@ -576,6 +600,7 @@ function verifySharedCallSites() {
   const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
   for (const file of [
     "WorkspaceMenubar.tsx",
+    "PageDisplaySettings.tsx",
     "views/YearDisplay.tsx",
     "views/AgendaDisplay.tsx",
   ]) {

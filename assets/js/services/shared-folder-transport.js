@@ -1,0 +1,998 @@
+"use strict";
+
+WorkTimeApp.services.sharedFolderTransport = (() => {
+  const id = (value) =>
+    typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
+  const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const roomCode = (value) =>
+    typeof value === "string" &&
+    /^(?:[0-9]{3}|[2-9A-HJ-NP-Z]{3})$/i.test(value);
+  const codeAt = (index) =>
+    [10, 5, 0].map((shift) => alphabet[(index >> shift) & 31]).join("");
+  const cleanupCursors = new WeakMap();
+  const hex = (bytes) =>
+    Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const newId = () => hex(crypto.getRandomValues(new Uint8Array(16)));
+  const error = (code) => Object.assign(new Error(code), { code });
+  function normalizeNickname(value) {
+    if (typeof value !== "string") return "";
+    const name = value.normalize("NFKC").trim();
+    return name &&
+      Array.from(name).length <= 24 &&
+      !/[\p{Cc}\p{Cf}]/u.test(name)
+      ? name
+      : "";
+  }
+  async function digest(text) {
+    const bytes = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(text),
+    );
+    return hex(new Uint8Array(bytes));
+  }
+
+  function supported() {
+    return typeof window.showDirectoryPicker === "function";
+  }
+
+  function selectDirectory(startIn) {
+    if (!supported()) throw error("Unsupported");
+    return window.showDirectoryPicker({
+      id: "game-online",
+      mode: "readwrite",
+      startIn,
+    });
+  }
+
+  const serverName = "server";
+  const serverDataName =
+    "H7q2Km9P-w3Nz6TbR-V4h8Xs2C-p6Yj3FaQ-M9r5Du7L-k2Wg8Ze4-S6n3Bx9J-t5Pc7Av2";
+  const serverGroups = ["rooms", "room-codes", "probes"];
+  const serverInfoFile = "server-info.json";
+  const folderAlphabet =
+    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+  const folderName = /^(?:[a-z0-9]{8}-){7}[a-z0-9]{8}$/i;
+
+  function serverAddress(value) {
+    const address = typeof value === "string" ? value.trim() : "";
+    const segments = address.split(".");
+    return segments.length === 4 &&
+      segments.every(
+        (segment) =>
+          /^(0|[1-9]\d{0,2})$/.test(segment) && Number(segment) < 256,
+      )
+      ? { address, path: "\\\\" + address + "\\" + serverName }
+      : null;
+  }
+
+  function randomFolderName() {
+    let name = "";
+    while (name.length < 64) {
+      for (const byte of crypto.getRandomValues(new Uint8Array(64))) {
+        if (byte < 248) name += folderAlphabet[byte % 62];
+        if (name.length === 64) break;
+      }
+    }
+    return name.match(/.{8}/g).join("-");
+  }
+
+  async function checkServerLayout(directory) {
+    await Promise.all(
+      serverGroups.map((group) => directory.getDirectoryHandle(group)),
+    );
+  }
+
+  async function serverData(server) {
+    try {
+      const directory = await server.getDirectoryHandle(serverDataName);
+      await checkServerLayout(directory);
+      return directory;
+    } catch (failure) {
+      if (["NotFoundError", "TypeMismatchError"].includes(failure.name))
+        throw error("InvalidServer");
+      throw failure;
+    }
+  }
+
+  async function prepareServer(root) {
+    const server = await root.getDirectoryHandle(serverName, { create: true });
+    const names = new Set([serverDataName.toLowerCase()]);
+    let before = 0;
+    let after = 0;
+    const countName = (name) => {
+      const first = name[0].toUpperCase();
+      before += Number(first < "H");
+      after += Number(first > "H");
+    };
+    for await (const [name, entry] of server.entries()) {
+      if (!folderName.test(name) || names.has(name.toLowerCase())) continue;
+      if (entry.kind !== "directory") throw error("InvalidServer");
+      names.add(name.toLowerCase());
+      countName(name);
+    }
+    if (names.size + Math.max(0, 24 - before) + Math.max(0, 24 - after) > 64)
+      throw error("InvalidServer");
+    while (names.size < 64) {
+      const name = randomFolderName();
+      const first = name[0].toUpperCase();
+      if (
+        names.has(name.toLowerCase()) ||
+        !/[A-Z]/.test(name) ||
+        !/[a-z]/.test(name) ||
+        !/\d/.test(name) ||
+        names.size +
+          Math.max(0, 24 - before - Number(first < "H")) +
+          Math.max(0, 24 - after - Number(first > "H")) >=
+          64
+      )
+        continue;
+      await server.getDirectoryHandle(name, { create: true });
+      names.add(name.toLowerCase());
+      countName(name);
+    }
+    const directory = await server.getDirectoryHandle(serverDataName, {
+      create: true,
+    });
+    for (const group of serverGroups)
+      await directory.getDirectoryHandle(group, { create: true });
+    return directory;
+  }
+
+  async function isPaused(directory) {
+    try {
+      await directory.getDirectoryHandle("paused");
+      return true;
+    } catch (failure) {
+      if (failure.name === "NotFoundError") return false;
+      throw failure;
+    }
+  }
+
+  async function serverStatus(directory) {
+    try {
+      if (!(await open(directory).checkPermission())) return "Permission";
+      const [paused] = await Promise.all([
+        isPaused(directory),
+        checkServerLayout(directory),
+      ]);
+      return paused ? "Paused" : "Available";
+    } catch (failure) {
+      return ["NotAllowedError", "SecurityError"].includes(failure.name)
+        ? "Permission"
+        : "Unavailable";
+    }
+  }
+
+  function open(directory, { guest = false } = {}) {
+    async function checkAvailable() {
+      if (guest && (await isPaused(directory))) throw error("Paused");
+    }
+
+    async function checkPermission(request = false) {
+      const options = { mode: "readwrite" };
+      return (
+        (await (request
+          ? directory.requestPermission(options)
+          : directory.queryPermission(options))) === "granted"
+      );
+    }
+
+    const fileAt = async (parent, name) =>
+      (await parent.getFileHandle(name)).getFile();
+
+    async function decode(file) {
+      if (file.size > 16384) throw error("Damaged");
+      const text = await file.text();
+      let record;
+      try {
+        record = JSON.parse(text);
+      } catch {
+        throw error("Damaged");
+      }
+      if (
+        !record ||
+        record.value === undefined ||
+        (await digest(JSON.stringify(record.value))) !== record.checksum
+      )
+        throw error("Damaged");
+      return { ...record, size: file.size, modified: file.lastModified };
+    }
+
+    const read = async (parent, name) => decode(await fileAt(parent, name));
+
+    async function optionalFile(parent, name) {
+      try {
+        return await fileAt(parent, name);
+      } catch (failure) {
+        if (failure.name !== "NotFoundError") throw failure;
+        return null;
+      }
+    }
+
+    async function optionalRecord(parent, name) {
+      const file = await optionalFile(parent, name);
+      return file && decode(file);
+    }
+
+    async function write(
+      parent,
+      name,
+      value,
+      { replace = false, fresh = false } = {},
+    ) {
+      const body = JSON.stringify(value);
+      const checksum = await digest(body);
+      const text = JSON.stringify({ checksum, value });
+      if (!replace && !fresh) {
+        try {
+          const existing = await read(parent, name);
+          if (existing.checksum === checksum) return existing;
+          throw error("Conflict");
+        } catch (failure) {
+          // A retry may encounter the incomplete file from its own failed write.
+          if (failure.name !== "NotFoundError" && failure.code !== "Damaged")
+            throw failure;
+        }
+      }
+      if (new TextEncoder().encode(text).length > 16384) throw error("Damaged");
+      await checkAvailable();
+      const handle = await parent.getFileHandle(name, { create: true });
+      const stream = await handle.createWritable();
+      try {
+        await stream.write(text);
+        await stream.close();
+      } catch (failure) {
+        await stream.abort().catch(() => {});
+        throw failure;
+      }
+      const written = await read(parent, name);
+      if (written.checksum !== checksum) throw error("Conflict");
+      return written;
+    }
+
+    async function roomDirectory(roomId, create = false) {
+      if (!id(roomId)) throw error("RoomCode");
+      if (create) await checkAvailable();
+      const rooms = await directory.getDirectoryHandle("rooms", { create });
+      return rooms.getDirectoryHandle(roomId, { create });
+    }
+
+    async function activeClaims(claims) {
+      const active = [];
+      for await (const name of claims.keys()) {
+        if (!name.endsWith(".json") || !id(name.slice(0, -5))) continue;
+        const roomId = name.slice(0, -5);
+        const release = await optionalRecord(claims, roomId + ".released");
+        if (release?.value.roomId !== roomId) active.push(roomId);
+      }
+      return active;
+    }
+
+    async function resolveRoomCode(code) {
+      if (!roomCode(code)) throw error("RoomCode");
+      const codes = await directory.getDirectoryHandle("room-codes");
+      const claims = await codes.getDirectoryHandle(code.toUpperCase());
+      const active = await activeClaims(claims);
+      if (active.length > 1) throw error("RoomCodeConflict");
+      const [roomId] = active;
+      if (!roomId) throw error("RoomMissing");
+      const claim = await read(claims, roomId + ".json");
+      if (claim.value?.roomId !== roomId) throw error("Damaged");
+      return roomId;
+    }
+
+    async function reserveRoomCode(roomId) {
+      if (!id(roomId)) throw error("Damaged");
+      await checkAvailable();
+      const codes = await directory.getDirectoryHandle("room-codes", {
+        create: true,
+      });
+      const capacity = 32 ** 3;
+      const offset = Number.parseInt(roomId.slice(0, 8), 16) % capacity;
+      const step =
+        (Number.parseInt(roomId.slice(8, 16), 16) | 1) & (capacity - 1);
+      for (let index = 0; index < capacity; index++) {
+        const code = codeAt((offset + index * step) % capacity);
+        let claims;
+        try {
+          claims = await codes.getDirectoryHandle(code);
+          if ((await activeClaims(claims)).length) continue;
+        } catch (failure) {
+          if (failure.name !== "NotFoundError") throw failure;
+          await checkAvailable();
+          claims = await codes.getDirectoryHandle(code, { create: true });
+        }
+        // Separate claim files preserve both attempts if two devices race.
+        await write(claims, roomId + ".json", { roomId });
+        try {
+          if ((await resolveRoomCode(code)) === roomId) return code;
+        } catch (failure) {
+          if (failure.code !== "RoomCodeConflict") throw failure;
+          await write(claims, roomId + ".released", { roomId });
+        }
+      }
+      throw error("RoomCodesFull");
+    }
+
+    async function ensureRoomOpen(parent) {
+      if (await optionalFile(parent, "retired.json"))
+        throw error("RoomRetired");
+    }
+
+    async function listRecords(roomId, cache, audit = false) {
+      const parent = await roomDirectory(roomId);
+      await ensureRoomOpen(parent);
+      const events = await parent.getDirectoryHandle("events");
+      const records = [];
+      const incomplete = [];
+      const seen = new Set();
+      for await (const name of events.keys()) {
+        if (!/^[a-f0-9]{32}\.json$/.test(name)) continue;
+        if (seen.size >= 512) throw error("Damaged");
+        const eventId = name.slice(0, -5);
+        seen.add(eventId);
+        try {
+          const file = await fileAt(events, name);
+          const previous = cache?.get(eventId);
+          const record =
+            !audit &&
+            Number.isFinite(file.lastModified) &&
+            previous?.size === file.size &&
+            previous.modified === file.lastModified
+              ? previous
+              : await decode(file);
+          if (record.value?.eventId !== eventId) throw error("Conflict");
+          cache?.set(eventId, record);
+          records.push(record);
+        } catch (failure) {
+          if (failure.code !== "Damaged" && failure.name !== "NotFoundError")
+            throw failure;
+          cache?.delete(eventId);
+          incomplete.push(eventId);
+        }
+      }
+      for (const eventId of cache?.keys() ?? [])
+        if (!seen.has(eventId)) cache.delete(eventId);
+      return { records, incomplete };
+    }
+
+    const day = 86400000;
+    const retention = { waiting: 1800000, active: 7 * day, finished: day };
+
+    async function setLifecycle(room, phase) {
+      const parent = await roomDirectory(room.roomId);
+      await ensureRoomOpen(parent);
+      const current = (await read(parent, "lifecycle.json")).value;
+      if (current.roomId !== room.roomId || current.code !== room.code)
+        throw error("Damaged");
+      if (
+        ["waiting", "active", "finished"].indexOf(phase) >
+        ["waiting", "active", "finished"].indexOf(current.phase)
+      )
+        await write(
+          parent,
+          "lifecycle.json",
+          { ...current, phase },
+          { replace: true },
+        );
+    }
+
+    async function newestActivity(parent, group, current) {
+      let folder;
+      try {
+        folder = await parent.getDirectoryHandle(group);
+      } catch (failure) {
+        if (failure.name === "NotFoundError") return current;
+        throw failure;
+      }
+      for await (const name of folder.keys()) {
+        if (!/^[a-f0-9]{32}\.json$/.test(name)) continue;
+        const modified = (await fileAt(folder, name)).lastModified;
+        if (!Number.isFinite(modified) || modified <= 0) throw error("Damaged");
+        current = Math.max(current, modified);
+      }
+      return current;
+    }
+
+    async function releaseCode(roomId, code) {
+      const codes = await directory.getDirectoryHandle("room-codes");
+      const claims = await codes.getDirectoryHandle(code);
+      await write(claims, roomId + ".released", { roomId });
+      return claims;
+    }
+
+    async function cleanRoom(rooms, roomId, inspect, now, gameId) {
+      const parent = await rooms.getDirectoryHandle(roomId);
+      const lifecycle = await optionalRecord(parent, "lifecycle.json");
+      if (!lifecycle) return;
+      const { code, phase } = lifecycle.value;
+      if (
+        lifecycle.value.roomId !== roomId ||
+        !roomCode(code) ||
+        code !== code.toUpperCase() ||
+        !Object.hasOwn(retention, phase)
+      )
+        return;
+      const retired = await optionalRecord(parent, "retired.json");
+      if (retired) {
+        const room = (await read(parent, "room.json")).value;
+        if (
+          (gameId && room.game !== gameId) ||
+          room.protocol !== 3 ||
+          room.roomId !== roomId ||
+          room.code !== code
+        )
+          return;
+        if (
+          retired.value.roomId !== roomId ||
+          retired.value.code !== code ||
+          !Number.isFinite(retired.modified) ||
+          retired.modified <= 0 ||
+          retired.modified > now
+        )
+          return;
+        const claims = await releaseCode(roomId, code);
+        if (now - retired.modified < 30 * day) return;
+        const lastEvent = await newestActivity(parent, "events", 0);
+        const lastActivity = await newestActivity(
+          parent,
+          "presence",
+          lastEvent,
+        );
+        // A write which was already in flight when the room retired prevents purging it.
+        if (lastActivity >= retired.modified) return;
+        for await (const name of parent.keys()) {
+          if (
+            ![
+              "room.json",
+              "lifecycle.json",
+              "events",
+              "presence",
+              "retirement-candidate.json",
+              "retired.json",
+            ].includes(name)
+          )
+            return;
+        }
+        for (const group of ["events", "presence"]) {
+          try {
+            const folder = await parent.getDirectoryHandle(group);
+            for await (const name of folder.keys()) {
+              if (!/^[a-f0-9]{32}\.json$/.test(name)) return;
+            }
+          } catch (failure) {
+            if (failure.name !== "NotFoundError") throw failure;
+          }
+        }
+        try {
+          await checkAvailable();
+          await claims.removeEntry(roomId + ".json");
+        } catch (failure) {
+          if (failure.name !== "NotFoundError") throw failure;
+        }
+        await checkAvailable();
+        await rooms.removeEntry(roomId, { recursive: true });
+        return;
+      }
+      if (
+        !Number.isFinite(lifecycle.modified) ||
+        lifecycle.modified <= 0 ||
+        now - lifecycle.modified < retention[phase]
+      )
+        return;
+      const present = await newestActivity(
+        parent,
+        "presence",
+        lifecycle.modified,
+      );
+      if (now - present < retention[phase]) return;
+      const room = (await read(parent, "room.json")).value;
+      if (
+        (gameId && room.game !== gameId) ||
+        room.protocol !== 3 ||
+        room.roomId !== roomId ||
+        room.code !== code
+      )
+        return;
+      const { records, incomplete } = await listRecords(roomId);
+      if (incomplete.length) return;
+      const actual = inspect(room, records);
+      if (!Object.hasOwn(retention, actual)) return;
+      const activity = Math.max(
+        present,
+        ...records.map(({ modified }) => modified),
+      );
+      if (!Number.isFinite(activity) || now - activity < retention[actual])
+        return;
+      const candidate = await optionalRecord(
+        parent,
+        "retirement-candidate.json",
+      );
+      if (
+        !candidate ||
+        candidate.value.activity !== activity ||
+        candidate.value.phase !== actual
+      ) {
+        await write(
+          parent,
+          "retirement-candidate.json",
+          { activity, phase: actual },
+          { replace: true },
+        );
+        return;
+      }
+      if (
+        !Number.isFinite(candidate.modified) ||
+        candidate.modified <= 0 ||
+        now - candidate.modified < day
+      )
+        return;
+      const newActivity = await newestActivity(
+        parent,
+        "presence",
+        await newestActivity(parent, "events", lifecycle.modified),
+      );
+      if (newActivity !== activity) return;
+      const current = await read(parent, "lifecycle.json");
+      if (
+        current.checksum !== lifecycle.checksum ||
+        current.modified !== lifecycle.modified
+      )
+        return;
+      await write(parent, "retired.json", { roomId, code, activity });
+      await releaseCode(roomId, code);
+    }
+
+    async function cleanupRooms(inspect, now = Date.now(), gameId) {
+      await checkAvailable();
+      let cursors = cleanupCursors.get(directory);
+      if (!cursors) cleanupCursors.set(directory, (cursors = new Map()));
+      let walk = cursors.get(gameId);
+      if (walk?.busy) return true;
+      if (!walk) {
+        let rooms;
+        try {
+          rooms = await directory.getDirectoryHandle("rooms");
+        } catch (failure) {
+          if (failure.name === "NotFoundError") return false;
+          throw failure;
+        }
+        walk = cursors.get(gameId) ?? {
+          rooms,
+          names: rooms.keys(),
+          busy: false,
+        };
+        cursors.set(gameId, walk);
+        if (walk.busy) return true;
+      }
+      walk.busy = true;
+      try {
+        for (let count = 0; count < 10; count++) {
+          const { value, done } = await walk.names.next();
+          if (done) {
+            cursors.delete(gameId);
+            return false;
+          }
+          if (id(value)) {
+            try {
+              await cleanRoom(walk.rooms, value, inspect, now, gameId);
+            } catch (failure) {
+              if (failure.code === "Paused") throw failure;
+              // Unreadable or concurrently changing rooms are left intact.
+            }
+          }
+        }
+        return true;
+      } finally {
+        walk.busy = false;
+      }
+    }
+
+    return {
+      checkPermission,
+      checkAvailable,
+      reserveRoomCode,
+      resolveRoomCode,
+      setLifecycle,
+      cleanupRooms,
+      async createRoom(roomId, room) {
+        const parent = await roomDirectory(roomId, true);
+        await parent.getDirectoryHandle("events", { create: true });
+        await write(parent, "room.json", room);
+        if (
+          room.protocol === 3 &&
+          roomCode(room.code) &&
+          !(await optionalFile(parent, "lifecycle.json"))
+        )
+          await write(parent, "lifecycle.json", {
+            roomId,
+            code: room.code,
+            phase: "waiting",
+          });
+      },
+      async readRoom(roomId) {
+        const parent = await roomDirectory(roomId);
+        await ensureRoomOpen(parent);
+        return (await read(parent, "room.json")).value;
+      },
+      listRecords,
+      async writeRecord(roomId, record, fresh = false) {
+        if (!id(record.eventId)) throw error("Damaged");
+        const parent = await roomDirectory(roomId);
+        await ensureRoomOpen(parent);
+        const events = await parent.getDirectoryHandle("events");
+        return write(events, record.eventId + ".json", record, { fresh });
+      },
+      async writePresence(roomId, actorId) {
+        if (!id(actorId)) throw error("Damaged");
+        const parent = await roomDirectory(roomId);
+        await ensureRoomOpen(parent);
+        let presence;
+        try {
+          presence = await parent.getDirectoryHandle("presence");
+        } catch (failure) {
+          if (failure.name !== "NotFoundError") throw failure;
+          await checkAvailable();
+          presence = await parent.getDirectoryHandle("presence", {
+            create: true,
+          });
+        }
+        await write(
+          presence,
+          actorId + ".json",
+          { pulse: newId() },
+          { replace: true },
+        );
+      },
+      async readPresence(roomId, actorId) {
+        if (!id(actorId)) return null;
+        try {
+          const parent = await roomDirectory(roomId);
+          const presence = await parent.getDirectoryHandle("presence");
+          return (await read(presence, actorId + ".json")).value?.pulse ?? null;
+        } catch (failure) {
+          if (failure.name === "NotFoundError" || failure.code === "Damaged")
+            return null;
+          throw failure;
+        }
+      },
+      async writeProbe(probeId) {
+        if (!id(probeId)) throw error("ProbeCode");
+        await checkAvailable();
+        const probes = await directory.getDirectoryHandle("probes", {
+          create: true,
+        });
+        await write(probes, probeId + ".json", { probeId });
+      },
+      async readProbe(probeId) {
+        if (!id(probeId)) throw error("ProbeCode");
+        await checkAvailable();
+        const probes = await directory.getDirectoryHandle("probes");
+        return (
+          (await read(probes, probeId + ".json")).value?.probeId === probeId
+        );
+      },
+    };
+  }
+
+  function store() {
+    async function access(mode, request) {
+      let db;
+      try {
+        db = await new Promise((resolve, reject) => {
+          const opening = indexedDB.open("hworktime-online-games", 1);
+          opening.onupgradeneeded = () =>
+            opening.result.createObjectStore("sessions");
+          opening.onsuccess = () => resolve(opening.result);
+          opening.onerror = () => reject(opening.error);
+          opening.onblocked = () => reject(error("Storage"));
+        });
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction("sessions", mode);
+          const result = request(tx.objectStore("sessions"));
+          tx.oncomplete = () => resolve(result.result);
+          tx.onabort = () => reject(tx.error);
+        });
+      } catch {
+        throw error("Storage");
+      } finally {
+        db?.close();
+      }
+    }
+    return {
+      read: (key) => access("readonly", (db) => db.get(key)),
+      save: (key, value) => access("readwrite", (db) => db.put(value, key)),
+    };
+  }
+
+  const lobbyKey = "battleship:lobby:v2";
+  let lobbyWrite = Promise.resolve();
+  let ownEntryId = null;
+
+  async function readSavedLobby() {
+    const database = WorkTimeApp.services.sharedFolderTransport.store();
+    const saved = await database.read(lobbyKey);
+    if (saved) return saved;
+    const legacy = await database.read("battleship:lobby");
+    return { ownId: null, directories: [], nickname: legacy?.nickname };
+  }
+
+  function visibleLobby(lobby) {
+    if (lobby.ownId === ownEntryId) return lobby;
+    return {
+      ...lobby,
+      ownId: null,
+      directories: lobby.directories.filter(({ address }) => address),
+    };
+  }
+
+  async function readLobby(gameId) {
+    const lobby = visibleLobby(await readSavedLobby());
+    if (!gameId || gameId === "battleship") return lobby;
+    return {
+      ...lobby,
+      directories: lobby.directories.map((entry) => ({
+        ...entry,
+        lastRoom: entry.gameRooms?.[gameId]?.lastRoom,
+        lastRoomCode: entry.gameRooms?.[gameId]?.lastRoomCode,
+      })),
+    };
+  }
+
+  function updateLobby(action, afterSave) {
+    const save = async () => {
+      const lobby = await readSavedLobby();
+      await action(lobby);
+      await WorkTimeApp.services.sharedFolderTransport
+        .store()
+        .save(lobbyKey, lobby);
+      return afterSave ? afterSave(lobby) : lobby;
+    };
+    if (globalThis.navigator?.locks)
+      return navigator.locks.request("hworktime-online-folder", save);
+    const task = lobbyWrite.then(save);
+    lobbyWrite = task.catch(() => {});
+    return task;
+  }
+
+  async function readServerNickname(directory) {
+    try {
+      const handle = await directory.getFileHandle(serverInfoFile);
+      const file = await handle.getFile();
+      if (file.size <= 1024)
+        return normalizeNickname(JSON.parse(await file.text())?.nickname);
+    } catch {
+      // Earlier servers and unavailable metadata both use the default share name.
+    }
+    return "";
+  }
+
+  async function writeText(directory, name, text) {
+    const file = await directory.getFileHandle(name, { create: true });
+    const stream = await file.createWritable();
+    try {
+      await stream.write(text);
+      await stream.close();
+    } catch (failure) {
+      await stream.abort().catch(() => {});
+      throw failure;
+    }
+  }
+
+  async function publishServerNickname(directory, value) {
+    const nickname = normalizeNickname(value);
+    if (!nickname || (await readServerNickname(directory)) === nickname) return;
+    await writeText(directory, serverInfoFile, JSON.stringify({ nickname }));
+  }
+
+  async function registerOwnServer(root) {
+    const directory = await prepareServer(root);
+    const lobby = await updateLobby(
+      async (saved) => {
+        const previous = saved.directories.find(({ id }) => id === saved.ownId);
+        if (previous && (await directory.isSameEntry(previous.directory)))
+          return;
+        const entry = { id: newId(), label: serverName, directory };
+        saved.directories = [
+          entry,
+          ...saved.directories.filter(({ address }) => address),
+        ];
+        saved.ownId = entry.id;
+      },
+      async (saved) => {
+        await publishServerNickname(directory, saved.nickname).catch(() => {});
+        return saved;
+      },
+    );
+    ownEntryId = lobby.ownId;
+    return lobby;
+  }
+
+  function forgetOwnServer() {
+    ownEntryId = null;
+  }
+
+  async function ownPaused() {
+    const saved = await readLobby();
+    const entry = saved.directories.find(({ id }) => id === saved.ownId);
+    return entry ? isPaused(entry.directory) : null;
+  }
+
+  async function setOwnPaused(paused) {
+    const saved = await readLobby();
+    const entry = saved.directories.find(({ id }) => id === saved.ownId);
+    if (!entry || ownEntryId !== entry.id) throw error("InvalidServer");
+    if (paused)
+      await entry.directory.getDirectoryHandle("paused", { create: true });
+    else {
+      try {
+        await entry.directory.removeEntry("paused");
+      } catch (failure) {
+        if (failure.name !== "NotFoundError") throw failure;
+      }
+    }
+    return paused;
+  }
+
+  async function prepareServerPicker(value, instructions) {
+    const target = serverAddress(value);
+    if (!target) throw error("InvalidAddress");
+    const runtime = WorkTimeApp.services.runtimeFolder;
+    if (!runtime) return null;
+    return runtime.withLocalFiles(async (root) => {
+      const temp = await root.getDirectoryHandle("temp", { create: true });
+      await writeText(
+        temp,
+        `HWorkTime-连接-${target.address}.txt`,
+        target.path + "\r\n\r\n" + instructions + "\r\n",
+      );
+      return temp;
+    });
+  }
+
+  async function authorizeServer(value, startIn) {
+    const target = serverAddress(value);
+    if (!target) throw error("InvalidAddress");
+    // Keep the picker inside the original user gesture.
+    const server = await selectDirectory(startIn);
+    if ((await server.queryPermission({ mode: "readwrite" })) !== "granted")
+      throw error("Permission");
+    const directory = await serverData(server);
+    const saved = await readLobby();
+    const existing = saved.directories.find(
+      ({ address }) => address === target.address,
+    );
+    const nickname = await readServerNickname(directory);
+    return {
+      address: target.address,
+      directory,
+      nickname,
+      label: existing?.label || `${nickname || serverName}(${target.address})`,
+    };
+  }
+
+  function requiredServerLabel(value) {
+    const label = typeof value === "string" ? value.trim() : "";
+    if (!label) throw error("InvalidServerName");
+    return label;
+  }
+
+  async function saveServer({ address, directory, nickname }, value) {
+    const label = requiredServerLabel(value);
+    const lobby = await updateLobby(async (saved) => {
+      const existing = saved.directories.find(
+        (entry) => entry.address === address,
+      );
+      if (existing && (await directory.isSameEntry(existing.directory))) {
+        existing.directory = directory;
+        existing.label = label;
+        if (nickname) existing.nickname = nickname;
+        return;
+      }
+      const entry = {
+        id: newId(),
+        label,
+        address,
+        nickname,
+        directory,
+      };
+      saved.directories = [
+        ...saved.directories.filter((entry) => entry.address !== address),
+        entry,
+      ];
+    });
+    return visibleLobby(lobby);
+  }
+
+  async function renameDirectory(directoryId, value) {
+    const label = requiredServerLabel(value);
+    return visibleLobby(
+      await updateLobby(({ directories }) => {
+        const entry = directories.find(
+          ({ id, address }) => id === directoryId && address,
+        );
+        if (!entry) throw error("InvalidServer");
+        entry.label = label;
+      }),
+    );
+  }
+
+  async function removeDirectory(directoryId) {
+    return visibleLobby(
+      await updateLobby((lobby) => {
+        lobby.directories = lobby.directories.filter(
+          ({ id, address }) => id !== directoryId || !address,
+        );
+      }),
+    );
+  }
+
+  async function saveNickname(value) {
+    const nickname = normalizeNickname(value);
+    if (!nickname) throw error("NicknameRequired");
+    return visibleLobby(
+      await updateLobby(
+        (lobby) => {
+          lobby.nickname = nickname;
+        },
+        async (lobby) => {
+          const own = lobby.directories.find(
+            ({ id }) => id === ownEntryId && id === lobby.ownId,
+          );
+          if (!own) return lobby;
+          try {
+            await publishServerNickname(own.directory, nickname);
+            return lobby;
+          } catch {
+            return { ...lobby, nicknamePublishFailed: true };
+          }
+        },
+      ),
+    );
+  }
+
+  function rememberRoom(
+    directoryId,
+    lastRoom,
+    lastRoomCode,
+    gameId = "battleship",
+  ) {
+    return updateLobby((lobby) => {
+      const entry = lobby.directories.find(({ id }) => id === directoryId);
+      if (!entry) return;
+      if (gameId === "battleship")
+        Object.assign(entry, { lastRoom, lastRoomCode });
+      else {
+        entry.gameRooms ||= {};
+        entry.gameRooms[gameId] = { lastRoom, lastRoomCode };
+      }
+    });
+  }
+
+  return {
+    digest,
+    id,
+    newId,
+    error,
+    open,
+    store,
+    supported,
+    normalizeNickname,
+    roomCode,
+    saveNickname,
+    readLobby,
+    serverAddress,
+    serverStatus,
+    readServerNickname,
+    registerOwnServer,
+    forgetOwnServer,
+    ownPaused,
+    setOwnPaused,
+    prepareServerPicker,
+    authorizeServer,
+    saveServer,
+    renameDirectory,
+    removeDirectory,
+    rememberRoom,
+  };
+})();

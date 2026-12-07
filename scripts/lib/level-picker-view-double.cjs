@@ -32,6 +32,7 @@ function pickerDouble(
     page.append(heading);
   }
   const controls = new Map();
+  let mountedContent = [];
   function control(key, parent) {
     if (!controls.has(key)) {
       const el = element("button");
@@ -76,13 +77,21 @@ function pickerDouble(
       data = { ...data, ...next };
       model.validate(data);
       if (setup) heading.textContent = data.title;
+      const sectionContent = (data.sections ?? []).flatMap(({ content }) =>
+        content ? [content] : [],
+      );
+      for (const content of mountedContent)
+        if (!sectionContent.includes(content)) content.remove();
+      for (const content of sectionContent)
+        if (!mountedContent.includes(content)) page.append(content);
+      mountedContent = sectionContent;
       for (const el of controls.values()) el.hidden = true;
       if (data.onReturn) {
         const back = control("return", tools);
         back.className = "game-level-picker-back";
         back.hidden = false;
         identify(back, options.returnControlId);
-        label(back, "return");
+        label(back, data.returnLabel ?? "return");
         back.run = () => data.onReturn();
       }
       for (const category of data.categories ?? []) {

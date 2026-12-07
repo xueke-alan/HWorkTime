@@ -738,6 +738,8 @@ WorkTimeApp.services.bootstrap.run(
     if (lifecycle.closed) return;
     WorkTimeApp.services.backgroundActivity.start();
     lifecycle.defer(() => WorkTimeApp.services.backgroundActivity.dispose());
+    WorkTimeApp.services.usageStats?.start();
+    lifecycle.defer(() => WorkTimeApp.services.usageStats?.dispose());
     const gamesPanel = $("gamesPanel");
     const gameMenuWarmup = new AbortController();
     const loadGamesMenu = (background) =>

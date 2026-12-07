@@ -80,7 +80,7 @@ diff --git a/assets/vendor/pocket-companion/src/Activities.js b/assets/vendor/po
 diff --git a/assets/vendor/pocket-companion/src/app/handlers.js b/assets/vendor/pocket-companion/src/app/handlers.js
 --- a/assets/vendor/pocket-companion/src/app/handlers.js
 +++ b/assets/vendor/pocket-companion/src/app/handlers.js
-@@ -235,12 +235,18 @@
+@@ -235,12 +235,21 @@
                          PetDefinition.LIFE_STAGE.adult,
                      name: App.translateText("Offspring with ...", { protectExactName: false }),
                      onclick: () => {
@@ -91,7 +91,10 @@ diff --git a/assets/vendor/pocket-companion/src/app/handlers.js b/assets/vendor/
                                  PetDefinition.LIFE_STAGE.adult &&
                              App.petDefinition.lifeStage >=
                                  PetDefinition.LIFE_STAGE.adult;
-+                        const filter = (friend) => canPreviewWith(friend) && App.canPair(friend, pet);
++                        const filter = (friend) => {
++                            const opposite = PocketPetOffline.oppositeGender(pet.stats.gender);
++                            return !!opposite && canPreviewWith(friend) && friend.stats.gender === opposite;
++                        };
 +                        if (pet.friends.length && !pet.friends.some(filter)) {
 +                            return App.displayPopup(words(pet.friends.some(canPreviewWith)
 +                                ? "None of your eligible friends meet the gender requirement for an offspring preview."
@@ -100,7 +103,7 @@ diff --git a/assets/vendor/pocket-companion/src/app/handlers.js b/assets/vendor/
                          const offspringViews = () => Array.isArray(pet.fortuneViews?.offspring) ? pet.fortuneViews.offspring : [];
                          const canReplayOffspring = (friendDef, sprite) => {
                              if (!friendDef.petId) return false;
-@@ -356,27 +362,7 @@
+@@ -356,27 +365,7 @@
          }, 1000);
      },
      show_set_pet_name_dialog: function (text = "Name your new egg:") {
@@ -129,7 +132,7 @@ diff --git a/assets/vendor/pocket-companion/src/app/handlers.js b/assets/vendor/
          const element = App.displayPrompt(
              prompt,
              [
-@@ -415,10 +401,6 @@
+@@ -415,10 +404,6 @@
              event.preventDefault();
              submit.click();
          });
@@ -140,7 +143,7 @@ diff --git a/assets/vendor/pocket-companion/src/app/handlers.js b/assets/vendor/
      },
      show_set_username_dialog: function () {
          App.displayPrompt(
-@@ -1431,6 +1413,7 @@
+@@ -1431,6 +1416,7 @@
                                  onclick: (item) => {
                                      App.settings.genderedPets =
                                          !App.settings.genderedPets;
@@ -148,7 +151,7 @@ diff --git a/assets/vendor/pocket-companion/src/app/handlers.js b/assets/vendor/
                                      item._mount();
                                      return true;
                                  },
-@@ -3039,14 +3022,9 @@
+@@ -3039,14 +3025,9 @@
                      },
                  },
                  {
@@ -165,7 +168,7 @@ diff --git a/assets/vendor/pocket-companion/src/app/handlers.js b/assets/vendor/
                          return true;
                      },
                  },
-@@ -3171,7 +3149,7 @@
+@@ -3171,7 +3152,7 @@
                  <div data-fb-focusable class="flex-center flex-1 flex flex-gap-05 inner-padding surface-stylized height-auto relative">
                      ${App.petDefinition.getCSprite(true)}
                      <b>
@@ -174,7 +177,7 @@ diff --git a/assets/vendor/pocket-companion/src/app/handlers.js b/assets/vendor/
                          <br>
                          <small>${App.translateText(`${App.petDefinition.getLifeStageLabel()} - gen ${App.petDefinition.family.length + 1}`, { protectExactName: false })}</small>
                      </b>
-@@ -3189,6 +3167,13 @@
+@@ -3189,6 +3170,13 @@
                          Born ${moment(App.petDefinition.birthday).fromNow()}
                      </span>
                  </div>
@@ -188,7 +191,7 @@ diff --git a/assets/vendor/pocket-companion/src/app/handlers.js b/assets/vendor/
                  <div class="surface-stylized inner-padding flex flex-gap-05 flex-dir-col">
                      <small>Traits:</small>
                      <div data-fb-focusable class="relative mt-6 width-full">
-@@ -4577,6 +4562,7 @@
+@@ -4577,6 +4565,7 @@
              const displayName = App.getPetDisplayName(friendDef);
              const name = App.petNameHtml(friendDef) || actionLabel("Unknown");
              const icon = friendDef.getCSprite();
@@ -196,7 +199,7 @@ diff --git a/assets/vendor/pocket-companion/src/app/handlers.js b/assets/vendor/
              const label = getItemLabel?.(friendDef);
  
              const getInteractionSet = (set, condition) =>
-@@ -4691,7 +4677,7 @@
+@@ -4691,7 +4680,7 @@
              }));
  
              return {
@@ -205,7 +208,7 @@ diff --git a/assets/vendor/pocket-companion/src/app/handlers.js b/assets/vendor/
                  onclick: () => {
                      const isMonsterGhost =
                          friendDef.stats.is_ghost ===
-@@ -4712,7 +4698,7 @@
+@@ -4712,7 +4701,7 @@
                                                  <div class="flex align-center">
                                                      ${icon}
                                                      <div class="flex flex-dir-col overflow-hidden">
@@ -214,7 +217,7 @@ diff --git a/assets/vendor/pocket-companion/src/app/handlers.js b/assets/vendor/
                                                          ${displayName !== friendDef.name && friendDef.name
                                                              ? `<small class="font-x-small ellipsis text-transform-none" translate="no">${App.petNameHtml({ name: friendDef.name })}</small>`
                                                              : ""}
-@@ -4805,8 +4791,14 @@
+@@ -4805,8 +4794,14 @@
                                      );
                                  }
  

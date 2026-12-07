@@ -826,12 +826,19 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
     );
   }
   function syncActivity() {
-    controller.setActive(
+    const active =
       enabled() &&
-        !mounting &&
-        !document.hidden &&
-        ((shell.dataset.state === "open" && presentation === "full") ||
-          compactVisible()),
+      !mounting &&
+      !document.hidden &&
+      ((shell.dataset.state === "open" && presentation === "full") ||
+        compactVisible());
+    controller.setActive(active);
+    const { current, loading, adapter } = controller.snapshot();
+    WorkTimeApp.services.usageStats?.setTool(
+      "reader",
+      active &&
+        Boolean(current && adapter && !loading) &&
+        !document.querySelector("dialog:modal"),
     );
   }
   function renderEntry() {
@@ -914,6 +921,7 @@ WorkTimeApp.ui.createReaderWorkspace = (mountToolbar) => {
   }
   sidebarApp.attach({
     valid: enabled,
+    onVisibility: syncActivity,
     ready: waitForBook,
     reparent(parent) {
       return controller.reparentViewport(sidebarPanel, parent, sidebarViewport);

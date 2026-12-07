@@ -28,6 +28,7 @@ WorkTimeApp.services.runtimeMigration = (() => {
         "music",
         "english",
         "game",
+        "usage",
       ];
     let lastReport = 0;
     const check = () => {
@@ -117,6 +118,7 @@ WorkTimeApp.services.runtimeMigration = (() => {
           "music",
           "english",
           "game",
+          "usage",
           "dependencies",
         ]) {
           result.current = name;

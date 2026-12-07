@@ -1,6 +1,6 @@
 {
   "name": "hworktime",
-  "version": "4.54.5",
+  "version": "4.57.0",
   "private": true,
   "description": "HWorkTime on GitHub Pages",
   "scripts": {
@@ -27,6 +27,8 @@
     "check:reversi": "node scripts/verify/games/verify-reversi.cjs",
     "check:chinese-checkers": "node scripts/verify/games/verify-chinese-checkers.cjs",
     "check:battleship": "node scripts/verify/games/verify-battleship.cjs",
+    "check:battleship:online": "node scripts/verify/games/verify-battleship-online.cjs",
+    "check:gomoku:online": "node scripts/verify/games/verify-gomoku-online.cjs",
     "check:chess": "node scripts/verify/games/verify-chess.cjs",
     "check:poker": "node scripts/verify/games/verify-poker.cjs",
     "check:mahjong": "node scripts/verify/games/verify-mahjong.mjs",
@@ -39,8 +41,9 @@
     "check:vocabulary": "node scripts/verify/vocabulary/verify-vocabulary.cjs",
     "check:reader": "node scripts/verify/media/verify-reader.cjs",
     "check:reader:unit": "node scripts/verify/media/verify-reader-ui.cjs",
+    "check:usage-stats": "node scripts/verify/workspace/verify-usage-stats.cjs",
     "check:release": "pnpm run check && pnpm run check:preview && pnpm run lint && pnpm run check:format && pnpm run check:pocket-pet && pnpm run check:mine-survey && node scripts/verify/games/verify-game-archive.cjs --unit && pnpm run prepare:site && pnpm run check:artifacts && pnpm run check:pocket-pet:artifacts && pnpm run check:mine-survey --published",
-    "check:artifacts": "node scripts/site/check-motion-policy.cjs _site && node scripts/verify/workspace/verify-top-pets.cjs --published && pnpm run check:zoo-ranch --published && node scripts/verify/site/verify-offline-shell.cjs _site --published --unit && node scripts/verify/site/verify-feature-assets.cjs && node scripts/verify/workspace/verify-workspace-expansion.cjs --published && node scripts/verify/games/verify-game-idle-return.cjs --published && node scripts/verify/startup/verify-startup-logo.cjs --published && node scripts/verify/calendar/verify-attendance-data-reveal.cjs --published && node scripts/verify/performance/verify-year-switch.cjs --published && node scripts/verify/performance/verify-year-transition.cjs --published && node scripts/verify/workspace/verify-function-tab-motion.cjs --published && node scripts/verify/workspace/verify-almanac-motion.cjs --published && node scripts/verify/workspace/verify-sidebar-heading-motion.cjs --published && node scripts/verify/workspace/verify-sidebar-row-motion.cjs --published && node scripts/verify/workspace/verify-sidebar-scrollbars.cjs --published && node scripts/verify/workspace/verify-right-sidebar-motion.cjs --published && node scripts/verify/media/verify-reader-ui.cjs --published",
+    "check:artifacts": "node scripts/site/check-motion-policy.cjs _site && node scripts/verify/workspace/verify-top-pets.cjs --published && pnpm run check:zoo-ranch --published && node scripts/verify/site/verify-offline-shell.cjs _site --published --unit && node scripts/verify/site/verify-feature-assets.cjs && node scripts/verify/workspace/verify-workspace-expansion.cjs --published && node scripts/verify/games/verify-game-idle-return.cjs --published && node scripts/verify/startup/verify-startup-logo.cjs --published && node scripts/verify/calendar/verify-attendance-data-reveal.cjs --published && node scripts/verify/performance/verify-year-switch.cjs --published && node scripts/verify/performance/verify-year-transition.cjs --published && node scripts/verify/workspace/verify-function-tab-motion.cjs --published && node scripts/verify/workspace/verify-almanac-motion.cjs --published && node scripts/verify/workspace/verify-sidebar-heading-motion.cjs --published && node scripts/verify/workspace/verify-sidebar-row-motion.cjs --published && node scripts/verify/workspace/verify-sidebar-scrollbars.cjs --published && node scripts/verify/workspace/verify-right-sidebar-motion.cjs --published && node scripts/verify/media/verify-reader-ui.cjs --published && pnpm run check:battleship:online --published && pnpm run check:gomoku:online --published",
     "generate:locales": "node scripts/i18n/generate-locales.cjs && prettier --write \"assets/js/locales/**/*.js\" && pnpm run prepare:assets",
     "test": "pnpm run check",
     "check:batch": "node scripts/verify/workspace/verify-batch-submit.cjs",

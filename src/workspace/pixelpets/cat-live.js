@@ -1034,13 +1034,28 @@ export function createCat(canvas, options = {}) {
       bitmap.width = sprite.SW;
       bitmap.height = sprite.SH;
       const bitmapContext = bitmap.getContext("2d");
-      // Rasterize adjacent cells on integer pixels before scaling them together.
-      if (bitmapContext) drawCoat(bitmapContext, sprite, palRGB, closed);
-      bitmaps[key] = bitmapContext ? bitmap : null;
+      const coat = bitmapContext
+        ? { bitmap, context: bitmapContext, needsPaint: true }
+        : null;
+      if (coat) {
+        bitmap.addEventListener("contextrestored", () => {
+          coat.needsPaint = true;
+        });
+      }
+      bitmaps[key] = coat;
     }
-    const bitmap = bitmaps[key];
-    if (bitmap) target.drawImage(bitmap, 0, bob);
-    else drawCoat(target, sprite, palRGB, closed, bob);
+    const coat = bitmaps[key];
+    if (coat && !coat.context.isContextLost?.()) {
+      // Rasterize adjacent cells on integer pixels before scaling them together.
+      if (coat.needsPaint) {
+        drawCoat(coat.context, sprite, palRGB, closed);
+        coat.needsPaint = false;
+      }
+      target.drawImage(coat.bitmap, 0, bob);
+    } else {
+      if (coat) coat.needsPaint = true;
+      drawCoat(target, sprite, palRGB, closed, bob);
+    }
     drawFace(target, sprite, palRGB, pose, !dog);
   }
 
@@ -1186,7 +1201,7 @@ export function createCat(canvas, options = {}) {
       dragCanvas = canvas.ownerDocument.createElement("canvas");
       dragContext = dragCanvas.getContext("2d");
     }
-    if (dragContext) {
+    if (dragContext && !dragContext.isContextLost?.()) {
       if (dragCanvas.width !== SW || dragCanvas.height !== SH) {
         dragCanvas.width = SW;
         dragCanvas.height = SH;

@@ -54,7 +54,6 @@ const App = {
         ONE_HOUR: 1000 * 60 * 60,
         ONE_MINUTE: 1000 * 60,
         ONE_SECOND: 1000,
-        JOB_HOURLY_PAY_MULTIPLIER: 2,
         AUTO_SAVE_INTERVAL_SECS: 6,
         FOOD_SPRITESHEET: "resources/img/item/foods_on.png",
         FOOD_SPRITESHEET_DIMENSIONS: {
@@ -1072,6 +1071,9 @@ const App = {
             App.deltaTime = clamp(App.accurateDeltaTime, 0, 100);
 
             if (App.pet && !App.loadingEnded) return;
+            if (App.pet?.stats.is_at_parents) {
+                PocketPetOffline.endDaycareIfDue(App.pet.stats, App.fullTime, () => Activities.stayAtParents(true));
+            }
             if (firstLiveFrame) {
                 App.startLiveOnNextFrame = false;
                 App.pet.nextThinkTime = time + 500;
@@ -4007,6 +4009,12 @@ const App = {
             (await window.idbKeyval.entries()).filter(([key]) => retainedKeys.includes(key)),
         );
         const next = { ...retained, ...data, last_time: now };
+        if (data.pet?.stats?.is_at_parents) {
+            const stats = { ...data.pet.stats };
+            stats.parent_care_until = PocketPetOffline.restoreDaycareDeadline(stats, data.last_time);
+            PocketPetOffline.endDaycareIfDue(stats, now);
+            next.pet = { ...data.pet, stats };
+        }
         if (data.animals) {
             next.animals = {
                 ...data.animals,

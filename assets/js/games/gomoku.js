@@ -20,6 +20,23 @@ WorkTimeApp.games.register({
       replaySnapshot = null;
     let matchHistory = null,
       matchReplaySnapshot = null;
+    let online = null,
+      onlineSnapshot = null,
+      onlineReplay = null,
+      onlineHead = null,
+      onlineSending = false,
+      onlineForbidden = false;
+    const recordedRooms = new Set();
+    const gomokuOnlineLabels = new Set([
+      "onlineHelp",
+      "onlineJoinPreview",
+      "onlinePreviousProgress",
+      "onlineStatusWaitingPlayer",
+      "onlineStatusYourTurn",
+      "onlineStatusTheirTurn",
+      "onlineStatusSendingMove",
+      "onlineStatusFinished",
+    ]);
     const replaying = () => history?.active || matchHistory?.active;
     const storage = archive.session(),
       key = archive.keys["game-gomoku"];
@@ -45,6 +62,18 @@ WorkTimeApp.games.register({
     let thought = null,
       searchGeneration = 0;
     const isMatch = () => level?.id === "ai";
+    const isOnline = () => level?.id === "online";
+    const onlineActive = () =>
+      !paused && !signal.aborted && !document.hidden && !replaying();
+    const onlineColor = (seat) => t(seat === 0 ? "black" : "white");
+    const onlineRule = (forbidden) => t(forbidden ? "forbidden" : "freestyle");
+    const onlineText = (name, params) =>
+      WorkTimeApp.i18n.t(
+        "games." +
+          (gomokuOnlineLabels.has(name) ? "gomoku." : "battleship.") +
+          name,
+        params,
+      );
     if (!level && save.match) level = { id: "ai", group: "ai" };
     let state = isMatch()
       ? rules.restoreMatch(match)
@@ -88,7 +117,9 @@ WorkTimeApp.games.register({
       signal,
       onCategoryChange(name) {
         if (!paused && !signal.aborted) {
+          if (name !== "online") closeOnline();
           group = name;
+          if (name === "online" && !online) openOnline();
           render();
         }
       },
@@ -101,6 +132,7 @@ WorkTimeApp.games.register({
       },
     });
     function openMatch(keyboard) {
+      closeOnline();
       settle();
       level = { id: "ai", group: "ai" };
       returnLevel = level;
@@ -112,6 +144,158 @@ WorkTimeApp.games.register({
       render();
       scheduleAI();
       if (keyboard) cells[focus].focus();
+    }
+
+    function onlinePhase() {
+      if (onlineSnapshot?.status !== "Connected") return null;
+      const { local, view } = onlineSnapshot;
+      if (!view?.actors[1] || view.actors[local?.seat] !== local?.actorId)
+        return null;
+      return view.state.winner === null ? "battle" : "finished";
+    }
+
+    function canPlayOnline() {
+      return (
+        onlineActive() &&
+        !onlineSending &&
+        onlinePhase() === "battle" &&
+        !onlineSnapshot.local.pending &&
+        onlineSnapshot.view.state.turn === onlineSnapshot.local.seat
+      );
+    }
+
+    function onlinePosition() {
+      const { position, winner } = onlineSnapshot.view.state;
+      const status =
+        winner === null
+          ? "playing"
+          : winner === "draw"
+            ? "draw"
+            : winner === onlineSnapshot.local.seat
+              ? "won"
+              : "lost";
+      return { ...position, status };
+    }
+
+    function openOnline() {
+      online = WorkTimeApp.games.createOnlineLobby({
+        game: WorkTimeApp.games.gomokuOnline,
+        signal,
+        t: onlineText,
+        active: onlineActive,
+        isLobbyVisible: () => !level && group === "online",
+        getConfig: () => ({ forbidden: onlineForbidden }),
+        phase: onlinePhase,
+        onLobbyChange: render,
+        onSnapshot: showOnline,
+        onEnter() {
+          settle();
+          level = { id: "online", group: "online" };
+          state = onlinePosition();
+          onlineHead = onlineSnapshot.view.state.head;
+          renderedBoard = state.board.slice();
+          focus = state.path.at(-1) ?? 112;
+          render();
+          cells[focus].focus({ preventScroll: true });
+        },
+        onLeave() {
+          onlineSnapshot = null;
+          onlineSending = false;
+          level = state = null;
+          render();
+        },
+        progressText: ({ finished, started, moves }) =>
+          onlineText(
+            finished
+              ? "onlinePreviousFinished"
+              : started
+                ? "onlinePreviousProgress"
+                : "onlineStatusWaitingPlayer",
+            { moves },
+          ),
+        roomText: (snapshot) =>
+          [
+            onlineRule(snapshot.room.config.forbidden),
+            t("matchPlayed", {
+              played: snapshot.view?.state.position.path.length ?? 0,
+            }),
+          ].join(" · "),
+        joinText: ({ code, host, config }) =>
+          t("onlineJoinPreview", {
+            code,
+            host,
+            rule: onlineRule(config.forbidden),
+          }),
+        playerText: (seat, name) => onlinePlayer(seat, name),
+      });
+    }
+
+    function onlinePlayer(seat, name) {
+      return t("onlinePlayerSeat", { side: onlineColor(seat), name });
+    }
+
+    function closeOnline() {
+      online?.dispose();
+      online = onlineSnapshot = null;
+      onlineSending = false;
+    }
+
+    function showOnline(snapshot) {
+      const previous = onlineSnapshot;
+      const previousSaveFailed = saveFailed;
+      onlineSnapshot = snapshot;
+      const phase = onlinePhase();
+      if (snapshot.status === "Connected") {
+        online.message =
+          phase === "finished"
+            ? "Finished"
+            : !phase
+              ? "WaitingPlayer"
+              : snapshot.view.state.turn === snapshot.local.seat
+                ? "YourTurn"
+                : "TheirTurn";
+      }
+      if (phase === "finished" && !recordedRooms.has(snapshot.room.roomId)) {
+        try {
+          save.matchHistory = storage.recordOnlineGomoku({
+            roomId: snapshot.room.roomId,
+            finishedAt: snapshot.finishedAt,
+            human: snapshot.local.seat + 1,
+            forbidden: snapshot.room.config.forbidden,
+            path: snapshot.view.state.position.path,
+          });
+          recordedRooms.add(snapshot.room.roomId);
+          saveFailed = false;
+        } catch {
+          saveFailed = true;
+        }
+        if (
+          !level &&
+          group === "online" &&
+          (!saveFailed || previousSaveFailed !== saveFailed)
+        )
+          render();
+      }
+      if (!isOnline() || onlineReplay) {
+        if (!level && online.entered && previous?.status !== snapshot.status)
+          render();
+        return;
+      }
+      const changed = phase && snapshot.view.state.head !== onlineHead;
+      const animate =
+        changed && phase === "finished" && state.status === "playing";
+      if (changed) {
+        state = onlinePosition();
+        onlineHead = snapshot.view.state.head;
+        forbiddenNotice = null;
+      }
+      if (
+        changed ||
+        previous?.status !== snapshot.status ||
+        previousSaveFailed !== saveFailed
+      )
+        render();
+      if (animate) showResult();
     }
     const play = node(root, "div", "gomoku-play");
     const stage = node(play, "div", "gomoku-stage");
@@ -158,10 +342,13 @@ WorkTimeApp.games.register({
       return cell;
     });
     function updateBlockedHint(p) {
+      const blackTurn = isOnline()
+        ? canPlayOnline() &&
+          onlineSnapshot.room.config.forbidden &&
+          onlineSnapshot.local.seat === 0
+        : isMatch() && match.forbidden && match.human === 1;
       const reason =
-        isMatch() &&
-        match.forbidden &&
-        match.human === 1 &&
+        blackTurn &&
         !paused &&
         !thinking &&
         !preview &&
@@ -270,6 +457,12 @@ WorkTimeApp.games.register({
     actions.prepend(next);
     const choose = button(actions, "choose", () => {
       settle();
+      if (isOnline()) {
+        level = state = null;
+        render();
+        catalog.focusCategory("online");
+        return;
+      }
       const index = levels.indexOf(level);
       level = null;
       save.current = null;
@@ -290,7 +483,7 @@ WorkTimeApp.games.register({
       }
     }
     function update(record = false) {
-      if (replaying()) return;
+      if (replaying() || isOnline()) return;
       if (isMatch()) {
         match.path = [...state.path];
         save.match = { ...match, path: [...match.path] };
@@ -357,7 +550,7 @@ WorkTimeApp.games.register({
       clearResult();
       const outcome =
         state.status === "won"
-          ? isMatch()
+          ? isMatch() || isOnline()
             ? "win"
             : "solve"
           : state.status === "lost"
@@ -433,6 +626,7 @@ WorkTimeApp.games.register({
     }
     function start(index, keyboard) {
       if (!levels[index]) return;
+      closeOnline();
       settle();
       level = levels[index];
       returnLevel = level;
@@ -446,6 +640,31 @@ WorkTimeApp.games.register({
     }
     function attempt(p) {
       if (paused || signal.aborted || preview || thinking || !level) return;
+      if (isOnline()) {
+        if (!canPlayOnline() || state.board[p]) return;
+        const { view, local, room } = onlineSnapshot;
+        const reason =
+          room.config.forbidden && local.seat === 0
+            ? rules.forbiddenReason(state.board, p)
+            : null;
+        forbiddenNotice = reason;
+        if (reason) {
+          render();
+          return;
+        }
+        focus = p;
+        onlineSending = true;
+        const session = online.session;
+        render();
+        void session
+          .submit({ type: "move", cell: p, head: view.state.head })
+          .finally(() => {
+            if (online?.session !== session || signal.aborted) return;
+            onlineSending = false;
+            render();
+          });
+        return;
+      }
       if (isMatch()) {
         if (
           state.status !== "playing" ||
@@ -611,16 +830,22 @@ WorkTimeApp.games.register({
       }
     }
     function render() {
+      if (signal.aborted) return;
       history?.render();
       matchHistory?.render();
       root.dataset.category = group;
       catalog.update({
-        onReturn: returnLevel
-          ? () =>
-              returnLevel.id === "ai"
-                ? openMatch(true)
-                : start(levels.indexOf(returnLevel), true)
-          : null,
+        onReturn:
+          group === "online"
+            ? online?.entered && onlinePhase()
+              ? online.enterGame
+              : null
+            : returnLevel
+              ? () =>
+                  returnLevel.id === "ai"
+                    ? openMatch(true)
+                    : start(levels.indexOf(returnLevel), true)
+              : null,
       });
       catalog.setVisible(!level);
       play.hidden = !level;
@@ -634,11 +859,13 @@ WorkTimeApp.games.register({
         catalog.update({
           selectedCategoryId: group,
           currentLevelId: returnLevel?.id,
-          categories: ["easy", "medium", "hard", "ai"].map((name, i) => ({
-            id: name,
-            order: i,
-            label: t(name),
-          })),
+          categories: ["easy", "medium", "hard", "ai", "online"].map(
+            (name, i) => ({
+              id: name,
+              order: i,
+              label: t(name),
+            }),
+          ),
           levels: levels.map((entry, index) => ({
             id: entry.id,
             categoryId: entry.group,
@@ -714,7 +941,37 @@ WorkTimeApp.games.register({
                     })),
                   },
                 ]
-              : undefined,
+              : group === "online"
+                ? [
+                    {
+                      id: "online-room",
+                      kind: "settings",
+                      fields: online?.session
+                        ? []
+                        : [
+                            {
+                              id: "online-rule",
+                              kind: "toggle",
+                              label: t("onlineRule"),
+                              value: onlineForbidden ? "on" : "off",
+                              options: [
+                                { value: "off", label: onlineRule(false) },
+                                {
+                                  value: "on",
+                                  label: onlineRule(true),
+                                  description: t("forbiddenNote"),
+                                },
+                              ],
+                              onChange(value) {
+                                onlineForbidden = value === "on";
+                                render();
+                              },
+                            },
+                          ],
+                      content: online?.panel,
+                    },
+                  ]
+                : undefined,
           notice: forbiddenNotice
             ? t(forbiddenNotice)
             : saveFailed
@@ -723,27 +980,35 @@ WorkTimeApp.games.register({
         });
         return;
       }
-      title.textContent = t("level", { number: levels.indexOf(level) + 1 });
-      WorkTimeApp.games.paintDetailNumbers(
-        goalText,
-        t(level.vct ? "vctObjective" : "objective", {
-          goal: level.goal,
-        }),
-      );
-      WorkTimeApp.games.paintDetailNumbers(
-        played,
-        t("played", {
-          played: Math.ceil(state.path.length / 2),
-        }),
-      );
-      status.textContent = t(
-        preview || thinking
-          ? "replying"
-          : state.status === "playing"
-            ? "turn"
-            : state.status,
-      );
-      if (isMatch()) {
+      if (isOnline()) {
+        title.textContent = t("online");
+        const { local, room, view } = onlineSnapshot ?? {};
+        const seat = onlineReplay ? onlineReplay.human - 1 : local.seat;
+        goalText.textContent = [
+          onlineRule(onlineReplay?.forbidden ?? room.config.forbidden),
+          t("onlineYourColor", { side: onlineColor(seat) }),
+          ...(!onlineReplay
+            ? view.names.map((name, i) =>
+                onlinePlayer(i, name ?? onlineText("onlinePreviousUnnamed")),
+              )
+            : []),
+        ].join(" · ");
+        played.textContent = t("matchPlayed", { played: state.path.length });
+        status.textContent =
+          state.status !== "playing"
+            ? t("match" + state.status)
+            : onlineReplay
+              ? ""
+              : onlineText(
+                  "onlineStatus" +
+                    (onlineSending &&
+                    ["Busy", "Connected"].includes(onlineSnapshot.status)
+                      ? "SendingMove"
+                      : onlineSnapshot.status === "Connected"
+                        ? online.message
+                        : onlineSnapshot.status),
+                );
+      } else if (isMatch()) {
         title.textContent = t("ai") + " · " + t("ai" + match.difficulty);
         goalText.textContent =
           t(match.human === 1 ? "first" : "second") +
@@ -761,6 +1026,27 @@ WorkTimeApp.games.register({
                 ? "matchTurn"
                 : "match" + state.status,
         );
+      } else {
+        title.textContent = t("level", { number: levels.indexOf(level) + 1 });
+        WorkTimeApp.games.paintDetailNumbers(
+          goalText,
+          t(level.vct ? "vctObjective" : "objective", {
+            goal: level.goal,
+          }),
+        );
+        WorkTimeApp.games.paintDetailNumbers(
+          played,
+          t("played", {
+            played: Math.ceil(state.path.length / 2),
+          }),
+        );
+        status.textContent = t(
+          preview || thinking
+            ? "replying"
+            : state.status === "playing"
+              ? "turn"
+              : state.status,
+        );
       }
       thinkingIndicator.dataset.side =
         isMatch() && match.human === 2 ? "black" : "white";
@@ -776,25 +1062,33 @@ WorkTimeApp.games.register({
       ]) {
         control.replaceChildren(WorkTimeApp.games.createIcon(icon));
         const label = node(control, "span", "gomoku-action-label");
-        label.textContent = t(name);
-        control.setAttribute("aria-label", t(name));
+        const text = t(name === "choose" && isOnline() ? "onlineLobby" : name);
+        label.textContent = text;
+        control.setAttribute("aria-label", text);
       }
+      undo.hidden = restart.hidden = isOnline();
       undo.disabled =
         state.path.length <= (isMatch() && match.human === 2 ? 1 : 0);
       next.hidden =
         isMatch() ||
+        isOnline() ||
         state.status !== "won" ||
         !!preview ||
         level === levels.at(-1);
       board.setAttribute(
         "aria-label",
-        isMatch()
-          ? t("ai") + " · " + t(match.human === 1 ? "first" : "second")
-          : t("board"),
+        isOnline()
+          ? t("online")
+          : isMatch()
+            ? t("ai") + " · " + t(match.human === 1 ? "first" : "second")
+            : t("board"),
       );
       board.toggleAttribute("data-replying", !!preview || thinking);
       const displayed = preview ?? state.board;
       const previousBoard = renderedBoard;
+      const blocked =
+        (isOnline() && !canPlayOnline()) ||
+        (isMatch() && (state.path.length % 2) + 1 !== match.human);
       cells.forEach((cell, p) => {
         cell.dataset.stone = displayed[p];
         delete cell.dataset.forbidden;
@@ -823,7 +1117,7 @@ WorkTimeApp.games.register({
             !!displayed[p] ||
               !!preview ||
               thinking ||
-              (isMatch() && (state.path.length % 2) + 1 !== match.human) ||
+              blocked ||
               state.status !== "playing",
           ),
         );
@@ -868,7 +1162,32 @@ WorkTimeApp.games.register({
       { signal },
     );
     document.addEventListener("worktime:languagechange", render, { signal });
-    signal.addEventListener("abort", settle, { once: true });
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (!online) return;
+        if (document.hidden) {
+          online.stop();
+          clearResult();
+        } else if (onlineActive()) {
+          onlineSnapshot = onlineSnapshot && {
+            ...onlineSnapshot,
+            status: "Busy",
+          };
+          void online.refresh();
+        }
+        render();
+      },
+      { signal },
+    );
+    signal.addEventListener(
+      "abort",
+      () => {
+        closeOnline();
+        settle();
+      },
+      { once: true },
+    );
     matchHistory = WorkTimeApp.games.createCompletionHistory({
       root,
       host: catalog.historyHost,
@@ -887,21 +1206,33 @@ WorkTimeApp.games.register({
           group,
           match,
         };
+        online?.stop();
         settle();
-        match = { ...record.config, path: [] };
-        level = { id: "ai", group: "ai" };
-        group = "ai";
+        if (record.config.mode === "online") {
+          onlineReplay = record.config;
+          level = { id: "online", group: "online" };
+          state = rules.createDuel();
+          group = "online";
+        } else {
+          match = { ...record.config, path: [] };
+          level = { id: "ai", group: "ai" };
+          group = "ai";
+        }
       },
       onFrame(path) {
-        state = rules.restoreMatch({ ...match, path });
+        state = onlineReplay
+          ? rules.restoreDuel(path, onlineReplay.forbidden, onlineReplay.human)
+          : rules.restoreMatch({ ...match, path });
         render();
       },
       onExit() {
         ({ state, focus, level, returnLevel, group, match } =
           matchReplaySnapshot);
         matchReplaySnapshot = null;
+        onlineReplay = null;
         renderedBoard = state?.board.slice() ?? null;
         render();
+        void online?.refresh();
         if (level) scheduleAI();
       },
     });
@@ -911,7 +1242,9 @@ WorkTimeApp.games.register({
       before: actions,
       signal,
       records: () =>
-        !level || isMatch() ? null : (save.completionHistory?.[level.id] ?? []),
+        !level || isMatch() || isOnline()
+          ? null
+          : (save.completionHistory?.[level.id] ?? []),
       steps: (path) => Math.ceil(path.length / 2),
       onStart() {
         replaySnapshot = { state, focus };
@@ -943,6 +1276,7 @@ WorkTimeApp.games.register({
         history.pause();
         matchHistory.pause();
         paused = true;
+        online?.stop();
         if (isMatch()) settle();
         else {
           thought?.pause();
@@ -953,9 +1287,18 @@ WorkTimeApp.games.register({
       resume() {
         paused = false;
         thought?.resume();
+        if (online) {
+          onlineSnapshot = onlineSnapshot && {
+            ...onlineSnapshot,
+            status: "Busy",
+          };
+          render();
+          void online.refresh();
+        }
         scheduleAI();
       },
       dispose() {
+        closeOnline();
         catalog.dispose();
         history.dispose();
         matchHistory.dispose();

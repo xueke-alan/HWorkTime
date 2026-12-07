@@ -119,6 +119,7 @@ App.handlers = {
         const pet = App.petDefinition;
         const stage = pet.lifeStage;
         const fate = PocketPetOffline.evolutionFate(pet);
+        const limitReached = fate !== null && PocketPetOffline.evolutionFateChangePrice(fate) === null;
         const canPreview = !pet.stats.is_egg && !pet.stats.is_dead &&
             stage < PetDefinition.LIFE_STAGE.elder;
         const stillCurrent = () => App.petDefinition === pet && pet.lifeStage === stage &&
@@ -132,7 +133,7 @@ App.handlers = {
         const evolutionKey = evolutionPreviewKey(pet, stage);
         const viewedEvolution = () => {
             const current = PocketPetOffline.evolutionFate(pet);
-            if (current?.changed) return current.candidates;
+            if (current?.changes > 0) return current.candidates;
             return getSavedEvolutionPreview(pet, stage);
         };
         const trackPreview = () => {
@@ -217,18 +218,20 @@ App.handlers = {
                 },
                 {
                     _ignore: !canPreview || !fate,
-                    _disable: !getSavedEvolutionPreview(pet, stage) || fate?.changed || App.temp.savingFortune,
-                    name: `<span>${words("Change fate")}</span>${fate?.changed ? ` <small>(${words("Already used")})</small>` : ""}`,
+                    _disable: !getSavedEvolutionPreview(pet, stage) || limitReached || App.temp.savingFortune,
+                    name: `<span>${words("Change fate")}</span>${limitReached ? ` <small>(${words("Limit reached")})</small>` : ""}`,
                     onclick: () => {
                         if (App.temp.savingFortune || !getSavedEvolutionPreview(pet, stage)) return true;
+                        const price = PocketPetOffline.evolutionFateChangePrice(PocketPetOffline.evolutionFate(pet));
+                        if (price === null) return true;
                         const canPresent = trackPreview();
                         return App.displayConfirm(
                             words("Replace this stage's evolution results? Some or all may stay the same."),
                             [
                                 {
-                                    name: words("Change fate ($300)"),
+                                    name: words("Change fate ($◆)").replace("◆", price),
                                     onclick: () => {
-                                        if (checkCurrent()) void App.handlers.change_evolution_fate(pet, stage, canPresent);
+                                        if (checkCurrent()) void App.handlers.change_evolution_fate(pet, stage, canPresent, price);
                                     },
                                 },
                                 { name: "no", class: "back-btn", onclick: () => {} },
@@ -248,7 +251,10 @@ App.handlers = {
                                 PetDefinition.LIFE_STAGE.adult &&
                             App.petDefinition.lifeStage >=
                                 PetDefinition.LIFE_STAGE.adult;
-                        const filter = (friend) => canPreviewWith(friend) && App.canPair(friend, pet);
+                        const filter = (friend) => {
+                            const opposite = PocketPetOffline.oppositeGender(pet.stats.gender);
+                            return !!opposite && canPreviewWith(friend) && friend.stats.gender === opposite;
+                        };
                         if (pet.friends.length && !pet.friends.some(filter)) {
                             return App.displayPopup(words(pet.friends.some(canPreviewWith)
                                 ? "None of your eligible friends meet the gender requirement for an offspring preview."
@@ -290,18 +296,18 @@ App.handlers = {
             backFn,
         );
     },
-    change_evolution_fate: async function (pet, stage, canPresent = () => true) {
+    change_evolution_fate: async function (pet, stage, canPresent = () => true, quotedPrice) {
         if (App.temp.replacingSave || App.temp.savingFortune || App.petDefinition !== pet ||
             pet.lifeStage !== stage || pet.stats.is_dead || !getSavedEvolutionPreview(pet, stage)) return;
         const previous = PocketPetOffline.evolutionFate(pet);
-        if (!previous || previous.changed) return;
-        const price = 300;
+        const price = PocketPetOffline.evolutionFateChangePrice(previous);
+        if (price === null || (quotedPrice !== undefined && quotedPrice !== price)) return;
         if (pet.stats.gold < price) {
             App.displayPopup(App.translateText("Don't have enough money!", { protectExactName: false }));
             return;
         }
 
-        const replacement = PocketPetOffline.drawEvolutionFate(pet, stage, true);
+        const replacement = PocketPetOffline.drawEvolutionFate(pet, stage, previous.changes + 1);
         const storedFate = pet.evolutionFate;
         App.temp.savingFortune = { pet, field: "evolutionFate", previous: storedFate, goldSpent: price, funGained: 0 };
         pet.stats.gold -= price;
@@ -520,12 +526,7 @@ App.handlers = {
         const hasSkillBonus =
             definition.keywords?.includes("skill-job") &&
             App.petDefinition.hasTrait("ambitious");
-        const pay = hasSkillBonus ? Math.round(base * 1.35) : base;
-        if (legacy) return pay;
-        const durationRatio = definition.duration / definition.baseDuration;
-        return Math.round(
-            pay * App.constants.JOB_HOURLY_PAY_MULTIPLIER * durationRatio,
-        );
+        return hasSkillBonus ? Math.round(base * 1.35) : base;
     },
     finalize_work: function (definition) {
         const shift = App.pet.stats.current_rabbit_hole;
@@ -629,26 +630,33 @@ App.handlers = {
                     _ignore: !App.petDefinition.getParents(),
                     name: `stay with parents`,
                     onclick: () => {
-                        const start = App.formatTo12Hours(App.constants.PARENT_DAYCARE_START);
-                        const end = App.formatTo12Hours(App.constants.PARENT_DAYCARE_END);
-                        if (
-                            App.hour < App.constants.PARENT_DAYCARE_START ||
-                            App.hour >= App.constants.PARENT_DAYCARE_END
-                        ) {
-                            return App.displayPopup(
-                                App.formatPetDialog`You can only leave ${App.petDefinition} at their parents house between <b>${start}</b> and <b>${end}</b>`,
-                                4000,
-                            );
-                        }
+                        const showIfUnavailable = (hour) => {
+                            let message;
+                            if (hour < App.constants.PARENT_DAYCARE_START) {
+                                message = "The parents aren't home before 16:00.";
+                            } else if (hour >= App.constants.PARENT_DAYCARE_END) {
+                                message = "Drop-off has ended for today.";
+                            } else {
+                                return false;
+                            }
+                            App.displayConfirm(message, [{
+                                name: App.translateText("Okay", { context: "daycare", protectExactName: false }),
+                                onclick: () => {},
+                            }]);
+                            return true;
+                        };
+                        if (showIfUnavailable(new Date().getHours())) return true;
 
                         App.displayConfirm(
-                            App.formatPetDialog`${App.petDefinition} will be with their parents, who will look after them from <b>${start}</b> to <b>${end}</b>, is that ok?`,
+                            "Drop off your pet now for their parents to look after until 8:00 tomorrow morning",
                             [
                                 {
                                     name: "yes",
                                     onclick: () => {
+                                        const now = new Date();
+                                        if (showIfUnavailable(now.getHours())) return;
                                         App.closeAllDisplays();
-                                        Activities.stayAtParents();
+                                        Activities.stayAtParents(false, PocketPetOffline.daycarePickupAt(now));
                                         App.save();
                                     },
                                 },
@@ -4571,7 +4579,7 @@ App.handlers = {
         const angelSpan = App.constants.SPANS.angel;
 
         let friendsList;
-        const mappedFriendsList = friends.map((friendDef, index) => {
+        const mappedFriendsList = friends.map((friendDef) => {
             const displayName = App.getPetDisplayName(friendDef);
             const name = App.petNameHtml(friendDef) || actionLabel("Unknown");
             const icon = friendDef.getCSprite();
@@ -5050,6 +5058,7 @@ App.handlers = {
                             },
                         },
                         {
+                            _ignore: friendDef.stats.is_player_family,
                             name: actionLabel("unfriend"),
                             onclick: () => {
                                 App.displayConfirm(
@@ -5058,12 +5067,14 @@ App.handlers = {
                                         {
                                             name: "yes",
                                             onclick: () => {
+                                                if (friendDef.stats.is_player_family) return;
+                                                const currentFriends = App.petDefinition.friends;
+                                                const index = currentFriends.indexOf(friendDef);
+                                                if (index === -1) return;
+
+                                                currentFriends.splice(index, 1);
                                                 friendsList.close();
                                                 friendActivitiesList.close();
-                                                App.petDefinition.friends.splice(
-                                                    index,
-                                                    1,
-                                                );
                                                 App.handlers.open_friends_list();
                                             },
                                         },

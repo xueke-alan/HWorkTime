@@ -86,6 +86,15 @@ WorkTimeApp.games.battleshipRules = (() => {
       fleet.every((cells, i) => fits(fleet, i, cells, size))
     );
   }
+  function createChart(size) {
+    return {
+      marks: Array(size * size).fill("water"),
+      sunk: Array(boards.get(size).ships.length).fill(false),
+      hits: 0,
+      shots: 0,
+      last: null,
+    };
+  }
   function initialize(mode, rule, difficulty, boardSize, fleets) {
     return {
       mode,
@@ -99,19 +108,19 @@ WorkTimeApp.games.battleshipRules = (() => {
       winner: null,
       lastShooter: null,
       // Indexed by shooter. These charts contain only information revealed by play.
-      charts: [0, 1].map(() => ({
-        marks: Array(boardSize * boardSize).fill("water"),
-        sunk: Array(boards.get(boardSize).ships.length).fill(false),
-        hits: 0,
-        shots: 0,
-        last: null,
-      })),
+      charts: [createChart(boardSize), createChart(boardSize)],
     };
   }
   function create(mode, rule, difficulty, random = Math.random, size = 10) {
     return initialize(mode, rule, difficulty, size, [
       randomFleet(random, size),
       randomFleet(random, size),
+    ]);
+  }
+  function createOnlinePlacement(size, rule = "single") {
+    return initialize("online", rule, "normal", size, [
+      randomFleet(Math.random, size),
+      [],
     ]);
   }
   function placementCells(state, index, start, vertical) {
@@ -141,48 +150,69 @@ WorkTimeApp.games.battleshipRules = (() => {
     }
     return true;
   }
+  function resolveShot(chart, fleet, p) {
+    const index = fleet.findIndex((ship) => ship.includes(p));
+    if (index < 0) return { result: "miss" };
+    const cells = fleet[index];
+    return cells.every((q) => q === p || chart.marks[q] === "hit")
+      ? { result: "sunk", index, cells }
+      : { result: "hit" };
+  }
+  function applyShot(chart, size, p, { result, index, cells }) {
+    chart.marks[p] = result;
+    chart.last = p;
+    chart.shots++;
+    if (result !== "miss") chart.hits++;
+    if (result === "sunk") {
+      chart.sunk[index] = true;
+      for (const q of cells) chart.marks[q] = "sunk";
+      for (let q = 0; q < chart.marks.length; q++)
+        if (chart.marks[q] === "water" && cells.some((s) => near(s, q, size)))
+          chart.marks[q] = "clear";
+    }
+  }
+  function validShotResult(chart, size, p, answer) {
+    if (!answer || !["miss", "hit", "sunk"].includes(answer.result))
+      return false;
+    if (answer.result !== "sunk") return Object.keys(answer).length === 1;
+    const { index, cells } = answer;
+    const ship = boards.get(size).ships[index];
+    return (
+      Object.keys(answer).length === 3 &&
+      Number.isInteger(index) &&
+      !!ship &&
+      !chart.sunk[index] &&
+      Array.isArray(cells) &&
+      cells.length === ship.length &&
+      cells.includes(p) &&
+      cells.every(
+        (q) => square(q, size) && (q === p || chart.marks[q] === "hit"),
+      ) &&
+      line(cells[0], cells[1] - cells[0] === size, ship.length, size)?.every(
+        (q, i) => cells[i] === q,
+      )
+    );
+  }
   function fire(state, p) {
-    const shooter = state.turn,
-      chart = state.charts[shooter];
+    const shooter = state.turn;
+    const chart = state.charts[shooter];
     if (
       state.phase !== "battle" ||
       !square(p, state.boardSize) ||
       chart.marks[p] !== "water"
     )
       return null;
-    const fleet = state.fleets[1 - shooter],
-      index = fleet.findIndex((ship) => ship.includes(p));
-    let result = index < 0 ? "miss" : "hit";
-    chart.marks[p] = result;
-    chart.last = p;
-    chart.shots++;
+    const shot = resolveShot(chart, state.fleets[1 - shooter], p);
+    applyShot(chart, state.boardSize, p, shot);
     state.path.push(p);
     state.lastShooter = shooter;
-    if (index >= 0) {
-      chart.hits++;
-      const ship = fleet[index];
-      if (ship.every((q) => chart.marks[q] === "hit")) {
-        result = "sunk";
-        chart.sunk[index] = true;
-        for (const q of ship) chart.marks[q] = "sunk";
-        for (let q = 0; q < chart.marks.length; q++)
-          if (
-            chart.marks[q] === "water" &&
-            ship.some((s) => near(s, q, state.boardSize))
-          )
-            chart.marks[q] = "clear";
-      }
-      if (chart.sunk.every(Boolean)) {
-        state.phase = "finished";
-        state.winner = shooter;
-      }
-    }
-    if (
-      state.phase === "battle" &&
-      (state.rule === "single" || result === "miss")
-    )
+    if (chart.sunk.every(Boolean)) {
+      state.phase = "finished";
+      state.winner = shooter;
+    } else if (state.rule === "single" || shot.result === "miss") {
       state.turn = 1 - shooter;
-    return result;
+    }
+    return shot.result;
   }
   function encode(state) {
     const { mode, rule, difficulty, boardSize, fleets, phase, turn, path } =
@@ -262,12 +292,17 @@ WorkTimeApp.games.battleshipRules = (() => {
     boards,
     lengths,
     create,
+    createOnlinePlacement,
     randomFleet,
     validFleet,
     placementCells,
     reposition,
     ready,
     fire,
+    createChart,
+    resolveShot,
+    applyShot,
+    validShotResult,
     choose,
     encode,
     restore,

@@ -922,7 +922,7 @@ async function verifySplitTranslations({ window, evaluate }) {
   await click(/摊位店员/u);
   assert.match(
     confirmText(),
-    /Bread 将担任摊位店员，工作 2\s*小时，报酬为 .*300.*。/su,
+    /Bread 将担任摊位店员，工作 30\s*分钟，报酬为 .*150.*。/su,
   );
   game.closeAllDisplays();
 
@@ -1935,7 +1935,7 @@ async function verifyDynamicDialogTranslations(s, language, open, button) {
     const avatar = wages.querySelector(".persona-avatar");
     assert.equal(avatar.querySelector("[translate=no]").textContent, name);
     assert.ok(avatar.querySelector("c-sprite"));
-    assert.match(wages.textContent, /720/u);
+    assert.match(wages.textContent, /400/u);
     verifyText(wages, "work payout", [name]);
 
     pet.family = [[game.minimalizePetDef(friend), game.minimalizePetDef(pet)]];
@@ -2021,7 +2021,6 @@ async function verifyCareAndGrowthTranslations(s, language, open, button) {
     evolutionMode,
     getNextBirthdayDate,
   } = pet;
-  const { hour } = game;
   const { feed, triggerScriptedState } = game.pet;
   const { birthday, goToFortuneTeller } = activities;
   const stats = { ...pet.stats };
@@ -2107,21 +2106,21 @@ async function verifyCareAndGrowthTranslations(s, language, open, button) {
     }
     game.pet.triggerScriptedState = triggerScriptedState;
 
-    for (const openHours of [false, true]) {
-      await open("open_care_menu");
-      game.hour = game.constants.PARENT_DAYCARE_START - Number(!openHours);
-      await choose(
-        language === "en"
-          ? s.evaluate('ellipsis("stay with parents")')
-          : "stay with parents",
-      );
-      const message = openHours ? dialog() : popup();
-      verifyNames(message, [pet.name], "parents' daycare");
-      assert.deepEqual(
-        [...message.querySelectorAll("b")].map((node) => node.textContent),
-        ["3:00 AM", "6:00 PM"].map(translate),
-      );
+    for (const copy of [
+      "The parents aren't home before 16:00.",
+      "Drop-off has ended for today.",
+      "Drop off your pet now for their parents to look after until 8:00 tomorrow morning",
+    ]) {
+      assertLocalizedUiText(translate(copy), language, "parents' daycare");
     }
+    assertLocalizedUiText(
+      game.translateText("Okay", {
+        context: "daycare",
+        protectExactName: false,
+      }),
+      language,
+      "daycare acknowledgement",
+    );
 
     let parties = 0;
     activities.birthday = () => parties++;
@@ -2191,7 +2190,6 @@ async function verifyCareAndGrowthTranslations(s, language, open, button) {
     Object.assign(pet.stats, stats);
     if (medicine === undefined) delete pet.inventory.food.medicine;
     else pet.inventory.food.medicine = medicine;
-    game.hour = hour;
     Object.assign(game.pet, { feed, triggerScriptedState });
     Object.assign(activities, { birthday, goToFortuneTeller });
     game.closeAllDisplays();
@@ -3014,6 +3012,39 @@ async function verifyFriendActivities(s, language, open, button) {
       "Are you sure you want to unfriend",
     );
     assert.ok(dateDialog().querySelector("c-sprite"));
+
+    friend.stats.is_player_family = true;
+    await choose("yes");
+    assert.deepEqual(player.friends, [friend]);
+
+    await openFriend();
+    await choose("Friend profile");
+    await openFriend();
+    const unfriendLabel = game.translateText("unfriend", {
+      protectExactName: false,
+    });
+    assert.ok(
+      [...game.getCurrentDisplay().querySelectorAll("button")].every(
+        (option) => option.textContent.trim() !== unfriendLabel,
+      ),
+      `${language} shows an unfriend button for a parent`,
+    );
+
+    const parent = s.evaluate(
+      'new PetDefinition({ name: "Parent", sprite: PET_ADULT_CHARACTERS[0] })',
+    );
+    parent.stats.is_player_family = true;
+    friend.stats.is_player_family = false;
+    player.friends = [parent, friend];
+    game.closeAllDisplays();
+    game.handlers.open_friends_list(undefined, (entry) => entry === friend);
+    await wait(0);
+    button(friend.name.replace(/\s+/g, " ")).click();
+    await wait(0);
+    await choose("unfriend");
+    await choose("yes");
+    assert.deepEqual(player.friends, [parent]);
+    player.friends = [friend];
 
     friend.stats.is_ghost = s.evaluate("PetDefinition.GHOST_TYPE.angel");
     friend.stats.player_friendship = 98;
@@ -4894,8 +4925,8 @@ async function verifySchoolAndWorkTranslations() {
         await wait(0);
         const offer = display().querySelector(".surface-stylized");
         assertNamed(offer);
-        assert.ok(text(offer).includes(words("6h")));
-        assert.match(text(offer), /1560/u);
+        assert.ok(text(offer).includes(words("2h")));
+        assert.match(text(offer), /600/u);
       },
     );
   }
@@ -5788,10 +5819,15 @@ async function verifyGenderRules() {
     current.restrictPartnerGender = true;
     assert.equal(App.canPair(partner), false);
     partner.lifeStage = PetDefinition.LIFE_STAGE.adult;
-    for (const [family, message] of [
-      [false, "目前没有符合后代预览性别条件的好友。"],
-      [true, "目前没有符合后代预览条件的好友。"],
+    const incompatible = "目前没有符合后代预览性别条件的好友。";
+    for (const [restricted, gendered, family, message] of [
+      [false, true, false, incompatible],
+      [true, false, false, incompatible],
+      [true, true, false, incompatible],
+      [true, true, true, "目前没有符合后代预览条件的好友。"],
     ]) {
+      current.restrictPartnerGender = restricted;
+      App.settings.genderedPets = gendered;
       partner.stats.is_player_family = family;
       App.handlers.open_fortune_teller();
       const preview = [
@@ -5978,6 +6014,9 @@ async function verifyRandomEvolution() {
   randomAdult.pet.petId = "adult-test";
   randomAdult.pet.evolutionMode = "random";
   randomAdult.pet.stats.gold = 1200;
+  randomAdult.pet.stats.gender = "mars";
+  const [randomAdultFriend] = randomAdult.pet.friends;
+  randomAdultFriend.stats = { ...randomAdultFriend.stats, gender: "venus" };
   let afterPreview, afterChange;
   await session({ media: true, direct: true, data: randomAdult }, async (s) => {
     const { App, Activities, PocketPetOffline } = s.evaluate(
@@ -5994,6 +6033,7 @@ async function verifyRandomEvolution() {
     const otherPartner = new PetDefinition({
       name: "Another friend",
       sprite: partner.sprite,
+      stats: { gender: "venus" },
     });
     pet.addFriend(otherPartner, 90);
     const initial = structuredClone(pet.evolutionFate);
@@ -6122,23 +6162,29 @@ async function verifyRandomEvolution() {
     assert.deepEqual(structuredClone(pet.evolutionFate), initial);
     pocketHost.write = write;
 
+    pet.stats.gold = 199;
+    await App.handlers.change_evolution_fate(pet, pet.lifeStage);
+    assert.equal(pet.stats.gold, 199);
+    assert.deepEqual(structuredClone(pet.evolutionFate), initial);
+    pet.stats.gold = 900;
     pet.traits.push("moneySaver");
-    PocketPetOffline.drawEvolutionFate = () => ({
+    PocketPetOffline.drawEvolutionFate = (_pet, _stage, changes) => ({
       ...pet.evolutionFate,
-      changed: true,
+      changes,
     });
     changeButton(openFortune()).click();
     const accept = App.getCurrentDisplay().querySelector(
       ".buttons-container button",
     );
+    assert.equal(accept.textContent, "修改宿命（200 金币）");
     accept.click();
     await wait(0);
     assert.equal(
       pet.stats.gold,
-      600,
-      "An identical result still costs 300 coins",
+      700,
+      "An identical first result still costs 200 coins",
     );
-    assert.equal(pet.evolutionFate.changed, true);
+    assert.equal(pet.evolutionFate.changes, 1);
     assert.deepEqual(
       Array.from(pet.evolutionFate.candidates),
       initial.candidates,
@@ -6148,13 +6194,20 @@ async function verifyRandomEvolution() {
       6,
       "The new result is shown without a second purchase",
     );
-    const usedButton = changeButton(openFortune());
-    assert.ok(usedButton.disabled);
-    assert.match(usedButton.textContent, /已使用/u);
+    assert.equal(changeButton(openFortune()).disabled, false);
     verifyDirectReplay(openEvolutionPreview);
     assert.deepEqual(reveals[5], reveals[6]);
-    await App.handlers.change_evolution_fate(pet, pet.lifeStage);
-    assert.equal(pet.stats.gold, 600);
+    await App.handlers.change_evolution_fate(
+      pet,
+      pet.lifeStage,
+      undefined,
+      200,
+    );
+    assert.equal(
+      pet.stats.gold,
+      700,
+      "An outdated quote cannot charge a new price",
+    );
     afterChange = structuredClone(s.data);
     assert.equal(App.getPetDefFromParents(pet, partner).sprite, preview);
   });
@@ -6169,36 +6222,89 @@ async function verifyRandomEvolution() {
       );
     },
   );
+  let afterLimit;
+  await session({ media: true, direct: true, data: afterChange }, async (s) => {
+    const { evaluate } = s;
+    const { App, Activities, PocketPetOffline } = evaluate(
+      "({ App, Activities, PocketPetOffline })",
+    );
+    const pet = App.petDefinition;
+    assert.equal(pet.stats.gold, 700);
+    assert.deepEqual(
+      structuredClone(pet.evolutionFate),
+      afterChange.pet.evolutionFate,
+    );
+    assert.deepEqual(
+      structuredClone(pet.fortuneViews),
+      afterChange.pet.fortuneViews,
+    );
+    let played;
+    Activities.goToFortuneTeller = (_partner, candidates) => {
+      played = Array.from(candidates);
+    };
+    const replay = App.handlers
+      .open_fortune_teller()
+      .querySelector("button:not(.back-btn)");
+    assert.match(replay.textContent, /免费重播/u);
+    replay.click();
+    assert.deepEqual(played, afterChange.pet.evolutionFate.candidates);
+    assert.equal(App.getCurrentDisplay(), undefined);
+    assert.equal(pet.stats.gold, 700);
+
+    for (const changed of [false, true]) {
+      const older = structuredClone(afterChange);
+      const { stage, candidates } = older.pet.evolutionFate;
+      older.pet.evolutionFate = { stage, candidates, changed };
+      const migrated = await PocketPetOffline.restore(older, now, {
+        offline: false,
+      });
+      assert.deepEqual(structuredClone(migrated.pet.evolutionFate), {
+        stage,
+        candidates,
+        changes: Number(changed),
+      });
+      assert.equal(
+        PocketPetOffline.evolutionFateChangePrice(migrated.pet.evolutionFate),
+        changed ? 400 : 200,
+      );
+    }
+
+    pet.stats.gold = 100_000;
+    for (const [index, price] of [
+      400, 800, 1600, 3200, 6400, 12800, 25600,
+    ].entries()) {
+      const before = pet.stats.gold;
+      const button = changeButton(App.handlers.open_fortune_teller());
+      assert.equal(button.disabled, false);
+      button.click();
+      const accept = App.getCurrentDisplay().querySelector(
+        ".buttons-container button",
+      );
+      assert.equal(accept.textContent, `修改宿命（${price} 金币）`);
+      accept.click();
+      await wait(0);
+      assert.equal(pet.stats.gold, before - price);
+      assert.equal(pet.evolutionFate.changes, index + 2);
+      assert.deepEqual(played, Array.from(pet.evolutionFate.candidates));
+    }
+    const usedButton = changeButton(App.handlers.open_fortune_teller());
+    assert.ok(usedButton.disabled);
+    assert.match(usedButton.textContent, /已达次数上限/u);
+    await App.handlers.change_evolution_fate(pet, pet.lifeStage);
+    assert.equal(pet.stats.gold, 49_200);
+    assert.equal(pet.evolutionFate.changes, 8);
+    afterLimit = structuredClone(s.data);
+  });
   await session(
-    { media: true, direct: true, data: afterChange },
+    { media: true, direct: true, data: afterLimit },
     ({ evaluate }) => {
-      const { App, Activities } = evaluate("({ App, Activities })");
-      const pet = App.petDefinition;
-      assert.equal(pet.stats.gold, 600);
-      assert.deepEqual(
-        structuredClone(pet.evolutionFate),
-        afterChange.pet.evolutionFate,
-      );
-      assert.deepEqual(
-        structuredClone(pet.fortuneViews),
-        afterChange.pet.fortuneViews,
-      );
-      let played;
-      Activities.goToFortuneTeller = (_partner, candidates) => {
-        played = Array.from(candidates);
-      };
-      const replay = App.handlers
-        .open_fortune_teller()
-        .querySelector("button:not(.back-btn)");
-      assert.match(replay.textContent, /免费重播/u);
-      replay.click();
-      assert.deepEqual(played, afterChange.pet.evolutionFate.candidates);
-      assert.equal(App.getCurrentDisplay(), undefined);
-      assert.equal(pet.stats.gold, 600);
+      const App = evaluate("App");
+      assert.equal(App.petDefinition.evolutionFate.changes, 8);
+      assert.ok(changeButton(App.handlers.open_fortune_teller()).disabled);
     },
   );
 
-  const young = savedPet(now, { current_care: 2, gold: 200 });
+  const young = savedPet(now, { current_care: 2, gold: 300 });
   young.settings.skillsAffectingEvolution = false;
   Object.assign(young.pet, {
     petId: "baby-test",
@@ -6229,14 +6335,17 @@ async function verifyRandomEvolution() {
       };
       revealNext().click();
       await wait(0);
-      assert.equal(pet.stats.gold, 100);
+      assert.equal(pet.stats.gold, 200);
+      await App.handlers.change_evolution_fate(pet, pet.lifeStage);
+      assert.equal(pet.evolutionFate.changes, 1);
+      forecast.pet.evolutionFate = structuredClone(pet.evolutionFate);
       const dead = structuredClone(young);
       dead.pet.birthday = now - 10 * 86_400_000;
       dead.pet.stats.is_dead = true;
       const changed = model.drawEvolutionFate(
         dead.pet,
         PetDefinition.LIFE_STAGE.baby,
-        true,
+        1,
       );
       dead.pet.evolutionFate = structuredClone(changed);
       for (const automaticAging of [false, true]) {
@@ -6282,10 +6391,7 @@ async function verifyRandomEvolution() {
           assert.match(revealNext().textContent, /100/u);
           App.closeAllDisplays();
         }
-        assert.equal(
-          pet.evolutionFate?.changed,
-          step === 3 ? undefined : false,
-        );
+        assert.equal(pet.evolutionFate?.changes, step === 3 ? undefined : 0);
       }
       assert.equal(pet.lifeStage, PetDefinition.LIFE_STAGE.elder);
     },
@@ -6384,7 +6490,7 @@ async function verifyEvolutionContinuity() {
     const firstBranch = model.drawEvolutionFate(
       neglected.pet,
       model.lifeStages.baby,
-      false,
+      0,
     ).candidates[0];
     const afterBirthday = await model.restore(neglected, now + 2000);
     assert.equal(afterBirthday.pet.stats.current_care, 1);
@@ -6647,6 +6753,113 @@ async function verifyLocalizedNames() {
   }
 }
 
+async function verifyOvernightDaycare() {
+  const at = (hour, minute) => new Date(2026, 11, 4, hour, minute).getTime();
+  const pickup = new Date(2026, 11, 5, 8).getTime();
+  const clock = { now: at(15, 59) };
+  const data = savedPet(clock.now);
+  data.pet.friends = [
+    {
+      name: "Family",
+      sprite: data.pet.sprite,
+      stats: { is_player_family: true },
+    },
+  ];
+  let overnight;
+
+  await session({ media: true, data, clock }, async (s) => {
+    const game = s.evaluate("App");
+    const stats = game.pet.stats;
+    const display = () => game.getCurrentDisplay();
+    const text = () =>
+      display().querySelector(".surface-stylized").textContent.trim();
+    const buttons = () => [
+      ...display().querySelectorAll(".buttons-container button"),
+    ];
+    const showDropoff = async (time) => {
+      game.closeAllDisplays();
+      clock.now = time;
+      game.handlers.open_care_menu();
+      await wait(0);
+      const parentButton = [...display().querySelectorAll("button")].find(
+        (entry) => entry.textContent.trim() === "托父母照看",
+      );
+      assert.ok(parentButton);
+      parentButton.click();
+      await wait(0);
+    };
+    const assertDialog = (message, labels) => {
+      assert.equal(text(), message);
+      assert.deepEqual(
+        buttons().map((entry) => entry.textContent.trim()),
+        labels,
+      );
+    };
+
+    await showDropoff(at(15, 59));
+    assertDialog("父母16:00之前不在家。", ["好的"]);
+    const unavailable = display();
+    buttons()[0].click();
+    assert.equal(unavailable.isConnected, false);
+
+    const confirmation = "现在送去父母家，由父母照看到明天 8:00";
+    await showDropoff(at(16, 0));
+    assertDialog(confirmation, ["是", "否"]);
+    buttons()[0].click();
+    await wait(0);
+    assert.equal(game.currentScene, game.scene.parentsHome);
+    assert.equal(s.data.pet.stats.parent_care_until, pickup);
+    assert.equal(s.data.pet.stats.is_at_parents, true);
+
+    game.gameplayControlsOverwrite();
+    buttons()[0].click();
+    await wait(0);
+    assert.equal(game.currentScene, game.scene.home);
+    assert.equal(s.data.pet.stats.parent_care_until, null);
+    assert.equal(s.data.pet.stats.is_at_parents, false);
+
+    await showDropoff(at(17, 59));
+    assertDialog(confirmation, ["是", "否"]);
+    clock.now = at(18, 0);
+    buttons()[0].click();
+    await wait(0);
+    assertDialog("今天的送托时间已结束。", ["好的"]);
+    assert.equal(stats.is_at_parents, false);
+
+    await showDropoff(at(18, 0));
+    assertDialog("今天的送托时间已结束。", ["好的"]);
+    await showDropoff(at(17, 59));
+    buttons()[0].click();
+    await wait(0);
+    overnight = structuredClone(s.data);
+  });
+
+  clock.now = pickup - 1000;
+  await session({ media: true, data: overnight, clock }, async (s) => {
+    const game = s.evaluate("App");
+    assert.equal(game.currentScene, game.scene.parentsHome);
+    assert.equal(game.pet.stats.parent_care_until, pickup);
+
+    game.closeAllDisplays();
+    game.gameplayControlsOverwrite();
+    const earlyPickup = game.getCurrentDisplay();
+    game.fpsLastTime = clock.now;
+    clock.now = pickup;
+    game.onFrameUpdate(game.lastTime + 20);
+    await wait(0);
+    assert.equal(game.currentScene, game.scene.home);
+    assert.equal(earlyPickup.isConnected, false);
+    assert.equal(s.data.pet.stats.parent_care_until, null);
+    assert.equal(s.data.pet.stats.is_at_parents, false);
+
+    const legacy = savedPet(at(17, 0), { is_at_parents: true });
+    await game.loadFromJson(legacy, []);
+    assert.equal(s.data.last_time, pickup);
+    assert.equal(s.data.pet.stats.is_at_parents, false);
+    assert.equal(s.data.pet.stats.parent_care_until, null);
+  });
+}
+
 async function verifyOfflineRestore() {
   const model = loadOfflinePet();
   const dusk = new Date(2026, 11, 4, 21).getTime();
@@ -6697,11 +6910,45 @@ async function verifyOfflineRestore() {
   daycare.pet.traits = ["lightEater", "chill"];
   const beforePickup = await model.restore(daycare, pickup - 500);
   assert.equal(beforePickup.pet.stats.is_at_parents, true);
+  assert.equal(beforePickup.pet.stats.parent_care_until, pickup);
   closeTo(beforePickup.pet.stats.current_hunger, 80.2);
   const afterPickup = await model.restore(daycare, pickup);
   assert.equal(afterPickup.pet.stats.is_at_parents, false);
+  assert.equal(afterPickup.pet.stats.parent_care_until, null);
   closeTo(afterPickup.pet.stats.current_hunger, 79.7);
   closeTo(afterPickup.pet.stats.current_fun, 59.4);
+
+  const midnight = new Date(2026, 11, 5).getTime();
+  const morning = new Date(2026, 11, 5, 8).getTime();
+  const overnightStats = {
+    is_at_parents: true,
+    parent_care_until: morning,
+    hunger_depletion_rate: 4,
+    fun_depletion_rate: 8,
+  };
+  const atMidnight = await model.restore(
+    savedPet(midnight - 500, overnightStats),
+    midnight,
+  );
+  assert.equal(atMidnight.pet.stats.is_at_parents, true);
+  closeTo(atMidnight.pet.stats.current_hunger, 80.4);
+  closeTo(atMidnight.pet.stats.current_fun, 60.8);
+
+  const overnight = savedPet(morning - 1000, overnightStats);
+  const stillAtParents = await model.restore(overnight, morning - 1);
+  assert.equal(stillAtParents.pet.stats.is_at_parents, true);
+  assert.equal(stillAtParents.pet.stats.parent_care_until, morning);
+  const backHome = await model.restore(overnight, morning);
+  assert.equal(backHome.pet.stats.is_at_parents, false);
+  closeTo(backHome.pet.stats.current_hunger, 79.4);
+  closeTo(backHome.pet.stats.current_fun, 58.8);
+
+  const justBeforePickup = savedPet(morning - 1, overnightStats);
+  for (const offline of [true, false]) {
+    const expired = await model.restore(justBeforePickup, morning, { offline });
+    assert.equal(expired.pet.stats.is_at_parents, false);
+    assert.equal(expired.pet.stats.parent_care_until, null);
+  }
 
   const day = 86_400_000;
   const young = savedPet(dusk);
@@ -7343,11 +7590,11 @@ async function verifyEconomyBalance() {
       App.petDefinition.hasTrait = () => false;
       assert.deepEqual(
         Array.from(jobs, (job) => App.handlers.getJobPay(job)),
-        [300, 720, 1560, 2400],
+        [150, 400, 600, 900],
       );
       assert.deepEqual(
         Array.from(jobs, (job) => job.duration / App.constants.ONE_MINUTE),
-        [120, 240, 360, 600],
+        [30, 60, 120, 360],
       );
       const stand = jobs.find((job) => job.name === "Stand Work");
       const office = jobs.find((job) => job.name === "Office Work");
@@ -7365,7 +7612,7 @@ async function verifyEconomyBalance() {
       App.handlers.open_works_list();
       cards.find((card) => card.name.includes("Office Worker")).onclick();
       choices[0].onclick();
-      assert.equal(stats.current_rabbit_hole.agreedPay, 720);
+      assert.equal(stats.current_rabbit_hole.agreedPay, 400);
       assert.equal(
         stats.current_rabbit_hole.endTime,
         clock.now + office.duration,
@@ -7377,29 +7624,29 @@ async function verifyEconomyBalance() {
       };
       App.fadeScreen = ({ middleFn }) => middleFn();
       finishShift();
-      assert.equal(stats.gold, 1970);
+      assert.equal(stats.gold, 1650);
       assert.equal(stats.current_rabbit_hole.name, false);
 
       App.petDefinition.hasTrait = (trait) => trait === "ambitious";
-      assert.equal(App.handlers.getJobPay(teacher), 2107);
+      assert.equal(App.handlers.getJobPay(teacher), 810);
       stats.current_rabbit_hole = { name: teacher.name };
       finishShift();
-      assert.equal(stats.gold, 2274);
+      assert.equal(stats.gold, 1954);
 
       App.petDefinition.hasTrait = () => false;
       stats.current_rabbit_hole = { name: stand.name };
       finishShift();
-      assert.equal(stats.gold, 2349);
-      stats.current_rabbit_hole = { name: office.name, agreedPay: 225 };
+      assert.equal(stats.gold, 2029);
+      stats.current_rabbit_hole = { name: office.name, agreedPay: 180 };
       finishShift();
-      assert.equal(stats.gold, 2574);
+      assert.equal(stats.gold, 2209);
       stats.current_rabbit_hole = { name: office.name, agreedPay: 1350 };
       finishShift();
-      assert.equal(stats.gold, 3924);
+      assert.equal(stats.gold, 3559);
 
       stats.current_rabbit_hole = {
         name: office.name,
-        agreedPay: 720,
+        agreedPay: 400,
         endTime: clock.now + 10_000,
       };
       App.toggleGameplayControls = (_enabled, onStatus) => onStatus?.();
@@ -7407,7 +7654,7 @@ async function verifyEconomyBalance() {
       App.gameplayControlsOverwrite?.();
       assert.equal(choices[0].name, "end early");
       choices[0].onclick();
-      assert.equal(stats.gold, 3924);
+      assert.equal(stats.gold, 3559);
       assert.equal(stats.current_rabbit_hole.name, false);
 
       App.displaySlider = (entries) => {
@@ -7807,6 +8054,7 @@ async function main() {
   for (const file of ["language.js", "src/OfflinePet.js"])
     assert(installedFiles.has(`${directory}/${file}`), file);
   await verifyOfflineRestore();
+  await verifyOvernightDaycare();
   await verifyGenderRules();
   await verifyPendingLetter();
   await verifyRestoreHandoff();

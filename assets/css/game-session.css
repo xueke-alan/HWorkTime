@@ -474,3 +474,201 @@ span.poker-card,
   bottom: 0.22em;
   transform: rotate(180deg);
 }
+
+.sea-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.sea-online {
+  display: grid;
+  container-type: inline-size;
+  min-width: 0;
+  gap: 0.85rem;
+}
+.sea-online :is(h3, p) {
+  margin: 0;
+}
+.sea-room-panel,
+.sea-resume-card {
+  display: grid;
+  justify-items: start;
+  gap: 0.65rem;
+  min-width: 0;
+  padding: clamp(0.75rem, 2.3cqw, 1rem);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--paper);
+}
+.sea-resume-card {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  background: color-mix(in srgb, var(--accent) 5%, var(--paper));
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--line));
+}
+.sea-resume-card h3 {
+  font-size: 1rem;
+}
+.sea-resume-card > p {
+  grid-column: 1;
+  overflow-wrap: anywhere;
+}
+.sea-resume-card > button {
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  align-self: center;
+}
+.sea-room-code,
+.sea-resume-room {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.sea-room-code {
+  font-size: 1.25rem;
+}
+.sea-online .game-button.sea-room-primary {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  background: var(--accent-light);
+  color: var(--ink);
+}
+.sea-online .sea-room-join input {
+  width: 7ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.sea-room-panel .sea-room-status {
+  color: var(--muted);
+}
+.sea-folder-group {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.sea-folder-group legend {
+  margin-block-end: 0.5rem;
+  padding: 0;
+}
+.sea-folder-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: 8px;
+}
+.sea-online .sea-folder-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(46%);
+  align-items: start;
+  gap: 5px 10px;
+  padding: 12px 14px;
+  color: var(--ink);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.sea-folder-card:has(.sea-folder-radio:checked) {
+  border-color: color-mix(in srgb, var(--ui-accent) 60%, var(--line));
+  background: color-mix(in srgb, var(--ui-accent) 10%, var(--paper));
+}
+.sea-folder-card:has(.sea-folder-radio:focus-visible) {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+.sea-folder-card:has(.sea-folder-radio:disabled) {
+  cursor: default;
+}
+.sea-folder-radio {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  clip-path: inset(50%);
+}
+.sea-folder-title {
+  grid-area: 1 / 1;
+  font-size: 14px;
+  line-height: 20px;
+}
+.sea-folder-details {
+  grid-area: 2 / 1;
+  display: grid;
+  gap: 3px;
+  color: var(--ui-muted, var(--muted));
+  font-size: 12px;
+  line-height: 1.5;
+}
+.sea-folder-choice {
+  grid-area: 1 / 2;
+  justify-self: end;
+  width: 20px;
+  height: 20px;
+  color: var(--ui-muted, var(--muted));
+}
+.sea-folder-choice circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.sea-folder-choice use,
+.sea-folder-radio:checked ~ .sea-folder-choice circle {
+  display: none;
+}
+.sea-folder-radio:checked ~ .sea-folder-choice use {
+  display: inline;
+  color: var(--ui-accent);
+}
+.sea-folder-card .online-server-status {
+  grid-area: 2 / 2;
+  place-self: end;
+}
+@container (max-width: 24rem) {
+  .sea-resume-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sea-resume-card > button {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
+.sea-online [hidden] {
+  display: none;
+}
+.sea-online label:not(.sea-folder-card) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+.sea-online input:not([type="radio"]) {
+  max-width: 100%;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--sea-line, var(--line));
+  border-radius: 0.35rem;
+}
+.sea-online output {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.sea-online-players {
+  overflow-wrap: anywhere;
+}
+.sea-online-diagnostics summary {
+  cursor: pointer;
+}
+.sea-online-diagnostics {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+}
+.sea-online-diagnostics summary ~ * {
+  margin-block-start: 0.5rem;
+}
+.sea-online-diagnostics output {
+  display: block;
+}
+.sea-online-diagnostics .sea-notice:empty {
+  margin: 0;
+}

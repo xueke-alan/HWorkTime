@@ -15,6 +15,25 @@ interface Preferences {
   overtimeApplicationEnabled?: boolean;
   language?: string;
 }
+interface OnlineFolderLobby {
+  ownId: string | null;
+  directories: Array<{
+    id: string;
+    label: string;
+    address?: string;
+    nickname?: string;
+    directory: FileSystemDirectoryHandle;
+  }>;
+  nickname?: string;
+  nicknamePublishFailed?: boolean;
+}
+type PageSettingsTab = "online" | "general" | "pets";
+interface AuthorizedOnlineServer {
+  address: string;
+  directory: FileSystemDirectoryHandle;
+  nickname: string;
+  label: string;
+}
 interface SaveResult {
   persisted: boolean;
   pending?: boolean;
@@ -94,8 +113,9 @@ declare global {
         ): Promise<boolean>;
       };
       selectSettingsTab?: (id: string) => void | Promise<boolean>;
+      selectPageSettingsTab?: (tab: PageSettingsTab) => void | Promise<boolean>;
       openPageSettingsTab?: (
-        moreTab?: "general" | "pets",
+        moreTab?: PageSettingsTab,
         onOpen?: () => void,
       ) => void | Promise<boolean>;
       openZooRanch?: () => Promise<void>;
@@ -211,8 +231,43 @@ declare global {
         withLocalFiles<T>(
           action: (root: FileSystemDirectoryHandle) => Promise<T>,
         ): Promise<T | null>;
-        readonly state: { status: string; busy: boolean; revision: number };
+        ensureOnlineServer(retry?: boolean): Promise<OnlineFolderLobby | null>;
+        readonly state: {
+          name: string;
+          status: string;
+          busy: boolean;
+          revision: number;
+        };
         subscribe(listener: () => void): () => void;
+      };
+      sharedFolderTransport: {
+        supported(): boolean;
+        normalizeNickname(value?: string): string;
+        readLobby(): Promise<OnlineFolderLobby>;
+        saveNickname(value: string): Promise<OnlineFolderLobby>;
+        serverAddress(value: string): { address: string; path: string } | null;
+        serverStatus(
+          directory: FileSystemDirectoryHandle,
+        ): Promise<"Available" | "Paused" | "Permission" | "Unavailable">;
+        readServerNickname(
+          directory: FileSystemDirectoryHandle,
+        ): Promise<string>;
+        prepareServerPicker(
+          address: string,
+          instructions: string,
+        ): Promise<FileSystemDirectoryHandle | null>;
+        authorizeServer(
+          address: string,
+          startIn?: FileSystemDirectoryHandle,
+        ): Promise<AuthorizedOnlineServer>;
+        saveServer(
+          server: AuthorizedOnlineServer,
+          name: string,
+        ): Promise<OnlineFolderLobby>;
+        renameDirectory(id: string, name: string): Promise<OnlineFolderLobby>;
+        ownPaused(): Promise<boolean | null>;
+        setOwnPaused(paused: boolean): Promise<boolean>;
+        removeDirectory(id: string): Promise<OnlineFolderLobby>;
       };
       gameArchive: {
         achievements(id: string): {

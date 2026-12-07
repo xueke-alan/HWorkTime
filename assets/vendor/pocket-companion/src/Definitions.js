@@ -1,6 +1,6 @@
 App.definitions = (() => {
     const _ls = PetDefinition.LIFE_STAGE;
-    const { ONE_HOUR } = App.constants;
+    const { ONE_HOUR, ONE_MINUTE } = App.constants;
     return  {
         /* ICONS */
         icons: {
@@ -3406,11 +3406,11 @@ App.definitions = (() => {
             {
                 name: 'Stand Work',
                 label: 'Stand Worker',
-                duration: 2 * ONE_HOUR,
+                duration: 30 * ONE_MINUTE,
                 isNew: false,
                 type: 'job',
-                payAmount: 75,
-                baseDuration: ONE_HOUR,
+                payAmount: 150,
+                previousPayAmount: 75,
                 onVisualize: Activities.standWork,
                 onEnd: function(){
                     App.handlers.finalize_work(this);
@@ -3419,11 +3419,10 @@ App.definitions = (() => {
             {
                 name: 'Office Work',
                 label: 'Office Worker',
-                duration: 4 * ONE_HOUR,
+                duration: ONE_HOUR,
                 isNew: false,
                 type: 'job',
-                payAmount: 225,
-                baseDuration: 2.5 * ONE_HOUR,
+                payAmount: 400,
                 previousPayAmount: 100,
                 onVisualize: Activities.officeWork,
                 onEnd: function(){
@@ -3434,14 +3433,13 @@ App.definitions = (() => {
                 name: 'school_teacher',
                 label: 'School Teacher',
                 condition: () => App.pet.stats.current_logic >= 80,
-                duration: 6 * ONE_HOUR,
+                duration: 2 * ONE_HOUR,
                 icons: ['special:logic'],
                 keywords: ['skill-job'],
                 skillDescription: 'Requires high <b>Logic</b> skill',
                 isNew: false,
                 type: 'job',
-                payAmount: 325,
-                baseDuration: 2.5 * ONE_HOUR,
+                payAmount: 600,
                 previousPayAmount: 225,
                 onVisualize: Activities.teacherClassroomWork,
                 onEnd: function(){
@@ -3452,14 +3450,13 @@ App.definitions = (() => {
                 name: 'body_builder',
                 label: 'Body Builder',
                 condition: () => App.pet.stats.current_endurance >= 80,
-                duration: 10 * ONE_HOUR,
+                duration: 6 * ONE_HOUR,
                 icons: ['special:endurance'],
                 keywords: ['skill-job'],
                 skillDescription: 'Requires high <b>Endurance</b> skill',
                 isNew: false,
                 type: 'job',
-                payAmount: 270,
-                baseDuration: 2.25 * ONE_HOUR,
+                payAmount: 900,
                 previousPayAmount: 200,
                 onVisualize: Activities.bodyBuilderWork,
                 onEnd: function(){

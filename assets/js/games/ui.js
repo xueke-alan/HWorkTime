@@ -218,6 +218,18 @@ WorkTimeApp.games.matchRecordTitle = function (id, record, date) {
   const t = (name, params) =>
     WorkTimeApp.i18n.t("games.history." + name, params);
   const config = record.config;
+  if (id === "game-gomoku" && config.mode === "online") {
+    const gomoku = (name) => WorkTimeApp.i18n.t("games.gomoku." + name);
+    const detail = [
+      gomoku("online"),
+      gomoku(config.forbidden ? "forbidden" : "freestyle"),
+      gomoku(config.human === 1 ? "black" : "white"),
+    ].join(" · ");
+    const result = record.winner
+      ? t(record.winner === config.human ? "victory" : "defeat")
+      : gomoku("draw");
+    return t("matchRecord", { date, detail, result });
+  }
   if (id === "game-chess" || id === "game-connect-four") {
     const detail = WorkTimeApp.i18n.t("games.chess." + config.difficulty);
     const result = record.winner

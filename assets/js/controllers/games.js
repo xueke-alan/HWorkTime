@@ -237,6 +237,7 @@ WorkTimeApp.ui.createGamesController = function ({
     },
     onChange(value) {
       state = value;
+      syncUsage();
       if (state === "closing") setLoading(null);
       if (state === "closed" && !disposed) {
         if (instance) finishExit();
@@ -257,6 +258,15 @@ WorkTimeApp.ui.createGamesController = function ({
       console.error("Game lifecycle: " + name, error);
     }
   }
+  function syncUsage() {
+    const active =
+      !disposed &&
+      instance &&
+      (miniId
+        ? !miniHost.hidden && canLaunchMini()
+        : state === "open" && !viewport.hidden);
+    WorkTimeApp.services.usageStats?.setGame(active ? currentId : null);
+  }
   function setLoading(id) {
     if (id === loadingId) return;
     loadingId = id;
@@ -270,6 +280,7 @@ WorkTimeApp.ui.createGamesController = function ({
     abort = null;
     call("dispose");
     instance = null;
+    syncUsage();
     currentId = null;
     miniId = null;
     miniPaused = true;
@@ -389,6 +400,7 @@ WorkTimeApp.ui.createGamesController = function ({
   function syncMiniVisibility() {
     if (!miniId || disposed) return;
     const visible = miniIsVisible();
+    syncUsage();
     if (loadingId && !canLaunchMini()) {
       releaseGame();
       refreshIdleCover();
@@ -467,6 +479,7 @@ WorkTimeApp.ui.createGamesController = function ({
       abort?.abort();
       call("dispose");
       instance = null;
+      syncUsage();
       miniContent.replaceChildren();
       miniToolbar.hidden = false;
       const message = document.createElement("p");
@@ -554,6 +567,7 @@ WorkTimeApp.ui.createGamesController = function ({
         }
         notifySize();
         call(document.hidden ? "pause" : "resume");
+        syncUsage();
       } catch (error) {
         console.error("Game startup failed", error);
         releaseGame();
@@ -604,6 +618,7 @@ WorkTimeApp.ui.createGamesController = function ({
   }
   function exit() {
     if (disposed || state === "closed" || state === "closing") return;
+    WorkTimeApp.services.usageStats?.setGame(null);
     loadGeneration++;
     // Pausing or aborting the game can redraw the board. Keep the painted
     // game size and in-flight effects until the frame is transparent.
@@ -729,7 +744,7 @@ WorkTimeApp.ui.createGamesController = function ({
   events.listen(
     workspace,
     "worktime:workspaceexpansionchange",
-    refreshIdleCover,
+    refreshSurfaces,
   );
   const unlistenHover = compat.listen(hoverDevice, refreshIdleCover);
   events.listen(exitButton, "mousedown", (event) => {

@@ -14,6 +14,7 @@ globalThis.PocketPetOffline = (() => {
   const STEP = 500;
   const MAX_TIME = 7 * 24 * HOUR;
   const BATCH = 16384;
+  const MAX_FATE_CHANGES = 8;
   const genderVersion = 2;
   const birthGenders = ["mars", "venus"];
   const petGenders = ["genderless", ...birthGenders, "transgender", "venus-mars"];
@@ -30,7 +31,7 @@ globalThis.PocketPetOffline = (() => {
   const evolutionPools = characters.map((group) => [...group]);
   const stageNames = Object.keys(lifeStages);
   const sleepHours = { start: 21, end: 8 };
-  const daycareHours = { start: 3, end: 18 };
+  const daycareHours = { start: 16, end: 18, pickup: 8 };
   const skills = {
     bounds: 30,
     ratings: { endurance: 1, logic: 2, expression: 3 },
@@ -314,6 +315,7 @@ globalThis.PocketPetOffline = (() => {
         is_egg: false,
         is_player_family: false,
         is_at_parents: false,
+        parent_care_until: null,
         is_dead: false,
         is_at_vacation: false,
         current_want: {
@@ -410,21 +412,30 @@ globalThis.PocketPetOffline = (() => {
     const current = pet.evolutionFate;
     const pool = evolutionPools[stages.indexOf(stage) + 1];
     const count = stage === lifeStages.adult ? 1 : 3;
-    if (current?.stage === stage && typeof current.changed === "boolean" &&
+    if (current?.stage === stage &&
         Array.isArray(current.candidates) && current.candidates.length === count &&
         new Set(current.candidates).size === count && current.candidates.every((sprite) => pool.includes(sprite))) {
-      return current;
+      if (Number.isInteger(current.changes) && current.changes >= 0 && current.changes <= MAX_FATE_CHANGES) return current;
+      if (typeof current.changed === "boolean") {
+        return { stage, changes: Number(current.changed), candidates: current.candidates };
+      }
     }
-    return drawEvolutionFate(pet, stage, false);
+    return drawEvolutionFate(pet, stage, 0);
   }
 
-  function drawEvolutionFate(pet, stage, changed) {
+  function evolutionFateChangePrice(fate) {
+    return fate && fate.changes < MAX_FATE_CHANGES ? 200 * 2 ** fate.changes : null;
+  }
+
+  function drawEvolutionFate(pet, stage, changes) {
+    // Keep the original draws for unchanged and once-changed saves.
+    const draw = changes <= 1 ? Boolean(changes) : changes;
     return {
       stage,
-      changed,
+      changes,
       candidates: sampleEvolution(
         stages.indexOf(stage) + 1, stage === lifeStages.adult ? 1 : 3,
-        JSON.stringify(["evolution-v1", pet.petId, stage, changed]),
+        JSON.stringify(["evolution-v1", pet.petId, stage, draw]),
       ),
     };
   }
@@ -596,8 +607,25 @@ globalThis.PocketPetOffline = (() => {
     return start <= end ? hour >= start && hour < end : hour >= start || hour < end;
   }
 
-  function daycareEnded(hour) {
-    return hour < daycareHours.start || hour >= daycareHours.end;
+  function daycarePickupAt(date) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1, daycareHours.pickup).getTime();
+  }
+
+  function restoreDaycareDeadline(stats, savedAt) {
+    if (!stats.is_at_parents) return null;
+    const until = stats.parent_care_until;
+    if (Number.isSafeInteger(until) && until > 0) return until;
+    // An old save only recorded whether the pet was at the parents' house.
+    return Number.isSafeInteger(savedAt) && savedAt > 0
+      ? new Date(savedAt).setHours(daycareHours.end, 0, 0, 0)
+      : null;
+  }
+
+  function endDaycareIfDue(stats, now, leftDaycare) {
+    if (!stats.is_at_parents || (stats.parent_care_until != null && now < stats.parent_care_until)) return;
+    leftDaycare?.();
+    stats.is_at_parents = false;
+    stats.parent_care_until = null;
   }
 
   const needs = ["current_health", "current_fun", "current_hunger", "current_cleanliness"];
@@ -614,7 +642,7 @@ globalThis.PocketPetOffline = (() => {
 
   // Update only model data. Online play can attach activity callbacks for the current step.
   function step(stats, hasTrait, stage, hour, {
-    offline, offset, atHome, useToilet, leftDaycare, afterNeeds,
+    now, offline, offset, atHome, useToilet, leftDaycare, afterNeeds,
   }) {
     if (stats.is_dead) return null;
     const offlineNight = offline && isSleepHour(hour, offset);
@@ -624,11 +652,8 @@ globalThis.PocketPetOffline = (() => {
     if (stage === lifeStages.baby) multiplier *= 1.65;
     if (stage === lifeStages.child) multiplier *= 1.46;
     if (stage === lifeStages.teen) multiplier *= 1.3;
-    if (stats.is_at_parents && daycareEnded(hour)) {
-      leftDaycare?.();
-      stats.is_at_parents = false;
-    }
-    if ((!offlineNight && stats.is_at_parents) || stats.is_at_vacation)
+    endDaycareIfDue(stats, now, leftDaycare);
+    if (stats.is_at_parents || stats.is_at_vacation)
       multiplier = -0.1;
 
     let hunger = stats.hunger_depletion_rate * multiplier;
@@ -778,6 +803,7 @@ globalThis.PocketPetOffline = (() => {
     const stats = pet.stats = Object.assign(createStats(savedAt || asOf, seededRandom(identity)), {
       is_egg: true,
     }, pet.stats);
+    stats.parent_care_until = restoreDaycareDeadline(stats, savedAt);
     syncEvolutionFate(pet);
     let stage = getLifeStage(pet.sprite);
     let birthday = settings.automaticAging && !stats.is_egg && nextBirthday(stage, pet.birthday);
@@ -805,11 +831,13 @@ globalThis.PocketPetOffline = (() => {
         const time = savedAt + i * STEP;
         if (birthday && birthday < time) advanceGrowth(time);
         localTime.setTime(time);
+        context.now = time;
         step(stats, hasTrait, stage, localTime.getHours(), context);
         if (yieldTask && i % BATCH === 0 && i < steps && !stats.is_dead)
           await yieldTask();
       }
     }
+    endDaycareIfDue(stats, asOf);
     advanceGrowth(asOf);
     if (!stats.is_sleeping && !settings.isTester)
       stats.is_sleeping = isSleepHour(new Date(asOf).getHours(), settings.sleepingHoursOffset) && !stats.is_egg;
@@ -819,10 +847,11 @@ globalThis.PocketPetOffline = (() => {
 
   return {
     restore, status, moodLevel, createStats, getLifeStage, nextBirthday, evolveChoices, evolutionBranch,
-    newPetId, evolutionPreference, initializeEvolution, evolutionFate, drawEvolutionFate,
+    newPetId, evolutionPreference, initializeEvolution, evolutionFate, drawEvolutionFate, evolutionFateChangePrice,
     syncEvolutionFate, offspringShape, genderForIdentity, migrateGenderSettings,
     restrictsPairing, oppositeGender, canPair,
     chooseTrait, lifeStages, adjustCare, deathLimit, step, traits, isSleepHour, sleepHours,
-    daycareHours, skills, ageHours, restoreSettings, maxOfflineSeconds: MAX_TIME / 1000,
+    daycareHours, daycarePickupAt, restoreDaycareDeadline, endDaycareIfDue, skills, ageHours, restoreSettings,
+    maxOfflineSeconds: MAX_TIME / 1000,
   };
 })();

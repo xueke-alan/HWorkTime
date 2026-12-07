@@ -7,6 +7,7 @@ WorkTimeApp.games.register({
   icon: "game-battleship",
   create({ container, signal }) {
     const R = WorkTimeApp.games.battleshipRules;
+    const sinkDuration = 680;
     const archive = WorkTimeApp.services.gameArchive,
       storage = archive.session();
     const key = archive.keys["game-battleship"];
@@ -44,7 +45,7 @@ WorkTimeApp.games.register({
       rule = state?.rule ?? "single",
       boardSize = state?.boardSize ?? 10,
       difficulty = state?.difficulty ?? "normal";
-    let setup = !state,
+    let setup = !state || state.mode === "ai",
       battleView = null,
       selected = 0,
       held = null,
@@ -52,7 +53,11 @@ WorkTimeApp.games.register({
       cursor = 0,
       paused = false,
       disposed = false,
-      timer = null;
+      timer = null,
+      resultTimer = null;
+    let online = null,
+      localState,
+      sendingShot;
     function node(parent, tag, className, text) {
       const el = WorkTimeApp.ui.native.createElement(tag);
       if (className) el.className = className;
@@ -61,6 +66,7 @@ WorkTimeApp.games.register({
       return el;
     }
     const root = node(container, "section", "game-session game-battleship");
+    root.style.setProperty("--sea-sink-duration", sinkDuration + "ms");
     const catalog = WorkTimeApp.games.createGameSetup({
       container: root,
       id: "battleship-settings",
@@ -85,11 +91,28 @@ WorkTimeApp.games.register({
       return box;
     }
     function player(side) {
+      if (state.mode === "online") return t(side ? "onlineOpponent" : "you");
       return state.mode === "ai"
         ? t(side ? "computer" : "you")
         : t("player", { n: side + 1 });
     }
+    function scoreName(side) {
+      const seat = online?.snapshot?.local?.seat;
+      if (seat === undefined) return player(side);
+      return (
+        online.snapshot.view?.names[side === 0 ? seat : 1 - seat] ??
+        (side === 0 ? online.nickname : null) ??
+        player(side)
+      );
+    }
+    function waterColor(side) {
+      // Online charts are ordered from the local player's perspective.
+      const blueSide =
+        state.mode === "local" ? 1 : (online?.snapshot?.local?.seat ?? 0);
+      return side === blueSide ? "blue" : "green";
+    }
     function persist() {
+      if (state.mode === "online") return;
       try {
         storage.setItem(
           key,
@@ -124,6 +147,25 @@ WorkTimeApp.games.register({
       }
     }
     function shoot(p) {
+      if (state.mode === "online") {
+        if (!canFireOnline()) return;
+        const session = online?.session;
+        sendingShot = p;
+        render();
+        session
+          .submit({
+            type: "shot",
+            cell: p,
+            head: online.snapshot.view.state.head,
+          })
+          .finally(() => {
+            if (online?.session !== session || disposed || signal.aborted)
+              return;
+            sendingShot = undefined;
+            render();
+          });
+        return;
+      }
       const side = state.turn;
       const result = R.fire(state, p);
       if (!result) return;
@@ -136,10 +178,12 @@ WorkTimeApp.games.register({
       schedule();
     }
     function settings() {
+      const isOnline = mode === "online";
+      if (isOnline && !online) openOnline();
       const hasMatch = state && state.phase !== "finished";
       catalog.update({
         title: t("settings"),
-        categories: ["ai", "local"].map((id, order) => ({
+        categories: ["ai", "local", "online"].map((id, order) => ({
           id,
           order,
           label: t(id),
@@ -148,62 +192,280 @@ WorkTimeApp.games.register({
         onCategoryChange: handle,
         introduction: t("description"),
         notice: saveFailed ? t("saveFailed") : "",
-        onReturn: hasMatch ? () => handle("resume") : null,
+        returnLabel: state?.mode === "ai" && hasMatch ? t("resume") : undefined,
+        onReturn: isOnline
+          ? state && online.entered
+            ? online.enterGame
+            : null
+          : state
+            ? () => handle("resume")
+            : null,
         sections: [
           {
-            id: "match",
+            id: isOnline ? "online-room" : "match",
             kind: "settings",
-            fields: [
-              {
-                id: "size",
-                label: t("boardSize"),
-                value: boardSize,
-                options: Array.from(R.boards.values(), ({ size, ships }) => ({
-                  id: "size-" + size,
-                  value: size,
-                  label: t("boardOption", { size, count: ships.length }),
-                })),
-                onChange: (value) => handle("size-" + value),
-              },
-              ...(mode === "ai"
-                ? [
+            fields:
+              isOnline && online?.session
+                ? []
+                : [
                     {
-                      id: "difficulty",
-                      label: t("difficulty"),
-                      value: difficulty,
-                      options: ["easy", "normal", "hard"].map((value) => ({
+                      id: "size",
+                      label: t("boardSize"),
+                      value: boardSize,
+                      options: Array.from(
+                        R.boards.values(),
+                        ({ size, ships }) => ({
+                          id: "size-" + size,
+                          value: size,
+                          label: t("boardOption", {
+                            size,
+                            count: ships.length,
+                          }),
+                        }),
+                      ),
+                      onChange: (value) => handle("size-" + value),
+                    },
+                    ...(mode === "ai"
+                      ? [
+                          {
+                            id: "difficulty",
+                            label: t("difficulty"),
+                            value: difficulty,
+                            options: ["easy", "normal", "hard"].map(
+                              (value) => ({
+                                value,
+                                label: t(value),
+                              }),
+                            ),
+                            onChange: handle,
+                          },
+                        ]
+                      : []),
+                    {
+                      id: "rule",
+                      label: t("turnRule"),
+                      value: rule,
+                      options: ["single", "streak"].map((value) => ({
                         value,
                         label: t(value),
                       })),
                       onChange: handle,
                     },
-                  ]
-                : []),
-              {
-                id: "rule",
-                label: t("turnRule"),
-                value: rule,
-                options: ["single", "streak"].map((value) => ({
-                  value,
-                  label: t(value),
-                })),
-                onChange: handle,
-              },
-            ],
-            actions: [
-              {
-                id: "start",
-                label: t(hasMatch ? "replace" : "deploy"),
-                run: () => handle("start"),
-              },
-            ],
+                  ],
+            actions: isOnline
+              ? []
+              : [
+                  {
+                    id: "start",
+                    label: t(hasMatch ? "replace" : "deploy"),
+                    run: () => handle("start"),
+                  },
+                ],
+            content: isOnline ? online.panel : undefined,
           },
         ],
       });
     }
-    function grid(parent, title, kind) {
+    function canFireOnline() {
+      const match = online?.snapshot?.view?.state;
+      return (
+        sendingShot === undefined &&
+        online?.snapshot?.status === "Connected" &&
+        match?.winner === null &&
+        match.ready.every(Boolean) &&
+        !match.pending &&
+        match.turn === online.snapshot.local.seat
+      );
+    }
+
+    function openOnline() {
+      localState = state;
+      state = null;
+      battleView = null;
+      online = WorkTimeApp.games.createOnlineLobby({
+        game: WorkTimeApp.games.battleshipOnline,
+        signal,
+        t,
+        active,
+        isLobbyVisible: () => setup,
+        getConfig: () => ({ size: boardSize, rule }),
+        phase: () => state?.phase,
+        onLobbyChange: () => render(),
+        onSnapshot: showOnline,
+        onEnter(finished) {
+          setup = false;
+          render(finished ? "setup" : "board");
+        },
+        onLeave() {
+          online.verification = null;
+          sendingShot = undefined;
+          state = battleView = held = null;
+          render();
+        },
+        progressText: (previous) =>
+          t(
+            previous.finished
+              ? "onlinePreviousFinished"
+              : previous.started
+                ? "onlinePreviousProgress"
+                : "onlinePreviousDeployment",
+            { shots: previous.shots },
+          ),
+        roomText(snapshot) {
+          const { size, rule } = snapshot.room.config;
+          return [
+            t("onlineRoomDetails", {
+              id: snapshot.room.roomId.slice(0, 8).toUpperCase(),
+              seat: snapshot.local.seat === 0 ? "A" : "B",
+              shots: snapshot.view?.state.history.length ?? 0,
+            }),
+            t("boardOption", { size, count: R.boards.get(size).ships.length }),
+            t(rule),
+          ].join(" · ");
+        },
+      });
+    }
+
+    function closeOnline() {
+      online?.dispose();
+      online = null;
+      sendingShot = undefined;
+      state = localState;
+      localState = null;
+      held = null;
+      battleView = null;
+    }
+
+    function updateOnline() {
+      online?.update();
+      updateOnlinePlayStatus();
+    }
+    function updateOnlinePlayStatus() {
+      if (!online?.playStatus || setup) return;
+      const pending = online?.snapshot?.view?.state.pending;
+      const queued =
+        online?.snapshot?.local?.pending?.type === "shot" ||
+        sendingShot !== undefined;
+      const status =
+        queued &&
+        !pending &&
+        ["Busy", "Connected"].includes(online?.snapshot?.status)
+          ? "SendingShot"
+          : online.message;
+      const text = t("onlineStatus" + status);
+      if (online.playStatus.textContent !== text)
+        online.playStatus.textContent = text;
+    }
+
+    function verifyOnlineResult(room, match) {
+      const key = [
+        room.roomId,
+        match.head,
+        ...match.revealed.map((event) => event?.eventId),
+      ].join(":");
+      if (online.verification?.key === key) return online.verification.status;
+      const verification = { key, status: "PendingVerification" };
+      online.verification = verification;
+      if (match.revealed[0] && match.revealed[1]) {
+        const update = (status) => {
+          if (
+            online?.verification !== verification ||
+            disposed ||
+            signal.aborted
+          )
+            return;
+          verification.status = status;
+          if (online.snapshot.status === "Connected") {
+            online.message = status;
+            updateOnline();
+            battleView?.();
+          }
+        };
+        WorkTimeApp.games.battleshipOnline
+          .verify(room, match)
+          .then(update, () => update("VerificationFailed"));
+      }
+      return verification.status;
+    }
+
+    function showOnline(snapshot) {
+      const match = snapshot.view?.state;
+      let shot;
+      if (
+        match &&
+        (state ||
+          snapshot.view.actors[snapshot.local.seat] === snapshot.local.actorId)
+      ) {
+        if (match.winner === null) online.verification = null;
+        const seat = snapshot.local.seat;
+        const { size, rule } = snapshot.room.config;
+        const draft = state?.phase === "placement" ? state.fleets[0] : null;
+        if (
+          !match.ready[seat] &&
+          !snapshot.local.privateState &&
+          !["Conflict", "Version", "MissingLocal"].includes(snapshot.status)
+        ) {
+          if (!state) state = R.createOnlinePlacement(size, rule);
+        } else {
+          const history = match.history;
+          const last = history.at(-1);
+          if (last && !setup && history.length > (state?.path.length ?? 0))
+            shot = {
+              side: Number(last.shooter !== seat),
+              p: last.cell,
+              result: last.result.result,
+            };
+          if (history.length < (state?.path.length ?? 0)) battleView = null;
+          held = null;
+          state = {
+            mode: "online",
+            boardSize: size,
+            rule,
+            phase: match.winner === null ? "battle" : "finished",
+            fleets: [
+              snapshot.local.privateState?.fleet ??
+                match.revealed[seat]?.payload.fleet ??
+                draft ??
+                [],
+              match.sunk[seat],
+            ],
+            charts: [match.charts[seat], match.charts[1 - seat]],
+            turn: Number(match.turn !== seat),
+            winner:
+              match.winner === null ? null : Number(match.winner !== seat),
+            lastShooter: last ? Number(last.shooter !== seat) : null,
+            path: history,
+          };
+        }
+        if (snapshot.status === "Connected") {
+          online.message = !snapshot.view.actors[1]
+            ? "WaitingPlayer"
+            : !match.ready[seat]
+              ? "Place"
+              : !match.ready[1 - seat]
+                ? "WaitingReady"
+                : match.winner !== null
+                  ? verifyOnlineResult(snapshot.room, match)
+                  : match.pending
+                    ? "WaitingResult"
+                    : match.turn === seat
+                      ? "YourTurn"
+                      : "TheirTurn";
+        }
+      }
+      if (setup || (state?.phase === "placement" && play.childElementCount)) {
+        updateOnline();
+        const ready = play.querySelector('[data-action="ready"]');
+        if (ready) ready.disabled = !!held || snapshot.status !== "Connected";
+      } else {
+        render(undefined, shot);
+      }
+    }
+
+    function grid(parent, title, kind, side) {
       const size = state.boardSize;
       const section = node(parent, "section", "sea-chart sea-" + kind);
+      section.dataset.water = waterColor(side);
       node(section, "h4", "", title);
       const board = node(section, "div", "sea-grid");
       board.style.setProperty("--sea-size", String(size));
@@ -261,11 +523,15 @@ WorkTimeApp.games.register({
         });
       }
       let lastSquare;
-      return (chart, fleet, interactive, shot) => {
+      function paint(chart, fleet, interactive, shot, pendingCell) {
         paintFleet(chart, fleet, shot);
         for (const [p, cell] of cells.entries()) {
           const mark = chart.marks[p];
           const previous = cell.dataset.mark;
+          const pending = p === pendingCell;
+          const wasPending = cell.dataset.pendingShot !== undefined;
+          if (pending && !wasPending) cell.dataset.pendingShot = "";
+          if (wasPending && !pending) delete cell.dataset.pendingShot;
           if (controls) {
             if (interactive && cell.dataset.cell === undefined)
               cell.dataset.cell = String(p);
@@ -279,17 +545,24 @@ WorkTimeApp.games.register({
             if (cell.getAttribute("aria-disabled") !== disabled)
               cell.setAttribute("aria-disabled", disabled);
           }
-          if (previous === mark && (p === lastSquare) === (p === chart.last))
+          if (
+            previous === mark &&
+            pending === wasPending &&
+            (p === lastSquare) === (p === chart.last)
+          )
             continue;
           cell.dataset.mark = mark;
           const index =
             sunkOnly && mark !== "sunk"
               ? -1
-              : fleet.findIndex((s) => s.includes(p));
+              : fleet.findIndex((s) => s?.includes(p));
           if (kind === "deploy" && index >= 0) cell.dataset.occupied = "true";
           cell.classList.toggle("last", chart.last === p);
           if (shot && previous !== mark) {
-            if (p === shot.p) cell.dataset.impact = shot.result;
+            if (p === shot.p) {
+              cell.dataset.impact = shot.result;
+              if (shot.final) cell.dataset.finalShot = "";
+            }
             if (mark === "clear") cell.classList.add("sea-new-clear");
           }
           cell.setAttribute(
@@ -297,7 +570,7 @@ WorkTimeApp.games.register({
             [
               coord(p),
               index >= 0 ? shipName(index) : "",
-              t(mark),
+              t(pending ? "onlineStatusWaitingResult" : mark),
               chart.last === p ? t("last") : "",
             ]
               .filter(Boolean)
@@ -306,7 +579,8 @@ WorkTimeApp.games.register({
         }
         lastSquare = chart.last;
         if (kind === "deploy") return { cells, slots: miniaturesOnBoard };
-      };
+      }
+      return { section, board, paint };
     }
     function pickUp(index, anchor) {
       const ship = state.fleets[state.turn][index];
@@ -338,6 +612,12 @@ WorkTimeApp.games.register({
       const panel = node(layout, "div", "sea-card");
       node(panel, "h3", "", t("placing", { side: player(state.turn) }));
       node(panel, "p", "", t("placementHelp"));
+      if (online) {
+        online.playStatus = node(panel, "p", "sea-notice");
+        online.playStatus.setAttribute("role", "status");
+        online.playStatus.dataset.onlineStatus = "";
+        updateOnlinePlayStatus();
+      }
       const fleet = state.fleets[state.turn],
         choices = group(panel, t("fleet"));
       for (const [i, ship] of fleet.entries())
@@ -350,15 +630,13 @@ WorkTimeApp.games.register({
       const actions = node(panel, "div", "sea-actions");
       button(actions, "rotate", t("rotate")).disabled = !held;
       button(actions, "random", t("random"));
-      button(actions, "ready", t("confirm")).disabled = !!held;
+      button(actions, "ready", t("confirm")).disabled =
+        !!held || (online && online?.snapshot?.status !== "Connected");
       button(actions, "setup", t("settings"));
       const message = node(panel, "p", "sea-notice", "");
       message.setAttribute("role", "status");
-      const { cells, slots } = grid(layout, t("own"), "deploy")(
-        state.charts[1 - state.turn],
-        fleet,
-        true,
-      );
+      const { paint } = grid(layout, t("own"), "deploy", state.turn);
+      const { cells, slots } = paint(state.charts[1 - state.turn], fleet, true);
       if (!held) return;
       const slot = slots.get(selected),
         length = fleet[selected].length;
@@ -426,7 +704,7 @@ WorkTimeApp.games.register({
         const title = local
           ? t("playerWaters", { side: player(i) })
           : t(own ? "own" : "target");
-        return { host, paint: grid(host, title, own ? "own" : "target") };
+        return { host, ...grid(host, title, own ? "own" : "target", i) };
       });
       const rail = local ? node(layout, "aside", "sea-match-info") : null;
       const lists = local ? null : node(boards[0].host, "div", "sea-rosters");
@@ -439,35 +717,76 @@ WorkTimeApp.games.register({
           : t(i === 0 ? "yourFleet" : "theirFleet");
         const paintFleet = dock(card ?? lists, title);
         const box = node(card ?? scores, "div", "sea-score");
-        if (!local) node(box, "strong", "", player(i));
-        return { paintFleet, total: node(box, "span") };
+        const name = local ? null : node(box, "strong");
+        return { paintFleet, name, total: node(box, "span") };
       });
       const footer = node(rail ?? boards[1].host, "div", "sea-footer");
       const status = node(footer, "div", "sea-status");
       status.setAttribute("role", "status");
       const report = node(status, "span"),
         turn = node(status, "strong");
+      const ending = node(status, "div", "sea-result");
+      ending.hidden = true;
+      const outcome = node(ending, "strong", "sea-result-title");
+      const winnerName = node(ending, "span");
+      if (online) {
+        online.playStatus = turn;
+        turn.dataset.onlineStatus = "";
+      }
       button(footer, "setup", t(local ? "backToSetup" : "settings"));
       const warning = node(play, "p", "sea-notice");
-      return (shot) => {
+      let strikePlaying = false;
+      let animateResult = false;
+      function paintBattle(shot) {
+        const finished = state.phase === "finished";
+        if (finished && shot?.result === "sunk" && active()) {
+          shot = { ...shot, final: true };
+          strikePlaying = animateResult = true;
+          resultTimer = setTimeout(() => {
+            resultTimer = null;
+            if (battleView !== paintBattle || disposed || signal.aborted)
+              return;
+            strikePlaying = false;
+            paintBattle();
+          }, sinkDuration);
+        }
         warning.hidden = !saveFailed;
         warning.textContent = saveFailed ? t("saveFailed") : "";
+        const pending = online?.snapshot?.view?.state.pending;
+        const localRecord = online?.snapshot?.local;
+        const queued =
+          localRecord?.pending?.type === "shot"
+            ? localRecord.pending.payload
+            : sendingShot;
+        const pendingShooter = pending
+          ? Number(pending.seat !== localRecord.seat)
+          : 0;
+        const pendingCell = pending?.payload ?? queued;
         boards.forEach(({ paint }, owner) => {
           const shooter = 1 - owner;
           const received = state.charts[shooter];
+          const cell =
+            shooter === pendingShooter &&
+            received.marks[pendingCell] === "water"
+              ? pendingCell
+              : undefined;
           const canFire =
             shooter === state.turn &&
             (local || shooter === 0) &&
-            state.phase === "battle";
+            state.phase === "battle" &&
+            (!online || canFireOnline());
           paint(
             received,
             state.fleets[owner],
             canFire,
             shot?.side === shooter ? shot : null,
+            cell,
           );
-          panels[owner].paintFleet(received);
+          const { paintFleet, name, total } = panels[owner];
+          paintFleet(received);
+          if (name) name.textContent = scoreName(owner);
           const { hits, shots } = state.charts[owner];
-          panels[owner].total.textContent = t("accuracy", { hits, shots });
+          total.textContent = t("accuracy", { hits, shots });
         });
         const lastShooter = state.lastShooter;
         if (lastShooter !== null) {
@@ -478,13 +797,43 @@ WorkTimeApp.games.register({
             t(chart.marks[chart.last]),
           ].join(" · ");
         }
-        turn.textContent =
-          state.phase === "finished"
-            ? t("won", { side: player(state.winner) })
-            : local && lastShooter !== null && lastShooter !== state.turn
+        const resultReady =
+          finished &&
+          !strikePlaying &&
+          (!online || online.verification?.status === "Verified");
+        ending.hidden = !resultReady;
+        turn.hidden = resultReady || (finished && !online);
+        if (resultReady && layout.dataset.outcome === undefined) {
+          const won = local || state.winner === 0;
+          layout.dataset.outcome = won ? "victory" : "defeat";
+          boards.forEach(({ section, board }, side) => {
+            const fleetWon = side === state.winner;
+            section.dataset.fleetResult = fleetWon ? "winner" : "loser";
+            if (local || side === 0) {
+              const badge = node(
+                board,
+                "span",
+                "sea-board-result",
+                t(fleetWon ? "resultVictory" : "resultDefeat"),
+              );
+              badge.dataset.outcome = fleetWon ? "victory" : "defeat";
+              badge.setAttribute("aria-hidden", "true");
+            }
+          });
+          outcome.textContent = t(won ? "resultVictory" : "resultDefeat");
+          winnerName.textContent = t("resultWinner", {
+            side: scoreName(state.winner),
+          });
+          if (animateResult && active()) layout.dataset.resultAnimation = "";
+        }
+        if (online) updateOnlinePlayStatus();
+        else if (!finished)
+          turn.textContent =
+            local && lastShooter !== null && lastShooter !== state.turn
               ? t("handoff")
               : t("turn", { side: player(state.turn) });
-      };
+      }
+      return paintBattle;
     }
     function render(focus, shot) {
       if (disposed || signal.aborted) return;
@@ -494,12 +843,19 @@ WorkTimeApp.games.register({
         : {};
       const nextFocus =
         focus ?? (old.cell !== undefined ? "board" : old.action);
-      const inBattle = !setup && state.phase !== "placement";
+      const inBattle = !setup && state && state.phase !== "placement";
       catalog.setVisible(setup);
-      play.hidden = setup;
-      if (!inBattle || !battleView) play.replaceChildren();
+      play.hidden = setup || !state;
+      if (online) updateOnline();
+      if (!inBattle || !battleView) {
+        clearTimeout(resultTimer);
+        resultTimer = null;
+        if (online) online.playStatus = null;
+        play.replaceChildren();
+      }
       if (!inBattle) battleView = null;
       if (setup) settings();
+      else if (!state) return;
       else if (state.phase === "placement") placement();
       else {
         battleView ??= createBattleView();
@@ -522,8 +878,10 @@ WorkTimeApp.games.register({
     }
     function handle(action) {
       if (setup) {
-        if (["ai", "local"].includes(action)) mode = action;
-        else if (
+        if (["ai", "local", "online"].includes(action)) {
+          if (mode === "online" && action !== "online") closeOnline();
+          mode = action;
+        } else if (
           action.startsWith("size-") &&
           R.boards.has(Number(action.slice(5)))
         )
@@ -544,6 +902,12 @@ WorkTimeApp.games.register({
         return;
       }
       if (action === "setup") {
+        if (online) {
+          setup = true;
+          held = null;
+          render("resume");
+          return;
+        }
         cancel();
         setup = true;
         held = null;
@@ -565,6 +929,14 @@ WorkTimeApp.games.register({
           return;
         } else if (action === "ready") {
           if (held) return;
+          if (online) {
+            if (online?.snapshot?.status === "Connected")
+              online?.session.submit({
+                type: "ready",
+                fleet: structuredClone(fleet),
+              });
+            return;
+          }
           R.ready(state);
           selected = cursor = 0;
         }
@@ -578,7 +950,8 @@ WorkTimeApp.games.register({
         if (!active() || (event.button !== undefined && event.button !== 0))
           return;
         const el = event.target.closest("button");
-        if (!el || !play.contains(el)) return;
+        if (!el) return;
+        if (!play.contains(el)) return;
         if (el.dataset.action) return handle(el.dataset.action);
         if (el.dataset.cell === undefined || setup) return;
         const p = Number(el.dataset.cell);
@@ -672,7 +1045,19 @@ WorkTimeApp.games.register({
         if (document.hidden) suspend();
         else {
           render();
+          if (!paused) {
+            void online?.refresh();
+          }
           schedule();
+        }
+      },
+      { signal },
+    );
+    document.defaultView?.addEventListener(
+      "focus",
+      () => {
+        if (active()) {
+          void online?.refresh();
         }
       },
       { signal },
@@ -687,7 +1072,15 @@ WorkTimeApp.games.register({
         signal,
       },
     );
-    signal.addEventListener("abort", cancel, { once: true });
+    signal.addEventListener(
+      "abort",
+      () => {
+        cancel();
+        clearTimeout(resultTimer);
+        online?.dispose();
+      },
+      { once: true },
+    );
     render();
     schedule();
     return {
@@ -698,11 +1091,14 @@ WorkTimeApp.games.register({
       resume() {
         paused = false;
         render();
+        if (!document.hidden) void online?.refresh();
         schedule();
       },
       dispose() {
         disposed = true;
         cancel();
+        clearTimeout(resultTimer);
+        online?.dispose();
         root.remove();
       },
     };

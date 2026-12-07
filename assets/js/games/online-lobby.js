@@ -1,0 +1,793 @@
+"use strict";
+
+WorkTimeApp.games.createOnlineLobby = function ({
+  game,
+  signal,
+  t,
+  active,
+  isLobbyVisible,
+  getConfig,
+  phase,
+  onLobbyChange,
+  onSnapshot,
+  onEnter,
+  onLeave,
+  roomText,
+  progressText,
+  joinText = (preview) => t("onlineJoinPreview", preview),
+  playerText = (seat, name) =>
+    t("onlinePlayerSeat", { seat: seat === 0 ? "A" : "B", name }),
+}) {
+  const onlineStore = WorkTimeApp.services.sharedFolderTransport.store();
+  let online,
+    onlineSnapshot,
+    onlineSession,
+    onlineDirectory,
+    onlineCode,
+    onlineBusy,
+    probeId;
+  let disposed = false;
+  function node(parent, tag, className) {
+    const element = WorkTimeApp.ui.native.createElement(tag);
+    if (className) element.className = className;
+    parent.append(element);
+    return element;
+  }
+  function button(parent, action) {
+    const element = node(parent, "button", "game-button");
+    element.type = "button";
+    element.dataset.action = action;
+    return element;
+  }
+
+  function onlineFolderCard(lobby, entry, own) {
+    const card = node(
+      lobby.folders,
+      "label",
+      "online-server-card sea-folder-card",
+    );
+    const radio = node(card, "input", "sea-folder-radio");
+    radio.type = "radio";
+    radio.name = game.id + "-shared-folder";
+    radio.value = entry.id;
+    const title = node(card, "strong", "sea-folder-title");
+    const namespace = "http://www.w3.org/2000/svg";
+    const icon = document.createElementNS(namespace, "svg");
+    icon.setAttribute("class", "sea-folder-choice");
+    icon.setAttribute("aria-hidden", "true");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    const circle = document.createElementNS(namespace, "circle");
+    circle.setAttribute("cx", "12");
+    circle.setAttribute("cy", "12");
+    circle.setAttribute("r", "9");
+    const check = document.createElementNS(namespace, "use");
+    check.setAttribute("href", "#icon-check");
+    icon.append(circle, check);
+    card.append(icon);
+    const details = node(card, "span", "sea-folder-details");
+    const host = node(details, "span");
+    const address = node(details, "span");
+    const badge = node(card, "span", "online-server-status");
+    return {
+      entry,
+      own,
+      radio,
+      title,
+      host,
+      address,
+      badge,
+      hostName: own ? lobby.nickname : entry.nickname,
+      status: "Checking",
+    };
+  }
+
+  function updateOnlineFolder(card) {
+    const { entry, own, status } = card;
+    const settingsText = WorkTimeApp.i18n.t;
+    const statusLabel = own && status === "Paused" ? "GuestsPaused" : status;
+    card.radio.checked = entry === onlineDirectory;
+    card.radio.disabled = !canChooseOnlineFolder(card);
+    card.badge.dataset.serverStatus = status;
+    for (const [element, value] of [
+      [
+        card.title,
+        own ? t("onlineOwnDirectory", { name: entry.label }) : entry.label,
+      ],
+      [card.host, t("onlineTargetHost", { name: card.hostName || "—" })],
+      [
+        card.address,
+        settingsText("settings.onlineServerTargetAddress", {
+          address: entry.address || "—",
+        }),
+      ],
+      [card.badge, settingsText("settings.onlineServerStatus" + statusLabel)],
+    ]) {
+      if (element.textContent !== value) element.textContent = value;
+    }
+  }
+
+  function canChooseOnlineFolder({ status }) {
+    return status === "Available" || status === "Permission";
+  }
+
+  function selectOnlineFolder(entry) {
+    onlineDirectory = entry;
+    online.joinPreview = null;
+    probeId = null;
+    online.probeMessage = "";
+    online.probeInput.value = "";
+    online.message = entry ? "DirectoryReady" : "ConfigureDirectory";
+    void refreshOnlineResume();
+    scheduleCleanup();
+  }
+
+  function syncOnlineFolderSelection() {
+    if (onlineSession || onlineBusy) return false;
+    const cards = online.folderCards;
+    const current = cards.find(({ entry }) => entry === onlineDirectory);
+    if (current && canChooseOnlineFolder(current)) return false;
+    const next = cards.find(
+      (card) => card.status === "Checking" || canChooseOnlineFolder(card),
+    );
+    const entry = next && canChooseOnlineFolder(next) ? next.entry : null;
+    if (entry === onlineDirectory) return false;
+    selectOnlineFolder(entry);
+    return true;
+  }
+
+  function refreshOnlineFolders(lobby) {
+    const current = () => online === lobby && !disposed && !signal.aborted;
+    if (!current()) return;
+    const transfer = WorkTimeApp.services.sharedFolderTransport;
+    function setStatus(card, status) {
+      if (card.status === status) return;
+      const focused = card.radio === document.activeElement;
+      card.status = status;
+      if (!syncOnlineFolderSelection()) updateOnline();
+      if (focused && card.radio.disabled)
+        lobby.folderRow
+          .querySelector(".sea-folder-radio:checked:not(:disabled)")
+          ?.focus();
+    }
+    async function check(card) {
+      const { directory } = card.entry;
+      if (card.checkStarted !== undefined) {
+        if (Date.now() - card.checkStarted >= 5000)
+          setStatus(card, "Unavailable");
+        return;
+      }
+      card.checkStarted = Date.now();
+      const status = await transfer.serverStatus(directory);
+      card.checkStarted = undefined;
+      if (!current()) return;
+      setStatus(card, status);
+      if (
+        card.own ||
+        card.readingName ||
+        !["Available", "Paused"].includes(status)
+      )
+        return;
+      card.readingName = true;
+      const name = await transfer.readServerNickname(directory);
+      card.readingName = false;
+      if (current() && name && name !== card.hostName) {
+        card.hostName = name;
+        updateOnlineFolder(card);
+      }
+    }
+    if (isLobbyVisible() && active()) {
+      for (const card of lobby.folderCards) void check(card);
+    }
+    lobby.folderTimer = setTimeout(() => refreshOnlineFolders(lobby), 5000);
+  }
+
+  function openOnline() {
+    const transfer = WorkTimeApp.services.sharedFolderTransport;
+    const panel = WorkTimeApp.ui.native.createElement("div");
+    panel.className = "sea-online";
+    const help = node(panel, "p");
+    const roomPanel = node(panel, "section", "sea-room-panel");
+    const folderRow = node(roomPanel, "fieldset", "sea-folder-group");
+    const folderLabel = node(folderRow, "legend");
+    const folders = node(folderRow, "div", "sea-folder-list");
+    folders.addEventListener(
+      "change",
+      (event) => {
+        if (onlineSession || onlineBusy || !active()) {
+          updateOnline();
+          return;
+        }
+        const card = online.folderCards.find(
+          ({ radio }) => radio === event.target,
+        );
+        if (!card || !canChooseOnlineFolder(card)) {
+          updateOnline();
+          return;
+        }
+        selectOnlineFolder(card.entry);
+      },
+      { signal },
+    );
+    const actions = node(roomPanel, "div", "sea-actions");
+    const authorize = button(actions, "online-authorize");
+    const create = button(actions, "online-create");
+    const sync = button(actions, "online-sync");
+    const leave = button(actions, "online-leave");
+    const enter = button(actions, "online-enter");
+    create.classList.add("sea-room-primary");
+    enter.classList.add("sea-room-primary");
+    const joinRow = node(roomPanel, "div", "sea-actions sea-room-join");
+    const label = node(joinRow, "label");
+    const joinLabel = node(label, "span");
+    const input = node(label, "input");
+    input.maxLength = 3;
+    input.pattern = "[A-Za-z0-9]{3}";
+    input.autocapitalize = "characters";
+    input.autocomplete = "off";
+    input.addEventListener(
+      "input",
+      () => {
+        online.joinPreview = null;
+        updateOnline();
+      },
+      { signal },
+    );
+    const join = button(joinRow, "online-join");
+    const joinDetails = node(roomPanel, "p");
+    const code = node(roomPanel, "output", "sea-room-code");
+    const roomDetails = node(roomPanel, "p");
+    const roomPlayers = node(roomPanel, "p", "sea-online-players");
+    const status = node(roomPanel, "p", "sea-notice sea-room-status");
+    status.setAttribute("role", "status");
+    const resumeCard = node(panel, "section", "sea-resume-card");
+    const resumeTitle = node(resumeCard, "h3");
+    const resumeRoom = node(resumeCard, "p", "sea-resume-room");
+    const resumeOpponent = node(resumeCard, "p");
+    const resumeProgress = node(resumeCard, "p");
+    const resume = button(resumeCard, "online-resume");
+    const diagnostics = node(panel, "details", "sea-online-diagnostics");
+    const diagnosticTitle = node(diagnostics, "summary");
+    const probeRow = node(diagnostics, "div", "sea-actions");
+    const writeProbe = button(probeRow, "online-write-probe");
+    const probeLabel = node(probeRow, "label");
+    const probeText = node(probeLabel, "span");
+    const probeInput = node(probeLabel, "input");
+    probeInput.maxLength = 32;
+    probeInput.autocomplete = "off";
+    const readProbe = button(probeRow, "online-read-probe");
+    const probeCode = node(diagnostics, "output");
+    const probeStatus = node(diagnostics, "p", "sea-notice");
+    probeStatus.setAttribute("role", "status");
+    online = {
+      panel,
+      get session() {
+        return onlineSession;
+      },
+      get snapshot() {
+        return onlineSnapshot;
+      },
+      help,
+      folderRow,
+      folderLabel,
+      folders,
+      folderCards: [],
+      authorize,
+      create,
+      resume,
+      resumeCard,
+      resumeTitle,
+      resumeRoom,
+      resumeOpponent,
+      resumeProgress,
+      sync,
+      leave,
+      enter,
+      entered: false,
+      joinRow,
+      joinLabel,
+      input,
+      join,
+      joinDetails,
+      diagnostics,
+      diagnosticTitle,
+      probeCode,
+      probeStatus,
+      probeMessage: "",
+      probeText,
+      probeInput,
+      writeProbe,
+      readProbe,
+      code,
+      roomDetails,
+      roomPlayers,
+      status,
+      message: transfer.supported() ? "ConfigureDirectory" : "Unsupported",
+    };
+    updateOnline();
+    const lobby = online;
+    panel.addEventListener(
+      "click",
+      (event) => {
+        if (
+          disposed ||
+          !active() ||
+          (event.button !== undefined && event.button !== 0)
+        )
+          return;
+        const button = event.target.closest("button[data-action]");
+        if (button && !button.disabled)
+          void onlineAction(button.dataset.action);
+      },
+      { signal },
+    );
+    Promise.resolve(WorkTimeApp.services.runtimeFolder?.ensureOnlineServer())
+      .catch(() => {})
+      .then(() => transfer.readLobby(game.id))
+      .then((saved) => {
+        if (online !== lobby) return;
+        lobby.nickname = transfer.normalizeNickname(saved.nickname);
+        const own = saved.directories.find(({ id }) => id === saved.ownId);
+        const directories = own
+          ? [own, ...saved.directories.filter(({ id }) => id !== saved.ownId)]
+          : saved.directories;
+        lobby.folderCards = directories.map((entry) =>
+          onlineFolderCard(lobby, entry, entry === own),
+        );
+        onLobbyChange();
+        if (lobby.folderCards.length) refreshOnlineFolders(lobby);
+      })
+      .catch(() => {
+        if (online === lobby) {
+          online.message = "Storage";
+          onLobbyChange();
+        }
+      });
+  }
+
+  function scheduleCleanup() {
+    if (!online) return;
+    clearTimeout(online.cleanupTimer);
+    if (onlineSession || !onlineDirectory || disposed || signal.aborted) return;
+    const lobby = online;
+    const entry = onlineDirectory;
+    const transport = WorkTimeApp.services.sharedFolderTransport.open(
+      entry.directory,
+      { guest: !!entry.address },
+    );
+    const current = () =>
+      online === lobby &&
+      onlineDirectory === entry &&
+      !onlineSession &&
+      !disposed &&
+      !signal.aborted;
+    let cleanupPending = true;
+    const batch = async () => {
+      if (!current()) return;
+      try {
+        if (!(await transport.checkPermission()) || !current()) return;
+        if (entry.address && lobby.message === "Paused") {
+          await transport.checkAvailable();
+          if (!current()) return;
+          lobby.message = "DirectoryReady";
+          cleanupPending = true;
+          void refreshOnlineResume();
+        }
+        if (cleanupPending)
+          cleanupPending =
+            await WorkTimeApp.services.gameOnlineSession.cleanupRooms(
+              transport,
+              game,
+            );
+        else if (entry.address) await transport.checkAvailable();
+      } catch (failure) {
+        if (failure.code === "Paused" && current()) {
+          lobby.message = "Paused";
+          updateOnline();
+        }
+      }
+      if ((entry.address || cleanupPending) && current())
+        lobby.cleanupTimer = setTimeout(batch, 1000);
+    };
+    lobby.cleanupTimer = setTimeout(batch, 1000);
+  }
+
+  function checkOnlineResume(transport, roomId) {
+    return WorkTimeApp.services.gameOnlineSession.checkResume({
+      transport,
+      roomId,
+      store: onlineStore,
+      game,
+      includeFinished: true,
+    });
+  }
+
+  async function refreshOnlineResume() {
+    if (!online || onlineSession || disposed || signal.aborted) return;
+    const lobby = online;
+    const directory = onlineDirectory;
+    const token = {};
+    lobby.resumeCheck = token;
+    lobby.previousMatch = null;
+    updateOnline();
+    if (!directory?.lastRoom) return;
+    const transport = WorkTimeApp.services.sharedFolderTransport.open(
+      directory.directory,
+      { guest: !!directory.address },
+    );
+    const result = await WorkTimeApp.services.gameOnlineSession.previousMatch({
+      transport,
+      roomId: directory.lastRoom,
+      store: onlineStore,
+      game,
+      includeFinished: true,
+    });
+    if (
+      disposed ||
+      signal.aborted ||
+      online !== lobby ||
+      onlineSession ||
+      lobby.resumeCheck !== token
+    )
+      return;
+    lobby.previousMatch = result;
+    updateOnline();
+  }
+
+  function updateOnline() {
+    const snapshot = onlineSnapshot;
+    const inRoom = !!onlineSession;
+    const previous = online.previousMatch;
+    const serverPaused =
+      (inRoom ? snapshot?.status : online.message) === "Paused";
+    online.help.hidden = inRoom;
+    online.help.textContent = t("onlineHelp");
+    online.folderRow.hidden = !online.folderCards.length;
+    online.folderLabel.textContent = t("onlineDirectory");
+    online.folderRow.disabled = inRoom || !!onlineBusy;
+    for (const card of online.folderCards) updateOnlineFolder(card);
+    online.authorize.hidden =
+      !onlineDirectory ||
+      (inRoom
+        ? snapshot?.status !== "Permission"
+        : previous?.status !== "Permission");
+    online.create.hidden = inRoom || !onlineDirectory;
+    online.resumeCard.hidden = inRoom || previous?.status !== "Ready";
+    online.resume.hidden = online.resumeCard.hidden;
+    if (!online.resumeCard.hidden) {
+      online.resumeTitle.textContent = t("onlinePreviousMatch");
+      online.resumeRoom.textContent = onlineDirectory.lastRoomCode
+        ? t("onlineCode", { code: onlineDirectory.lastRoomCode })
+        : t("onlinePreviousRoomId", {
+            id: onlineDirectory.lastRoom.slice(0, 8).toUpperCase(),
+          });
+      online.resumeOpponent.textContent = t("onlinePreviousOpponent", {
+        name:
+          previous.opponent ??
+          t(
+            previous.hasOpponent
+              ? "onlinePreviousUnnamed"
+              : "onlinePreviousNoOpponent",
+          ),
+      });
+      online.resumeProgress.textContent = progressText(previous);
+    }
+    online.sync.hidden = !inRoom;
+    online.leave.hidden = !inRoom;
+    online.enter.hidden = !phase() || online.entered;
+    online.joinRow.hidden = online.diagnostics.hidden =
+      inRoom || !onlineDirectory;
+    if (inRoom) online.diagnostics.open = false;
+    online.diagnosticTitle.textContent = t("onlineDiagnostics");
+    online.joinLabel.textContent = t("onlineRoomCode") + " ";
+    online.probeText.textContent = t("onlineProbeCode") + " ";
+    for (const [name, key] of Object.entries({
+      authorize: "Authorize",
+      create: "Create",
+      resume: previous?.finished ? "ViewResult" : "Resume",
+      sync: "Sync",
+      leave: "Leave",
+      enter:
+        phase() === "finished"
+          ? "ViewResult"
+          : online.rejoining
+            ? "StartGame"
+            : "EnterGame",
+      join: online.joinPreview ? "ConfirmJoin" : "Join",
+      writeProbe: "WriteProbe",
+      readProbe: "ReadProbe",
+    })) {
+      online[name].textContent = t("online" + key);
+      online[name].disabled =
+        !!onlineBusy ||
+        (serverPaused &&
+          [
+            "enter",
+            "create",
+            "join",
+            "resume",
+            "writeProbe",
+            "readProbe",
+          ].includes(name)) ||
+        (name === "enter" &&
+          online.rejoining &&
+          phase() !== "finished" &&
+          !snapshot?.peerActive) ||
+        (!online.nickname && (name === "create" || name === "join"));
+    }
+    online.code.textContent = onlineCode
+      ? t("onlineCode", { code: onlineCode })
+      : "";
+    online.code.hidden = !onlineCode;
+    online.joinDetails.hidden = inRoom || !online.joinPreview;
+    if (!online.joinDetails.hidden)
+      online.joinDetails.textContent = joinText(online.joinPreview);
+    online.probeCode.hidden = !probeId;
+    online.probeCode.textContent = probeId
+      ? t("onlineProbe", { code: probeId })
+      : "";
+    const probeStatus = online.probeMessage
+      ? t("onlineStatus" + online.probeMessage)
+      : "";
+    if (online.probeStatus.textContent !== probeStatus)
+      online.probeStatus.textContent = probeStatus;
+    online.roomDetails.hidden = !snapshot?.room || !snapshot.local;
+    if (!online.roomDetails.hidden)
+      online.roomDetails.textContent = roomText(snapshot);
+    const names = snapshot?.view?.names ?? [];
+    online.roomPlayers.hidden = !names.some(Boolean);
+    online.roomPlayers.textContent = names
+      .flatMap((name, seat) => (name ? [playerText(seat, name)] : []))
+      .join(" · ");
+    let message =
+      !inRoom &&
+      onlineDirectory &&
+      !online.nickname &&
+      online.message === "DirectoryReady"
+        ? "NicknameRequired"
+        : online.message;
+    if (!onlineDirectory && online.folderCards.length) {
+      message = online.folderCards.some(({ status }) => status === "Checking")
+        ? "Busy"
+        : online.folderCards.every(({ status }) => status === "Paused")
+          ? "Paused"
+          : "IO";
+    }
+    if (
+      online.rejoining &&
+      !online.entered &&
+      phase() !== "finished" &&
+      snapshot?.status === "Connected"
+    )
+      message = snapshot.peerActive ? "BothPresent" : "WaitingForReturn";
+    const status = t(
+      "onlineStatus" +
+        (onlineBusy && online.probeMessage !== "Busy" ? "Busy" : message),
+    );
+    if (online.status.textContent !== status)
+      online.status.textContent = status;
+  }
+
+  function enterOnlineGame() {
+    if (
+      disposed ||
+      !active() ||
+      !phase() ||
+      onlineBusy ||
+      onlineSnapshot?.status === "Paused"
+    )
+      return;
+    if (
+      online.rejoining &&
+      phase() !== "finished" &&
+      (!onlineSnapshot?.peerActive || !onlineSession.isPeerActive())
+    ) {
+      void onlineSession.syncNow();
+      return;
+    }
+    online.entered = true;
+    online.rejoining = false;
+    onEnter(phase() === "finished");
+  }
+
+  async function onlineAction(action) {
+    if (action === "online-enter") {
+      enterOnlineGame();
+      return;
+    }
+    if (action === "online-leave") {
+      if (!onlineSession) return;
+      onlineSession.dispose();
+      online.entered = false;
+      online.rejoining = false;
+      onlineSession = onlineSnapshot = onlineCode = null;
+      online.message = "DirectoryReady";
+      online.joinPreview = null;
+      onLeave();
+      if (!syncOnlineFolderSelection()) {
+        void refreshOnlineResume();
+        scheduleCleanup();
+      }
+      online.folderRow.querySelector(".sea-folder-radio:checked")?.focus();
+      return;
+    }
+    if (onlineBusy || !onlineDirectory) return;
+    const config = getConfig();
+    const lobby = online;
+    const transfer = WorkTimeApp.services.sharedFolderTransport;
+    const probing =
+      action === "online-write-probe" || action === "online-read-probe";
+    onlineBusy = true;
+    if (probing) online.probeMessage = "Busy";
+    updateOnline();
+    try {
+      const transport = transfer.open(onlineDirectory.directory, {
+        guest: !!onlineDirectory.address,
+      });
+      if (!(await transport.checkPermission(true)))
+        throw transfer.error("Permission");
+      if (online !== lobby) return;
+      await transport.checkAvailable();
+      if (online !== lobby) return;
+      if (action === "online-authorize") {
+        if (active()) {
+          if (onlineSession) await onlineSession.start();
+          else {
+            online.message = "DirectoryReady";
+            await refreshOnlineResume();
+            scheduleCleanup();
+          }
+        }
+      } else if (action === "online-sync") {
+        if (active()) await onlineSession.start(true);
+      } else if (action === "online-write-probe") {
+        const id = transfer.newId();
+        await transport.writeProbe(id);
+        if (online !== lobby) return;
+        probeId = id;
+        online.probeMessage = "ProbeWritten";
+      } else if (action === "online-read-probe") {
+        if (
+          !(await transport.readProbe(
+            online.probeInput.value.trim().toLowerCase(),
+          ))
+        )
+          throw transfer.error("Damaged");
+        if (online === lobby) online.probeMessage = "ProbeRead";
+      } else {
+        const sessions = WorkTimeApp.services.gameOnlineSession;
+        const mode = action.slice("online-".length);
+        if (mode !== "resume" && !online.nickname)
+          throw transfer.error("NicknameRequired");
+        let roomId = onlineDirectory.lastRoom;
+        let code = onlineDirectory.lastRoomCode;
+        if (mode === "resume") {
+          const eligibility = await checkOnlineResume(transport, roomId);
+          if (online !== lobby) return;
+          if (eligibility !== "Ready") {
+            lobby.previousMatch = { status: eligibility };
+            throw transfer.error(
+              ["Permission", "Paused"].includes(eligibility)
+                ? eligibility
+                : "Resume" + eligibility,
+            );
+          }
+        } else if (mode === "create") {
+          void sessions.cleanupRooms(transport, game).catch(() => {});
+          roomId = transfer.newId();
+          code = await transport.reserveRoomCode(roomId);
+        } else if (mode === "join") {
+          code = online.input.value.trim().toUpperCase();
+          roomId = await transport.resolveRoomCode(code);
+          const remote = await transport.readRoom(roomId);
+          if (online !== lobby) return;
+          if (remote?.game && remote.game !== game.id) {
+            online.joinPreview = null;
+            throw transfer.error("WrongGame");
+          }
+          sessions.validateRoom(roomId, remote, game);
+          sessions.checkJoinNickname(remote, online.nickname);
+          const preview = {
+            code,
+            roomId,
+            host: remote.hostName ?? t("onlinePreviousUnnamed"),
+            config: remote.config,
+          };
+          if (
+            !online.joinPreview ||
+            online.joinPreview.code !== code ||
+            online.joinPreview.roomId !== roomId ||
+            online.joinPreview.host !== preview.host ||
+            JSON.stringify(online.joinPreview.config) !==
+              JSON.stringify(preview.config)
+          ) {
+            if (online.joinPreview) online.message = "RoomCodeChanged";
+            online.joinPreview = preview;
+            return;
+          }
+        }
+        if (!transfer.id(roomId)) throw transfer.error("RoomCode");
+        if (online !== lobby) return;
+        await transfer.rememberRoom(onlineDirectory.id, roomId, code, game.id);
+        if (online !== lobby) return;
+        onlineDirectory.lastRoom = roomId;
+        onlineDirectory.lastRoomCode = onlineCode = code;
+        online.joinPreview = null;
+        online.rejoining = mode === "resume";
+        onlineSession = sessions.open({
+          transport,
+          store: onlineStore,
+          game,
+          roomId,
+          roomCode: code,
+          mode,
+          config,
+          nickname: online.nickname,
+          onChange(snapshot) {
+            if (online !== lobby) return;
+            onlineSnapshot = snapshot;
+            online.message = snapshot.status;
+            onSnapshot(snapshot);
+            if (online === lobby) updateOnline();
+          },
+        });
+        if (isLobbyVisible()) onLobbyChange();
+        if (active()) await onlineSession.start();
+      }
+    } catch (failure) {
+      if (online !== lobby) return;
+      const message =
+        failure.code && typeof failure.code === "string"
+          ? failure.code
+          : failure.name === "NotAllowedError" ||
+              failure.name === "SecurityError"
+            ? "Permission"
+            : failure.name === "NotFoundError"
+              ? "RoomMissing"
+              : "IO";
+      if (probing)
+        online.probeMessage =
+          message === "RoomMissing" ? "ProbeMissing" : message;
+      else online.message = message;
+      if (message === "Paused") online.message = message;
+    } finally {
+      if (online === lobby) {
+        onlineBusy = false;
+        if (!syncOnlineFolderSelection()) updateOnline();
+        if (
+          (action === "online-resume" || action === "online-join") &&
+          phase() === "finished" &&
+          onlineSnapshot?.status === "Connected"
+        )
+          enterOnlineGame();
+      }
+    }
+  }
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    onlineSession?.dispose();
+    clearTimeout(online.cleanupTimer);
+    clearTimeout(online.folderTimer);
+    online.panel.remove();
+    online = null;
+    signal.removeEventListener("abort", dispose);
+  }
+  openOnline();
+  signal.addEventListener("abort", dispose, { once: true });
+  return Object.assign(online, {
+    update() {
+      if (!disposed) updateOnline();
+    },
+    enterGame: enterOnlineGame,
+    async refresh() {
+      if (disposed || !active()) return;
+      if (onlineSession) await onlineSession.start();
+      else await refreshOnlineResume();
+    },
+    stop() {
+      onlineSession?.stop();
+    },
+    dispose,
+  });
+};

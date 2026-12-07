@@ -1,0 +1,585 @@
+"use strict";
+
+WorkTimeApp.services.gameOnlineSession = (() => {
+  const { id, newId, error, normalizeNickname } =
+    WorkTimeApp.services.sharedFolderTransport;
+  const protocol = 3;
+  const validName = (name) => !!name && normalizeNickname(name) === name;
+  const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+  function checkJoinNickname(room, nickname) {
+    const name = normalizeNickname(nickname);
+    if (!name) throw error("NicknameRequired");
+    if (room.protocol >= 2) {
+      if (!validName(room.hostName)) throw error("Damaged");
+      if (sameName(room.hostName, name)) throw error("NicknameTaken");
+    }
+  }
+
+  function validateRoom(roomId, room, game) {
+    if (!room || room.roomId !== roomId || !id(room.creator))
+      throw error("Damaged");
+    if (
+      ![1, 2, protocol].includes(room.protocol) ||
+      room.game !== game.id ||
+      room.rules !== game.rules ||
+      !game.validConfig(room.config)
+    )
+      throw error("Version");
+    if (room.protocol >= 2 && !validName(room.hostName)) throw error("Damaged");
+    if (
+      room.protocol === protocol &&
+      (!WorkTimeApp.services.sharedFolderTransport.roomCode(room.code) ||
+        room.code !== room.code.toUpperCase())
+    )
+      throw error("Damaged");
+    return room;
+  }
+
+  function replay(room, entries, game) {
+    const slots = new Map();
+    let conflict = false;
+    for (const { value: event } of entries) {
+      if (
+        event?.roomId !== room.roomId ||
+        !id(event.eventId) ||
+        !id(event.actorId) ||
+        ![0, 1].includes(event.seat) ||
+        typeof event.slot !== "string" ||
+        !game.validSlot(event.slot) ||
+        (event.parentId !== null && !id(event.parentId))
+      ) {
+        conflict = true;
+        continue;
+      }
+      if (!slots.has(event.slot)) slots.set(event.slot, []);
+      slots.get(event.slot).push(event);
+    }
+    const accepted = [];
+    let stopped = false;
+    function take(slot, valid) {
+      if (stopped) return null;
+      const matching = slots.get(slot) ?? [];
+      if (matching.length > 1 || (matching.length && !valid(matching[0]))) {
+        conflict = stopped = true;
+        return null;
+      }
+      if (!matching.length) return null;
+      slots.delete(slot);
+      accepted.push(matching[0]);
+      return matching[0];
+    }
+    const claim = take(
+      "join",
+      (event) =>
+        event.seat === 1 &&
+        event.type === "join" &&
+        event.parentId === null &&
+        event.actorId !== room.creator &&
+        (room.protocol === 1
+          ? event.payload === null
+          : validName(event.payload) &&
+            !sameName(room.hostName, event.payload)),
+    );
+    const actors = [room.creator, claim?.actorId];
+    const state = game.replay(room.config, actors, take);
+    const names = room.protocol === 1 ? [] : [room.hostName, claim?.payload];
+    return {
+      actors,
+      names,
+      state,
+      accepted,
+      conflict,
+      waiting: slots.size > 0,
+    };
+  }
+
+  async function resumeStatus(
+    { transport, store, game, roomId, includeFinished = false },
+    onReady,
+  ) {
+    if (!id(roomId)) return "Unavailable";
+    try {
+      const local = await store.read("room:" + roomId);
+      if (!local || ![0, 1].includes(local.seat) || !id(local.actorId))
+        return "Unavailable";
+      if (!(await transport.checkPermission())) return "Permission";
+      await transport.checkAvailable?.();
+      const room = validateRoom(roomId, await transport.readRoom(roomId), game);
+      if (local.roomSource && local.roomSource !== JSON.stringify(room))
+        return "Unavailable";
+      const { records, incomplete } = await transport.listRecords(roomId);
+      const checksums = new Map(
+        records.map(({ value, checksum }) => [value.eventId, checksum]),
+      );
+      if (
+        (local.baseline ?? []).some(
+          ([eventId, checksum]) => checksums.get(eventId) !== checksum,
+        )
+      )
+        return "Unavailable";
+      const view = replay(room, records, game);
+      if (
+        view.conflict ||
+        view.waiting ||
+        view.actors[local.seat] !== local.actorId ||
+        incomplete.some((eventId) => eventId !== local.pending?.eventId)
+      )
+        return "Unavailable";
+      const finished = view.state.winner !== null;
+      if (finished && !includeFinished) return "Finished";
+      if (local.pending) {
+        const recorded = view.accepted.find(
+          ({ eventId }) => eventId === local.pending.eventId,
+        );
+        if (
+          recorded &&
+          JSON.stringify(recorded) !== JSON.stringify(local.pending)
+        )
+          return "Unavailable";
+        if (
+          !recorded &&
+          view.accepted.some(({ slot }) => slot === local.pending.slot)
+        )
+          return "Unavailable";
+      }
+      if (
+        game.canResume &&
+        !(finished && view.state.revealed?.[local.seat]) &&
+        !(await game.canResume(room, view.state, local))
+      )
+        return "Unavailable";
+      return onReady(view, local);
+    } catch (failure) {
+      if (failure?.code === "Paused") return "Paused";
+      return ["NotAllowedError", "SecurityError"].includes(failure?.name)
+        ? "Permission"
+        : "Unavailable";
+    }
+  }
+
+  const checkResume = (options) => resumeStatus(options, () => "Ready");
+
+  async function previousMatch(options) {
+    const result = await resumeStatus(options, (view, local) => ({
+      status: "Ready",
+      opponent: view.names[1 - local.seat],
+      hasOpponent: !!view.actors[1 - local.seat],
+      ...(options.game.previousProgress?.(view.state, view.actors) ?? {
+        shots: view.state.history.length,
+        started: view.state.ready.every(Boolean),
+      }),
+      finished: view.state.winner !== null,
+    }));
+    return typeof result === "string" ? { status: result } : result;
+  }
+
+  function cleanupRooms(transport, game, now) {
+    return transport.cleanupRooms(
+      (room, records) => {
+        validateRoom(room.roomId, room, game);
+        const view = replay(room, records, game);
+        if (view.conflict || view.waiting) return null;
+        if (view.state.winner !== null) return "finished";
+        return view.actors[1] ? "active" : "waiting";
+      },
+      now,
+      game.id,
+    );
+  }
+
+  function open({
+    transport,
+    store,
+    game,
+    roomId,
+    mode,
+    config,
+    roomCode,
+    nickname,
+    onChange,
+  }) {
+    const name = normalizeNickname(nickname);
+    const key = "room:" + roomId;
+    let room;
+    let local;
+    let view;
+    let busy;
+    let disposed = false;
+    let running = false;
+    let timer;
+    let failures = 0;
+    let lastError;
+    let lastPulseAt = -Infinity;
+    let peerPulse;
+    let peerSeenAt = -Infinity;
+    const now = () => globalThis.performance?.now() ?? Date.now();
+    const recordsCache = new Map();
+    let lastAudit = -Infinity;
+    let incomplete = [];
+    let lifecyclePhase;
+    const isPeerActive = () =>
+      running && !disposed && now() - peerSeenAt < 5000;
+
+    function publish(status) {
+      if (running && !disposed)
+        onChange({
+          status,
+          room,
+          local,
+          view,
+          peerActive: status === "Connected" && isPeerActive(),
+          finishedAt:
+            view?.state.winner != null
+              ? Math.trunc(recordsCache.get(view.state.head)?.modified)
+              : undefined,
+        });
+    }
+
+    async function updatePresence() {
+      if (
+        view.actors[local.seat] !== local.actorId ||
+        view.state.winner !== null
+      ) {
+        peerSeenAt = -Infinity;
+        return;
+      }
+      try {
+        const timestamp = now();
+        if (timestamp - lastPulseAt >= 1000) {
+          await transport.writePresence(roomId, local.actorId);
+          lastPulseAt = timestamp;
+        }
+        const pulse = await transport.readPresence(
+          roomId,
+          view.actors[1 - local.seat],
+        );
+        // A file left by a closed browser is not proof of presence.
+        if (id(pulse) && id(peerPulse) && pulse !== peerPulse)
+          peerSeenAt = timestamp;
+        peerPulse = pulse;
+        if (!id(pulse)) peerSeenAt = -Infinity;
+      } catch (failure) {
+        peerSeenAt = -Infinity;
+        if (failure.code === "Paused") throw failure;
+      }
+    }
+
+    function ensureOpen() {
+      if (disposed || !running) throw error("Inactive");
+    }
+
+    async function save(record) {
+      await store.save(key, record);
+      local = record;
+    }
+
+    async function scan(repairPending = false, forceAudit = false) {
+      const nextRoom = validateRoom(
+        roomId,
+        await transport.readRoom(roomId),
+        game,
+      );
+      const source = JSON.stringify(nextRoom);
+      if (local.roomSource && source !== local.roomSource)
+        throw error("Conflict");
+      room = nextRoom;
+      const audit = forceAudit || now() - lastAudit >= 30000;
+      const found = await transport.listRecords(roomId, recordsCache, audit);
+      if (audit) lastAudit = now();
+      incomplete = found.incomplete;
+      const previousWinner = view?.state.winner;
+      const issue = await applyRecords(found.records, source, repairPending);
+      if (
+        !issue &&
+        !audit &&
+        previousWinner === null &&
+        view.state.winner !== null
+      )
+        return scan(false, true);
+      return issue;
+    }
+
+    async function applyRecords(records, source, repairPending = false) {
+      const current = new Map(
+        records.map((entry) => [entry.value.eventId, entry.checksum]),
+      );
+      const changed = new Set();
+      let missing = false;
+      const baseline = new Map(local.baseline);
+      for (const [eventId, checksum] of baseline) {
+        if (!current.has(eventId)) missing = true;
+        else if (current.get(eventId) !== checksum) changed.add(eventId);
+      }
+      const next = replay(
+        room,
+        records.filter(({ value }) => !changed.has(value.eventId)),
+        game,
+      );
+      const conflict =
+        next.conflict ||
+        changed.size ||
+        (local.seat === 1 &&
+          next.actors[1] &&
+          next.actors[1] !== local.actorId);
+      if (missing && !changed.size) return "Sync";
+      if (conflict) {
+        view = next;
+        return "Conflict";
+      }
+      const partial = incomplete.some((id) => id !== local.pending?.eventId);
+      if (partial || next.waiting) {
+        // Two peers can independently leave partial files during the same outage.
+        // Only repair this device's journaled event, never create a new operation here.
+        if (repairPending && incomplete.includes(local.pending?.eventId)) {
+          ensureOpen();
+          await transport.writeRecord(roomId, local.pending);
+        }
+        return "Sync";
+      }
+      view = next;
+      if (
+        source !== local.roomSource ||
+        next.accepted.length !== baseline.size
+      ) {
+        await save({
+          ...local,
+          roomSource: source,
+          baseline: next.accepted.map((event) => [
+            event.eventId,
+            current.get(event.eventId),
+          ]),
+        });
+      }
+      return null;
+    }
+
+    async function write(command, privateState = local.privateState) {
+      ensureOpen();
+      const event = {
+        ...command,
+        roomId,
+        eventId: newId(),
+        actorId: local.actorId,
+        seat: local.seat,
+      };
+      const previous = local;
+      await save({ ...local, pending: event, privateState });
+      try {
+        await flush(true);
+      } catch (failure) {
+        if (failure.code === "Paused") await save(previous);
+        throw failure;
+      }
+    }
+
+    async function flush(fresh = false) {
+      ensureOpen();
+      const pending = local.pending;
+      const find = () =>
+        view.accepted.find((event) => event.eventId === pending.eventId);
+      if (!find()) {
+        const previousWinner = view.state.winner;
+        const record = await transport.writeRecord(roomId, pending, fresh);
+        recordsCache.set(pending.eventId, record);
+        incomplete = incomplete.filter(
+          (eventId) => eventId !== pending.eventId,
+        );
+        const issue = await applyRecords(
+          [...recordsCache.values()],
+          JSON.stringify(room),
+        );
+        if (issue) throw error(issue);
+        if (previousWinner === null && view.state.winner !== null) {
+          const auditIssue = await scan(false, true);
+          if (auditIssue) throw error(auditIssue);
+        }
+      }
+      const confirmed = find();
+      if (!confirmed) throw error("Sync");
+      if (JSON.stringify(confirmed) !== JSON.stringify(pending))
+        throw error("Conflict");
+      await save({ ...local, pending: null });
+    }
+
+    async function initialize() {
+      if (room) return;
+      if (local.createConfig) {
+        await transport.createRoom(roomId, {
+          roomId,
+          creator: local.actorId,
+          protocol: local.hostName ? (local.roomCode ? protocol : 2) : 1,
+          ...(local.hostName ? { hostName: local.hostName } : {}),
+          ...(local.roomCode ? { code: local.roomCode } : {}),
+          game: game.id,
+          rules: game.rules,
+          config: local.createConfig,
+        });
+        await save({ ...local, createConfig: null });
+      }
+    }
+
+    async function sync(action, audit) {
+      if (!(await transport.checkPermission())) throw error("Permission");
+      await transport.checkAvailable?.();
+      local = await store.read(key);
+      if (!local) {
+        if (mode === "resume") throw error("MissingLocal");
+        if (!name) throw error("NicknameRequired");
+        if (mode !== "create")
+          validateRoom(roomId, await transport.readRoom(roomId), game);
+        ensureOpen();
+        const seat = mode === "create" ? 0 : 1;
+        await save({
+          seat,
+          actorId: newId(),
+          pending: null,
+          privateState: null,
+          createConfig: seat === 0 ? config : null,
+          hostName: seat === 0 ? name : null,
+          roomCode: seat === 0 ? roomCode : null,
+        });
+      }
+      await initialize();
+      const issue = await scan(true, audit);
+      if (issue) throw error(issue);
+      if (local.pending) {
+        await flush();
+      }
+      ensureOpen();
+      let command;
+      if (view.actors[local.seat] !== local.actorId) {
+        if (local.seat !== 1) throw error("Conflict");
+        if (room.protocol >= 2) checkJoinNickname(room, name);
+        command = {
+          event: {
+            slot: "join",
+            type: "join",
+            parentId: null,
+            payload: room.protocol >= 2 ? name : null,
+          },
+        };
+      } else {
+        command = action
+          ? await game.command(room, view, local, action)
+          : await game.automatic(room, view, local);
+      }
+      if (command) {
+        await write(command.event, command.privateState);
+      }
+      if (room.protocol === protocol) {
+        const phase =
+          view.state.winner !== null
+            ? "finished"
+            : view.actors[1]
+              ? "active"
+              : "waiting";
+        if (phase !== lifecyclePhase) {
+          try {
+            await transport.setLifecycle(room, phase);
+            lifecyclePhase = phase;
+          } catch (failure) {
+            if (failure.code === "Paused") throw failure;
+            // Lifecycle summaries can be repaired by the next sync.
+          }
+        }
+      }
+      await updatePresence();
+    }
+
+    function run(action, audit = false) {
+      if (disposed || !running) return Promise.resolve();
+      if (action && lastError === "Paused") return Promise.resolve();
+      if (busy)
+        return action || audit ? busy.then(() => run(action, audit)) : busy;
+      clearTimeout(timer);
+      if (action) publish("Busy");
+      const execute = async () => {
+        ensureOpen();
+        await sync(action, audit);
+      };
+      const operation = globalThis.navigator?.locks
+        ? navigator.locks.request("hworktime-online:" + roomId, execute)
+        : execute();
+      busy = operation
+        .then(
+          () => {
+            failures = 0;
+            lastError = undefined;
+            publish("Connected");
+          },
+          (failure) => {
+            failures++;
+            lastError =
+              failure.name === "NotAllowedError" ||
+              failure.name === "SecurityError"
+                ? "Permission"
+                : failure.name === "NotFoundError" && !room
+                  ? "RoomMissing"
+                  : typeof failure.code === "string"
+                    ? failure.code
+                    : "IO";
+            if (lastError !== "Inactive")
+              publish(
+                lastError === "Sync" && failures >= 3 ? "Damaged" : lastError,
+              );
+          },
+        )
+        .finally(() => {
+          busy = null;
+          if (
+            running &&
+            !disposed &&
+            ![
+              "Permission",
+              "Version",
+              "RoomMissing",
+              "RoomRetired",
+              "MissingLocal",
+              "Storage",
+              "NicknameRequired",
+              "NicknameTaken",
+            ].includes(lastError)
+          )
+            timer = setTimeout(
+              () => run(),
+              failures && lastError !== "Paused"
+                ? Math.min(1000 * failures, 5000)
+                : (game.pollInterval?.(view?.state) ?? 1000),
+            );
+        });
+      return busy;
+    }
+
+    return {
+      isPeerActive,
+      start(audit = false) {
+        running = true;
+        return run(undefined, audit);
+      },
+      stop() {
+        running = false;
+        peerPulse = undefined;
+        peerSeenAt = -Infinity;
+        clearTimeout(timer);
+      },
+      syncNow: () => run(undefined, true),
+      submit: (action) => run(action),
+      dispose() {
+        disposed = true;
+        running = false;
+        clearTimeout(timer);
+      },
+    };
+  }
+
+  return {
+    open,
+    replay,
+    validateRoom,
+    checkJoinNickname,
+    checkResume,
+    previousMatch,
+    cleanupRooms,
+  };
+})();

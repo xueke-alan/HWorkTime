@@ -450,7 +450,15 @@ WorkTimeApp.services.gameArchive = (() => {
       match = { ...config, path };
     if (id === "game-chess") return G.chessRules.restoreMatch(match);
     if (id === "game-xiangqi") return G.xiangqiRules.restoreMatch(match);
-    if (id === "game-gomoku") return G.gomokuRules.restoreMatch(match);
+    if (id === "game-gomoku") {
+      if (config.mode !== "online") return G.gomokuRules.restoreMatch(match);
+      if (
+        ![1, 2].includes(config.human) ||
+        typeof config.forbidden !== "boolean"
+      )
+        return null;
+      return G.gomokuRules.restoreDuel(path, config.forbidden, config.human);
+    }
     if (id === "game-go") return G.goRules.restoreMatch(match);
     if (id === "game-draughts") return G.draughtsRules.restoreMatch(match);
     if (id === "game-junqi") return G.junqiRules.restoreMatch(match);
@@ -491,14 +499,15 @@ WorkTimeApp.services.gameArchive = (() => {
         const winner = matchWinner(id, state, record.config);
         requireValue(
           (winner !== 0 ||
-            ([
+            (([
               "game-junqi",
               "game-draughts",
               "game-reversi",
               "game-chess",
               "game-dots-and-boxes",
               "game-connect-four",
-            ].includes(id) &&
+            ].includes(id) ||
+              (id === "game-gomoku" && record.config.mode === "online")) &&
               state?.status === "draw")) &&
             (record.winner === undefined || record.winner === winner),
           id,
@@ -515,7 +524,9 @@ WorkTimeApp.services.gameArchive = (() => {
                   "initialBoard",
                 ]
               : id === "game-gomoku"
-                ? ["difficulty", "human", "forbidden"]
+                ? record.config.mode === "online"
+                  ? ["mode", "human", "forbidden"]
+                  : ["difficulty", "human", "forbidden"]
                 : [
                     "mode",
                     "difficulty",
@@ -1918,20 +1929,24 @@ WorkTimeApp.services.gameArchive = (() => {
       } catch (error) {
         unavailable = error;
       }
+      function currentStorage() {
+        if (unavailable) throw unavailable;
+        const storage = getStorage();
+        if (
+          storage.getItem(JOURNAL) ||
+          storage.getItem(REVISION) !== revision
+        ) {
+          notify();
+          fail("stale");
+        }
+        return storage;
+      }
       return {
         getItem(key) {
           return getStorage().getItem(key);
         },
         setItem(key, text) {
-          if (unavailable) throw unavailable;
-          const storage = getStorage();
-          if (
-            storage.getItem(JOURNAL) ||
-            storage.getItem(REVISION) !== revision
-          ) {
-            notify();
-            fail("stale");
-          }
+          const storage = currentStorage();
           const id = Object.keys(keys).find((id) => keys[id] === key);
           if (!id) fail("wrongType");
           let unlocked = [];
@@ -1953,6 +1968,32 @@ WorkTimeApp.services.gameArchive = (() => {
               );
               const now = Date.now();
               for (const tier of unlocked) scoreDates[tier] = now;
+            }
+          } else if (id === "game-gomoku") {
+            const incoming = JSON.parse(text);
+            let previous;
+            try {
+              previous = JSON.parse(storage.getItem(key));
+            } catch {
+              // A replacement save can repair a damaged local draft.
+            }
+            const history = previous?.matchHistory;
+            if (
+              Array.isArray(history) &&
+              history.some((record) => record?.config?.mode === "online")
+            ) {
+              const online = history.filter(
+                (record) => record?.config?.mode === "online",
+              );
+              try {
+                incoming.matchHistory = mergeMatches(
+                  incoming.matchHistory,
+                  normalizeMatches(id, online),
+                );
+                text = JSON.stringify(incoming);
+              } catch {
+                // A damaged record must not block saving regular progress.
+              }
             }
           } else if (id === "game-hanzi-search") {
             const update = normalize(id, JSON.parse(text));
@@ -2016,6 +2057,37 @@ WorkTimeApp.services.gameArchive = (() => {
           }
           notifySaved(id);
           return unlocked;
+        },
+        recordOnlineGomoku({ roomId, finishedAt, human, forbidden, path }) {
+          const id = "game-gomoku";
+          requireValue(
+            typeof roomId === "string" && /^[a-f0-9]{32}$/.test(roomId),
+            id,
+          );
+          const storage = currentStorage();
+          const raw = storage.getItem(keys[id]);
+          const save =
+            raw === null
+              ? { version: 1, current: null, drafts: {}, completed: {} }
+              : normalize(id, JSON.parse(raw));
+          const history = save.matchHistory ?? [];
+          const matchId = "online:" + roomId;
+          if (history.some((record) => record.id === matchId)) return history;
+          const records = normalizeMatches(id, [
+            {
+              id: matchId,
+              finishedAt,
+              config: { mode: "online", human, forbidden },
+              path,
+            },
+          ]);
+          const next = mergeMatches(history, records);
+          if (next.some((record) => record.id === matchId)) {
+            save.matchHistory = next;
+            storage.setItem(keys[id], JSON.stringify(save));
+            notifySaved(id);
+          }
+          return next;
         },
       };
     }

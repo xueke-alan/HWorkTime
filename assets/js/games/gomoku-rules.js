@@ -334,44 +334,50 @@ WorkTimeApp.games.gomokuRules = (() => {
     }
     return unresolved ?? hardest?.p ?? choices[0]?.p ?? board.indexOf(0);
   }
+  function createDuel() {
+    return {
+      board: Array(size * size).fill(0),
+      path: [],
+      status: "playing",
+      line: [],
+    };
+  }
+  function placeDuelStone(state, p, forbidden) {
+    const side = (state.path.length % 2) + 1;
+    if (
+      state.status !== "playing" ||
+      !legalMove(state.board, p, side, forbidden)
+    )
+      return false;
+    state.board[p] = side;
+    state.path.push(p);
+    state.line = winningLine(state.board, side, forbidden);
+    if (state.line.length) state.status = side === 1 ? "won" : "lost";
+    else if (state.path.length === size * size) state.status = "draw";
+    return true;
+  }
+  function restoreDuel(path, forbidden, human = 1) {
+    if (!Array.isArray(path) || path.length > size * size) return null;
+    const state = createDuel();
+    for (const p of path) if (!placeDuelStone(state, p, forbidden)) return null;
+    if (human === 2 && state.line.length)
+      state.status = state.status === "won" ? "lost" : "won";
+    return state;
+  }
   return {
     restoreMatch(input) {
       if (
         !input ||
         !["normal", "hard", "master"].includes(input.difficulty) ||
         ![1, 2].includes(input.human) ||
-        (input.forbidden !== undefined &&
-          typeof input.forbidden !== "boolean") ||
-        !Array.isArray(input.path) ||
-        input.path.length > 225
+        (input.forbidden !== undefined && typeof input.forbidden !== "boolean")
       )
         return null;
-      const state = {
-        board: Array(225).fill(0),
-        path: [],
-        status: "playing",
-        line: [],
-      };
-      for (const p of input.path) {
-        if (
-          state.status !== "playing" ||
-          !Number.isInteger(p) ||
-          p < 0 ||
-          p >= 225 ||
-          state.board[p]
-        )
-          return null;
-        const side = (state.path.length % 2) + 1;
-        if (!legalMove(state.board, p, side, input.forbidden)) return null;
-        state.board[p] = side;
-        state.path.push(p);
-        state.line = winningLine(state.board, side, input.forbidden);
-        if (state.line.length)
-          state.status = side === input.human ? "won" : "lost";
-        else if (state.path.length === 225) state.status = "draw";
-      }
-      return state;
+      return restoreDuel(input.path, input.forbidden, input.human);
     },
+    createDuel,
+    placeDuelStone,
+    restoreDuel,
     size,
     forbiddenReason,
     legalMove,

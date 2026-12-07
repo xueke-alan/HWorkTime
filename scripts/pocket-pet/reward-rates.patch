@@ -72,18 +72,6 @@ index 461d8212..5d727d48 100644
  
          App.pet.stats.gold += amount;
          App.pet.stats.current_fun += funGain;
-diff --git a/assets/vendor/pocket-companion/src/App.js b/assets/vendor/pocket-companion/src/App.js
-index 88b54960..23c3dc70 100644
---- a/assets/vendor/pocket-companion/src/App.js
-+++ b/assets/vendor/pocket-companion/src/App.js
-@@ -54,6 +54,7 @@ const App = {
-         ONE_HOUR: 1000 * 60 * 60,
-         ONE_MINUTE: 1000 * 60,
-         ONE_SECOND: 1000,
-+        JOB_HOURLY_PAY_MULTIPLIER: 2,
-         AUTO_SAVE_INTERVAL_SECS: 6,
-         FOOD_SPRITESHEET: "resources/img/item/foods_on.png",
-         FOOD_SPRITESHEET_DIMENSIONS: {
 diff --git a/assets/vendor/pocket-companion/src/Definitions.js b/assets/vendor/pocket-companion/src/Definitions.js
 index 3225db86..244000d7 100644
 --- a/assets/vendor/pocket-companion/src/Definitions.js
@@ -91,7 +79,7 @@ index 3225db86..244000d7 100644
 @@ -1,5 +1,6 @@
  App.definitions = (() => {
      const _ls = PetDefinition.LIFE_STAGE;
-+    const { ONE_HOUR } = App.constants;
++    const { ONE_HOUR, ONE_MINUTE } = App.constants;
      return  {
          /* ICONS */
          icons: {
@@ -111,56 +99,57 @@ index 3225db86..244000d7 100644
                  name: 'Stand Work',
                  label: 'Stand Worker',
 -                duration: App.constants.ONE_HOUR * 1,
-+                duration: 2 * ONE_HOUR,
++                duration: 30 * ONE_MINUTE,
                  isNew: false,
                  type: 'job',
-                 payAmount: 75,
-+                baseDuration: ONE_HOUR,
+-                payAmount: 75,
++                payAmount: 150,
++                previousPayAmount: 75,
                  onVisualize: Activities.standWork,
                  onEnd: function(){
                      App.handlers.finalize_work(this);
-@@ -3415,10 +3419,11 @@ App.definitions = (() => {
+@@ -3415,10 +3419,10 @@ App.definitions = (() => {
              {
                  name: 'Office Work',
                  label: 'Office Worker',
 -                duration: App.constants.ONE_HOUR * 2.5,
-+                duration: 4 * ONE_HOUR,
++                duration: ONE_HOUR,
                  isNew: false,
                  type: 'job',
-                 payAmount: 225,
-+                baseDuration: 2.5 * ONE_HOUR,
+-                payAmount: 225,
++                payAmount: 400,
                  previousPayAmount: 100,
                  onVisualize: Activities.officeWork,
                  onEnd: function(){
-@@ -3429,13 +3434,14 @@ App.definitions = (() => {
+@@ -3429,13 +3433,13 @@ App.definitions = (() => {
                  name: 'school_teacher',
                  label: 'School Teacher',
                  condition: () => App.pet.stats.current_logic >= 80,
 -                duration: App.constants.ONE_HOUR * 2.5,
-+                duration: 6 * ONE_HOUR,
++                duration: 2 * ONE_HOUR,
                  icons: ['special:logic'],
                  keywords: ['skill-job'],
                  skillDescription: 'Requires high <b>Logic</b> skill',
                  isNew: false,
                  type: 'job',
-                 payAmount: 325,
-+                baseDuration: 2.5 * ONE_HOUR,
+-                payAmount: 325,
++                payAmount: 600,
                  previousPayAmount: 225,
                  onVisualize: Activities.teacherClassroomWork,
                  onEnd: function(){
-@@ -3446,13 +3452,14 @@ App.definitions = (() => {
+@@ -3446,13 +3450,13 @@ App.definitions = (() => {
                  name: 'body_builder',
                  label: 'Body Builder',
                  condition: () => App.pet.stats.current_endurance >= 80,
 -                duration: App.constants.ONE_HOUR * 2.25,
-+                duration: 10 * ONE_HOUR,
++                duration: 6 * ONE_HOUR,
                  icons: ['special:endurance'],
                  keywords: ['skill-job'],
                  skillDescription: 'Requires high <b>Endurance</b> skill',
                  isNew: false,
                  type: 'job',
-                 payAmount: 270,
-+                baseDuration: 2.25 * ONE_HOUR,
+-                payAmount: 270,
++                payAmount: 900,
                  previousPayAmount: 200,
                  onVisualize: Activities.bodyBuilderWork,
                  onEnd: function(){
@@ -168,7 +157,7 @@ diff --git a/assets/vendor/pocket-companion/src/app/handlers.js b/assets/vendor/
 index 5bea69db..e21ba6b1 100644
 --- a/assets/vendor/pocket-companion/src/app/handlers.js
 +++ b/assets/vendor/pocket-companion/src/app/handlers.js
-@@ -514,18 +514,24 @@ App.handlers = {
+@@ -514,18 +514,19 @@ App.handlers = {
              (btn) => (btn.onclick = container.close),
          );
      },
@@ -184,12 +173,7 @@ index 5bea69db..e21ba6b1 100644
 +        const hasSkillBonus =
 +            definition.keywords?.includes("skill-job") &&
 +            App.petDefinition.hasTrait("ambitious");
-+        const pay = hasSkillBonus ? Math.round(base * 1.35) : base;
-+        if (legacy) return pay;
-+        const durationRatio = definition.duration / definition.baseDuration;
-+        return Math.round(
-+            pay * App.constants.JOB_HOURLY_PAY_MULTIPLIER * durationRatio,
-+        );
++        return hasSkillBonus ? Math.round(base * 1.35) : base;
      },
      finalize_work: function (definition) {
          const shift = App.pet.stats.current_rabbit_hole;

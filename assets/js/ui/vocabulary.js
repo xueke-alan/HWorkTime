@@ -929,11 +929,13 @@ WorkTimeApp.ui.createVocabularyWorkspace = () => {
     renderCount++;
     study(detail, studyHosts);
     updateSaveStatus();
+    syncUsage();
   }
   function scrollSurface() {
     return panel.querySelector(".vocabulary-list:not([hidden])") || panel;
   }
   function render(restoreScroll) {
+    syncUsage();
     if (isMini()) {
       renderMini();
       return;
@@ -1076,7 +1078,25 @@ WorkTimeApp.ui.createVocabularyWorkspace = () => {
       false,
     );
   }
+  function syncUsage() {
+    const mode = sidebarApp.activeMode;
+    const studying = view === "study" && Boolean(current);
+    const compactDraft =
+      mode === "mini" &&
+      view === "home" &&
+      (current || lookup.get(data.draft?.id));
+    WorkTimeApp.services.usageStats?.setTool(
+      "vocabulary",
+      Boolean(
+        !disposed &&
+        mode &&
+        sidebarApp.available(mode) &&
+        (studying || compactDraft),
+      ),
+    );
+  }
   function synchronizeVisibility() {
+    syncUsage();
     const next = !visible();
     if (next && !suspended) {
       WorkTimeApp.ui.motion?.stop(pageSurface);
@@ -1094,6 +1114,7 @@ WorkTimeApp.ui.createVocabularyWorkspace = () => {
     return resumed;
   }
   function renderMini() {
+    syncUsage();
     const detail = sidebarApp.inDrawer && view === "word" && !!viewedEntry;
     const entry = detail ? viewedEntry : current || lookup.get(data.draft?.id);
     miniView ??= WorkTimeApp.ui.mountVocabularyPage(mini);
@@ -1146,6 +1167,7 @@ WorkTimeApp.ui.createVocabularyWorkspace = () => {
     },
     dispose() {
       disposed = true;
+      syncUsage();
       WorkTimeApp.ui.motion?.stop(pageSurface);
       WorkTimeApp.ui.motion?.stopWithin(pageSurface);
       stopAnswerEffects();

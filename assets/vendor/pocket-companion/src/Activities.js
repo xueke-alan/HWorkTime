@@ -3891,20 +3891,26 @@ class Activities {
             }
         });
     }
-    static stayAtParents(end){
+    static stayAtParents(end, until){
+        const { stats } = App.pet;
+        if(end && !stats.is_at_parents) return;
         App.sendAnalytics('stay_at_parents');
 
         if(end){
+            App.temp.parentPickupDialog?.close();
+            App.temp.parentPickupDialog = null;
+            stats.is_at_parents = false;
+            stats.parent_care_until = null;
             App.toggleGameplayControls(true);
             App.setScene(App.scene.home);
             App.pet.playCheeringAnimation();
-            App.pet.stats.is_at_parents = false;
-            App.pet.stats.current_discipline += random(0, 2);
+            stats.current_discipline += random(0, 2);
+            App.save();
             return;
         }
 
         App.toggleGameplayControls(false, () => {
-            App.displayConfirm(App.formatPetDialog`Pickup ${App.petDefinition} from their parents house?`, [
+            App.temp.parentPickupDialog = App.displayConfirm(App.formatPetDialog`Pickup ${App.petDefinition} from their parents house?`, [
                 {
                     name: 'yes',
                     onclick: () => {
@@ -3921,7 +3927,8 @@ class Activities {
 
         App.setScene(App.scene.parentsHome);
 
-        App.pet.stats.is_at_parents = true;
+        stats.is_at_parents = true;
+        if(until != null) stats.parent_care_until = until;
     }
     static goToClinic(onEndFn){
         App.toggleGameplayControls(false);

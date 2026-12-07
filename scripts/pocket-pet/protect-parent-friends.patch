@@ -1,0 +1,33 @@
+diff --git a/assets/vendor/pocket-companion/src/app/handlers.js b/assets/vendor/pocket-companion/src/app/handlers.js
+--- a/assets/vendor/pocket-companion/src/app/handlers.js
++++ b/assets/vendor/pocket-companion/src/app/handlers.js
+@@ -4582,5 +4582,5 @@
+ 
+         let friendsList;
+-        const mappedFriendsList = friends.map((friendDef, index) => {
++        const mappedFriendsList = friends.map((friendDef) => {
+             const displayName = App.getPetDisplayName(friendDef);
+             const name = App.petNameHtml(friendDef) || actionLabel("Unknown");
+@@ -5061,4 +5061,5 @@
+                         },
+                         {
++                            _ignore: friendDef.stats.is_player_family,
+                             name: actionLabel("unfriend"),
+                             onclick: () => {
+@@ -5069,10 +5070,12 @@
+                                             name: "yes",
+                                             onclick: () => {
++                                                if (friendDef.stats.is_player_family) return;
++                                                const currentFriends = App.petDefinition.friends;
++                                                const index = currentFriends.indexOf(friendDef);
++                                                if (index === -1) return;
++
++                                                currentFriends.splice(index, 1);
+                                                 friendsList.close();
+                                                 friendActivitiesList.close();
+-                                                App.petDefinition.friends.splice(
+-                                                    index,
+-                                                    1,
+-                                                );
+                                                 App.handlers.open_friends_list();
+                                             },

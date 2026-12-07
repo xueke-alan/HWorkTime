@@ -75,12 +75,6 @@
 .sea-choices button {
   margin: 0 0.35rem 0.35rem 0;
 }
-.sea-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
 .sea-layout {
   --sea-column-gap: clamp(0.65rem, 2cqw, 1.25rem);
   width: min(100%, 63rem, calc(140vh - 12rem));
@@ -106,6 +100,9 @@
   flex-wrap: wrap;
   gap: 0.25rem;
   padding: 0.45rem 0.8rem;
+}
+.sea-score > strong {
+  overflow-wrap: anywhere;
 }
 .sea-chart {
   min-width: 0;
@@ -218,6 +215,16 @@ button.sea-cell {
 .game-battleship .sea-grid .sea-cell:focus-visible {
   outline: none;
   background-color: #adceb588;
+}
+.game-battleship .sea-grid .sea-cell[data-pending-shot] {
+  background-color: #fae3a3;
+  outline: 2px dashed #735514;
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  .game-battleship .sea-grid .sea-cell[data-pending-shot] {
+    outline-color: Highlight;
+  }
 }
 @media (forced-colors: active) {
   .game-battleship .sea-grid .sea-cell:is(.last, :focus-visible) {
@@ -685,7 +692,7 @@ button.sea-cell {
   animation: sea-strike 560ms ease-out;
 }
 .sea-cell[data-impact="sunk"]::before {
-  animation-duration: 680ms;
+  animation-duration: var(--sea-sink-duration);
 }
 .sea-cell[data-impact]::after {
   animation: sea-mark-in 340ms ease-out;
@@ -828,6 +835,110 @@ button.sea-cell {
   display: grid;
   gap: 0.1rem;
 }
+.sea-result {
+  display: grid;
+  gap: 0.15rem;
+  padding-block: 0.15rem;
+  overflow-wrap: anywhere;
+}
+.sea-result[hidden] {
+  display: none;
+}
+[data-outcome="victory"] {
+  --sea-result-ink: #80501f;
+  --sea-result-wave: #d59a49;
+  --sea-result-fill: #fff2d9;
+}
+[data-outcome="defeat"] {
+  --sea-result-ink: #3e5469;
+  --sea-result-wave: #627e95;
+  --sea-result-fill: #e8eff5;
+}
+.sea-status .sea-result-title {
+  color: var(--sea-result-ink);
+  font-size: clamp(1.15rem, 2.6cqw, 1.55rem);
+  line-height: 1.2;
+}
+.sea-board-result {
+  position: absolute;
+  grid-area: 2 / 2 / -1 / -1;
+  place-self: center;
+  z-index: 3;
+  padding: 0.45em 0.9em;
+  border: 1px solid var(--sea-result-wave);
+  border-radius: 0.65rem;
+  background: color-mix(in srgb, var(--sea-result-fill) 88%, transparent);
+  color: var(--sea-result-ink);
+  box-shadow: 0 0.25rem 0.85rem #21344626;
+  font-size: clamp(1.15rem, 3.5cqw, 2.25rem);
+  font-weight: 750;
+  line-height: 1.15;
+  text-align: center;
+  pointer-events: none;
+}
+[data-outcome="defeat"] .sea-chart[data-fleet-result="loser"] .sea-grid::after {
+  content: "";
+  position: absolute;
+  grid-area: 2 / 2 / -1 / -1;
+  inset: 0;
+  background: #253a5626;
+  pointer-events: none;
+}
+[data-result-animation] .sea-grid {
+  overflow: clip;
+}
+[data-result-animation] .sea-cell[data-final-shot]::before {
+  border-color: var(--sea-result-wave);
+  background: none;
+  box-shadow: 0 0 0.45rem var(--sea-result-wave);
+  animation: sea-ending-wave 560ms ease-out both;
+}
+[data-outcome="victory"][data-result-animation]
+  .sea-chart[data-fleet-result="winner"]
+  .sea-ship-slot:not([data-sunk]) {
+  animation: sea-ending-shine 520ms ease-in-out;
+}
+[data-outcome="defeat"][data-result-animation]
+  .sea-chart[data-fleet-result="loser"]
+  .sea-grid::after {
+  animation: sea-ending-shade 420ms ease-out both;
+}
+[data-result-animation] :is(.sea-result, .sea-board-result) {
+  animation: sea-ending-title 420ms ease-out both;
+}
+@keyframes sea-ending-wave {
+  from {
+    opacity: 0.85;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 0;
+    transform: scale(5.5);
+  }
+}
+@keyframes sea-ending-shine {
+  50% {
+    filter: brightness(1.24) drop-shadow(0 0 0.2rem #e5b86a);
+  }
+}
+@keyframes sea-ending-shade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes sea-ending-title {
+  from {
+    opacity: 0;
+    transform: translateY(0.35rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
 .sea-notice {
   color: #845b22;
 }
@@ -864,7 +975,7 @@ button.sea-cell {
 .sea-player-waters[data-player="2"] {
   grid-area: two;
 }
-:is(.sea-player-waters, .sea-placement)[data-player="2"] .sea-chart {
+.sea-chart[data-water="blue"] {
   --sea-frame-edge: #aabfce;
   --sea-frame: #f4f8fb;
   --sea-grid-line: #a5bdce;
@@ -873,8 +984,7 @@ button.sea-cell {
   --sea-water: #e7f2f8;
   --sea-deep: #d6e7f2;
 }
-:is(.sea-player-waters, .sea-placement)[data-player="2"] .sea-chart
-  :is(h4, .sea-axis),
+.sea-chart[data-water="blue"] :is(h4, .sea-axis),
 .sea-player-card[data-player="2"] h4 {
   color: #425e71;
 }

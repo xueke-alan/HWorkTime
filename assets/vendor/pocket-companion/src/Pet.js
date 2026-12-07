@@ -929,7 +929,7 @@ class Pet extends Object2d {
             }
         }
     }
-    statsManager(isOfflineProgression, hour = App.hour){
+    statsManager(isOfflineProgression, hour = App.hour, now = Date.now()){
         if(!this.isMainPet || this.stats.is_dead) return;
 
         const { stats, petDefinition } = this;
@@ -937,6 +937,7 @@ class Pet extends Object2d {
         if(!isOfflineProgression) this.attemptMisbehave();
         const effects = PocketPetOffline.step(
             stats, (name) => petDefinition.hasTrait(name), petDefinition.lifeStage, hour, {
+                now,
                 offline: Boolean(isOfflineProgression),
                 offset: App.settings.sleepingHoursOffset,
                 atHome: () => App.currentScene === App.scene.home,
@@ -1293,13 +1294,15 @@ class Pet extends Object2d {
         this.isMainPet = true;
 
         // calling stats manager once every second instead of twice every second
-        let iterations = Math.floor((elapsedTime / 1000));
+        const iterations = Math.floor(elapsedTime / 1000);
+        const startedAt = App.fullTime - elapsedTime;
         for(let i = 0; i < iterations; i++){
             if(this.stats.is_egg){
                 this.handleEgg();
                 continue;
             }
-            this.statsManager();
+            const time = new Date(startedAt + (i + 1) * 1000);
+            this.statsManager(false, time.getHours(), time.getTime());
         }
     }
     ageUp(){

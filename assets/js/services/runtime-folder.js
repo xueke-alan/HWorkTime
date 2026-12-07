@@ -16,28 +16,68 @@ WorkTimeApp.services.runtimeFolder = (() => {
     reloadPending = false,
     closed = false;
   let migration = [];
+  let onlineRoot = null;
+  let onlineTask;
   const listeners = new Set();
   const channel =
     typeof BroadcastChannel === "function"
       ? new BroadcastChannel("worktime-runtime-folder")
       : null;
-  window.addEventListener(
-    "pagehide",
-    () => {
-      closed = true;
-      channel?.close();
-      void database?.then((db) => db.close()).catch(() => {});
-    },
-    { once: true },
-  );
+  window.addEventListener("pagehide", (event) => {
+    if (event.persisted) return;
+    closed = true;
+    channel?.close();
+    void database?.then((db) => db.close()).catch(() => {});
+  });
   channel?.addEventListener("message", () => {
     reloadPending = true;
     void reload();
   });
   const supported = () => typeof window.showDirectoryPicker === "function";
   function notify() {
+    if (
+      onlineRoot &&
+      (onlineRoot !== handle || (!busy && status !== "available"))
+    ) {
+      WorkTimeApp.services.sharedFolderTransport?.forgetOwnServer();
+      onlineRoot = null;
+      onlineTask = null;
+    }
+    if (!closed && !busy && !imports && status === "available")
+      void prepareOnlineServer().catch(() => {});
     listeners.forEach((listener) => listener());
     void reload();
+  }
+
+  function prepareOnlineServer(retry = false) {
+    if (closed || busy || imports || status !== "available" || !handle)
+      return Promise.resolve(null);
+    if (!retry && onlineRoot === handle && onlineTask) return onlineTask;
+    const selected = handle;
+    onlineRoot = selected;
+    onlineTask = (async () => {
+      await WorkTimeApp.services.assets.script(
+        "assets/js/services/shared-folder-transport.js",
+      );
+      return withLocalFiles((root) =>
+        root === selected
+          ? WorkTimeApp.services.sharedFolderTransport.registerOwnServer(root)
+          : null,
+      );
+    })();
+    const task = onlineTask;
+    void task.then(
+      (result) => {
+        if (!result && onlineTask === task) onlineTask = null;
+      },
+      () => {},
+    );
+    return task;
+  }
+
+  async function ensureOnlineServer(retry = false) {
+    await initialize();
+    return prepareOnlineServer(retry);
   }
   async function reload() {
     if (closed || !reloadPending || busy || imports) return;
@@ -136,33 +176,41 @@ WorkTimeApp.services.runtimeFolder = (() => {
       status = "failed";
     }
   }
+  async function readSaved() {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("settings");
+      const request = tx.objectStore("settings").get("runtime");
+      let value;
+      request.onsuccess = () => {
+        value = request.result;
+        if (!value) {
+          const legacy = tx.objectStore("settings").get("directory");
+          legacy.onsuccess = () => {
+            value = legacy.result
+              ? { handle: legacy.result, layoutVersion: 0 }
+              : null;
+          };
+        }
+      };
+      tx.oncomplete = () => resolve(value || null);
+      tx.onabort = tx.onerror = () =>
+        reject(tx.error || Error("Storage unavailable"));
+    });
+  }
   function initialize() {
     if (!initialization)
       initialization = (async () => {
         try {
-          const db = await open();
-          handle = await new Promise((resolve, reject) => {
-            const tx = db.transaction("settings");
-            const request = tx.objectStore("settings").get("runtime");
-            let value;
-            request.onsuccess = () => {
-              value = request.result;
-              if (!value) {
-                const legacy = tx.objectStore("settings").get("directory");
-                legacy.onsuccess = () => {
-                  value = legacy.result
-                    ? { handle: legacy.result, layoutVersion: 0 }
-                    : null;
-                };
-              }
-            };
-            tx.oncomplete = () => resolve(value || null);
-            tx.onabort = tx.onerror = () =>
-              reject(tx.error || Error("Storage unavailable"));
-          });
-          layoutVersion = handle?.layoutVersion || 0;
-          migration = handle?.migration || [];
-          handle = handle?.handle || null;
+          const saved = await readSaved();
+          layoutVersion = saved?.layoutVersion || 0;
+          migration = saved?.migration || [];
+          const next = saved?.handle || null;
+          const sameOnlineRoot =
+            next &&
+            onlineRoot &&
+            (await onlineRoot.isSameEntry(next).catch(() => false));
+          handle = sameOnlineRoot ? onlineRoot : next;
           await refreshPermission();
         } catch {
           status = "storageFailed";
@@ -321,6 +369,11 @@ WorkTimeApp.services.runtimeFolder = (() => {
           check();
           // No cancellation after the atomic IndexedDB commit begins.
           try {
+            if (migrate)
+              await WorkTimeApp.services.usageStats?.migrateDirectory(
+                source,
+                target,
+              );
             await store(target, aliases);
           } catch (error) {
             error.folderCode = "storageFailed";
@@ -645,7 +698,11 @@ WorkTimeApp.services.runtimeFolder = (() => {
     }
   }
   // Background access never requests permission or changes folder status.
-  async function withLocalFiles(action) {
+  async function getLocalRoot() {
+    await initialize();
+    return handle;
+  }
+  async function withLocalFiles(action, { checkBinding = false } = {}) {
     await initialize();
     if (
       closed ||
@@ -658,7 +715,21 @@ WorkTimeApp.services.runtimeFolder = (() => {
       return null;
     const selected = handle;
     return locked(async () => {
-      if (busy || imports || candidate || handle !== selected) return null;
+      if (closed || busy || imports || candidate || handle !== selected)
+        return null;
+      if (checkBinding) {
+        // A different tab may have switched roots before our broadcast arrived.
+        const saved = await readSaved();
+        if (
+          !saved?.handle ||
+          saved.layoutVersion !== 1 ||
+          !(await selected.isSameEntry(saved.handle))
+        ) {
+          reloadPending = true;
+          void reload();
+          return null;
+        }
+      }
       if ((await selected.queryPermission({ mode: "readwrite" })) !== "granted")
         return null;
       return action(selected);
@@ -729,7 +800,9 @@ WorkTimeApp.services.runtimeFolder = (() => {
     authorize,
     write,
     getDirectory,
+    getLocalRoot,
     withLocalFiles,
+    ensureOnlineServer,
     withGameResources,
     importFiles,
     get state() {

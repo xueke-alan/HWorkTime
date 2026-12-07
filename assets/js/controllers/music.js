@@ -5,6 +5,17 @@ WorkTimeApp.ui.createMusicController = function () {
   const storage = WorkTimeApp.services.musicStorage;
   const audio = new Audio();
   audio.preload = "metadata";
+  const usage = WorkTimeApp.services.usageStats?.musicMeter();
+  let playingForUsage = false;
+  function sampleUsage(playing = playingForUsage, discontinuity = false) {
+    playingForUsage = playing;
+    usage?.observe(
+      audio.currentTime,
+      audio.playbackRate,
+      playing,
+      discontinuity,
+    );
+  }
   const listeners = new Set(),
     failed = new Set();
   let tracks = [],
@@ -291,6 +302,7 @@ WorkTimeApp.ui.createMusicController = function () {
     }
   }
   function release() {
+    sampleUsage(false);
     autoplayRequested = false;
     audio.pause();
     audio.removeAttribute("src");
@@ -491,6 +503,7 @@ WorkTimeApp.ui.createMusicController = function () {
   }
   function seek(position) {
     if (Number.isFinite(audio.duration)) {
+      sampleUsage(false);
       audio.currentTime = Math.max(0, Math.min(audio.duration, position));
       pendingPosition = 0;
       media();
@@ -744,6 +757,7 @@ WorkTimeApp.ui.createMusicController = function () {
       emit();
     },
     timeupdate() {
+      if (!audio.seeking) sampleUsage();
       if (deadline && Date.now() >= deadline) expireSleep();
       const second = Math.floor(audio.currentTime);
       if (Math.abs(second - lastSavedSecond) >= 5) {
@@ -760,7 +774,20 @@ WorkTimeApp.ui.createMusicController = function () {
       media();
       emit();
     },
+    playing() {
+      sampleUsage(true, !playingForUsage);
+    },
+    waiting() {
+      sampleUsage(false);
+    },
+    seeking() {
+      sampleUsage(false, true);
+    },
+    seeked() {
+      sampleUsage(!audio.paused && audio.readyState >= 3, true);
+    },
     pause() {
+      sampleUsage(false, audio.seeking);
       persist();
       media();
       emit();
@@ -769,13 +796,16 @@ WorkTimeApp.ui.createMusicController = function () {
       emit();
     },
     ratechange() {
+      sampleUsage(playingForUsage, audio.seeking);
       media();
       emit();
     },
     error() {
+      sampleUsage(false, audio.seeking);
       if (audio.getAttribute("src")) failCurrent();
     },
     ended() {
+      sampleUsage(false);
       if (sleep === "track" || (deadline && Date.now() >= deadline))
         return expireSleep();
       if (mode === "one") {
@@ -888,12 +918,14 @@ WorkTimeApp.ui.createMusicController = function () {
   if (typeof document !== "undefined")
     document.addEventListener("worktime:runtimefolderchange", runtimeChanged);
   function onPageHide() {
+    sampleUsage(false, audio.seeking);
     persist(true);
   }
   function onPageShow() {
+    sampleUsage(!audio.paused && !audio.seeking && audio.readyState >= 3, true);
     if (deadline && Date.now() >= deadline) expireSleep();
   }
-  window.addEventListener("pagehide", onPageHide);
+  window.addEventListener("pagehide", onPageHide, true);
   window.addEventListener("pageshow", onPageShow);
   return {
     ready,
@@ -989,8 +1021,9 @@ WorkTimeApp.ui.createMusicController = function () {
       for (const [event, fn] of Object.entries(handlers))
         audio.removeEventListener(event, fn);
       release();
+      usage?.close();
       listeners.clear();
-      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pagehide", onPageHide, true);
       window.removeEventListener("pageshow", onPageShow);
       if ("mediaSession" in navigator) {
         for (const action of [

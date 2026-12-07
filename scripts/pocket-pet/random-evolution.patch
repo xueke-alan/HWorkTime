@@ -243,13 +243,14 @@
  App.handlers = {
      go_to_home: function () {
          App.temp[App.handlers.getOutsideActivityId()] = 1;
-@@ -110,40 +121,129 @@
+@@ -110,40 +121,132 @@
          );
      },
      open_fortune_teller: function () {
 +        const pet = App.petDefinition;
 +        const stage = pet.lifeStage;
 +        const fate = PocketPetOffline.evolutionFate(pet);
++        const limitReached = fate !== null && PocketPetOffline.evolutionFateChangePrice(fate) === null;
 +        const canPreview = !pet.stats.is_egg && !pet.stats.is_dead &&
 +            stage < PetDefinition.LIFE_STAGE.elder;
 +        const stillCurrent = () => App.petDefinition === pet && pet.lifeStage === stage &&
@@ -263,7 +264,7 @@
 +        const evolutionKey = evolutionPreviewKey(pet, stage);
 +        const viewedEvolution = () => {
 +            const current = PocketPetOffline.evolutionFate(pet);
-+            if (current?.changed) return current.candidates;
++            if (current?.changes > 0) return current.candidates;
 +            return getSavedEvolutionPreview(pet, stage);
 +        };
 +        const trackPreview = () => {
@@ -348,18 +349,20 @@
 +                },
 +                {
 +                    _ignore: !canPreview || !fate,
-+                    _disable: !getSavedEvolutionPreview(pet, stage) || fate?.changed || App.temp.savingFortune,
-+                    name: `<span>${words("Change fate")}</span>${fate?.changed ? ` <small>(${words("Already used")})</small>` : ""}`,
++                    _disable: !getSavedEvolutionPreview(pet, stage) || limitReached || App.temp.savingFortune,
++                    name: `<span>${words("Change fate")}</span>${limitReached ? ` <small>(${words("Limit reached")})</small>` : ""}`,
 +                    onclick: () => {
 +                        if (App.temp.savingFortune || !getSavedEvolutionPreview(pet, stage)) return true;
++                        const price = PocketPetOffline.evolutionFateChangePrice(PocketPetOffline.evolutionFate(pet));
++                        if (price === null) return true;
 +                        const canPresent = trackPreview();
 +                        return App.displayConfirm(
 +                            words("Replace this stage's evolution results? Some or all may stay the same."),
 +                            [
 +                                {
-+                                    name: words("Change fate ($300)"),
++                                    name: words("Change fate ($◆)").replace("◆", price),
 +                                    onclick: () => {
-+                                        if (checkCurrent()) void App.handlers.change_evolution_fate(pet, stage, canPresent);
++                                        if (checkCurrent()) void App.handlers.change_evolution_fate(pet, stage, canPresent, price);
 +                                    },
 +                                },
 +                                { name: "no", class: "back-btn", onclick: () => {} },
@@ -400,7 +403,7 @@
                          PetDefinition.LIFE_STAGE.adult,
                      name: App.translateText("Offspring with ...", { protectExactName: false }),
                      onclick: () => {
-@@ -153,34 +253,99 @@
+@@ -153,34 +256,99 @@
                                  PetDefinition.LIFE_STAGE.adult &&
                              App.petDefinition.lifeStage >=
                                  PetDefinition.LIFE_STAGE.adult;
@@ -458,18 +461,18 @@
              backFn,
          );
 +    },
-+    change_evolution_fate: async function (pet, stage, canPresent = () => true) {
++    change_evolution_fate: async function (pet, stage, canPresent = () => true, quotedPrice) {
 +        if (App.temp.replacingSave || App.temp.savingFortune || App.petDefinition !== pet ||
 +            pet.lifeStage !== stage || pet.stats.is_dead || !getSavedEvolutionPreview(pet, stage)) return;
 +        const previous = PocketPetOffline.evolutionFate(pet);
-+        if (!previous || previous.changed) return;
-+        const price = 300;
++        const price = PocketPetOffline.evolutionFateChangePrice(previous);
++        if (price === null || (quotedPrice !== undefined && quotedPrice !== price)) return;
 +        if (pet.stats.gold < price) {
 +            App.displayPopup(App.translateText("Don't have enough money!", { protectExactName: false }));
 +            return;
 +        }
 +
-+        const replacement = PocketPetOffline.drawEvolutionFate(pet, stage, true);
++        const replacement = PocketPetOffline.drawEvolutionFate(pet, stage, previous.changes + 1);
 +        const storedFate = pet.evolutionFate;
 +        App.temp.savingFortune = { pet, field: "evolutionFate", previous: storedFate, goldSpent: price, funGained: 0 };
 +        pet.stats.gold -= price;
@@ -518,7 +521,7 @@
      },
      show_onboarding: function () {
          const screenWrapper = document.querySelector(".screen-wrapper");
-@@ -1397,6 +1562,10 @@
+@@ -1397,6 +1565,10 @@
                              },
                          ]);
                      },
@@ -529,7 +532,7 @@
                  },
                  {
                      name: `system settings`,
-@@ -4412,6 +4581,7 @@
+@@ -4412,6 +4584,7 @@
          onClickOverride,
          customFilter,
          additionalButtons = [],
@@ -537,7 +540,7 @@
      ) {
          const friends = customFilter
              ? App.petDefinition.friends.filter(customFilter)
-@@ -4438,6 +4608,7 @@
+@@ -4438,6 +4611,7 @@
              const displayName = App.getPetDisplayName(friendDef);
              const name = App.petNameHtml(friendDef) || actionLabel("Unknown");
              const icon = friendDef.getCSprite();
@@ -545,7 +548,7 @@
  
              const getInteractionSet = (set, condition) =>
                  condition ? set : [];
-@@ -4551,7 +4722,7 @@
+@@ -4551,7 +4725,7 @@
              }));
  
              return {

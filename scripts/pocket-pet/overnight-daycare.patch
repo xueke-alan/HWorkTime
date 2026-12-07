@@ -1,0 +1,277 @@
+diff --git a/assets/vendor/pocket-companion/src/Activities.js b/assets/vendor/pocket-companion/src/Activities.js
+index 5d727d48..0c735691 100644
+--- a/assets/vendor/pocket-companion/src/Activities.js
++++ b/assets/vendor/pocket-companion/src/Activities.js
+@@ -3891,20 +3891,26 @@ class Activities {
+             }
+         });
+     }
+-    static stayAtParents(end){
++    static stayAtParents(end, until){
++        const { stats } = App.pet;
++        if(end && !stats.is_at_parents) return;
+         App.sendAnalytics('stay_at_parents');
+ 
+         if(end){
++            App.temp.parentPickupDialog?.close();
++            App.temp.parentPickupDialog = null;
++            stats.is_at_parents = false;
++            stats.parent_care_until = null;
+             App.toggleGameplayControls(true);
+             App.setScene(App.scene.home);
+             App.pet.playCheeringAnimation();
+-            App.pet.stats.is_at_parents = false;
+-            App.pet.stats.current_discipline += random(0, 2);
++            stats.current_discipline += random(0, 2);
++            App.save();
+             return;
+         }
+ 
+         App.toggleGameplayControls(false, () => {
+-            App.displayConfirm(App.formatPetDialog`Pickup ${App.petDefinition} from their parents house?`, [
++            App.temp.parentPickupDialog = App.displayConfirm(App.formatPetDialog`Pickup ${App.petDefinition} from their parents house?`, [
+                 {
+                     name: 'yes',
+                     onclick: () => {
+@@ -3921,7 +3927,8 @@ class Activities {
+ 
+         App.setScene(App.scene.parentsHome);
+ 
+-        App.pet.stats.is_at_parents = true;
++        stats.is_at_parents = true;
++        if(until != null) stats.parent_care_until = until;
+     }
+     static goToClinic(onEndFn){
+         App.toggleGameplayControls(false);
+diff --git a/assets/vendor/pocket-companion/src/App.js b/assets/vendor/pocket-companion/src/App.js
+index 23c3dc70..e62c1e3d 100644
+--- a/assets/vendor/pocket-companion/src/App.js
++++ b/assets/vendor/pocket-companion/src/App.js
+@@ -1072,6 +1072,9 @@ const App = {
+             App.deltaTime = clamp(App.accurateDeltaTime, 0, 100);
+ 
+             if (App.pet && !App.loadingEnded) return;
++            if (App.pet?.stats.is_at_parents) {
++                PocketPetOffline.endDaycareIfDue(App.pet.stats, App.fullTime, () => Activities.stayAtParents(true));
++            }
+             if (firstLiveFrame) {
+                 App.startLiveOnNextFrame = false;
+                 App.pet.nextThinkTime = time + 500;
+@@ -4007,6 +4010,12 @@ const App = {
+             (await window.idbKeyval.entries()).filter(([key]) => retainedKeys.includes(key)),
+         );
+         const next = { ...retained, ...data, last_time: now };
++        if (data.pet?.stats?.is_at_parents) {
++            const stats = { ...data.pet.stats };
++            stats.parent_care_until = PocketPetOffline.restoreDaycareDeadline(stats, data.last_time);
++            PocketPetOffline.endDaycareIfDue(stats, now);
++            next.pet = { ...data.pet, stats };
++        }
+         if (data.animals) {
+             next.animals = {
+                 ...data.animals,
+diff --git a/assets/vendor/pocket-companion/src/OfflinePet.js b/assets/vendor/pocket-companion/src/OfflinePet.js
+index bc6bb2a7..74585230 100644
+--- a/assets/vendor/pocket-companion/src/OfflinePet.js
++++ b/assets/vendor/pocket-companion/src/OfflinePet.js
+@@ -30,7 +30,7 @@ globalThis.PocketPetOffline = (() => {
+   const evolutionPools = characters.map((group) => [...group]);
+   const stageNames = Object.keys(lifeStages);
+   const sleepHours = { start: 21, end: 8 };
+-  const daycareHours = { start: 3, end: 18 };
++  const daycareHours = { start: 16, end: 18, pickup: 8 };
+   const skills = {
+     bounds: 30,
+     ratings: { endurance: 1, logic: 2, expression: 3 },
+@@ -314,6 +314,7 @@ globalThis.PocketPetOffline = (() => {
+         is_egg: false,
+         is_player_family: false,
+         is_at_parents: false,
++        parent_care_until: null,
+         is_dead: false,
+         is_at_vacation: false,
+         current_want: {
+@@ -596,8 +597,25 @@ globalThis.PocketPetOffline = (() => {
+     return start <= end ? hour >= start && hour < end : hour >= start || hour < end;
+   }
+ 
+-  function daycareEnded(hour) {
+-    return hour < daycareHours.start || hour >= daycareHours.end;
++  function daycarePickupAt(date) {
++    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1, daycareHours.pickup).getTime();
++  }
++
++  function restoreDaycareDeadline(stats, savedAt) {
++    if (!stats.is_at_parents) return null;
++    const until = stats.parent_care_until;
++    if (Number.isSafeInteger(until) && until > 0) return until;
++    // An old save only recorded whether the pet was at the parents' house.
++    return Number.isSafeInteger(savedAt) && savedAt > 0
++      ? new Date(savedAt).setHours(daycareHours.end, 0, 0, 0)
++      : null;
++  }
++
++  function endDaycareIfDue(stats, now, leftDaycare) {
++    if (!stats.is_at_parents || (stats.parent_care_until != null && now < stats.parent_care_until)) return;
++    leftDaycare?.();
++    stats.is_at_parents = false;
++    stats.parent_care_until = null;
+   }
+ 
+   const needs = ["current_health", "current_fun", "current_hunger", "current_cleanliness"];
+@@ -614,7 +632,7 @@ globalThis.PocketPetOffline = (() => {
+ 
+   // Update only model data. Online play can attach activity callbacks for the current step.
+   function step(stats, hasTrait, stage, hour, {
+-    offline, offset, atHome, useToilet, leftDaycare, afterNeeds,
++    now, offline, offset, atHome, useToilet, leftDaycare, afterNeeds,
+   }) {
+     if (stats.is_dead) return null;
+     const offlineNight = offline && isSleepHour(hour, offset);
+@@ -624,11 +642,8 @@ globalThis.PocketPetOffline = (() => {
+     if (stage === lifeStages.baby) multiplier *= 1.65;
+     if (stage === lifeStages.child) multiplier *= 1.46;
+     if (stage === lifeStages.teen) multiplier *= 1.3;
+-    if (stats.is_at_parents && daycareEnded(hour)) {
+-      leftDaycare?.();
+-      stats.is_at_parents = false;
+-    }
+-    if ((!offlineNight && stats.is_at_parents) || stats.is_at_vacation)
++    endDaycareIfDue(stats, now, leftDaycare);
++    if (stats.is_at_parents || stats.is_at_vacation)
+       multiplier = -0.1;
+ 
+     let hunger = stats.hunger_depletion_rate * multiplier;
+@@ -778,6 +793,7 @@ globalThis.PocketPetOffline = (() => {
+     const stats = pet.stats = Object.assign(createStats(savedAt || asOf, seededRandom(identity)), {
+       is_egg: true,
+     }, pet.stats);
++    stats.parent_care_until = restoreDaycareDeadline(stats, savedAt);
+     syncEvolutionFate(pet);
+     let stage = getLifeStage(pet.sprite);
+     let birthday = settings.automaticAging && !stats.is_egg && nextBirthday(stage, pet.birthday);
+@@ -805,11 +821,13 @@ globalThis.PocketPetOffline = (() => {
+         const time = savedAt + i * STEP;
+         if (birthday && birthday < time) advanceGrowth(time);
+         localTime.setTime(time);
++        context.now = time;
+         step(stats, hasTrait, stage, localTime.getHours(), context);
+         if (yieldTask && i % BATCH === 0 && i < steps && !stats.is_dead)
+           await yieldTask();
+       }
+     }
++    endDaycareIfDue(stats, asOf);
+     advanceGrowth(asOf);
+     if (!stats.is_sleeping && !settings.isTester)
+       stats.is_sleeping = isSleepHour(new Date(asOf).getHours(), settings.sleepingHoursOffset) && !stats.is_egg;
+@@ -823,6 +841,7 @@ globalThis.PocketPetOffline = (() => {
+     syncEvolutionFate, offspringShape, genderForIdentity, migrateGenderSettings,
+     restrictsPairing, oppositeGender, canPair,
+     chooseTrait, lifeStages, adjustCare, deathLimit, step, traits, isSleepHour, sleepHours,
+-    daycareHours, skills, ageHours, restoreSettings, maxOfflineSeconds: MAX_TIME / 1000,
++    daycareHours, daycarePickupAt, restoreDaycareDeadline, endDaycareIfDue, skills, ageHours, restoreSettings,
++    maxOfflineSeconds: MAX_TIME / 1000,
+   };
+ })();
+diff --git a/assets/vendor/pocket-companion/src/Pet.js b/assets/vendor/pocket-companion/src/Pet.js
+index f25e6595..dd31bd96 100644
+--- a/assets/vendor/pocket-companion/src/Pet.js
++++ b/assets/vendor/pocket-companion/src/Pet.js
+@@ -929,7 +929,7 @@ class Pet extends Object2d {
+             }
+         }
+     }
+-    statsManager(isOfflineProgression, hour = App.hour){
++    statsManager(isOfflineProgression, hour = App.hour, now = Date.now()){
+         if(!this.isMainPet || this.stats.is_dead) return;
+ 
+         const { stats, petDefinition } = this;
+@@ -937,6 +937,7 @@ class Pet extends Object2d {
+         if(!isOfflineProgression) this.attemptMisbehave();
+         const effects = PocketPetOffline.step(
+             stats, (name) => petDefinition.hasTrait(name), petDefinition.lifeStage, hour, {
++                now,
+                 offline: Boolean(isOfflineProgression),
+                 offset: App.settings.sleepingHoursOffset,
+                 atHome: () => App.currentScene === App.scene.home,
+@@ -1293,13 +1294,15 @@ class Pet extends Object2d {
+         this.isMainPet = true;
+ 
+         // calling stats manager once every second instead of twice every second
+-        let iterations = Math.floor((elapsedTime / 1000));
++        const iterations = Math.floor(elapsedTime / 1000);
++        const startedAt = App.fullTime - elapsedTime;
+         for(let i = 0; i < iterations; i++){
+             if(this.stats.is_egg){
+                 this.handleEgg();
+                 continue;
+             }
+-            this.statsManager();
++            const time = new Date(startedAt + (i + 1) * 1000);
++            this.statsManager(false, time.getHours(), time.getTime());
+         }
+     }
+     ageUp(){
+diff --git a/assets/vendor/pocket-companion/src/PetDefinition.js b/assets/vendor/pocket-companion/src/PetDefinition.js
+index 05631c6a..b557d993 100644
+--- a/assets/vendor/pocket-companion/src/PetDefinition.js
++++ b/assets/vendor/pocket-companion/src/PetDefinition.js
+@@ -312,6 +312,7 @@ class PetDefinition {
+                     is_player_family: this.stats.is_player_family,
+                     player_friendship: this.stats.player_friendship,
+                     is_at_parents: this.stats.is_at_parents,
++                    parent_care_until: this.stats.parent_care_until,
+                     is_at_vacation: this.stats.is_at_vacation,
+                     is_dead: this.stats.is_dead,
+                     current_want: this.stats.current_want,
+diff --git a/assets/vendor/pocket-companion/src/app/handlers.js b/assets/vendor/pocket-companion/src/app/handlers.js
+index e21ba6b1..8eba8b77 100644
+--- a/assets/vendor/pocket-companion/src/app/handlers.js
++++ b/assets/vendor/pocket-companion/src/app/handlers.js
+@@ -632,26 +632,33 @@ App.handlers = {
+                     _ignore: !App.petDefinition.getParents(),
+                     name: `stay with parents`,
+                     onclick: () => {
+-                        const start = App.formatTo12Hours(App.constants.PARENT_DAYCARE_START);
+-                        const end = App.formatTo12Hours(App.constants.PARENT_DAYCARE_END);
+-                        if (
+-                            App.hour < App.constants.PARENT_DAYCARE_START ||
+-                            App.hour >= App.constants.PARENT_DAYCARE_END
+-                        ) {
+-                            return App.displayPopup(
+-                                App.formatPetDialog`You can only leave ${App.petDefinition} at their parents house between <b>${start}</b> and <b>${end}</b>`,
+-                                4000,
+-                            );
+-                        }
++                        const showIfUnavailable = (hour) => {
++                            let message;
++                            if (hour < App.constants.PARENT_DAYCARE_START) {
++                                message = "The parents aren't home before 16:00.";
++                            } else if (hour >= App.constants.PARENT_DAYCARE_END) {
++                                message = "Drop-off has ended for today.";
++                            } else {
++                                return false;
++                            }
++                            App.displayConfirm(message, [{
++                                name: App.translateText("Okay", { context: "daycare", protectExactName: false }),
++                                onclick: () => {},
++                            }]);
++                            return true;
++                        };
++                        if (showIfUnavailable(new Date().getHours())) return true;
+ 
+                         App.displayConfirm(
+-                            App.formatPetDialog`${App.petDefinition} will be with their parents, who will look after them from <b>${start}</b> to <b>${end}</b>, is that ok?`,
++                            "Drop off your pet now for their parents to look after until 8:00 tomorrow morning",
+                             [
+                                 {
+                                     name: "yes",
+                                     onclick: () => {
++                                        const now = new Date();
++                                        if (showIfUnavailable(now.getHours())) return;
+                                         App.closeAllDisplays();
+-                                        Activities.stayAtParents();
++                                        Activities.stayAtParents(false, PocketPetOffline.daycarePickupAt(now));
+                                         App.save();
+                                     },
+                                 },

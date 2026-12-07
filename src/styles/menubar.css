@@ -77,13 +77,17 @@ body .workspace-header .workspace-tool-buttons button > .ui-icon {
 }
 body .workspace-header #monthTitle {
   --ant-btn-bg-color-active: var(--ant-btn-bg-color);
-  border: 0;
+  border: var(--ui-stroke) solid transparent;
   box-shadow: none;
   font-family: var(--font-ui);
   font-weight: 700;
 }
 body .workspace-header #monthTitle:hover {
   --ant-btn-bg-color-active: var(--ant-btn-bg-color-hover);
+}
+body .workspace-header #monthTitle[aria-pressed="true"] {
+  background: var(--ui-highlight);
+  border-color: var(--ui-accent);
 }
 body .workspace-header .month-controls button.icon-only {
   width: var(--control-height);
