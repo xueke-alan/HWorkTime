@@ -650,6 +650,7 @@ subprocess.run(["git", "apply", str(Path(__file__).with_name("outdoor-navigation
 subprocess.run(["git", "apply", str(Path(__file__).with_name("minigame-balance.patch"))], cwd=ROOT, check=True)
 subprocess.run(["git", "apply", str(Path(__file__).with_name("economy-balance.patch"))], cwd=ROOT, check=True)
 subprocess.run(["git", "apply", str(Path(__file__).with_name("gender-rules.patch"))], cwd=ROOT, check=True)
+subprocess.run(["git", "apply", str(Path(__file__).with_name("reward-rates.patch"))], cwd=ROOT, check=True)
 
 body = entry.split('<body class="theme-default">', 1)[1].split('<script src="resources/data')[0]
 body = re.sub(r'<div class="dom-shell".*?</div>', '', body, flags=re.S)

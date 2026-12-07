@@ -514,18 +514,24 @@ App.handlers = {
             (btn) => (btn.onclick = container.close),
         );
     },
-    getJobPay: function (definition, base = definition.payAmount ?? 0) {
-        const isSkillJob = definition.keywords?.includes("skill-job");
-        if (isSkillJob && App.petDefinition.hasTrait("ambitious")) {
-            return Math.round(base * 1.35);
-        }
-        return base;
+    getJobPay: function (definition, { legacy = false } = {}) {
+        const legacyPay = legacy ? definition.previousPayAmount : undefined;
+        const base = legacyPay ?? definition.payAmount ?? 0;
+        const hasSkillBonus =
+            definition.keywords?.includes("skill-job") &&
+            App.petDefinition.hasTrait("ambitious");
+        const pay = hasSkillBonus ? Math.round(base * 1.35) : base;
+        if (legacy) return pay;
+        const durationRatio = definition.duration / definition.baseDuration;
+        return Math.round(
+            pay * App.constants.JOB_HOURLY_PAY_MULTIPLIER * durationRatio,
+        );
     },
     finalize_work: function (definition) {
         const shift = App.pet.stats.current_rabbit_hole;
         const matchingShift = shift?.name && shift.name === definition.name;
         const payAmount = matchingShift
-            ? shift.agreedPay ?? App.handlers.getJobPay(definition, definition.previousPayAmount)
+            ? shift.agreedPay ?? App.handlers.getJobPay(definition, { legacy: true })
             : App.handlers.getJobPay(definition);
         let funLoss = random(25, 45);
         if (

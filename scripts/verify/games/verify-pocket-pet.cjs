@@ -890,6 +890,12 @@ async function verifyLuckyTicket({ window, evaluate }) {
       [...popup().querySelectorAll("b")].map((count) => count.textContent),
       [String(matches), "3"],
     );
+    if (matches === 3) {
+      game.petDefinition.hasTrait = () => false;
+      const balance = game.pet.stats.gold;
+      popup().close();
+      assert.equal(game.pet.stats.gold - balance, 233, "Lucky Ticket prize");
+    }
     game.closeAllDisplays();
   }
 }
@@ -916,7 +922,7 @@ async function verifySplitTranslations({ window, evaluate }) {
   await click(/摊位店员/u);
   assert.match(
     confirmText(),
-    /Bread 将担任摊位店员，工作 .*，报酬为 .*75.*。/su,
+    /Bread 将担任摊位店员，工作 2\s*小时，报酬为 .*300.*。/su,
   );
   game.closeAllDisplays();
 
@@ -1920,13 +1926,16 @@ async function verifyDynamicDialogTranslations(s, language, open, button) {
     }
 
     game.closeAllDisplays();
-    game.handlers.finalize_work({ payAmount: 137 });
+    const office = game.definitions.rabbit_hole_activities.find(
+      ({ name }) => name === "Office Work",
+    );
+    game.handlers.finalize_work(office);
     await wait(0);
     const wages = display().querySelector(".surface-stylized");
     const avatar = wages.querySelector(".persona-avatar");
     assert.equal(avatar.querySelector("[translate=no]").textContent, name);
     assert.ok(avatar.querySelector("c-sprite"));
-    assert.match(wages.textContent, /137/);
+    assert.match(wages.textContent, /720/u);
     verifyText(wages, "work payout", [name]);
 
     pet.family = [[game.minimalizePetDef(friend), game.minimalizePetDef(pet)]];
@@ -4885,8 +4894,8 @@ async function verifySchoolAndWorkTranslations() {
         await wait(0);
         const offer = display().querySelector(".surface-stylized");
         assertNamed(offer);
-        assert.ok(text(offer).includes(words("2h 30m")));
-        assert.match(text(offer), /325/u);
+        assert.ok(text(offer).includes(words("6h")));
+        assert.match(text(offer), /1560/u);
       },
     );
   }
@@ -7334,8 +7343,13 @@ async function verifyEconomyBalance() {
       App.petDefinition.hasTrait = () => false;
       assert.deepEqual(
         Array.from(jobs, (job) => App.handlers.getJobPay(job)),
-        [75, 225, 325, 270],
+        [300, 720, 1560, 2400],
       );
+      assert.deepEqual(
+        Array.from(jobs, (job) => job.duration / App.constants.ONE_MINUTE),
+        [120, 240, 360, 600],
+      );
+      const stand = jobs.find((job) => job.name === "Stand Work");
       const office = jobs.find((job) => job.name === "Office Work");
       const teacher = jobs.find((job) => job.name === "school_teacher");
       const goToShift = Activities.goToCurrentRabbitHole;
@@ -7351,7 +7365,7 @@ async function verifyEconomyBalance() {
       App.handlers.open_works_list();
       cards.find((card) => card.name.includes("Office Worker")).onclick();
       choices[0].onclick();
-      assert.equal(stats.current_rabbit_hole.agreedPay, 225);
+      assert.equal(stats.current_rabbit_hole.agreedPay, 720);
       assert.equal(
         stats.current_rabbit_hole.endTime,
         clock.now + office.duration,
@@ -7363,19 +7377,29 @@ async function verifyEconomyBalance() {
       };
       App.fadeScreen = ({ middleFn }) => middleFn();
       finishShift();
-      assert.equal(stats.gold, 1475);
+      assert.equal(stats.gold, 1970);
       assert.equal(stats.current_rabbit_hole.name, false);
 
       App.petDefinition.hasTrait = (trait) => trait === "ambitious";
-      assert.equal(App.handlers.getJobPay(teacher), 439);
+      assert.equal(App.handlers.getJobPay(teacher), 2107);
       stats.current_rabbit_hole = { name: teacher.name };
       finishShift();
-      assert.equal(stats.gold, 1779);
+      assert.equal(stats.gold, 2274);
 
       App.petDefinition.hasTrait = () => false;
+      stats.current_rabbit_hole = { name: stand.name };
+      finishShift();
+      assert.equal(stats.gold, 2349);
+      stats.current_rabbit_hole = { name: office.name, agreedPay: 225 };
+      finishShift();
+      assert.equal(stats.gold, 2574);
+      stats.current_rabbit_hole = { name: office.name, agreedPay: 1350 };
+      finishShift();
+      assert.equal(stats.gold, 3924);
+
       stats.current_rabbit_hole = {
         name: office.name,
-        agreedPay: 225,
+        agreedPay: 720,
         endTime: clock.now + 10_000,
       };
       App.toggleGameplayControls = (_enabled, onStatus) => onStatus?.();
@@ -7383,7 +7407,7 @@ async function verifyEconomyBalance() {
       App.gameplayControlsOverwrite?.();
       assert.equal(choices[0].name, "end early");
       choices[0].onclick();
-      assert.equal(stats.gold, 1779);
+      assert.equal(stats.gold, 3924);
       assert.equal(stats.current_rabbit_hole.name, false);
 
       App.displaySlider = (entries) => {
@@ -7457,6 +7481,106 @@ async function verifyEconomyBalance() {
   });
   console.log(
     "Pocket Companion redemption, shift settlement and furniture purchases passed.",
+  );
+}
+
+async function verifyArcadeRewards() {
+  const now = Date.now();
+  await session(
+    { media: true, data: savedPet(now, { gold: 80 }) },
+    async (s) => {
+      const { App, Activities, Missions } = s.evaluate(
+        "({ App, Activities, Missions })",
+      );
+      s.evaluate(`TimelineDirector = class extends TimelineDirector {
+      bob = async () => {};
+      static wait = async () => {};
+    }`);
+      const { stats } = App.pet;
+      assert.equal(stats.gold, 80, "Existing balance");
+      const prizes = [];
+      const showBubble = App.displayMessageBubble;
+      App.displayMessageBubble = (text, ...args) => {
+        if (/^\$\d+$/.test(text)) prizes.push(text);
+        return showBubble.call(App, text, ...args);
+      };
+      let wins = 0;
+      Missions.done = (type) => {
+        if (type === Missions.TYPES.win_game) wins++;
+      };
+      const settle = Activities.task_winMoney;
+      let settlement;
+      Activities.task_winMoney = (options) => (settlement = settle(options));
+
+      App.petDefinition.hasTrait = () => false;
+      await Activities.task_winMoney({ amount: 50, hasWon: true });
+      assert.equal(stats.gold, 180);
+      assert.equal(prizes.at(-1), "$100");
+      const fun = stats.current_fun;
+      await Activities.task_winMoney({ hasWon: false });
+      assert.equal(stats.gold, 180);
+      assert.equal(prizes.at(-1), "$0");
+      assert.equal(wins, 1);
+
+      App.petDefinition.hasTrait = (trait) =>
+        ["lucky", "gamer"].includes(trait);
+      s.window.Math.random = () => 0.99;
+      await Activities.task_winMoney({ amount: 15, hasWon: false });
+      assert.equal(stats.gold, 230, "Double the rounded trait-adjusted reward");
+      assert.equal(prizes.at(-1), "$50");
+      assert.equal(stats.current_fun, fun + (23 / 5) * 1.5);
+      assert.equal(wins, 1);
+
+      const achievement =
+        App.definitions.achievements.perfect_minigame_catch_win_x_gold;
+      assert.equal(
+        achievement.description,
+        "Win $250 in single game of Catch!",
+      );
+      assert.match(
+        App.translateText(achievement.description),
+        /接物挑战中赚到 250 金币/u,
+      );
+      App.petDefinition.hasTrait = () => false;
+      const { document } = s.window;
+      for (const [caught, payout, hasWon, unlocks] of [
+        [10, 60, false, false],
+        [41, 246, true, false],
+        [43, 254, true, true],
+      ]) {
+        const balance = stats.gold;
+        const winsBefore = wins;
+        Activities.fallingStuffGame();
+        const spawner = App.drawer.objects.find((object) => object?.x === -999);
+        const displayed = document.querySelector("#moneyWon");
+        assert.equal(displayed.textContent, "0");
+        App.pet.x = 40;
+        App.deltaTime = 0;
+        const fall = () => {
+          App.lastTime += 1300;
+          spawner.onDraw();
+          const projectile = App.drawer.objects.at(-1);
+          assert.equal(projectile.parent, spawner);
+          projectile.x = App.pet.x + projectile.width / 2;
+          projectile.y = 79;
+          projectile.onDraw(projectile);
+        };
+        s.window.Math.random = () => 0.99;
+        for (let i = 0; i < caught; i++) fall();
+        assert.equal(displayed.textContent, String(payout));
+        s.window.Math.random = () => 0.3;
+        fall();
+        fall();
+        await settlement;
+        assert.equal(stats.gold - balance, payout);
+        assert.equal(prizes.at(-1), `$${payout}`);
+        assert.equal(wins - winsBefore, Number(hasWon));
+        assert.equal(achievement.checkProgress(), unlocks);
+      }
+      const balance = stats.gold;
+      achievement.getReward();
+      assert.equal(stats.gold - balance, 400, "Achievement claim reward");
+    },
   );
 }
 
@@ -7547,7 +7671,10 @@ async function main() {
   await verifyStartupTiming();
   if (process.argv.includes("--startup-only")) return;
   const outdoorOnly = process.argv.includes("--outdoor-only");
-  if (!outdoorOnly) await verifyEconomyBalance();
+  if (!outdoorOnly) {
+    await verifyEconomyBalance();
+    await verifyArcadeRewards();
+  }
   if (process.argv.includes("--economy-only")) return;
   await session(
     { media: true, data: { settings: { classicMainMenuUI: false } } },

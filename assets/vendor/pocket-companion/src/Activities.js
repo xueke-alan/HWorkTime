@@ -1,4 +1,6 @@
 class Activities {
+    static ARCADE_GOLD_MULTIPLIER = 2;
+
     static async openScratchCard({
         npc = "resources/img/character/mall_npc_01.png",
         scene = App.scene.mallInterior,
@@ -94,6 +96,7 @@ class Activities {
                     Activities.task_winMoney({
                         npc,
                         amount: Math.floor(35 * matchingPrizes * (matchingPrizes / 1.35)),
+                        rewardMultiplier: 1,
                         hasWon: matchingPrizes >= 1,
                         shouldOpenGameList: false,
                         onEndCallback,
@@ -5966,8 +5969,9 @@ class Activities {
 
         let lives = 2, catchValue = 0;
         const fullRewardLimit = App.definitions.achievements.perfect_minigame_catch_win_x_gold.required;
-        const getPayout = () =>
+        const getBasePayout = () =>
             Math.min(catchValue, fullRewardLimit) + Math.floor(Math.max(0, catchValue - fullRewardLimit) / 2);
+        const getDisplayedPayout = () => getBasePayout() * Activities.ARCADE_GOLD_MULTIPLIER;
         let nextSpawnMs = 0, projectileSpeed = 0.05, spawnDelay = 1250;
         const petHeight = 80 - App.pet.spritesheet.cellSize/1.2;
         const petWidth = 32/2;
@@ -6023,7 +6027,7 @@ class Activities {
             <div class="flex-container" style="justify-content: space-between; padding: 4px">
                 <div class="flex-container mini-game-ui">
                     $
-                    <div id="moneyWon">${getPayout()}</div>
+                    <div id="moneyWon">${getDisplayedPayout()}</div>
                 </div>
                 <div class="flex-container">
                     <div id="lives">${lives}</div>
@@ -6036,7 +6040,7 @@ class Activities {
         uiLives = screen.querySelector('#lives');
 
         const updateUI = () => {
-            uiMoneyWon.textContent = getPayout();
+            uiMoneyWon.textContent = getDisplayedPayout();
             uiLives.innerHTML = new Array(lives).fill('').map(() => {
                 return `<img src="resources/img/misc/heart_particle_01.png"></img>`
             }).join(' ');
@@ -6047,7 +6051,7 @@ class Activities {
         const finish = () => {
             screen.remove();
             spawnerObject.removeObject();
-            const moneyWon = getPayout();
+            const moneyWon = getBasePayout();
             if(moneyWon >= fullRewardLimit){
                 App.definitions.achievements.perfect_minigame_catch_win_x_gold.advance();
             }
@@ -7892,6 +7896,7 @@ class Activities {
     }
     static async task_winMoney({
             amount = 0,
+            rewardMultiplier = Activities.ARCADE_GOLD_MULTIPLIER,
             happiness,
             hasWon,
             npc = 'resources/img/character/chara_175b.png',
@@ -7919,7 +7924,7 @@ class Activities {
             amount *= 1.1;
         }
 
-        amount = Math.floor(amount);
+        amount = Math.floor(amount) * rewardMultiplier;
 
         App.pet.stats.gold += amount;
         App.pet.stats.current_fun += funGain;

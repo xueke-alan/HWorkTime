@@ -1,5 +1,6 @@
 App.definitions = (() => {
     const _ls = PetDefinition.LIFE_STAGE;
+    const { ONE_HOUR } = App.constants;
     return  {
         /* ICONS */
         icons: {
@@ -2967,7 +2968,9 @@ App.definitions = (() => {
             },
             perfect_minigame_catch_win_x_gold: {
                 name: 'Money Catcher',
-                description: 'Win $125 in single game of Catch!',
+                get description() {
+                    return `Win $${this.required * Activities.ARCADE_GOLD_MULTIPLIER} in single game of Catch!`;
+                },
                 required: 125,
                 checkProgress: () => App.getRecord('won_x_gold_in_catch_minigame') >= 1,
                 advance: () => App.addRecord('won_x_gold_in_catch_minigame', 1),
@@ -3403,10 +3406,11 @@ App.definitions = (() => {
             {
                 name: 'Stand Work',
                 label: 'Stand Worker',
-                duration: App.constants.ONE_HOUR * 1,
+                duration: 2 * ONE_HOUR,
                 isNew: false,
                 type: 'job',
                 payAmount: 75,
+                baseDuration: ONE_HOUR,
                 onVisualize: Activities.standWork,
                 onEnd: function(){
                     App.handlers.finalize_work(this);
@@ -3415,10 +3419,11 @@ App.definitions = (() => {
             {
                 name: 'Office Work',
                 label: 'Office Worker',
-                duration: App.constants.ONE_HOUR * 2.5,
+                duration: 4 * ONE_HOUR,
                 isNew: false,
                 type: 'job',
                 payAmount: 225,
+                baseDuration: 2.5 * ONE_HOUR,
                 previousPayAmount: 100,
                 onVisualize: Activities.officeWork,
                 onEnd: function(){
@@ -3429,13 +3434,14 @@ App.definitions = (() => {
                 name: 'school_teacher',
                 label: 'School Teacher',
                 condition: () => App.pet.stats.current_logic >= 80,
-                duration: App.constants.ONE_HOUR * 2.5,
+                duration: 6 * ONE_HOUR,
                 icons: ['special:logic'],
                 keywords: ['skill-job'],
                 skillDescription: 'Requires high <b>Logic</b> skill',
                 isNew: false,
                 type: 'job',
                 payAmount: 325,
+                baseDuration: 2.5 * ONE_HOUR,
                 previousPayAmount: 225,
                 onVisualize: Activities.teacherClassroomWork,
                 onEnd: function(){
@@ -3446,13 +3452,14 @@ App.definitions = (() => {
                 name: 'body_builder',
                 label: 'Body Builder',
                 condition: () => App.pet.stats.current_endurance >= 80,
-                duration: App.constants.ONE_HOUR * 2.25,
+                duration: 10 * ONE_HOUR,
                 icons: ['special:endurance'],
                 keywords: ['skill-job'],
                 skillDescription: 'Requires high <b>Endurance</b> skill',
                 isNew: false,
                 type: 'job',
                 payAmount: 270,
+                baseDuration: 2.25 * ONE_HOUR,
                 previousPayAmount: 200,
                 onVisualize: Activities.bodyBuilderWork,
                 onEnd: function(){

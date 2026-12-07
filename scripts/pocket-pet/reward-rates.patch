@@ -1,0 +1,202 @@
+diff --git a/assets/vendor/pocket-companion/src/Activities.js b/assets/vendor/pocket-companion/src/Activities.js
+index 461d8212..5d727d48 100644
+--- a/assets/vendor/pocket-companion/src/Activities.js
++++ b/assets/vendor/pocket-companion/src/Activities.js
+@@ -1,4 +1,6 @@
+ class Activities {
++    static ARCADE_GOLD_MULTIPLIER = 2;
++
+     static async openScratchCard({
+         npc = "resources/img/character/mall_npc_01.png",
+         scene = App.scene.mallInterior,
+@@ -94,6 +96,7 @@ class Activities {
+                     Activities.task_winMoney({
+                         npc,
+                         amount: Math.floor(35 * matchingPrizes * (matchingPrizes / 1.35)),
++                        rewardMultiplier: 1,
+                         hasWon: matchingPrizes >= 1,
+                         shouldOpenGameList: false,
+                         onEndCallback,
+@@ -5966,8 +5969,9 @@ class Activities {
+ 
+         let lives = 2, catchValue = 0;
+         const fullRewardLimit = App.definitions.achievements.perfect_minigame_catch_win_x_gold.required;
+-        const getPayout = () =>
++        const getBasePayout = () =>
+             Math.min(catchValue, fullRewardLimit) + Math.floor(Math.max(0, catchValue - fullRewardLimit) / 2);
++        const getDisplayedPayout = () => getBasePayout() * Activities.ARCADE_GOLD_MULTIPLIER;
+         let nextSpawnMs = 0, projectileSpeed = 0.05, spawnDelay = 1250;
+         const petHeight = 80 - App.pet.spritesheet.cellSize/1.2;
+         const petWidth = 32/2;
+@@ -6023,7 +6027,7 @@ class Activities {
+             <div class="flex-container" style="justify-content: space-between; padding: 4px">
+                 <div class="flex-container mini-game-ui">
+                     $
+-                    <div id="moneyWon">${getPayout()}</div>
++                    <div id="moneyWon">${getDisplayedPayout()}</div>
+                 </div>
+                 <div class="flex-container">
+                     <div id="lives">${lives}</div>
+@@ -6036,7 +6040,7 @@ class Activities {
+         uiLives = screen.querySelector('#lives');
+ 
+         const updateUI = () => {
+-            uiMoneyWon.textContent = getPayout();
++            uiMoneyWon.textContent = getDisplayedPayout();
+             uiLives.innerHTML = new Array(lives).fill('').map(() => {
+                 return `<img src="resources/img/misc/heart_particle_01.png"></img>`
+             }).join(' ');
+@@ -6047,7 +6051,7 @@ class Activities {
+         const finish = () => {
+             screen.remove();
+             spawnerObject.removeObject();
+-            const moneyWon = getPayout();
++            const moneyWon = getBasePayout();
+             if(moneyWon >= fullRewardLimit){
+                 App.definitions.achievements.perfect_minigame_catch_win_x_gold.advance();
+             }
+@@ -7892,6 +7896,7 @@ class Activities {
+     }
+     static async task_winMoney({
+             amount = 0,
++            rewardMultiplier = Activities.ARCADE_GOLD_MULTIPLIER,
+             happiness,
+             hasWon,
+             npc = 'resources/img/character/chara_175b.png',
+@@ -7919,7 +7924,7 @@ class Activities {
+             amount *= 1.1;
+         }
+ 
+-        amount = Math.floor(amount);
++        amount = Math.floor(amount) * rewardMultiplier;
+ 
+         App.pet.stats.gold += amount;
+         App.pet.stats.current_fun += funGain;
+diff --git a/assets/vendor/pocket-companion/src/App.js b/assets/vendor/pocket-companion/src/App.js
+index 88b54960..23c3dc70 100644
+--- a/assets/vendor/pocket-companion/src/App.js
++++ b/assets/vendor/pocket-companion/src/App.js
+@@ -54,6 +54,7 @@ const App = {
+         ONE_HOUR: 1000 * 60 * 60,
+         ONE_MINUTE: 1000 * 60,
+         ONE_SECOND: 1000,
++        JOB_HOURLY_PAY_MULTIPLIER: 2,
+         AUTO_SAVE_INTERVAL_SECS: 6,
+         FOOD_SPRITESHEET: "resources/img/item/foods_on.png",
+         FOOD_SPRITESHEET_DIMENSIONS: {
+diff --git a/assets/vendor/pocket-companion/src/Definitions.js b/assets/vendor/pocket-companion/src/Definitions.js
+index 3225db86..244000d7 100644
+--- a/assets/vendor/pocket-companion/src/Definitions.js
++++ b/assets/vendor/pocket-companion/src/Definitions.js
+@@ -1,5 +1,6 @@
+ App.definitions = (() => {
+     const _ls = PetDefinition.LIFE_STAGE;
++    const { ONE_HOUR } = App.constants;
+     return  {
+         /* ICONS */
+         icons: {
+@@ -2967,7 +2968,9 @@ App.definitions = (() => {
+             },
+             perfect_minigame_catch_win_x_gold: {
+                 name: 'Money Catcher',
+-                description: 'Win $125 in single game of Catch!',
++                get description() {
++                    return `Win $${this.required * Activities.ARCADE_GOLD_MULTIPLIER} in single game of Catch!`;
++                },
+                 required: 125,
+                 checkProgress: () => App.getRecord('won_x_gold_in_catch_minigame') >= 1,
+                 advance: () => App.addRecord('won_x_gold_in_catch_minigame', 1),
+@@ -3403,10 +3406,11 @@ App.definitions = (() => {
+             {
+                 name: 'Stand Work',
+                 label: 'Stand Worker',
+-                duration: App.constants.ONE_HOUR * 1,
++                duration: 2 * ONE_HOUR,
+                 isNew: false,
+                 type: 'job',
+                 payAmount: 75,
++                baseDuration: ONE_HOUR,
+                 onVisualize: Activities.standWork,
+                 onEnd: function(){
+                     App.handlers.finalize_work(this);
+@@ -3415,10 +3419,11 @@ App.definitions = (() => {
+             {
+                 name: 'Office Work',
+                 label: 'Office Worker',
+-                duration: App.constants.ONE_HOUR * 2.5,
++                duration: 4 * ONE_HOUR,
+                 isNew: false,
+                 type: 'job',
+                 payAmount: 225,
++                baseDuration: 2.5 * ONE_HOUR,
+                 previousPayAmount: 100,
+                 onVisualize: Activities.officeWork,
+                 onEnd: function(){
+@@ -3429,13 +3434,14 @@ App.definitions = (() => {
+                 name: 'school_teacher',
+                 label: 'School Teacher',
+                 condition: () => App.pet.stats.current_logic >= 80,
+-                duration: App.constants.ONE_HOUR * 2.5,
++                duration: 6 * ONE_HOUR,
+                 icons: ['special:logic'],
+                 keywords: ['skill-job'],
+                 skillDescription: 'Requires high <b>Logic</b> skill',
+                 isNew: false,
+                 type: 'job',
+                 payAmount: 325,
++                baseDuration: 2.5 * ONE_HOUR,
+                 previousPayAmount: 225,
+                 onVisualize: Activities.teacherClassroomWork,
+                 onEnd: function(){
+@@ -3446,13 +3452,14 @@ App.definitions = (() => {
+                 name: 'body_builder',
+                 label: 'Body Builder',
+                 condition: () => App.pet.stats.current_endurance >= 80,
+-                duration: App.constants.ONE_HOUR * 2.25,
++                duration: 10 * ONE_HOUR,
+                 icons: ['special:endurance'],
+                 keywords: ['skill-job'],
+                 skillDescription: 'Requires high <b>Endurance</b> skill',
+                 isNew: false,
+                 type: 'job',
+                 payAmount: 270,
++                baseDuration: 2.25 * ONE_HOUR,
+                 previousPayAmount: 200,
+                 onVisualize: Activities.bodyBuilderWork,
+                 onEnd: function(){
+diff --git a/assets/vendor/pocket-companion/src/app/handlers.js b/assets/vendor/pocket-companion/src/app/handlers.js
+index 5bea69db..e21ba6b1 100644
+--- a/assets/vendor/pocket-companion/src/app/handlers.js
++++ b/assets/vendor/pocket-companion/src/app/handlers.js
+@@ -514,18 +514,24 @@ App.handlers = {
+             (btn) => (btn.onclick = container.close),
+         );
+     },
+-    getJobPay: function (definition, base = definition.payAmount ?? 0) {
+-        const isSkillJob = definition.keywords?.includes("skill-job");
+-        if (isSkillJob && App.petDefinition.hasTrait("ambitious")) {
+-            return Math.round(base * 1.35);
+-        }
+-        return base;
++    getJobPay: function (definition, { legacy = false } = {}) {
++        const legacyPay = legacy ? definition.previousPayAmount : undefined;
++        const base = legacyPay ?? definition.payAmount ?? 0;
++        const hasSkillBonus =
++            definition.keywords?.includes("skill-job") &&
++            App.petDefinition.hasTrait("ambitious");
++        const pay = hasSkillBonus ? Math.round(base * 1.35) : base;
++        if (legacy) return pay;
++        const durationRatio = definition.duration / definition.baseDuration;
++        return Math.round(
++            pay * App.constants.JOB_HOURLY_PAY_MULTIPLIER * durationRatio,
++        );
+     },
+     finalize_work: function (definition) {
+         const shift = App.pet.stats.current_rabbit_hole;
+         const matchingShift = shift?.name && shift.name === definition.name;
+         const payAmount = matchingShift
+-            ? shift.agreedPay ?? App.handlers.getJobPay(definition, definition.previousPayAmount)
++            ? shift.agreedPay ?? App.handlers.getJobPay(definition, { legacy: true })
+             : App.handlers.getJobPay(definition);
+         let funLoss = random(25, 45);
+         if (

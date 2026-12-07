@@ -54,6 +54,7 @@ const App = {
         ONE_HOUR: 1000 * 60 * 60,
         ONE_MINUTE: 1000 * 60,
         ONE_SECOND: 1000,
+        JOB_HOURLY_PAY_MULTIPLIER: 2,
         AUTO_SAVE_INTERVAL_SECS: 6,
         FOOD_SPRITESHEET: "resources/img/item/foods_on.png",
         FOOD_SPRITESHEET_DIMENSIONS: {
