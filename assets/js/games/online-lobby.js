@@ -25,6 +25,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
     onlineDirectory,
     onlineCode,
     onlineBusy,
+    probeWatch,
     probeId;
   let disposed = false;
   function node(parent, tag, className) {
@@ -111,6 +112,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
   }
 
   function selectOnlineFolder(entry) {
+    stopProbeWatch();
     onlineDirectory = entry;
     online.joinPreview = null;
     probeId = null;
@@ -119,6 +121,14 @@ WorkTimeApp.games.createOnlineLobby = function ({
     online.message = entry ? "DirectoryReady" : "ConfigureDirectory";
     void refreshOnlineResume();
     scheduleCleanup();
+  }
+
+  function stopProbeWatch() {
+    if (!probeWatch) return;
+    probeWatch.abort();
+    probeWatch = null;
+    probeId = null;
+    online.probeMessage = "";
   }
 
   function syncOnlineFolderSelection() {
@@ -255,6 +265,8 @@ WorkTimeApp.games.createOnlineLobby = function ({
     probeInput.maxLength = 32;
     probeInput.autocomplete = "off";
     const readProbe = button(probeRow, "online-read-probe");
+    const sendProbe = button(probeRow, "online-send-probe");
+    const watchProbe = button(probeRow, "online-watch-probe");
     const probeCode = node(diagnostics, "output");
     const probeStatus = node(diagnostics, "p", "sea-notice");
     probeStatus.setAttribute("role", "status");
@@ -297,6 +309,8 @@ WorkTimeApp.games.createOnlineLobby = function ({
       probeInput,
       writeProbe,
       readProbe,
+      sendProbe,
+      watchProbe,
       code,
       roomDetails,
       roomPlayers,
@@ -495,6 +509,8 @@ WorkTimeApp.games.createOnlineLobby = function ({
       join: online.joinPreview ? "ConfirmJoin" : "Join",
       writeProbe: "WriteProbe",
       readProbe: "ReadProbe",
+      sendProbe: "SendProbe",
+      watchProbe: probeWatch ? "CancelProbeWatch" : "WatchProbe",
     })) {
       online[name].textContent = t("online" + key);
       online[name].disabled =
@@ -507,7 +523,11 @@ WorkTimeApp.games.createOnlineLobby = function ({
             "resume",
             "writeProbe",
             "readProbe",
+            "sendProbe",
+            "watchProbe",
           ].includes(name)) ||
+        (!!probeWatch &&
+          ["writeProbe", "readProbe", "sendProbe"].includes(name)) ||
         (name === "enter" &&
           online.rejoining &&
           phase() !== "finished" &&
@@ -611,11 +631,20 @@ WorkTimeApp.games.createOnlineLobby = function ({
       return;
     }
     if (onlineBusy || !onlineDirectory) return;
+    if (action === "online-watch-probe" && probeWatch) {
+      stopProbeWatch();
+      updateOnline();
+      return;
+    }
     const config = getConfig();
     const lobby = online;
     const transfer = WorkTimeApp.services.sharedFolderTransport;
     const probing =
-      action === "online-write-probe" || action === "online-read-probe";
+      action === "online-write-probe" ||
+      action === "online-read-probe" ||
+      action === "online-send-probe" ||
+      action === "online-watch-probe";
+    const inputProbeId = online.probeInput.value.trim().toLowerCase();
     onlineBusy = true;
     if (probing) online.probeMessage = "Busy";
     updateOnline();
@@ -646,13 +675,37 @@ WorkTimeApp.games.createOnlineLobby = function ({
         probeId = id;
         online.probeMessage = "ProbeWritten";
       } else if (action === "online-read-probe") {
-        if (
-          !(await transport.readProbe(
-            online.probeInput.value.trim().toLowerCase(),
-          ))
-        )
+        if (!(await transport.readProbe(inputProbeId)))
           throw transfer.error("Damaged");
         if (online === lobby) online.probeMessage = "ProbeRead";
+      } else if (action === "online-send-probe") {
+        probeId = null;
+        await transport.writeProbe(inputProbeId);
+        if (online === lobby) online.probeMessage = "ProbeSent";
+      } else if (action === "online-watch-probe") {
+        probeId = null;
+        const id = transfer.newId();
+        const watcher = new AbortController();
+        probeWatch = watcher;
+        try {
+          await transport.watchProbe(
+            id,
+            (result) => {
+              if (probeWatch !== watcher) return;
+              probeWatch = null;
+              online.probeMessage = result;
+              updateOnline();
+            },
+            watcher.signal,
+          );
+        } catch (failure) {
+          if (probeWatch === watcher) stopProbeWatch();
+          throw failure;
+        }
+        if (probeWatch === watcher) {
+          probeId = id;
+          online.probeMessage = "ProbeWatching";
+        }
       } else {
         const sessions = WorkTimeApp.services.gameOnlineSession;
         const mode = action.slice("online-".length);
@@ -712,6 +765,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
         onlineDirectory.lastRoom = roomId;
         onlineDirectory.lastRoomCode = onlineCode = code;
         online.joinPreview = null;
+        stopProbeWatch();
         online.rejoining = mode === "resume";
         onlineSession = sessions.open({
           transport,
@@ -766,6 +820,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
   function dispose() {
     if (disposed) return;
     disposed = true;
+    stopProbeWatch();
     onlineSession?.dispose();
     clearTimeout(online.cleanupTimer);
     clearTimeout(online.folderTimer);
@@ -786,6 +841,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
       else await refreshOnlineResume();
     },
     stop() {
+      stopProbeWatch();
       onlineSession?.stop();
     },
     dispose,

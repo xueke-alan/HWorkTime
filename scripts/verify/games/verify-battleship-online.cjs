@@ -843,6 +843,8 @@ async function verifyInterface(runtime, remote, fleet, controls) {
   let otherDirectory;
   let guestSnapshot;
   const pickerCalls = [];
+  const probeTimer = Symbol("probe timeout");
+  let expireProbe;
   let runtimeReady = false;
   const WorkTimeApp = {
     games: {
@@ -891,8 +893,16 @@ async function verifyInterface(runtime, remote, fleet, controls) {
     crypto,
     TextEncoder,
     structuredClone,
-    setTimeout,
-    clearTimeout,
+    AbortController: dom.window.AbortController,
+    setTimeout(callback, delay) {
+      if (delay !== 90000) return setTimeout(callback, delay);
+      expireProbe = callback;
+      return probeTimer;
+    },
+    clearTimeout(timer) {
+      if (timer === probeTimer) expireProbe = undefined;
+      else clearTimeout(timer);
+    },
   });
   for (const file of [...files, "assets/js/games/battleship.js"])
     vm.runInContext(await fs.readFile(path.join(root, file), "utf8"), context, {
@@ -1201,6 +1211,68 @@ async function verifyInterface(runtime, remote, fleet, controls) {
       .textContent.slice("onlineProbe".length);
     action("online-read-probe").click();
     await until(() => probeStatus() === "onlineStatusProbeRead");
+    const watchProbe = action("online-watch-probe");
+    watchProbe.click();
+    await until(() => probeStatus() === "onlineStatusProbeWatchUnsupported");
+    let observer;
+    context.FileSystemObserver = class {
+      constructor(callback) {
+        this.notify = (changes) => callback(changes);
+        observer = this;
+      }
+      async observe(handle) {
+        assert.equal(handle.folder, path.join(directory.folder, "probes"));
+        this.listening = true;
+      }
+      disconnect() {
+        this.listening = false;
+      }
+    };
+    const startWatching = async () => {
+      watchProbe.click();
+      await until(() => probeStatus() === "onlineStatusProbeWatching");
+      assert.equal(watchProbe.textContent, "onlineCancelProbeWatch");
+      const code = diagnostics
+        .querySelector("output")
+        .textContent.slice("onlineProbe".length);
+      assert.match(code, /^[a-f0-9]{32}$/);
+      return code;
+    };
+    const peer = WorkTimeApp.services.sharedFolderTransport.open(directory, {
+      guest: true,
+    });
+    const change = (code) => ({
+      type: "appeared",
+      relativePathComponents: [code + ".json"],
+    });
+    const notifiedCode = await startWatching();
+    await peer.writeProbe(notifiedCode);
+    observer.notify([change("0".repeat(32)), { type: "unknown" }]);
+    assert.equal(probeStatus(), "onlineStatusProbeWatching");
+    observer.notify([change(notifiedCode)]);
+    await until(() => probeStatus() === "onlineStatusProbeNotified");
+    assert.equal(observer.listening, false);
+    assert.equal(expireProbe, undefined);
+
+    const missedCode = await startWatching();
+    await peer.writeProbe(missedCode);
+    expireProbe();
+    await until(() => probeStatus() === "onlineStatusProbeNoNotice");
+    assert.equal(observer.listening, false);
+
+    await startWatching();
+    expireProbe();
+    await until(() => probeStatus() === "onlineStatusProbeMissing");
+    const cancelledCode = await startWatching();
+    watchProbe.click();
+    assert.equal(observer.listening, false);
+    assert.equal(expireProbe, undefined);
+    diagnostics.querySelector("input").value = cancelledCode.toUpperCase();
+    action("online-send-probe").click();
+    await until(() => probeStatus() === "onlineStatusProbeSent");
+    assert.equal(await peer.readProbe(cancelledCode), true);
+    observer.notify([change(cancelledCode)]);
+    assert.equal(probeStatus(), "onlineStatusProbeSent");
     assert.equal(status(), "onlineStatusDirectoryReady");
     assert.equal(diagnostics.open, true);
     diagnostics.open = false;
@@ -1850,6 +1922,10 @@ async function main() {
         locale,
       );
       assert.ok(locales[locale]["games.battleship.onlineStatusPaused"], locale);
+      assert.ok(
+        locales[locale]["games.battleship.onlineStatusProbeNoNotice"],
+        locale,
+      );
       assert.match(
         locales[locale]["games.battleship.onlineTargetHost"],
         /\{name\}/,

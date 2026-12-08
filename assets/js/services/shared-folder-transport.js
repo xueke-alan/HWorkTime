@@ -177,6 +177,74 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
       );
     }
 
+    async function watchProbe(probeId, onResult, signal) {
+      if (!id(probeId)) throw error("ProbeCode");
+      const Observer = globalThis.FileSystemObserver;
+      if (typeof Observer !== "function") throw error("ProbeWatchUnsupported");
+      const probes = await directory.getDirectoryHandle("probes", {
+        create: true,
+      });
+      if (signal.aborted) return;
+      const name = probeId + ".json";
+      let timer;
+      let stopped = false;
+      let notified = false;
+      const observer = new Observer((changes) => {
+        if (stopped) return;
+        if (changes.some(({ type }) => type === "errored")) {
+          finish("ProbeWatchFailed");
+        } else if (
+          changes.some(
+            ({ relativePathComponents: path, type }) =>
+              ["appeared", "modified", "moved"].includes(type) &&
+              path?.length === 1 &&
+              path[0] === name,
+          )
+        ) {
+          notified = true;
+          void verify();
+        }
+      });
+
+      function stop() {
+        stopped = true;
+        clearTimeout(timer);
+        observer.disconnect();
+        signal.removeEventListener("abort", stop);
+      }
+
+      function finish(result) {
+        if (stopped) return;
+        stop();
+        onResult(result);
+      }
+
+      async function verify(expired = false) {
+        let valid;
+        try {
+          valid = (await read(probes, name)).value?.probeId === probeId;
+        } catch (failure) {
+          if (failure.name !== "NotFoundError" && failure.code !== "Damaged") {
+            finish("ProbeWatchFailed");
+            return;
+          }
+        }
+        // A creation notification can arrive before the complete file is readable.
+        if (valid) finish(notified ? "ProbeNotified" : "ProbeNoNotice");
+        else if (expired) finish("ProbeMissing");
+      }
+
+      signal.addEventListener("abort", stop, { once: true });
+      try {
+        await observer.observe(probes);
+      } catch {
+        stop();
+        throw error("ProbeWatchFailed");
+      }
+      if (stopped) observer.disconnect();
+      else timer = setTimeout(() => void verify(true), 90000);
+    }
+
     const fileAt = async (parent, name) =>
       (await parent.getFileHandle(name)).getFile();
 
@@ -616,6 +684,7 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
         return (await read(parent, "room.json")).value;
       },
       listRecords,
+      watchProbe,
       async writeRecord(roomId, record, fresh = false) {
         if (!id(record.eventId)) throw error("Damaged");
         const parent = await roomDirectory(roomId);

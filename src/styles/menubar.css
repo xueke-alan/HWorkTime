@@ -87,7 +87,7 @@ body .workspace-header #monthTitle:hover {
 }
 body .workspace-header #monthTitle[aria-pressed="true"] {
   background: var(--ui-highlight);
-  border-color: var(--ui-accent);
+  border-color: var(--ui-border);
 }
 body .workspace-header .month-controls button.icon-only {
   width: var(--control-height);

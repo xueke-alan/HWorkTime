@@ -830,6 +830,10 @@ function changeApp(app, action) {
 self.addEventListener("message", (event) => {
   const port = event.ports[0];
   const { action, id } = event.data || {};
+  if (action === "site-update:activate") {
+    event.waitUntil(self.skipWaiting());
+    return;
+  }
   if (RESOURCE_SCHEDULER && action === "resources:page" && event.source?.id) {
     const {
       visible,
@@ -983,45 +987,83 @@ self.addEventListener("message", (event) => {
     })(),
   );
 });
-self.addEventListener("install", (event) => {
-  // A failed dependency keeps the previous worker and its complete shell active.
-  event.waitUntil(
-    (async () => {
-      try {
-        for (let index = 0; index < SHELL.assets.length; index += 2) {
-          const results = await Promise.allSettled(
-            SHELL.assets.slice(index, index + 2).map(async (file) => {
-              const key = absoluteUrl(file);
-              const url = new URL(key);
-              if (!url.search)
-                url.searchParams.set(
-                  "v",
-                  SHELL.resources[file].hash.slice(0, 16),
-                );
-              const response = await fetch(
-                new Request(url, { cache: "reload" }),
-              );
-              if (!(await verifyResponse(file, response)))
-                throw Error("Invalid offline shell resource: " + file);
-              if (!(await putResource(CACHE, key, response)))
-                throw Error("Offline cache budget exceeded");
-            }),
-          );
-          const failure = results.find(({ status }) => status === "rejected");
-          if (failure) throw failure.reason;
+async function readShellAsset(file, previous, signal) {
+  const key = absoluteUrl(file);
+  const { hash } = SHELL.resources[file];
+  const cached = await previous?.match(key).catch(() => undefined);
+  if (cached && (await verifyResponse(file, cached).catch(() => false)))
+    return cached;
+
+  const url = new URL(key);
+  if (!url.search) url.searchParams.set("v", hash.slice(0, 16));
+  async function download() {
+    const response = await fetch(new Request(url, { cache: "reload", signal }));
+    if (!(await verifyResponse(file, response)))
+      throw Error("Invalid offline shell resource: " + file);
+    return response;
+  }
+  try {
+    return await download();
+  } catch {
+    signal.throwIfAborted();
+    // An edge cache can temporarily serve a stale page during a deployment.
+    url.searchParams.set("retry", Date.now().toString(36));
+    return download();
+  }
+}
+async function installShell() {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const timer = setTimeout(() => controller.abort(), 60000);
+  try {
+    const previousName = (await caches.keys()).findLast(
+      (name) => name.startsWith("worktime-shell-") && name !== CACHE,
+    );
+    const previous = previousName && (await caches.open(previousName));
+    const entries = [];
+    let index = 0;
+    const results = await Promise.allSettled(
+      Array.from({ length: 6 }, async () => {
+        try {
+          while (index < SHELL.assets.length) {
+            signal.throwIfAborted();
+            const file = SHELL.assets[index++];
+            const response = await readShellAsset(file, previous, signal);
+            entries.push({ name: CACHE, url: absoluteUrl(file), response });
+          }
+        } catch (error) {
+          controller.abort(error);
+          throw error;
         }
-      } catch (error) {
-        await caches.delete(CACHE);
-        throw error;
-      }
-      await self.skipWaiting();
-    })(),
-  );
-});
+      }),
+    );
+    const failed = results.find(({ status }) => status === "rejected");
+    if (failed) throw signal.reason;
+    signal.throwIfAborted();
+
+    if (RESOURCE_CACHE) {
+      // Check the shared cache budget once for the verified shell.
+      if (!(await RESOURCE_CACHE.putBatch(entries)))
+        throw Error("Offline cache budget exceeded");
+    } else {
+      const cache = await caches.open(CACHE);
+      for (const { url, response } of entries) await cache.put(url, response);
+    }
+    signal.throwIfAborted();
+    await self.skipWaiting();
+  } catch (error) {
+    // Keep the previous worker and its complete shell active.
+    await caches.delete(CACHE).catch(() => {});
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+self.addEventListener("install", (event) => event.waitUntil(installShell()));
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      const names = await caches.keys();
+      const names = await caches.keys().catch(() => []);
       const previousShell =
         RESOURCES &&
         names
@@ -1032,16 +1074,19 @@ self.addEventListener("activate", (event) => {
       const previousRuntime =
         previousShell &&
         previousShell.replace("worktime-shell-", "worktime-app-runtime-");
-      for (const name of names)
-        if (
-          (name.startsWith("worktime-shell-") &&
-            name !== CACHE &&
-            name !== previousShell) ||
-          (name.startsWith("worktime-app-runtime-") &&
-            name !== RUNTIME &&
-            name !== previousRuntime)
-        )
-          await caches.delete(name);
+      await Promise.allSettled(
+        names
+          .filter(
+            (name) =>
+              (name.startsWith("worktime-shell-") &&
+                name !== CACHE &&
+                name !== previousShell) ||
+              (name.startsWith("worktime-app-runtime-") &&
+                name !== RUNTIME &&
+                name !== previousRuntime),
+          )
+          .map((name) => caches.delete(name)),
+      );
       await self.clients.claim();
     })(),
   );

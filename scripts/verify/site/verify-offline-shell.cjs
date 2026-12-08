@@ -82,8 +82,13 @@ async function startupUpdate() {
     const WorkTimeApp = { services: {} };
     let updates = 0,
       reloads = 0,
+      activationRequests = 0,
       finishRequest,
       status;
+    candidate.postMessage = (message) => {
+      assert.equal(message.action, "site-update:activate");
+      activationRequests++;
+    };
     const registration = Object.assign(new EventTarget(), {
       active: first ? null : previous,
       installing: first ? candidate : null,
@@ -146,6 +151,9 @@ async function startupUpdate() {
       get reloads() {
         return reloads;
       },
+      get activationRequests() {
+        return activationRequests;
+      },
       setReloadAllowed(allowed) {
         allowReload = allowed;
       },
@@ -166,6 +174,10 @@ async function startupUpdate() {
       },
       state(value) {
         candidate.state = value;
+        if (value === "installed") {
+          registration.installing = null;
+          registration.waiting = candidate;
+        }
         if (value === "redundant") {
           registration.installing = null;
           registration.waiting = null;
@@ -188,10 +200,10 @@ async function startupUpdate() {
   assert.equal(update.updates, 1);
   assert.equal(update.status.phase, "checking");
   update.discover();
-  assert.equal(update.status.phase, "preparing", "Show discovery immediately");
-  update.finishRequest();
   await tick();
+  assert.equal(update.status.phase, "preparing", "Show discovery immediately");
   update.state("installed");
+  assert.equal(update.activationRequests, 1);
   update.state("activating");
   assert.equal(update.reloads, 0, "Wait for the new navigation controller");
   update.claim();
@@ -210,16 +222,23 @@ async function startupUpdate() {
   update.advance(1);
   assert.equal(await manual, "reloading");
   assert.equal(await update.checkForUpdate(), "reloading");
-  assert.equal(update.reloads, 1, "Reload once after the new shell takes over");
+  assert.equal(update.reloads, 1, "Reload even while update() is pending");
+  update.finishRequest();
 
   const waiting = await start({ result: "waiting" });
   const waitingCheck = waiting.checkForUpdate();
   assert.equal(waiting.updates, 0);
   assert.equal(waiting.status.phase, "preparing");
+  assert.equal(waiting.activationRequests, 1);
   waiting.state("activated");
   await tick();
   assert.equal(waiting.reloads, 0, "Activation alone does not grant control");
-  waiting.advance(29999);
+  waiting.advance(35000);
+  assert.equal(
+    waiting.status.phase,
+    "preparing",
+    "Preparation has its own deadline",
+  );
   waiting.claim();
   await tick();
   waiting.advance(600);
@@ -237,7 +256,7 @@ async function startupUpdate() {
 
   const timedOut = await start({ result: "installing" });
   const timedCheck = timedOut.checkForUpdate();
-  timedOut.advance(30000);
+  timedOut.advance(75000);
   assert.equal(await timedCheck, "failed");
   timedOut.state("activated");
   timedOut.claim();
@@ -258,16 +277,35 @@ async function startupUpdate() {
   await tick();
   assert.equal(delayedRequest.status.phase, "failed", "Ignore late discovery");
 
-  const alreadyActive = await start({ version: "4.1.1" });
+  const alreadyActive = await start({
+    version: "4.1.1",
+    result: "networkError",
+  });
   assert.equal(alreadyActive.status.phase, "reloading");
   const alreadyActiveCheck = alreadyActive.checkForUpdate();
   alreadyActive.advance(600);
   assert.equal(await alreadyActiveCheck, "reloading");
   assert.equal(
+    alreadyActive.updates,
+    0,
+    "The installed update needs no network check",
+  );
+  assert.equal(
     alreadyActive.reloads,
     1,
     "Recover a stale page after early activation",
   );
+  alreadyActive.advance(8000);
+  assert.equal(
+    alreadyActive.status.phase,
+    "failed",
+    "A canceled reload allows retry",
+  );
+  const retryReload = alreadyActive.checkForUpdate();
+  await tick();
+  alreadyActive.advance(600);
+  assert.equal(await retryReload, "reloading");
+  assert.equal(alreadyActive.reloads, 2);
 
   const unchanged = await start();
   assert.equal(unchanged.status, null);
@@ -614,6 +652,7 @@ async function unit() {
     htmlFallback = "",
     readPack = false,
     corrupt = "",
+    staleOnce = false,
     permission = "denied",
     writeFailure = false;
   const disk = new Map();
@@ -712,6 +751,7 @@ async function unit() {
     fetch: async (request) => {
       if (request.cache === "only-if-cached")
         return new Response(null, { status: 504 });
+      request.signal?.throwIfAborted();
       requests++;
       if (failure) throw Error("offline");
       const url = key(request);
@@ -719,6 +759,12 @@ async function unit() {
       if (readingShell) {
         assert.equal(request.cache, "reload");
         assert.match(new URL(url).searchParams.get("v"), /^[a-f0-9]{16}$/);
+        if (
+          staleOnce &&
+          file === "index.html" &&
+          !new URL(url).searchParams.has("retry")
+        )
+          return assetResponse("stale entry", url);
       }
       const body =
         (readingShell || readPack) && !url.includes(corrupt || "never-matches")
@@ -730,6 +776,7 @@ async function unit() {
     Request,
     Response,
     Headers,
+    AbortController,
     TextEncoder,
     TextDecoder,
     indexedDB: {
@@ -785,10 +832,27 @@ async function unit() {
     "Invalid shell must not be cached",
   );
   corrupt = "";
+  const oldCache = "worktime-shell-old";
+  const shell = context.self.WORKTIME_SHELL;
+  const reused = "assets/icons/hworktime-wordmark.svg";
+  const old = cacheFor(oldCache);
+  for (const [file, body] of [
+    [reused, fs.readFileSync(path.join(root, reused))],
+    ["index.html", "invalid cached entry"],
+  ]) {
+    const url = new URL(file, scope).href;
+    await old.put(url, assetResponse(body, url));
+  }
+  const beforeInstall = requests;
+  staleOnce = true;
   await lifecycle("install");
   readingShell = false;
   assert.equal(activations, 1, "A verified shell can activate immediately");
-  stores.set("worktime-shell-old", new Map());
+  assert.equal(
+    requests - beforeInstall,
+    shell.assets.length,
+    "Reuse a verified cached asset and retry the stale network entry once",
+  );
   stores.set("foreign", new Map());
   await lifecycle("activate");
   assert.deepEqual([...stores.keys()].sort(), ["foreign", cacheName].sort());

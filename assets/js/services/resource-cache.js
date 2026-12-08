@@ -208,6 +208,7 @@ self.WorkTimeResourceCache = function createResourceCache(
   return {
     put: (name, url, response, options) =>
       putBatch([{ name, url, response, options }]),
+    putBatch,
     key,
     match,
     reader,
