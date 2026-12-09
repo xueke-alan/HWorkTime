@@ -1039,19 +1039,6 @@ body .editor #batchForm .batch-editor-actions {
   padding-bottom: 0.857143rem;
   border-top: 1px solid var(--line);
 }
-.batch-preview-status {
-  white-space: pre-line;
-  margin: 0.857143rem 0 0;
-  padding: 0.571429rem 0.714286rem;
-  border: var(--ui-stroke) solid var(--line);
-  border-radius: var(--ui-radius);
-  background: var(--ui-highlight, var(--accent-light));
-  color: var(--ui-text, var(--ink));
-  font-size: var(--ui-font-size, var(--text-small));
-  line-height: 1.7;
-  overflow-wrap: anywhere;
-}
-.batch-preview-status:empty { display: none; }
 body .editor #batchForm .batch-editor-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
   width: 100%;
   min-width: 0;
@@ -1416,13 +1403,9 @@ body .editor .time-template-header {
   margin-bottom: var(--field-spacing);
 }
 .template-header-actions {
-  --template-header-height: 1.714286rem;
-  --template-header-width: 2rem;
-  --template-header-gap: 0.285714rem;
   --icon-size: 0.785714rem;
   display: flex;
   align-items: center;
-  gap: var(--template-header-gap);
   flex: none;
 }
 body .editor .time-template-header .template-header-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
@@ -1555,15 +1538,7 @@ body .editor #batchForm .batch-editor-actions {
   padding-bottom: 0;
 }
 body .editor #batchForm .batch-editor-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) { gap: 0.214286rem; }
-#batchError:empty { display: none; }
-
-.batch-preview-card .batch-selection-count { display: block; padding: 0; margin: 0 0 .5rem; color: var(--muted); font-size: var(--text-small); font-weight: 500; }
-body .editor #batchForm .batch-preview-status { margin: 0; padding: 0; border: 0; background: transparent; font-size: inherit; line-height: inherit; }
-.batch-preview-status p { margin: 0; }
-.batch-preview-time { display: block; color: var(--ink); font-size: 1.142857rem; font-weight: 650; margin-bottom: .65rem; font-variant-numeric: tabular-nums; }
-.batch-preview-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
-.batch-preview-counts > span { display: flex; align-items: baseline; gap: .35rem; color: var(--muted); font-size: var(--text-small); }
-.batch-preview-counts b { color: var(--ink); font-size: 1rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+#batchError:empty, #batchPreviewStatus:empty { display: none; }
 
 body .editor #batchForm .batch-time-fields {
   --nextday-track: calc(var(--input-height) + var(--row-spacing));

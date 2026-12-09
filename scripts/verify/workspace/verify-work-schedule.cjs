@@ -14,10 +14,14 @@ class Field extends EventTarget {
   value = "";
   validity = { valid: true };
   textContent = "";
+  inert = false;
   attributes = new Map();
   dataset = {};
   setAttribute(name, value) {
     this.attributes.set(name, value);
+  }
+  removeAttribute(name) {
+    this.attributes.delete(name);
   }
   close() {
     this.open = false;
@@ -37,6 +41,29 @@ async function verify() {
     if (!fields.has(id)) fields.set(id, new Field());
     return fields.get(id);
   };
+  const toolbar = new Map(
+    [
+      ".month-controls",
+      ".workspace-views",
+      ".workspace-context-actions",
+      ".workspace-backup-action",
+    ].map((selector) => [selector, new Field()]),
+  );
+  document.querySelectorAll = (selector) =>
+    [...toolbar]
+      .filter(([part]) => selector.includes(part))
+      .map(([, field]) => field);
+  function assertToolbarLocked(locked) {
+    for (const control of toolbar.values()) {
+      assert.equal(
+        control.attributes.has("data-schedule-toolbar-locked"),
+        locked,
+      );
+      assert.equal(control.inert, locked);
+    }
+    assert.equal(element("pageSettingsOpen").inert, false);
+    assert.equal(element("scheduleEditToggle").inert, false);
+  }
   const breaks = ["breakStart1", "breakEnd1", "breakStart2", "breakEnd2"].map(
     element,
   );
@@ -236,6 +263,7 @@ async function verify() {
 
   controller.bind();
   fire("settingsPane", "settings-open");
+  assertToolbarLocked(false);
   const duration = element("scheduleWorkDuration");
   assert.equal(element("standardStart").value, "07:00");
   assert.equal(duration.value, "8.3");
@@ -265,8 +293,21 @@ async function verify() {
   assert.equal(requestMonthCount, 1);
   assert.equal(element("scheduleEditFields").disabled, true);
   assert.equal(model.schedulePreview, null);
+  assertToolbarLocked(false);
   canEnterMonth = true;
   await toggleEdit();
+  assertToolbarLocked(true);
+  const blockedToolbarClick = new Event("click", { cancelable: true });
+  Object.defineProperty(blockedToolbarClick, "target", {
+    value: {
+      closest: (selector) =>
+        selector === "[data-schedule-toolbar-locked]"
+          ? toolbar.get(".workspace-backup-action")
+          : null,
+    },
+  });
+  assert.equal(document.dispatchEvent(blockedToolbarClick), false);
+  assert.equal(element("scheduleDraftDialog").open, undefined);
   assert.equal(element("scheduleWorkHoursFields").disabled, false);
   assert.equal(element("scheduleEditFields").disabled, false);
   assert.equal(element("scheduleApplyFields").disabled, false);
@@ -299,6 +340,7 @@ async function verify() {
   fire("settingsForm", "input");
   assert.equal(duration.value, "8.0");
   await toggleEdit();
+  assertToolbarLocked(false);
   assert.equal(model.schedulePreview, null);
   assert.equal(element("scheduleEditToggleLabel").textContent, "settings.edit");
   assert.equal(element("scheduleEditToggle").dataset.editing, "false");
@@ -347,6 +389,7 @@ async function verify() {
   assert.equal(model.schedulePreview.schedule, null);
   assert.equal(duration.value, "8.5");
   submit();
+  assertToolbarLocked(true);
   assert.equal(attempts, 0);
 
   selectDate(past);
@@ -373,6 +416,7 @@ async function verify() {
   assert.equal(previewFor(tomorrow).workStart, "09:00");
 
   submit();
+  assertToolbarLocked(true);
   assert.equal(element("scheduleWorkHoursFields").disabled, true);
   assert.equal(element("scheduleEditFields").disabled, true);
   assert.equal(element("scheduleApplyFields").disabled, true);
@@ -383,6 +427,7 @@ async function verify() {
   assert.equal(attempts, 1);
   finishSave(false);
   await settled();
+  assertToolbarLocked(true);
   assert.match(element("settingsError").textContent, /storage failure/);
   assert.equal(element("scheduleWorkHoursFields").disabled, false);
   assert.equal(element("scheduleEditFields").disabled, false);
@@ -396,6 +441,7 @@ async function verify() {
   submit();
   finishSave(true);
   await settled();
+  assertToolbarLocked(false);
   assert.equal(duration.value, "8.5");
   assert.equal(element("overtimeRequirementsFields").disabled, false);
   assert.equal(schedule.scheduleForDate(model.state, today).workStart, "08:45");
@@ -445,9 +491,11 @@ async function verify() {
   assert.equal(element("settingsPane").dispatchEvent(requestClose), false);
   assert.equal(resumedClose, false);
   assert.equal(element("scheduleDraftDialog").open, true);
+  assertToolbarLocked(true);
   const leaving = element("scheduleDraftApply").onclick();
   finishSave(true);
   await leaving;
+  assertToolbarLocked(false);
   assert.equal(resumedClose, true);
   assert.equal(exited, false);
   assert.equal(schedule.scheduleForDate(model.state, today).workStart, "08:45");

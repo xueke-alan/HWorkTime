@@ -278,6 +278,10 @@ async function main() {
     });
     await status("failed");
     assert.equal(
+      await page.locator("#autoBackupFolderRetry").isVisible(),
+      false,
+    );
+    assert.equal(
       downloads.length,
       0,
       "write failure must not fall back to downloads",
@@ -294,10 +298,11 @@ async function main() {
       ),
       "2020-01-01",
     );
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
       window.folderTest.failWrite = false;
+      await WorkTimeApp.services.autoBackupFolder.getDirectory("backups");
+      document.dispatchEvent(new Event("worktime:autobackupretry"));
     });
-    await page.locator("#autoBackupFolderRetry").click();
     await saved();
     assert.ok(
       (await files()).every((file) => file.name.startsWith("automatic/day/")),

@@ -230,25 +230,6 @@ self.WorkTimeResourceCache = function createResourceCache(
       );
       return items.every(([id, spec]) => urls.has(key(id, spec)));
     },
-    dropCopies(ids) {
-      return locked(async () => {
-        const removing = new Set(ids);
-        for (const name of await caches.keys()) {
-          if (!name.startsWith(prefix)) continue;
-          const cache = await caches.open(name);
-          for (const request of await cache.keys()) {
-            if (
-              request.url.startsWith(scope) &&
-              removing.has(identity(request.url))
-            ) {
-              await cache.delete(request);
-              metadata.delete(name + " " + request.url);
-              lastUse.delete(request.url);
-            }
-          }
-        }
-      });
-    },
     store: (id, spec, response, local, { evict } = {}) =>
       putBatch([managedWrite(id, spec, response, local, evict)]),
     storeBatch: (items) =>

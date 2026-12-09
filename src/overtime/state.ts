@@ -14,7 +14,7 @@ function syncCalendar(context: ApplicationContext | null) {
   if (context) {
     document
       .querySelectorAll<HTMLElement>(
-        ".workspace-header .month-controls, .workspace-header .workspace-views",
+        ".workspace-header :is(.month-controls, .workspace-views, .workspace-context-actions)",
       )
       .forEach((element) => {
         if (!toolbarLocks.has(element))

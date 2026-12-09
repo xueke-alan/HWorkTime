@@ -93,7 +93,10 @@ export default function SettingsPane() {
                 <label
                   id="autoBackupFolderLabel"
                   htmlFor="autoBackupFolderChoose"
-                />
+                  data-i18n-text='{"0":"runtimeFolder.folderLabel"}'
+                >
+                  运行文件夹
+                </label>
                 <div
                   className="auto-backup-folder-control"
                   role="group"
@@ -104,12 +107,23 @@ export default function SettingsPane() {
                     htmlType="button"
                     className="auto-backup-folder-action"
                     aria-describedby="autoBackupFolderStatus"
+                    disabled
                   >
-                    <span className="auto-backup-folder-name" />
+                    <span
+                      className="auto-backup-folder-name"
+                      data-i18n-text='{"0":"runtimeFolder.label"}'
+                    >
+                      选择运行文件夹
+                    </span>
                   </Button>
                 </div>
-                <p id="autoBackupFolderStatus" className="help" role="status" />
-                <div className="row">
+                <p
+                  id="autoBackupFolderStatus"
+                  className="help"
+                  role="status"
+                  hidden
+                />
+                <div className="row" hidden>
                   <Button
                     id="autoBackupFolderRetry"
                     htmlType="button"
@@ -132,15 +146,6 @@ export default function SettingsPane() {
                 }
               />
             </div>
-            <details
-              id="resourceModelSettings"
-              data-sidebar-motion-group=""
-              hidden
-            >
-              <summary id="resourceModelHeading" />
-              <p id="resourceModelHelp" className="help" />
-              <div id="resourceModelList" />
-            </details>
           </div>
         </section>
         <section

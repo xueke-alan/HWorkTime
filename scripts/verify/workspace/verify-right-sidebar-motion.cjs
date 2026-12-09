@@ -48,10 +48,8 @@ async function verify() {
   add(day, "", "day-data-section", 505);
   const batch = add(scrollport, "batchBar", "", 75, 420);
   const batchForm = add(batch, "batchForm", "", 75, 420);
-  const batchRow = add(batchForm, "batchPreview", "", 90, 80);
-  const batchHeading = add(batchRow, "", "batch-preview-heading", 90);
-  const batchSwitcher = add(batchHeading, "batchMode", "", 90);
-  add(batchRow, "", "batch-preview-details", 120);
+  const batchRow = add(batchForm, "", "", 90, 36);
+  const batchSwitcher = add(batchRow, "batchMode", "", 90);
   const batchBody = add(batchForm, "batchInputSection", "", 175, 300);
   const direct = add(batchBody, "batchDirectFields", "", 180);
   const templates = add(batchBody, "batchDirectTemplates", "", 230);
@@ -159,9 +157,17 @@ async function verify() {
   const show = (page) => {
     for (const entry of pages) entry.hidden = entry !== page;
     settings.hidden = !settings.contains(page);
+    editor.classList.toggle("is-settings-open", !settings.hidden);
     agenda.hidden = !agenda.contains(page);
   };
   show(day);
+  f.run("assets/js/ui/sidebar-apps.js");
+  f.app.ui.sidebarApps = f.app.ui.createSidebarApps({
+    editor,
+    area: functions,
+    slots: {},
+    current: () => "tools",
+  });
   f.run("assets/js/ui/right-sidebar-motion.js");
   const motion = f.app.ui.createRightSidebarMotion(content);
   const live = () => f.effects.filter((effect) => !effect.cancelled);
@@ -342,6 +348,8 @@ async function verify() {
   await switchPage(schedule, general, [scheduleRow], [generalRow]);
   await switchPage(general, schedule, [generalRow], [scheduleRow]);
   await switchPage(schedule, personal, [scheduleRow], [personalRow]);
+  await switchPage(personal, schedule, [personalRow], [scheduleRow]);
+  await switchPage(schedule, personal, [scheduleRow], [personalRow]);
   await switchPage(
     personal,
     overtime,
@@ -502,6 +510,79 @@ async function verify() {
   waitingForPage.resolve();
   await finishEffects();
   assert.equal(day.inert, false);
+
+  const ranch = add(content, "zooRanchPanel", "sidebar-app-padded", 75, 420);
+  ranch.setAttribute("data-sidebar-app", "");
+  ranch.setAttribute("data-sidebar-direct", "");
+  ranch.hidden = true;
+  const ranchRegion = add(ranch, "zoo-ranch-pages", "", 80, 410);
+  ranchRegion.setAttribute("data-sidebar-region", "");
+  const pasture = add(ranchRegion, "ranch-pasture", "", 120, 360);
+  const shop = add(ranchRegion, "ranch-shop", "", 120, 360);
+  shop.hidden = true;
+  for (const [index, page] of [pasture, shop].entries()) {
+    page.setAttribute("data-sidebar-page", "");
+    page.setAttribute("data-sidebar-order", index);
+  }
+  const filters = add(pasture, "ranch-filters", "", 130);
+  const scroll = add(pasture, "ranch-scroll", "", 168, 290);
+  scroll.style.overflowY = "auto";
+  const inventory = add(shop, "ranch-inventory", "", 140);
+  for (const row of [filters, scroll, inventory])
+    row.setAttribute("data-sidebar-motion-group", "");
+  f.app.ui.sidebarApps.visiblePanel = undefined;
+  const openingRanch = motion.run(
+    ranch.id,
+    () => {
+      show(undefined);
+      ranch.hidden = false;
+      f.app.ui.sidebarApps.visiblePanel = ranch;
+      queueMicrotask(observe);
+    },
+    { element: ranch, waitForEnter: true },
+  );
+  await finishEffects();
+  assert.equal(
+    live().find((effect) => effect.element === filters).options.delay,
+    0,
+  );
+  assert.equal(
+    live().find((effect) => effect.element === scroll).options.delay,
+    timing.stagger,
+  );
+  await finishEffects();
+  assert.equal(await openingRanch, true);
+  assert.equal(functions.hidden, false);
+  const switchingRanch = motion.run(
+    shop.id,
+    () => {
+      pasture.hidden = true;
+      shop.hidden = false;
+    },
+    { scope: ranchRegion, waitForEnter: true },
+  );
+  assert.equal(
+    live().find((effect) => effect.element === scroll).keyframes[1].translate,
+    `${timing.distance}px 0px`,
+  );
+  await finishEffects();
+  assert(live().some((effect) => effect.element === inventory));
+  await finishEffects();
+  assert.equal(await switchingRanch, true);
+  const closingRanch = motion.run(
+    "games",
+    () => {
+      ranch.hidden = true;
+      f.app.ui.sidebarApps.visiblePanel = undefined;
+      show(day);
+    },
+    { waitForEnter: true },
+  );
+  assert(live().some((effect) => effect.element === inventory));
+  await finishEffects();
+  assert(live().some((effect) => effect.element === dayRows[0]));
+  await finishEffects();
+  assert.equal(await closingRanch, true);
   motion.dispose();
   assert.equal(live().length, 0);
   assert.equal(observe, null);

@@ -3,10 +3,10 @@ export default function FolderChange() {
   return (
     <>
       <div className="dialog-head">
-        <h2 id="runtimeFolderChangeTitle"></h2>
+        <h2 id="runtimeFolderChangeTitle" tabIndex={-1}></h2>
       </div>
       <div className="dialog-body">
-        <div className="folder-change-locations">
+        <div className="folder-change-locations" data-locations="">
           <div className="folder-change-current">
             <svg className="ui-icon" aria-hidden="true">
               <use href="#icon-folder" />
@@ -64,18 +64,28 @@ export default function FolderChange() {
             </span>
           </label>
         </div>
+        <p
+          className="folder-repair-location hidden"
+          data-repair-location=""
+        ></p>
         <section
           className="folder-change-feedback hidden"
           data-feedback=""
           aria-live="polite"
         >
           <div className="folder-change-feedback-head">
-            <p role="status" data-status=""></p>
+            <p role="status" tabIndex={-1} data-status=""></p>
             <span className="folder-change-percent" data-percent=""></span>
           </div>
-          <progress max="1" data-progress=""></progress>
+          <div data-progress-track="">
+            <progress max="1" data-progress=""></progress>
+          </div>
           <p className="folder-change-stats" data-stats=""></p>
           <p className="folder-change-path" data-path=""></p>
+          <ul
+            className="folder-repair-details hidden"
+            data-repair-details=""
+          ></ul>
         </section>
         <p className="hidden">
           <Button
@@ -90,21 +100,41 @@ export default function FolderChange() {
         <Button
           data-ui="button"
           htmlType="button"
-          data-close=""
-          className="hw-button ui-button"
+          data-repair=""
+          className="hw-button ui-button folder-repair-button"
         ></Button>
-        <Button
-          data-ui="button"
-          htmlType="button"
-          data-abort=""
-          className="hw-button ui-button"
-        ></Button>
-        <Button
-          data-ui="button"
-          htmlType="button"
-          data-submit=""
-          className="hw-button ui-button primary"
-        ></Button>
+        <div className="folder-change-actions">
+          <Button
+            data-ui="button"
+            htmlType="button"
+            data-back=""
+            className="hw-button ui-button"
+          ></Button>
+          <Button
+            data-ui="button"
+            htmlType="button"
+            data-repair-close=""
+            className="hw-button ui-button"
+          ></Button>
+          <Button
+            data-ui="button"
+            htmlType="button"
+            data-close=""
+            className="hw-button ui-button"
+          ></Button>
+          <Button
+            data-ui="button"
+            htmlType="button"
+            data-abort=""
+            className="hw-button ui-button"
+          ></Button>
+          <Button
+            data-ui="button"
+            htmlType="button"
+            data-submit=""
+            className="hw-button ui-button primary"
+          ></Button>
+        </div>
       </div>
     </>
   );

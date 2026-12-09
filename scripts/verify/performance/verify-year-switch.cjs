@@ -188,6 +188,7 @@ const app = {
     },
     createCalendarRenderer: () => ({
       updateSchedulePreview() {},
+      finishBatchFades() {},
       updateMonthSelection(from, to) {
         return from?.startsWith(view.month) && to?.startsWith(view.month);
       },
@@ -291,7 +292,7 @@ const calendarOptions = {
     ...app.domain.records,
     ...app.domain.schedule,
     ...app.domain.statistics,
-    defaultAverageCutoff: app.domain.batch.defaultAverageCutoff,
+    ...app.domain.batch,
     payday: () => ({
       date: "",
       scheduled: "",
@@ -326,6 +327,7 @@ const calendarOptions = {
   },
   updateNotificationEmptyState() {},
 };
+app.ui.hourMinuteParts ??= (minutes) => ({ text: String(minutes) });
 const calendar = app.ui.createCalendar(calendarOptions);
 // Startup prepares actual data and the independent year page synchronously.
 const importTimingBoundaries = [];
@@ -698,6 +700,15 @@ for (const id of ["batchSave", "batchSubmitContinue", "batchToggle"])
 view.batchSaving = false;
 view.month = "2026-11";
 view.today = "2026-11-05";
+state = {
+  ...state,
+  days: {
+    ...state.days,
+    "2026-11-02": { estimate: { start: "08:00", end: "17:30" } },
+    "2026-11-03": { draft: { start: "08:00", end: "" } },
+    "2026-11-09": { estimate: { start: "08:00", end: "17:30" } },
+  },
+};
 const eligibleDates = () =>
   [
     ...lastMonthMarkup.matchAll(
@@ -707,6 +718,7 @@ const eligibleDates = () =>
 view.batchInput = { mode: "direct" };
 calendar.renderCalendar();
 const directDates = eligibleDates();
+assert.ok(directDates.includes("2026-11-02"));
 view.batchInput = { mode: "overtime" };
 const cutoffDateMarkup = (date) =>
   lastMonthMarkup.match(
@@ -716,7 +728,20 @@ const cutoffIcon = (date) =>
   cutoffDateMarkup(date)?.[1].match(/data-batch-cutoff-icon="([\w-]+)"/)?.[1];
 view.batchCutoff = null;
 calendar.renderCalendar();
-assert.deepEqual(eligibleDates(), directDates);
+assert.deepEqual(
+  eligibleDates(),
+  directDates.filter((date) => !["2026-11-02", "2026-11-09"].includes(date)),
+);
+assert.match(
+  lastMonthMarkup,
+  /class="[^"]*batch-has-time[^"]*" data-date="2026-11-02"[^>]*aria-disabled="true"/,
+);
+assert.equal(cutoffIcon("2026-11-02"), "label-important-filled");
+assert.match(
+  lastMonthMarkup,
+  /class="[^"]*batch-eligible batch-has-time[^"]*" data-date="2026-11-03"/,
+);
+assert.doesNotMatch(cutoffDateMarkup("2026-11-03")[1], /aria-disabled="true"/);
 assert.equal(cutoffIcon(view.today), "flag-3-filled");
 assert.equal(cutoffIcon("2026-11-06"), "label-important");
 const cutoffHeader = cutoffDateMarkup("2026-11-06")[2];
@@ -727,7 +752,9 @@ assert.deepEqual(
   ["label-important", "label-important-filled", "flag-3-filled"],
 );
 view.batchCutoff = "2026-11-06";
-view.batchDays = new Set(["2026-11-05"]);
+view.batchDays = new Set(
+  app.domain.batch.averageBatchDays(state, view.month, view.batchCutoff),
+);
 calendar.renderCalendar();
 const averageCutoff = lastMonthMarkup.match(
   /<div class="[^"]*batch-cutoff-selected[^"]*" data-date="2026-11-06"[^>]*>/,
@@ -739,12 +766,18 @@ assert.ok(averageCutoff, "A future eligible workday is available as a cutoff");
 assert.match(averageCutoff, /aria-pressed="true"[^>]*batch.cutoffMarker/);
 assert.ok(averagePending);
 assert.match(averagePending, /aria-pressed="false"[^>]*batch.pendingMarker/);
+assert.match(
+  lastMonthMarkup,
+  /class="[^"]*batch-has-time[^"]*batch-fill-pending[^"]*" data-date="2026-11-03" data-batch-cutoff-icon="label-important-filled"/,
+  "A workday with one clock entered uses the arrow for dates being filled",
+);
 assert.match(lastMonthMarkup, /data-date="2026-11-07" aria-disabled="true"/);
 assert.equal(cutoffIcon("2026-11-04"), "label-important-filled");
 assert.equal(cutoffIcon("2026-11-05"), "label-important-filled");
 assert.equal(cutoffIcon("2026-11-06"), "flag-3-filled");
 assert.equal(cutoffIcon("2026-11-07"), undefined);
 assert.equal(cutoffIcon("2026-11-09"), "label-important");
+assert.match(cutoffDateMarkup("2026-11-09")[1], /aria-disabled="true"/);
 assert.equal(cutoffDateMarkup("2026-11-06")[2], cutoffHeader);
 assert.equal(
   element("batchSelectionCount").textContent,
@@ -767,9 +800,8 @@ assert.equal(cutoffIcon("2026-11-07"), undefined);
 view.batchCutoff = null;
 view.today = "2026-11-07";
 calendar.renderCalendar();
-assert.equal(cutoffIcon(view.today), "flag-3-filled");
-assert.match(cutoffDateMarkup(view.today)[1], /aria-pressed="true"/);
-assert.doesNotMatch(cutoffDateMarkup(view.today)[1], /aria-disabled="true"/);
+assert.equal(cutoffIcon("2026-11-06"), "flag-3-filled");
+assert.match(cutoffDateMarkup(view.today)[1], /aria-disabled="true"/);
 view.today = "2026-12-01";
 calendar.renderCalendar();
 assert.equal(cutoffIcon("2026-11-30"), "flag-3-filled");
@@ -801,7 +833,6 @@ app.ui.native = {
     outerHTML: `<span class="${className}"><span class="${textClass}">${text}</span></span>`,
   }),
 };
-app.ui.hourMinuteParts ??= (minutes) => ({ text: String(minutes) });
 const presentation = app.ui.createDayPresentation(calendarOptions);
 const attendanceCalendar = app.ui.createCalendar({
   ...calendarOptions,
@@ -845,6 +876,52 @@ function checkPendingAttendance(card) {
 const manual = (start, end, nextDay = false) => ({
   draft: { start, end, nextDay },
 });
+{
+  const { batch } = app.domain;
+  const cutoff = "2026-12-10";
+  const month = "2026-12";
+  const complete = { actual: { start: "08:00", end: "17:30" } };
+  const original = {
+    ...state,
+    days: {
+      "2026-12-01": complete,
+      "2026-12-02": complete,
+      "2026-12-03": manual("08:00", ""),
+    },
+  };
+  const dates = batch.averageBatchDays(original, month, cutoff);
+  const operations = batch.planAverageBatch(
+    original,
+    month,
+    cutoff,
+    dates,
+    1.5,
+    "08:00",
+  );
+  const preview = batch.applyBatchOperations(original, operations);
+  view.batchMode = true;
+  view.batchInput = { mode: "overtime" };
+  view.batchCutoff = cutoff;
+  view.batchDays = new Set(dates);
+  view.batchDraft = { canSubmit: false };
+  assert.doesNotMatch(
+    attendanceCard("2026-12-03", original.days, cutoff),
+    />20:00</,
+  );
+  assert.equal(element("batchSave").disabled, true);
+  assert.equal(dates.length, 6);
+  view.batchDraft = { canSubmit: true };
+  for (const date of dates) {
+    const card = attendanceCard(date, preview.days, cutoff);
+    assert.match(card, /batch-fill-pending/);
+    assert.match(card, /class="day-time-value[^"]*">20:00<\/span>/);
+    assert.match(card, /class="day-average-value/);
+  }
+  assert.equal(element("batchSave").disabled, false);
+  view.batchMode = false;
+  view.batchInput = view.batchCutoff = view.batchDraft = null;
+  view.batchDays.clear();
+}
 const oa = (start, end, status = "pending") => ({
   oa: { start, end, nextDay: false, status },
 });
@@ -1124,11 +1201,11 @@ async function verifyImportDeletionFade() {
     matches: query === "(prefers-reduced-motion: reduce)",
   });
   document.hidden = true;
-  assert.equal(fadeCalendar.fadeImportDeletion(dates), undefined);
+  assert.equal(fadeCalendar.fadeAttendanceDeletion(dates), undefined);
   document.hidden = false;
-  assert.equal(fadeCalendar.fadeImportDeletion([offscreen]), undefined);
+  assert.equal(fadeCalendar.fadeAttendanceDeletion([offscreen]), undefined);
   delete element("calendar").children.at(-1).animate;
-  assert.equal(fadeCalendar.fadeImportDeletion(["2026-12-31"]), undefined);
+  assert.equal(fadeCalendar.fadeAttendanceDeletion(["2026-12-31"]), undefined);
 
   const effects = [];
   const createEffect = (direction) => (field, frames, timing) => {
@@ -1164,7 +1241,7 @@ async function verifyImportDeletionFade() {
   calendarHost.children[1].fields.push(
     group(dates[1], ".overtime-application-trigger", "隐藏的申请表"),
   );
-  const completed = fadeCalendar.fadeImportDeletion([...dates, offscreen]);
+  const completed = fadeCalendar.fadeAttendanceDeletion([...dates, offscreen]);
   assert.deepEqual(
     [...new Set(effects.map((effect) => effect.field.date))],
     dates,
@@ -1183,10 +1260,18 @@ async function verifyImportDeletionFade() {
   );
   const pendingTag = group(dates[0], ".day-footer", "待录入");
   first.fields = [pendingTag];
+  const buildsBeforeDeletion = dataBuilds;
+  const framesBeforeDeletion = new Set(frames.keys());
   fadeCalendar.renderCalendar(false, {
     animateContent: false,
-    revealImportDeletion: true,
+    revealAttendanceDeletion: true,
+    deferYearPreparation: true,
   });
+  assert.equal(
+    dataBuilds,
+    buildsBeforeDeletion,
+    "Month refresh skips the hidden year's rebuild",
+  );
   assert(
     effects
       .filter(({ direction }) => direction === "out")
@@ -1203,6 +1288,27 @@ async function verifyImportDeletionFade() {
     ),
   );
   assert.equal(lastContentMotion, false);
+  await Promise.resolve();
+  assert.deepEqual(
+    [...frames.keys()],
+    [...framesBeforeDeletion],
+    "Keep the year work out of the visible fade",
+  );
+  reveals.forEach((effect) => effect.finish());
+  await new Promise(setImmediate);
+  const [yearEntryFrame] = [...frames.keys()].filter(
+    (id) => !framesBeforeDeletion.has(id),
+  );
+  assert.ok(yearEntryFrame, "Yield a paint before rebuilding the hidden year");
+  const drawYearEntry = frames.get(yearEntryFrame);
+  frames.delete(yearEntryFrame);
+  drawYearEntry();
+  assert.equal(dataBuilds, buildsBeforeDeletion);
+  const yearEntryTimer = [...monthTimers].find(([, job]) => job.delay === 0);
+  assert.ok(yearEntryTimer);
+  monthTimers.delete(yearEntryTimer[0]);
+  yearEntryTimer[1].fn();
+  assert.equal(dataBuilds, buildsBeforeDeletion + 1);
   fadeCalendar.renderCalendar();
   assert.equal(
     lastContentMotion,
@@ -1226,7 +1332,7 @@ async function verifyImportDeletionFade() {
   calendarHost.children[calendarHost.children.length - 1] = downstream;
   state = { ...state };
   const beforeNavigation = effects.length;
-  const interrupted = fadeCalendar.fadeImportDeletion(dates);
+  const interrupted = fadeCalendar.fadeAttendanceDeletion(dates);
   assert.deepEqual(
     effects
       .slice(beforeNavigation)
@@ -1255,7 +1361,7 @@ async function verifyImportDeletionFade() {
   view.selected = "2026-12-01";
   fadeCalendar.renderCalendar();
   state = { ...state };
-  const hiddenDuringFade = fadeCalendar.fadeImportDeletion(dates);
+  const hiddenDuringFade = fadeCalendar.fadeAttendanceDeletion(dates);
   document.hidden = true;
   events.get("visibilitychange")();
   await hiddenDuringFade;
@@ -1266,7 +1372,7 @@ async function verifyImportDeletionFade() {
   last.fields = [];
   calendarHost.children[calendarHost.children.length - 1] = last;
   const effectCount = effects.length;
-  assert.equal(fadeCalendar.fadeImportDeletion(["2026-12-31"]), undefined);
+  assert.equal(fadeCalendar.fadeAttendanceDeletion(["2026-12-31"]), undefined);
   assert.equal(
     effects.length,
     effectCount,
@@ -1276,13 +1382,13 @@ async function verifyImportDeletionFade() {
   last.fields = [newTag];
   fadeCalendar.renderCalendar(false, {
     animateContent: false,
-    revealImportDeletion: true,
+    revealAttendanceDeletion: true,
   });
   assert.equal(effects.at(-1).field, newTag);
   assert.equal(effects.at(-1).direction, "in");
 
   state = { ...state };
-  const disposed = fadeCalendar.fadeImportDeletion(dates);
+  const disposed = fadeCalendar.fadeAttendanceDeletion(dates);
   fadeCalendar.dispose();
   await disposed;
   assert(effects.every((effect) => effect.cancelled));
@@ -1377,6 +1483,106 @@ async function verifyImportDeletionFade() {
     "Import fades remain active under the system reduced-motion preference, with direct updates, navigation, visibility and disposal verified.",
   );
 }
+function verifyBatchMonthReuse() {
+  const month = "2026-12";
+  const saved = app.domain.state.defaultState();
+  let original = saved;
+  let preview = saved;
+  let calculations = 0;
+  const batchView = {
+    ...view,
+    month,
+    today: month + "-10",
+    selected: month + "-10",
+    calendarSelected: month + "-10",
+    analysisMode: false,
+    yearMode: false,
+    batchMode: false,
+    batchDays: new Set(),
+    agendaViewWeeks: 0,
+  };
+  const restoreTiming = app.ui.sidebarRowMotion;
+  app.ui.sidebarRowMotion = { timing: { enter: 450, easing: "ease" } };
+  const calendar = app.ui.createCalendar({
+    ...calendarOptions,
+    core: {
+      ...calendarOptions.core,
+      calculate(...args) {
+        calculations++;
+        return calendarOptions.core.calculate(...args);
+      },
+    },
+    getView: () => batchView,
+    getState: () => (batchView.batchMode ? preview : original),
+    getOriginalState: () => original,
+    getRange: () => app.domain.time.monthBounds(month),
+  });
+  try {
+    drawingInserted = false;
+    calendar.renderCalendar();
+    assert.match(
+      lastMonthMarkup,
+      /class="[^"]*\bselected" data-date="2026-12-10"[^>]*aria-pressed="true"/,
+    );
+    batchView.batchMode = true;
+    batchView.batchInput = { mode: "overtime" };
+    batchView.batchDays.add(batchView.today);
+    preview = {
+      ...saved,
+      days: { "2026-12-10": { estimate: { start: "08:55", end: "20:40" } } },
+    };
+    calendar.renderCalendar();
+    assert.match(lastMonthMarkup, /08:55/);
+    assert.match(
+      lastMonthMarkup,
+      /class="day batch-eligible batchselected batch-cutoff-selected batch-fill-pending today" data-date="2026-12-10" data-batch-cutoff-icon="flag-3-filled"/,
+      "Preview clocks retain the selected cutoff and its pending status",
+    );
+
+    let before = calculations;
+    const exit = calendar.startBatchCalendarMotion(false, 330);
+    assert.equal(
+      calculations,
+      before,
+      "Cancel reuses the saved month's date calculations",
+    );
+    assert.doesNotMatch(
+      lastMonthMarkup,
+      /08:55|aria-pressed="true"|\bselected" data-date="2026-12-10"/,
+    );
+    const restoredMarkup = lastMonthMarkup;
+    exit.handoff();
+    batchView.batchMode = false;
+    batchView.calendarSelected = null;
+    calendar.renderCalendar();
+    exit.finish();
+    assert.equal(calculations, before, "Handoff reuses the restored grid");
+
+    batchView.batchMode = true;
+    preview = original;
+    calendar.renderCalendar();
+    before = calculations;
+    calendar.startBatchCalendarMotion(false, 330).finish(false);
+    assert.equal(calculations, before, "An empty draft also reuses the grid");
+    assert.equal(lastMonthMarkup, restoredMarkup);
+
+    batchView.batchMode = true;
+    preview = original = { ...saved };
+    calendar.renderCalendar();
+    before = calculations;
+    calendar.startBatchCalendarMotion(false, 330).finish(false);
+    assert.equal(
+      calculations - before,
+      31,
+      "New saved state invalidates the cached grid",
+    );
+    assert.equal(lastMonthMarkup, restoredMarkup);
+  } finally {
+    calendar.dispose();
+    app.ui.sidebarRowMotion = restoreTiming;
+  }
+}
+verifyBatchMonthReuse();
 verifyImportDeletionFade().catch((error) => {
   console.error(error);
   process.exitCode = 1;

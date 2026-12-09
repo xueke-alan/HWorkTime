@@ -15,10 +15,12 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
       : regionOf(page) !== content
         ? regionOf(page).id
         : (page?.id ?? key);
-  const pageFor = (key) =>
-    [...content.querySelectorAll("[data-sidebar-page]")].find(
-      (page) => page.id === key,
+  const pages = (scope) =>
+    [...(scope || content).querySelectorAll("[data-sidebar-page]")].filter(
+      (page) => scope || !page.closest("[data-sidebar-direct]"),
     );
+  const pageFor = (key, scope) => pages(scope).find((page) => page.id === key);
+  const direct = (page) => page?.hasAttribute("data-sidebar-direct");
   let active = null;
   let queued = null;
   let committing = false;
@@ -28,19 +30,20 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
     element?.getClientRects().length &&
     getStyle(element).visibility === "visible";
   const expandedPanel = () => WorkTimeApp.ui.sidebarApps?.visiblePanel;
-  function current() {
-    return [...content.querySelectorAll("[data-sidebar-page]")].find(shown);
+  function current(scope) {
+    return pages(scope).find(shown);
   }
   const canAnimate = () =>
     !document.hidden &&
     !document.documentElement.classList.contains("app-loading") &&
     WorkTimeApp.ui.animationCompat?.animateHeld;
 
-  function rows(page, nestedBatch) {
+  function rows(page, nestedBatch, scope) {
     const region = regionOf(page);
     const group = "[data-sidebar-motion-group]";
     const elements = [...page.querySelectorAll(group)].filter((element) => {
       const kind = element.getAttribute("data-sidebar-motion-group");
+      if (direct(page)) return kind !== "batch-only";
       return nestedBatch
         ? kind === "batch" || kind === "batch-only"
         : kind !== "batch-only" &&
@@ -50,7 +53,7 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
       for (const element of region.querySelectorAll(group))
         if (element.getAttribute("data-sidebar-motion-group") === page.id)
           elements.push(element);
-    const viewport = content.getBoundingClientRect();
+    const viewport = (scope || content).getBoundingClientRect();
     const clips = new Map();
     const bounds = new Map();
     function rect(element) {
@@ -123,8 +126,10 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
   function planTracks(task, page, entering, heading, recovering = false) {
     // Sidebar apps own their surfaces and background. This executor can join
     // that handoff for the heading alone.
-    const headingOnly = page.hasAttribute("data-sidebar-app");
-    const visible = headingOnly ? [] : rows(page, task.nestedBatch);
+    const headingOnly = page.hasAttribute("data-sidebar-app") && !direct(page);
+    const visible = headingOnly
+      ? []
+      : rows(page, task.nestedBatch, task.request.scope);
     const region = regionOf(page);
     const other = entering ? task.from : task.targetPage;
     const chrome =
@@ -253,7 +258,7 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
     if (
       !task.title &&
       (task.switchesHeading || task.poses.size) &&
-      !expandedPanel()
+      (!expandedPanel() || direct(expandedPanel()))
     )
       task.title = WorkTimeApp.ui.motion?.holdEditorTitle?.();
     try {
@@ -268,7 +273,8 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
       clear(task);
     }
     const tool = expandedPanel();
-    const expandedTool = request.page === "settings-closed" && tool;
+    const expandedTool =
+      request.page === "settings-closed" || direct(tool) ? tool : undefined;
     const heading = (!tool || expandedTool) && task.title?.sync();
     if (!request.waitForEnter) request.resolve(true);
     if (task.instant || !canAnimate()) return complete(task);
@@ -278,7 +284,9 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
       WorkTimeApp.ui.sidebarApps?.opening
     )
       return complete(task);
-    const to = expandedTool || (!tool && current());
+    const to = request.scope
+      ? current(request.scope)
+      : expandedTool || (!tool && current());
     if (!to) return complete(task);
     const samePage = pageKey(to, nestedBatch) === fromKey;
     if (samePage && !task.poses.size) return complete(task);
@@ -293,9 +301,9 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
 
   function start(request, poses = new Map()) {
     if (request.valid && !request.valid()) return request.resolve(false);
-    const targetPage = pageFor(request.page);
-    const tool = expandedPanel();
-    const from = tool || current();
+    const tool = !request.scope && expandedPanel();
+    const targetPage = request.element || pageFor(request.page, request.scope);
+    const from = tool || current(request.scope);
     const nestedBatch =
       from?.id === "batchBar" && request.page?.startsWith("batch:");
     const fromKey = pageKey(from, nestedBatch);
@@ -326,6 +334,7 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
     const startTime =
       request.startTime ?? (batchPageSwitch ? undefined : clock(document));
     const collapsingTool = leave && from.hasAttribute("data-sidebar-app");
+    const sharedCollapse = collapsingTool && !direct(from);
     task.collapsingTool = collapsingTool;
     let plan;
     const prepare = (duration) =>
@@ -352,11 +361,11 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
       if (leave && task.switchesHeading) {
         task.title = WorkTimeApp.ui.motion?.holdEditorTitle?.();
         task.fromHeading = task.title?.sync();
-        if (collapsingTool && targetPage && regionOf(targetPage) !== content)
+        if (sharedCollapse && targetPage && regionOf(targetPage) !== content)
           task.title?.leave(task.fromHeading, startTime);
         else lock(task, task.fromHeading);
       }
-      if (leave && !collapsingTool) {
+      if (leave && !sharedCollapse) {
         lock(
           task,
           (nestedBatch && from.querySelector("#batchInputSection")) || from,
@@ -442,6 +451,7 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
     if (
       expandedPanel() &&
       !active?.enteringTool &&
+      !active?.request.scope &&
       !(active?.collapsingTool && !active.committed)
     ) {
       if (active && !active.ready) complete(active, false);
@@ -472,6 +482,8 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
         waitForEnter = false,
         startTime,
         refresh = false,
+        element,
+        scope,
       } = {},
     ) {
       if (disposed) return Promise.resolve(false);
@@ -495,6 +507,8 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
         valid,
         waitForEnter,
         startTime,
+        element,
+        scope,
         result: promise,
         resolve,
         reject,

@@ -69,7 +69,7 @@ WorkTimeApp.games.rapfiResources = (() => {
     const target = url(base + info.name);
     const managed = WorkTimeApp.services.resources;
     if (managed?.managed()) {
-      const response = await fetch(managed.modelUrl(new URL(target)), {
+      const response = await fetch(target, {
         signal: AbortSignal.timeout(120000),
         priority,
       });

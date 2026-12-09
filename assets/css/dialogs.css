@@ -327,19 +327,82 @@ dialog::backdrop {
   border-radius: var(--ui-radius);
   background: var(--accent);
 }
+#runtimeFolderChange [data-progress-track][data-animated]:not([hidden]) {
+  position: relative;
+  height: 6px;
+  margin-top: 10px;
+  overflow: hidden;
+  border-radius: var(--ui-radius);
+  background: var(--line);
+}
+#runtimeFolderChange [data-animated] > [data-progress] {
+  margin-top: 0;
+  opacity: 0;
+}
+#runtimeFolderChange [data-progress-track][data-animated]::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  content: "";
+  transform: scaleX(var(--folder-repair-progress, 0));
+  transform-origin: left center;
+  transition: transform 180ms ease-out;
+}
+#runtimeFolderChange [data-progress-track][data-animated]:has(> progress:indeterminate)::after {
+  width: 30%;
+  animation: folder-repair-progress-scan 1.2s linear infinite;
+}
+@keyframes folder-repair-progress-scan {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(334%); }
+}
 #runtimeFolderChange .folder-change-stats:not(:empty) {
   margin-top: 8px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-#runtimeFolderChange .folder-change-path:not(:empty) {
+#runtimeFolderChange .folder-change-path:not(:empty),
+#runtimeFolderChange [data-progress-track][data-animated]:not([hidden]) ~ .folder-change-path {
   margin-top: 3px;
   color: var(--muted);
   font-size: 11px;
 }
+#runtimeFolderChange [data-progress-track][data-animated]:not([hidden]) ~ .folder-change-path {
+  block-size: 2lh;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
 #runtimeFolderChange .dialog-foot {
   padding: 16px 24px;
   background: var(--theme-surface-subtle, #f7faf8);
+}
+#runtimeFolderChange .folder-repair-button {
+  margin-inline-end: auto;
+}
+#runtimeFolderChange .folder-change-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-inline-start: auto;
+}
+#runtimeFolderChange .folder-repair-location {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#runtimeFolderChange .folder-repair-details {
+  display: grid;
+  gap: 5px;
+  margin: 10px 0 0;
+  padding-inline-start: 20px;
+  overflow-wrap: anywhere;
+}
+#runtimeFolderChange .folder-repair-details[hidden] {
+  display: none;
+}
+#runtimeFolderChange .folder-repair-details .folder-repair-path {
+  color: var(--muted);
 }
 #runtimeFolderChange .dialog-foot .ui-button {
   min-height: 36px;

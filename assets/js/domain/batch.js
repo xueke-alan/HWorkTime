@@ -41,25 +41,42 @@ const WorkTimeDomainBatch = (() => {
     return day;
   }
 
-  /** @param {string} month @param {string} today */
-  function defaultAverageCutoff(month, today) {
-    return today.slice(0, 7) === month
-      ? today
-      : WorkTimeApp.domain.time.monthBounds(month)[1];
+  /** @param {WorkStateData} state @param {string} month @param {string|null} date */
+  function canSelectAverageCutoff(state, month, date) {
+    const { time, schedule, records } = WorkTimeApp.domain;
+    if (date?.slice(0, 7) !== month || !schedule.canBatchEditDate(state, date))
+      return false;
+    const record = records.effectiveRecord(state.days[date], true);
+    return (
+      !records.complete(record) &&
+      (time.timeMin(record?.start) === null ||
+        time.timeMin(record?.end) === null)
+    );
   }
 
-  /** @param {WorkStateData} state @param {string} month @param {string} cutoff */
+  /** @param {WorkStateData} state @param {string} month @param {string} today
+   * @param {string|null} [selected]
+   */
+  function resolveAverageCutoff(state, month, today, selected = null) {
+    if (canSelectAverageCutoff(state, month, selected)) return selected;
+    const { time } = WorkTimeApp.domain;
+    const boundary =
+      today.slice(0, 7) === month ? today : time.monthBounds(month)[1];
+    for (let day = Number(boundary.slice(8)); day > 0; day--) {
+      const date = month + "-" + time.pad(day);
+      if (canSelectAverageCutoff(state, month, date)) return date;
+    }
+    return null;
+  }
+
+  /** @param {WorkStateData} state @param {string} month @param {string|null} cutoff */
   function averageBatchDays(state, month, cutoff) {
-    const { time, schedule, records } = WorkTimeApp.domain;
+    const { time } = WorkTimeApp.domain;
     if (!time.validDate(cutoff) || cutoff.slice(0, 7) !== month) return [];
     const dates = [];
     for (let day = 1; day <= Number(cutoff.slice(8)); day++) {
       const date = month + "-" + time.pad(day);
-      if (
-        schedule.canBatchEditDate(state, date) &&
-        !records.complete(records.effectiveRecord(state.days[date], true))
-      )
-        dates.push(date);
+      if (canSelectAverageCutoff(state, month, date)) dates.push(date);
     }
     return dates;
   }
@@ -253,7 +270,8 @@ const WorkTimeDomainBatch = (() => {
     resetBatchDay,
     applyBatchChanges,
     applyBatchOperations,
-    defaultAverageCutoff,
+    canSelectAverageCutoff,
+    resolveAverageCutoff,
     averageBatchDays,
     planAverageBatch,
   };

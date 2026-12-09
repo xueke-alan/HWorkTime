@@ -237,11 +237,14 @@ export interface RanchAnimal extends TopPet {
   northAmericaFirstCoatChanged?: boolean;
   crownPlayTime?: number;
 }
-export interface RanchCoin {
-  id: number;
-  animal: string;
+interface DropPosition {
   side: PetSide;
   position: number;
+  railOffsetY?: number;
+}
+export interface RanchCoin extends DropPosition {
+  id: number;
+  animal: string;
   diamond?: true;
 }
 type LegacyShopOffer = { type: PetKind; color: string; sold?: boolean };
@@ -651,10 +654,8 @@ export function migrateRanch(
     now,
   );
 }
-export interface PlaySample {
+export interface PlaySample extends DropPosition {
   id: string;
-  side: PetSide;
-  position: number;
   from: number;
   until: number;
 }
@@ -1189,17 +1190,26 @@ export function ranchCoinProduction(pet: RanchAnimal, drops: RanchCoin[]) {
   return total;
 }
 
+function dropPosition({
+  side,
+  position,
+  railOffsetY,
+}: DropPosition): DropPosition {
+  return railOffsetY === undefined
+    ? { side, position }
+    : { side, position, railOffsetY };
+}
+
 function dropCoin(
   state: RanchSave,
   pet: RanchAnimal,
-  { side, position }: Pick<RanchCoin, "side" | "position">,
+  location: DropPosition,
   random: () => number,
 ) {
   const drop: RanchCoin = {
     id: state.nextCoin++,
     animal: pet.id,
-    side,
-    position,
+    ...dropPosition(location),
   };
   const chance = diamondDropChance(appearanceGrade(pet.type, pet.color));
   if (chance > 0 && random() < chance) drop.diamond = true;
@@ -1210,12 +1220,12 @@ function crownSlotsForAnimal(state: RanchSave, animal: string, limit: number) {
   return limit - state.crowns.filter((crown) => crown.animal === animal).length;
 }
 
-function dropCrown(
-  state: RanchSave,
-  animal: string,
-  { side, position }: Pick<RanchCoin, "side" | "position">,
-) {
-  state.crowns.push({ id: state.nextCrown++, animal, side, position });
+function dropCrown(state: RanchSave, animal: string, location: DropPosition) {
+  state.crowns.push({
+    id: state.nextCrown++,
+    animal,
+    ...dropPosition(location),
+  });
 }
 
 function failuresBeforeDrop(chance: number, random: () => number) {

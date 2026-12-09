@@ -84,6 +84,7 @@ function bundleSite(root) {
         "assets/js/services/game-online-session.js",
         "assets/js/services/shared-folder-transport.js",
         "assets/js/services/runtime-migration.js",
+        "assets/js/services/runtime-repair.js",
         "assets/js/ui/runtime-folder-change.js",
       ])
       .map((asset) => [

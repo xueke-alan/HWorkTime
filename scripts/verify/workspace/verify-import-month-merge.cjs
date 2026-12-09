@@ -1458,13 +1458,13 @@ async function verifyController() {
       _keepLeavePanel,
       {
         animateContent,
-        revealImportDeletion,
+        revealAttendanceDeletion,
         revealImportedDates,
         startTiming,
       } = {},
     ) {
       calendarMotion.push(animateContent);
-      deletionReveals.push(revealImportDeletion);
+      deletionReveals.push(revealAttendanceDeletion);
       importReveals.push(revealImportedDates && plain(revealImportedDates));
       for (const phase of [
         "monthData",
@@ -1646,7 +1646,7 @@ async function verifyController() {
           renders++;
           workspace.render(options);
         },
-        fadeImportDeletion(dates) {
+        fadeAttendanceDeletion(dates) {
           fadedDates.push(plain(dates));
           return new Promise((resolve) => {
             releaseDeletionFade = resolve;

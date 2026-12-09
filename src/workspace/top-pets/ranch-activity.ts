@@ -1,6 +1,6 @@
 import type { PlaySample } from "./ranch-rules";
 
-export type PlayPoint = Pick<PlaySample, "id" | "side" | "position">;
+export type PlayPoint = Omit<PlaySample, "from" | "until">;
 const writeInterval = 2_000;
 const maxFrameGap = 250;
 
@@ -20,9 +20,14 @@ export class RanchActivity {
       for (const point of points) {
         if (!this.previous.has(point.id)) continue;
         const last = this.tails.get(point.id);
-        if (last?.until === from && last.side === point.side) {
+        // A drop can trigger anywhere within the batch. Keep the position of each interval.
+        if (
+          last?.until === from &&
+          last.side === point.side &&
+          last.position === point.position &&
+          last.railOffsetY === point.railOffsetY
+        ) {
           last.until = now;
-          last.position = point.position;
         } else {
           const sample = { ...point, from, until: now };
           this.samples.push(sample);

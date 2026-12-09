@@ -14,6 +14,7 @@ const initialHome: CatHome = {
 };
 const initial = {
   ...initialHome,
+  enabled: false,
   species: "cat" as PetSpecies,
   dog: { ...initialHome, breed: DEFAULT_DOG_BREED },
   coat: "Tuxedo",
@@ -38,6 +39,7 @@ function readSummaryPet(): SummaryPetState {
     if (!saved || typeof saved !== "object") return initial;
     return {
       ...readHome(saved),
+      enabled: saved.enabled === true,
       species: saved.species === "dog" ? "dog" : "cat",
       dog: {
         ...readHome(saved.dog),

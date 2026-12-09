@@ -244,7 +244,8 @@ WorkTimeApp.services.bootstrap.run(
       getOriginalState: getState,
       core: {
         canBatchEditDate: D.schedule.canBatchEditDate,
-        defaultAverageCutoff: D.batch.defaultAverageCutoff,
+        canSelectAverageCutoff: D.batch.canSelectAverageCutoff,
+        resolveAverageCutoff: D.batch.resolveAverageCutoff,
         actualRecord: D.records.actualRecord,
         calculate: queries.calculate,
         calendarInfo: D.calendar.calendarInfo,
@@ -483,7 +484,7 @@ WorkTimeApp.services.bootstrap.run(
       renderStats,
       renderCalendar,
       startBatchCalendarMotion: calendarUI.startBatchCalendarMotion,
-      fadeImportDeletion: calendarUI.fadeImportDeletion,
+      fadeAttendanceDeletion: calendarUI.fadeAttendanceDeletion,
       renderSchedulePreview: calendarUI.renderSchedulePreview,
       showScheduleMonth() {
         const calendar = $("calendar");
@@ -672,6 +673,7 @@ WorkTimeApp.services.bootstrap.run(
           canBatchEditDate: D.schedule.canBatchEditDate,
           calendarInfo: D.calendar.calendarInfo,
           complete: D.records.complete,
+          cumulativeAverageOvertime: D.statistics.cumulativeAverageOvertime,
           dateKey: D.time.dateKey,
           duration: D.records.duration,
           effectiveRecord: D.records.effectiveRecord,
@@ -800,6 +802,10 @@ WorkTimeApp.services.bootstrap.run(
       });
     };
     WorkTimeApp.ui.openZooRanch = async () => {
+      if (WorkTimeApp.ui.dateInfo.isActive("game-zoo-ranch")) {
+        await games?.open("game-zoo-ranch", () => true);
+        return;
+      }
       await openSidebarGame("game-zoo-ranch");
     };
     lifecycle.defer(() => {

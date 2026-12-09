@@ -95,8 +95,18 @@ const payday = {
   shiftedDays: 2,
   calendarKnown: true,
 };
+function drawMarkers(date, salary, batchWorkday = false, averageBatch = false) {
+  return realm.dateMarkers(
+    date,
+    realm.getState(),
+    salary,
+    "payday detail",
+    batchWorkday,
+    averageBatch,
+  );
+}
 function markerData(date, salary) {
-  const drawing = realm.dateMarkers(date, salary, "payday detail");
+  const drawing = drawMarkers(date, salary);
   if (!drawing.html) return [];
   return JSON.parse(
     decode(drawing.html.match(/data-date-marker-info="([^"]*)"/)[1]),
@@ -232,9 +242,9 @@ assert.equal(leaveMarker.note, "明天开始，休息 5 天\n含请假 2 天");
 assert.equal(leaveMarker.label, "长假前夕");
 assert.ok(render([leaveMarker]).includes("明天开始，休息 5 天\n含请假 2 天"));
 assert.ok(
-  realm
-    .dateMarkers("2025-04-03", salary, "payday detail")
-    .html.includes("明天开始，休息 5 天\n含请假 2 天"),
+  drawMarkers("2025-04-03", salary).html.includes(
+    "明天开始，休息 5 天\n含请假 2 天",
+  ),
 );
 assert.ok(
   !markerData("2025-04-07", salary).some((item) => item.kind === "holiday-eve"),
@@ -329,7 +339,7 @@ for (const [count, title] of [
   else {
     assert.equal(event.label, title, String(count));
     assert.ok(render([event]).includes(title));
-    const html = realm.dateMarkers("2026-11-02", salary, "payday detail").html;
+    const html = drawMarkers("2026-11-02", salary).html;
     assert.ok(html.includes('aria-label="' + title + '"'));
     assert.ok(
       decode(html.match(/data-date-marker-hint="([^"]*)"/)[1]).startsWith(
@@ -371,7 +381,7 @@ for (const [date, icon] of [
   ["2026-04-30", "beach"],
   ["2026-04-10", "trophy"],
 ]) {
-  const html = realm.dateMarkers(date, salary, "payday detail").html;
+  const html = drawMarkers(date, salary).html;
   assert.ok(html.includes('<use href="#icon-' + icon + '"'), date);
   assert.doesNotMatch(html, /<text\b|🥟|🧋|🏖|🏆/);
 }
@@ -384,17 +394,13 @@ assert.equal(
 
 // All badges share one fixed slot; the copied first icon closes the scroll loop.
 employmentDate = "2026-04-30";
-const drawing = realm.dateMarkers(employmentDate, eveSalary, "payday detail");
+const drawing = drawMarkers(employmentDate, eveSalary);
 assert.ok(drawing.html.includes('data-count="3"'));
 const icons = drawing.html.match(/<svg .*?<\/svg>/g);
 assert.equal(icons.length, 4);
 assert.equal(icons[0], icons.at(-1));
 batchMode = true;
-const batchDrawing = realm.dateMarkers(
-  employmentDate,
-  eveSalary,
-  "payday detail",
-);
+const batchDrawing = drawMarkers(employmentDate, eveSalary);
 assert.equal(
   batchDrawing.html,
   '<span class="date-markers date-marker-spacer" aria-hidden="true"></span>',
@@ -406,12 +412,12 @@ assert.equal(
   "Hidden date markers do not remain in the date's accessible label",
 );
 assert.equal(
-  realm.dateMarkers("2026-04-28", eveSalary, "payday detail").html,
+  drawMarkers("2026-04-28", eveSalary).html,
   "",
   "A date without markers gains no slot during batch editing",
 );
 for (const date of [employmentDate, "2026-04-28"]) {
-  const eligible = realm.dateMarkers(date, eveSalary, "payday detail", true);
+  const eligible = drawMarkers(date, eveSalary, true);
   assert.match(eligible.html, /class="date-markers batch-date-checkbox"/);
   assert.match(
     eligible.html,
@@ -422,15 +428,18 @@ for (const date of [employmentDate, "2026-04-28"]) {
     /class="batch-checkbox-filled" href="#icon-square-rounded-check-filled"/,
   );
   assert.equal(eligible.label, "");
+  const cutoff = drawMarkers(date, eveSalary, true, true);
+  assert.match(cutoff.html, /class="date-markers batch-date-cutoff"/);
+  assert.equal(cutoff.label, "");
 }
 batchMode = false;
 assert.equal(
-  realm.dateMarkers(employmentDate, eveSalary, "payday detail").html,
+  drawMarkers(employmentDate, eveSalary).html,
   drawing.html,
   "Leaving batch editing restores the normal date markers",
 );
 employmentDate = "";
-const single = realm.dateMarkers("2026-12-22", salary, "payday detail");
+const single = drawMarkers("2026-12-22", salary);
 assert.ok(single.html.includes('data-count="1"'));
 assert.equal((single.html.match(/<svg /g) || []).length, 1);
 // Exercise the old hint's actual admission guard to prevent two popups.

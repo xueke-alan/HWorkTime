@@ -566,6 +566,7 @@ WorkTimeApp.services.createUsageStats = function ({
       updateTools();
     },
     musicMeter,
+    validateFile: validFile,
     async migrateDirectory(source, target) {
       await store.migrate(source, target);
     },

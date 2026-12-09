@@ -179,6 +179,9 @@ body .editor #scheduleWorkHoursFields > .label {
   display: block;
   margin-block-end: 4px;
 }
+body .editor #settingsForm .time-input {
+  font-size: 14px;
+}
 body .editor #scheduleEditToggle[data-editing="true"] {
   --ant-btn-solid-bg-color: color-mix(in srgb, var(--amber) 94%, black);
   --ant-btn-solid-bg-color-hover: color-mix(in srgb, var(--amber) 88%, black);
@@ -230,7 +233,7 @@ body .editor .schedule-apply-row .number-input {
   align-content: center;
   gap: 0;
   padding-inline: 6px;
-  font: 700 16px/22px var(--font-ui);
+  font: 700 14px/22px var(--font-ui);
 }
 body .editor .schedule-apply-row .number-input-native {
   --number-text-offset: -2px;
@@ -517,6 +520,8 @@ body .editor .day-imported-clock .summary-number-clock-separator {
   margin-inline: 1px;
 }
 body .editor .day-imported-no-data {
+  position: relative;
+  top: -1px;
   color: var(--clock-placeholder);
   font-size: 18px;
   font-weight: 700;
@@ -555,18 +560,18 @@ body .editor .day-imported-clock .number-roll-down {
   }
 }
 body .editor .template-header-actions {
-  --template-header-height: 28px;
-  --template-header-width: calc(var(--template-header-height) * 1.414213562);
+  --template-header-button-size: 28px;
   --icon-size: 16px;
+  gap: 4px;
   /* Match the visible center of the baseline-aligned template title. */
   position: relative;
   top: 4px;
 }
 body .editor .template-header-actions .ant-btn {
   --ant-btn-text-color: var(--muted);
-  width: var(--template-header-width);
-  min-width: var(--template-header-width);
-  height: var(--template-header-height);
+  width: var(--template-header-button-size);
+  min-width: var(--template-header-button-size);
+  height: var(--template-header-button-size);
   padding: 0;
 }
 body

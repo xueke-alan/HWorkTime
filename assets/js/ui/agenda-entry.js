@@ -450,6 +450,8 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
     return Promise.resolve()
       .then(async () => {
         if (!isCurrent()) return;
+        if (view === "calendar" && model.yearMode)
+          return actions.transitionYearView(false);
         if (view === "agenda" && !controller) await prepareAgenda();
         if (!isCurrent()) return;
         if (

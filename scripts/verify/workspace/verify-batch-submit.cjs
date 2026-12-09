@@ -20,30 +20,52 @@ const baseRecord = {
   effectiveMinutes: null,
 };
 
-function extract(file, name, binding = false) {
-  const source = read(file);
+function findSyntax(source, matches) {
   let found;
   function visit(node) {
     if (!node || typeof node !== "object") return;
-    if (
-      binding
-        ? node.type === "VariableDeclarator" && node.id?.name === name
-        : (node.type === "AssignmentExpression" &&
-            node.left?.property?.name === name) ||
-          (node.type === "FunctionDeclaration" && node.id?.name === name)
-    )
-      found = node;
+    if (matches(node)) found = node;
     for (const value of Object.values(node)) {
       if (Array.isArray(value)) value.forEach(visit);
       else if (value && typeof value === "object") visit(value);
     }
   }
   visit(acorn.parse(source, { ecmaVersion: "latest" }));
+  return found;
+}
+
+function extract(file, name, binding = false) {
+  const source = read(file);
+  const found = findSyntax(source, (node) =>
+    binding
+      ? node.type === "VariableDeclarator" && node.id?.name === name
+      : (node.type === "AssignmentExpression" &&
+          node.left?.property?.name === name) ||
+        (node.type === "FunctionDeclaration" && node.id?.name === name),
+  );
   assert.ok(found, "Actual runtime contains " + name);
   return (binding ? "const " : "") + source.slice(found.start, found.end) + ";";
 }
 
-function setup(configure = () => {}) {
+const navigationCore = (() => {
+  const source = read(
+    published
+      ? "_site/assets/js/ui/startup-runtime.min.js"
+      : "assets/js/app.js",
+  );
+  const entry = findSyntax(
+    source,
+    (node) =>
+      node.type === "ArrayExpression" &&
+      node.elements[0]?.property?.name === "createNavigationController",
+  );
+  assert.ok(entry, "Startup wires the navigation controller");
+  const core = entry.elements[2];
+  const domain = core.properties[0].value.object.object.name;
+  return `(${domain} => (${source.slice(core.start, core.end)}))(WorkTimeApp.domain)`;
+})();
+
+function setup(configure = () => {}, overtimeField) {
   const f = fixture();
   const { app: W, Node, context, document, window } = f;
   W.domain = {};
@@ -53,6 +75,7 @@ function setup(configure = () => {}) {
     },
   };
   W.data = {};
+  context.queueMicrotask = queueMicrotask;
   const run = (source) => vm.runInContext(source, context);
   for (const file of [
     "assets/js/language-config.js",
@@ -102,6 +125,7 @@ function setup(configure = () => {}) {
   }
   const nodes = new Map();
   const $ = (id) => {
+    if (id === "batchCalcOvertime" && overtimeField) return overtimeField.input;
     if (!nodes.has(id)) {
       const node = new Node("div", { id });
       node.validity = { valid: true };
@@ -133,9 +157,11 @@ function setup(configure = () => {}) {
     setTimeValue: (node, value) => {
       node.value = value;
     },
-    setNumberValue: (node, value) => {
-      node.value = value;
-    },
+    setNumberValue:
+      overtimeField?.setNumberValue ??
+      ((node, value) => {
+        node.value = value;
+      }),
     focusMenu() {},
   };
   W.ui.scheduleDescription = () => "08:00–17:30";
@@ -221,7 +247,7 @@ function setup(configure = () => {}) {
     saveFeedback: (...args) => feedback.push(args),
   };
   const controller = W.ui.createNavigationController({
-    core: C,
+    core: run(navigationCore),
     model,
     element: $,
     application: owner,
@@ -307,13 +333,14 @@ function setup(configure = () => {}) {
 }
 
 async function verifyDefaultCutoffs() {
-  for (const [month, today, cutoff] of [
-    ["2026-11", "2026-11-07", "2026-11-07"],
-    ["2020-02", first, "2020-02-29"],
-    ["2027-01", first, "2027-01-31"],
+  for (const [month, today, boundary, cutoff] of [
+    ["2026-11", "2026-11-07", "2026-11-07", "2026-11-06"],
+    ["2020-02", first, "2020-02-29", "2020-02-28"],
+    ["2027-01", first, "2027-01-31", "2027-01-29"],
+    ["2026-11", second, second, first],
   ]) {
     const f = setup((state) => {
-      state.days[cutoff] = { kind: "rest" };
+      if (boundary !== second) state.days[boundary] = { kind: "rest" };
     });
     f.model.month = month;
     f.model.today = today;
@@ -322,21 +349,146 @@ async function verifyDefaultCutoffs() {
     assert.equal(f.model.batchCutoff, cutoff);
     assert.ok(f.model.batchDays.size > 0);
     assert.ok(
-      !f.model.batchDays.has(cutoff),
-      "A rest day bounds the fill only",
+      !f.model.batchDays.has(boundary),
+      "An unavailable boundary is excluded from the fill",
     );
-    const workday = [...f.model.batchDays].at(-1);
-    await f.selectDay(cutoff);
+    await f.selectDay(boundary);
     assert.equal(f.model.batchCutoff, cutoff);
+    const workday = [...f.model.batchDays][0];
     await f.selectDay(workday);
     assert.equal(f.model.batchCutoff, workday);
-    await f.selectDay(cutoff);
-    assert.equal(f.model.batchCutoff, cutoff);
-    await f.selectDay(workday);
+    await f.selectDay(boundary);
+    assert.equal(f.model.batchCutoff, workday);
     f.chooseMode("direct");
     assert.equal(f.model.batchCutoff, null);
     f.chooseMode("overtime");
     assert.equal(f.model.batchCutoff, cutoff);
+  }
+}
+
+async function verifyAverageNumberField() {
+  const { JSDOM } = require("jsdom");
+  const { createElement } = require("react");
+  const ts = require("typescript");
+  const dom = new JSDOM("<div id='root'></div>", { pretendToBeVisual: true });
+  const { window } = dom;
+  const keys = [
+    "window",
+    "document",
+    "HTMLElement",
+    "HTMLInputElement",
+    "Element",
+    "Node",
+    "SVGElement",
+    "MutationObserver",
+    "getComputedStyle",
+  ];
+  const previous = Object.fromEntries(keys.map((key) => [key, global[key]]));
+  Object.assign(
+    global,
+    Object.fromEntries(keys.map((key) => [key, window[key]])),
+  );
+  const { createRoot } = require("react-dom/client");
+  const { flushSync } = require("react-dom");
+  const { outputText } = ts.transpileModule(
+    read("src/workspace/number-field.tsx"),
+    {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+        jsx: ts.JsxEmit.ReactJSX,
+        esModuleInterop: true,
+      },
+    },
+  );
+  const numberField = {};
+  vm.compileFunction(outputText, ["exports", "require"])(numberField, (name) =>
+    require(name.replace("antd/es/", "antd/lib/")),
+  );
+  const root = createRoot(window.document.getElementById("root"));
+  try {
+    flushSync(() =>
+      root.render(
+        createElement(numberField.NumberField, {
+          id: "batchCalcOvertime",
+          placeholder: "1.50",
+          suffix: "h",
+          min: -24,
+          max: 24,
+          step: 0.01,
+          changeOnBlur: false,
+        }),
+      ),
+    );
+    const input = window.document.getElementById("batchCalcOvertime");
+    assert.equal(input.type, "number");
+    assert.ok(input.closest(".ant-input-number"));
+    const f = setup(
+      (state) => {
+        state.days = {
+          "2026-12-01": { actual: { ...baseRecord } },
+          "2026-12-02": { actual: { ...baseRecord } },
+          "2026-12-03": { draft: { start: "08:00", end: "" } },
+        };
+      },
+      { input, ...numberField },
+    );
+    f.model.month = "2026-12";
+    f.model.today = "2026-12-10";
+    f.click("batchToggle");
+    f.chooseMode("overtime");
+    const cutoff = "2026-12-09";
+    await f.selectDay(cutoff);
+    f.$("batchFillStart").value = "08:00";
+    f.controller.refreshBatchPreview();
+    assert.equal(f.model.batchDraft.issue, "batch.needAverage");
+    const setValue = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set;
+    const enter = async (value) => {
+      setValue.call(input, value);
+      const renders = f.renders.calendar;
+      flushSync(() =>
+        input.dispatchEvent(new window.Event("input", { bubbles: true })),
+      );
+      assert.equal(
+        f.renders.calendar,
+        renders,
+        "Calendar rendering must wait for the number control to accept the edit",
+      );
+      await Promise.resolve();
+    };
+    input.focus();
+    await enter("1.505");
+    assert.equal(f.model.batchDraft.canSubmit, false);
+    await enter("1.50");
+    assert.equal(
+      f.model.batchDraft.canSubmit,
+      true,
+      "Correcting the draft must immediately enable submission",
+    );
+    assert.equal(f.$("batchPreviewStatus").textContent, "");
+    const operations = f.model.batchDraft.operations;
+    assert.equal(operations.length, 5);
+    input.blur();
+    assert.equal(input.value, "1.50");
+    await f.submit();
+    assert.equal(f.writes.length, 1);
+    assert.equal(Object.keys(f.owner.state.days).length, 7);
+    assert.equal(
+      f.D.statistics.cumulativeAverageOvertime(
+        f.owner.state,
+        "2026-12-01",
+        cutoff,
+      )[cutoff].averageMinutes,
+      90,
+    );
+  } finally {
+    flushSync(() => root.unmount());
+    await new Promise(setImmediate);
+    window.close();
+    Object.assign(global, previous);
   }
 }
 
@@ -396,14 +548,14 @@ async function verifyAverageMode() {
   f.chooseMode("overtime");
   assert.equal(f.model.batchCutoff, f.model.today);
   assert.equal(f.$("batchFillStart").value, "");
-  assert.equal(f.model.batchDraft.issue, "batch.needStart");
+  assert.equal(f.$("batchPreviewStatus").textContent, "batch.chooseCutoff");
+  assert.equal(f.model.batchDraft.canSubmit, false);
   await f.selectDay(cutoff);
   assert.equal(f.model.batchCutoff, cutoff);
-  assert.equal(f.$("batchPreviewTime").textContent, "");
   assert.deepEqual(pending(), [startOnly, endOnly, changedSchedule, cutoff]);
   await f.selectDay(startOnly, true);
   assert.deepEqual(pending(), [startOnly]);
-  for (const date of [weekend, fullLeave, planned, "2026-10-30"]) {
+  for (const date of [known, weekend, fullLeave, planned, "2026-10-30"]) {
     await f.selectDay(date, true);
     assert.equal(f.model.batchCutoff, startOnly);
     assert.deepEqual(pending(), [startOnly]);
@@ -418,7 +570,7 @@ async function verifyAverageMode() {
   await f.submit();
   assert.equal(f.model.batchCutoff, f.model.today);
   assert.ok(pending().includes(first));
-  assert.equal(f.$("batchError").textContent, "batch.needStart");
+  assert.equal(f.$("batchPreviewStatus").textContent, "batch.chooseCutoff");
   assert.equal(f.writes.length, 0);
   await f.selectDay(cutoff);
   assert.deepEqual(pending(), [startOnly, endOnly, changedSchedule, cutoff]);
@@ -429,7 +581,7 @@ async function verifyAverageMode() {
     assert.equal(f.model.batchDraft.issue, "batch.needStart");
   }
   await f.submit();
-  assert.equal(f.$("batchError").textContent, "batch.needStart");
+  assert.equal(f.$("batchPreviewStatus").textContent, "batch.needStart");
   assert.equal(f.writes.length, 0);
   enterStart("16:01");
   assert.equal(f.model.batchDraft.issue, "batch.averageUnreachable");
@@ -439,7 +591,7 @@ async function verifyAverageMode() {
   enter("24");
   assert.equal(f.model.batchDraft.canSubmit, false);
   assert.equal(
-    f.$("batchPreviewStatus").children[0].textContent,
+    f.$("batchPreviewStatus").textContent,
     "batch.averageUnreachable",
   );
   enter("1.50");
@@ -482,21 +634,19 @@ async function verifyAverageMode() {
 
   f.click("batchToggle");
   f.cleared();
+  f.model.today = cutoff;
   f.chooseMode("overtime");
-  assert.equal(f.model.batchCutoff, f.model.today);
+  assert.equal(f.model.batchCutoff, null);
   await f.selectDay(cutoff);
   assert.deepEqual(
     pending(),
     [],
     "Previously submitted records count as complete",
   );
-  assert.equal(
-    f.$("batchPreviewStatus").children[0].textContent,
-    "batch.averageNoMissing",
-  );
+  assert.equal(f.$("batchPreviewStatus").textContent, "batch.chooseCutoff");
   assert.equal(f.model.batchDraft.canSubmit, false);
   await f.selectDay(cutoff);
-  assert.equal(f.model.batchCutoff, cutoff);
+  assert.equal(f.model.batchCutoff, null);
   assert.deepEqual(pending(), []);
   const nextCutoff = "2026-11-09";
   await f.selectDay(nextCutoff);
@@ -535,9 +685,11 @@ async function verifyAverageMode() {
   const hours = overnight.$("batchCalcOvertime");
   hours.value = "-3.00";
   hours.dispatchEvent({ type: "input" });
+  await Promise.resolve();
   assert.equal(overnight.model.batchDraft.issue, "batch.averageUnreachable");
   hours.value = "-4.00";
   hours.dispatchEvent({ type: "input" });
+  await Promise.resolve();
   assert.equal(overnight.model.batchDraft.canSubmit, true);
   assert.deepEqual(
     plain(overnight.model.batchPreview.state.days[known].estimate),
@@ -575,16 +727,21 @@ async function verifyCalendarFadeTiming() {
       .forEach((marker) => marker.remove());
   };
   const preparedMonth = { html: "", refreshAt: null };
+  f.W.services.dateInfo = {};
   const createBatchMotion = vm.runInNewContext(
     "let batchCalendarMotion, batchCalendarStage;" +
+      extract("assets/js/ui/calendar.js", "monthDataKey") +
       extract("assets/js/ui/calendar.js", "startBatchCalendarMotion") +
       "startBatchCalendarMotion",
     {
       WorkTimeApp: f.W,
       $: f.$,
       getView: () => ({ ...f.model }),
+      getState: () => f.model.batchPreview?.state ?? f.owner.state,
       getOriginalState: () => f.owner.state,
       getRevision: () => 0,
+      overtimeApplicationEnabled: () => false,
+      cachedNormalMonth: () => null,
       batchCalendarView: () => ({}),
       buildMonthCards: () => preparedMonth,
       updateCalendar(_, { batchMotion }) {
@@ -600,12 +757,9 @@ async function verifyCalendarFadeTiming() {
       finishBatchFades() {},
     },
   );
-  let batchEntry;
-  f.actions.startBatchCalendarMotion = (entering, duration) => {
-    const motion = createBatchMotion(entering, duration);
-    if (entering) batchEntry = motion;
-    return motion;
-  };
+  let batchMotion;
+  f.actions.startBatchCalendarMotion = (entering, duration) =>
+    (batchMotion = createBatchMotion(entering, duration));
   const requests = [];
   let committing = false;
   f.W.ui.rightSidebarMotion = {
@@ -632,12 +786,11 @@ async function verifyCalendarFadeTiming() {
     } finally {
       committing = false;
     }
-    if (f.model.batchMode) {
-      assert.equal(
-        batchEntry.takePreparedMonth(f.owner.state, f.model),
-        preparedMonth,
-      );
-    }
+    assert.equal(
+      batchMotion.takePreparedMonth(f.owner.state, f.model),
+      preparedMonth,
+      "Reuse the calendar prepared for the animation at entry and exit",
+    );
     return Promise.resolve(options.onEnter(450, 490)).then(() => {
       requests.shift();
       resolve(true);
@@ -695,6 +848,7 @@ async function verifyCalendarFadeTiming() {
     "The calendar previews normal mode during the batch sidebar exit",
   );
   assert.equal(f.model.batchMode, true);
+  assert.equal(calendarUpdates[1].previewChanged, false);
   assert.equal(calendar.style.getPropertyValue("--calendar-batch-ease"), "");
   assert.equal(
     calendar.style.getPropertyValue("--calendar-batch-duration"),
@@ -778,12 +932,9 @@ async function verify() {
     assert.equal(f.renders.calendar - before, 2, "Leaving renders once too");
   }
   f.click("batchToggle");
-  assert.equal(
-    f.$("batchPreviewStatus").children[0].textContent,
-    "batch.chooseDates",
-  );
+  assert.equal(f.$("batchPreviewStatus").textContent, "batch.chooseDates");
   f.fill([first, second], "02:00", "22:00", true);
-  assert.match(f.$("batchPreviewTime").textContent, /^22:00 – 02:00/);
+  assert.equal(f.$("batchPreviewStatus").textContent, "");
   assert.equal(f.model.batchPreview.state.days[first].estimate.end, "02:00");
   assert.deepEqual(plain(f.owner.state), f.initial);
   assert.equal(f.writes.length, 0, "Preview does not persist");
@@ -882,6 +1033,7 @@ async function verify() {
   );
 
   await verifyDefaultCutoffs();
+  await verifyAverageNumberField();
   await verifyAverageMode();
 
   f = setup();

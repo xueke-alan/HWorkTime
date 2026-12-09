@@ -68,6 +68,12 @@ body .game-mini-back:focus-visible {
   min-height: 0;
   overflow: hidden;
 }
+.game-sidebar-failure {
+  padding: 0 15px 8px;
+}
+.game-sidebar-failure p {
+  margin: 0 0 4px;
+}
 .game-idle-cover {
   position: absolute;
   inset: 0;

@@ -17,7 +17,7 @@
   try {
     active = localStorage.getItem(tabStorageKey) || active;
   } catch {}
-  if (active === "pocket-pet") active = "games";
+  if (active === "pocket-pet" || active === "game-zoo-ranch") active = "games";
   const toolIds = ["typing", "vocabulary"];
   const developmentIds = ["reader", "typing"];
   const appIds = ["reader", ...toolIds, "games", "music"];
@@ -29,7 +29,11 @@
     try {
       localStorage.setItem(
         tabStorageKey,
-        active === "reader" || toolIds.includes(active) ? "tools" : active,
+        active === "game-zoo-ranch"
+          ? "games"
+          : active === "reader" || toolIds.includes(active)
+            ? "tools"
+            : active,
       );
     } catch {}
   }
@@ -66,9 +70,28 @@
   musicPanel.setAttribute("role", "tabpanel");
   musicPanel.setAttribute("aria-labelledby", "musicOpen");
   gamesPanel.after(musicPanel);
-  function showSidebarApp(id, sidebar, instant) {
+  function showSidebarApp(id, sidebar, instant, direct) {
     const standalone = sidebar && !editor.classList.contains("agenda-sidebar");
     const closing = standalone && WorkTimeApp.ui.overtimeApplication?.close();
+    if (direct) {
+      const commit = () => {
+        navigate(
+          id,
+          standalone ? undefined : () => requestAuxiliary(direct.tab, true),
+          { instant: true },
+        );
+        direct.mount();
+      };
+      const show = () =>
+        changeDirectSidebar(direct.panel.id, commit, {
+          instant: instant || !standalone,
+          element: direct.panel,
+          valid: direct.valid,
+        });
+      return closing
+        ? Promise.resolve(closing).then((closed) => closed !== false && show())
+        : show();
+    }
     const shown = navigate(
       id,
       standalone ? undefined : () => requestAuxiliary("tools", true),
@@ -76,15 +99,66 @@
     );
     return closing ? Promise.all([closing, shown]) : shown;
   }
+  function changeDirectSidebar(page, commit, options) {
+    if (options.instant || !WorkTimeApp.ui.rightSidebarMotion) {
+      if (!options.valid()) return false;
+      commit();
+      if (options.syncHeading !== false)
+        WorkTimeApp.ui.motion?.syncEditorTitle();
+      return true;
+    }
+    return WorkTimeApp.ui.rightSidebarMotion.run(page, commit, {
+      ...options,
+      waitForEnter: true,
+    });
+  }
   const sidebarApps = (WorkTimeApp.ui.sidebarApps =
     WorkTimeApp.ui.createSidebarApps({
       editor,
       area,
       current: () => active,
       show: showSidebarApp,
-      hide(id, { focus, instant }) {
+      hide(
+        id,
+        { focus, instant, settings, syncHeading, reopenDrawer },
+        direct,
+      ) {
         if (disposed || (active !== id && functionTabMotion?.target !== id))
           return;
+        if (direct) {
+          const origin = document.activeElement;
+          const leaving = changeDirectSidebar(
+            direct.tab,
+            () => {
+              navigate(
+                direct.tab,
+                reopenDrawer
+                  ? () => requestAuxiliary(direct.tab, true)
+                  : undefined,
+                { instant: true },
+              );
+            },
+            {
+              instant:
+                instant ||
+                settings ||
+                editor.classList.contains("agenda-sidebar"),
+              valid: () => !disposed && active === id,
+              syncHeading,
+            },
+          );
+          return Promise.resolve(leaving).then((left) => {
+            if (
+              left &&
+              focus &&
+              active === direct.tab &&
+              (document.activeElement === origin ||
+                document.activeElement === document.body)
+            )
+              direct.focusReturn?.();
+            return left;
+          });
+        }
         return navigate(
           "tools",
           focus ? () => directory.focus(id + "Open") : undefined,
@@ -103,6 +177,11 @@
           panel: "vocabularyPanel",
           miniClass: "vocabulary-panel is-mini",
           panelClass: "vocabulary-panel",
+        },
+        "game-zoo-ranch": {
+          panel: "zooRanchPanel",
+          panelClass: "sidebar-app-padded zoo-ranch-panel",
+          tab: "games",
         },
       },
     }));
@@ -177,11 +256,13 @@
   let functionTabOrder = [];
   let navigationRevision = 0;
   const functionTab = (id) =>
-    id === "reader" || toolIds.includes(id)
-      ? "tools"
-      : dateViews.includes(id)
-        ? "history"
-        : id;
+    id === "game-zoo-ranch"
+      ? "games"
+      : id === "reader" || toolIds.includes(id)
+        ? "tools"
+        : dateViews.includes(id)
+          ? "history"
+          : id;
   const motionKey = (id) => (sidebarApps.mode(id) ? id : functionTab(id));
   function drawerIsCollapsed() {
     return (
@@ -489,6 +570,7 @@
       active === "notifications" ||
       active === "tools" ||
       active === "games" ||
+      active === "game-zoo-ranch" ||
       active === "music" ||
       active === "reader" ||
       active === "typing" ||
@@ -542,6 +624,7 @@
       active === "notifications" ||
       active === "tools" ||
       active === "games" ||
+      active === "game-zoo-ranch" ||
       active === "music" ||
       active === "reader" ||
       active === "typing" ||
@@ -934,7 +1017,7 @@
         controls:
           {
             notifications: "editorInfo",
-            games: "gamesPanel",
+            games: "gamesPanel zooRanchPanel",
             music: "musicPanel",
             tools: sidebarApps.controls,
           }[p.id] || "dateInfoPanel",
@@ -953,6 +1036,7 @@
     active =
       providers.some((p) => p.id === current) ||
       current === "reader" ||
+      current === "game-zoo-ranch" ||
       current === "typing" ||
       current === "vocabulary"
         ? current
@@ -1120,7 +1204,7 @@
       if (disposed) return false;
       const feature = sidebarApps.expanded;
       if (!feature) return false;
-      void sidebarApps.collapse();
+      void sidebarApps.collapse({ reopenDrawer: true });
       return true;
     },
     showToolsPanel,
@@ -1152,6 +1236,7 @@
           "countdown",
           "notifications",
           "games",
+          "game-zoo-ranch",
           "music",
           "reader",
           "tools",

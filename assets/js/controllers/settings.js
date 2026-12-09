@@ -20,6 +20,25 @@ WorkTimeApp.ui.secondary.settings = function ({
     editingSchedule = false,
     savingSchedule = false,
     bound = false;
+  const toolbarLocks = new Map();
+
+  function syncScheduleToolbar() {
+    if (!editingSchedule) {
+      for (const [control, inert] of toolbarLocks) {
+        control.inert = inert;
+        control.removeAttribute("data-schedule-toolbar-locked");
+      }
+      toolbarLocks.clear();
+    } else if (!toolbarLocks.size) {
+      for (const control of document.querySelectorAll(
+        ".workspace-header :is(.month-controls, .workspace-views, .workspace-context-actions, .workspace-backup-action)",
+      )) {
+        toolbarLocks.set(control, control.inert);
+        control.inert = true;
+        control.setAttribute("data-schedule-toolbar-locked", "");
+      }
+    }
+  }
 
   function scheduleInputs() {
     return [
@@ -150,6 +169,7 @@ WorkTimeApp.ui.secondary.settings = function ({
     $("settingsGeneralTab").disabled = editingSchedule;
     $("settingsPersonalTab").disabled = editingSchedule;
     $("settingsPageTab").disabled = editingSchedule;
+    syncScheduleToolbar();
   }
   function endScheduleEdit(render = true, focus = false) {
     editingSchedule = false;
@@ -266,6 +286,11 @@ WorkTimeApp.ui.secondary.settings = function ({
   let resumingNavigation = false;
   function guardNavigation(event) {
     if ($("settingsPane").hidden || resumingNavigation) return;
+    if (event.target.closest("[data-schedule-toolbar-locked]")) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     // Agenda controls guard their own editor actions, including pointer gestures.
     if (
       event.target.closest(
@@ -458,6 +483,8 @@ WorkTimeApp.ui.secondary.settings = function ({
   return {
     bind,
     dispose() {
+      editingSchedule = false;
+      syncScheduleToolbar();
       model.schedulePreview = null;
       events.dispose();
       bound = false;

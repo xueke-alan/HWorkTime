@@ -209,10 +209,17 @@ async function excelTests(published) {
   assert.equal(migrated.overtimeContent, "");
   assert.equal(migrated.projectName, "");
   assert.equal(model.validateFields(fields, true), null);
-  assert.equal(model.validateFields(fields, false), "required");
   assert.equal(
-    model.validateFields({ ...fields, name: " " }, true),
-    "required",
+    model.validateFields(fields, false).field,
+    "requirementScreenshot",
+  );
+  assert.equal(
+    model.validateFields({ ...fields, name: " " }, true).field,
+    "name",
+  );
+  assert.equal(
+    model.validateFields({ ...fields, end: "", name: " " }, false).field,
+    "end",
   );
   assert.equal(
     model.validateFields({ ...fields, end: fields.start }, true),
@@ -1089,6 +1096,8 @@ async function formTests() {
     render();
   };
   const submit = () => form().props.onSubmit({ preventDefault() {} });
+  const alertText = () =>
+    nodes().find((element) => element.props.role === "alert")?.props.children;
   const fileChange = (accept, file) =>
     nodes()
       .find((element) => element.props.accept === accept)
@@ -1273,20 +1282,24 @@ async function formTests() {
   assert.equal(node("overtime-start").props.status, "error");
   assert.equal(node("overtime-overtimeContent").props.status, "error");
   assert.equal(node("overtime-screenshot").props["aria-invalid"], true);
-  assert.equal(tabs().activeKey, "project");
-  assert.equal(node("overtime-projectName").props.status, "error");
+  assert.equal(tabs().activeKey, "employee");
   assert.equal(
-    nodes().find((element) => element.props.role === "alert").props.children,
-    "overtime.required",
+    alertText(),
+    "overtime.requiredField overtime.averageHoursLabel",
   );
   assert.equal(byClass("overtime-image-or").props.children, "overtime.imageOr");
   change("averageHours", "1.2");
+  await submit();
+  render();
+  assert.equal(alertText(), "overtime.requiredStart");
   change("start", "08:00");
+  await submit();
+  render();
+  assert.equal(alertText(), "overtime.requiredScreenshot");
   change("overtimeContent", "private requirement");
   assert.equal(node("overtime-averageHours").props.status, undefined);
   assert.equal(node("overtime-start").props.status, undefined);
   assert.equal(node("overtime-overtimeContent").props.status, undefined);
-  assert.equal(node("overtime-projectName").props.status, "error");
   const screenshotArea = byClass("overtime-screenshot");
   const picker = byClass("overtime-image-picker");
   const paste = byClass("overtime-image-paste");
@@ -1394,8 +1407,10 @@ async function formTests() {
   await submit();
   render();
   assert.equal(tabs().activeKey, "project");
+  assert.equal(alertText(), "overtime.requiredField overtime.projectGroup");
   assert.equal(node("overtime-name"), undefined);
   assert(node("overtime-projectGroup"));
+  assert.equal(node("overtime-projectName").props.status, "error");
   change("projectGroup", "研发");
   assert.equal(node("overtime-projectGroup").props.status, undefined);
   change("projectName", "PDU-01");
@@ -1405,6 +1420,15 @@ async function formTests() {
   assert.equal(tabs().activeKey, "location");
   assert.equal(node("overtime-officeLocation").props.status, "error");
   change("officeLocation", "上海");
+  change("averageHours", "");
+  await submit();
+  render();
+  assert.equal(
+    alertText(),
+    "overtime.requiredField overtime.averageHoursLabel",
+  );
+  assert.equal(node("overtime-screenshot").props["aria-invalid"], undefined);
+  change("averageHours", "1.2");
   selectDetails("employee");
   assertCompletion(tabLabel("project"), true);
   assertCompletion(tabLabel("location"), true);
@@ -1780,7 +1804,7 @@ async function storageTests() {
 }
 
 async function imageAndStateTests() {
-  const toolbar = [{ inert: false }, { inert: false }];
+  const toolbar = [{ inert: false }, { inert: false }, { inert: false }];
   const classes = new Set();
   const calendarClasses = new Set();
   const ui = {};
@@ -1812,7 +1836,7 @@ async function imageAndStateTests() {
         querySelectorAll: (selector) => {
           assert.equal(
             selector,
-            ".workspace-header .month-controls, .workspace-header .workspace-views",
+            ".workspace-header :is(.month-controls, .workspace-views, .workspace-context-actions)",
           );
           return toolbar;
         },
@@ -2049,20 +2073,19 @@ async function ocrProgressTests(cachedRecognition, unreadableCache = false) {
   assert.deepEqual(phases, [], "aborted requests must not report progress");
 }
 
-async function localOcrTests() {
+async function ocrModelBytesTests() {
   const directory = path.join(root, "assets/vendor/overtime-ocr");
   const models = ["PP-OCRv6_tiny_det.tar", "PP-OCRv6_tiny_rec.tar"].map(
     (file) => fs.readFileSync(path.join(directory, file)),
   );
   for (const missing of [false, true]) {
-    const paths = [];
+    const downloads = [];
     let used = false;
     const { recognizeScreenshot } = loader(
       {
         "@paddleocr/paddleocr-js": {
           PaddleOCR: {
             async create(options) {
-              assert(!missing);
               for (const [index, asset] of [
                 options.textDetectionModelAsset,
                 options.textRecognitionModelAsset,
@@ -2090,26 +2113,17 @@ async function localOcrTests() {
       },
       {
         URL,
-        WorkTimeApp: {
-          services: {
-            resources: {
-              modelUrl(url) {
-                const target = new URL(url);
-                target.searchParams.set("source", "local");
-                return target;
-              },
-            },
-          },
-        },
         document: { baseURI: "https://example.test/HWorkTime/" },
         async fetch(url, options) {
-          assert.equal(options.cache, "only-if-cached");
-          assert.equal(url.searchParams.get("source"), "local");
+          assert.equal(url.search, "");
           const recognition = url.pathname.endsWith("_rec.tar");
-          paths.push(url.pathname);
-          return missing && recognition
-            ? new Response(null, { status: 404 })
-            : new Response(models[Number(recognition)]);
+          if (options.cache === "reload") downloads.push(url.pathname);
+          else {
+            assert.equal(options.cache, "only-if-cached");
+            if (missing && recognition)
+              return new Response(null, { status: 404 });
+          }
+          return new Response(models[Number(recognition)]);
         },
       },
     )("src/overtime/ocr.ts");
@@ -2117,10 +2131,14 @@ async function localOcrTests() {
       { bytes: png },
       new AbortController().signal,
     );
-    if (missing) await assert.rejects(task, /Local OCR model unavailable/);
-    else assert.equal((await task).text, "accepted");
-    assert.equal(used, !missing);
-    assert.equal(paths.length, 2);
+    assert.equal((await task).text, "accepted");
+    assert.equal(used, true);
+    assert.deepEqual(
+      downloads,
+      missing
+        ? ["/HWorkTime/assets/vendor/overtime-ocr/PP-OCRv6_tiny_rec.tar"]
+        : [],
+    );
   }
 }
 
@@ -2189,6 +2207,11 @@ async function publishedTests() {
   assert(code.includes("overtime-preview-image"));
   assert(code.includes("overtime-detail-tabs"));
   assert(code.includes("data-overtime-average-source"));
+  assert(
+    code.includes(
+      ".workspace-header :is(.month-controls, .workspace-views, .workspace-context-actions)",
+    ),
+  );
   assert(!code.includes("overtime-expectedHours"));
   assert(!code.includes("overtime-overtimeDate"));
   assert(!code.includes("overtime-template-help"));
@@ -2203,6 +2226,14 @@ async function publishedTests() {
       "utf8",
     ),
   ]) {
+    const toolbarCollapse = styles.match(
+      /\.workspace-header-controls :is\(\[data-schedule-toolbar-locked\],\s*\.workspace-context-actions\[inert\]\)\s*\{([^}]*)\}/,
+    )?.[1];
+    assert.ok(toolbarCollapse);
+    assert.match(toolbarCollapse, /opacity:\s*0\b/);
+    assert.match(toolbarCollapse, /translate:\s*12px\b/);
+    assert.match(toolbarCollapse, /visibility:\s*hidden\b/);
+    assert.match(toolbarCollapse, /transition:[^;]*translate /);
     const ocrButtonStyles = styles.match(
       /body \.editor \.overtime-screenshot :is\(\.overtime-image-remove,\s*\.overtime-ocr-fill\)\.ant-btn\s*\{([^}]*)\}/,
     )?.[1];
@@ -2666,7 +2697,7 @@ function calendarWaveThemeTests() {
   await ocrProgressTests(false);
   await ocrProgressTests(false, true);
   await ocrProgressTests(true);
-  await localOcrTests();
+  await ocrModelBytesTests();
   await formTests();
   await storageTests();
   await imageAndStateTests();

@@ -21,6 +21,20 @@ const painted = new WeakMap<
   { url: string; index: number }
 >();
 const oneShot = new Set(["jump", "fall", "land", "gesture", "groom", "yawn"]);
+const sheets = new WeakMap<HTMLCanvasElement, string>();
+const playing = new WeakMap<
+  HTMLCanvasElement,
+  {
+    type: PetKind;
+    color: string;
+    pose: string;
+    displaySize: number;
+    elapsed: number;
+    running: boolean;
+    animation: Animation;
+  }
+>();
+const frameFallback = new WeakSet<HTMLCanvasElement>();
 
 function spriteForPose(type: PetKind, color: string, pose: string) {
   const action = pose === "walk_fast" ? "walk" : pose;
@@ -106,4 +120,110 @@ export function paintPetSprite(
   context.drawImage(image, x, y, size, size, 0, 0, size, size);
   painted.set(canvas, { url, index });
   return true;
+}
+
+export function pausePetSprite(canvas: HTMLCanvasElement) {
+  const track = playing.get(canvas);
+  if (track?.running) {
+    track.animation.pause();
+    track.running = false;
+  }
+}
+
+/** Pan a clipped atlas on the compositor so a busy UI frame doesn't hold the sprite pose. */
+export function presentPetSprite(
+  canvas: HTMLCanvasElement,
+  type: PetKind,
+  color: string,
+  pose: string,
+  elapsed: number,
+  displaySize: number,
+  running: boolean,
+) {
+  const track = playing.get(canvas);
+  if (
+    track?.type === type &&
+    track.color === color &&
+    track.pose === pose &&
+    track.displaySize === displaySize &&
+    elapsed >= track.elapsed
+  ) {
+    track.elapsed = elapsed;
+    if (running && !track.running) {
+      track.animation.currentTime = elapsed;
+      track.animation.play();
+      track.running = true;
+    } else if (!running) pausePetSprite(canvas);
+    return true;
+  }
+
+  if (typeof canvas.animate === "function" && !frameFallback.has(canvas)) {
+    const { url, size, clip, idle } = spriteForPose(type, color, pose);
+    const { first, durations } = clip ?? idle;
+    if (durations.length > 1) {
+      const image = loadPetAtlas(canvas, url);
+      if (!image?.complete || !image.naturalWidth) return;
+      const context = canvas.getContext("2d");
+      if (context && image.naturalHeight) {
+        if (sheets.get(canvas) !== url) {
+          canvas.width = image.naturalWidth;
+          canvas.height = image.naturalHeight;
+          context.drawImage(image, 0, 0);
+          sheets.set(canvas, url);
+          painted.delete(canvas);
+        }
+        // Use the same pixel unit for each square frame, the viewport and the
+        // translation. Percent sizes would depend on the button's grid tracks.
+        canvas.style.width = `${(canvas.width * displaySize) / size}px`;
+        canvas.style.height = `${(canvas.height * displaySize) / size}px`;
+        const duration = clipDuration(durations);
+        let time = 0;
+        const poses = durations.map((ms, frame) => {
+          const index = first + frame;
+          const x = -(index % sprites.columns) * displaySize;
+          const y = -Math.floor(index / sprites.columns) * displaySize;
+          const keyframe = {
+            offset: time / duration,
+            transform: `translate(${x}px, ${y}px)`,
+            easing: "steps(1, end)",
+          };
+          time += ms;
+          return keyframe;
+        });
+        poses.push({ ...poses.at(-1)!, offset: 1 });
+        try {
+          const animation = canvas.animate(poses, {
+            duration,
+            iterations: oneShot.has(pose) ? 1 : Infinity,
+            fill: "both",
+          });
+          track?.animation.cancel();
+          animation.currentTime = elapsed;
+          if (!running) animation.pause();
+          playing.set(canvas, {
+            type,
+            color,
+            pose,
+            displaySize,
+            elapsed,
+            running,
+            animation,
+          });
+          return true;
+        } catch {
+          frameFallback.add(canvas);
+        }
+      }
+    }
+  }
+
+  if (track) {
+    track.animation.cancel();
+    playing.delete(canvas);
+  }
+  if (sheets.delete(canvas)) {
+    canvas.style.width = "";
+    canvas.style.height = "";
+  }
+  return paintPetSprite(canvas, petSpriteFrame(type, color, pose, elapsed));
 }

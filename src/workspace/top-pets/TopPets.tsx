@@ -12,7 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import lootRows from "../../games/zoo-ranch/loot-atlas.json";
 import { isOverPet, isPetBackground } from "../pet-pointer";
-import { paintPetSprite, petSpriteFrame } from "./pet-art";
+import { pausePetSprite, presentPetSprite } from "./pet-art";
 import { colorLabel, petLabel, type PetKind } from "./pet-catalog";
 import { usePetCopy } from "./pet-copy";
 import { watchTopPetMedia } from "./pet-media";
@@ -50,6 +50,8 @@ import "./top-pets.css";
 
 const noOutsidePets: TopPet[] = [];
 const tapSlop = 8;
+const pickupSize = 36;
+const lootSize = 16;
 const fadeDuration = 240;
 const fadeEase = "cubic-bezier(0.3, 0.1, 0.35, 1)";
 
@@ -143,43 +145,79 @@ function placeDrop(
   rails: Rails,
   occupied: { x: number; y: number }[],
 ) {
+  const radius = pickupSize / 2;
+  const spriteRadius = lootSize / 2;
   for (const side of [
     drop.side,
     drop.side === "left" ? "right" : "left",
   ] as const) {
     const rail = rails[side];
     if (!rail) continue;
-    const left = Math.max(14, rail.left + 14);
-    const right = Math.min(window.innerWidth - 14, rail.right - 14);
+    const left = Math.max(spriteRadius, rail.left + spriteRadius);
+    const right = Math.min(
+      window.innerWidth - spriteRadius,
+      rail.right - spriteRadius,
+    );
     if (right < left) continue;
-    const preferred = left + drop.position * (right - left);
+    const preferred = Math.max(
+      left,
+      Math.min(right, rail.left + drop.position * (rail.right - rail.left)),
+    );
     const candidates = [preferred];
-    for (let offset = 28; offset < right - left + 28; offset += 28) {
+    for (
+      let offset = pickupSize;
+      offset < right - left + pickupSize;
+      offset += pickupSize
+    ) {
       candidates.push(
         Math.max(left, preferred - offset),
         Math.min(right, preferred + offset),
       );
     }
-    for (const y of [
-      Math.max(14, rail.top - 15),
-      (rail.ceiling ?? 0) - 14,
-      rail.top + 15,
+    const offset =
+      side === drop.side && Number.isFinite(drop.railOffsetY)
+        ? (drop.railOffsetY ?? 0)
+        : 0;
+    for (const feet of [
+      rail.top + offset,
+      rail.top,
+      rail.upper?.top ?? rail.ceiling ?? 0,
+      rail.top + radius + spriteRadius + 1,
     ]) {
-      if (y < 14 || y > window.innerHeight - 14) continue;
-      const x = candidates.find(
-        (x) =>
-          !occupied.some(
-            (point) => Math.abs(point.x - x) < 28 && Math.abs(point.y - y) < 28,
-          ) &&
-          !rail.buttons?.some(
-            (button) =>
-              button.left < x + 14 &&
-              button.right > x - 14 &&
-              button.top < y + 14 &&
-              (button.bottom ?? Infinity) > y - 14,
-          ),
+      const y = Math.round(
+        Math.max(
+          spriteRadius,
+          Math.min(window.innerHeight - spriteRadius, feet - spriteRadius),
+        ),
       );
-      if (x !== undefined) return { x, y };
+      for (const candidate of candidates) {
+        const x = Math.round(candidate);
+        if (
+          occupied.some(
+            (point) =>
+              Math.abs(point.x - x) < pickupSize &&
+              Math.abs(point.y - y) < pickupSize,
+          )
+        )
+          continue;
+        let clipTop = 0;
+        let clipBottom = 0;
+        for (const button of rail.buttons ?? []) {
+          if (button.left >= x + radius || button.right <= x - radius) continue;
+          const bottom = button.bottom ?? Infinity;
+          if (bottom <= y - spriteRadius)
+            clipTop = Math.max(clipTop, bottom - (y - radius));
+          else clipBottom = Math.max(clipBottom, y + radius - button.top);
+        }
+        // Trim the hit area where it touches a control, leaving the icon visible.
+        if (clipBottom <= radius - spriteRadius) {
+          const clipPath =
+            clipTop || clipBottom
+              ? `inset(${clipTop}px 0 ${clipBottom}px 0)`
+              : "";
+          return { x, y, clipPath };
+        }
+      }
     }
   }
 }
@@ -585,6 +623,88 @@ export default function TopPets({
     const leftPanel = root.querySelector(".work-main");
     const rightHeader = root.querySelector("#sidebarHeader");
     const rightPanel = rightHeader?.closest(".editor");
+    const renderLayer = layer.current;
+    let geometryDirty = true;
+    let panelLeft = 0;
+    const invalidateGeometry = () => {
+      geometryDirty = true;
+    };
+    const measureGeometry = () => {
+      geometryDirty = false;
+      panelLeft = leftPanel?.getBoundingClientRect().left ?? 0;
+      rails.current = {
+        left: railFor(leftHeader, leftDivider, leftPanel),
+        right: railFor(rightHeader, undefined, rightPanel),
+      };
+      gates.current = [
+        ...measureGates("left", rails.current.left, leftPanel, columnDivider),
+        ...measureGates("right", rails.current.right, rightPanel),
+      ];
+    };
+    const resize = new ResizeObserver(invalidateGeometry);
+    const mutations = new MutationObserver((records) => {
+      if (
+        records.some(({ target }) => {
+          const element =
+            target instanceof Element ? target : target.parentElement;
+          return (
+            element &&
+            !element.closest(
+              "[data-sidebar-heading], [data-sidebar-heading-outgoing]",
+            )
+          );
+        })
+      )
+        invalidateGeometry();
+    });
+    const viewportElements = [
+      root,
+      leftPanel,
+      rightPanel,
+      columnDivider,
+      leftDivider,
+    ];
+    const headings = [leftHeader, rightHeader];
+    for (const element of [
+      ...viewportElements,
+      ...headings,
+      leftHeader?.querySelector(".workspace-header-controls"),
+    ]) {
+      if (element) resize.observe(element);
+    }
+    const attributes = ["class", "style", "hidden", "inert", "aria-hidden"];
+    for (const element of viewportElements) {
+      if (element)
+        mutations.observe(element, {
+          attributes: true,
+          attributeFilter: attributes,
+        });
+    }
+    for (const header of headings) {
+      if (header)
+        mutations.observe(header, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+          attributeFilter: attributes,
+        });
+    }
+    const trackScroll = (event: Event) => {
+      const target = event.target;
+      if (
+        target === document ||
+        target === window ||
+        (target instanceof Element &&
+          headings.some((header) => header && target.contains(header)))
+      )
+        invalidateGeometry();
+    };
+    window.addEventListener("resize", invalidateGeometry);
+    window.addEventListener("scroll", trackScroll, true);
+    window.visualViewport?.addEventListener("resize", invalidateGeometry);
+    window.visualViewport?.addEventListener("scroll", invalidateGeometry);
+    document.fonts?.addEventListener("loadingdone", invalidateGeometry);
     let frame: number | undefined;
     let lastTime = performance.now();
     let savedAt = lastTime;
@@ -614,16 +734,7 @@ export default function TopPets({
       if (phaseRef.current !== (restoring ? "returning" : "home")) return;
       const delta = Math.max(0, Math.min(now - lastTime, 60));
       lastTime = now;
-      // Read both headers and their borders before updating sprite positions.
-      const panelLeft = leftPanel?.getBoundingClientRect().left ?? 0;
-      rails.current = {
-        left: railFor(leftHeader, leftDivider, leftPanel),
-        right: railFor(rightHeader, undefined, rightPanel),
-      };
-      gates.current = [
-        ...measureGates("left", rails.current.left, leftPanel, columnDivider),
-        ...measureGates("right", rails.current.right, rightPanel),
-      ];
+      if (geometryDirty) measureGeometry();
       if (!restoring) scene.advance(delta, rails.current);
       const current = getRanch();
       const canPlay =
@@ -639,7 +750,8 @@ export default function TopPets({
           presentations.current.set(id, pet);
         }
         if (pet && side) pet.side = side;
-        const canvas = element.firstElementChild as HTMLCanvasElement;
+        const image = element.firstElementChild as HTMLElement;
+        const canvas = image.firstElementChild as HTMLCanvasElement;
         const type = element.dataset.petType as PetKind;
         const color = element.dataset.color!;
         const requested = wantedIds.current.has(id);
@@ -672,6 +784,7 @@ export default function TopPets({
         return {
           id,
           element,
+          image,
           canvas,
           type,
           color,
@@ -696,13 +809,14 @@ export default function TopPets({
           waiting &&
           size &&
           gates.current.length &&
-          !paintPetSprite(canvas, petSpriteFrame(type, color, "walk"))
+          !presentPetSprite(canvas, type, color, "walk", 0, size, false)
         )
           waitingForAtlases = true;
       }
       for (const {
         id,
         element,
+        image,
         canvas,
         type,
         color,
@@ -755,6 +869,7 @@ export default function TopPets({
           !arrived || fades.current.has(element),
         );
         if (!view) {
+          pausePetSprite(canvas);
           element.hidden = true;
           if (pet) pet.view = undefined;
           if (!requested) departed.add(id);
@@ -787,29 +902,34 @@ export default function TopPets({
               ? `inset(-100% -100% -100% ${panelInset}px)`
               : "";
         }
-        element.style.left = `${x}px`;
-        element.style.top = `${Math.round(view.y - view.size)}px`;
-        element.style.setProperty("--top-pet-size", `${view.size}px`);
-        const drawn = paintPetSprite(
+        const leftText = `${x}px`;
+        const topText = `${Math.round(view.y - view.size)}px`;
+        if (element.style.left !== leftText) element.style.left = leftText;
+        if (element.style.top !== topText) element.style.top = topText;
+        const sizeText = `${view.size}px`;
+        if (element.style.getPropertyValue("--top-pet-size") !== sizeText)
+          element.style.setProperty("--top-pet-size", sizeText);
+        const visible = inViewport(view) && inset < view.size;
+        const drawn = presentPetSprite(
           canvas,
-          petSpriteFrame(
-            type,
-            color,
-            view.animationPose,
-            view.animationElapsed,
-          ),
+          type,
+          color,
+          view.animationPose,
+          view.animationElapsed,
+          view.size,
+          visible && !restoring && !document.hidden,
         );
-        canvas.style.transform = `scaleX(${view.facing}) rotate(${view.tilt}deg)`;
+        const orientation = `scaleX(${view.facing}) rotate(${view.tilt}deg)`;
+        if (image.style.transform !== orientation)
+          image.style.transform = orientation;
         element.toggleAttribute("data-holding-ball", view.pose === "with_ball");
         element.toggleAttribute("data-facing-left", view.facing === -1);
         const bubble = element.lastElementChild!;
         if (bubble.textContent !== view.bubble)
           bubble.textContent = view.bubble;
         if (drawn) paintedCanvases.current.add(canvas);
-        element.hidden =
-          !paintedCanvases.current.has(canvas) ||
-          !inViewport(view) ||
-          inset >= view.size;
+        const hidden = !paintedCanvases.current.has(canvas) || !visible;
+        if (element.hidden !== hidden) element.hidden = hidden;
         if (pet) pet.view = element.hidden && !pet.passage ? undefined : view;
         if (
           entering &&
@@ -831,6 +951,7 @@ export default function TopPets({
           continue;
         const playSide =
           activeRailAt(rails.current, view.x, view.y - 1) ??
+          view.surface?.side ??
           (rails.current.left && view.x <= rails.current.left.right
             ? "left"
             : "right");
@@ -841,8 +962,12 @@ export default function TopPets({
             side: playSide,
             position: Math.max(
               0,
-              Math.min(1, (view.x - rail.left) / (rail.right - rail.left)),
+              Math.min(
+                1,
+                (Math.round(view.x) - rail.left) / (rail.right - rail.left),
+              ),
             ),
+            railOffsetY: Math.round(view.y) - rail.top,
           });
       }
       if (departed.size) {
@@ -861,8 +986,12 @@ export default function TopPets({
         if (element.hidden === !!position) element.hidden = !position;
         if (!position) continue;
         occupied.push(position);
-        element.style.left = `${Math.round(position.x)}px`;
-        element.style.top = `${Math.round(position.y)}px`;
+        const left = `${position.x}px`;
+        const top = `${position.y}px`;
+        if (element.style.left !== left) element.style.left = left;
+        if (element.style.top !== top) element.style.top = top;
+        if (element.style.clipPath !== position.clipPath)
+          element.style.clipPath = position.clipPath;
         if (pendingDropFades.current.delete(key) && !restoring) {
           lateFades.push(prepareLateFade(element));
         }
@@ -890,10 +1019,9 @@ export default function TopPets({
     }
     if (phase === "returning") {
       paint(lastTime, true);
-      return;
-    }
-    frame = requestAnimationFrame(paint);
+    } else frame = requestAnimationFrame(paint);
     const pauseActivity = () => {
+      renderLayer?.querySelectorAll("canvas").forEach(pausePetSprite);
       activity.pause();
       save();
     };
@@ -901,10 +1029,17 @@ export default function TopPets({
     document.addEventListener("visibilitychange", pauseActivity);
     return () => {
       if (frame !== undefined) cancelAnimationFrame(frame);
+      resize.disconnect();
+      mutations.disconnect();
+      window.removeEventListener("resize", invalidateGeometry);
+      window.removeEventListener("scroll", trackScroll, true);
+      window.visualViewport?.removeEventListener("resize", invalidateGeometry);
+      window.visualViewport?.removeEventListener("scroll", invalidateGeometry);
+      document.fonts?.removeEventListener("loadingdone", invalidateGeometry);
       finishPress();
       window.removeEventListener("pagehide", pauseActivity);
       document.removeEventListener("visibilitychange", pauseActivity);
-      pauseActivity();
+      if (phase === "home") pauseActivity();
     };
   }, [active, finishPress, phase, scene, workspace]);
 
@@ -1239,7 +1374,9 @@ export default function TopPets({
             }
           }}
         >
-          <canvas aria-hidden="true" />
+          <span className="top-pet-image" aria-hidden="true">
+            <canvas />
+          </span>
           <span className="top-pet-bubble" aria-hidden="true" />
         </button>
       ))}
@@ -1248,7 +1385,11 @@ export default function TopPets({
           key={key}
           type="button"
           className="zoo-ranch-coin"
-          style={spriteStyle(kind)}
+          style={{
+            ...spriteStyle(kind),
+            width: pickupSize,
+            height: pickupSize,
+          }}
           data-restored={restoredDrops.current.has(key) || undefined}
           hidden
           ref={(element) => {

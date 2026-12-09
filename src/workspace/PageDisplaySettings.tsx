@@ -1452,7 +1452,7 @@ function GeneralSettings() {
 
 function SummaryPetSettings({ title }: { title: string }) {
   const { t } = WorkTimeApp.i18n;
-  const { species, coat, dog } = useSummaryPet();
+  const { enabled, species, coat, dog } = useSummaryPet();
   const isDog = species === "dog";
   const appearanceId = isDog ? "summaryDogBreed" : "summaryCatCoat";
   const appearanceKey = isDog ? "pixelpets.breed" : "pixelpets.coat";
@@ -1465,16 +1465,22 @@ function SummaryPetSettings({ title }: { title: string }) {
     >
       <h3 id="summaryPetSettingsTitle">{title}</h3>
       <div className="summary-pet-pickers">
-        <Select<PetSpecies>
+        <Select<PetSpecies | "off">
           id="summaryPetSpecies"
           aria-label={t("pixelpets.species")}
-          value={species}
+          value={enabled ? species : "off"}
           options={[
+            { value: "off", label: t("pixelpets.off") },
             { value: "cat", label: t("pixelpets.cat") },
             { value: "dog", label: t("pixelpets.dog") },
           ]}
           onChange={(value) => {
-            if (value) updateSummaryPet((pet) => ({ ...pet, species: value }));
+            if (value === undefined) return;
+            updateSummaryPet((pet) =>
+              value === "off"
+                ? { ...pet, enabled: false }
+                : { ...pet, enabled: true, species: value },
+            );
           }}
         />
         <Select<string>
@@ -1482,6 +1488,7 @@ function SummaryPetSettings({ title }: { title: string }) {
           id={appearanceId}
           aria-label={t(appearanceKey)}
           value={isDog ? dog.breed : coat}
+          disabled={!enabled}
           options={(isDog ? DOG_PATTERNS : PATTERNS).map(({ name }, index) => ({
             value: name,
             label: t(`${appearanceKey}.${index}`),
@@ -1502,13 +1509,6 @@ function SummaryPetSettings({ title }: { title: string }) {
 
 const moreTabs = [
   {
-    key: "online",
-    panel: "moreOnlineSettings",
-    tab: "moreOnlineSettingsTab",
-    label: "settings.moreOnline",
-    icon: "link",
-  },
-  {
     key: "general",
     panel: "moreGeneralSettings",
     tab: "moreGeneralSettingsTab",
@@ -1522,21 +1522,29 @@ const moreTabs = [
     label: "settings.pets",
     icon: "heart",
   },
+  {
+    key: "online",
+    panel: "moreOnlineSettings",
+    tab: "moreOnlineSettingsTab",
+    label: "settings.moreOnline",
+    icon: "link",
+  },
 ] as const;
 
 type MoreSettingsTab = (typeof moreTabs)[number]["key"];
+const defaultMoreTab: MoreSettingsTab = "general";
 
 function getSelectedMoreTab(): MoreSettingsTab {
   const active = document
     .getElementById("pageDisplaySettingsPane")
     ?.getAttribute("data-active-more-settings-page");
-  return moreTabs.find(({ key }) => key === active)?.key ?? moreTabs[0].key;
+  return moreTabs.find(({ key }) => key === active)?.key ?? defaultMoreTab;
 }
 
 export default function PageDisplaySettings() {
   useLanguage();
   const { t } = WorkTimeApp.i18n;
-  const [active, setActive] = useState<MoreSettingsTab>(moreTabs[0].key);
+  const [active, setActive] = useState<MoreSettingsTab>(defaultMoreTab);
   useLayoutEffect(() => {
     const pane = document.getElementById("pageDisplaySettingsPane");
     if (!pane) return;
@@ -1590,7 +1598,7 @@ export default function PageDisplaySettings() {
           data-more-settings-page={key}
           data-sidebar-page=""
           data-sidebar-order={40 + index}
-          hidden={index !== 0}
+          hidden={key !== defaultMoreTab}
         >
           {panels[key]}
         </section>

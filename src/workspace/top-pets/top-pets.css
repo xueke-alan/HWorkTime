@@ -19,8 +19,6 @@ body .top-pets-layer .zoo-ranch-coin {
   translate: -50% -50%;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
   min-width: 0;
   min-height: 0;
   background: transparent;
@@ -181,12 +179,22 @@ body .top-pets-layer .top-pet-sprite {
   pointer-events: none;
 }
 
-.top-pet-sprite canvas {
+.top-pet-image {
+  position: absolute;
+  inset: 0 auto auto 0;
   display: block;
-  inline-size: 100%;
-  block-size: 100%;
-  object-fit: contain;
-  object-position: center bottom;
+  inline-size: var(--top-pet-size);
+  block-size: var(--top-pet-size);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.top-pet-image canvas {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: block;
+  width: var(--top-pet-size);
+  height: var(--top-pet-size);
   image-rendering: pixelated;
   pointer-events: none;
   user-select: none;

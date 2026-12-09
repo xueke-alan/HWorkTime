@@ -291,6 +291,13 @@ function environment({
     getAttribute(key) {
       return this.attrs.get(key) ?? null;
     }
+    hasAttribute(key) {
+      return this.attrs.has(key);
+    }
+    contains(node) {
+      for (; node; node = node.parentElement) if (node === this) return true;
+      return false;
+    }
     removeAttribute(key) {
       this.attrs.delete(key);
     }
@@ -357,6 +364,9 @@ function environment({
   workspace.className = "workspace";
   const editor = new Node();
   editor.className = "panel editor";
+  editor.ownerDocument = document;
+  const sidebarContent = new Node();
+  sidebarContent.id = "sidebarContent";
   const footer = new Node();
   footer.id = "sidebarFunctions";
   const area = new Node();
@@ -377,7 +387,7 @@ function environment({
   trigger.id = "date-tab-games";
   document.append(workspace);
   workspace.append(work, editor);
-  editor.append(footer);
+  editor.append(sidebarContent, footer);
   footer.append(area, trigger);
   area.append(sidebar);
   work.append(viewport, toolbar);
@@ -394,6 +404,7 @@ function environment({
     return id;
   };
   const window = new EventTarget();
+  document.defaultView = window;
   Object.assign(window, {
     localStorage: storage,
     navigator: {},
@@ -442,7 +453,7 @@ function environment({
     renderGameMenu(host, options) {
       launch = options.onLaunch;
       host.replaceChildren(
-        ...["game-pocket-pet", "game-test"].map((id) => {
+        ...["game-pocket-pet", "game-test", "game-zoo-ranch"].map((id) => {
           const node = new Node("button");
           node.dataset.game = id;
           return node;
@@ -525,8 +536,8 @@ function environment({
       if (loaded.has(file)) return;
       if (pending.has(file)) await pending.get(file).promise;
       if (loaded.has(file)) return;
-      if (file === "assets/js/games/pocket-pet.js" && failSource) {
-        failSource = false;
+      if (file === failSource) {
+        failSource = undefined;
         throw Error("Asset missing");
       }
       evaluate(file);
@@ -541,6 +552,24 @@ function environment({
     "assets/js/services/pocket-pet-status.js",
   ])
     evaluate(file);
+  evaluate("assets/js/ui/sidebar-apps.js");
+  ui.sidebarApps = ui.createSidebarApps({
+    editor,
+    area,
+    current: () => activeTab,
+    slots: { "game-zoo-ranch": { panel: "zooRanchPanel", tab: "games" } },
+    show(id, _sidebar, _instant, direct) {
+      if (!direct.valid()) return false;
+      selectView(id);
+      direct.mount();
+      return true;
+    },
+    hide(_id, options, direct) {
+      selectView(direct.tab);
+      if (options.focus) direct.focusReturn();
+      return true;
+    },
+  });
   app.games.register({
     id: "game-test",
     nameKey: "test",
@@ -577,8 +606,10 @@ function environment({
     },
   });
   function selectView(id) {
+    ui.sidebarApps.leaveFor(id);
     activeTab = id;
     sidebar.hidden = id !== "games";
+    ui.sidebarApps.render();
   }
   return {
     app,
@@ -621,12 +652,12 @@ function environment({
     allowReads() {
       readFails = false;
     },
-    failLoad() {
-      failSource = true;
+    failLoad(id = "pocket-pet") {
+      failSource = `assets/js/games/${id}.js`;
     },
-    deferSource() {
+    deferSource(id = "pocket-pet") {
       const deferred = Promise.withResolvers();
-      pending.set("assets/js/games/pocket-pet.js", deferred);
+      pending.set(`assets/js/games/${id}.js`, deferred);
       return deferred;
     },
   };
@@ -634,13 +665,17 @@ function environment({
 
 async function run() {
   const ranch = environment({ development: false });
+  const ranchId = "game-zoo-ranch";
   let ranchOpened = 0;
   let ranchDisposed = 0;
+  let returnToGames;
+  const ranchApp = ranch.app.ui.sidebarApps.forApp(ranchId);
+  const sidebarApps = ranch.app.ui.sidebarApps;
   ranch.app.ui.mountZooRanch = (container, onReturn) => {
     ranchOpened++;
-    assert.equal(typeof onReturn, "function");
+    assert.equal(container, ranchApp.panel);
+    returnToGames = onReturn;
     return {
-      toolbar: false,
       focusTarget: () => container,
       dispose() {
         ranchDisposed++;
@@ -648,22 +683,71 @@ async function run() {
     };
   };
   await flush();
-  assert(ranch.app.games.list().some(({ id }) => id === "game-zoo-ranch"));
-  assert.equal(ranch.app.games.get("game-zoo-ranch").presentation, "mini");
-  await ranch.launch("game-zoo-ranch");
+  assert(ranch.app.games.list().some(({ id }) => id === ranchId));
+  assert.equal(ranch.app.games.get(ranchId).presentation, "sidebar");
+  ranch.failLoad("zoo-ranch");
+  await ranch.launch(ranchId);
+  assert.equal(ranch.activeTab, "games");
+  assert.equal(ranchApp.panel.hidden, true);
+  assert.equal(ranchOpened, 0);
+  const retry = ranch.el(".game-sidebar-failure").querySelector("button");
+  retry.click();
+  await flush();
   assert.equal(ranchOpened, 1);
   assert.equal(ranch.workspaceLaunches, 0);
-  assert.equal(ranch.el(".game-mini-host").hidden, false);
-  assert.equal(ranch.el(".game-mini-toolbar").hidden, true);
+  assert.equal(ranch.el(".game-mini-host").hidden, true);
+  assert.equal(ranchApp.panel.hidden, false);
+  assert.equal(ranch.sidebar.hidden, true);
+  assert.equal(ranchApp.panel.parentElement.id, "sidebarContent");
+  assert.equal(ranch.document.activeElement, ranchApp.panel);
   assert(ranch.loads.includes("zoo-ranch"));
   assert(!ranch.loads.includes("game-session"));
   for (const hashEnabled of [true, false]) {
     ranch.setDevelopment(hashEnabled);
-    assert.equal(ranch.el(".game-mini-host").hidden, false);
+    assert.equal(ranchApp.panel.hidden, false);
     assert.equal(ranchDisposed, 0);
   }
-  ranch.controller.dispose();
+  await returnToGames();
+  await flush();
+  assert.equal(ranch.activeTab, "games");
+  assert.equal(ranch.document.activeElement.dataset.game, ranchId);
   assert.equal(ranchDisposed, 1);
+  await ranch.controller.open(ranchId, () => true);
+  assert.equal(ranchOpened, 2);
+  assert.equal(ranchApp.panel.hidden, false);
+  ranch.editor.classList.add("agenda-sidebar", "agenda-auxiliary-open");
+  sidebarApps.syncLayout();
+  assert.equal(ranchApp.panel.parentElement.className, "date-info-area");
+  assert.equal(ranchApp.available("sidebar"), true);
+  ranch.editor.classList.remove("agenda-sidebar", "agenda-auxiliary-open");
+  sidebarApps.syncLayout();
+  assert.equal(sidebarApps.collapseForSettings(), true);
+  await flush();
+  assert.equal(ranchApp.panel.hidden, true);
+  assert.equal(ranch.activeTab, "games");
+  assert.equal(ranchDisposed, 2);
+  await ranch.controller.open(ranchId, () => true);
+  const select = sidebarApps.selectTab("weather", ranch.selectView);
+  await sidebarApps.selectTab("tools", ranch.selectView);
+  await select;
+  assert.equal(ranch.activeTab, "tools");
+  assert.equal(ranchApp.panel.hidden, true);
+  ranch.controller.dispose();
+  assert.equal(ranchDisposed, 3);
+
+  const delayedRanch = environment({ development: false });
+  const ranchSource = delayedRanch.deferSource("zoo-ranch");
+  await flush();
+  const loadingRanch = delayedRanch.launch(ranchId);
+  await flush();
+  delayedRanch.selectView("weather");
+  await flush();
+  delayedRanch.selectView("games");
+  ranchSource.resolve();
+  await loadingRanch;
+  assert.equal(delayedRanch.activeTab, "games");
+  assert.equal(delayedRanch.errors.length, 0);
+  delayedRanch.controller.dispose();
   verifyPetMenuActions();
   const id = "game-pocket-pet";
   const dev = environment();

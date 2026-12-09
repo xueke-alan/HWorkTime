@@ -21,11 +21,6 @@ self.WorkTimeResourceScheduler = function createResourceScheduler(
     const languages = new Set(enabled.map(({ locale }) => locale));
     const histories = new Set(enabled.map(({ history }) => history));
     const development = enabled.some((page) => page.development);
-    const localModels = new Set(
-      enabled.flatMap((page) =>
-        Array.isArray(page.localModels) ? page.localModels : [],
-      ),
-    );
     const order = new Set([...selected, ...featureOrder]);
     const needs = new Set();
     for (const feature of order) {
@@ -35,7 +30,7 @@ self.WorkTimeResourceScheduler = function createResourceScheduler(
         const spec = manifest.resources[id];
         if (spec.locale && !languages.has(spec.locale)) continue;
         if (spec.currentHistory && !histories.has(id)) continue;
-        if (spec.tier === tier && !localModels.has(id)) needs.add(id);
+        if (spec.tier === tier) needs.add(id);
       }
     }
     const items = [...needs];

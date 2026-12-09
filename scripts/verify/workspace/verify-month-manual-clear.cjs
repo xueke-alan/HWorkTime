@@ -129,8 +129,11 @@ function setup() {
   };
   const writes = [],
     feedback = [],
-    notices = [];
-  let write = async () => ({ persisted: true });
+    notices = [],
+    fades = [],
+    renderOptions = [];
+  let write = async () => ({ persisted: true }),
+    fade = () => undefined;
   const core = Object.assign({}, ...Object.values(D));
   const owner = W.services.application.createState({
     state: initial,
@@ -197,8 +200,13 @@ function setup() {
       renderCalendar() {},
       updateResetDayButton() {},
       updatePlannedOvertime() {},
-      render() {
+      fadeAttendanceDeletion(dates) {
+        fades.push(plain(dates));
+        return fade();
+      },
+      render(options) {
         renders++;
+        renderOptions.push(plain(options));
       },
       saveFeedback: (...args) => feedback.push(args),
       toast: (...args) => notices.push(args),
@@ -215,9 +223,14 @@ function setup() {
     writes,
     feedback,
     notices,
+    fades,
+    renderOptions,
     view: W.ui.workspaceViews.monthManualClear,
     saveWith(fn) {
       write = fn;
+    },
+    fadeWith(fn) {
+      fade = fn;
     },
     get renders() {
       return renders;
@@ -264,6 +277,16 @@ async function verify() {
     for (const key of Object.keys(before).filter((key) => key !== "days"))
       assert.deepEqual(after[key], before[key], "Preserve " + key);
     assert.equal(f.renders, 1);
+    assert.deepEqual(f.fades, [
+      ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04"],
+    ]);
+    assert.deepEqual(f.renderOptions, [
+      {
+        animateCalendarContent: false,
+        revealAttendanceDeletion: true,
+        deferYearPreparation: true,
+      },
+    ]);
     assert.equal(f.feedback[0][0], true);
     await f.owner.clearMonthManualTimes("2026-11");
     assert.equal(f.writes.length, 1, "Empty month is a no-op");
@@ -300,6 +323,8 @@ async function verify() {
       "Failed clear retains all data",
     );
     assert.equal(f.feedback[0][0], false);
+    assert.equal(f.renders, 0, "A failed save does not repaint the month");
+    assert.equal(f.fades.length, 0);
     assert.equal(f.view.busy, false);
     f.saveWith(async () => ({ persisted: true }));
     await f.view.clear("2026-11");
@@ -346,6 +371,16 @@ async function verify() {
     let requested = null,
       layoutEffect,
       refIndex = 0;
+    const timers = new Map();
+    let timerId = 0;
+    function runTimers(delay) {
+      for (const [id, timer] of timers) {
+        if (timer.delay !== delay) continue;
+        timers.delete(id);
+        timer.callback();
+        break;
+      }
+    }
     const host = { id: "sidebarContent" };
     const focusCalls = [];
     const panel = {
@@ -362,7 +397,11 @@ async function verify() {
         panel.ownerDocument.activeElement = this;
       },
     };
-    const refs = [{ current: { closest: () => host } }, { current: null }];
+    const refs = [
+      { current: { closest: () => host } },
+      { current: null },
+      { current: null },
+    ];
     const hooks = {
       useState: () => [
         requested,
@@ -370,7 +409,9 @@ async function verify() {
           (requested = typeof next === "function" ? next(requested) : next),
       ],
       useRef: () => refs[refIndex++],
-      useLayoutEffect: (effect) => (layoutEffect = effect),
+      useLayoutEffect: (effect, dependencies) => {
+        if (dependencies.length) layoutEffect = effect;
+      },
       useCallback: (callback) => callback,
     };
     const motion = { exports: {} };
@@ -407,6 +448,11 @@ async function verify() {
           throw Error("Unexpected module " + name);
         },
         WorkTimeApp: f.W,
+        setTimeout(callback, delay) {
+          timers.set(++timerId, { callback, delay });
+          return timerId;
+        },
+        clearTimeout: (id) => timers.delete(id),
       },
     );
     const render = () => {
@@ -505,8 +551,16 @@ async function verify() {
       true,
       "Failed save keeps confirmation open for retry",
     );
-    f.saveWith(async () => ({ persisted: true }));
-    await modal.props.footer.props.children[1].props.onAction();
+    const saved = deferred();
+    const fade = deferred();
+    f.saveWith(() => saved.promise);
+    f.fadeWith(() => fade.promise);
+    const rendersBeforeSuccess = f.renders;
+    const noticesBeforeSuccess = f.feedback.length;
+    const confirm = modal.props.footer.props.children[1].props.onAction();
+    assert.equal(render().modal.props.open, true, "Wait for durable storage");
+    saved.resolve({ persisted: true });
+    await new Promise(setImmediate);
     assert.equal(
       f.writes.length,
       2,
@@ -515,8 +569,51 @@ async function verify() {
     const cleared = render().modal.props;
     assert.equal(cleared.open, false, "Success closes the local dialog");
     assert.equal(cleared.modalRender(null).props.inert, true);
+    assert.equal(
+      f.fades.length,
+      1,
+      "Calendar fade starts while the dialog leaves",
+    );
+    assert.equal(f.renders, rendersBeforeSuccess, "No render during leave");
+    assert.equal(f.feedback.length, noticesBeforeSuccess);
+    assert.equal(f.view.busy, true, "Guard stale edits until the refresh");
     cleared.afterOpenChange(false);
     assert.equal(requested, null, "Clear the request after the leave finishes");
+    assert.equal(f.renders, rendersBeforeSuccess, "Yield past modal cleanup");
+    runTimers(0);
+    await new Promise(setImmediate);
+    assert.equal(
+      f.renders,
+      rendersBeforeSuccess,
+      "The calendar fade also finishes before refresh",
+    );
+    fade.resolve();
+    await confirm;
+    assert.equal(f.renders, rendersBeforeSuccess + 1);
+    assert.equal(f.feedback.length, noticesBeforeSuccess + 1);
+    assert.equal(f.view.busy, false);
+    assert.equal(timers.size, 0, "Clear the leave fallback after animation");
+
+    await render().button.props.onAction({ detail: 0 });
+    const interrupted =
+      render().modal.props.footer.props.children[1].props.onAction();
+    await new Promise(setImmediate);
+    assert.equal(render().modal.props.open, false);
+    assert.equal(f.view.busy, true);
+    runTimers(500);
+    runTimers(0);
+    await interrupted;
+    assert.equal(
+      f.renders,
+      rendersBeforeSuccess + 1,
+      "No full refresh for an already empty month",
+    );
+    assert.equal(
+      f.view.busy,
+      false,
+      "Refresh if the leave event is interrupted",
+    );
+    render().modal.props.afterOpenChange(false);
 
     await render().button.props.onAction({ detail: 1, pageX: 25, pageY: 50 });
     f.view.month = "2026-12";

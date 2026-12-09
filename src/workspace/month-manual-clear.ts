@@ -5,5 +5,10 @@ export const { state: monthManualClear, useSnapshot: useMonthManualClear } =
     month: "",
     disabled: true,
     busy: false,
-    clear: null as null | ((month: string) => Promise<boolean | void>),
+    clear: null as
+      | null
+      | ((
+          month: string,
+          beforeRefresh?: () => void | Promise<void>,
+        ) => Promise<boolean | void>),
   });

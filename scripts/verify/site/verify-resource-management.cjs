@@ -229,24 +229,23 @@ async function verifyBudgetAndReads() {
   ]);
   assert.equal(hits, 1, "foreground and preload share one download");
   assert.equal(writes, 1, "the shared download makes one backup attempt");
-  await assert.rejects(
-    reader.get("old.tar", null, { localOnly: true }),
-    /Local model unavailable/,
-  );
+  await cache.remove("old.tar", manifest.resources["old.tar"]);
   local = true;
   const { response, saved } = await reader.get("old.tar", null, {
-    localOnly: true,
+    cacheOnly: true,
   });
   assert.equal(await saved, true);
   assert.equal(await response.text(), "xxxxxx");
-  assert.equal(hits, 1, "local-only never fetches");
-  assert.equal(writes, 1, "local-only never writes");
-  await cache.dropCopies(["old.tar"]);
-  assert.equal(
-    await cache.match("old.tar", manifest.resources["old.tar"]),
-    undefined,
-  );
+  assert.equal(hits, 1, "a valid runtime copy avoids a download");
+  assert.equal(writes, 1, "reading a runtime copy does not rewrite it");
   assert(await cache.match("one.js", manifest.resources["one.js"]));
+  local = false;
+  const cachedRead = await reader.get("one.js", null, {
+    cacheOnly: true,
+    persist: false,
+  });
+  assert.equal(await cachedRead.saved, true);
+  assert.equal(writes, 1, "an atlas read does not enqueue a folder copy");
 
   const persistence = platform.WorkTimeResourceReader({
     manifest,
@@ -449,17 +448,28 @@ async function verifyScheduler() {
   );
   stop.get("b")();
   await tick();
-  assert.deepEqual(
-    started,
-    ["a", "b", "c", "model"],
-    "local-only models are excluded",
-  );
+  assert.deepEqual(started, ["a", "b", "c", "model"]);
   stop.get("model")();
   await tick();
-  assert.deepEqual(started, ["a", "b", "c", "model", "smallGame"]);
+  assert.deepEqual(
+    started,
+    ["a", "b", "c", "model", "local"],
+    "a legacy local-only choice does not block automatic downloads",
+  );
+  stop.get("local")();
+  await tick();
+  assert.deepEqual(started, ["a", "b", "c", "model", "local", "smallGame"]);
   stop.get("smallGame")();
   await tick();
-  assert.deepEqual(started, ["a", "b", "c", "model", "smallGame", "largeGame"]);
+  assert.deepEqual(started, [
+    "a",
+    "b",
+    "c",
+    "model",
+    "local",
+    "smallGame",
+    "largeGame",
+  ]);
   stop.get("largeGame")();
   await done;
 
@@ -500,7 +510,9 @@ async function verifyPublishedWorker() {
   const site = path.join(root, "_site");
   const handlers = new Map();
   const requestLog = [];
+  const oldPolicy = new Map();
   const fixture = "assets/vendor/overtime-ocr/PP-OCRv6_tiny_det.tar";
+  oldPolicy.set("worktime-resource-policy", [fixture]);
   const data = fs.readFileSync(path.join(site, fixture));
   let allowed = true;
   let corrupted = false;
@@ -569,6 +581,7 @@ async function verifyPublishedWorker() {
     location: new URL(scope),
     registration: { scope },
     addEventListener: (type, fn) => handlers.set(type, fn),
+    clients: { claim: async () => {} },
   };
   const cached = storage(undefined, (url) => {
     if (url.includes("/pocket-pet-media-1.15.3/resources/"))
@@ -598,6 +611,11 @@ async function verifyPublishedWorker() {
     setTimeout,
     clearTimeout,
     indexedDB: {
+      deleteDatabase(name) {
+        assert.equal(name, "worktime-resource-policy");
+        oldPolicy.delete(name);
+        return request(undefined);
+      },
       open: (name) =>
         request({
           transaction() {
@@ -607,7 +625,7 @@ async function verifyPublishedWorker() {
                   request(
                     name === "worktime-backup-folder"
                       ? { layoutVersion: 1, handle: folder }
-                      : [fixture],
+                      : oldPolicy.get(name),
                   ),
               }),
             };
@@ -631,6 +649,11 @@ async function verifyPublishedWorker() {
       if (id.endsWith("/pocket-pet-media-1.15.3.zip"))
         lookupsBeforePocketDownload ??= pocketEntryLookups;
       if (!online) throw Error("Offline");
+      if (id === fixture && input.headers.get("range") === "bytes=8-15")
+        return new Response(data.subarray(8, 16), {
+          status: 206,
+          headers: { "Content-Range": `bytes 8-15/${data.length}` },
+        });
       return new Response(fs.readFileSync(path.join(site, id)), {
         headers: {
           "Content-Type": /\.m?js$/.test(id)
@@ -662,12 +685,40 @@ async function verifyPublishedWorker() {
     await wait;
     return actual;
   }
-  const local = await fetchThroughWorker(fixture + "?source=local");
+  const local = await fetchThroughWorker(fixture);
   assert.equal((await local.blob()).size, data.length);
+  assert.deepEqual(requestLog, [], "a valid runtime copy is reused");
+  const managed = await cached.open("worktime-resources-v1");
+  const hashURL = (resource) => {
+    const url = new URL(resource.url, scope);
+    url.searchParams.set("sha256", resource.hash);
+    return url.href;
+  };
+  const modelKey = hashURL(self.WORKTIME_RESOURCES.resources[fixture]);
+  await managed.delete(modelKey);
+  corrupted = true;
+  const fallback = await fetchThroughWorker(fixture + "?source=local");
+  assert.deepEqual(Buffer.from(await fallback.arrayBuffer()), data);
+  assert.deepEqual(
+    requestLog,
+    [fixture],
+    "old pages can download a missing model",
+  );
+  corrupted = false;
+  allowed = false;
+  online = false;
   assert.equal(
-    (await fetchThroughWorker(fixture + "?source=local")).status,
+    (
+      await fetchThroughWorker(fixture, {
+        cache: "only-if-cached",
+        mode: "same-origin",
+      })
+    ).status,
     200,
   );
+  assert.deepEqual(requestLog, [fixture], "the cached model works offline");
+  allowed = true;
+  online = true;
   const partial = await fetchThroughWorker(fixture, {
     headers: { Range: "bytes=8-15" },
   });
@@ -680,37 +731,19 @@ async function verifyPublishedWorker() {
     Buffer.from(await partial.arrayBuffer()),
     data.subarray(8, 16),
   );
-  assert.equal(
-    (
-      await fetchThroughWorker(fixture, {
-        headers: { Range: `bytes=${data.length}-` },
-      })
-    ).status,
-    416,
+  assert.deepEqual(
+    requestLog.slice(1),
+    [fixture],
+    "range requests reach the host",
   );
   assert.equal((await fetchThroughWorker(fixture + "?v=unknown")).status, 200);
-  corrupted = true;
-  assert.equal((await fetchThroughWorker(fixture)).type, "error");
-  corrupted = false;
-  allowed = false;
-  assert.equal(
-    (await fetchThroughWorker(fixture + "?source=local")).type,
-    "error",
-  );
-  assert.equal(
-    (
-      await fetchThroughWorker(fixture + "?v=unknown", {
-        headers: { Range: "bytes=0-3" },
-      })
-    ).type,
-    "error",
-  );
-  assert.deepEqual(requestLog, []);
-  assert.deepEqual(
-    await cached.keys(),
-    [],
-    "local-only flow does not open a browser cache",
-  );
+  assert.ok(oldPolicy.has("worktime-resource-policy"));
+  let activation;
+  handlers.get("activate")({ waitUntil: (task) => (activation = task) });
+  await activation;
+  assert.equal(oldPolicy.size, 0, "activation removes the obsolete policy");
+  assert(await managed.match(modelKey), "activation preserves model caches");
+  requestLog.length = 0;
 
   const oldChunk = "workspace/assets/previous-edition-AbCdEf12.js";
   await (
@@ -791,6 +824,9 @@ async function verifyPublishedWorker() {
     false,
   );
   const firstAtlas = atlases[0][0];
+  const readAtlas = (read) => message({ action: "resources:atlas", read });
+  const beforeAtlasReads = requestLog.length;
+  assert.equal((await readAtlas(firstAtlas)).blob, undefined);
   const atlasKey = new URL(firstAtlas, scope);
   atlasKey.searchParams.set(
     "sha256",
@@ -805,6 +841,10 @@ async function verifyPublishedWorker() {
   for (let i = 16; i < atlases.length; i += 16)
     assert.equal((await storeAtlases(atlases.slice(i, i + 16))).ok, true);
   assert.equal((await storeAtlases([], atlasPack)).ok, true);
+  const { blob } = await readAtlas(firstAtlas);
+  assert.equal(blob.type, "image/png");
+  assert.deepEqual(await blob.arrayBuffer(), await atlases[0][1].arrayBuffer());
+  assert.equal(requestLog.length, beforeAtlasReads, "atlas reads stay offline");
   assert.equal((await fetchThroughWorker(firstAtlas)).status, 200);
 
   const pocket = self.WORKTIME_RESOURCES;
@@ -813,12 +853,6 @@ async function verifyPublishedWorker() {
   const sample = Object.values(pocket.resources).find(
     (spec) => spec.archive === zip && spec.entry === sampleName,
   );
-  const hashURL = (resource) => {
-    const url = new URL(resource.url, scope);
-    url.searchParams.set("sha256", resource.hash);
-    return url.href;
-  };
-  const managed = await cached.open("worktime-resources-v1");
   const legacy = await cached.open("worktime-pocket-pet-media");
   const mediaDirectory = "/game/pocket-pet/media/1.15.3/";
   let expansions = 0;
@@ -886,7 +920,7 @@ async function verifyPublishedWorker() {
         retry: true,
         locale: "zh-CN",
         history: historyId,
-        localModels: [fixture],
+        localModels: [fixture, folderModel, browserModel],
       },
       { id: "model-test" },
     );
@@ -919,7 +953,7 @@ async function verifyPublishedWorker() {
       undefined,
     );
     online = false;
-    const fromFolder = await fetchThroughWorker(folderModel + "?source=local");
+    const fromFolder = await fetchThroughWorker(folderModel);
     assert.equal((await fromFolder.blob()).size, resources[folderModel].bytes);
     assert.deepEqual(requestLog.slice(start), [historyId, folderModel]);
     online = true;
@@ -1069,7 +1103,7 @@ async function verify2048Launch() {
     await verify2048Launch();
   }
   console.log(
-    "Verified cache budget, local-only reads, and shared stage ordering" +
+    "Verified cache budget, automatic model reads, and shared stage ordering" +
       (unitOnly ? "." : ", plus the published manifest and worker routes."),
   );
 })().catch((error) => {

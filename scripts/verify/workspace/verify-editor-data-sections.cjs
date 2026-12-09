@@ -1381,12 +1381,7 @@ async function main() {
     "sidebar-modal-secondary-action",
   );
   const batchOrder = [
-    "batchPreview",
-    "batchModeLabel",
     "batchMode",
-    "batchSelectionCount",
-    "batchPreviewTime",
-    "batchPreviewStatus",
     "batchInputSection",
     "batchManualTitle",
     "batchStart",
@@ -1396,6 +1391,8 @@ async function main() {
     "batchFillStart",
     "batchCalcOvertime",
     "batchTimeTemplateList",
+    "batchSelectionCount",
+    "batchPreviewStatus",
     "batchSubmitContinue",
     "batchSave",
   ];
@@ -1407,22 +1404,22 @@ async function main() {
   }
   assert.doesNotMatch(
     batchForm,
-    /batch-toolbar|batchAutoSelect|batchClearSelection/,
+    /batch-toolbar|batchAutoSelect|batchClearSelection|batch-preview-card|id="batchPreview"/,
   );
   const batchHeading = batchForm.slice(
-    batchForm.indexOf('class="batch-preview-heading"'),
-    batchForm.indexOf('class="batch-preview-details"'),
+    0,
+    batchForm.indexOf('id="batchInputSection"'),
   );
-  assert.match(batchHeading, /<span id="batchModeLabel">batch\.method<\/span>/);
+  assert.doesNotMatch(batchHeading, />batch\.method</);
   assert.match(
     batchForm,
-    /class="batch-preview-details"><div role="status" aria-live="polite" aria-atomic="true"><span id="batchSelectionCount">/,
+    /id="batchSelectionCount" class="summary-number-accessible" role="status" aria-atomic="true"/,
   );
   const [batchModeControl] = batchHeading.match(
     /<div\b[^>]*id="batchMode"[^>]*>/,
   );
   assert.match(batchModeControl, /class="[^"]*toolbar-segmented/);
-  assert.match(batchModeControl, /aria-labelledby="batchModeLabel"/);
+  assert.match(batchModeControl, /aria-label="batch\.method"/);
   assert.match(batchModeControl, /aria-controls="batchInputSection"/);
   assert.match(batchHeading, /role="radiogroup"/);
   const modeItems = [
@@ -1490,15 +1487,24 @@ async function main() {
   );
   assert.equal(batchActionLayout["grid-template-columns"], "minmax(0, 1fr)");
   assert.equal(batchActionLayout["justify-items"], "end");
-  assert.equal(
-    batchRules.get("body .editor #batchPreview .batch-preview-heading")[
-      "grid-template-columns"
-    ],
-    "minmax(0, 1fr) minmax(0, 2fr)",
+  const batchInstruction = batchRules.get(
+    "body .editor #batchForm #batchPreviewStatus",
   );
+  assert.equal(batchInstruction.order, "-1");
+  assert.equal(batchInstruction["text-align"], "right");
   assert.equal(
-    batchRules.get("body .editor #batchPreview #batchMode")["justify-self"],
-    "end",
+    batchRules.get("body .editor #batchForm .batch-footer::before")[
+      "border-block-start"
+    ],
+    "1px solid var(--line)",
+  );
+  const batchSwitcher = batchRules.get("body .editor #batchForm #batchMode");
+  assert.equal(batchSwitcher.width, "100%");
+  assert.equal(batchSwitcher["min-height"], "var(--control-height)");
+  assert.equal(
+    batchRules.get("body .editor #batchForm #batchMode .ant-segmented-item")
+      .flex,
+    "1 1 0",
   );
   assert.equal(
     batchRules.get(
@@ -1846,16 +1852,6 @@ async function main() {
     "baseline",
   );
   assert.equal(
-    rules.get("body .editor .template-header-actions")[
-      "--template-header-height"
-    ],
-    "28px",
-  );
-  assert.equal(
-    rules.get("body .editor .template-header-actions .ant-btn").width,
-    "var(--template-header-width)",
-  );
-  assert.equal(
     rules.get(
       'body .editor .ant-btn.nextday-toggle:not([aria-pressed="true"]):not(:hover):not(:active)',
     ).background,
@@ -1968,10 +1964,14 @@ async function main() {
       rule.nodes.find((node) => node.type === "decl" && node.prop === prop)
         ?.value;
     const header = rule("body .editor .template-header-actions");
-    assert.equal(
-      normalize(value(header, "--template-header-width")),
-      "calc(var(--template-header-height)*1.414213562)",
-    );
+    assert.equal(value(header, "--template-header-button-size"), "28px");
+    assert.equal(value(header, "gap"), "4px");
+    const headerButton = rule("body .editor .template-header-actions .ant-btn");
+    for (const prop of ["width", "min-width", "height"])
+      assert.equal(
+        value(headerButton, prop),
+        "var(--template-header-button-size)",
+      );
     const fill = rule(
       "body .editor .time-template-chip > .template-fill.ant-btn",
     );

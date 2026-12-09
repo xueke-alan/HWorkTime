@@ -4,6 +4,13 @@
   font-display: swap;
 }
 
+body .editor .sidebar-app-padded.zoo-ranch-panel {
+  padding-block: 15px;
+  background: #9fc7cd url("../images/zoo-ranch/pasture.png") 0 0 / 100% 100%
+    no-repeat;
+  image-rendering: pixelated;
+}
+
 .zoo-ranch-pixel {
   --ranch-ink: #2b4133;
   --ranch-muted: #61563f;
@@ -19,10 +26,9 @@
   grid-template-rows: auto minmax(0, 1fr);
   container-type: inline-size;
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: #9fc7cd url("../images/zoo-ranch/pasture.png") 0 0 / 100% 100%
-    no-repeat;
   color: var(--ranch-ink);
   font: 13px / 17px var(--font-ui);
   image-rendering: pixelated;
@@ -30,22 +36,16 @@
 
 .zoo-ranch-topbar {
   display: grid;
-  grid-template-areas: "back tabs";
   grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
+  align-items: start;
   gap: 4px;
-  margin: 4px 5px 0;
+  margin: 0;
   padding: 1px 2px;
   border: 5px solid transparent;
   border-image: url("../images/zoo-ranch/bar.png") 5 fill;
 }
 
-.zoo-ranch-topbar > [data-ranch-back] {
-  grid-area: back;
-}
-
 .zoo-ranch-pixel-tabs {
-  grid-area: tabs;
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
@@ -59,13 +59,6 @@
 
 .zoo-ranch-topbar .zoo-ranch-button {
   height: 27px;
-}
-
-@container (max-width: 260px) {
-  .zoo-ranch-topbar {
-    grid-template-areas: "back tabs";
-    align-items: start;
-  }
 }
 
 .zoo-ranch-button,
@@ -119,7 +112,7 @@
   cursor: default;
 }
 
-.zoo-ranch-pixel button:not(.zoo-ranch-topbar *):focus-visible {
+.zoo-ranch-pixel button:focus-visible {
   outline: 1px solid #2d604c;
   outline-offset: 1px;
 }
@@ -174,45 +167,45 @@
   visibility: hidden;
 }
 
-.zoo-ranch-mini-screen,
+.zoo-ranch-screen,
 .zoo-ranch-scroll {
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: #64875b #e6cfa1;
 }
 
-.zoo-ranch-mini-screen {
+.zoo-ranch-screen {
   position: relative;
   min-height: 0;
-  margin: 6px 7px 5px;
+  margin: 0;
   padding: 3px 5px;
   border: 6px solid transparent;
   border-image: var(--ranch-frame) 6 fill;
 }
 
 @supports selector(::-webkit-scrollbar) {
-  :is(.zoo-ranch-mini-screen, .zoo-ranch-scroll) {
+  :is(.zoo-ranch-screen, .zoo-ranch-scroll) {
     scrollbar-width: auto;
     scrollbar-color: auto;
   }
 
-  :is(.zoo-ranch-mini-screen, .zoo-ranch-scroll)::-webkit-scrollbar {
+  :is(.zoo-ranch-screen, .zoo-ranch-scroll)::-webkit-scrollbar {
     width: 10px;
     height: 10px;
   }
 
-  :is(.zoo-ranch-mini-screen, .zoo-ranch-scroll)::-webkit-scrollbar-track,
-  :is(.zoo-ranch-mini-screen, .zoo-ranch-scroll)::-webkit-scrollbar-corner {
+  :is(.zoo-ranch-screen, .zoo-ranch-scroll)::-webkit-scrollbar-track,
+  :is(.zoo-ranch-screen, .zoo-ranch-scroll)::-webkit-scrollbar-corner {
     background: url("../images/zoo-ranch/scroll-track.png") 0 0;
   }
 
-  :is(.zoo-ranch-mini-screen, .zoo-ranch-scroll)::-webkit-scrollbar-thumb {
+  :is(.zoo-ranch-screen, .zoo-ranch-scroll)::-webkit-scrollbar-thumb {
     background: url("../images/zoo-ranch/scroll-thumb.png") 0 0;
   }
 }
 
-.zoo-ranch-mini-screen.is-pasture,
-.zoo-ranch-mini-screen.is-shop:has(
+.zoo-ranch-screen.is-pasture,
+.zoo-ranch-screen.is-shop:has(
     .zoo-ranch-shop-panel:not([hidden]) .zoo-ranch-shop-rules:not([hidden])
   ) {
   display: flex;
@@ -227,8 +220,8 @@
   border: 0;
 }
 
-.zoo-ranch-mini-screen.is-pasture .zoo-ranch-content,
-.zoo-ranch-mini-screen.is-shop:has(
+.zoo-ranch-screen.is-pasture .zoo-ranch-content,
+.zoo-ranch-screen.is-shop:has(
     .zoo-ranch-shop-panel:not([hidden]) .zoo-ranch-shop-rules:not([hidden])
   )
   .zoo-ranch-content {
@@ -421,8 +414,10 @@
 
 .zoo-ranch-roster-animal {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 4px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(38%, 114px)) auto;
+  align-items: stretch;
+  column-gap: 6px;
+  padding: 2px;
   margin-bottom: 3px;
 }
 
@@ -436,9 +431,29 @@
   cursor: pointer;
   display: grid;
   align-items: center;
-  grid-template-columns: 36px minmax(0, 1fr) minmax(0, min(46%, 112px));
-  gap: 4px;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 5px;
   text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.zoo-ranch-roster-identity {
+  min-width: 0;
+  line-height: 15px;
+}
+
+.zoo-ranch-roster-identity > strong {
+  display: block;
+}
+
+.zoo-ranch-roster-status {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 14px;
+  text-align: end;
   overflow-wrap: anywhere;
 }
 
@@ -477,7 +492,7 @@
   color: #71644e;
 }
 
-.zoo-ranch-roster-select[aria-pressed="true"]
+.zoo-ranch-roster-animal:has(.zoo-ranch-roster-select[aria-pressed="true"])
   .zoo-ranch-growth-next[data-stage="medium"] {
   color: #665b45;
 }
@@ -516,10 +531,20 @@
 }
 
 .zoo-ranch-roster-position {
-  align-self: center;
-  padding-inline: 2px;
   color: var(--ranch-muted);
-  font-size: 12px;
+  font-weight: 700;
+}
+
+.zoo-ranch-roster-status .zoo-ranch-roster-growth {
+  color: var(--ranch-muted);
+  text-align: inherit;
+}
+
+.zoo-ranch-roster-status .zoo-ranch-growth-time {
+  white-space: normal;
+}
+
+.zoo-ranch-roster-status .zoo-ranch-growth-time time {
   white-space: nowrap;
 }
 
@@ -930,11 +955,11 @@
   color: var(--ranch-ink);
 }
 
-.zoo-ranch-mini-screen.is-catalog {
+.zoo-ranch-screen.is-catalog {
   overflow: hidden;
 }
 
-.zoo-ranch-mini-screen.is-catalog .zoo-ranch-content {
+.zoo-ranch-screen.is-catalog .zoo-ranch-content {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   height: 100%;
@@ -1105,7 +1130,7 @@ button.zoo-ranch-catalog-tile:not(
   opacity: 0.48;
 }
 
-.zoo-ranch-mini-screen h3 {
+.zoo-ranch-screen h3 {
   margin: 3px 0 2px;
   font-size: 14px;
 }

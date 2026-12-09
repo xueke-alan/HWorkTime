@@ -243,7 +243,16 @@ body .work-body > .summary-sidebar {
   .wrap.work-layout {
     --work-layout-max-height: 1080px;
     --work-layout-block-inset: 1.285714rem;
+    --work-layout-top-clearance: 30px;
     height: min(100dvh, var(--work-layout-max-height));
     padding-block: var(--work-layout-block-inset);
+    /* Include the outer space from centering the height-capped shell. */
+    padding-block-start: max(
+      var(--work-layout-block-inset),
+      calc(
+        var(--work-layout-top-clearance) -
+          max(0px, (100dvh - var(--work-layout-max-height)) / 2)
+      )
+    );
   }
 }

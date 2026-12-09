@@ -21,6 +21,7 @@ export default function MonthManualClear() {
   } | null>(null);
   const open = !!request?.open && request.month === state.month;
   const panel = useRef<HTMLDivElement>(null);
+  const finishLeave = useRef<(() => void) | null>(null);
   const month = request?.month ?? state.month;
   const close = useCallback(() => {
     setRequest((current) =>
@@ -29,6 +30,22 @@ export default function MonthManualClear() {
         : current,
     );
   }, [request]);
+  useLayoutEffect(() => () => finishLeave.current?.(), []);
+  function closeBeforeRefresh() {
+    if (!panel.current) return close();
+    return new Promise<void>((resolve) => {
+      const finish = () => {
+        clearTimeout(deadline);
+        finishLeave.current = null;
+        // Let the modal finish its own cleanup before refreshing the workspace.
+        setTimeout(resolve, 0);
+      };
+      // A sidebar hidden during the leave may never dispatch animationend.
+      const deadline = setTimeout(finish, 500);
+      finishLeave.current = finish;
+      close();
+    });
+  }
   const cancel = () => {
     if (!state.busy) close();
   };
@@ -114,8 +131,10 @@ export default function MonthManualClear() {
         onCancel={cancel}
         afterOpenChange={(visible) => {
           if (!visible) {
-            if (!open)
+            if (!open) {
               setRequest((current) => (current === request ? null : current));
+              finishLeave.current?.();
+            }
             return;
           }
           if (!open) return;
@@ -151,7 +170,7 @@ export default function MonthManualClear() {
               wrap
               onAction={async () => {
                 if (!open || state.busy) return;
-                if (await state.clear?.(request.month)) close();
+                await state.clear?.(request.month, closeBeforeRefresh);
               }}
             >
               {t("editor.clearMonthConfirm")}

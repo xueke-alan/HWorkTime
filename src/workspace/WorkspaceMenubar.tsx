@@ -241,7 +241,8 @@ export default function WorkspaceMenubar() {
               disabled,
             }))}
             onChange={(view) => {
-              if (view) return WorkTimeApp.ui.selectWorkspaceView?.(view);
+              if (view && !viewControl.current?.inert)
+                return WorkTimeApp.ui.selectWorkspaceView?.(view);
             }}
           />
           <div
@@ -277,19 +278,21 @@ export default function WorkspaceMenubar() {
               <span className="workspace-action-divider" aria-hidden="true" />
             </div>
             <div className="workspace-permanent-actions">
-              <Btn
-                iconSize={20}
-                size="large"
-                id="restore"
-                data-action-hint="calendarHint.importBackup"
-                htmlType="button"
-                aria-label="导入备份文件"
-                data-hint-text="导入备份文件"
-                data-i18n-aria-label="backup.importFile"
-                data-i18n-hint-text="backup.importFile"
-                className="hw-button ui-button icon-only"
-                icon={<FloppyDiskIcon size="1em" />}
-              />
+              <div className="workspace-backup-action">
+                <Btn
+                  iconSize={20}
+                  size="large"
+                  id="restore"
+                  data-action-hint="calendarHint.importBackup"
+                  htmlType="button"
+                  aria-label="导入备份文件"
+                  data-hint-text="导入备份文件"
+                  data-i18n-aria-label="backup.importFile"
+                  data-i18n-hint-text="backup.importFile"
+                  className="hw-button ui-button icon-only"
+                  icon={<FloppyDiskIcon size="1em" />}
+                />
+              </div>
               <Btn
                 iconSize={20}
                 ref={settingsToggle}

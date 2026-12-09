@@ -18,6 +18,18 @@ WorkTimeApp.services.runtimeFolder = (() => {
   let migration = [];
   let onlineRoot = null;
   let onlineTask;
+  const initialDirectories = ["backups", "ebooks", "music", "game"];
+  const backupDirectories = [
+    "automatic",
+    "manual",
+    "automatic/day",
+    "automatic/hour",
+  ];
+  const initialPaths = [
+    ...initialDirectories,
+    ...backupDirectories.map((path) => "backups/" + path),
+  ];
+  const repairRoots = new WeakMap();
   const listeners = new Set();
   const channel =
     typeof BroadcastChannel === "function"
@@ -413,6 +425,113 @@ WorkTimeApp.services.runtimeFolder = (() => {
       return locked(() => configure(selected));
     });
   }
+  const repairError = (folderCode) =>
+    Object.assign(Error(folderCode), { folderCode });
+  async function repairRoot(expected) {
+    const saved = await readSaved().catch(() => {
+      throw repairError("storageFailed");
+    });
+    if (
+      !expected ||
+      !saved?.handle ||
+      saved.layoutVersion !== 1 ||
+      !(await expected.isSameEntry(saved.handle))
+    ) {
+      reloadPending = true;
+      throw repairError("sourceChanged");
+    }
+    if (
+      (await saved.handle.queryPermission({ mode: "readwrite" })) !== "granted"
+    )
+      throw repairError("permission");
+    return saved.handle;
+  }
+  function authorizeRepair() {
+    return run(async () => {
+      const expected = handle;
+      if (!expected || candidate || layoutVersion !== 1)
+        throw repairError("sourceChanged");
+      // Like the picker, request permission in the button's activation gesture.
+      if (
+        (await expected.requestPermission({ mode: "readwrite" })) !== "granted"
+      )
+        throw repairError("permission");
+      await locked(() => repairRoot(expected));
+    });
+  }
+  function scanRepair(options = {}) {
+    return run(async () => {
+      const expected = handle;
+      if (!expected || candidate || layoutVersion !== 1)
+        throw repairError("sourceChanged");
+      if ((await expected.queryPermission({ mode: "readwrite" })) !== "granted")
+        throw repairError("permission");
+      await WorkTimeApp.services.assets.script(
+        "assets/js/services/runtime-repair.js",
+      );
+      const repair = WorkTimeApp.services.runtimeRepair;
+      const [resources] = await Promise.all([
+        repair.catalog(options.signal),
+        WorkTimeApp.services.assets
+          .script("assets/js/games/pocket-pet-rules.js")
+          .catch(() => {}),
+      ]);
+      options.signal?.throwIfAborted();
+      const root = await locked(() => repairRoot(expected));
+      // Directory reads and hashing can take minutes. Keep the shared lock
+      // available for backups and resource reads while building the preview.
+      const plan = await repair.scan(root, resources, {
+        ...options,
+        directories: [...initialPaths, "english", "usage"],
+      });
+      await locked(() => repairRoot(expected));
+      options.signal?.throwIfAborted();
+      const preview = {
+        paths: plan.tasks.flatMap((task) =>
+          (task.items || [task]).map(({ path }) => ({ path, kind: task.kind })),
+        ),
+        issues: plan.issues,
+        bytes: plan.bytes,
+      };
+      repairRoots.set(preview, { expected, plan });
+      return preview;
+    });
+  }
+  async function repairFolder(preview, options = {}) {
+    let refreshLibraries = false;
+    const result = await run(async () => {
+      const entry = repairRoots.get(preview);
+      if (!entry) throw repairError("sourceChanged");
+      repairRoots.delete(preview);
+      const access = (action) =>
+        locked(async () => action(await repairRoot(entry.expected)));
+      const result = await WorkTimeApp.services.runtimeRepair.apply(
+        entry.plan,
+        access,
+        options,
+      );
+      if (result.stopped === "permission") status = "permission";
+      else if (!result.stopped) {
+        const hasDirectoryFailure = result.issues.some(({ path }) =>
+          initialPaths.includes(path),
+        );
+        if (
+          status !== "available" &&
+          !result.cancelled &&
+          !hasDirectoryFailure
+        ) {
+          await refreshPermission();
+          if (status === "available") detail = progress = "";
+        }
+        refreshLibraries = result.repaired.some(
+          (path) => path === "ebooks" || path === "music",
+        );
+      }
+      return result;
+    });
+    if (refreshLibraries) changed();
+    return result;
+  }
   function write(name, text, { kind } = {}) {
     if (!["day", "hour", "manual"].includes(kind))
       return Promise.reject(Error("Invalid backup kind"));
@@ -498,12 +617,7 @@ WorkTimeApp.services.runtimeFolder = (() => {
   }
   async function prepareBackups(backups, selectedPath) {
     const directories = new Map([["", backups]]);
-    for (const path of [
-      "automatic",
-      "manual",
-      "automatic/day",
-      "automatic/hour",
-    ]) {
+    for (const path of backupDirectories) {
       const slash = path.lastIndexOf("/");
       const parent = slash < 0 ? "" : path.slice(0, slash);
       try {
@@ -546,7 +660,7 @@ WorkTimeApp.services.runtimeFolder = (() => {
     status = "initializing";
     detail = "";
     notify();
-    for (const name of ["backups", "ebooks", "music", "game"]) {
+    for (const name of initialDirectories) {
       progress = name;
       notify();
       try {
@@ -796,6 +910,9 @@ WorkTimeApp.services.runtimeFolder = (() => {
     choose,
     pickReplacement,
     changeFolder,
+    authorizeRepair,
+    scanRepair,
+    repairFolder,
     reset,
     authorize,
     write,
@@ -809,6 +926,7 @@ WorkTimeApp.services.runtimeFolder = (() => {
       return {
         name: (handle || candidate)?.name || "",
         pendingName: candidate?.name || "",
+        canRepair: !!handle && !candidate && layoutVersion === 1,
         status,
         busy: busy || imports > 0,
         supported: supported(),

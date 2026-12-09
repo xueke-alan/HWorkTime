@@ -1,6 +1,6 @@
 "use strict";
 
-/** Shared by tools that can move between the footer and the right sidebar. */
+/** Owns application views in the footer and the right sidebar. */
 WorkTimeApp.ui.createSidebarApps = function ({
   editor,
   area,
@@ -47,9 +47,12 @@ WorkTimeApp.ui.createSidebarApps = function ({
     movement?.cancel();
   }
   function cancel() {
-    pending?.abandon();
+    const task = pending;
     pending = undefined;
+    task?.abandon();
     stopMotion();
+    if (task?.app.tab && task.mode === "sidebar" && current() !== task.app.id)
+      WorkTimeApp.ui.rightSidebarMotion?.finish();
   }
   function capture(app, root) {
     const anchors = [];
@@ -279,10 +282,44 @@ WorkTimeApp.ui.createSidebarApps = function ({
     }
   }
 
+  function focusView(task, root) {
+    const focused = document.activeElement;
+    if (
+      !task.focus ||
+      (focused &&
+        focused !== document.body &&
+        focused !== task.focusOrigin &&
+        !task.app.mini?.contains(focused) &&
+        !task.app.panel.contains(focused))
+    )
+      return;
+    const target =
+      task.app.view.focusTarget?.(task.mode) ??
+      root.querySelector("button[data-sidebar-app-expand]") ??
+      root;
+    if (target.tabIndex < 0 && !target.hasAttribute("tabindex"))
+      target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+  }
+  async function transitionDirect(task, options, valid) {
+    const { app } = task;
+    const result = await show(app.id, true, options.instant, {
+      tab: app.tab,
+      panel: app.panel,
+      valid,
+      mount() {
+        if (valid() && current() === app.id) app.view.mount("sidebar", valid);
+      },
+    });
+    if (result === false || !valid() || current() !== app.id) return false;
+    focusView(task, app.panel);
+    return true;
+  }
   async function transition(task, options, start) {
     const { app, mode } = task;
     const view = app.view;
     const valid = () => pending === task && (view.valid?.() ?? true);
+    if (app.tab) return transitionDirect(task, options, valid);
     const wasActive = current() === app.id;
     const changed = (mode !== app.mode || !!start) && wasActive;
     const expanding = mode === "sidebar";
@@ -331,29 +368,16 @@ WorkTimeApp.ui.createSidebarApps = function ({
     }
     task.motion?.cancel();
     if (!valid() || current() !== app.id) return false;
-    const focused = document.activeElement;
-    if (
-      task.focus &&
-      (!focused ||
-        focused === document.body ||
-        focused === task.focusOrigin ||
-        app.mini.contains(focused) ||
-        app.panel.contains(focused))
-    ) {
-      const root = expanding ? app.panel : app.mini;
-      const target =
-        view.focusTarget?.(mode) ??
-        root.querySelector("button[data-sidebar-app-expand]") ??
-        root;
-      if (target.tabIndex < 0 && !target.hasAttribute("tabindex"))
-        target.tabIndex = -1;
-      target.focus({ preventScroll: true });
-    }
+    focusView(task, expanding ? app.panel : app.mini);
     return true;
   }
   function request(id, mode, options = {}) {
     const app = apps.get(id);
-    if (!app?.view || !(app.view.valid?.() ?? true))
+    if (
+      !app?.view ||
+      (app.tab && mode !== "sidebar") ||
+      !(app.view.valid?.() ?? true)
+    )
       return Promise.resolve(false);
     if (pending?.app === app && pending.mode === mode && !options.settings) {
       if (options.focus === false) pending.focus = false;
@@ -388,7 +412,7 @@ WorkTimeApp.ui.createSidebarApps = function ({
     });
     return task.promise;
   }
-  function createSlot(parent, id, className, attribute, tool) {
+  function createSlot(parent, id, className, attribute, tool, tab = "tools") {
     const slot = document.createElement("section");
     slot.setAttribute("id", id);
     slot.className = className ?? "";
@@ -396,27 +420,31 @@ WorkTimeApp.ui.createSidebarApps = function ({
     slot.tabIndex = -1;
     slot.dataset[attribute] = tool;
     slot.setAttribute("role", "tabpanel");
-    slot.setAttribute("aria-labelledby", "date-tab-tools");
+    slot.setAttribute("aria-labelledby", "date-tab-" + tab);
     parent.append(slot);
     return slot;
   }
   // Slots exist at startup. Only the owning feature installs its content hooks.
   for (const [id, config] of Object.entries(slots)) {
-    const mini = createSlot(
-      area,
-      config.mini,
-      config.miniClass,
-      "sidebarAppMini",
-      id,
-    );
+    const mini =
+      config.mini &&
+      createSlot(area, config.mini, config.miniClass, "sidebarAppMini", id);
     const panel = createSlot(
       content,
       config.panel,
       config.panelClass,
       "sidebarApp",
       id,
+      config.tab,
     );
-    const app = { id, mini, panel, mode: "mini" };
+    if (!mini) panel.setAttribute("data-sidebar-direct", "");
+    const app = {
+      id,
+      mini,
+      panel,
+      tab: config.tab,
+      mode: mini ? "mini" : "sidebar",
+    };
     apps.set(id, app);
     app.handle = {
       mini,
@@ -448,10 +476,23 @@ WorkTimeApp.ui.createSidebarApps = function ({
       close(options = {}) {
         this.cancel();
         const root = app.mode === "sidebar" ? panel : mini;
-        return hide(id, {
-          focus: root.contains(document.activeElement),
-          ...options,
-        });
+        return hide(
+          id,
+          {
+            focus:
+              root.contains(document.activeElement) ||
+              (app.tab &&
+                editor
+                  .querySelector("#sidebarHeader")
+                  ?.contains(document.activeElement)),
+            ...options,
+          },
+          app.tab && {
+            tab: app.tab,
+            panel,
+            focusReturn: app.view?.focusReturn,
+          },
+        );
       },
       attach(view) {
         app.detach?.();
@@ -465,10 +506,11 @@ WorkTimeApp.ui.createSidebarApps = function ({
             attributeFilter: ["class"],
           });
           for (const slot of [mini, panel])
-            observer.observe(slot, {
-              attributes: true,
-              attributeFilter: ["hidden"],
-            });
+            if (slot)
+              observer.observe(slot, {
+                attributes: true,
+                attributeFilter: ["hidden"],
+              });
         }
         app.detach = () => {
           if (app.view !== view) return;
@@ -486,7 +528,9 @@ WorkTimeApp.ui.createSidebarApps = function ({
     ids: [...apps.keys()],
     controls: [
       "toolsPanel",
-      ...[...apps.values()].flatMap((app) => [app.mini.id, app.panel.id]),
+      ...[...apps.values()]
+        .filter((app) => !app.tab)
+        .flatMap((app) => [app.mini.id, app.panel.id]),
     ].join(" "),
     cancel() {
       tabAfterCollapse = undefined;
@@ -538,7 +582,7 @@ WorkTimeApp.ui.createSidebarApps = function ({
       if (!trigger || event.defaultPrevented || trigger.disabled || area.inert)
         return;
       const app = apps.get(trigger.dataset.sidebarAppExpand);
-      if (app?.handle.activeMode === "mini" && app.mini.contains(trigger))
+      if (app?.handle.activeMode === "mini" && app.mini?.contains(trigger))
         return request(app.id, "sidebar");
     },
     expandFromSettings(id) {
@@ -570,10 +614,15 @@ WorkTimeApp.ui.createSidebarApps = function ({
       return expanded()?.panel;
     },
     get opening() {
-      return pending?.mode === "sidebar" && pending.app.mode !== "sidebar";
+      return (
+        pending?.mode === "sidebar" &&
+        (pending.app.mode !== "sidebar" ||
+          (pending.app.tab && current() !== pending.app.id))
+      );
     },
     get visiblePanel() {
-      return !inDrawer() && !covered() && expanded()?.panel;
+      if (inDrawer() || covered()) return undefined;
+      return expanded()?.panel;
     },
     collapse(options) {
       if (this.opening) {
@@ -581,7 +630,10 @@ WorkTimeApp.ui.createSidebarApps = function ({
         return Promise.resolve(true);
       }
       const app = expanded();
-      return app ? request(app.id, "mini", options) : Promise.resolve(false);
+      if (!app) return Promise.resolve(false);
+      return app.tab
+        ? app.handle.close(options)
+        : request(app.id, "mini", options);
     },
     onLeftClick(event) {
       if (
@@ -607,7 +659,7 @@ WorkTimeApp.ui.createSidebarApps = function ({
         const sidebar = active && app.mode === "sidebar";
         const mini = active && app.mode === "mini";
         if (app.panel.hidden === sidebar) app.panel.hidden = !sidebar;
-        if (app.mini.hidden === mini) app.mini.hidden = !mini;
+        if (app.mini && app.mini.hidden === mini) app.mini.hidden = !mini;
       }
     },
   };

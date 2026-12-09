@@ -652,6 +652,33 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     model.yearMode = false;
     model.analysisMode = false;
   }
+  function transitionYearView(target) {
+    if (resettingBatch || model.batchMode || model.schedulePreview) return;
+    return transitionPage({
+      direction: target ? 1 : -1,
+      sidebarTransition: true,
+      rightPage: target ? "yearAnalysisSidebar" : "dayEditor",
+      yearTitle: model.analysisMode ? undefined : target,
+      update() {
+        model.analysisMode = false;
+        if (!target) {
+          model.yearMode = false;
+          model.month = model.returnMonth;
+        } else {
+          model.yearMode = true;
+          model.viewYear = Number(model.month.slice(0, 4));
+          model.yearViewMode = "heatmap";
+          model.returnMonth = model.month;
+          model.batchMode = false;
+          model.batchDays.clear();
+          model.batchAnchor = null;
+        }
+        // Reveal only the destination sidebar when the page commits.
+        actions.closeSettings({ animate: false });
+      },
+      onComplete: () => actions.prepareNeighboringYears(),
+    });
+  }
   function highlightToday() {
     stopTodayAttention();
     const card = $("calendar").querySelector(
@@ -1499,8 +1526,6 @@ WorkTimeApp.ui.createNavigationController = function (options) {
   const batchText = (key, values = {}) =>
     WorkTimeApp.i18n.t("batch." + key, values);
   const averageBatchMode = () => model.batchInput?.mode === "overtime";
-  const defaultBatchCutoff = () =>
-    WorkTimeApp.domain.batch.defaultAverageCutoff(model.month, model.today);
   function clearBatchTimeInputs() {
     WorkTimeApp.ui.workspaceViews.setTimeValue($("batchStart"), "");
     WorkTimeApp.ui.workspaceViews.setTimeValue($("batchEnd"), "");
@@ -1556,16 +1581,19 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     const batch = WorkTimeApp.domain.batch;
     const state = model.state;
     const overtime = averageBatchMode();
-    if (overtime && !canSelectBatchDate(model.batchCutoff))
-      model.batchCutoff = defaultBatchCutoff();
+    if (overtime)
+      model.batchCutoff = batch.resolveAverageCutoff(
+        state,
+        model.month,
+        model.today,
+        model.batchCutoff,
+      );
     const cutoff = model.batchCutoff;
     const dates = overtime
       ? batch.averageBatchDays(state, model.month, cutoff)
       : [...model.batchDays].filter(canSelectBatchDate);
     let operations = [];
     let candidate = state;
-    let expectedAverage = null;
-    let record = null;
     let issue = "";
     if (overtime) {
       model.batchDays = new Set(dates);
@@ -1574,7 +1602,8 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       const hours = Number(input.value);
       if (!state.settings.configured)
         issue = WorkTimeApp.i18n.t("copy.99d09d1bd5");
-      else if (!dates.length) issue = batchText("averageNoMissing");
+      else if (!dates.length || (!fillStart && !input.value.trim()))
+        issue = batchText("chooseCutoff");
       else if (C.timeMin(fillStart) === null) issue = batchText("needStart");
       else if (
         !input.value.trim() ||
@@ -1594,7 +1623,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         );
         if (planned) {
           const preview = batch.applyBatchOperations(state, planned);
-          expectedAverage = C.cumulativeAverageOvertime(
+          const expectedAverage = C.cumulativeAverageOvertime(
             preview,
             model.month + "-01",
             cutoff,
@@ -1610,7 +1639,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       $("batchSchedule").textContent = WorkTimeApp.ui.scheduleDescription(
         C.scheduleForDate(state, model.selected),
       );
-      record = {
+      const record = {
         start: $("batchStart").value,
         end: $("batchEnd").value,
         nextDay: $("batchNext").checked,
@@ -1634,62 +1663,8 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       base: state,
       state: candidate,
     };
-    const status = $("batchPreviewStatus");
-    const line = (tag, text, className = "") => {
-      const element = WorkTimeApp.ui.native.createElement(tag);
-      element.className = className;
-      element.textContent = text;
-      return element;
-    };
-    status.replaceChildren();
-    status.removeAttribute("data-hint-text");
-    const previewTime = $("batchPreviewTime");
-    previewTime.textContent = "";
-    if (!overtime && !dates.length)
-      status.append(line("p", batchText("chooseDates")));
-    else if (issue) status.append(line("p", issue));
-    else {
-      const counts = { added: 0, completed: 0, replaced: 0 };
-      for (const date of dates) {
-        const day = state.days[date];
-        const previous = C.effectiveRecord(day, true);
-        if (C.complete(previous)) counts.replaced++;
-        else if (
-          (previous && (previous.start || previous.end)) ||
-          day?.draft?.start ||
-          day?.draft?.end
-        )
-          counts.completed++;
-        else counts.added++;
-      }
-      if (overtime)
-        status.append(
-          line(
-            "p",
-            batchText("averageResult", {
-              average: WorkTimeApp.i18n.duration(expectedAverage),
-            }),
-            "batch-average-result",
-          ),
-        );
-      else
-        previewTime.textContent =
-          record.start +
-          " – " +
-          record.end +
-          (record.nextDay ? " · " + batchText("nextDay") : "");
-      const summary = line("p", "", "batch-preview-counts");
-      for (const key of overtime
-        ? ["added", "completed"]
-        : ["added", "completed", "replaced"]) {
-        const item = line("span", "");
-        item.append(line("span", batchText("count" + key)));
-        item.append(line("b", String(counts[key])));
-        summary.append(item);
-      }
-      status.append(summary);
-      status.dataset.hintText = batchText("previewNote");
-    }
+    $("batchPreviewStatus").textContent =
+      !overtime && !dates.length ? batchText("chooseDates") : issue;
     actions.renderStats();
     actions.renderCalendar();
   }
@@ -1709,11 +1684,8 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     )
       return;
     refreshBatchPreview();
-    const { canSubmit, issue, operations, dates } = model.batchDraft;
-    if (!canSubmit) {
-      $("batchError").textContent = issue || batchText("chooseDates");
-      return;
-    }
+    const { canSubmit, operations, dates } = model.batchDraft;
+    if (!canSubmit) return;
     stopBatchSweep();
     model.batchSaving = resettingBatch = true;
     // Queued segmented clicks belong to the draft being submitted.
@@ -1802,17 +1774,21 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         },
         true,
       );
-    for (const id of [
-      "batchStart",
-      "batchEnd",
-      "batchFillStart",
-      "batchCalcOvertime",
-    ])
+    const refreshBatchInput = () => {
+      $("batchError").textContent = "";
+      refreshBatchPreview();
+    };
+    for (const id of ["batchStart", "batchEnd", "batchFillStart"])
       for (const type of ["input", "change"])
-        events.listen($(id), type, () => {
-          $("batchError").textContent = "";
-          refreshBatchPreview();
+        events.listen($(id), type, refreshBatchInput);
+    for (const type of ["input", "change"])
+      events.listen($("batchCalcOvertime"), type, () => {
+        // The calendar renderer flushes React work. Let InputNumber accept
+        // the native edit before that flush can restore its previous value.
+        queueMicrotask(() => {
+          if (bound) refreshBatchInput();
         });
+      });
     events.listen(
       $("batchCalcOvertime"),
       "wheel",
@@ -2012,7 +1988,11 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         if (averageBatchMode()) {
           if (
             k === model.batchCutoff ||
-            (!canSelectBatchDate(k) && k !== defaultBatchCutoff())
+            !WorkTimeApp.domain.batch.canSelectAverageCutoff(
+              model.state,
+              model.month,
+              k,
+            )
           )
             return;
           model.batchCutoff = k;
@@ -2045,36 +2025,12 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       }
     });
     events.handler($("monthTitle"), "onclick", () => {
-      if (resettingBatch || model.batchMode || model.schedulePreview) return;
       const target = !(
         attendanceRequest?.targetYearMode ??
         attendanceTransition?.targetYearMode ??
         model.yearMode
       );
-      return transitionPage({
-        direction: target ? 1 : -1,
-        sidebarTransition: true,
-        rightPage: target ? "yearAnalysisSidebar" : "dayEditor",
-        yearTitle: model.analysisMode ? undefined : target,
-        update() {
-          model.analysisMode = false;
-          if (!target) {
-            model.yearMode = false;
-            model.month = model.returnMonth;
-          } else {
-            model.yearMode = true;
-            model.viewYear = Number(model.month.slice(0, 4));
-            model.yearViewMode = "heatmap";
-            model.returnMonth = model.month;
-            model.batchMode = false;
-            model.batchDays.clear();
-            model.batchAnchor = null;
-          }
-          // Reveal only the destination sidebar when the page commits.
-          actions.closeSettings({ animate: false });
-        },
-        onComplete: () => actions.prepareNeighboringYears(),
-      });
+      return transitionYearView(target);
     });
     events.listen($("yearCalendar"), "keydown", (e) => {
       const button = e.target.closest("[data-year-date]");
@@ -2216,6 +2172,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     updateBatchNextToggle,
     refreshBatchPreview,
     transitionAnalysis,
+    transitionYearView,
     showAttendanceMonth,
     transitionPage,
     animateCalendarNavigation: animateMonth,

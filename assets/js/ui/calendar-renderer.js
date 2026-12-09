@@ -35,6 +35,129 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
     ".record-source-dot.manual",
   ];
   const revealSelectors = [...dataSelectors, ...sourceSelectors, ".daykind"];
+  // Batch exits only freeze the calendar's clocks, figures, tags and icons.
+  // Keep their visible layout and paint without reading every CSS longhand
+  // for each digit and SVG layer across the month.
+  const batchPaint = [
+    "display",
+    "visibility",
+    "position",
+    "top",
+    "right",
+    "bottom",
+    "left",
+    "box-sizing",
+    "width",
+    "height",
+    "min-width",
+    "min-height",
+    "max-width",
+    "max-height",
+    "aspect-ratio",
+    "margin",
+    "padding",
+    "overflow-x",
+    "overflow-y",
+    "vertical-align",
+    "flex",
+    "flex-flow",
+    "order",
+    "align-items",
+    "align-self",
+    "justify-content",
+    "justify-self",
+    "grid-template",
+    "grid-area",
+    "gap",
+    "color",
+    "font-family",
+    "font-size",
+    "font-weight",
+    "font-style",
+    "font-stretch",
+    "font-variant-numeric",
+    "font-feature-settings",
+    "line-height",
+    "letter-spacing",
+    "white-space",
+    "text-align",
+    "text-overflow",
+    "text-decoration",
+    "text-shadow",
+    "direction",
+    "unicode-bidi",
+    "background",
+    "box-shadow",
+    "border-top",
+    "border-right",
+    "border-bottom",
+    "border-left",
+    "border-radius",
+    "appearance",
+    "opacity",
+    "z-index",
+    "clip-path",
+    "transform",
+    "transform-origin",
+    "translate",
+    "rotate",
+    "scale",
+    "filter",
+    "content",
+  ];
+  const batchIconPaint = [
+    "display",
+    "visibility",
+    "position",
+    "top",
+    "right",
+    "bottom",
+    "left",
+    "width",
+    "height",
+    "margin",
+    "vertical-align",
+    "flex",
+    "overflow",
+    "opacity",
+    "z-index",
+    "transform",
+    "transform-origin",
+    "translate",
+    "rotate",
+    "scale",
+    "clip-path",
+    "filter",
+    "color",
+    "fill",
+    "fill-opacity",
+    "fill-rule",
+    "stroke",
+    "stroke-opacity",
+    "stroke-width",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "stroke-dasharray",
+    "stroke-dashoffset",
+    "paint-order",
+    "x",
+    "y",
+    "--calendar-trend-stroke",
+    "--date-marker-background",
+  ];
+  const batchMarkerPaint = [
+    "display",
+    "visibility",
+    "width",
+    "height",
+    "overflow",
+    "border-radius",
+    "color",
+    "opacity",
+    "transform",
+    "transform-origin",
+    "scale",
+  ];
   const hasData = (field) =>
     !!field && (!!field.textContent.trim() || field.children.length > 0);
   function clearTimeTransitions(container) {
@@ -47,31 +170,29 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
     active.element.remove();
     active.handle.cancel();
   }
-  function dataSnapshot(card, field) {
-    const bounds = field.getBoundingClientRect(),
-      parent = card.getBoundingClientRect(),
-      style = getComputedStyle(field);
+  function freezePaint(clone, computed, overrides = "", properties = computed) {
+    // Apply the resolved declarations in one write. Repeated CSSOM mutations
+    // make whole-month snapshots expensive even while the clones are detached.
+    let css = "";
+    for (const property of properties) {
+      const value = computed.getPropertyValue(property);
+      if (value) css += `${property}:${value};`;
+    }
+    clone.setAttribute("style", css + overrides);
+  }
+  function dataSnapshot(
+    card,
+    field,
+    {
+      style = getComputedStyle(field),
+      cardBounds = card.getBoundingClientRect(),
+      batch = false,
+    } = {},
+  ) {
+    const bounds = field.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return null;
-    const ghost = document.createElement("div"),
-      copy = field.cloneNode(true),
-      originals = [field, ...field.querySelectorAll("*")],
-      copies = [copy, ...copy.querySelectorAll("*")];
-    originals.forEach((original, index) => {
-      const computed = getComputedStyle(original),
-        clone = copies[index];
-      for (const property of computed)
-        clone.style.setProperty(property, computed.getPropertyValue(property));
-      // Frozen paint must not participate in reconciliation, number rolling,
-      // tooltips or CSS rules which depend on the newly reset card's classes.
-      for (const attribute of [...clone.attributes])
-        if (
-          ["id", "class", "tabindex", "role"].includes(attribute.name) ||
-          /^(?:data-|aria-|on)/.test(attribute.name)
-        )
-          clone.removeAttribute(attribute.name);
-      clone.style.animation = "none";
-      clone.style.transition = "none";
-    });
+    const batchMarker =
+      batch && field.matches(".batch-date-checkbox, .batch-date-cutoff");
     // Keep the untransformed viewport and its painted transform. Replacing a
     // 16px SVG scaled to 12px with a new 12px SVG changes its internal layout.
     // Anchor that viewport by its transformed corner bounds, including the
@@ -120,25 +241,40 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
           ([x, y]) => b * (x - originX) + d * (y - originY) + f + originY,
         ),
       );
-    Object.assign(copy.style, {
-      position: "absolute",
-      inset: "auto",
-      left: -left + "px",
-      top: -top + "px",
-      width: width + "px",
-      height: height + "px",
-      minWidth: "0",
-      maxWidth: "none",
-      margin: "0",
-      opacity: "1",
+    const ghost = document.createElement("div"),
+      copy = field.cloneNode(true),
+      originals = [field, ...field.querySelectorAll("*")],
+      copies = [copy, ...copy.querySelectorAll("*")];
+    originals.forEach((original, index) => {
+      const clone = copies[index];
+      // Keep frozen paint out of reconciliation, number rolling and tooltips.
+      for (const attribute of [...clone.attributes])
+        if (
+          ["id", "class", "tabindex", "role"].includes(attribute.name) ||
+          /^(?:data-|aria-|on)/.test(attribute.name)
+        )
+          clone.removeAttribute(attribute.name);
+      const position =
+        index === 0
+          ? `position:absolute;inset:auto;left:${-left}px;top:${-top}px;width:${width}px;height:${height}px;min-width:0;max-width:none;margin:0;opacity:1;`
+          : "";
+      const properties = batchMarker
+        ? batchMarkerPaint
+        : batch &&
+          (clone.namespaceURI?.endsWith("/svg") ? batchIconPaint : batchPaint);
+      freezePaint(
+        clone,
+        index === 0 ? style : getComputedStyle(original),
+        "animation:none;transition:none;" + position,
+        properties || undefined,
+      );
     });
     // The average's separator belongs to its departing drawing as well.
-    for (const pseudo of ["::before", "::after"]) {
+    for (const pseudo of batchMarker ? [] : ["::before", "::after"]) {
       const computed = getComputedStyle(field, pseudo);
       if (["none", "normal", undefined].includes(computed.content)) continue;
       const layer = document.createElement("span");
-      for (const property of computed)
-        layer.style.setProperty(property, computed.getPropertyValue(property));
+      freezePaint(layer, computed, "", batch ? batchPaint : undefined);
       copy.append(layer);
     }
     ghost.className = "calendar-day-content-outgoing";
@@ -146,11 +282,11 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
     ghost.inert = true;
     Object.assign(ghost.style, {
       position: "absolute",
-      left: bounds.left - parent.left - card.clientLeft + "px",
-      top: bounds.top - parent.top - card.clientTop + "px",
+      left: bounds.left - cardBounds.left - card.clientLeft + "px",
+      top: bounds.top - cardBounds.top - card.clientTop + "px",
       width: bounds.width + "px",
       height: bounds.height + "px",
-      opacity: getComputedStyle(field).opacity,
+      opacity: style.opacity,
       pointerEvents: "none",
     });
     ghost.append(copy);
@@ -171,11 +307,11 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
     for (const fade of batchFades) stopBatchFade(fade);
   }
 
-  function prepareBatchFades(candidates, entering) {
+  function prepareBatchFades(candidates, { entering, previewChanged = true }) {
     finishBatchFades();
     const selectors = [".date-markers", ".overtime-application-trigger"];
     const oldCards = new Map();
-    if (!entering && calendarMarkup) {
+    if (!entering && previewChanged && calendarMarkup) {
       const template = document.createElement("template");
       template.innerHTML = calendarMarkup;
       for (const card of template.content.children)
@@ -193,17 +329,32 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
       const date = candidate.dataset.date;
       const card = date && calendarNodes.get("DIV:" + date)?.element;
       if (!card) continue;
+      let cardBounds;
       for (const selector of selectors) {
         const field = card.querySelector(selector);
         const old = (oldCards.get(date) || card).querySelector(selector);
         const next = candidate.querySelector(selector);
         if (old?.innerHTML === next?.innerHTML) continue;
-        let opacity = 1;
-        for (let part = field; part && part !== card; part = part.parentElement)
-          opacity *= Number(getComputedStyle(part).opacity);
-        const outgoing =
-          hasData(field) && opacity > 0 && dataSnapshot(card, field);
-        if (outgoing) outgoing.style.opacity = String(opacity);
+        let outgoing;
+        if (hasData(field)) {
+          const style = getComputedStyle(field);
+          let opacity = Number(style.opacity);
+          for (
+            let part = field.parentElement;
+            part !== card;
+            part = part.parentElement
+          )
+            opacity *= Number(getComputedStyle(part).opacity);
+          if (opacity > 0) {
+            cardBounds ??= card.getBoundingClientRect();
+            outgoing = dataSnapshot(card, field, {
+              style,
+              cardBounds,
+              batch: true,
+            });
+            if (outgoing) outgoing.style.opacity = String(opacity);
+          }
+        }
         const incoming =
           hasData(next) && !next.classList.contains("batch-date-checkbox");
         if (outgoing || incoming)
@@ -224,13 +375,28 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
       batchFades.add(fade);
       void handle.finished.then(() => stopBatchFade(fade));
     };
-    for (const { card, selector, outgoing, incoming } of layers) {
+    const outgoingCards = new Map();
+    for (const { card, outgoing } of layers) {
       if (outgoing) {
-        const opacity = Number(outgoing.style.opacity);
-        outgoing.style.opacity = "0";
-        card.append(outgoing);
-        animate(outgoing, [{ opacity }, { opacity: 0 }], outgoing);
+        let group = outgoingCards.get(card);
+        if (!group) {
+          group = document.createElement("div");
+          group.className = "calendar-day-content-outgoing";
+          group.setAttribute("aria-hidden", "true");
+          group.inert = true;
+          group.style.inset = "0";
+          group.style.opacity = "0";
+          outgoingCards.set(card, group);
+        }
+        outgoing.className = "";
+        group.append(outgoing);
       }
+    }
+    for (const [card, group] of outgoingCards) {
+      card.append(group);
+      animate(group, [{ opacity: 1 }, { opacity: 0 }], group);
+    }
+    for (const { card, selector, incoming } of layers) {
       const field = incoming && card.querySelector(selector);
       if (field) animate(field, [{ opacity: 0 }, {}]);
     }
@@ -712,7 +878,7 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
     // Resolve the departing paint before changing the keyed card attributes.
     if (batchMotion) void container.offsetWidth;
     const batchComponents = batchMotion
-      ? prepareBatchFades(candidates, batchMotion.entering)
+      ? prepareBatchFades(candidates, batchMotion)
       : [];
     const surfaces = WorkTimeApp.ui.calendarCells(
       candidates.map((candidate, index) => ({

@@ -9,7 +9,7 @@
       "이름을 입력하면 온라인 기능을 사용할 수 있습니다",
     ],
     AddLocation: [
-      "添加网络共享位置",
+      "添加共享位置",
       "新增網路共享位置",
       "Add network share location",
       "ネットワーク共有の場所を追加",
@@ -1643,7 +1643,10 @@ for (const [language, label] of Object.entries({
     "replaceTemplate",
     "download",
     "storageWarning",
-    "required",
+    "requiredField",
+    "requiredStart",
+    "requiredEnd",
+    "requiredScreenshot",
     "invalidPeriod",
     "invalidHours",
     "templateRequired",
@@ -1710,7 +1713,10 @@ for (const [language, label] of Object.entries({
       "更换模板",
       "下载申请表",
       "部分本地缓存无法读取或保存，当前页面仍可填写和下载；下次可能需要重新输入或载入模板。",
-      "请填写全部字段并添加截图。",
+      "请填写{field}",
+      "请填写开始时间",
+      "请填写结束时间",
+      "请添加截图",
       "请填写有效的日期和起止时间，开始和结束时间不能相同。",
       "请输入有效的平均工时数字。",
       "请先载入 Excel 模板。",
@@ -1776,7 +1782,10 @@ for (const [language, label] of Object.entries({
       "Replace template",
       "Download form",
       "Some local data could not be read or saved. You can still fill in and download this form; you may need to enter values or load a template again next time.",
-      "Complete all fields and add a screenshot.",
+      "Please fill in {field}.",
+      "Please enter the start time.",
+      "Please enter the end time.",
+      "Please add a screenshot.",
       "Enter a valid date and distinct start and end times.",
       "Enter a valid number for average hours.",
       "Load an Excel template first.",
@@ -1842,7 +1851,10 @@ for (const [language, label] of Object.entries({
       "更換範本",
       "下載申請表",
       "部分本機快取無法讀取或儲存，目前仍可填寫和下載；下次可能需要重新輸入或載入範本。",
-      "請填寫全部欄位並加入截圖。",
+      "請填寫{field}",
+      "請填寫開始時間",
+      "請填寫結束時間",
+      "請加入截圖",
       "請填寫有效的日期與起訖時間，開始和結束時間不可相同。",
       "請輸入有效的平均工時數字。",
       "請先載入 Excel 範本。",
@@ -1908,7 +1920,10 @@ for (const [language, label] of Object.entries({
       "更換範本",
       "下載申請表",
       "部分本機快取無法讀取或儲存，目前仍可填寫和下載；下次可能需要重新輸入或載入範本。",
-      "請填寫全部欄位並加入截圖。",
+      "請填寫{field}",
+      "請填寫開始時間",
+      "請填寫結束時間",
+      "請加入截圖",
       "請填寫有效的日期及起止時間，開始和結束時間不可相同。",
       "請輸入有效的平均工時數字。",
       "請先載入 Excel 範本。",
@@ -1974,7 +1989,10 @@ for (const [language, label] of Object.entries({
       "テンプレートを変更",
       "申請書をダウンロード",
       "一部のローカルデータを読み取りまたは保存できませんでした。入力とダウンロードは可能ですが、次回は再入力やテンプレートの再読込が必要になる場合があります。",
-      "すべての項目を入力し、画像を追加してください。",
+      "{field}を入力してください。",
+      "開始時刻を入力してください。",
+      "終了時刻を入力してください。",
+      "スクリーンショットを追加してください。",
       "有効な日付と、異なる開始・終了時刻を入力してください。",
       "平均時間に有効な数値を入力してください。",
       "先に Excel テンプレートを読み込んでください。",
@@ -2040,7 +2058,10 @@ for (const [language, label] of Object.entries({
       "템플릿 교체",
       "신청서 다운로드",
       "일부 로컬 데이터를 읽거나 저장하지 못했습니다. 입력과 다운로드는 가능하지만 다음에 다시 입력하거나 템플릿을 불러와야 할 수 있습니다.",
-      "모든 항목을 입력하고 이미지를 추가하세요.",
+      "{field} 항목을 입력하세요.",
+      "시작 시간을 입력하세요.",
+      "종료 시간을 입력하세요.",
+      "스크린샷을 추가하세요.",
       "올바른 날짜와 서로 다른 시작 및 종료 시간을 입력하세요.",
       "평균 시간에 올바른 숫자를 입력하세요.",
       "먼저 Excel 템플릿을 불러오세요.",
@@ -2746,7 +2767,7 @@ for (const [language, labels] of Object.entries({
     "补充完整记录后，这里会显示月度观察。",
     "工作日",
     "有效工时",
-    "较工作日平均下班",
+    "较平均下班",
     "未来手录计划",
     "不纳入已发生统计",
     "已扣除休息时段",
@@ -2771,7 +2792,7 @@ for (const [language, labels] of Object.entries({
     "補充完整紀錄後，這裡會顯示月度觀察。",
     "工作日",
     "有效工時",
-    "較工作日平均下班",
+    "較平均下班",
     "未來手動計畫",
     "不納入已發生統計",
     "已扣除休息時段",
@@ -2796,7 +2817,7 @@ for (const [language, labels] of Object.entries({
     "補充完整記錄後，這裡會顯示月度觀察。",
     "工作日",
     "有效工時",
-    "較工作日平均下班",
+    "較平均下班",
     "未來手動計劃",
     "不納入已發生統計",
     "已扣除休息時段",
@@ -6474,12 +6495,24 @@ for (const [language, labels] of Object.entries({
 }
 
 for (const [language, labels] of Object.entries({
-  "zh-CN": ["通用", "宠物", "左下角宠物", "联机"],
-  "zh-TW": ["一般", "寵物", "左下角寵物", "連線"],
-  "zh-HK": ["一般", "寵物", "左下角寵物", "連線"],
-  en: ["General", "Pets", "Bottom-left pet", "Multiplayer"],
-  ja: ["一般", "ペット", "左下のペット", "オンライン"],
-  ko: ["일반", "반려동물", "왼쪽 아래 반려동물", "멀티플레이"],
+  "zh-CN": ["运行文件夹", "选择运行文件夹"],
+  "zh-TW": ["執行資料夾", "選擇執行資料夾"],
+  "zh-HK": ["執行資料夾", "選擇執行資料夾"],
+  en: ["Workspace folder", "Choose a workspace folder"],
+  ja: ["作業フォルダー", "作業フォルダーを選択"],
+  ko: ["작업 폴더", "작업 폴더 선택"],
+})) {
+  WorkTimeApp.data.locales[language]["runtimeFolder.folderLabel"] = labels[0];
+  WorkTimeApp.data.locales[language]["runtimeFolder.label"] = labels[1];
+}
+
+for (const [language, labels] of Object.entries({
+  "zh-CN": ["通用", "宠物", "左下角宠物", "网络"],
+  "zh-TW": ["一般", "寵物", "左下角寵物", "網路"],
+  "zh-HK": ["一般", "寵物", "左下角寵物", "網絡"],
+  en: ["General", "Pets", "Bottom-left pet", "Network"],
+  ja: ["一般", "ペット", "左下のペット", "ネットワーク"],
+  ko: ["일반", "반려동물", "왼쪽 아래 반려동물", "네트워크"],
 })) {
   const locale = WorkTimeApp.data.locales[language];
   locale["settings.moreGeneral"] = labels[0];
@@ -7061,12 +7094,12 @@ for (const [key, values] of Object.entries({
     "누적 평균 초과 근무",
   ],
   chooseCutoff: [
-    "点击一个截止日期，将补齐本月截至当天未填完整的工作日。",
-    "點選一個截止日期，將補齊本月截至當天未填完整的工作日。",
-    "點擊一個截止日期，將補齊本月截至當天未填完整的工作日。",
-    "Choose a cutoff date. Incomplete workdays this month through that date will be filled.",
-    "締め日を選択すると、今月のその日までの未入力勤務日を補完します。",
-    "기준일을 선택하면 이번 달 해당 날짜까지 미완료 근무일을 채웁니다.",
+    "选择一个目标日期\n使当日平均加班工时正确对齐已知数据",
+    "選擇一個目標日期\n使當日平均加班工時正確對齊已知資料",
+    "選擇一個目標日期\n使當日平均加班工時正確對齊已知數據",
+    "Choose a target date so the average overtime as of that date matches the known value.",
+    "その日までの平均残業時間が既知の値と一致するように、対象日を選択してください。",
+    "해당 날짜까지의 평균 초과 근무 시간이 알려진 값과 일치하도록 목표 날짜를 선택하세요.",
   ],
   cutoffMarker: [
     "截止日",
@@ -7099,14 +7132,6 @@ for (const [key, values] of Object.entries({
     "{count} days to fill",
     "補完予定 {count}日",
     "채울 날짜 {count}일",
-  ],
-  averageNoMissing: [
-    "截至所选日期，没有需要补填的工作日。",
-    "截至所選日期，沒有需要補填的工作日。",
-    "截至所選日期，沒有需要補填的工作日。",
-    "There are no incomplete workdays to fill through this date.",
-    "締め日までに補完できる勤務日はありません。",
-    "기준일까지 채울 근무일이 없습니다.",
   ],
   needAverage: [
     "请输入已知的累计平均加班时长。",
@@ -7829,15 +7854,15 @@ for (const [language, [labels, coats]] of Object.entries({
 }
 
 for (const [language, labels] of Object.entries({
-  "zh-CN": ["放下小鱼干", "宠物", "小狗"],
-  "zh-TW": ["放下小魚乾", "寵物", "小狗"],
-  "zh-HK": ["放下小魚乾", "寵物", "小狗"],
-  en: ["Place the fish", "Pet", "Dog"],
-  ja: ["魚を置く", "ペット", "子犬"],
-  ko: ["생선 내려놓기", "반려동물", "강아지"],
+  "zh-CN": ["放下小鱼干", "宠物", "小狗", "关闭"],
+  "zh-TW": ["放下小魚乾", "寵物", "小狗", "關閉"],
+  "zh-HK": ["放下小魚乾", "寵物", "小狗", "關閉"],
+  en: ["Place the fish", "Pet", "Dog", "Off"],
+  ja: ["魚を置く", "ペット", "子犬", "オフ"],
+  ko: ["생선 내려놓기", "반려동물", "강아지", "끄기"],
 })) {
   const locale = WorkTimeApp.data.locales[language];
-  ["drop", "species", "dog"].forEach((key, index) => {
+  ["drop", "species", "dog", "off"].forEach((key, index) => {
     locale["pixelpets." + key] = labels[index];
   });
 }

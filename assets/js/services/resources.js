@@ -5,22 +5,10 @@ WorkTimeApp.services.resources = (() => {
   const manifest = document.querySelector(
     'meta[name="resource-manifest"]',
   )?.content;
-  const key = "worktime.resource-local-models";
   let started = false;
   const lifetime = new AbortController();
   const options = { signal: lifetime.signal };
   const managed = () => Boolean(manifest && workers?.controller);
-
-  function localModels() {
-    try {
-      const models = JSON.parse(localStorage.getItem(key) || "[]");
-      return Array.isArray(models)
-        ? models.filter((id) => typeof id === "string")
-        : [];
-    } catch {
-      return [];
-    }
-  }
 
   function publish(forceHidden = false, retry = false) {
     if (!started || !managed()) return;
@@ -37,7 +25,6 @@ WorkTimeApp.services.resources = (() => {
       locale: language,
       history: `assets/data/history/${locale}${month}.js`,
       development: WorkTimeApp.isDevelopmentEnabled(),
-      localModels: localModels(),
       retry,
     });
   }
@@ -45,15 +32,13 @@ WorkTimeApp.services.resources = (() => {
   function start() {
     if (started || !manifest || !workers) return;
     started = true;
+    try {
+      localStorage.removeItem("worktime.resource-local-models");
+    } catch {
+      // Resource selection does not depend on local storage access.
+    }
     publish();
-    workers.addEventListener(
-      "controllerchange",
-      () => {
-        publish();
-        showSettings();
-      },
-      options,
-    );
+    workers.addEventListener("controllerchange", () => publish(), options);
     document.addEventListener("visibilitychange", () => publish(), options);
     document.addEventListener(
       "worktime:languagechange",
@@ -62,13 +47,6 @@ WorkTimeApp.services.resources = (() => {
     );
     addEventListener("online", () => publish(false, true), options);
     addEventListener("offline", () => publish(true), options);
-    addEventListener(
-      "storage",
-      (event) => {
-        if (event.key === key) publish();
-      },
-      options,
-    );
     addEventListener(
       "pagehide",
       (event) => {
@@ -84,105 +62,40 @@ WorkTimeApp.services.resources = (() => {
       },
       options,
     );
-    showSettings();
   }
 
-  let settingsBound = false;
-  function showSettings() {
-    const settings = document.getElementById("resourceModelSettings");
-    if (!settings || !managed()) return;
-    settings.hidden = false;
-    function labels() {
-      const chinese = WorkTimeApp.i18n.language.startsWith("zh");
-      settings.querySelector("summary").textContent = chinese
-        ? "模型资源"
-        : "Model resources";
-      settings.querySelector(".help").textContent = chinese
-        ? "勾选后只从运行文件夹读取对应模型。OCR 使用 models/overtime-ocr，游戏模型使用 game/ 下的对应目录。"
-        : "Checked groups load only from the runtime folder. Use models/overtime-ocr for OCR and the matching game/ directory for game models.";
-    }
-    labels();
-    if (settingsBound) return;
-    settingsBound = true;
-    document.addEventListener("worktime:languagechange", labels, options);
-    settings.addEventListener(
-      "toggle",
-      () => {
-        if (!settings.open || !managed()) return;
-        const channel = new MessageChannel();
-        channel.port1.onmessage = (event) => {
-          channel.port1.close();
-          const groups = new Map();
-          for (const id of event.data.models) {
-            const group = id.split("/")[2];
-            if (!groups.has(group)) groups.set(group, []);
-            groups.get(group).push(id);
-          }
-          const list = document.getElementById("resourceModelList");
-          list.replaceChildren(
-            ...[...groups].map(([name, ids]) => {
-              const row = document.createElement("div");
-              const label = document.createElement("label");
-              const input = document.createElement("input");
-              input.type = "checkbox";
-              input.checked = ids.every((id) => localModels().includes(id));
-              input.addEventListener("change", () => {
-                const next = localModels().filter((id) => !ids.includes(id));
-                if (input.checked) next.push(...ids);
-                WorkTimeApp.services.resources.setLocalModels(next);
-              });
-              label.append(input, ` ${name}`);
-              row.append(label);
-              return row;
-            }),
-          );
-        };
-        workers.controller.postMessage({ action: "resources:models" }, [
+  function atlasRequest(data) {
+    const controller = workers?.controller;
+    if (!manifest || !controller) return Promise.resolve(undefined);
+    return new Promise((resolve) => {
+      const channel = new MessageChannel();
+      const finish = (reply) => {
+        clearTimeout(timeout);
+        channel.port1.close();
+        resolve(reply);
+      };
+      const timeout = setTimeout(() => finish(undefined), 15000);
+      channel.port1.onmessage = (event) => finish(event.data);
+      try {
+        controller.postMessage({ action: "resources:atlas", ...data }, [
           channel.port2,
         ]);
-      },
-      options,
-    );
+      } catch {
+        channel.port2.close();
+        finish(undefined);
+      }
+    });
   }
 
   return {
     start,
     managed,
     configured: () => Boolean(manifest && workers),
-    localModels,
-    storeAtlases(entries, local, complete) {
-      if (!managed()) return Promise.resolve(false);
-      return new Promise((resolve) => {
-        const channel = new MessageChannel();
-        const finish = (ok) => {
-          clearTimeout(timeout);
-          channel.port1.close();
-          resolve(ok);
-        };
-        const timeout = setTimeout(() => finish(false), 15000);
-        channel.port1.onmessage = (event) => finish(event.data.ok === true);
-        workers.controller.postMessage(
-          { action: "resources:atlas", entries, local, complete },
-          [channel.port2],
-        );
-      });
+    async readAtlas(read) {
+      return (await atlasRequest({ read }))?.blob;
     },
-    setLocalModels(ids) {
-      localStorage.setItem(key, JSON.stringify([...new Set(ids)]));
-      publish();
-    },
-    modelUrl(url) {
-      const target = new URL(url);
-      const root = WorkTimeApp.services.assets.url("");
-      if (
-        !target.href.startsWith(root) ||
-        !localModels().includes(target.href.slice(root.length).split("?")[0])
-      )
-        return target;
-      if (!managed())
-        throw Error("Local models require the installed resource service");
-      target.searchParams.set("source", "local");
-      return target;
+    async storeAtlases(entries, local, complete) {
+      return (await atlasRequest({ entries, local, complete }))?.ok === true;
     },
     prioritize(id) {
       if (!managed()) return false;

@@ -68,7 +68,7 @@ WorkTimeApp.ui.createDayController = function (options) {
     );
   }
   let bound = false;
-  async function clearMonthManualTimes(month) {
+  async function clearMonthManualTimes(month, beforeRefresh) {
     if (clearingMonth || !bound || month !== model.month || model.batchMode)
       return;
     clearingMonth = true;
@@ -77,7 +77,23 @@ WorkTimeApp.ui.createDayController = function (options) {
     view.busy = true;
     try {
       const result = await application.clearMonthManualTimes(month);
-      actions.render();
+      if (!bound) return result.persisted;
+      if (result.persisted) {
+        const closing = beforeRefresh?.();
+        const fading =
+          model.month === month && result.affectedDates?.length
+            ? actions.fadeAttendanceDeletion(result.affectedDates)
+            : undefined;
+        await Promise.all([closing, fading]);
+        if (!bound) return true;
+      }
+      if (result.applied)
+        actions.render({
+          animateCalendarContent: false,
+          revealAttendanceDeletion: !!result.affectedDates?.length,
+          deferYearPreparation: true,
+        });
+      else actions.renderStats();
       actions.saveFeedback(
         result.persisted,
         WorkTimeApp.i18n.t("editor.clearMonthDone", { month }),

@@ -101,6 +101,8 @@ function offlineShellData(
     "assets/css/analysis.css",
     "assets/css/agenda-details.css",
     "assets/js/ui/agenda-feature.min.js",
+    "assets/js/ui/runtime-folder-change.js",
+    "assets/js/services/runtime-repair.js",
     "assets/js/games/pocket-pet-rules.js",
     "assets/js/games/pocket-pet-media.js",
     "assets/vendor/pocket-companion/resources/data/CharacterDefinitions.js",

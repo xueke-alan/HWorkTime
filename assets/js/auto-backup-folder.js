@@ -2,30 +2,6 @@
 /** Folder settings copy stays available in all offline languages. */
 WorkTimeApp.ui.autoBackupFolderText = (() => {
   const rows = {
-    label: [
-      "存档文件夹",
-      "存檔資料夾",
-      "存檔資料夾",
-      "Backup folder",
-      "保存先",
-      "보관 폴더",
-    ],
-    choose: [
-      "选择文件夹",
-      "選擇資料夾",
-      "選擇資料夾",
-      "Choose folder",
-      "フォルダーを選択",
-      "폴더 선택",
-    ],
-    defaultAddress: [
-      "默认地址",
-      "預設位址",
-      "預設位置",
-      "Default location",
-      "既定の場所",
-      "기본 위치",
-    ],
     change: ["更换", "更換", "更換", "Change folder", "変更", "변경"],
     retry: [
       "恢复授权并重试",
@@ -92,8 +68,7 @@ WorkTimeApp.ui.autoBackupFolderText = (() => {
       return WorkTimeApp.ui.runtimeFolderText(key, {
         name: WorkTimeApp.services.runtimeFolder.state.detail,
       });
-    if (key === "defaultAddress")
-      return WorkTimeApp.ui.runtimeFolderText("label");
+    if (key === "choose") return WorkTimeApp.ui.runtimeFolderText("label");
     if (key === "label") return WorkTimeApp.ui.runtimeFolderText("folderLabel");
     if (["needsInitialization", "initializing", "conflict"].includes(key))
       return WorkTimeApp.ui.runtimeFolderText(key, {
@@ -126,6 +101,8 @@ WorkTimeApp.ui.autoBackupFolderText = (() => {
     };
     let pending = false,
       notice = "";
+    const canChangeFolder = ({ canRepair, name, pendingName, status }) =>
+      canRepair || (name && !pendingName && status !== "needsInitialization");
     async function act(action) {
       if (pending) return;
       pending = true;
@@ -145,7 +122,7 @@ WorkTimeApp.ui.autoBackupFolderText = (() => {
     }
     for (const [key, action] of Object.entries({
       choose: () => {
-        if (!service.state.name) return service.choose();
+        if (!canChangeFolder(service.state)) return service.choose();
         return WorkTimeApp.services.assets
           .script("assets/js/ui/runtime-folder-change.js")
           .then(() => WorkTimeApp.ui.showRuntimeFolderChange());
@@ -161,6 +138,7 @@ WorkTimeApp.ui.autoBackupFolderText = (() => {
     const chosenName = controls.choose.querySelector(
       ".auto-backup-folder-name",
     );
+    chosenName.removeAttribute("data-i18n-text");
     function render() {
       const state = service.state;
       label.textContent = t("label");
@@ -173,21 +151,18 @@ WorkTimeApp.ui.autoBackupFolderText = (() => {
             : state.status);
       status.textContent = message === "available" ? "" : t(message);
       status.hidden = !status.textContent;
-      chosenName.textContent = state.name || t("defaultAddress");
-      controls.choose.dataset.hintText = state.name
+      chosenName.textContent = state.name || t("choose");
+      const chooseHint = canChangeFolder(state)
         ? t("change") + " · " + state.name
         : t("choose");
-      controls.choose.setAttribute(
-        "aria-label",
-        state.name ? t("change") + " · " + state.name : t("choose"),
-      );
+      controls.choose.dataset.hintText = chooseHint;
+      controls.choose.setAttribute("aria-label", chooseHint);
       controls.retry.textContent = t("retry");
       controls.choose.disabled =
         !state.supported || state.busy || pending || state.status === "loading";
-      controls.retry.hidden =
-        !state.name || !state.supported || state.status === "available";
+      buttons.hidden =
+        !state.name || !state.supported || state.status !== "permission";
       controls.retry.disabled = state.busy || pending;
-      buttons.hidden = controls.retry.hidden;
     }
     const unsubscribe = service.subscribe(render);
     document.addEventListener("worktime:languagechange", render);

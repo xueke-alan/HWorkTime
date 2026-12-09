@@ -19,6 +19,7 @@ import {
   getSummaryPet,
   updateSummaryPet,
   useSummaryPet,
+  type SummaryPetState,
 } from "./summary-pet-state";
 import { useSummaryPetSpace } from "./use-summary-pet-space";
 import "./summary-pet.css";
@@ -35,18 +36,25 @@ interface PetPress {
 const holdDuration = 500;
 const moveTolerance = 10;
 
-export default function SummaryPet({
-  summary,
-}: {
+type SummaryPetProps = {
   summary: RefObject<HTMLElement | null>;
-}) {
+};
+
+export default function SummaryPet({ summary }: SummaryPetProps) {
+  const pet = useSummaryPet();
+  return pet.enabled ? <ActiveSummaryPet summary={summary} pet={pet} /> : null;
+}
+
+function ActiveSummaryPet({
+  summary,
+  pet,
+}: SummaryPetProps & { pet: SummaryPetState }) {
   useLanguage();
   const { t } = WorkTimeApp.i18n;
   const { host, position, expanded } = useSummaryPetSpace(summary);
   const shown = position !== null;
   const interactive = shown && !expanded;
   const latestTrack = useRef(position);
-  const pet = useSummaryPet();
   const { species } = pet;
   const isDog = species === "dog";
   const gestures = t(isDog ? "pixelpets.dogGestures" : "pixelpets.catGestures");

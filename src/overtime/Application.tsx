@@ -19,6 +19,7 @@ import {
   cacheFields,
   cacheKey,
   cachedKeys,
+  detailTabs,
   downloadName,
   endsNextDay,
   expectedHours,
@@ -29,6 +30,7 @@ import {
   validateFields,
   type ApplicationContext,
   type ApplicationFields,
+  type MissingField,
 } from "./model";
 import { useApplication } from "./state";
 import { templateStorage, type StoredTemplate } from "./storage";
@@ -53,6 +55,18 @@ type TemplateFeedback = Pick<TemplateError, "code"> &
   Partial<Pick<TemplateError, "detail" | "location">> & {
     parse?: boolean;
   };
+type ApplicationFeedback = string | TemplateFeedback | MissingField;
+
+const missingFieldMessages: Partial<Record<MissingField["field"], string>> = {
+  start: "requiredStart",
+  end: "requiredEnd",
+  requirementScreenshot: "requiredScreenshot",
+};
+const missingFieldLabels: Partial<Record<MissingField["field"], string>> = {
+  averageHours: "averageHoursLabel",
+  overtimeContent: "overtimeContentShort",
+  projectName: "projectNameShort",
+};
 
 function templateFailure(cause: unknown, fallback: string): TemplateFeedback {
   if (!cause || typeof cause !== "object") return { code: fallback };
@@ -71,8 +85,14 @@ function templateFailure(cause: unknown, fallback: string): TemplateFeedback {
   return { code, detail, location };
 }
 
-function errorMessage(error: string | TemplateFeedback) {
+function errorMessage(error: ApplicationFeedback) {
   if (typeof error === "string") return t(error);
+  if ("field" in error) {
+    const { field } = error;
+    const message = missingFieldMessages[field];
+    if (message) return t(message);
+    return t("requiredField", { field: t(missingFieldLabels[field] ?? field) });
+  }
   const reason = t(
     error.code,
     error.detail ? { placeholder: `{{${error.detail}}}` } : undefined,
@@ -113,16 +133,6 @@ function completionMark(complete: boolean) {
     </svg>
   );
 }
-const detailTabs = [
-  { key: "employee", label: "employeeTab", fields: ["name", "employeeId"] },
-  {
-    key: "project",
-    label: "projectTab",
-    fields: ["projectGroup", "projectName"],
-  },
-  { key: "location", label: "officeLocationShort", fields: ["officeLocation"] },
-] as const;
-
 type ApplicationDraft = {
   fields: Omit<ApplicationFields, "averageHours">;
   screenshot: Screenshot | null;
@@ -166,7 +176,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
   const [template, setTemplate] = useState<StoredTemplate | null>(null);
   const [preview, setPreview] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [error, setError] = useState<string | TemplateFeedback>("");
+  const [error, setError] = useState<ApplicationFeedback>("");
   const [showValidation, setShowValidation] = useState(false);
   const [warning, setWarning] = useState(cache.failed);
   const [busy, setBusy] = useState(false);
@@ -358,9 +368,9 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
     const invalid = validateFields(fields, !!screenshot);
     setShowValidation(!!invalid);
     if (invalid) {
-      if (invalid === "required") {
+      if (typeof invalid !== "string") {
         const incompleteTab = detailTabs.find(({ fields: keys }) =>
-          keys.some((key) => !fields[key].trim()),
+          keys.some((key) => key === invalid.field),
         );
         if (incompleteTab) setDetailTab(incompleteTab.key);
       }
@@ -407,7 +417,8 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
   const periodComplete = estimatedMinutes !== null;
   const reasonComplete = !!fields.overtimeContent.trim();
   const footerError = error && errorMessage(error);
-  const parseError = typeof error !== "string" && error.parse;
+  const parseError =
+    typeof error !== "string" && "parse" in error && error.parse;
   const fieldValidation = (complete: boolean) => {
     const invalid = showValidation && !complete;
     return {
@@ -781,12 +792,17 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
           centered
           destroyOnHidden
           footer={null}
-          width="min(90vw, 1100px)"
+          width="fit-content"
         >
           <img
             className="overtime-preview-image"
             src={preview}
             alt={t("requirementScreenshot")}
+            width={screenshot.width}
+            height={screenshot.height}
+            style={{
+              inlineSize: `min(${screenshot.width}px, var(--overtime-preview-image-height) * ${screenshot.width / screenshot.height})`,
+            }}
           />
         </Modal>
       )}

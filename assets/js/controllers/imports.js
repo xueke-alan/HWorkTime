@@ -667,14 +667,14 @@ WorkTimeApp.ui.secondary.imports = function (options) {
         return;
       }
       if (commit.persisted) {
-        const fade = actions.fadeImportDeletion(commit.affectedDates);
+        const fade = actions.fadeAttendanceDeletion(commit.affectedDates);
         if (fade) await fade;
         if (disposed) return;
       }
       actions.render({
         animateEditorUpdate: true,
         animateCalendarContent: false,
-        revealImportDeletion: commit.persisted,
+        revealAttendanceDeletion: commit.persisted,
       });
       if (deletion.fromDetail && detailId === id && $("sourceDialog").open)
         $("sourceDialog").close();

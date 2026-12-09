@@ -103,6 +103,7 @@ WorkTimeApp.ui.createGamesController = function ({
       );
     const covered =
       !!miniId ||
+      !!sidebarGame ||
       sidebar.hidden ||
       (workspace.classList.contains("is-game-expanded") && !returning) ||
       !["closed", "closing"].includes(state);
@@ -191,6 +192,16 @@ WorkTimeApp.ui.createGamesController = function ({
     exitSize = null;
   const menuHost = document.createElement("div");
   menuHost.className = "game-menu-host";
+  const sidebarFailure = document.createElement("div");
+  sidebarFailure.className = "game-sidebar-failure";
+  sidebarFailure.hidden = true;
+  const failureMessage = document.createElement("p");
+  failureMessage.setAttribute("role", "alert");
+  const retrySidebar = document.createElement("button");
+  retrySidebar.type = "button";
+  retrySidebar.dataset.ui = "button";
+  sidebarFailure.append(failureMessage, retrySidebar);
+  let retrySidebarId;
   const miniHost = document.createElement("section");
   miniHost.className = "game-mini-host";
   miniHost.hidden = true;
@@ -205,9 +216,10 @@ WorkTimeApp.ui.createGamesController = function ({
   miniContent.className = "game-mini-content";
   miniToolbar.append(miniBack, miniTitle);
   miniHost.append(miniToolbar, miniContent);
-  sidebar.append(menuHost, miniHost);
+  sidebar.append(menuHost, sidebarFailure, miniHost);
   let miniId = null,
     miniPaused = true;
+  let sidebarGame;
   let loadGeneration = 0;
   const recentGameKey = "worktime.games.recent.v1";
   let recentGame;
@@ -262,9 +274,11 @@ WorkTimeApp.ui.createGamesController = function ({
     const active =
       !disposed &&
       instance &&
-      (miniId
-        ? !miniHost.hidden && canLaunchMini()
-        : state === "open" && !viewport.hidden);
+      (sidebarGame
+        ? !document.hidden && sidebarGame.app.available("sidebar")
+        : miniId
+          ? !miniHost.hidden && canLaunchMini()
+          : state === "open" && !viewport.hidden);
     WorkTimeApp.services.usageStats?.setGame(active ? currentId : null);
   }
   function setLoading(id) {
@@ -280,6 +294,13 @@ WorkTimeApp.ui.createGamesController = function ({
     abort = null;
     call("dispose");
     instance = null;
+    const side = sidebarGame;
+    sidebarGame = undefined;
+    side?.detach?.();
+    if (side?.app.activeMode === "sidebar")
+      void side.app.close({ instant: true, focus: false });
+    sidebarFailure.hidden = true;
+    retrySidebarId = undefined;
     syncUsage();
     currentId = null;
     miniId = null;
@@ -397,6 +418,11 @@ WorkTimeApp.ui.createGamesController = function ({
     }
     return true;
   }
+  function focusGame(id) {
+    menuHost
+      .querySelector(`[data-game="${id}"]`)
+      ?.focus({ preventScroll: true });
+  }
   function syncMiniVisibility() {
     if (!miniId || disposed) return;
     const visible = miniIsVisible();
@@ -421,11 +447,100 @@ WorkTimeApp.ui.createGamesController = function ({
     releaseGame();
     selectedId = id || selectedId;
     renderSidebarMenu();
-    menuHost
-      .querySelector(`[data-game="${selectedId}"]`)
-      ?.focus({ preventScroll: true });
+    focusGame(selectedId);
     refreshIdleCover();
   }
+  async function launchSidebar(id, validRequest) {
+    const app = WorkTimeApp.ui.sidebarApps?.forApp(id);
+    if (!app) return;
+    releaseGame();
+    const token = loadGeneration;
+    const ownsLoad = () => !disposed && token === loadGeneration;
+    const validMenu = () =>
+      validRequest() &&
+      !sidebar.hidden &&
+      WorkTimeApp.ui.dateInfo.isActive("games");
+    const valid = () =>
+      ownsLoad() && (app.activeMode === "sidebar" || validMenu());
+    const closed = await closeSettings?.({
+      ready: () => Promise.resolve(),
+      valid,
+      focus: false,
+    });
+    if (closed === false || !valid() || !canLaunchMini()) return;
+    const side = (sidebarGame = { app, paused: true, detach: undefined });
+    currentId = selectedId = id;
+    setLoading(id);
+    refreshIdleCover();
+    try {
+      const entry = await WorkTimeApp.games.load(id);
+      if (!valid() || !canLaunchMini()) return;
+      side.detach = app.attach({
+        valid,
+        mount(_mode, allowed) {
+          if (!allowed() || instance) return;
+          abort = new window.AbortController();
+          instance = entry.create({
+            container: app.panel,
+            signal: abort.signal,
+            onReturn: () => app.close({ focus: true }),
+          });
+          if (!instance || typeof instance.dispose !== "function")
+            throw Error("Game must return a disposable instance");
+          try {
+            window.localStorage.setItem(recentGameKey, id);
+          } catch {
+            // Playing remains available when preference storage is blocked.
+          }
+        },
+        focusTarget: () => instance?.focusTarget?.(),
+        focusReturn() {
+          if (!menuHost.querySelector(`[data-game="${id}"]`))
+            renderSidebarMenu();
+          focusGame(id);
+        },
+        onVisibility: syncSidebarGame,
+      });
+      await app.open("sidebar");
+    } catch (error) {
+      if (!valid()) return;
+      const origin = document.activeElement;
+      releaseGame();
+      retrySidebarId = id;
+      sidebarFailure.hidden = false;
+      if (
+        origin === document.body ||
+        (origin === document.activeElement && sidebar.contains(origin))
+      )
+        retrySidebar.focus({ preventScroll: true });
+      console.error("Sidebar game startup failed", error);
+    } finally {
+      if (ownsLoad()) {
+        if (!instance) releaseGame();
+        else setLoading(null);
+      }
+      refreshIdleCover();
+    }
+  }
+  function syncSidebarGame() {
+    const side = sidebarGame;
+    if (!side || disposed) return;
+    if (!side.app.activeMode && (instance || sidebar.hidden)) {
+      releaseGame();
+      refreshIdleCover();
+      return;
+    }
+    if (!instance) return;
+    const paused = document.hidden || !side.app.available("sidebar");
+    if (side.paused !== paused) {
+      side.paused = paused;
+      call(paused ? "pause" : "resume");
+    }
+    syncUsage();
+  }
+  events.listen(retrySidebar, "click", () => {
+    if (retrySidebarId) void launch(retrySidebarId);
+  });
   async function launchMini(id, validRequest = () => true) {
     const startedAt =
       id === "game-pocket-pet"
@@ -602,6 +717,13 @@ WorkTimeApp.ui.createGamesController = function ({
       });
       return;
     }
+    if (game.presentation === "sidebar") {
+      await requestSettingsLeave(() => {
+        if (valid() && WorkTimeApp.games.get(id))
+          return launchSidebar(id, valid);
+      });
+      return;
+    }
     await requestSettingsLeave(() => {
       if (
         !disposed &&
@@ -645,6 +767,8 @@ WorkTimeApp.ui.createGamesController = function ({
     void expansion.close();
   }
   function refreshLanguage() {
+    failureMessage.textContent = t("games.failed");
+    retrySidebar.textContent = t("games.pocketPet.retry");
     idleMottos.forEach((item, index) => {
       item.textContent = t(
         index === 0 ? "games.idleMotto" : "games.idleMotto" + (index + 1),
@@ -716,6 +840,7 @@ WorkTimeApp.ui.createGamesController = function ({
   });
   const refreshSurfaces = () => {
     syncMiniVisibility();
+    syncSidebarGame();
     refreshIdleCover();
   };
   events.listen(document, "visibilitychange", refreshSurfaces);
@@ -739,8 +864,13 @@ WorkTimeApp.ui.createGamesController = function ({
       miniPaused = true;
       call("pause");
     }
+    if (sidebarGame && instance) {
+      sidebarGame.paused = true;
+      call("pause");
+      WorkTimeApp.services.usageStats?.setGame(null);
+    }
   });
-  events.listen(window, "pageshow", syncMiniVisibility);
+  events.listen(window, "pageshow", refreshSurfaces);
   events.listen(
     workspace,
     "worktime:workspaceexpansionchange",
@@ -767,7 +897,7 @@ WorkTimeApp.ui.createGamesController = function ({
   events.listen(document, "worktime:languagechange", refreshLanguage);
   events.listen(window, "hashchange", () => {
     if (currentId && !WorkTimeApp.games.get(currentId)) {
-      if (miniId) finishExit();
+      if (miniId || sidebarGame) finishExit();
       else exit();
     }
     if (!WorkTimeApp.games.get(selectedId))
@@ -777,6 +907,10 @@ WorkTimeApp.ui.createGamesController = function ({
   });
   function archiveChanged() {
     if (handlingArchiveChange || disposed) return;
+    if (sidebarGame) {
+      sidebarMenu?.refresh();
+      return;
+    }
     if (miniId) {
       const id = miniId;
       releaseGame();
@@ -821,6 +955,10 @@ WorkTimeApp.ui.createGamesController = function ({
         syncMiniVisibility();
         if (canLaunchMini())
           instance?.focusTarget?.()?.focus({ preventScroll: true });
+        return;
+      }
+      if (currentId === id && sidebarGame?.app.activeMode === "sidebar") {
+        await sidebarGame.app.open("sidebar");
         return;
       }
       await launch(id, { valid });

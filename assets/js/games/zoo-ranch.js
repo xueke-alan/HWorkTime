@@ -4,7 +4,7 @@ WorkTimeApp.games.register({
   nameKey: "games.zooRanch.name",
   descriptionKey: "games.zooRanch.description",
   icon: "game-zoo-ranch",
-  presentation: "mini",
+  presentation: "sidebar",
   feature: "zoo-ranch",
   create({ container, onReturn }) {
     return WorkTimeApp.ui.mountZooRanch(container, onReturn);

@@ -2947,7 +2947,9 @@ body .calendar .day[data-festival] .daykind {
   font-weight: 700;
 }
 
-body .calendar.is-batch-editing > .day.batch-eligible:not(.batchselected) {
+body
+  .calendar.is-batch-editing
+  > .day:is(.batch-eligible, .batch-has-time):not(.batchselected) {
   border-color: var(--theme-border, #aecdbf);
 }
 body .calendar.is-batch-editing > .day.batchselected {
@@ -2968,8 +2970,8 @@ body .calendar.is-batch-editing > .day.batchselected {
     box-shadow: var(--day-selection-shadow);
   }
 }
-/* Unavailable batch dates do not respond to pointer hover. */
-body .calendar.is-batch-editing > .day[aria-disabled="true"] {
+body .calendar.is-batch-editing > .day[aria-disabled="true"],
+body .calendar.is-batch-editing > .day[aria-disabled="true"] > .day-select {
   cursor: default;
 }
 
@@ -3009,8 +3011,23 @@ body .calendar .date-markers:is(.batch-date-checkbox, .batch-date-cutoff) {
     height var(--motion-fast) ease,
     color var(--motion-fast) ease;
 }
+body .calendar .date-markers.batch-date-cutoff {
+  color: color-mix(in srgb, var(--ink) 60%, var(--paper, white));
+}
+body
+  .calendar
+  [data-batch-cutoff-icon="label-important-filled"]
+  .batch-date-cutoff {
+  color: var(--theme-accent-dark, var(--accent));
+}
 body .calendar .batchselected :is(.batch-date-checkbox, .batch-date-cutoff) {
   color: var(--theme-accent-deep, var(--accent));
+}
+body
+  .calendar
+  .batch-has-time[aria-disabled="true"][data-batch-cutoff-icon="label-important-filled"]
+  .batch-date-cutoff {
+  color: #369778;
 }
 body .calendar :is(.batch-date-checkbox, .batch-date-cutoff) > svg {
   width: 100%;
@@ -3041,8 +3058,10 @@ body .calendar :is(.batch-date-checkbox, .batch-date-cutoff) use {
     scale: 1;
   }
 }
-body .calendar.is-batch-editing > .day.batch-fill-pending {
+body .calendar.is-batch-editing > .day[data-batch-cutoff-icon] {
   border-style: dashed;
+}
+body .calendar.is-batch-editing > .day.batch-fill-pending {
   border-color: var(--day-selection-border);
 }
 body .calendar.is-batch-editing > .day[data-batch-cutoff-icon="label-important-filled"] {
@@ -3052,7 +3071,27 @@ body .calendar.is-batch-editing > .day[data-batch-cutoff-icon="label-important-f
     var(--paper, white)
   );
 }
+body
+  .calendar.is-batch-editing
+  > .day.batch-fill-pending[data-batch-cutoff-icon="label-important-filled"] {
+  border-style: solid;
+  background-color: color-mix(
+    in srgb,
+    var(--theme-edge, #439e7f) 14%,
+    var(--paper, white)
+  );
+}
+body
+  .calendar.is-batch-editing
+  > .day.batch-has-time[aria-disabled="true"][data-batch-cutoff-icon="label-important-filled"] {
+  background-color: color-mix(
+    in srgb,
+    var(--theme-edge, #439e7f) 3%,
+    var(--paper, white)
+  );
+}
 body .calendar.is-batch-editing > .day.batch-cutoff-selected {
+  border-style: solid;
   background-color: color-mix(
     in srgb,
     var(--theme-edge, #439e7f) 20%,
@@ -3240,16 +3279,22 @@ body .calendar .date-marker-track[data-count="6"] {
   transition: opacity 180ms var(--motion-ease);
 }
 .calendar.is-batch-editing
-  .day.batch-eligible:not(.batchselected)
+  .day:is(.batch-eligible, .batch-has-time):not(
+    .batchselected,
+    .batch-fill-pending
+  )
   > :is(.daytime, .dayhours),
 .calendar.is-batch-editing
-  .day.batch-eligible:not(.batchselected)
+  .day:is(.batch-eligible, .batch-has-time):not(
+    .batchselected,
+    .batch-fill-pending
+  )
   .day-footer
   > :is(.day-average, .daystatus) {
   opacity: 0.3;
 }
 .calendar.is-batch-editing
-  .day.batch-eligible
+  .day:is(.batch-eligible, .batch-has-time)
   .day-footer
   > .day-average.batch-average-affected {
   opacity: 1;
@@ -3258,7 +3303,9 @@ body .calendar .date-marker-track[data-count="6"] {
   display: flex;
   align-items: flex-end;
 }
-body .calendar.is-batch-editing > .day[data-date]:not(.batch-eligible),
+body
+  .calendar.is-batch-editing
+  > .day[data-date]:not(.batch-eligible, .batch-has-time),
 body #calendar.is-overtime-applying > .day:not(.selected):not(
     [data-overtime-average-source]:has(.day-average-value)
   ) {

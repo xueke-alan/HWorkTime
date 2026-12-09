@@ -109,6 +109,7 @@ declare global {
               | ((leaveDuration: number) => PromiseLike<unknown> | void);
             valid?: () => boolean;
             waitForEnter?: boolean;
+            scope?: HTMLElement;
           },
         ): Promise<boolean>;
       };
@@ -178,9 +179,7 @@ declare global {
     services: {
       resources?: {
         managed(): boolean;
-        localModels(): string[];
-        setLocalModels(ids: string[]): void;
-        modelUrl(url: URL): URL;
+        readAtlas?(path: string): Promise<Blob | undefined>;
         storeAtlases(
           entries: [string, Blob][],
           local: boolean,

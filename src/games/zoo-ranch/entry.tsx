@@ -1,7 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useLanguage } from "../../ApplicationTheme";
 import Select, { type SelectHandle } from "../../components/Select";
 import { mountView } from "../../mount-view";
+import { SidebarHeader } from "../../workspace/SidebarLayout";
 import coverAtlas from "./catalog-covers.json";
 import { StudyMap } from "./study-map";
 import { Breeding } from "./breeding";
@@ -208,6 +210,7 @@ function Collection({ save, language }: { save: RanchSave; language: string }) {
   return (
     <div
       className={`zoo-ranch-collection${expanded ? " is-expanded" : ""}`}
+      data-sidebar-motion-group=""
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !expanded) return;
         event.preventDefault();
@@ -927,7 +930,11 @@ function AnimalRoster({
 
   return (
     <>
-      <div className="zoo-ranch-roster-actions" hidden={detailOpen}>
+      <div
+        className="zoo-ranch-roster-actions"
+        hidden={detailOpen}
+        data-sidebar-motion-group=""
+      >
         <div className="zoo-ranch-roster-stats">
           <span>
             {t("ranchSize", {
@@ -1042,6 +1049,7 @@ function AnimalRoster({
       <ul
         ref={rosterList}
         className="zoo-ranch-list zoo-ranch-roster-list zoo-ranch-scroll"
+        data-sidebar-motion-group=""
         hidden={showRules || detailOpen}
       >
         {visibleAnimals.length === 0 && (
@@ -1075,26 +1083,28 @@ function AnimalRoster({
                 <span className="zoo-ranch-roster-avatar" data-size={pet.size}>
                   <CatalogCover type={pet.type} color={pet.color} />
                 </span>
-                <span>
-                  {name}
+                <span className="zoo-ranch-roster-identity">
+                  <strong>{name}</strong>
                   <small>{color}</small>
                 </span>
-                <AnimalGrowth pet={pet} />
               </button>
-              <span className="zoo-ranch-roster-position">
-                {t(
-                  pet.studyTrip
-                    ? "study.status"
-                    : busy
-                      ? "breedingBusy"
-                      : position,
-                )}
-                {pet.studyTrip && !showRules && !detailOpen && (
-                  <StudyCountdown
-                    returnAt={pet.studyTrip.returnAt}
-                    showTime={false}
-                  />
-                )}
+              <span className="zoo-ranch-roster-status">
+                <span className="zoo-ranch-roster-position">
+                  {t(
+                    pet.studyTrip
+                      ? "study.status"
+                      : busy
+                        ? "breedingBusy"
+                        : position,
+                  )}
+                  {pet.studyTrip && !showRules && !detailOpen && (
+                    <StudyCountdown
+                      returnAt={pet.studyTrip.returnAt}
+                      showTime={false}
+                    />
+                  )}
+                </span>
+                <AnimalGrowth pet={pet} />
               </span>
               <Button
                 className="zoo-ranch-icon"
@@ -1331,7 +1341,7 @@ function AnimalShop({
   const number = (value: number) => WorkTimeApp.i18n.number(value);
   return (
     <>
-      <div className="zoo-ranch-shop-heading">
+      <div className="zoo-ranch-shop-heading" data-sidebar-motion-group="">
         {showRules ? (
           <h3 id={titleId}>{t("shopRules")}</h3>
         ) : (
@@ -1398,7 +1408,11 @@ function AnimalShop({
           />
         )}
       </section>
-      <div className="zoo-ranch-shop-inventory" hidden={showRules}>
+      <div
+        className="zoo-ranch-shop-inventory"
+        hidden={showRules}
+        data-sidebar-motion-group=""
+      >
         {!save.animals.length && !save.breeding.length && (
           <p>{t("keepAnimal")}</p>
         )}
@@ -1557,6 +1571,22 @@ function Ranch({ onReturn }: { onReturn: () => void }) {
   const returnGrade =
     studyReturn && appearanceGrade(studyReturn.type, studyReturn.color);
 
+  function showPage(next: Page) {
+    const commit = () =>
+      flushSync(() => {
+        setPage(next);
+        setNotice("");
+      });
+    const scope = game.current;
+    const motion = WorkTimeApp.ui.rightSidebarMotion;
+    if (!scope || !motion) commit();
+    else
+      void motion.run(`zoo-ranch-page-${next}`, commit, {
+        scope,
+        valid: () => scope.isConnected && !scope.closest("[hidden]"),
+      });
+  }
+
   useLayoutEffect(() => {
     const root = game.current;
     if (!root) return;
@@ -1631,11 +1661,20 @@ function Ranch({ onReturn }: { onReturn: () => void }) {
   return (
     <div
       ref={game}
+      id="zoo-ranch-pages"
+      data-sidebar-region=""
       className="zoo-ranch-pixel"
       role="region"
       aria-label={t("name")}
     >
-      <header className="zoo-ranch-topbar" inert={returnOpen}>
+      <SidebarHeader className="zoo-ranch-heading sidebar-app-heading">
+        <h2>{t("name")}</h2>
+      </SidebarHeader>
+      <header
+        className="zoo-ranch-topbar"
+        inert={returnOpen}
+        data-sidebar-motion-group=""
+      >
         <Button
           aria-label={t("back")}
           className="zoo-ranch-icon"
@@ -1654,46 +1693,56 @@ function Ranch({ onReturn }: { onReturn: () => void }) {
               key={key}
               data-ranch-page={key}
               aria-current={page === key ? "page" : undefined}
-              aria-controls="zoo-ranch-mini-page"
-              onClick={() => {
-                setPage(key);
-                setNotice("");
-              }}
+              aria-controls={`zoo-ranch-page-${key}`}
+              onClick={() => showPage(key)}
             >
               {t(key)}
             </Button>
           ))}
         </nav>
       </header>
-      <section
-        className={`zoo-ranch-mini-screen is-${page}`}
-        id="zoo-ranch-mini-page"
-        aria-label={t(page)}
-        inert={returnOpen}
-      >
-        {status}
-        {save && (
-          <fieldset
-            className="zoo-ranch-content"
-            disabled={failed}
-            aria-label={t(page)}
-          >
-            {page === "pasture" && (
-              <AnimalRoster
-                {...{ save, language, action, now }}
-                selectedId={animal?.id}
-                disabled={failed}
-                select={selectAnimal}
-              />
-            )}
-            {page === "catalog" && <Collection {...{ save, language }} />}
-            {page === "breeding" && (
-              <Breeding {...{ save, language, action, now }} />
-            )}
-            {page === "shop" && <Shop {...{ save, language, action }} />}
-          </fieldset>
-        )}
-      </section>
+      {pages.map((key, index) => (
+        <section
+          key={key}
+          id={`zoo-ranch-page-${key}`}
+          data-sidebar-page=""
+          data-sidebar-order={index}
+          className={page === key ? `zoo-ranch-screen is-${key}` : undefined}
+          hidden={page !== key}
+          aria-label={t(key)}
+          inert={returnOpen}
+        >
+          {page === key && (
+            <>
+              {!save && <div data-sidebar-motion-group="">{status}</div>}
+              {save && status}
+              {save && (
+                <fieldset
+                  className="zoo-ranch-content"
+                  disabled={failed}
+                  aria-label={t(page)}
+                >
+                  {page === "pasture" && (
+                    <AnimalRoster
+                      {...{ save, language, action, now }}
+                      selectedId={animal?.id}
+                      disabled={failed}
+                      select={selectAnimal}
+                    />
+                  )}
+                  {page === "catalog" && <Collection {...{ save, language }} />}
+                  {page === "breeding" && (
+                    <div data-sidebar-motion-group="">
+                      <Breeding {...{ save, language, action, now }} />
+                    </div>
+                  )}
+                  {page === "shop" && <Shop {...{ save, language, action }} />}
+                </fieldset>
+              )}
+            </>
+          )}
+        </section>
+      ))}
       {live}
       {studyReturn && returnGrade && (
         <div className="zoo-ranch-study-overlay zoo-ranch-study-return-overlay">
@@ -1839,7 +1888,6 @@ export function mountZooRanch(container: HTMLElement, onReturn: () => void) {
   const view = mountView(container, "sidebar");
   view.render(<Ranch onReturn={onReturn} />);
   return {
-    toolbar: false,
     focusTarget: () =>
       container.querySelector<HTMLElement>(
         ".zoo-ranch-study-return-dialog button",

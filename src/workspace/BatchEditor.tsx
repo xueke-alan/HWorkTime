@@ -6,7 +6,6 @@ import { useTimeRange } from "../components/time-range";
 import { DayResetButton } from "./DayActions";
 import { NumberField } from "./number-field";
 import Button from "antd/es/button";
-import Card from "antd/es/card";
 import { SidebarHeader } from "./SidebarLayout";
 import ToolbarSegmented from "./ToolbarSegmented";
 import { batchInputMode, useBatchInputMode } from "./batch-input-mode";
@@ -52,54 +51,32 @@ export default function BatchEditor() {
         data-input-mode="direct"
         noValidate
       >
-        <Card
-          id="batchPreview"
-          data-sidebar-motion-group=""
-          size="small"
-          className="calc-preview editor-preview batch-preview-card"
-        >
-          <div className="batch-preview-heading">
-            <span id="batchModeLabel">{t("batch.method")}</span>
-            <ToolbarSegmented
-              key={revision}
-              controlRef={modeControl}
-              id="batchMode"
-              name="batchMode"
-              size="small"
-              aria-labelledby="batchModeLabel"
-              aria-controls="batchInputSection"
-              value={mode}
-              getValue={() => batchInputMode.value}
-              options={[
-                { value: "direct", label: t("batch.direct") },
-                { value: "overtime", label: t("batch.averageOvertime") },
-              ]}
-              onChange={(value) => {
-                if (revision !== batchInputMode.revision) return;
-                const event: CustomEvent & { transition?: Promise<unknown> } =
-                  new CustomEvent("worktime:batch-mode-change", {
-                    bubbles: true,
-                    detail: value,
-                  });
-                modeControl.current?.dispatchEvent(event);
-                return event.transition;
-              }}
-            />
-          </div>
-          <div className="batch-preview-details">
-            <div role="status" aria-live="polite" aria-atomic="true">
-              <span id="batchSelectionCount">已选 0 天</span>
-            </div>
-            <strong id="batchPreviewTime" className="batch-preview-time" />
-            <div
-              id="batchPreviewStatus"
-              className="batch-preview-status"
-              aria-live="polite"
-              data-ui="status"
-              role="status"
-            />
-          </div>
-        </Card>
+        <div data-sidebar-motion-group="">
+          <ToolbarSegmented
+            key={revision}
+            controlRef={modeControl}
+            id="batchMode"
+            name="batchMode"
+            aria-label={t("batch.method")}
+            aria-controls="batchInputSection"
+            value={mode}
+            getValue={() => batchInputMode.value}
+            options={[
+              { value: "direct", label: t("batch.direct") },
+              { value: "overtime", label: t("batch.averageOvertime") },
+            ]}
+            onChange={(value) => {
+              if (revision !== batchInputMode.revision) return;
+              const event: CustomEvent & { transition?: Promise<unknown> } =
+                new CustomEvent("worktime:batch-mode-change", {
+                  bubbles: true,
+                  detail: value,
+                });
+              modeControl.current?.dispatchEvent(event);
+              return event.transition;
+            }}
+          />
+        </div>
         <div id="batchInputSection" className="batch-input-section">
           <section
             id="batchDirectFields"
@@ -191,6 +168,7 @@ export default function BatchEditor() {
                 min={-24}
                 max={24}
                 step={0.01}
+                changeOnBlur={false}
                 aria-describedby="batchPreviewStatus"
               />
             </div>
@@ -249,6 +227,13 @@ export default function BatchEditor() {
               className="batch-footer day-editor-footer"
               data-sidebar-motion-group=""
             >
+              <div
+                id="batchSelectionCount"
+                className="summary-number-accessible"
+                role="status"
+                aria-atomic="true"
+              />
+              <div id="batchPreviewStatus" className="warnings" role="status" />
               <div id="batchError" className="warnings" role="alert"></div>
               <div className="editor-actions day-action-row" data-ui="toolbar">
                 <div className="day-action-group batch-editor-actions">

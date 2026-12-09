@@ -1128,12 +1128,14 @@ async function verifyYearToolbar() {
     yearMode: false,
     yearViewMode: "heatmap",
   };
+  const yearDestinations = [];
   const entry = app.ui.createAgendaEntry({
     model,
     document,
     element,
     window: {
       addEventListener() {},
+      performance: { now: () => 0 },
       clearTimeout: (id) => timers.delete(id),
       setTimeout(fn) {
         const id = ++timerId;
@@ -1148,6 +1150,7 @@ async function verifyYearToolbar() {
       requestSettingsExit: (fn) => fn(),
       finishCalendarNavigation: () =>
         assert.fail("Mode changes must preserve waiting parent requests"),
+      transitionYearView: (target) => yearDestinations.push(target),
     },
   });
   const flush = async () => {
@@ -1159,6 +1162,10 @@ async function verifyYearToolbar() {
     await new Promise(setImmediate);
   };
   await entry.bind();
+  model.yearMode = true;
+  await app.ui.selectWorkspaceView("calendar");
+  assert.deepEqual(yearDestinations, [false]);
+  model.yearMode = false;
   let batchCaptureChecks = 0;
   listeners.get("click")({
     target: {
@@ -2361,7 +2368,7 @@ async function verifyNavigation() {
   nextYear();
   assert.equal(frames.size, 1);
   autoFinish = true;
-  const returnToMonth = element("monthTitle").onclick();
+  const returnToMonth = navigation.transitionYearView(false);
   assert.equal(model.yearMode, false);
   assert.equal(
     element("yearPage").classList.contains("is-attendance-outgoing"),
@@ -2374,6 +2381,8 @@ async function verifyNavigation() {
   );
   await returnToMonth;
   assert.equal(model.yearMode, false);
+  assert.equal(model.month, "2029-06");
+  assert.equal(model.selected, "2029-06-09");
   assert.equal(editorRenders, beforeEditor);
   assert.equal(
     fullYearRenders,

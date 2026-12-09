@@ -122,13 +122,13 @@ export const workspaceViews = {
   focusMenu() {
     const target =
       document.querySelector<HTMLElement>(
-        ".workspace-views input:checked:not(:disabled)",
+        ".workspace-views:not([inert]) input:checked:not(:disabled)",
       ) ??
       document.querySelector<HTMLElement>(
-        '#monthTitle:not(:disabled):not([aria-disabled="true"])',
+        '.month-controls:not([inert]) #monthTitle:not(:disabled):not([aria-disabled="true"])',
       ) ??
       document.querySelector<HTMLElement>(
-        ".workspace-views input:not(:disabled)",
+        ".workspace-views:not([inert]) input:not(:disabled)",
       ) ??
       document.getElementById("pageSettingsOpen");
     target?.focus({ preventScroll: true });

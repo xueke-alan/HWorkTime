@@ -73,10 +73,7 @@ WorkTimeApp.games.mahjongRules = (() => {
     for (const key of filesToLoad) {
       signal.throwIfAborted();
       const { sha256, size } = specs[key];
-      const entry = new URL("assets/vendor/mahjong/" + key, document.baseURI);
-      const url = managedResources
-        ? WorkTimeApp.services.resources.modelUrl(entry)
-        : entry;
+      const url = new URL("assets/vendor/mahjong/" + key, document.baseURI);
       const cacheKey =
         url.protocol === "file:"
           ? new URL(key, "https://mahjong.invalid/")

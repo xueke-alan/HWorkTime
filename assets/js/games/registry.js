@@ -36,7 +36,10 @@ WorkTimeApp.games = (() => {
     else {
       const feature =
         definition.feature ??
-        (definition.presentation === "mini" ? undefined : "game-session");
+        (definition.presentation === "mini" ||
+        definition.presentation === "sidebar"
+          ? undefined
+          : "game-session");
       await Promise.all([
         rules,
         feature ? WorkTimeApp.ui.loadFeature(feature) : undefined,
@@ -85,7 +88,7 @@ WorkTimeApp.games = (() => {
         !entry.descriptionKey ||
         typeof entry.create !== "function" ||
         (entry.presentation !== undefined &&
-          !["mini", "workspace"].includes(entry.presentation)) ||
+          !["mini", "sidebar", "workspace"].includes(entry.presentation)) ||
         (entries.has(entry.id) && !entries.get(entry.id).lazy)
       )
         throw Error("Invalid or duplicate game registration");

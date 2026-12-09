@@ -404,16 +404,19 @@ const WorkTimeServiceApplication = (() => {
       },
       /** Clear only manual clocks, preserving every other day field. @param {string} month YYYY-MM */
       async clearMonthManualTimes(month) {
-        if (!WorkTimeApp.domain.time.validDate(month + "-01"))
-          throw Error("Invalid manual time month");
+        const { validDate, monthBounds, pad } = WorkTimeApp.domain.time;
+        if (!validDate(month + "-01")) throw Error("Invalid manual time month");
         if (exclusive) return commit(state);
         // Blur writes must finish before the atomic snapshot is constructed.
         while (pendingWrites.size) await Promise.allSettled([...pendingWrites]);
-        const days = { ...state.days },
-          dates = [];
-        for (const [date, old] of Object.entries(state.days)) {
+        const [, last] = monthBounds(month);
+        const affectedDates = [];
+        let days = state.days;
+        for (let number = 1; number <= Number(last.slice(-2)); number++) {
+          const date = month + "-" + pad(number);
+          const old = days[date];
           if (
-            date.slice(0, 7) !== month ||
+            !old ||
             (!old.actual &&
               !old.estimate &&
               !old.draft &&
@@ -425,14 +428,19 @@ const WorkTimeServiceApplication = (() => {
           delete day.estimate;
           delete day.draft;
           if (day.sourcePriority === "manual") delete day.sourcePriority;
+          if (days === state.days) days = { ...days };
           if (Object.keys(day).length) days[date] = day;
           else delete days[date];
-          dates.push(date);
+          affectedDates.push(date);
         }
-        return commit(dates.length ? { ...state, days } : state, {
-          atomic: true,
-          changes: { days: dates },
-        });
+        const saved = await commit(
+          days !== state.days ? { ...state, days } : state,
+          {
+            atomic: true,
+            changes: { days: affectedDates },
+          },
+        );
+        return { ...saved, affectedDates };
       },
       // Reset-all requires an explicit month, including non-selectable dates in it.
       resetBatch(dates, month = null) {

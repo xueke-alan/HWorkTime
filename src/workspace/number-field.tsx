@@ -29,12 +29,13 @@ export function setNumberValue(
 }
 
 export function NumberField(props: InputNumberProps<number>) {
+  const { min, max } = props;
   const ref = useRef<ComponentRef<typeof InputNumber>>(null);
   const [value, setValue] = useState<number | null>(props.defaultValue ?? null);
   const [attributes, setAttributes] = useState({
     disabled: !!props.disabled,
-    min: props.min,
-    max: props.max,
+    min,
+    max,
   });
   const current = useRef(value);
   const update = (next: number | null) => {
@@ -44,14 +45,19 @@ export function NumberField(props: InputNumberProps<number>) {
   };
   useLayoutEffect(() => {
     const input = ref.current!.nativeElement.querySelector("input")!;
+    // Ant uses these limits internally but only emits ARIA bounds. A native
+    // min also keeps step validation independent of React's value attribute.
+    input.min = min === undefined ? "" : String(min);
+    input.max = max === undefined ? "" : String(max);
     const unbind = bindNumberValue(input, update);
-    const observer = new MutationObserver(() =>
+    const syncAttributes = () =>
       setAttributes({
         disabled: input.disabled,
         min: input.min === "" ? undefined : Number(input.min),
         max: input.max === "" ? undefined : Number(input.max),
-      }),
-    );
+      });
+    syncAttributes();
+    const observer = new MutationObserver(syncAttributes);
     observer.observe(input, {
       attributes: true,
       attributeFilter: ["disabled", "min", "max"],
@@ -60,7 +66,7 @@ export function NumberField(props: InputNumberProps<number>) {
       observer.disconnect();
       unbind();
     };
-  }, []);
+  }, [min, max]);
   return (
     <InputNumber<number>
       {...props}

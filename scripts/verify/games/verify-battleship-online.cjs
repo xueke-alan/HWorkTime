@@ -267,17 +267,16 @@ async function verifyAuthorizationDialog(
         document.querySelectorAll("[data-more-settings-page]"),
         (page) => page.dataset.moreSettingsPage,
       ),
-      ["online", "general", "pets"],
+      ["general", "pets", "online"],
     );
     const checkedTab = () =>
       document.querySelector(
         '.more-settings-switcher [aria-checked="true"] span',
       ).id;
-    assert.equal(checkedTab(), "moreOnlineSettingsTab");
-    const online = document.getElementById("moreOnlineSettings");
-    await click(document.getElementById("moreGeneralSettingsTab"));
-    assert.equal(online.hidden, true);
     assert.equal(checkedTab(), "moreGeneralSettingsTab");
+    const online = document.getElementById("moreOnlineSettings");
+    assert.equal(online.hidden, true);
+    assert.equal(document.getElementById("moreGeneralSettings").hidden, false);
     await click(document.getElementById("moreOnlineSettingsTab"));
     assert.equal(online.hidden, false);
     assert.equal(checkedTab(), "moreOnlineSettingsTab");

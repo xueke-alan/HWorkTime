@@ -74,7 +74,6 @@ async function appReady(app) {
   const cache = await caches.open(app.cache);
   const urls = new Set((await cache.keys()).map(({ url }) => url));
   if (!RESOURCES) return app.files.every((file) => urls.has(absoluteUrl(file)));
-  const policy = await getModelPolicy();
   for (const id of RESOURCES.features[app.id].files) {
     const spec = RESOURCES.resources[id];
     if (id === pocketArchive) {
@@ -82,10 +81,7 @@ async function appReady(app) {
       continue;
     }
     if (await atlasReady(id)) continue;
-    if (spec.model && (policy.has(id) || spec.preferFolder)) {
-      if (await hasRuntimeModel(id, spec)) continue;
-      if (policy.has(id)) return false;
-    }
+    if (spec.preferFolder && (await hasRuntimeModel(id, spec))) continue;
     if (
       !urls.has(absoluteUrl(spec.url)) &&
       !(await RESOURCE_CACHE.match(id, spec))
@@ -287,7 +283,6 @@ const RESOURCE_READER =
   self.WorkTimeResourceReader({
     manifest: RESOURCES,
     cache: RESOURCE_CACHE,
-    canPersist: (id) => !localModels.has(id),
     verify: (id, response, spec) =>
       verifyResponse(id, response, { size: spec.bytes, hash: spec.hash }),
     fromLocal: async (id, spec) => {
@@ -341,7 +336,6 @@ const RESOURCE_SCHEDULER =
       !(await RESOURCE_CACHE.hasSpace(id, spec).catch(() => false));
     return RESOURCE_READER.get(id, null, {
       priority: "low",
-      localOnly: spec.model && localModels.has(id),
       cacheOnly,
       evict: !spec.gameModel,
     });
@@ -511,76 +505,12 @@ function createPocketMediaInstaller() {
   });
 }
 
-async function localModelRange(response, range) {
-  const bounds = /^bytes=(\d*)-(\d*)$/i.exec(range || "");
-  if (!bounds || (!bounds[1] && !bounds[2])) return response;
-  const blob = await response.blob();
-  const [, first, last] = bounds;
-  const start = first ? Number(first) : Math.max(0, blob.size - Number(last));
-  const end = Math.min(blob.size - 1, first && last ? Number(last) : Infinity);
-  const headers = new Headers(response.headers);
-  headers.set("Accept-Ranges", "bytes");
-  if (start > end || start >= blob.size) {
-    headers.set("Content-Range", `bytes */${blob.size}`);
-    headers.set("Content-Length", "0");
-    return new Response(null, { status: 416, headers });
-  }
-  headers.set("Content-Range", `bytes ${start}-${end}/${blob.size}`);
-  headers.set("Content-Length", String(end - start + 1));
-  return new Response(blob.slice(start, end + 1), { status: 206, headers });
-}
-let localModels = new Set();
-let modelPolicy;
-async function modelPolicyStore(mode, operation) {
+function clearLegacyModelPolicy() {
   if (!globalThis.indexedDB) return;
-  const db = await new Promise((resolve, reject) => {
-    const request = indexedDB.open("worktime-resource-policy", 1);
-    request.onupgradeneeded = () =>
-      request.result.createObjectStore("settings");
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-  try {
-    return await new Promise((resolve, reject) => {
-      const transaction = db.transaction("settings", mode);
-      const request = operation(transaction.objectStore("settings"));
-      transaction.oncomplete = () => resolve(request.result);
-      transaction.onabort = () => reject(transaction.error);
-      transaction.onerror = () => reject(transaction.error);
-    });
-  } finally {
-    db.close();
-  }
-}
-
-function getModelPolicy() {
-  modelPolicy ||= modelPolicyStore("readonly", (store) =>
-    store.get("models"),
-  ).then(
-    (ids) => (localModels = new Set(ids || [])),
-    () => localModels,
-  );
-  return modelPolicy;
-}
-
-async function updateModelPolicy(ids) {
-  const next = [...new Set(ids)]
-    .filter((id) => RESOURCES.resources[id]?.model)
-    .sort();
-  await getModelPolicy();
-  if (
-    next.length === localModels.size &&
-    next.every((id) => localModels.has(id))
-  )
-    return;
-  const newlyLocal = next.filter((id) => !localModels.has(id));
-  localModels = new Set(next);
-  modelPolicy = Promise.resolve(localModels);
-  await modelPolicyStore("readwrite", (store) =>
-    store.put(next, "models"),
-  ).catch(() => {});
-  if (newlyLocal.length)
-    await RESOURCE_CACHE.dropCopies(newlyLocal).catch(() => {});
+  return new Promise((resolve) => {
+    const request = indexedDB.deleteDatabase("worktime-resource-policy");
+    request.onsuccess = request.onerror = request.onblocked = () => resolve();
+  }).catch(() => {});
 }
 
 async function putResource(name, url, response, options) {
@@ -689,7 +619,6 @@ async function appDownload(app) {
   try {
     await cache.delete(marker);
     if (RESOURCES && app.id !== "emoji-kitchen") {
-      const policy = await getModelPolicy();
       for (const id of RESOURCES.features[app.id].files) {
         if (id === pocketArchive) {
           const { saved } = await pocketMedia.prepare();
@@ -698,13 +627,9 @@ async function appDownload(app) {
         }
         if (await atlasReady(id)) continue;
         const spec = RESOURCES.resources[id];
-        const localOnly = Boolean(spec.model && policy.has(id));
-        const { response, saved } = await RESOURCE_READER.get(id, null, {
-          localOnly,
-        });
+        const { response, saved } = await RESOURCE_READER.get(id);
         await saved;
         if (
-          localOnly ||
           (spec.preferFolder && (await hasRuntimeModel(id, spec))) ||
           (await RESOURCE_CACHE.match(id, spec))
         )
@@ -835,36 +760,7 @@ self.addEventListener("message", (event) => {
     return;
   }
   if (RESOURCE_SCHEDULER && action === "resources:page" && event.source?.id) {
-    const {
-      visible,
-      slow,
-      locale,
-      development,
-      history,
-      localModels: models,
-      retry,
-    } = event.data;
-    event.waitUntil(
-      updateModelPolicy(Array.isArray(models) ? models : []).then(() =>
-        RESOURCE_SCHEDULER.page(event.source.id, {
-          visible,
-          slow,
-          locale,
-          development,
-          history,
-          localModels: [...localModels],
-          retry,
-        }),
-      ),
-    );
-    return;
-  }
-  if (RESOURCES && port && action === "resources:models") {
-    port.postMessage({
-      models: Object.keys(RESOURCES.resources).filter(
-        (file) => RESOURCES.resources[file].model,
-      ),
-    });
+    event.waitUntil(RESOURCE_SCHEDULER.page(event.source.id, event.data));
     return;
   }
   if (RESOURCE_SCHEDULER && action === "resources:prioritize") {
@@ -911,6 +807,19 @@ self.addEventListener("message", (event) => {
     event.waitUntil(
       (async () => {
         try {
+          const { read } = event.data;
+          if (typeof read === "string") {
+            if (!RESOURCES.resources[read]?.archive)
+              throw Error("Unknown atlas");
+            const { response, saved } = await RESOURCE_READER.get(read, null, {
+              cacheOnly: true,
+              // The atlas installer owns its writes and may hold the heavy lock.
+              persist: false,
+            });
+            port.postMessage({ blob: await response.blob() });
+            await saved;
+            return;
+          }
           const batch = [];
           for (const [file, blob] of event.data.entries) {
             const spec = RESOURCES.resources[file];
@@ -1087,6 +996,7 @@ self.addEventListener("activate", (event) => {
           )
           .map((name) => caches.delete(name)),
       );
+      await clearLegacyModelPolicy();
       await self.clients.claim();
     })(),
   );
@@ -1103,6 +1013,12 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(Response.json({ version: SHELL.version }));
     return;
   }
+  if (RESOURCES && url.href === absoluteUrl("resource-manifest.json")) {
+    event.respondWith(Response.json(RESOURCES));
+    return;
+  }
+  // Repair validates the original response before taking the runtime-folder lock.
+  if (event.request.headers?.get?.("X-WorkTime-Repair") === "1") return;
   // The shared Pocket Companion downloader stores the archive once per edition.
   if (
     !RESOURCES &&
@@ -1118,9 +1034,12 @@ self.addEventListener("fetch", (event) => {
   if (pocketArchive && scopedPath === pocketArchive) return;
   const range = event.request.headers?.get?.("range");
   let resourceVersion = url;
-  if (managed?.model && scopedPath.startsWith("assets/vendor/aeroplane/")) {
+  if (managed?.model && url.search) {
     resourceVersion = new URL(url);
-    resourceVersion.searchParams.delete("retry");
+    // Pages from the previous release may still request the old model source.
+    resourceVersion.searchParams.delete("source", "local");
+    if (scopedPath.startsWith("assets/vendor/aeroplane/"))
+      resourceVersion.searchParams.delete("retry");
   }
   const knownVersion =
     managed &&
@@ -1135,21 +1054,11 @@ self.addEventListener("fetch", (event) => {
     knownVersion &&
     !range;
   if (managed?.model || managedRead) {
-    const loaded = (async () => {
-      const localOnly =
-        managed.model &&
-        (url.searchParams.get("source") === "local" ||
-          (await getModelPolicy()).has(scopedPath));
-      if (!localOnly && !managedRead)
-        return { response: await fetch(event.request) };
-      const result = await RESOURCE_READER.get(scopedPath, event.request, {
-        localOnly,
-        cacheOnly: event.request.cache === "only-if-cached",
-      });
-      return localOnly && range
-        ? { ...result, response: await localModelRange(result.response, range) }
-        : result;
-    })();
+    const loaded = managedRead
+      ? RESOURCE_READER.get(scopedPath, event.request, {
+          cacheOnly: event.request.cache === "only-if-cached",
+        })
+      : fetch(event.request).then((response) => ({ response }));
     event.respondWith(
       loaded.then(
         ({ response }) => response,

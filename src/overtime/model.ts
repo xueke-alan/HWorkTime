@@ -26,6 +26,29 @@ export interface ApplicationFields {
   averageHours: string;
 }
 
+export const detailTabs = [
+  { key: "employee", label: "employeeTab", fields: ["name", "employeeId"] },
+  {
+    key: "project",
+    label: "projectTab",
+    fields: ["projectGroup", "projectName"],
+  },
+  { key: "location", label: "officeLocationShort", fields: ["officeLocation"] },
+] as const;
+
+const requiredFields = [
+  "averageHours",
+  "start",
+  "end",
+  "requirementScreenshot",
+  "overtimeContent",
+  ...detailTabs.flatMap(({ fields }) => [...fields]),
+  "overtimeDate",
+  "overtimeDays",
+] as const;
+
+export type MissingField = { field: (typeof requiredFields)[number] };
+
 export const cachedKeys = [
   "projectGroup",
   "projectName",
@@ -148,8 +171,10 @@ export function validAverageHours(value: string) {
 }
 
 export function validateFields(fields: ApplicationFields, screenshot: boolean) {
-  if (Object.values(fields).some((value) => !value.trim()) || !screenshot)
-    return "required";
+  const field = requiredFields.find((key) =>
+    key === "requirementScreenshot" ? !screenshot : !fields[key].trim(),
+  );
+  if (field) return { field } satisfies MissingField;
   if (!validPeriod(fields)) return "invalidPeriod";
   if (!validAverageHours(fields.averageHours)) return "invalidHours";
   return null;

@@ -46,6 +46,11 @@ const assertSpriteStyles = (styles) => {
   assert.match(rule, /outline:\s*(?:none|0)/);
   assert.match(rule, /pointer-events:\s*none/);
   assert.doesNotMatch(styles, /\.top-pet-sprite:focus-visible/);
+  const image = styles.match(/\.top-pet-image\s*\{([^}]+)/)?.[1] ?? "";
+  assert.match(image, /position:\s*absolute/);
+  assert.match(image, /inline-size:\s*var\(--top-pet-size\)/);
+  assert.match(image, /block-size:\s*var\(--top-pet-size\)/);
+  assert.match(image, /overflow:\s*hidden/);
 };
 assertSpriteStyles(overlayCss);
 assert.doesNotMatch(overlayCss, /\.work-layout|\.workspace|top-pets-present/);
@@ -481,8 +486,14 @@ async function verifyPetMedia() {
     let completed = false;
     let batches = 0;
     const requested = [];
+    const managedFetches = [];
     globals.WorkTimeApp.services.resources = {
       managed: () => true,
+      async readAtlas(file) {
+        const url = assets.url(file);
+        requested.push(url);
+        return managedImages.get(url)?.clone().blob();
+      },
       async storeAtlases(entries, _local, complete) {
         if (complete) {
           assert.equal(complete, pack.file);
@@ -504,12 +515,8 @@ async function verifyPetMedia() {
       },
     };
     globalThis.fetch = async (url, options) => {
-      if (url === assets.url(pack.file)) return globals.fetch(url, options);
-      assert.equal(options.cache, "only-if-cached");
-      requested.push(url);
-      return (
-        managedImages.get(url)?.clone() || new Response(null, { status: 404 })
-      );
+      managedFetches.push(url);
+      return globals.fetch(url, options);
     };
     const managed = loader()("pet-media");
     managed.withTopPetAtlas(variant, () => {
@@ -541,6 +548,20 @@ async function verifyPetMedia() {
       "a warm start reads one visible atlas",
     );
     assert.equal(fetches, 4);
+
+    managedImages.delete(imageKey);
+    const partial = loader()("pet-media");
+    let repaired;
+    partial.withTopPetAtlas(variant, (blob) => {
+      repaired = blob;
+    });
+    await partial.prepareTopPetMedia();
+    assert.equal(repaired?.type, "image/png");
+    assert.deepEqual(
+      managedFetches,
+      [assets.url(pack.file), assets.url(pack.file)],
+      "cold and incomplete caches fetch the ZIP only, and warm caches fetch nothing",
+    );
   } finally {
     for (const key of Object.keys(globals)) {
       if (previous[key]) Object.defineProperty(globalThis, key, previous[key]);
@@ -673,6 +694,105 @@ for (const [type, { colors, next, special, start }] of Object.entries(
     walk.size,
     walk.size,
   ]);
+}
+
+{
+  const { presentPetSprite, pausePetSprite } = loader()("pet-art");
+  const tracks = [],
+    draws = [];
+  class Atlas {
+    complete = true;
+    naturalWidth = walk.size * 8;
+    naturalHeight = walk.size * 16;
+  }
+  const canvas = {
+    style: {},
+    ownerDocument: { defaultView: { Image: Atlas } },
+    getContext: () => ({ drawImage: (...args) => draws.push(args) }),
+    animate(keyframes, options) {
+      const track = {
+        keyframes,
+        options,
+        currentTime: null,
+        pauses: 0,
+        resumes: 0,
+        cancelled: false,
+        pause() {
+          this.pauses++;
+        },
+        play() {
+          this.resumes++;
+        },
+        cancel() {
+          this.cancelled = true;
+        },
+      };
+      tracks.push(track);
+      return track;
+    },
+  };
+  const present = (pose, elapsed, displaySize = 36) =>
+    presentPetSprite(
+      canvas,
+      "cat",
+      "orange-tabby",
+      pose,
+      elapsed,
+      displaySize,
+      true,
+    );
+  assert.equal(present("walk", 40), true);
+  const [walkTrack] = tracks;
+  assert.equal(walkTrack.currentTime, 40);
+  assert.equal(walkTrack.options.iterations, Infinity);
+  assert.equal(walkTrack.keyframes[0].offset, 0);
+  assert.equal(walkTrack.keyframes.at(-1).offset, 1);
+  assert.equal(
+    walkTrack.keyframes[0].transform,
+    `translate(${(-walk.x * 36) / walk.size}px, ${(-walk.y * 36) / walk.size}px)`,
+  );
+  assert(
+    walkTrack.keyframes.every(
+      ({ easing, transform }) =>
+        easing === "steps(1, end)" && transform.startsWith("translate("),
+    ),
+  );
+  assert.equal(canvas.style.width, "288px");
+  assert.equal(canvas.style.height, "576px");
+  assert.equal(present("walk", 160), true);
+  assert.equal(
+    tracks.length,
+    1,
+    "A delayed simulation frame keeps the independent sprite timeline",
+  );
+  assert.equal(
+    walkTrack.currentTime,
+    40,
+    "No seek or per-frame redraw after a late frame",
+  );
+  pausePetSprite(canvas);
+  assert.equal(walkTrack.pauses, 1);
+  present("walk", 180);
+  assert.equal(walkTrack.resumes, 1);
+  assert.equal(
+    walkTrack.currentTime,
+    180,
+    "Resuming uses the current pose time",
+  );
+  present("walk", 180, 48);
+  const resizedWalk = tracks.at(-1);
+  assert(walkTrack.cancelled);
+  assert.equal(resizedWalk.currentTime, 180);
+  assert.equal(canvas.style.width, "384px");
+  assert.equal(canvas.style.height, "768px");
+  assert.equal(
+    resizedWalk.keyframes[0].transform,
+    `translate(${(-walk.x * 48) / walk.size}px, ${(-walk.y * 48) / walk.size}px)`,
+  );
+  present("groom", 0);
+  assert.equal(tracks.at(-1).options.iterations, 1);
+  assert(resizedWalk.cancelled);
+  assert.equal(draws.length, 1, "Changing poses reuses the uploaded atlas");
 }
 
 const rails = {
@@ -2272,9 +2392,19 @@ async function verifyControls() {
     clientWidth: { value: 1280 },
     clientHeight: { value: 720 },
   });
+  const resizeObservers = new Set();
   class Observer {
-    observe() {}
-    disconnect() {}
+    elements = new Set();
+    constructor(callback) {
+      this.callback = callback;
+      resizeObservers.add(this);
+    }
+    observe(element) {
+      this.elements.add(element);
+    }
+    disconnect() {
+      resizeObservers.delete(this);
+    }
   }
   let queued;
   const sampledOpacity = new WeakMap();
@@ -2344,6 +2474,7 @@ async function verifyControls() {
   });
   const { createRoot } = require("react-dom/client");
   const workspace = document.getElementById("workspace");
+  let geometryReads = 0;
   function setBox(element, { left, right, top, bottom = top + 60 }) {
     const rect = {
       left,
@@ -2353,8 +2484,18 @@ async function verifyControls() {
       width: right - left,
       height: bottom - top,
     };
-    element.getClientRects = () => [rect];
-    element.getBoundingClientRect = () => rect;
+    element.getClientRects = () => {
+      geometryReads++;
+      return [rect];
+    };
+    element.getBoundingClientRect = () => {
+      geometryReads++;
+      return rect;
+    };
+    for (const observer of resizeObservers) {
+      if (observer.elements.has(element))
+        observer.callback([{ target: element }]);
+    }
   }
   const left = workspace.querySelector(".workspace-header");
   const panel = workspace.querySelector(".work-main");
@@ -2442,9 +2583,9 @@ async function verifyControls() {
   const sprite = () => document.querySelector(".top-pet-sprite");
   const leftPet = () => document.querySelector('[data-pet-type="cat"]');
   const fox = () => document.querySelector('[data-pet-type="fox"]');
-  const topOf = (pet) => parseFloat(pet.style.top);
-  const leftOf = (pet) => parseFloat(pet.style.left);
   const positionOf = (pet) => [pet.style.left, pet.style.top];
+  const topOf = (pet) => parseFloat(positionOf(pet)[1]);
+  const leftOf = (pet) => parseFloat(positionOf(pet)[0]);
   const sizeOf = (pet) =>
     parseFloat(pet.style.getPropertyValue("--top-pet-size"));
   const assertClip = (pet, side, edge) => {
@@ -2644,7 +2785,10 @@ async function verifyControls() {
     );
     segmented.style.visibility = "hidden";
     yearSwitch.hidden = false;
-    await act(() => queued(performance.now() + 21));
+    await act(async () => {
+      await Promise.resolve();
+      queued(performance.now() + 21);
+    });
     assert.deepEqual(
       measured.left.buttons.map(({ key }) => key),
       [realButton, yearModes],
@@ -2683,6 +2827,25 @@ async function verifyControls() {
     assert(Math.abs(rightWalk - leftOf(fox()) - 4 / 3) < 0.001);
     await waitForPatrol();
     assert(!sprite().hidden);
+    await act(() => frames());
+    const readsAtRest = geometryReads;
+    await act(() => frames(6));
+    assert.equal(
+      geometryReads,
+      readsAtRest,
+      "Patrol frames reuse stable header geometry",
+    );
+    title.style.opacity = "0.5";
+    await act(async () => {
+      await Promise.resolve();
+      frames();
+    });
+    assert.equal(
+      geometryReads,
+      readsAtRest,
+      "Sidebar title motion leaves pet geometry cached",
+    );
+    title.style.opacity = "";
     assert.equal(
       document.querySelectorAll(".top-pet-sprite:not([hidden])").length,
       2,
@@ -2958,7 +3121,7 @@ async function verifyControls() {
         animals: pets,
         coins: [
           { id: 17, animal: pets[0].id, side: "left", position: 0.4 },
-          { id: 19, animal: pets[0].id, side: "left", position: 0.5 },
+          { id: 19, animal: pets[0].id, side: "left", position: 0.4 },
         ],
       },
     };
@@ -2972,6 +3135,19 @@ async function verifyControls() {
     await waitForPatrol();
     const [coin, keyboardCoin] = document.querySelectorAll(".zoo-ranch-coin");
     assert(coin && !coin.hidden, "a saved coin is placed on a visible rail");
+    assert(keyboardCoin && !keyboardCoin.hidden);
+    assert.equal(coin.style.top, `${measured.left.top - 8}px`);
+    assert.equal(coin.style.width, "36px");
+    assert.equal(coin.style.height, "36px");
+    assert(
+      Math.abs(
+        parseFloat(coin.style.left) - parseFloat(keyboardCoin.style.left),
+      ) >= 36 ||
+        Math.abs(
+          parseFloat(coin.style.top) - parseFloat(keyboardCoin.style.top),
+        ) >= 36,
+      "the expanded pickup areas of nearby coins do not overlap",
+    );
     const ball = document.querySelector(".top-pet-ball");
     const tap = (node, kind, point) => {
       node.dispatchEvent(pointer("pointerdown", kind, point));
@@ -2982,10 +3158,10 @@ async function verifyControls() {
       clientY: Number.parseFloat(coin.style.top),
     };
     setBox(coin, {
-      left: spot.clientX - 14,
-      right: spot.clientX + 14,
-      top: spot.clientY - 14,
-      bottom: spot.clientY + 14,
+      left: spot.clientX - 18,
+      right: spot.clientX + 18,
+      top: spot.clientY - 18,
+      bottom: spot.clientY + 18,
     });
     await act(() => tap(coin, "mouse", spot));
     await act(() => queued(performance.now() + 20));
@@ -3029,7 +3205,10 @@ async function verifyControls() {
         id: 20,
         animal: pets[0].id,
         side: "left",
-        position: 0.7,
+        position:
+          (250 - measured.left.left) /
+          (measured.left.right - measured.left.left),
+        railOffsetY: 36 - measured.left.top,
         diamond: true,
       },
     ];
@@ -3043,6 +3222,15 @@ async function verifyControls() {
       '[aria-label="games.zooRanch.pickupDiamond"]',
     );
     assert(diamond && !diamond.hidden, "a saved diamond appears on the rail");
+    assert.equal(
+      diamond.style.left,
+      "250px",
+      "the drop stays above the button",
+    );
+    assert.equal(diamond.style.top, "28px", "the icon sits on the button edge");
+    assert.equal(diamond.style.clipPath, "inset(0px 0 10px 0)");
+    assert.equal(diamond.style.width, "36px");
+    assert.equal(diamond.style.height, "36px");
     assert.match(
       diamond.style.getPropertyValue("--ranch-sprite"),
       /\/loot-atlas\.png/,
@@ -3072,7 +3260,13 @@ async function verifyControls() {
     );
 
     ranchSnapshot.save.crowns = [
-      { id: 18, animal: pets[0].id, side: "left", position: 0.7 },
+      {
+        id: 18,
+        animal: pets[0].id,
+        side: "left",
+        position: 0.7,
+        railOffsetY: measured.left.upper.top - measured.left.top,
+      },
     ];
     await act(() =>
       rootView.render(
@@ -3084,6 +3278,13 @@ async function verifyControls() {
       '[aria-label="games.zooRanch.pickupAmethyst"]',
     );
     assert(amethyst && !amethyst.hidden, "a saved reward appears as amethyst");
+    assert.equal(
+      amethyst.style.top,
+      "8px",
+      "the upper drop fits in the viewport",
+    );
+    assert.equal(amethyst.style.width, "36px");
+    assert.equal(amethyst.style.height, "36px");
     assert.equal(amethyst.className, coin.className);
     assert.equal(
       amethyst.firstElementChild.tagName,
@@ -3385,14 +3586,31 @@ async function verifyControls() {
       position,
     });
     ranchSnapshot.save.coins = [
-      reward(41, 0.15),
+      reward(41, 0.35),
       { ...reward(42, 0.35), diamond: true },
       reward(43, 0.6),
       reward(44, 0.85),
     ];
-    ranchSnapshot.save.crowns = [reward(45, 0.5)];
+    ranchSnapshot.save.crowns = [reward(45, 0.35)];
     await act(renderPets);
     await act(() => frames());
+    const drops = [...overlay().querySelectorAll(".zoo-ranch-coin")];
+    const centers = drops.map((drop) => {
+      assert(!drop.hidden, "every drop stays visible when placed together");
+      return { x: parseFloat(drop.style.left), y: parseFloat(drop.style.top) };
+    });
+    for (const [index, center] of centers.entries()) {
+      assert(
+        centers
+          .slice(0, index)
+          .every(
+            (other) =>
+              Math.abs(other.x - center.x) >= 36 ||
+              Math.abs(other.y - center.y) >= 36,
+          ),
+        "different drops do not share a pickup area",
+      );
+    }
     const firstDrop = document.querySelectorAll(
       '[aria-label="games.zooRanch.pickup"]',
     );

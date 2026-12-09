@@ -566,6 +566,7 @@ async function verifyPet() {
   const placement = () => stage().querySelector(".summary-pet-placement");
   const play = () => keyboard(button(), "Enter", { shiftKey: true });
   const settingsControl = (id) => parent.querySelector("#" + id);
+  const speciesPicker = () => settingsControl("summaryPetSpecies");
   const chooseSetting = (id, value) => {
     const select = settingsControl(id);
     select.value = value;
@@ -644,9 +645,17 @@ async function verifyPet() {
   }
 
   try {
-    window.localStorage.setItem(key, "{");
     mount();
+    assert.equal(speciesPicker().value, "off");
+    assert.equal(coatPicker().disabled, true);
+    assert.equal(stage(), null);
+    assert.equal(draws, 0);
+    assert.equal(window.localStorage.getItem(key), null);
+    chooseSetting("summaryPetSpecies", "cat");
+    const initialCatSave = window.localStorage.getItem(key);
     await flush();
+    assert.equal(save().enabled, true);
+    assert.equal(coatPicker().disabled, false);
     assert.equal(stage().hidden, false);
     assert.equal(
       stage().style.width,
@@ -804,7 +813,7 @@ async function verifyPet() {
     metricButton.addEventListener("click", () => metricClicks++);
     event(metricButton, "click", { detail: 1 });
     assert.equal(metricClicks, 1);
-    assert.equal(window.localStorage.getItem(key), "{");
+    assert.equal(window.localStorage.getItem(key), initialCatSave);
     const coveredAction = document.createElement("button");
     const coveredLabel = coveredAction.appendChild(
       document.createElement("span"),
@@ -843,7 +852,7 @@ async function verifyPet() {
     assert.equal(hearts().textContent, "♥");
     assert.equal(
       window.localStorage.getItem(key),
-      "{",
+      initialCatSave,
       "Petting writes no progress",
     );
 
@@ -968,7 +977,7 @@ async function verifyPet() {
     act(() => react.unmount());
     assert.equal(frames.size, 0);
     assert.equal(layouts.size, 0);
-    const { home: _home, ...oldSave } = save();
+    const { enabled: _enabled, home: _home, ...oldSave } = save();
     window.localStorage.setItem(
       key,
       JSON.stringify({
@@ -987,6 +996,11 @@ async function verifyPet() {
     );
     react = createRoot(parent);
     mount(true);
+    assert.equal(speciesPicker().value, "off");
+    assert.equal(coatPicker().disabled, true);
+    assert.equal(coatPicker().value, "Calico");
+    assert.equal(stage(), null);
+    chooseSetting("summaryPetSpecies", "cat");
     await flush();
     assert.equal(button().getAttribute("aria-label"), "pixelpets.cat");
     assert.equal(coatPicker().value, "Calico");
@@ -1542,6 +1556,26 @@ async function verifyPet() {
     await flush();
     assert.equal(button().getAttribute("aria-label"), "pixelpets.dog");
     assert.equal(settingsControl("summaryDogBreed").value, "Corgi");
+
+    chooseSpecies("off");
+    assert.equal(save().enabled, false);
+    assert.equal(speciesPicker().value, "off");
+    assert.equal(breedPicker().disabled, true);
+    assert.equal(stage(), null);
+    assert.equal(frames.size, 0);
+    assert.equal(layouts.size, 0);
+
+    act(() => react.unmount());
+    react = createRoot(parent);
+    mount(true);
+    assert.equal(speciesPicker().value, "off");
+    assert.equal(breedPicker().disabled, true);
+    assert.equal(stage(), null);
+    chooseSpecies("dog");
+    await flush();
+    assert.equal(button().getAttribute("aria-label"), "pixelpets.dog");
+    assert.equal(breedPicker().disabled, false);
+    assert.equal(breedPicker().value, "Corgi");
   } finally {
     act(() => react.unmount());
     dom.window.close();
@@ -1579,6 +1613,7 @@ function verifyPublished() {
   assert.doesNotMatch(published, /topPetSettingsTitle|toggleTopPets/);
   assert(published.includes("summaryDogBreed"));
   assert(published.includes("summary-pet-pickers"));
+  assert(published.includes("pixelpets.off"));
   assert(!published.includes("summaryPetWeather"));
   assert(!published.includes("summaryPetSound"));
   const locales = vm.createContext({ WorkTimeApp: { data: {} } });
@@ -1590,6 +1625,7 @@ function verifyPublished() {
     const catalog = locales.WorkTimeApp.data.locales[language];
     assert(catalog["settings.page"], language + " page settings label");
     assert(catalog["pixelpets.coat"], language + " cat coat label");
+    assert(catalog["pixelpets.off"], language + " off option label");
     assert.match(catalog["pixelpets.catGestures"], /Shift\+Enter/);
     assert.match(catalog["pixelpets.dogGestures"], /Shift\+Enter/);
     for (const removed of ["settings", "name", "save", "affection", "mood"])
@@ -1606,6 +1642,10 @@ function verifyPublished() {
         );
     }
   }
+  assert.equal(
+    locales.WorkTimeApp.data.locales["zh-CN"]["pixelpets.off"],
+    "关闭",
+  );
   if (pageSettingsOnly) return;
   assert(published.includes("pixelpets.catGestures"));
   assert(published.includes("pixelpets.drop"));
@@ -1617,6 +1657,11 @@ function verifyPublished() {
   assert(published.includes("beginDrag") && published.includes("endDrag"));
   assert(published.includes("homeScope"));
   const css = read(site, "workspace/" + manifest["style.css"].file);
+  assert.match(
+    css,
+    /\.hw-combobox\[data-disabled=(?:"true"|true)\]\{[^}]*opacity:\s*(?:0?\.5)/,
+    "Disabled dropdowns are dimmed in the published stylesheet",
+  );
   assert(css.includes("summary-pet-heart"));
   const triggerStyle =
     css.match(/\.summary-pet-trigger\s*\{([^}]+)/)?.[1] ?? "";

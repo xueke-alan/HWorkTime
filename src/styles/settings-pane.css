@@ -1088,11 +1088,11 @@ body .editor #appInstallButton {
   font-weight: 400;
 }
 @container settings-content (max-width: 267px) {
-  .settings-field-row {
+  .settings-field-row:not(#weather-settings) {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 12px;
   }
-  .settings-field-row > .hw-label {
+  .settings-field-row:not(#weather-settings) > .hw-label {
     grid-row: auto;
     grid-template-rows: auto;
   }
@@ -1148,7 +1148,7 @@ body
 }
 .summary-pet-pickers {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: 8px;
 }
 .summary-pet-preferences > h3 {

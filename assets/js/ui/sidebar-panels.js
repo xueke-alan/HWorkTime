@@ -92,7 +92,7 @@ WorkTimeApp.ui.createSidebarPanels = function ({
     moreSettings = document.getElementById("pageDisplaySettingsPane"),
     morePages = [...settings.querySelectorAll("[data-more-settings-page]")];
   let activeTab = tabs[0];
-  let activeMorePage = morePages[0];
+  let activeMorePage = morePages.find((page) => !page.hidden) ?? morePages[0];
   const controls = (tab) => tab?.getAttribute("aria-controls");
   const settingsPage = (tab, subpage = activeMorePage) =>
     (tab === moreTab && subpage?.id) || controls(tab);

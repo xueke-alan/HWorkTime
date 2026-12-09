@@ -9,7 +9,6 @@ self.WorkTimeResourceReader = function createResourceReader(options) {
     fromInstalled,
     verify,
     fetchAsset,
-    canPersist = () => true,
   } = options;
   const active = new Map();
   const durations = new Map();
@@ -28,23 +27,11 @@ self.WorkTimeResourceReader = function createResourceReader(options) {
   async function get(
     id,
     request,
-    {
-      localOnly = false,
-      cacheOnly = false,
-      priority = "high",
-      evict = true,
-    } = {},
+    { cacheOnly = false, persist = true, priority = "high", evict = true } = {},
   ) {
     const spec = manifest.resources[id];
     if (!spec) throw Error(`Unknown resource: ${id}`);
-    if (localOnly) {
-      const local = await fromLocal(id, spec);
-      if (!(await verify(id, local, spec)))
-        throw Error(`Local model unavailable: ${id}`);
-      return { response: local, saved: Promise.resolve(true) };
-    }
-
-    const key = id + (cacheOnly ? ":cached" : "");
+    const key = id + (cacheOnly ? ":cached" : "") + (persist ? "" : ":read");
     let task = active.get(key);
     if (!task) {
       task = search();
@@ -127,6 +114,8 @@ self.WorkTimeResourceReader = function createResourceReader(options) {
         if (response) source = "network";
       }
       if (!response) throw Error(`Resource unavailable: ${id}`);
+      if (!persist)
+        return { response, saved: Promise.resolve(source !== "network") };
 
       const browserCopy =
         source === "network" || (source === "local" && !spec.preferFolder)
@@ -136,11 +125,6 @@ self.WorkTimeResourceReader = function createResourceReader(options) {
         source !== "local" && !spec.expandedBytes ? response.clone() : null;
       const saved = backup(async () => {
         const existing = source !== "network";
-        if (!canPersist(id)) {
-          void folderCopy?.body?.cancel();
-          void browserCopy?.body?.cancel();
-          return existing;
-        }
         let localAvailable = source === "local";
         if (folderCopy) {
           localAvailable = Boolean(source === "cache" && (await local()));
@@ -154,7 +138,7 @@ self.WorkTimeResourceReader = function createResourceReader(options) {
           void browserCopy?.body?.cancel();
           return true;
         }
-        if (browserCopy && canPersist(id)) {
+        if (browserCopy) {
           if (
             source === "network" ||
             !(await cache.match(id, spec).catch(() => undefined))

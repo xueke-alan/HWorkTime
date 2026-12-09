@@ -61,6 +61,35 @@ body .work-body > .sidebar-brand {
 .workspace-header-controls .hw-btn-leading {
   color: var(--toolbar-icon-color);
 }
+body
+  .workspace-header
+  :is(.month-controls, .workspace-views)[inert]:not(
+    [data-schedule-toolbar-locked]
+  ) {
+  opacity: 0.45;
+}
+.workspace-header-controls
+  :is(
+    .month-controls,
+    .workspace-views,
+    .workspace-context-actions,
+    .workspace-backup-action
+  ) {
+  transition:
+    opacity 280ms var(--motion-ease),
+    translate 280ms var(--motion-ease),
+    visibility 0s;
+}
+.workspace-header-controls
+  :is([data-schedule-toolbar-locked], .workspace-context-actions[inert]) {
+  opacity: 0;
+  translate: 12px;
+  visibility: hidden;
+  transition:
+    opacity 180ms cubic-bezier(0.4, 0, 1, 1),
+    translate 180ms cubic-bezier(0.4, 0, 1, 1),
+    visibility 0s 180ms;
+}
 .workspace-tool-buttons .ant-btn-variant-solid[aria-pressed="true"] {
   background-color: var(--ant-btn-bg-color);
   border-color: var(--ant-btn-border-color);
@@ -136,7 +165,8 @@ body .workspace-header .month-controls button.icon-only {
   }
 }
 .workspace-tool-buttons .workspace-context-actions,
-.workspace-permanent-actions {
+.workspace-permanent-actions,
+.workspace-backup-action {
   display: flex;
   align-items: center;
 }

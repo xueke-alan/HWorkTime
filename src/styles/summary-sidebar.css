@@ -20,7 +20,7 @@
 
 .overview-totals {
   display: grid;
-  gap: 8px;
+  gap: var(--overview-detail-gap, 8px);
   margin: 0;
 }
 #cards .overview-metric-card,
@@ -40,7 +40,11 @@
   background-color: transparent;
 }
 .overview-metric-card .ant-card-body {
-  padding: var(--workspace-inline-gutter, 15px);
+  padding-block: var(
+    --overview-card-block-padding,
+    var(--workspace-inline-gutter, 15px)
+  );
+  padding-inline: var(--workspace-inline-gutter, 15px);
 }
 .overview-metric-heading,
 .overview-detail-row {
@@ -90,12 +94,12 @@
 }
 .overview-target-details {
   display: grid;
-  gap: 8px;
-  margin-top: 8px;
+  gap: var(--overview-detail-gap, 8px);
+  margin-top: var(--overview-detail-gap, 8px);
 }
 .overview-totals > .overview-metric-heading + .overview-detail-row {
   border-top: 1px solid var(--line);
-  padding-top: 8px;
+  padding-top: var(--overview-detail-gap, 8px);
   margin-top: 4px;
 }
 .overview-totals > [data-summary-divider] {
@@ -108,16 +112,16 @@
   block-size: 1px;
   background: var(--line);
   /* Center the line between the baseline-aligned labels. */
-  transform: translateY(4px);
+  transform: translateY(calc(var(--overview-detail-gap, 8px) / 2));
 }
 .overview-totals > [data-summary-divider="before"] {
-  padding-block-start: 9px;
+  padding-block-start: calc(var(--overview-detail-gap, 8px) + 1px);
 }
 .overview-totals > [data-summary-divider="before"]::after {
   inset-block-start: 0;
 }
 .overview-totals > [data-summary-divider="after"] {
-  padding-block-end: 9px;
+  padding-block-end: calc(var(--overview-detail-gap, 8px) + 1px);
 }
 .overview-totals > [data-summary-divider="after"]::after {
   inset-block-end: 0;
@@ -138,7 +142,7 @@
 }
 #cards #targetCounts {
   border-bottom: 1px solid var(--line);
-  padding-bottom: 8px;
+  padding-bottom: var(--overview-detail-gap, 8px);
 }
 #cards #targetCounts > :first-child {
   font-size: var(--overview-detail-size);
@@ -182,9 +186,19 @@
   }
 }
 
-@media (min-width: 1151px) and (max-height: 800px) {
-  #cards {
+@container (max-height: 780px) {
+  .summary-sidebar #cards {
     --overview-card-gap: 6px;
+    --overview-card-block-padding: 11px;
+    --overview-detail-gap: 5px;
+  }
+}
+
+@media (min-width: 1151px) and (max-height: 1080px) {
+  #yearAnalysisCards {
+    --overview-card-gap: 6px;
+    --overview-card-block-padding: 10px;
+    --overview-detail-gap: 4px;
   }
 }
 

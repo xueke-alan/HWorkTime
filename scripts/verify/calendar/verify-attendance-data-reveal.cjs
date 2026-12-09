@@ -17,6 +17,7 @@ class Element {
     this.parentElement = null;
     this.text = text;
     this.clientLeft = this.clientTop = 1;
+    this.stylePropertyWrites = 0;
     const styles = () =>
       new Map(
         (this.attrs.style || "")
@@ -31,6 +32,7 @@ class Element {
           }),
       );
     const setStyle = (name, value) => {
+      this.stylePropertyWrites++;
       const values = styles();
       if (value) values.set(name, String(value));
       else values.delete(name);
@@ -295,7 +297,8 @@ function rendererSource() {
   return found;
 }
 function fixture() {
-  let styleReads = 0;
+  let styleReads = 0,
+    fullStyleScans = 0;
   const calendar = new Element("div", "calendar"),
     cells = new Map(),
     templates = new Map(),
@@ -442,7 +445,10 @@ function fixture() {
       return {
         ...values,
         getPropertyValue: (name) => values[name] || "",
-        [Symbol.iterator]: () => Object.keys(values)[Symbol.iterator](),
+        [Symbol.iterator]() {
+          fullStyleScans++;
+          return Object.keys(values)[Symbol.iterator]();
+        },
       };
     },
   });
@@ -475,7 +481,7 @@ function fixture() {
     detachments,
     numberMotions,
     numberWrites,
-    stats: () => ({ styleReads }),
+    stats: () => ({ styleReads, fullStyleScans }),
   };
 }
 async function main() {
@@ -766,15 +772,29 @@ async function main() {
     });
   const cancel = fixture();
   cancel.calendar.classList.add("is-batch-editing");
-  cancel.render(
-    "before batch cancel",
-    batchCards(true, true, "flag-3-filled").slice(0, 1),
-    {
-      animateContent: false,
-    },
+  const selectedDays = 23;
+  const previews = batchCards(true, true, "flag-3-filled").slice(
+    0,
+    selectedDays,
   );
-  const edited = cancel.calendar.children[0];
-  const normal = batchCards(false).slice(0, 1);
+  for (const [index, preview] of previews.entries()) {
+    preview.removeAttribute("aria-disabled");
+    preview.classList.add("batch-eligible");
+    preview.classList.add("batchselected");
+    preview.querySelector(".day-time-value").textContent = "08:55 – 20:40";
+    preview.querySelector(".worktime-corner").style.opacity = "0";
+    if (index > 0) {
+      const marker = new Element("span", "date-markers batch-date-checkbox");
+      marker.append(new Element("svg"));
+      preview.querySelector(".daytop").append(marker);
+    }
+  }
+  cancel.render("before batch cancel", previews, { animateContent: false });
+  const edited = cancel.calendar.children.slice();
+  const normal = [
+    batchCards(false)[0],
+    ...batchDates.slice(1, selectedDays).map((date) => card(date, false)),
+  ];
   const normalMarker = new Element("span", "date-markers");
   normalMarker.append(new Element("svg"));
   normal[0].querySelector(".daytop").append(normalMarker);
@@ -782,26 +802,81 @@ async function main() {
     animateContent: false,
     batchMotion: { entering: false, duration: 330, easing: "linear" },
   });
-  assert.equal(cancel.calendar.children[0], edited);
+  assert.deepEqual(cancel.calendar.children, edited);
   assert(!cancel.calendar.classList.contains("is-batch-editing"));
-  assert.equal(edited.querySelector(".batch-date-cutoff"), null);
-  assert(edited.querySelector(".date-markers"));
+  assert.equal(cancel.calendar.querySelector(".batch-date-cutoff"), null);
+  assert.equal(cancel.calendar.querySelector(".batch-date-checkbox"), null);
+  assert(edited[0].querySelector(".date-markers"));
   const fades = cancel.effects;
   assert.equal(
     fades.length,
-    8,
-    "The date marker, hours, average and badge crossfade",
+    selectedDays + 5,
+    "Each card's outgoing paint shares a fade and restored fields crossfade in",
   );
   assert(
     fades.every(({ options }) => options.duration === 330 && !options.delay),
   );
-  assert.equal(
-    edited.querySelectorAll(".calendar-day-content-outgoing").length,
-    4,
+  const outgoing = cancel.calendar.querySelectorAll(
+    ".calendar-day-content-outgoing",
+  );
+  assert.equal(outgoing.length, selectedDays);
+  assert(outgoing.every((group) => group.children.length === 5));
+  assert.equal(cancel.stats().fullStyleScans, 0);
+  assert(
+    outgoing
+      .flatMap((group) =>
+        group.children.flatMap((layer) => layer.querySelectorAll("*")),
+      )
+      .every(
+        (copy) => copy.hasAttribute("style") && copy.stylePropertyWrites === 0,
+      ),
+    "Each outgoing node must receive its computed paint in one style write",
   );
   cancel.renderer.finishBatchFades();
   assert.equal(
-    edited.querySelectorAll(".calendar-day-content-outgoing").length,
+    cancel.calendar.querySelectorAll(".calendar-day-content-outgoing").length,
+    0,
+  );
+  assert.equal(
+    edited[0].querySelector(".day-time-value").textContent,
+    "08:50 – 20:50",
+  );
+  assert(edited.slice(1).every((day) => !day.querySelector(".day-time-value")));
+
+  const empty = fixture();
+  empty.calendar.classList.add("is-batch-editing");
+  const existingRecords = batchCards(false).slice(0, selectedDays);
+  const withoutPreview = existingRecords.map((day) => {
+    sourcePair(day);
+    const copy = day.cloneNode(true);
+    copy.querySelector(".source-toggle").setAttribute("disabled", "");
+    const marker = new Element("span", "date-markers batch-date-checkbox");
+    marker.append(new Element("svg"));
+    copy.querySelector(".daytop").append(marker);
+    return copy;
+  });
+  empty.render("empty batch", withoutPreview, { animateContent: false });
+  const totals = empty.calendar.querySelectorAll(".day-total-hours");
+  empty.render("cancel empty batch", existingRecords, {
+    animateContent: false,
+    batchMotion: {
+      entering: false,
+      previewChanged: false,
+      duration: 330,
+      easing: "linear",
+    },
+  });
+  assert.equal(empty.effects.length, selectedDays);
+  assert.equal(empty.stats().fullStyleScans, 0);
+  assert.deepEqual(empty.calendar.querySelectorAll(".day-total-hours"), totals);
+  assert.equal(
+    empty.calendar.querySelectorAll(".source-toggle[disabled]").length,
+    0,
+  );
+  assert(empty.effects.every(({ field }) => field.children.length === 1));
+  empty.renderer.dispose();
+  assert.equal(
+    empty.calendar.querySelectorAll(".calendar-day-content-outgoing").length,
     0,
   );
 
@@ -894,12 +969,14 @@ async function main() {
     rules.some(
       (rule) =>
         rule.selector.includes(".calendar.is-batch-editing") &&
-        rule.selector.includes(".day.batch-eligible:not(.batchselected)") &&
+        /\.day:is\(\.batch-eligible, \.batch-has-time\):not\(\s*\.batchselected,\s*\.batch-fill-pending\s*\)/.test(
+          rule.selector,
+        ) &&
         rule.nodes.some(
           (node) => node.prop === "opacity" && node.value === "0.3",
         ),
     ),
-    "Unselected eligible attendance keeps its normal batch dimming",
+    "Batch dimming excludes both the cutoff and the dates being filled",
   );
   assert(
     rules.some(
@@ -919,6 +996,49 @@ async function main() {
         fs.readFileSync(path.join(root, "_site/assets/css/site.css"), "utf8"),
       ).nodes
     : rules;
+  for (const [selector, property, expected] of [
+    [
+      ".date-markers.batch-date-cutoff",
+      "color",
+      "color-mix(in srgb, var(--ink) 60%, var(--paper, #fff))",
+    ],
+    [
+      "[data-batch-cutoff-icon=label-important-filled] .batch-date-cutoff",
+      "color",
+      "var(--theme-accent-dark, var(--accent))",
+    ],
+    [
+      ".batch-has-time[aria-disabled=true][data-batch-cutoff-icon=label-important-filled] .batch-date-cutoff",
+      "color",
+      "#369778",
+    ],
+    [".day[aria-disabled=true] > .day-select", "cursor", "default"],
+    [".day[data-batch-cutoff-icon]", "border-style", "dashed"],
+    [
+      ".day.batch-fill-pending[data-batch-cutoff-icon=label-important-filled]",
+      "border-style",
+      "solid",
+    ],
+    [".day.batch-cutoff-selected", "border-style", "solid"],
+    [".day.batchselected", "box-shadow", "var(--day-selection-shadow)"],
+  ])
+    assert.ok(
+      sourceStyles.some(
+        (rule) =>
+          rule.selector
+            ?.replaceAll('"', "")
+            .replace(/\s*>\s*/g, " > ")
+            .replace(/\s+/g, " ")
+            .endsWith(selector) &&
+          rule.nodes.some(
+            ({ prop, value }) =>
+              prop === property &&
+              value.replace(/\s/g, "").replace(/,white\)/g, ",#fff)") ===
+                expected.replace(/\s/g, ""),
+          ),
+      ),
+      `${selector} uses ${expected} for ${property}`,
+    );
   const surfaceMotionStyles = process.argv.includes("--published")
     ? sourceStyles
     : require("postcss").parse(
@@ -974,6 +1094,14 @@ async function main() {
     );
   for (const [selector, amount] of [
     [".day[data-batch-cutoff-icon=label-important-filled]", "8%"],
+    [
+      ".day.batch-fill-pending[data-batch-cutoff-icon=label-important-filled]",
+      "14%",
+    ],
+    [
+      ".day.batch-has-time[aria-disabled=true][data-batch-cutoff-icon=label-important-filled]",
+      "3%",
+    ],
     [".day.batch-cutoff-selected", "20%"],
   ])
     assert(
@@ -1135,20 +1263,28 @@ async function main() {
   });
   assert.equal(day.querySelector(triggerSelector), null);
   planned.renderer.dispose();
-  const bulk = fixture();
+  const bulk = fixture(),
+    perField = fixture();
   const dates = Array.from(
     { length: 29 },
     (_, index) => "2026-08-" + String(index + 1).padStart(2, "0"),
   );
-  bulk.render(
-    "bulk filled",
+  const filledDates = () =>
     dates.map((date) => {
       const node = card(date, true);
       sourceIcon(node, "manual");
       return node;
-    }),
-    { animateContent: false },
+    });
+  perField.render("filled for per-field removal", filledDates(), {
+    animateContent: false,
+  });
+  perField.render(
+    "per-field removal",
+    dates.map((date) => card(date, false)),
   );
+  assert.ok(perField.stats().fullStyleScans >= dates.length * 3);
+  perField.renderer.dispose();
+  bulk.render("bulk filled", filledDates(), { animateContent: false });
   const readsBeforeDelete = bulk.stats().styleReads;
   bulk.render(
     "bulk delete",
@@ -1156,6 +1292,7 @@ async function main() {
     { animateContent: false },
   );
   assert.equal(bulk.calendar.children.length, dates.length);
+  assert.equal(bulk.stats().fullStyleScans, 0);
   assert.equal(
     bulk.stats().styleReads,
     readsBeforeDelete,

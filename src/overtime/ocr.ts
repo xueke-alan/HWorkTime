@@ -37,21 +37,13 @@ async function initialize(
   signal: AbortSignal,
   onProgress?: (phase: OcrPhase) => void,
 ) {
-  const urlsForRead = modelUrls.map(
-    (url) => WorkTimeApp.services.resources?.modelUrl(url) ?? url,
-  );
   const cached = await Promise.all(
-    urlsForRead.map((url) => readCachedModel(url, signal)),
+    modelUrls.map((url) => readCachedModel(url, signal)),
   );
   signal.throwIfAborted();
   if (cached.includes(null)) onProgress?.("downloading");
   const models = await Promise.all(
-    urlsForRead.map((url, index) => {
-      if (cached[index]) return cached[index];
-      if (url.searchParams.get("source") === "local")
-        throw Error("Local OCR model unavailable");
-      return downloadModel(url, signal);
-    }),
+    modelUrls.map((url, index) => cached[index] ?? downloadModel(url, signal)),
   );
   signal.throwIfAborted();
   onProgress?.("loading");

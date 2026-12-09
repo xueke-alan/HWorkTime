@@ -192,12 +192,10 @@ function readManaged(name: string) {
       return blob && png(name, await blob.arrayBuffer());
     };
     const cached = async () => {
-      const url = WorkTimeApp.services.assets.url(base + name);
-      const response = await fetch(url, {
-        cache: "only-if-cached",
-        mode: "same-origin",
-      });
-      return response.ok ? png(name, await response.arrayBuffer()) : undefined;
+      const blob = await WorkTimeApp.services.resources?.readAtlas?.(
+        base + name,
+      );
+      return blob && png(name, await blob.arrayBuffer());
     };
     task = Promise.any(
       [local(), cached()].map(async (read) => {

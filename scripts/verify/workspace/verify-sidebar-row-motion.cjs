@@ -781,14 +781,14 @@ async function verifyPanels() {
   more.setAttribute("data-settings-command", "");
   more.setAttribute("aria-controls", "pageDisplaySettingsPane");
   const moreSettings = node(settings, "section", "pageDisplaySettingsPane");
-  const onlineSettings = node(moreSettings, "section", "moreOnlineSettings");
   const generalSettings = node(moreSettings, "section", "moreGeneralSettings");
   const petSettings = node(moreSettings, "section", "morePetSettings");
+  const onlineSettings = node(moreSettings, "section", "moreOnlineSettings");
   onlineSettings.setAttribute("data-more-settings-page", "online");
   generalSettings.setAttribute("data-more-settings-page", "general");
   petSettings.setAttribute("data-more-settings-page", "pets");
-  generalSettings.hidden = true;
   petSettings.hidden = true;
+  onlineSettings.hidden = true;
   let notifyEditorChange;
   f.window.MutationObserver = class {
     constructor(callback) {
@@ -1013,6 +1013,10 @@ async function verifyPanels() {
   };
   settingsButton.dispatchEvent({ type: "click" });
   await f.app.ui.selectSettingsTab(more.id);
+  assert.equal(settingsPages.at(-1), generalSettings.id);
+  assert.equal(generalSettings.hidden, false);
+  assert.equal(onlineSettings.hidden, true);
+  await f.app.ui.selectPageSettingsTab("online");
   assert.equal(settingsPages.at(-1), onlineSettings.id);
   assert.equal(onlineSettings.hidden, false);
   assert.equal(generalSettings.hidden, true);

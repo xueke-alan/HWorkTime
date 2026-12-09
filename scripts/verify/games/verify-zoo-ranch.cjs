@@ -233,6 +233,22 @@ function verifyRules() {
       [9000, 9050],
     ],
   );
+
+  const moving = initialRanch({ enabled: true, pointerThrow: false, pets: [] });
+  const [animal] = moving.animals;
+  animal.outside = true;
+  animal.playTime = 29_900;
+  const perch = { ...point, id: animal.id, railOffsetY: -53 };
+  const playback = new RanchActivity((batch) =>
+    applyRanchAction(moving, { kind: "play", samples: batch }, () => 0),
+  );
+  playback.observe(1000, [perch]);
+  playback.observe(1100, [perch]);
+  for (let at = 1200; at <= 3000; at += 100)
+    playback.observe(at, [{ ...perch, position: 0.8, railOffsetY: 0 }]);
+  assert.equal(moving.coins.length, 1);
+  assert.equal(moving.coins[0].position, perch.position);
+  assert.equal(moving.coins[0].railOffsetY, perch.railOffsetY);
 }
 
 const hour = 3_600_000;
@@ -1745,6 +1761,7 @@ function verifyCrownDrops() {
               id: pet.id,
               side: "left",
               position: 0.25,
+              railOffsetY: -42,
               from,
               until: Math.min(offset + duration, from + 30_000),
             },
@@ -1787,6 +1804,10 @@ function verifyCrownDrops() {
       );
       advance(period, chance - 0.001);
       assert.equal(save.crowns.length, 1);
+      assert.equal(
+        save.crowns[0].railOffsetY,
+        mode === "online" ? -42 : undefined,
+      );
       advance(limit * period);
       assert.equal(save.crowns.length, limit);
       if (mode === "online") settleOfflineCrowns(save, offlineInterval, hit);
@@ -3997,10 +4018,14 @@ async function verifyPublished() {
   assert.match(ranchStore, /buyStarterAnimal/);
   assert.match(ranchBundle, /data-appearance-grade/);
   assert.match(ranchBundle, /refreshShop/);
-  assert.doesNotMatch(ranchBundle, /data-sidebar-app-expand|zooRanchPanel/);
+  assert.doesNotMatch(
+    ranchBundle,
+    /data-sidebar-app-expand|zoo-ranch-mini-screen/,
+  );
+  assert.match(ranchBundle, /zoo-ranch-heading sidebar-app-heading/);
   assert.match(
     read(base + "assets/js/games/catalog.js"),
-    /"id":"game-zoo-ranch"[^}]+"presentation":"mini"[^}]+"feature":"zoo-ranch"/,
+    /"id":"game-zoo-ranch"[^}]+"presentation":"sidebar"[^}]+"feature":"zoo-ranch"/,
   );
   const coreCopy = read(base + "assets/js/locales/runtime/zh-CN.js");
   assert.match(coreCopy, /动物园牧场/);
@@ -4201,7 +4226,17 @@ async function verifyPublished() {
   );
   assert.match(
     styles,
-    /\.zoo-ranch-roster-position\s*\{[^}]+white-space:\s*nowrap/,
+    /\.sidebar-app-padded\.zoo-ranch-panel\s*\{[^}]+padding-block:\s*15px[^}]+pasture\.png[^}]+100% 100%[^}]+image-rendering:\s*pixelated/,
+  );
+  assert.match(styles, /\.zoo-ranch-screen\s*\{[^}]+margin:\s*0\b/);
+  assert.match(styles, /\.zoo-ranch-topbar\s*\{[^}]+margin:\s*0\b/);
+  assert.match(
+    styles,
+    /\.zoo-ranch-roster-status\s*\{[^}]+text-align:\s*end[^}]+overflow-wrap:\s*anywhere/,
+  );
+  assert.match(
+    styles,
+    /\.zoo-ranch-roster-select\s*\{[^}]+grid-template-columns:\s*36px minmax\(0,\s*1fr\)/,
   );
   assert.doesNotMatch(styles, /\.zoo-ranch-button\.zoo-ranch-roster-position/);
   assert.match(
@@ -4249,13 +4284,9 @@ async function verifyPublished() {
   );
   assert.match(
     styles,
-    /\.zoo-ranch-mini-screen\.is-pasture,\s*\.zoo-ranch-mini-screen\.is-shop:has\(\s*\.zoo-ranch-shop-panel:not\(\[hidden\]\)\s+\.zoo-ranch-shop-rules:not\(\[hidden\]\)\s*\)\s*\{[^}]+overflow:\s*hidden/,
+    /\.zoo-ranch-screen\.is-pasture,\s*\.zoo-ranch-screen\.is-shop:has\(\s*\.zoo-ranch-shop-panel:not\(\[hidden\]\)\s+\.zoo-ranch-shop-rules:not\(\[hidden\]\)\s*\)\s*\{[^}]+overflow:\s*hidden/,
   );
   assert.match(styles, /\.zoo-ranch-scroll\s*\{[^}]+overflow:\s*auto/);
-  assert.match(
-    styles,
-    /\.zoo-ranch-pixel[^}]+pasture\.png[^}]+image-rendering:\s*pixelated/,
-  );
   assert.match(styles, /@font-face[^}]+fusion-pixel-12px\.woff2/);
   assert.match(styles, /\.zoo-ranch-catalog-grid[^}]+repeat\(4,/);
   assert.match(styles, /\.zoo-ranch-catalog-tile::before\s*\{[^}]+no-repeat/);
@@ -4418,7 +4449,7 @@ async function verifyViews() {
   const { flushSync } = require("react-dom");
   const local = indexedFixture();
   const dom = new JSDOM(
-    '<button id="work-area">Work area</button><main id="mini"></main>',
+    '<button id="work-area">Work area</button><aside class="editor"><header id="sidebarHeader"></header><section id="ranch-panel"></section></aside>',
   );
   const { window } = dom;
   const { document } = window;
@@ -4435,7 +4466,8 @@ async function verifyViews() {
     if (delay === 1000) updateCountdown = tick;
     return setInterval(tick, delay);
   };
-  const mini = document.querySelector("#mini");
+  const mini = document.querySelector("#ranch-panel");
+  const heading = document.querySelector("#sidebarHeader");
   let returned = false;
   let development = false;
   let mounted;
@@ -4445,6 +4477,7 @@ async function verifyViews() {
     ResizeObserver: Observer,
     IntersectionObserver: Observer,
     MutationObserver: window.MutationObserver,
+    getComputedStyle: window.getComputedStyle.bind(window),
     IS_REACT_ACT_ENVIRONMENT: true,
     WorkTimeApp: {
       ui: {},
@@ -4470,6 +4503,7 @@ async function verifyViews() {
       },
     },
     "../../ApplicationTheme": { useLanguage: () => "en" },
+    "../sidebar-theme": { SidebarTheme: ({ children }) => children },
   });
   const { registerZooRanchViews } = load("../../games/zoo-ranch/entry");
   const { startRanch } = load("../../workspace/top-pets/ranch-store");
@@ -4506,6 +4540,8 @@ async function verifyViews() {
     ].map(({ textContent }) => textContent);
   const balance = () => mini.querySelector(".zoo-ranch-balance")?.textContent;
   const roster = () => [...mini.querySelectorAll(".zoo-ranch-roster-select")];
+  const rowGrowth = (row) =>
+    row.closest("li").querySelector(".zoo-ranch-roster-growth");
   const details = () => mini.querySelector(".zoo-ranch-roster-detail");
   const history = () =>
     [...details().querySelectorAll(".zoo-ranch-roster-history li")].map(
@@ -4521,7 +4557,8 @@ async function verifyViews() {
       });
       await startRanch();
     });
-    assert.equal(mounted.toolbar, false);
+    assert.equal(heading.querySelector("h2").textContent, "name");
+    assert.equal(heading.querySelector("button"), null);
     assert.equal(mounted.focusTarget(), button("back"));
     const visibility = button("showTopPets");
     assert.equal(visibility.getAttribute("aria-pressed"), "true");
@@ -4549,10 +4586,10 @@ async function verifyViews() {
     );
     assert.equal(mini.querySelector("[title], .ant-btn"), null);
     assert.equal(toolbar.querySelectorAll("nav .zoo-ranch-button").length, 4);
-    assert.equal(
-      button("back").querySelector("[data-glyph]").dataset.glyph,
-      "back",
-    );
+    const back = button("back");
+    assert.equal(back.parentElement, toolbar);
+    assert(back.classList.contains("zoo-ranch-button"));
+    assert.equal(back.querySelector(".zoo-ranch-glyph").dataset.glyph, "back");
     assert.equal(balance(), undefined);
     await seed(withoutTraits);
     const stats = mini.querySelector(".zoo-ranch-roster-actions");
@@ -4762,34 +4799,43 @@ async function verifyViews() {
     assert.equal(button("previousAnimal"), undefined);
     assert.equal(button("feed"), undefined);
     const [catRow, foxRow] = roster();
-    assert.equal(catRow.children.length, 3);
+    assert.equal(catRow.children.length, 2);
     assert(catRow.children[0].querySelector(".zoo-ranch-catalog-cover"));
-    assert.match(catRow.children[1].textContent, /^Cat/);
-    assert(catRow.children[1].querySelector("small").textContent);
-    assert.equal(catRow.children[2].firstChild.textContent, "juvenile");
-    assert.equal(foxRow.children[2].firstChild.textContent, "juvenile");
     assert.equal(
-      catRow.children[2].querySelector(".zoo-ranch-growth-next").textContent,
+      catRow.querySelector(".zoo-ranch-roster-identity strong").textContent,
+      "Cat",
+    );
+    assert(
+      catRow.querySelector(".zoo-ranch-roster-identity small").textContent,
+    );
+    const catGrowth = rowGrowth(catRow);
+    const foxGrowth = rowGrowth(foxRow);
+    assert.equal(catGrowth.firstChild.textContent, "juvenile");
+    assert.equal(foxGrowth.firstChild.textContent, "juvenile");
+    assert.equal(
+      catGrowth.querySelector(".zoo-ranch-growth-next").textContent,
       " - adult",
     );
     assert.equal(
-      foxRow.children[2].querySelector(".zoo-ranch-growth-next").textContent,
+      foxGrowth.querySelector(".zoo-ranch-growth-next").textContent,
       " - subadult",
     );
     assert.equal(
-      foxRow.children[2].querySelector(".zoo-ranch-growth-next").dataset.stage,
+      foxGrowth.querySelector(".zoo-ranch-growth-next").dataset.stage,
       "medium",
     );
     assert.equal(
-      catRow.children[2].querySelector(".zoo-ranch-growth-next").dataset.stage,
+      catGrowth.querySelector(".zoo-ranch-growth-next").dataset.stage,
       "large",
     );
-    assert.equal(catRow.children[2].querySelector("time").dateTime, "PT1800M");
-    assert.equal(catRow.children[2].querySelector("time").textContent, "30h");
-    assert.equal(foxRow.children[2].querySelector("time").dateTime, "PT900M");
+    assert.equal(catGrowth.querySelector("time").dateTime, "PT1800M");
+    assert.equal(catGrowth.querySelector("time").textContent, "30h");
+    assert.equal(foxGrowth.querySelector("time").dateTime, "PT900M");
     const foxCard = foxRow.parentElement;
-    const foxPlacement = foxRow.nextElementSibling;
-    const foxDetails = foxPlacement.nextElementSibling;
+    const foxStatus = foxCard.querySelector(".zoo-ranch-roster-status");
+    const foxPlacement = foxStatus.querySelector(".zoo-ranch-roster-position");
+    const foxDetails = foxStatus.nextElementSibling;
+    assert.equal(foxGrowth.parentElement, foxStatus);
     assert.equal(foxPlacement.tagName, "SPAN");
     assert.equal(foxPlacement.className, "zoo-ranch-roster-position");
     assert.equal(foxPlacement.textContent, "penned");
@@ -4905,9 +4951,9 @@ async function verifyViews() {
     assert.match(stats.textContent, /ranchSize 2.*freeRangeCount 1\/2/);
     assert.equal(foxPlacement.textContent, "roaming");
     assert.equal(foxCard.dataset.placement, "roaming");
-    assert.equal(foxRow.children[2].querySelector("time").dateTime, "PT120M");
+    assert.equal(foxGrowth.querySelector("time").dateTime, "PT120M");
     assert.equal(
-      foxRow.querySelector(".zoo-ranch-growth-time").textContent,
+      foxGrowth.querySelector(".zoo-ranch-growth-time").textContent,
       "2h（growthRate 1.5）",
     );
     await selectFilter("allAnimals");
@@ -4931,10 +4977,14 @@ async function verifyViews() {
     await selectFilter("allAnimals");
     assert.match(stats.textContent, /freeRangeCount 0/);
     const recalledFox = roster()[1];
-    assert.equal(recalledFox.nextElementSibling.textContent, "penned");
+    assert.equal(
+      recalledFox.closest("li").querySelector(".zoo-ranch-roster-position")
+        .textContent,
+      "penned",
+    );
     assert.equal(recalledFox.parentElement.dataset.placement, "penned");
     assert.equal(
-      recalledFox.children[2].querySelector("time").dateTime,
+      rowGrowth(recalledFox).querySelector("time").dateTime,
       "PT900M",
     );
     assert.equal(button("feed"), undefined);
@@ -5081,22 +5131,20 @@ async function verifyViews() {
       save.animals[1].growthMs = 25 * 60_000;
     });
     assert.equal(
-      roster()[1].children[2].querySelector("time").textContent,
+      rowGrowth(roster()[1]).querySelector("time").textContent,
       "12h55m",
     );
     assert.equal(
-      roster()[1].querySelector(".zoo-ranch-growth-time").textContent,
+      rowGrowth(roster()[1]).querySelector(".zoo-ranch-growth-time")
+        .textContent,
       "12h55m",
     );
     await seed((save) => {
       save.animals[1].growthMs = 3 * hour - 45_000;
     });
+    assert.equal(rowGrowth(roster()[1]).querySelector("time").dateTime, "PT4M");
     assert.equal(
-      roster()[1].children[2].querySelector("time").dateTime,
-      "PT4M",
-    );
-    assert.equal(
-      roster()[1].children[2].querySelector("time").textContent,
+      rowGrowth(roster()[1]).querySelector("time").textContent,
       "4m",
     );
     await seed((save) => {
@@ -5104,14 +5152,14 @@ async function verifyViews() {
       save.growthClock.visibleUntil = {};
       save.growthClock.offlineUsed = 0;
     });
-    assert.equal(roster()[1].children[2].firstChild.textContent, "subadult");
+    assert.equal(rowGrowth(roster()[1]).firstChild.textContent, "subadult");
     assert.equal(
-      roster()[1].children[2].querySelector(".zoo-ranch-growth-next")
+      rowGrowth(roster()[1]).querySelector(".zoo-ranch-growth-next")
         .textContent,
       " - adult",
     );
     assert.equal(
-      roster()[1].children[2].querySelector("time").dateTime,
+      rowGrowth(roster()[1]).querySelector("time").dateTime,
       "PT1800M",
     );
     await seed((save) => {
@@ -5120,10 +5168,10 @@ async function verifyViews() {
       save.growthClock.offlineUsed = 0;
       save.animals[1].growthMs = 8 * hour;
     });
-    assert.equal(roster()[1].children[2].textContent, "adult");
-    assert.equal(roster()[1].children[2].querySelector("time"), null);
+    assert.equal(rowGrowth(roster()[1]).textContent, "adult");
+    assert.equal(rowGrowth(roster()[1]).querySelector("time"), null);
     assert.equal(
-      roster()[1].children[2].querySelector(".zoo-ranch-growth-next"),
+      rowGrowth(roster()[1]).querySelector(".zoo-ranch-growth-next"),
       null,
     );
     assert.equal(roster()[1].children[0].dataset.size, "large");
@@ -5531,8 +5579,8 @@ async function verifyViews() {
     const confirmation = details().querySelector("dialog");
     assert.equal(confirmation.open, true);
     assert.equal(
-      confirmation.closest(".zoo-ranch-mini-screen"),
-      mini.querySelector(".zoo-ranch-mini-screen"),
+      confirmation.closest(".zoo-ranch-screen"),
+      mini.querySelector(".zoo-ranch-screen"),
     );
     assert(
       confirmation.parentElement.classList.contains("zoo-ranch-study-overlay"),
@@ -5694,7 +5742,7 @@ async function verifyViews() {
     );
     assert.equal(document.getElementById("work-area").closest("[inert]"), null);
     assert(mini.querySelector(".zoo-ranch-topbar").hasAttribute("inert"));
-    assert(mini.querySelector(".zoo-ranch-mini-screen").hasAttribute("inert"));
+    assert(mini.querySelector(".zoo-ranch-screen").hasAttribute("inert"));
     const profile = returnNotice.querySelector(
       ".zoo-ranch-study-return-profile",
     );
@@ -5835,7 +5883,7 @@ async function verifyViews() {
       null,
     );
     assert.equal(document.activeElement, button("dismissReturn"));
-    assert(mini.querySelector(".zoo-ranch-mini-screen").hasAttribute("inert"));
+    assert(mini.querySelector(".zoo-ranch-screen").hasAttribute("inert"));
     assert.equal(document.getElementById("work-area").closest("[inert]"), null);
     assert.equal(local.read().coatSamples.fox, 5);
     const goldCoat = catalog.fox.colors.find(
