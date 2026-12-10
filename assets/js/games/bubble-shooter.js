@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-bubble-shooter",
-  nameKey: "games.bubble.name",
-  descriptionKey: "games.bubble.description",
-  icon: "game-bubble-shooter",
   create({ container, signal }) {
     const G = WorkTimeApp.games,
       rules = G.bubbleShooterRules;

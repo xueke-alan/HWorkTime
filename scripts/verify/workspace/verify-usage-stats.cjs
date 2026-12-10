@@ -292,8 +292,13 @@ async function checkPackaging() {
   const html = await read("index.html");
   assert.match(html, /src="assets\/js\/site\.js\?/);
   const boot = await read("assets/js/site.js");
-  assert.match(boot, /location\.protocol\s*!==\s*"file:"/);
-  assert.match(boot, /\["core", "date", "view", "startup"\]/);
+  assert.ok(
+    /location\.protocol\s*!==\s*"file:"|"file:"\s*!==\s*location\.protocol/.test(
+      boot,
+    ),
+    "Boot still chooses the classic bundle on file URLs",
+  );
+  assert.match(boot, /\["core",\s*"date",\s*"view",\s*"startup"\]/);
   const offline = await read("offline-shell.js");
   for (const runtime of ["core", "view", "startup"])
     assert(offline.includes(`assets/js/ui/${runtime}-runtime.min.js`));

@@ -6,8 +6,7 @@ const path = require("node:path");
 const postcss = require("postcss");
 const root = path.resolve(__dirname, "../../..");
 const site = process.argv.includes("--site") ? path.join(root, "_site") : root;
-const catalog = require("../../../assets/icons/tabler.json");
-const { controlIconCatalog } = require("../../site/tabler-icons.cjs");
+const { catalog, controlIconCatalog } = require("../../site/tabler-icons.cjs");
 const read = (file) => fs.readFileSync(path.join(site, file), "utf8");
 const normalize = (text) => text.trim().replace(/>\s+</g, "><");
 

@@ -3,6 +3,24 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const { minify_sync: minify } = require("terser");
+
+function assignVersions(versions) {
+  const directories = Object.create(null);
+  for (const [file, version] of Object.entries(versions)) {
+    const offset = file.lastIndexOf("/") + 1;
+    const prefix = file.slice(0, offset);
+    const files = (directories[prefix] ??= Object.create(null));
+    files[file.slice(offset)] = version;
+  }
+  return (
+    "for(const [prefix,files] of Object.entries(" +
+    JSON.stringify(directories) +
+    "))for(const [file,version] of Object.entries(files))" +
+    "WorkTimeApp.data.assetVersions[prefix+file]=version;\n"
+  );
+}
+
 function bundleSite(root) {
   const entry = path.join(root, "index.html");
   let html = fs.readFileSync(entry, "utf8");
@@ -60,6 +78,8 @@ function bundleSite(root) {
         "assets/js/ui/date-runtime.min.js",
         "assets/js/ui/view-runtime.min.js",
         "assets/js/ui/agenda-feature.min.js",
+        "assets/js/ui/analysis-runtime.min.js",
+        "assets/js/ui/year-runtime.min.js",
         "assets/js/ui/games-panel-runtime.min.js",
         "assets/js/ui/startup-runtime.min.js",
         "assets/js/ui/secondary-runtime.min.js",
@@ -150,21 +170,22 @@ function bundleSite(root) {
           " */\n" +
           read(match[2]) +
           (match[2] === "assets/js/namespace.js"
-            ? "\n;WorkTimeApp.data.assetVersions = " +
-              JSON.stringify(earlyVersions) +
-              ";\n"
+            ? "\n;WorkTimeApp.data.assetVersions = {};\n" +
+              assignVersions(earlyVersions)
             : ""),
       )
       .join("\n;\n");
-    fs.writeFileSync(
-      path.join(root, asset),
+    const bundle =
       (deferred
-        ? '"use strict";\nObject.assign(WorkTimeApp.data.assetVersions,' +
-          JSON.stringify(assetVersions) +
-          ");\nWorkTimeApp.data.historyVersions = " +
+        ? '"use strict";\n' +
+          assignVersions(assetVersions) +
+          "WorkTimeApp.data.historyVersions = " +
           JSON.stringify(versions) +
           ";\n"
-        : "") + source,
+        : "") + source;
+    fs.writeFileSync(
+      path.join(root, asset),
+      minify(bundle, { ecma: 2022, format: { comments: "some" } }).code + "\n",
     );
     for (const [index, match] of group.entries())
       html = html.replace(

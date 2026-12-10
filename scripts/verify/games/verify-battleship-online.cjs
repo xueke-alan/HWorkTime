@@ -1822,26 +1822,27 @@ async function main() {
     );
     const workspace = JSON.parse(await read("workspace/.vite/manifest.json"));
     const workspaceEntry = workspace["src/workspace-entry.ts"];
-    const workspaceScripts = await Promise.all(
+    const settingsId = "src/workspace/SettingsPane.tsx";
+    assert.ok(
       [
         workspaceEntry,
         ...workspaceEntry.imports.map((key) => workspace[key]),
-      ].map(({ file }) => read("workspace/" + file)),
+      ].some((chunk) => chunk.dynamicImports?.includes(settingsId)),
+      "The workspace can load the settings entry",
     );
-    assert.ok(
-      workspaceScripts.some((script) =>
-        script.includes("settings.onlineShareGuideOpen"),
-      ),
-    );
-    const workspaceCss = await read("workspace/" + workspace["style.css"].file);
-    assert.match(workspaceCss, /\.online-server-card\s*\{/);
     assert.match(
-      workspaceCss,
+      await read("workspace/" + workspace[settingsId].file),
+      /settings\.onlineShareGuideOpen/,
+    );
+    const settingsCss = await read("assets/css/settings-pane.css");
+    assert.match(settingsCss, /\.online-server-card\s*\{/);
+    assert.match(
+      settingsCss,
       /\.online-server-status\[data-server-status=["']?Unavailable/,
     );
-    assert.match(workspaceCss, /\.online-share-guide-highlight\b/);
+    assert.match(settingsCss, /\.online-share-guide-highlight\b/);
     assert.match(
-      workspaceCss,
+      settingsCss,
       /@container online-share-guide\s*\(min-width:\s*740px\)\s*\{\s*\.online-share-guide-steps\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/,
     );
     for (const [scene, width, height] of [
@@ -1851,7 +1852,7 @@ async function main() {
       ["run", 401, 234],
     ])
       assert.match(
-        workspaceCss,
+        settingsCss,
         new RegExp(
           `\\.online-share-guide-scene--${scene}\\{aspect-ratio:\\s*${width}\\s*/\\s*${height}\\b`,
         ),

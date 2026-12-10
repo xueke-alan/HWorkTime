@@ -1,6 +1,5 @@
 "use strict";
 WorkTimeApp.services.pocketPetPack = (() => {
-  const path = "assets/vendor/pocket-pet-media/pocket-pet-media-1.15.3.zip";
   const directory = "assets/vendor/pocket-companion/";
   const cacheName = "worktime-pocket-pet-media";
   const lifetime = new AbortController();
@@ -87,7 +86,11 @@ WorkTimeApp.services.pocketPetPack = (() => {
       assets.script(directory + "offline-data.js"),
       assets.script(directory + "media-install.js"),
     ]);
-    const { edition, manifest } = WorkTimeApp.games.pocketOfflineData;
+    const {
+      edition,
+      manifest,
+      mediaArchive: path,
+    } = WorkTimeApp.games.pocketOfflineData;
     const media = globalThis.WorkTimePocketMedia;
     const url = assets.url(path);
     const cache = async () => globalThis.caches?.open(cacheName);

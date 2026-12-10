@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-minesweeper",
-  nameKey: "games.mine.name",
-  descriptionKey: "games.mine.description",
-  icon: "game-minesweeper",
   create({ container, signal }) {
     const gameId = "game-minesweeper";
     const archive = WorkTimeApp.services.gameArchive;
@@ -13,7 +10,7 @@ WorkTimeApp.games.register({
       announcedTiers = [];
     const rules = WorkTimeApp.games.minesweeperRules;
     const compat = WorkTimeApp.ui.animationCompat;
-    const key = "worktime.games.minesweeper.v1";
+    const key = archive.keys["game-minesweeper"];
     const t = (name, params) =>
       WorkTimeApp.i18n.t("games.mine." + name, params);
     let state = rules.create(),

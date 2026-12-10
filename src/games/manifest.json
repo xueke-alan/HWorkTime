@@ -1,0 +1,1628 @@
+{
+  "game-hanzi-search": {
+    "nameKey": "games.hanziSearch.name",
+    "descriptionKey": "games.hanziSearch.description",
+    "icon": "games/hanzi-search",
+    "search": {
+      "names": ["字里找字", "字裡找字", "找字", "形近字"],
+      "readings": ["zi li zhao zi", "xing jin zi"],
+      "categories": ["puzzle"]
+    },
+    "source": "assets/js/games/hanzi-search.js",
+    "rules": ["assets/js/games/hanzi-search-rules.js"],
+    "style": "assets/css/hanzi-search.css",
+    "localeSource": "hanzi-search",
+    "offline": [
+      "assets/fonts/seven-segment.ttf",
+      {
+        "collection": "hanzi-search-starters"
+      }
+    ],
+    "archive": {
+      "storageKey": "worktime.games.hanzi-search.v1",
+      "trophies": [
+        {
+          "tier": "bronze",
+          "target": 8,
+          "requirementKey": "games.hanziSearch.trophyBronze"
+        },
+        {
+          "tier": "silver",
+          "target": 3,
+          "requirementKey": "games.hanziSearch.trophySilver"
+        },
+        {
+          "tier": "gold",
+          "target": 9,
+          "requirementKey": "games.hanziSearch.trophyGold"
+        }
+      ]
+    },
+    "test": "scripts/verify/games/verify-hanzi-search.cjs"
+  },
+  "game-pocket-pet": {
+    "nameKey": "games.pocketPet.name",
+    "descriptionKey": "games.pocketPet.description",
+    "icon": "games/pocket-pet",
+    "search": {
+      "names": [
+        "口袋伙伴",
+        "口袋夥伴",
+        "口袋宝贝",
+        "口袋寶貝",
+        "Pocket Companion",
+        "Pocket Pet"
+      ],
+      "readings": ["kou dai huo ban", "kou dai bao bei"],
+      "categories": []
+    },
+    "source": "assets/js/games/pocket-pet.js",
+    "rules": [
+      "assets/js/games/pocket-pet-rules.js",
+      "assets/js/games/pocket-pet-media.js"
+    ],
+    "style": "assets/css/pocket-pet.css",
+    "localeSource": "pocket-pet",
+    "offline": [
+      {
+        "collection": "pocket-companion"
+      },
+      "assets/fonts/fusion-pixel-12px.woff2",
+      "licenses/fusion-pixel-font.txt",
+      "licenses/pocket-pet.txt",
+      "licenses/pocket-pet-upstream.txt",
+      "licenses/pocket-pet-terms.txt"
+    ],
+    "presentation": "mini",
+    "archive": {
+      "storageKey": "worktime.games.pocket-pet.v1",
+      "aliases": {
+        "game-tamaweb": "worktime.games.tamaweb.v1"
+      }
+    },
+    "test": "scripts/verify/games/verify-pocket-pet.cjs",
+    "prefetch": { "retain": true },
+    "publishedArchive": {
+      "kind": "pocket-media",
+      "file": "assets/vendor/pocket-pet-media/pocket-pet-media-1.15.3.zip"
+    },
+    "coreLocalePrefixes": ["games.pocketPet.footer"]
+  },
+  "game-zoo-ranch": {
+    "nameKey": "games.zooRanch.name",
+    "descriptionKey": "games.zooRanch.description",
+    "icon": "paw",
+    "search": {
+      "names": [
+        "动物园牧场",
+        "動物園牧場",
+        "牧场",
+        "牧場",
+        "Zoo Ranch",
+        "どうぶつ牧場",
+        "동물 목장"
+      ],
+      "readings": ["dong wu yuan mu chang"],
+      "categories": []
+    },
+    "source": "assets/js/games/zoo-ranch.js",
+    "rules": [],
+    "localeSource": "zoo-ranch",
+    "offline": [
+      "assets/fonts/fusion-pixel-12px.woff2",
+      "licenses/fusion-pixel-font.txt",
+      {
+        "collection": "zoo-ranch-art"
+      }
+    ],
+    "presentation": "sidebar",
+    "feature": "zoo-ranch",
+    "test": "scripts/verify/games/verify-zoo-ranch.cjs",
+    "archive": {
+      "service": "ranchBackup",
+      "source": "src/workspace/top-pets/ranch-store.ts"
+    },
+    "publishedArchive": {
+      "kind": "pet-atlases"
+    },
+    "coreLocaleKeys": [
+      "games.zooRanch.pickup",
+      "games.zooRanch.pickupAmethyst",
+      "games.zooRanch.pickupDiamond"
+    ]
+  },
+  "game-mine-survey": {
+    "nameKey": "games.mineSurvey.name",
+    "descriptionKey": "games.mineSurvey.description",
+    "icon": "games/mine-survey",
+    "search": {
+      "names": ["矿脉勘探", "礦脈勘探", "Mine Survey", "挖矿", "挖礦"],
+      "readings": ["kuang mai kan tan", "wa kuang"],
+      "categories": ["arcade"]
+    },
+    "source": "assets/js/games/mine-survey.js",
+    "rules": ["assets/js/games/mine-survey-rules.js"],
+    "style": "assets/css/mine-survey.css",
+    "localeSource": "mine-survey",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.mine-survey.v1"
+    },
+    "test": "scripts/verify/games/verify-mine-survey.cjs"
+  },
+  "game-mahjong": {
+    "nameKey": "games.mahjong.name",
+    "descriptionKey": "games.mahjong.description",
+    "icon": "games/mahjong",
+    "search": {
+      "names": ["麻将", "麻將"],
+      "readings": ["ma jiang"],
+      "categories": ["puzzle"]
+    },
+    "source": "assets/js/games/mahjong.js",
+    "rules": [
+      "assets/vendor/mahjong/manifest.js",
+      "assets/js/games/mahjong-hongzhong.js",
+      "assets/js/games/mahjong-sichuan.js",
+      "assets/js/games/mahjong-rules.js"
+    ],
+    "style": "assets/css/mahjong.css",
+    "localeSource": "mahjong",
+    "offline": [
+      "assets/vendor/mahjong/hangzhou/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+      "assets/vendor/mahjong/hangzhou/pyodide-lock.json",
+      "assets/vendor/mahjong/hangzhou/pyodide.asm.js",
+      "assets/vendor/mahjong/hangzhou/pyodide.asm.wasm",
+      "assets/vendor/mahjong/hangzhou/pyodide.mjs",
+      "assets/vendor/mahjong/hangzhou/python_stdlib.zip",
+      "assets/vendor/mahjong/hangzhou/r2600.onnx.00",
+      "assets/vendor/mahjong/hangzhou/r2600.onnx.01",
+      "assets/vendor/mahjong/hangzhou/r2600.onnx.02",
+      "assets/vendor/mahjong/hangzhou/r2600.onnx.03",
+      "assets/vendor/mahjong/hangzhou/r2600.onnx.04",
+      "assets/vendor/mahjong/hangzhou/r2600.onnx.05",
+      "assets/vendor/mahjong/hangzhou/r2600.onnx.06",
+      "assets/vendor/mahjong/hangzhou/table.zip",
+      "assets/vendor/mahjong/fan.wasm",
+      "assets/vendor/mahjong/kdens0.onnx",
+      "assets/vendor/mahjong/kdens1.onnx",
+      "assets/vendor/mahjong/kdens2.onnx",
+      "assets/vendor/mahjong/mortal.onnx",
+      "assets/vendor/mahjong/ort-wasm-simd-threaded.mjs",
+      "assets/vendor/mahjong/ort-wasm-simd-threaded.wasm",
+      "assets/vendor/mahjong/ort.wasm.min.mjs",
+      "assets/vendor/mahjong/riichi.wasm",
+      "assets/vendor/mahjong/tanyao.onnx",
+      "assets/vendor/mahjong/worker.mjs"
+    ],
+    "archive": {
+      "storageKey": "worktime.games.mahjong.v1"
+    },
+    "test": "scripts/verify/games/verify-mahjong.mjs"
+  },
+  "game-2048": {
+    "nameKey": "games.puzzleName",
+    "descriptionKey": "games.puzzleDescription",
+    "icon": "games/2048",
+    "search": {
+      "names": ["2048"],
+      "readings": [],
+      "categories": ["puzzle"]
+    },
+    "source": "assets/js/games/2048.js",
+    "rules": ["assets/js/games/2048-rules.js"],
+    "play": "assets/js/games/2048-play.min.js",
+    "style": "assets/css/2048.css",
+    "localeSource": "additions",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.2048.v1",
+      "trophies": [
+        {
+          "tier": "bronze",
+          "target": 2048,
+          "requirementKey": "games.puzzle.trophy"
+        },
+        {
+          "tier": "silver",
+          "target": 4096,
+          "requirementKey": "games.puzzle.trophy"
+        },
+        {
+          "tier": "gold",
+          "target": 8192,
+          "requirementKey": "games.puzzle.trophy"
+        }
+      ]
+    },
+    "test": "scripts/verify/games/verify-2048-achievements.cjs",
+    "prefetch": {
+      "priority": 1,
+      "omitRules": true
+    }
+  },
+  "game-twenty-four": {
+    "nameKey": "games.twentyFour.name",
+    "descriptionKey": "games.twentyFour.description",
+    "icon": "games/twenty-four",
+    "search": {
+      "names": ["24点", "24點", "二十四点", "二十四點", "Make 24", "24 Game"],
+      "readings": ["er shi si dian"],
+      "categories": ["cards", "puzzle"]
+    },
+    "source": "assets/js/games/twenty-four.js",
+    "rules": [
+      "assets/js/games/playing-card.js",
+      "assets/js/games/twenty-four-rules.js"
+    ],
+    "style": "assets/css/twenty-four.css",
+    "localeSource": "twenty-four",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.twenty-four.v1"
+    },
+    "test": "scripts/verify/games/verify-twenty-four.cjs"
+  },
+  "game-gem-match": {
+    "nameKey": "games.gemMatch.name",
+    "descriptionKey": "games.gemMatch.description",
+    "icon": "games/gem-match",
+    "search": {
+      "names": ["宝石消除", "寶石消除", "三消", "Match 3", "Gem Match"],
+      "readings": ["bao shi xiao chu", "san xiao"],
+      "categories": ["puzzle", "matching"]
+    },
+    "source": "assets/js/games/gem-match.js",
+    "rules": ["assets/js/games/gem-match-rules.js"],
+    "style": "assets/css/gem-match.css",
+    "localeSource": "gem-match",
+    "offline": [
+      {
+        "collection": "gem-match-art"
+      }
+    ],
+    "archive": {
+      "storageKey": "worktime.games.gem-match.v1"
+    },
+    "test": "scripts/verify/games/verify-gem-match.cjs"
+  },
+  "game-watermelon": {
+    "nameKey": "games.watermelon.name",
+    "descriptionKey": "games.watermelon.description",
+    "icon": "games/watermelon",
+    "search": {
+      "names": ["合成大西瓜", "Watermelon Merge"],
+      "readings": ["he cheng da xi gua"],
+      "categories": ["puzzle", "matching"]
+    },
+    "source": "assets/js/games/watermelon.js",
+    "rules": [
+      "assets/vendor/planck/planck.min.js",
+      "assets/js/games/watermelon-art.js",
+      "assets/js/games/watermelon-rules.js"
+    ],
+    "style": "assets/css/watermelon.css",
+    "localeSource": "watermelon",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.watermelon.v1",
+      "trophies": [
+        {
+          "tier": "bronze",
+          "target": 1000,
+          "requirementKey": "games.watermelon.trophy"
+        },
+        {
+          "tier": "silver",
+          "target": 2000,
+          "requirementKey": "games.watermelon.trophy"
+        },
+        {
+          "tier": "gold",
+          "target": 4000,
+          "requirementKey": "games.watermelon.trophy"
+        }
+      ],
+      "achievementDatesKey": "worktime.games.watermelon.v1.achievement-dates"
+    },
+    "test": "scripts/verify/games/verify-watermelon.cjs",
+    "coreLocaleKeys": ["games.watermelon.score", "games.watermelon.best"]
+  },
+  "game-minesweeper": {
+    "nameKey": "games.mine.name",
+    "descriptionKey": "games.mine.description",
+    "icon": "games/minesweeper",
+    "search": {
+      "names": ["扫雷", "踩地雷"],
+      "readings": ["sao lei", "cai di lei"],
+      "categories": ["puzzle"]
+    },
+    "source": "assets/js/games/minesweeper.js",
+    "rules": ["assets/js/games/minesweeper-rules.js"],
+    "style": "assets/css/minesweeper.css",
+    "localeSource": "additions",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.minesweeper.v1",
+      "trophies": [
+        {
+          "tier": "bronze",
+          "target": 300,
+          "requirementKey": "games.mine.trophyBronze"
+        },
+        {
+          "tier": "silver",
+          "target": 180,
+          "requirementKey": "games.mine.trophySilver"
+        },
+        {
+          "tier": "gold",
+          "target": 120,
+          "requirementKey": "games.mine.trophyGold"
+        }
+      ]
+    },
+    "test": "scripts/verify/games/verify-minesweeper-achievements.cjs"
+  },
+  "game-snake": {
+    "nameKey": "games.snake.name",
+    "descriptionKey": "games.snake.description",
+    "icon": "games/snake",
+    "search": {
+      "names": ["贪吃蛇", "貪吃蛇", "貪食蛇"],
+      "readings": ["tan chi she", "tan shi she"],
+      "categories": ["arcade"]
+    },
+    "source": "assets/js/games/snake.js",
+    "rules": ["assets/js/games/snake-rules.js"],
+    "style": "assets/css/snake.css",
+    "localeSource": "snake",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.snake.v1"
+    },
+    "test": "scripts/verify/games/verify-snake.cjs"
+  },
+  "game-tetris": {
+    "nameKey": "games.tetris.name",
+    "descriptionKey": "games.tetris.description",
+    "icon": "games/tetris",
+    "search": {
+      "names": ["俄罗斯方块", "俄羅斯方塊"],
+      "readings": ["e luo si fang kuai"],
+      "categories": ["arcade", "matching"]
+    },
+    "source": "assets/js/games/tetris.js",
+    "rules": [
+      "assets/js/games/tetris-rules.js",
+      "assets/js/games/tetris-ai.js"
+    ],
+    "style": "assets/css/tetris.css",
+    "localeSource": "tetris",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.tetris.v1",
+      "trophies": [
+        {
+          "tier": "bronze",
+          "target": 10000,
+          "requirementKey": "games.tetris.trophy"
+        },
+        {
+          "tier": "silver",
+          "target": 30000,
+          "requirementKey": "games.tetris.trophy"
+        },
+        {
+          "tier": "gold",
+          "target": 100000,
+          "requirementKey": "games.tetris.trophy"
+        }
+      ]
+    },
+    "test": "scripts/verify/games/verify-tetris.cjs"
+  },
+  "game-sudoku": {
+    "nameKey": "games.sudoku.name",
+    "descriptionKey": "games.sudoku.description",
+    "icon": "games/sudoku",
+    "search": {
+      "names": ["数独", "數獨"],
+      "readings": ["shu du"],
+      "categories": ["puzzle"]
+    },
+    "source": "assets/js/games/sudoku.js",
+    "rules": ["assets/data/sudoku.js", "assets/js/games/sudoku-rules.js"],
+    "style": "assets/css/sudoku.css",
+    "localeSource": "sudoku",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.sudoku.v1",
+      "trophies": [
+        {
+          "tier": "bronze",
+          "target": 1,
+          "requirementKey": "games.sudoku.trophyBronze"
+        },
+        {
+          "tier": "silver",
+          "target": 5,
+          "requirementKey": "games.sudoku.trophySilver"
+        },
+        {
+          "tier": "gold",
+          "target": 15,
+          "requirementKey": "games.sudoku.trophyGold"
+        }
+      ]
+    },
+    "test": "scripts/verify/games/verify-sudoku-achievements.cjs"
+  },
+  "game-jump": {
+    "nameKey": "games.jump.name",
+    "descriptionKey": "games.jump.description",
+    "icon": "games/jump",
+    "search": {
+      "names": ["跳一跳"],
+      "readings": ["tiao yi tiao"],
+      "categories": ["arcade"]
+    },
+    "source": "assets/js/games/jump.js",
+    "rules": ["assets/js/games/jump-rules.js"],
+    "style": "assets/css/jump.css",
+    "localeSource": "jump",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.jump.best.v1",
+      "trophies": [
+        {
+          "tier": "bronze",
+          "target": 100,
+          "requirementKey": "games.jump.trophy"
+        },
+        {
+          "tier": "silver",
+          "target": 300,
+          "requirementKey": "games.jump.trophy"
+        },
+        {
+          "tier": "gold",
+          "target": 600,
+          "requirementKey": "games.jump.trophy"
+        }
+      ],
+      "achievementDatesKey": "worktime.games.jump.best.v1.achievement-dates"
+    },
+    "test": "scripts/verify/games/verify-jump-achievements.cjs"
+  },
+  "game-ball-sort": {
+    "nameKey": "games.ballSort.name",
+    "descriptionKey": "games.ballSort.description",
+    "icon": "games/ball-sort",
+    "search": {
+      "names": ["试管分球", "試管分球"],
+      "readings": ["shi guan fen qiu"],
+      "categories": ["puzzle"]
+    },
+    "source": "assets/js/games/ball-sort.js",
+    "rules": ["assets/data/ball-sort.js", "assets/js/games/ball-sort-rules.js"],
+    "style": "assets/css/ball-sort.css",
+    "localeSource": "ball-sort",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.ball-sort.v1"
+    },
+    "test": "scripts/verify/games/verify-ball-sort.cjs"
+  },
+  "game-screw-sort": {
+    "nameKey": "games.screwSort.name",
+    "descriptionKey": "games.screwSort.description",
+    "icon": "games/screw-sort",
+    "search": {
+      "names": ["拧螺丝", "擰螺絲"],
+      "readings": ["ning luo si"],
+      "categories": ["puzzle"]
+    },
+    "source": "assets/js/games/screw-sort.js",
+    "rules": [
+      "assets/data/screw-sort.js",
+      "assets/js/games/screw-sort-rules.js"
+    ],
+    "style": "assets/css/screw-sort.css",
+    "localeSource": "screw-sort",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.screw-sort.v1"
+    },
+    "test": "scripts/verify/games/verify-screw-sort.cjs"
+  },
+  "game-bubble-shooter": {
+    "nameKey": "games.bubble.name",
+    "descriptionKey": "games.bubble.description",
+    "icon": "games/bubble-shooter",
+    "search": {
+      "names": ["泡泡龙", "泡泡龍"],
+      "readings": ["pao pao long"],
+      "categories": ["arcade", "matching"]
+    },
+    "source": "assets/js/games/bubble-shooter.js",
+    "rules": [
+      "assets/data/bubble-shooter.js",
+      "assets/js/games/bubble-shooter-rules.js"
+    ],
+    "style": "assets/css/bubble-shooter.css",
+    "localeSource": "bubble-shooter",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.bubble-shooter.v1"
+    },
+    "test": "scripts/verify/games/verify-bubble-shooter.cjs"
+  },
+  "game-zuma": {
+    "nameKey": "games.zuma.name",
+    "descriptionKey": "games.zuma.description",
+    "icon": "games/zuma",
+    "search": {
+      "names": ["祖玛", "祖瑪"],
+      "readings": ["zu ma"],
+      "categories": ["arcade", "matching"]
+    },
+    "source": "assets/js/games/zuma.js",
+    "rules": [
+      "assets/js/games/zuma-courses.js",
+      "assets/js/games/zuma-rules.js"
+    ],
+    "style": "assets/css/zuma.css",
+    "localeSource": "zuma",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.zuma.v1"
+    },
+    "test": "scripts/verify/games/verify-zuma.cjs"
+  },
+  "game-sokoban": {
+    "nameKey": "games.sokoban.name",
+    "descriptionKey": "games.sokoban.description",
+    "icon": "games/sokoban",
+    "search": {
+      "names": ["推箱子"],
+      "readings": ["tui xiang zi"],
+      "categories": ["puzzle"]
+    },
+    "source": "assets/js/games/sokoban.js",
+    "rules": ["assets/data/sokoban.js", "assets/js/games/sokoban-rules.js"],
+    "style": "assets/css/sokoban.css",
+    "localeSource": "sokoban",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.sokoban.v1",
+      "trophies": [
+        {
+          "tier": "bronze",
+          "target": 20,
+          "requirementKey": "games.sokoban.trophyBronze"
+        },
+        {
+          "tier": "silver",
+          "target": 60,
+          "requirementKey": "games.sokoban.trophySilver"
+        },
+        {
+          "tier": "gold",
+          "target": 100,
+          "requirementKey": "games.sokoban.trophyGold"
+        }
+      ],
+      "completionHistory": true
+    },
+    "test": "scripts/verify/games/verify-sokoban-achievements.cjs"
+  },
+  "game-link": {
+    "nameKey": "games.link.name",
+    "descriptionKey": "games.link.description",
+    "icon": "games/link",
+    "search": {
+      "names": ["连连看", "連連看"],
+      "readings": ["lian lian kan"],
+      "categories": ["puzzle", "matching"]
+    },
+    "source": "assets/js/games/link.js",
+    "rules": ["assets/js/games/link-rules.js"],
+    "style": "assets/css/link.css",
+    "localeSource": "link",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.link.v1"
+    },
+    "test": "scripts/verify/games/verify-link.cjs"
+  },
+  "game-memory": {
+    "nameKey": "games.memory.name",
+    "descriptionKey": "games.memory.description",
+    "icon": "games/memory",
+    "menuNeighbor": "game-link",
+    "search": {
+      "names": ["记忆翻牌", "記憶翻牌"],
+      "readings": ["ji yi fan pai"],
+      "categories": ["puzzle"]
+    },
+    "source": "assets/js/games/memory.js",
+    "rules": ["assets/js/games/memory-rules.js"],
+    "style": "assets/css/memory.css",
+    "localeSource": "memory",
+    "offline": [
+      {
+        "collection": "memory-starters"
+      }
+    ],
+    "archive": {
+      "storageKey": "worktime.games.memory.v1"
+    },
+    "test": "scripts/verify/games/verify-memory.cjs",
+    "coreLocaleKeys": [
+      "games.memory.casual",
+      "games.memory.challenge",
+      "games.memory.relay",
+      "games.memory.rainbow"
+    ]
+  },
+  "game-spider-solitaire": {
+    "nameKey": "games.spider.name",
+    "descriptionKey": "games.spider.description",
+    "icon": "games/spider-solitaire",
+    "search": {
+      "names": ["蜘蛛纸牌", "蜘蛛紙牌"],
+      "readings": ["zhi zhu zhi pai"],
+      "categories": ["cards"]
+    },
+    "source": "assets/js/games/spider-solitaire.js",
+    "rules": [
+      "assets/js/games/playing-card.js",
+      "assets/js/games/spider-solitaire-rules.js"
+    ],
+    "style": "assets/css/spider-solitaire.css",
+    "localeSource": "spider-solitaire",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.spider-solitaire.v1"
+    },
+    "test": "scripts/verify/games/verify-spider-solitaire.cjs"
+  },
+  "game-garden": {
+    "nameKey": "games.garden.name",
+    "descriptionKey": "games.garden.description",
+    "icon": "games/garden",
+    "search": {
+      "names": ["羊了个羊", "羊了個羊"],
+      "readings": ["yang le ge yang"],
+      "categories": ["puzzle", "matching"]
+    },
+    "source": "assets/js/games/garden.js",
+    "rules": ["assets/js/games/garden-rules.js"],
+    "style": "assets/css/garden.css",
+    "localeSource": "garden",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.garden.v1"
+    },
+    "test": "scripts/verify/games/verify-garden.cjs"
+  },
+  "game-tank": {
+    "nameKey": "games.tank.name",
+    "descriptionKey": "games.tank.description",
+    "icon": "games/tank",
+    "search": {
+      "names": ["坦克大战", "坦克大戰"],
+      "readings": ["tan ke da zhan"],
+      "categories": ["arcade"]
+    },
+    "source": "assets/js/games/tank.js",
+    "rules": [
+      "assets/js/games/tank-stages.js",
+      "assets/js/games/tank-rules.js"
+    ],
+    "style": "assets/css/tank.css",
+    "localeSource": "tank",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.tank.v1"
+    },
+    "test": "scripts/verify/games/verify-tank.cjs"
+  },
+  "game-xiangqi": {
+    "nameKey": "games.xiangqi.name",
+    "descriptionKey": "games.xiangqi.description",
+    "icon": "games/xiangqi",
+    "search": {
+      "names": ["象棋"],
+      "readings": ["xiang qi"],
+      "categories": ["chess"]
+    },
+    "source": "assets/js/games/xiangqi.js",
+    "rules": [
+      "assets/data/xiangqi.js",
+      "assets/js/games/xiangqi-engine.js",
+      "assets/js/games/xiangqi-rules.js"
+    ],
+    "style": "assets/css/xiangqi.css",
+    "localeSource": "xiangqi",
+    "offline": [
+      "assets/vendor/pikafish/manifest.js",
+      "assets/vendor/pikafish/net-810ef8ecb0d06977.nnue",
+      "assets/vendor/pikafish/wasm-23f2479cfad95cf5.wasm",
+      "assets/vendor/pikafish/worker.js",
+      "assets/images/xiangqi/loss-brush.png",
+      "assets/images/xiangqi/stalemate-brush.png",
+      "assets/images/xiangqi/win-brush.png"
+    ],
+    "archive": {
+      "storageKey": "worktime.games.xiangqi.v1",
+      "completionHistory": true,
+      "matchHistory": true
+    },
+    "test": "scripts/verify/games/verify-xiangqi.cjs"
+  },
+  "game-chess": {
+    "nameKey": "games.chess.name",
+    "descriptionKey": "games.chess.description",
+    "icon": "games/chess",
+    "menuNeighbor": "game-xiangqi",
+    "search": {
+      "names": ["国际象棋", "國際象棋", "西洋棋", "Chess"],
+      "readings": ["guo ji xiang qi", "xi yang qi"],
+      "categories": ["chess"]
+    },
+    "source": "assets/js/games/chess.js",
+    "rules": [
+      "assets/vendor/chess/chess.js",
+      "assets/js/games/chess-engine.js",
+      "assets/js/games/chess-rules.js"
+    ],
+    "style": "assets/css/chess.css",
+    "localeSource": "chess",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.chess.v1",
+      "matchHistory": true
+    },
+    "test": "scripts/verify/games/verify-chess.cjs",
+    "engine": {
+      "assets": {
+        "script": "assets/vendor/stockfish/stockfish-19-lite-single.js",
+        "wasm": "assets/vendor/stockfish/stockfish-19-lite-single.wasm"
+      },
+      "bundle": {
+        "file": "assets/vendor/stockfish/file-engine.js",
+        "property": "chessFileEngine",
+        "encoding": "base64"
+      }
+    }
+  },
+  "game-gomoku": {
+    "nameKey": "games.gomoku.name",
+    "descriptionKey": "games.gomoku.description",
+    "icon": "games/gomoku",
+    "search": {
+      "names": ["五子棋"],
+      "readings": ["wu zi qi"],
+      "categories": ["chess"]
+    },
+    "source": "assets/js/games/gomoku.js",
+    "rules": [
+      "assets/data/gomoku-legacy.js",
+      "assets/data/gomoku.js",
+      "assets/js/games/gomoku-search.js",
+      "assets/js/games/gomoku-engine.js",
+      "assets/js/games/gomoku-rules.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/gomoku-online.js"
+    ],
+    "style": "assets/css/gomoku.css",
+    "localeSource": "gomoku",
+    "offline": [
+      "assets/vendor/rapfi/manifest.js",
+      "assets/vendor/rapfi/mix9svqfreestyle_bsmix.bin.lz4",
+      "assets/vendor/rapfi/mix9svqrenju_bs15_black.bin.lz4",
+      "assets/vendor/rapfi/mix9svqrenju_bs15_white.bin.lz4",
+      "assets/vendor/rapfi/model210901.bin",
+      "assets/vendor/rapfi/rapfi.wasm",
+      "assets/vendor/rapfi/worker-source.js",
+      "assets/images/gomoku/draw-brush.png",
+      "assets/images/gomoku/loss-brush.png",
+      "assets/images/gomoku/solve-brush.png",
+      "assets/images/gomoku/win-brush.png"
+    ],
+    "archive": {
+      "storageKey": "worktime.games.gomoku.v1",
+      "completionHistory": true,
+      "matchHistory": true
+    },
+    "test": "scripts/verify/games/verify-gomoku.cjs"
+  },
+  "game-go": {
+    "nameKey": "games.go.name",
+    "descriptionKey": "games.go.description",
+    "icon": "games/go",
+    "search": {
+      "names": ["围棋", "圍棋", "Go", "Weiqi", "Baduk", "囲碁", "바둑"],
+      "readings": ["wei qi"],
+      "categories": ["chess"]
+    },
+    "source": "assets/js/games/go.js",
+    "rules": [
+      "assets/js/games/go-rules.js",
+      "assets/vendor/katago/manifest.js",
+      "assets/js/games/go-engine.js"
+    ],
+    "style": "assets/css/go.css",
+    "localeSource": "go",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.go.v1",
+      "matchHistory": true
+    },
+    "test": "scripts/verify/games/verify-go.mjs",
+    "engine": {
+      "assets": {
+        "worker": "assets/vendor/katago/worker.mjs",
+        "model": "assets/vendor/katago/b6c96.onnx",
+        "rules": "assets/js/games/go-rules.js",
+        "ai": "assets/js/games/go-ai.js",
+        "runtime": "assets/vendor/mahjong/ort.wasm.min.mjs",
+        "glue": "assets/vendor/mahjong/ort-wasm-simd-threaded.mjs",
+        "wasm": "assets/vendor/mahjong/ort-wasm-simd-threaded.wasm"
+      },
+      "manifest": {
+        "file": "assets/vendor/katago/manifest.js",
+        "property": "goAssets"
+      },
+      "bundle": {
+        "file": "assets/vendor/katago/file-engine.js",
+        "property": "goFileResources",
+        "encoding": "gzip"
+      }
+    }
+  },
+  "game-draughts": {
+    "nameKey": "games.draughts.name",
+    "descriptionKey": "games.draughts.description",
+    "icon": "games/draughts",
+    "menuNeighbor": "game-gomoku",
+    "search": {
+      "names": [
+        "国际跳棋",
+        "國際跳棋",
+        "西洋跳棋",
+        "International Draughts",
+        "Checkers"
+      ],
+      "readings": ["guo ji tiao qi", "tiao qi"],
+      "categories": ["chess"]
+    },
+    "source": "assets/js/games/draughts.js",
+    "rules": [
+      "assets/js/games/draughts-rules.js",
+      "assets/data/draughts.js",
+      "assets/js/games/draughts-engine.js"
+    ],
+    "style": "assets/css/draughts.css",
+    "localeSource": "draughts",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.draughts.v1",
+      "matchHistory": true
+    },
+    "test": "scripts/verify/games/verify-draughts.cjs",
+    "engine": {
+      "assets": {
+        "data": "assets/vendor/scan/scan_normal.data",
+        "wasm": "assets/vendor/scan/scan_normal.wasm",
+        "script": "assets/vendor/scan/scan_normal.wasm.js"
+      },
+      "bundle": {
+        "file": "assets/vendor/scan/file-engine.js",
+        "property": "scanFileEngine",
+        "encoding": "base64"
+      }
+    }
+  },
+  "game-chinese-checkers": {
+    "nameKey": "games.chineseCheckers.name",
+    "descriptionKey": "games.chineseCheckers.description",
+    "icon": "games/chinese-checkers",
+    "search": {
+      "names": ["中国跳棋", "中國跳棋", "跳棋", "Chinese Checkers"],
+      "readings": ["zhong guo tiao qi", "tiao qi"],
+      "categories": ["chess"]
+    },
+    "source": "assets/js/games/chinese-checkers.js",
+    "rules": [
+      "assets/js/games/chinese-checkers-rules.js",
+      "assets/js/games/chinese-checkers-ai.js"
+    ],
+    "style": "assets/css/gomoku.css",
+    "localeSource": "chinese-checkers",
+    "offline": [
+      "assets/images/gomoku/win-brush.png",
+      "assets/images/gomoku/loss-brush.png",
+      "assets/images/xiangqi/ink-wash.svg",
+      "assets/images/xiangqi/ink-splash.svg"
+    ],
+    "archive": {
+      "storageKey": "worktime.games.chinese-checkers.v1",
+      "matchHistory": true
+    },
+    "test": "scripts/verify/games/verify-chinese-checkers.cjs"
+  },
+  "game-junqi": {
+    "nameKey": "games.junqi.name",
+    "descriptionKey": "games.junqi.description",
+    "icon": "games/junqi",
+    "search": {
+      "names": [
+        "军棋",
+        "軍棋",
+        "陆战棋",
+        "陸戰棋",
+        "翻棋",
+        "Junqi",
+        "Luzhanqi"
+      ],
+      "readings": ["jun qi", "lu zhan qi"],
+      "categories": ["chess"]
+    },
+    "source": "assets/js/games/junqi.js",
+    "rules": ["assets/js/games/junqi-rules.js", "assets/js/games/junqi-ai.js"],
+    "style": "assets/css/gomoku.css",
+    "localeSource": "junqi",
+    "offline": [
+      "assets/images/xiangqi/ink-wash.svg",
+      "assets/images/xiangqi/ink-splash.svg",
+      "assets/images/gomoku/win-brush.png",
+      "assets/images/gomoku/draw-brush.png",
+      "assets/images/gomoku/loss-brush.png"
+    ],
+    "archive": {
+      "storageKey": "worktime.games.junqi.v1",
+      "matchHistory": true
+    },
+    "test": "scripts/verify/games/verify-junqi.cjs"
+  },
+  "game-reversi": {
+    "nameKey": "games.reversi.name",
+    "descriptionKey": "games.reversi.description",
+    "icon": "games/reversi",
+    "menuNeighbor": "game-gomoku",
+    "search": {
+      "names": ["黑白棋", "翻转棋", "翻轉棋", "Reversi", "Othello"],
+      "readings": ["hei bai qi", "fan zhuan qi"],
+      "categories": ["chess"]
+    },
+    "source": "assets/js/games/reversi.js",
+    "rules": [
+      "assets/js/games/reversi-rules.js",
+      "assets/js/games/reversi-ai.js"
+    ],
+    "style": "assets/css/gomoku.css",
+    "localeSource": "reversi",
+    "offline": [
+      "assets/images/gomoku/win-brush.png",
+      "assets/images/gomoku/draw-brush.png",
+      "assets/images/gomoku/loss-brush.png"
+    ],
+    "archive": {
+      "storageKey": "worktime.games.reversi.v1",
+      "matchHistory": true
+    },
+    "test": "scripts/verify/games/verify-reversi.cjs"
+  },
+  "game-connect-four": {
+    "nameKey": "games.connectFour.name",
+    "descriptionKey": "games.connectFour.description",
+    "icon": "games/connect-four",
+    "search": {
+      "names": [
+        "四子连珠",
+        "四子連珠",
+        "四连棋",
+        "四連棋",
+        "Connect Four",
+        "Connect 4"
+      ],
+      "readings": ["si zi lian zhu", "si lian qi"],
+      "categories": ["chess"]
+    },
+    "source": "assets/js/games/connect-four.js",
+    "rules": [
+      "assets/js/games/connect-four-rules.js",
+      "assets/js/games/connect-four-ai.js"
+    ],
+    "style": "assets/css/gomoku.css",
+    "localeSource": "connect-four",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.connect-four.v1",
+      "matchHistory": true
+    },
+    "test": "scripts/verify/games/verify-connect-four.cjs"
+  },
+  "game-battleship": {
+    "nameKey": "games.battleship.name",
+    "descriptionKey": "games.battleship.description",
+    "icon": "games/battleship",
+    "search": {
+      "names": ["海战棋", "海戰棋", "Battleship"],
+      "readings": ["hai zhan qi"],
+      "categories": ["chess"]
+    },
+    "source": "assets/js/games/battleship.js",
+    "rules": [
+      "assets/js/games/battleship-rules.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/battleship-online.js"
+    ],
+    "style": "assets/css/battleship.css",
+    "localeSource": "battleship",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.battleship.v1"
+    },
+    "test": "scripts/verify/games/verify-battleship.cjs"
+  },
+  "game-sliding-puzzle": {
+    "nameKey": "games.sliding.name",
+    "descriptionKey": "games.sliding.description",
+    "icon": "games/sliding-puzzle",
+    "search": {
+      "names": ["数字华容道", "數字華容道"],
+      "readings": ["shu zi hua rong dao"],
+      "categories": ["puzzle"]
+    },
+    "source": "assets/js/games/sliding-puzzle.js",
+    "rules": ["assets/js/games/sliding-puzzle-rules.js"],
+    "style": "assets/css/sliding-puzzle.css",
+    "localeSource": "sliding-puzzle",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.sliding-puzzle.v1"
+    },
+    "test": "scripts/verify/games/verify-sliding-puzzle.cjs"
+  },
+  "game-klotski": {
+    "nameKey": "games.klotski.name",
+    "descriptionKey": "games.klotski.description",
+    "icon": "games/klotski",
+    "search": {
+      "names": ["三国华容道", "三國華容道"],
+      "readings": ["san guo hua rong dao"],
+      "categories": ["puzzle"]
+    },
+    "source": "assets/js/games/klotski.js",
+    "rules": ["assets/data/klotski.js", "assets/js/games/klotski-rules.js"],
+    "style": "assets/css/klotski.css",
+    "localeSource": "klotski",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.klotski.v1",
+      "completionHistory": true,
+      "retiredLevels": {
+        "source": "assets/data/klotski.js",
+        "dataKey": "klotskiRetired"
+      }
+    },
+    "test": "scripts/verify/games/verify-klotski.cjs"
+  },
+  "game-lights-out": {
+    "nameKey": "games.lights.name",
+    "descriptionKey": "games.lights.description",
+    "icon": "games/lights-out",
+    "search": {
+      "names": ["熄灯谜题", "熄燈謎題"],
+      "readings": ["xi deng mi ti"],
+      "categories": ["puzzle"]
+    },
+    "source": "assets/js/games/lights-out.js",
+    "rules": [
+      "assets/data/lights-out-legacy.js",
+      "assets/data/lights-out.js",
+      "assets/js/games/lights-out-rules.js"
+    ],
+    "style": "assets/css/lights-out.css",
+    "localeSource": "lights-out",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.lights-out.v1",
+      "completionHistory": true
+    },
+    "test": "scripts/verify/games/verify-lights-out.cjs"
+  },
+  "game-jungle": {
+    "nameKey": "games.jungle.name",
+    "descriptionKey": "games.jungle.description",
+    "icon": "games/jungle",
+    "search": {
+      "names": ["斗兽棋", "鬥獸棋"],
+      "readings": ["dou shou qi"],
+      "categories": ["chess"]
+    },
+    "source": "assets/js/games/jungle.js",
+    "rules": [
+      "assets/js/games/jungle-art.js",
+      "assets/js/games/jungle-engine.js",
+      "assets/js/games/jungle-rules.js"
+    ],
+    "style": "assets/css/jungle.css",
+    "localeSource": "jungle",
+    "offline": [
+      "assets/vendor/misty-jungle/manifest.js",
+      "assets/vendor/misty-jungle/misty-jungle.wasm",
+      "assets/vendor/misty-jungle/worker-source.js",
+      "assets/js/games/jungle-resources.js"
+    ],
+    "archive": {
+      "storageKey": "worktime.games.jungle.v1",
+      "trophies": [
+        {
+          "tier": "bronze",
+          "target": 1,
+          "requirementKey": "games.jungle.trophyBronze"
+        },
+        {
+          "tier": "silver",
+          "target": 2,
+          "requirementKey": "games.jungle.trophySilver"
+        },
+        {
+          "tier": "gold",
+          "target": 3,
+          "requirementKey": "games.jungle.trophyGold"
+        }
+      ],
+      "matchHistory": true
+    },
+    "test": "scripts/verify/games/verify-jungle.cjs"
+  },
+  "game-ultimate-ttt": {
+    "nameKey": "games.uttt.name",
+    "descriptionKey": "games.uttt.description",
+    "icon": "games/ultimate-ttt",
+    "search": {
+      "names": ["超级井字棋", "超級井字棋"],
+      "readings": ["chao ji jing zi qi"],
+      "categories": ["chess"]
+    },
+    "source": "assets/js/games/ultimate-ttt.js",
+    "rules": [
+      "assets/js/games/ultimate-ttt-engine.js",
+      "assets/js/games/ultimate-ttt-rules.js"
+    ],
+    "style": "assets/css/ultimate-ttt.css",
+    "localeSource": "ultimate-ttt",
+    "offline": [
+      "assets/vendor/utttai/manifest.js",
+      "assets/vendor/utttai/ort-wasm-simd.wasm",
+      "assets/vendor/utttai/policy_value_net_stage2.onnx",
+      "assets/vendor/utttai/worker-source.js"
+    ],
+    "archive": {
+      "storageKey": "worktime.games.ultimate-ttt.v1",
+      "trophies": [
+        {
+          "tier": "bronze",
+          "target": 1,
+          "requirementKey": "games.uttt.trophyBronze"
+        },
+        {
+          "tier": "silver",
+          "target": 2,
+          "requirementKey": "games.uttt.trophySilver"
+        },
+        {
+          "tier": "gold",
+          "target": 3,
+          "requirementKey": "games.uttt.trophyGold"
+        }
+      ],
+      "matchHistory": true
+    },
+    "test": "scripts/verify/games/verify-ultimate-ttt.cjs"
+  },
+  "game-dots-and-boxes": {
+    "nameKey": "games.dots.name",
+    "descriptionKey": "games.dots.description",
+    "icon": "games/dots-and-boxes",
+    "search": {
+      "names": ["点格棋", "點格棋", "Dots and Boxes"],
+      "readings": ["dian ge qi"],
+      "categories": ["chess"]
+    },
+    "source": "assets/js/games/dots-and-boxes.js",
+    "rules": [
+      "assets/js/games/dots-and-boxes-rules.js",
+      "assets/js/games/dots-and-boxes-ai.js"
+    ],
+    "style": "assets/css/dots-and-boxes.css",
+    "localeSource": "dots-and-boxes",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.dots-and-boxes.v1",
+      "matchHistory": true
+    },
+    "test": "scripts/verify/games/verify-dots-and-boxes.cjs"
+  },
+  "game-quoridor": {
+    "nameKey": "games.quoridor.name",
+    "descriptionKey": "games.quoridor.description",
+    "icon": "games/quoridor",
+    "search": {
+      "names": ["步步为营", "步步為營", "Quoridor"],
+      "readings": ["bu bu wei ying"],
+      "categories": ["chess"]
+    },
+    "source": "assets/js/games/quoridor.js",
+    "rules": [
+      "assets/js/games/quoridor-rules.js",
+      "assets/js/games/quoridor-ai.js"
+    ],
+    "style": "assets/css/quoridor.css",
+    "localeSource": "quoridor",
+    "offline": [
+      "assets/images/gomoku/win-brush.png",
+      "assets/images/gomoku/loss-brush.png"
+    ],
+    "archive": {
+      "storageKey": "worktime.games.quoridor.v1",
+      "matchHistory": true
+    },
+    "test": "scripts/verify/games/verify-quoridor.cjs"
+  },
+  "game-uno": {
+    "nameKey": "games.uno.name",
+    "descriptionKey": "games.uno.description",
+    "icon": "games/uno",
+    "search": {
+      "names": ["UNO"],
+      "readings": [],
+      "categories": ["cards"]
+    },
+    "source": "assets/js/games/uno.js",
+    "rules": [
+      "assets/js/games/uno-rules.js",
+      "assets/js/games/uno-ai.js",
+      "assets/js/games/uno-model.js",
+      "assets/js/games/uno-view.js",
+      "assets/js/games/uno-ranking.js"
+    ],
+    "style": "assets/css/uno.css",
+    "localeSource": "uno",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.uno.v1"
+    },
+    "test": "scripts/verify/games/verify-uno.cjs"
+  },
+  "game-paodekuai": {
+    "nameKey": "games.poker.paodekuai.name",
+    "descriptionKey": "games.poker.paodekuai.description",
+    "icon": "games/paodekuai",
+    "search": {
+      "names": ["跑得快"],
+      "readings": ["pao de kuai"],
+      "categories": ["cards"]
+    },
+    "source": "assets/js/games/paodekuai.js",
+    "rules": [
+      "assets/js/games/playing-card.js",
+      "assets/js/games/uno-ranking.js",
+      "assets/js/games/poker-rules.js",
+      "assets/js/games/poker-ai.js",
+      "assets/js/games/poker-table.js"
+    ],
+    "style": "assets/css/poker.css",
+    "localeSource": "poker",
+    "offline": ["assets/vendor/douzero/worker.mjs"],
+    "archive": {
+      "storageKey": "worktime.games.paodekuai.v1"
+    },
+    "test": "scripts/verify/games/verify-poker.cjs"
+  },
+  "game-doudizhu": {
+    "nameKey": "games.poker.doudizhu.name",
+    "descriptionKey": "games.poker.doudizhu.description",
+    "icon": "games/doudizhu",
+    "search": {
+      "names": ["斗地主", "鬥地主"],
+      "readings": ["dou di zhu"],
+      "categories": ["cards"]
+    },
+    "source": "assets/js/games/doudizhu.js",
+    "rules": [
+      "assets/js/games/playing-card.js",
+      "assets/js/games/uno-ranking.js",
+      "assets/js/games/poker-rules.js",
+      "assets/js/games/poker-ai.js",
+      "assets/js/games/poker-table.js"
+    ],
+    "style": "assets/css/poker.css",
+    "localeSource": "poker",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.doudizhu.v1"
+    },
+    "test": "scripts/verify/games/verify-poker.cjs",
+    "engine": {
+      "assets": {
+        "landlord.onnx": "assets/vendor/douzero/landlord.onnx",
+        "landlord_down.onnx": "assets/vendor/douzero/landlord_down.onnx",
+        "landlord_up.onnx": "assets/vendor/douzero/landlord_up.onnx",
+        "ort-wasm-simd-threaded.mjs": "assets/vendor/mahjong/ort-wasm-simd-threaded.mjs",
+        "ort-wasm-simd-threaded.wasm": "assets/vendor/mahjong/ort-wasm-simd-threaded.wasm",
+        "ort.wasm.min.mjs": "assets/vendor/mahjong/ort.wasm.min.mjs"
+      },
+      "bundle": {
+        "file": "assets/vendor/douzero/file-models.js",
+        "property": "pokerFileModels",
+        "encoding": "gzip"
+      },
+      "worker": {
+        "entry": "assets/vendor/douzero/worker.mjs",
+        "imports": [
+          "assets/js/games/poker-rules.js",
+          "assets/js/games/poker-ai.js"
+        ],
+        "file": "assets/vendor/douzero/file-worker.js",
+        "property": "pokerFileWorker"
+      }
+    }
+  },
+  "game-rummikub": {
+    "nameKey": "games.rummikub.name",
+    "descriptionKey": "games.rummikub.description",
+    "icon": "games/rummikub",
+    "search": {
+      "names": ["拉密"],
+      "readings": ["la mi"],
+      "categories": ["puzzle"]
+    },
+    "source": "assets/js/games/rummikub.js",
+    "rules": [
+      "assets/js/games/rummikub-rules.js",
+      "assets/js/games/rummikub-ai.js",
+      "assets/js/games/rummikub-engine.js",
+      "assets/js/games/rummikub-grid.js"
+    ],
+    "style": "assets/css/rummikub.css",
+    "localeSource": "rummikub",
+    "offline": ["assets/vendor/rummikub/worker-source.js"],
+    "archive": {
+      "storageKey": "worktime.games.rummikub.v1"
+    },
+    "test": "scripts/verify/games/verify-rummikub.cjs"
+  },
+  "game-aeroplane": {
+    "nameKey": "games.aeroplane.name",
+    "descriptionKey": "games.aeroplane.description",
+    "icon": "games/aeroplane",
+    "search": {
+      "names": ["飞行棋", "飛行棋"],
+      "readings": ["fei xing qi"],
+      "categories": ["chess"]
+    },
+    "source": "assets/js/games/aeroplane.js",
+    "rules": [
+      "assets/js/games/dice3d.js",
+      "assets/js/games/aeroplane-rules.js",
+      "assets/js/games/aeroplane-ai.js"
+    ],
+    "style": "assets/css/aeroplane.css",
+    "localeSource": "aeroplane",
+    "offline": [
+      "assets/vendor/aeroplane/manifest.js",
+      "assets/vendor/aeroplane/model.js"
+    ],
+    "archive": {
+      "storageKey": "worktime.games.aeroplane.v1"
+    },
+    "test": "scripts/verify/games/verify-aeroplane.cjs"
+  },
+  "game-breakout": {
+    "nameKey": "games.breakout.name",
+    "descriptionKey": "games.breakout.description",
+    "icon": "games/breakout",
+    "search": {
+      "names": ["弹球打砖块", "彈球打磚塊"],
+      "readings": ["tan qiu da zhuan kuai"],
+      "categories": ["arcade"]
+    },
+    "source": "assets/js/games/breakout.js",
+    "rules": ["assets/js/games/breakout-rules.js"],
+    "style": "assets/css/breakout.css",
+    "localeSource": "breakout",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.breakout.v1"
+    },
+    "test": "scripts/verify/games/verify-breakout.cjs"
+  },
+  "game-billiards": {
+    "nameKey": "games.billiards.name",
+    "descriptionKey": "games.billiards.description",
+    "icon": "games/billiards",
+    "search": {
+      "names": [],
+      "readings": [],
+      "categories": ["billiards"]
+    },
+    "source": "assets/js/games/billiards.js",
+    "rules": [
+      "assets/js/games/billiards-physics.js",
+      "assets/js/games/billiards-rules.js",
+      "assets/js/games/billiards-ai.js",
+      "assets/js/games/billiards-challenges.js",
+      "assets/js/games/billiards-table.js"
+    ],
+    "style": "assets/css/billiards.css",
+    "localeSource": "billiards",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.billiards.v1"
+    },
+    "test": "scripts/verify/games/verify-billiards.cjs"
+  },
+  "game-akari": {
+    "nameKey": "games.akari.name",
+    "descriptionKey": "games.akari.description",
+    "icon": "bulb",
+    "menuNeighbor": "game-sudoku",
+    "search": {
+      "names": ["点灯", "點燈", "Akari", "Light Up", "美術館", "아카리"],
+      "readings": ["dian deng"],
+      "categories": ["puzzle"]
+    },
+    "source": "assets/js/games/akari.js",
+    "rules": ["assets/data/akari.js", "assets/js/games/akari-rules.js"],
+    "style": "assets/css/akari.css",
+    "localeSource": "akari",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.akari.v1",
+      "adapter": "src/games/akari-save.mjs"
+    },
+    "test": "scripts/verify/games/verify-akari.cjs"
+  },
+  "game-nonogram": {
+    "nameKey": "games.nonogram.name",
+    "descriptionKey": "games.nonogram.description",
+    "icon": "games/nonogram",
+    "menuNeighbor": "game-sudoku",
+    "search": {
+      "names": ["数织", "數織", "Nonogram", "Picross"],
+      "readings": ["shu zhi"],
+      "categories": ["puzzle"]
+    },
+    "source": "assets/js/games/nonogram.js",
+    "rules": [
+      "assets/data/nonogram.js",
+      "assets/js/games/nonogram-art.js",
+      "assets/js/games/nonogram-rules.js"
+    ],
+    "style": "assets/css/nonogram.css",
+    "localeSource": "nonogram",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.nonogram.v1",
+      "adapter": "src/games/nonogram-save.mjs",
+      "levelIdsBySize": {
+        "source": "assets/data/nonogram.js",
+        "dataKey": "nonogram"
+      },
+      "trophies": [
+        {
+          "tier": "bronze",
+          "target": 25,
+          "requirementKey": "games.nonogram.trophyBronze"
+        },
+        {
+          "tier": "silver",
+          "target": 28,
+          "requirementKey": "games.nonogram.trophySilver"
+        },
+        {
+          "tier": "gold",
+          "target": 30,
+          "requirementKey": "games.nonogram.trophyGold"
+        }
+      ]
+    },
+    "test": "scripts/verify/games/verify-nonogram.cjs"
+  },
+  "game-queens": {
+    "nameKey": "games.queens.name",
+    "descriptionKey": "games.queens.description",
+    "icon": "games/queens",
+    "menuNeighbor": "game-sudoku",
+    "menuOrder": "game-sudoku-queens",
+    "search": {
+      "names": ["皇后解谜", "皇后解謎", "Queens", "Star Battle"],
+      "readings": ["huang hou jie mi"],
+      "categories": ["puzzle"]
+    },
+    "source": "assets/js/games/queens.js",
+    "rules": [
+      "assets/data/queens.js",
+      "assets/js/games/queens-solver.js",
+      "assets/js/games/queens-rules.js"
+    ],
+    "style": "assets/css/queens.css",
+    "localeSource": "queens",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.queens.v1",
+      "adapter": "src/games/queens-save.mjs"
+    },
+    "test": "scripts/verify/games/verify-queens.cjs"
+  },
+  "game-shikaku": {
+    "nameKey": "games.shikaku.name",
+    "descriptionKey": "games.shikaku.description",
+    "icon": "games/shikaku",
+    "menuNeighbor": "game-sudoku",
+    "search": {
+      "names": [
+        "数方",
+        "數方",
+        "四角切割",
+        "Shikaku",
+        "四角に切れ",
+        "사각형 나누기"
+      ],
+      "readings": ["shu fang", "si jiao qie ge"],
+      "categories": ["puzzle"]
+    },
+    "source": "assets/js/games/shikaku.js",
+    "rules": ["assets/data/shikaku.js", "assets/js/games/shikaku-rules.js"],
+    "style": "assets/css/shikaku.css",
+    "localeSource": "shikaku",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.shikaku.v1",
+      "adapter": "src/games/shikaku-save.mjs"
+    },
+    "test": "scripts/verify/games/verify-shikaku.cjs"
+  },
+  "game-number-path": {
+    "nameKey": "games.numberPath.name",
+    "descriptionKey": "games.numberPath.description",
+    "icon": "games/number-path",
+    "search": {
+      "names": [
+        "数字一笔画",
+        "數字一筆畫",
+        "一笔画",
+        "一筆畫",
+        "Number Path",
+        "数字の一筆書き",
+        "숫자 한붓그리기"
+      ],
+      "readings": ["shu zi yi bi hua", "yi bi hua"],
+      "categories": ["puzzle"]
+    },
+    "source": "assets/js/games/number-path.js",
+    "rules": [
+      "assets/data/number-path.js",
+      "assets/js/games/number-path-rules.js"
+    ],
+    "style": "assets/css/number-path.css",
+    "localeSource": "number-path",
+    "offline": [],
+    "archive": {
+      "storageKey": "worktime.games.number-path.v1",
+      "adapter": "src/games/number-path-save.mjs"
+    },
+    "test": "scripts/verify/games/verify-number-path.cjs"
+  }
+}

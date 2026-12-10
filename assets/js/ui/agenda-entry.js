@@ -1,5 +1,5 @@
 "use strict";
-// Prepare the optional agenda before its first interaction in development mode.
+// Restore the selected view and prepare optional agenda resources after paint.
 WorkTimeApp.ui.createAgendaEntry = function (options) {
   const { model, document, window, element: $, actions } = options;
   const { isDevelopmentEnabled } = WorkTimeApp;
@@ -422,15 +422,53 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
     });
   }
   let controller, loading, requested;
+  let attendanceAnalysis;
   const viewSelectionDelay = 150;
-  const loadAgendaScript = () =>
+  const loadAgendaScript = (fetchPriority = "high") =>
     WorkTimeApp.services.assets.script("assets/js/ui/agenda-feature.min.js", {
+      fetchPriority,
       validate: () => typeof WorkTimeApp.ui.createAgenda === "function",
     });
-  const loadAgendaStyle = () =>
-    WorkTimeApp.services.assets.style("assets/css/agenda-details.css");
-  const prepareAgenda = () =>
-    Promise.all([loadAgendaScript(), loadAgendaStyle()]);
+  const loadAgendaStyle = (fetchPriority = "high") =>
+    WorkTimeApp.services.assets.style("assets/css/agenda-view.css", {
+      fetchPriority,
+    });
+  function savedView() {
+    try {
+      const view = JSON.parse(
+        window.localStorage.getItem("worktime.calendarView"),
+      );
+      if (
+        ["attendance", "agenda"].includes(view?.mode) &&
+        [0, 1, 2, 3].includes(view.weeks)
+      )
+        return view;
+    } catch {
+      // Attendance remains usable without local storage.
+    }
+  }
+  function rememberAttendanceView() {
+    if (attendanceAnalysis === model.analysisMode) return;
+    attendanceAnalysis = model.analysisMode;
+    const saved = savedView();
+    try {
+      window.localStorage.setItem(
+        "worktime.calendarView",
+        JSON.stringify({
+          mode: "attendance",
+          weeks: saved?.weeks ?? 0,
+          analysis: attendanceAnalysis,
+          workdaysOnly: saved?.workdaysOnly === true,
+        }),
+      );
+    } catch {
+      // The view still works if storage is unavailable.
+    }
+  }
+  const loadAgendaView = (priority) =>
+    Promise.all([loadAgendaScript(priority), WorkTimeApp.ui.loadAgendaView()]);
+  const prepareAgenda = (priority) =>
+    Promise.all([loadAgendaView(priority), loadAgendaStyle(priority)]);
   function selectWorkspaceView(view, { immediate = false } = {}) {
     if (view === "agenda" && !isDevelopmentEnabled()) return Promise.resolve();
     if (model.schedulePreview) {
@@ -466,6 +504,14 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
             );
         }
         if (!isCurrent()) return;
+        if (!controller && view !== "agenda") {
+          if (model.batchMode) return;
+          actions.finishCalendarNavigation({ settle: false });
+          if ((view === "analysis") === Boolean(model.analysisMode)) return;
+          return actions.transitionAnalysis(view === "analysis", null, null, {
+            focusAttendance: view === "calendar",
+          });
+        }
         if (!controller) await load();
         if (isCurrent()) await controller.selectView(view);
       })
@@ -475,9 +521,17 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
   }
   const load = () => {
     if (!loading)
-      loading = loadAgendaScript()
-        .then(() => {
+      loading = loadAgendaView()
+        .then(async () => {
+          const saved = savedView();
+          if (
+            isDevelopmentEnabled() &&
+            saved?.mode === "agenda" &&
+            !saved.analysis
+          )
+            await loadAgendaStyle();
           if (scope.signal.aborted) return;
+          const focusedTrigger = document.activeElement === trigger;
           WorkTimeApp.ui.native.destroyButton(trigger);
           triggerHost.remove();
           controller = WorkTimeApp.ui.createAgenda({
@@ -489,6 +543,13 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
             loadAgendaStyle,
           });
           controller.bind();
+          if (
+            focusedTrigger &&
+            (!document.activeElement ||
+              document.activeElement === document.body ||
+              document.activeElement === trigger)
+          )
+            $("agendaMode")?.focus({ preventScroll: true });
         })
         .catch((error) => {
           loading = null;
@@ -496,19 +557,12 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
         });
     return loading;
   };
-  async function warmAgenda() {
-    // A failed optional request leaves attendance usable and can be retried.
-    const ready = await prepareAgenda().then(
-      () => true,
-      () => false,
-    );
-    if (ready && !scope.signal.aborted && isDevelopmentEnabled()) await load();
-  }
   function renderToolbar() {
     if (!model.yearMode) stopYearModeMotion();
     let transition;
     if (controller) transition = controller.renderToolbar();
     else {
+      rememberAttendanceView();
       if (model.yearMode) renderYearDisplay();
       trigger.disabled = model.batchMode;
       transition = renderContextToolbar(
@@ -550,45 +604,43 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
       "hashchange",
       () => {
         trigger.hidden = !isDevelopmentEnabled();
-        if (!trigger.hidden) void warmAgenda().catch(console.error);
       },
       { signal: scope.signal },
     );
-    let saved;
-    try {
-      saved = JSON.parse(window.localStorage.getItem("worktime.calendarView"));
-    } catch {}
+    const saved = savedView();
+    if (saved) model.analysisMode = saved.analysis === true;
+    attendanceAnalysis = model.analysisMode;
     render();
     document.addEventListener(
       "click",
       (event) => {
         const command = event.target.closest?.("#agendaMode,#analysisToggle");
         if (controller || !command || command.disabled) return;
-        if (command.id === "agendaMode" && !isDevelopmentEnabled()) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        if (command.id === "agendaMode") {
-          void selectWorkspaceView("agenda", { immediate: true });
+        if (command.id === "analysisToggle") {
+          requested = null;
           return;
         }
-        const request = (requested = {});
-        void load()
-          .then(() => {
-            if (!scope.signal.aborted && requested === request)
-              $(command.id)?.click();
-          })
-          .catch((error) => {
-            if (!scope.signal.aborted && requested === request)
-              window.alert(error.message);
-          });
+        if (!isDevelopmentEnabled()) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        void selectWorkspaceView("agenda", { immediate: true });
       },
       { capture: true, signal: scope.signal },
     );
-    if (isDevelopmentEnabled()) await warmAgenda();
-    if (!controller && !scope.signal.aborted && saved?.analysis) return load();
+    if (isDevelopmentEnabled() && saved?.mode === "agenda" && !saved.analysis)
+      await load().catch(() => {});
   }
   return {
     bind,
+    async warm(signal) {
+      const valid = () =>
+        !signal.aborted && !scope.signal.aborted && isDevelopmentEnabled();
+      if (!valid()) return;
+      await prepareAgenda("low");
+      await WorkTimeApp.services.backgroundActivity.whenIdle({ signal });
+      if (valid())
+        await WorkTimeApp.ui.agendaEditorAssets.warm(document, valid);
+    },
     render,
     renderToolbar,
     leaveForSchedule() {

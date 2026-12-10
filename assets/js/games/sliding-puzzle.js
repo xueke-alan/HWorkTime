@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-sliding-puzzle",
-  nameKey: "games.sliding.name",
-  descriptionKey: "games.sliding.description",
-  icon: "game-sliding-puzzle",
   create({ container, signal }) {
     const rules = WorkTimeApp.games.slidingPuzzleRules;
     const celebration = WorkTimeApp.games.createCelebration(signal);
@@ -12,7 +9,7 @@ WorkTimeApp.games.register({
       coverMotion = null,
       winRecord = false;
     const storage = WorkTimeApp.services.gameArchive.session();
-    const key = "worktime.games.sliding-puzzle.v1";
+    const key = WorkTimeApp.services.gameArchive.keys["game-sliding-puzzle"];
     const t = (name) => WorkTimeApp.i18n.t("games.sliding." + name);
     let data,
       failed = false,

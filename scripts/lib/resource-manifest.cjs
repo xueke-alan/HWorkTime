@@ -8,19 +8,14 @@ const Zip = require("jszip");
 const atlasCatalog = require("../../src/workspace/top-pets/sprite-catalog.json");
 const { unpackAtlasPack } = require("../top-pets/atlas-pack.cjs");
 const { mediaManifest } = require("../pocket-pet/assets.cjs");
+const games = require("../../src/games/manifest.json");
 
 const budget = 128 * 1024 * 1024;
-const largeModelBytes = 5 * 1024 * 1024;
+const automaticCacheMaxBytes = 5 * 1024 * 1024;
 const pathname = (url) => url.split("?")[0];
 const hash = (buffer) => createHash("sha256").update(buffer).digest("hex");
-const pocketPack = "assets/vendor/pocket-pet-media/pocket-pet-media-1.15.3.zip";
 const localeOf = (id) =>
   /^assets\/js\/locales\/runtime\/[^/]+\/([^/]+)\.js$/.exec(id)?.[1];
-const prefetchPolicy = {
-  "game-2048": { priority: 1, exclude: ["assets/js/games/2048-rules.js"] },
-  ocr: { tiers: [3] },
-  "game-pocket-pet": { tiers: [2, 3] },
-};
 const isHeavy = (file) =>
   (/^assets\/vendor\/(?:rive-trophy|mahjong|pikafish|stockfish|rapfi|katago|scan|utttai|douzero|rummikub|pocket-companion|overtime-ocr)\//.test(
     file,
@@ -73,7 +68,7 @@ async function resourceManifest(root, shell) {
       ...(locale ? { locale } : {}),
       ...(models.has(id) ? { model: true } : {}),
       ...(gameModels.has(id) ? { gameModel: true } : {}),
-      ...(gameModels.has(id) && data.length > largeModelBytes
+      ...(gameModels.has(id) && data.length > automaticCacheMaxBytes
         ? { preferFolder: true }
         : {}),
       ...spec,
@@ -99,48 +94,67 @@ async function resourceManifest(root, shell) {
     url.startsWith("assets/vendor/overtime-ocr/"),
   );
   features.ocr = { files: ocrFiles.map(pathname) };
-  const { edition, manifest: pocketMedia } = mediaManifest(root);
-  const pocketArchive = await Zip.loadAsync(
-    fs.readFileSync(path.join(root, pocketPack)),
-  );
-  const pocket = features["game-pocket-pet"];
-  pocket.archive = register(pocketPack, 3, {
-    format: "zip",
-    edition,
-    mediaVersion: path
-      .basename(pocketPack)
-      .slice("pocket-pet-media-".length, -4),
-    expandedBytes: 0,
-  });
-  pocket.files.push(pocket.archive);
-  for (const [name, expected] of Object.entries(pocketMedia)) {
-    const entry = pocketArchive.file(name);
-    assert(
-      entry && (!entry.unsafeOriginalName || entry.unsafeOriginalName === name),
-      name,
+  async function addPocketArchive(pocket, { file: pocketPack }) {
+    const { edition, manifest: pocketMedia } = mediaManifest(root);
+    const pocketArchive = await Zip.loadAsync(
+      fs.readFileSync(path.join(root, pocketPack)),
     );
-    const bytes = await entry.async("nodebuffer");
-    const upstream = createHash("sha1")
-      .update(`blob ${bytes.length}\0`)
-      .update(bytes)
-      .digest("hex");
-    assert.equal(upstream, expected, name);
-    const id = `${pocketPack.slice(0, -4)}/${name}`;
-    register(id, 3, {
-      archive: pocket.archive,
-      entry: name,
-      entries: new Map([[id, bytes]]),
+    pocket.archive = register(pocketPack, 3, {
+      format: "zip",
+      edition,
+      mediaVersion: path
+        .basename(pocketPack)
+        .slice("pocket-pet-media-".length, -4),
+      expandedBytes: 0,
     });
-    resources[pocket.archive].expandedBytes += bytes.length;
+    pocket.files.push(pocket.archive);
+    for (const [name, expected] of Object.entries(pocketMedia)) {
+      const entry = pocketArchive.file(name);
+      assert(
+        entry &&
+          (!entry.unsafeOriginalName || entry.unsafeOriginalName === name),
+        name,
+      );
+      const bytes = await entry.async("nodebuffer");
+      const upstream = createHash("sha1")
+        .update(`blob ${bytes.length}\0`)
+        .update(bytes)
+        .digest("hex");
+      assert.equal(upstream, expected, name);
+      const id = `${pocketPack.slice(0, -4)}/${name}`;
+      register(id, 3, {
+        archive: pocket.archive,
+        entry: name,
+        entries: new Map([[id, bytes]]),
+      });
+      resources[pocket.archive].expandedBytes += bytes.length;
+    }
   }
-  const atlases = await unpackAtlasPack(root, atlasCatalog);
-  const atlasPack = register(atlasCatalog.pack.file, 2, { format: "zip" });
-  resources[atlasPack].expandedBytes = 0;
-  for (const id of atlases.keys()) {
-    register(id, 2, { archive: atlasPack, entries: atlases });
-    resources[atlasPack].expandedBytes += resources[id].bytes;
+  async function addAtlasArchive(group) {
+    const atlases = await unpackAtlasPack(root, atlasCatalog);
+    const atlasPack = register(atlasCatalog.pack.file, 2, { format: "zip" });
+    resources[atlasPack].expandedBytes = 0;
+    for (const id of atlases.keys()) {
+      register(id, 2, { archive: atlasPack, entries: atlases });
+      resources[atlasPack].expandedBytes += resources[id].bytes;
+    }
+    group.files.push(atlasPack);
   }
-  features["game-zoo-ranch"].files.push(atlasPack);
+  const archiveWriters = {
+    "pocket-media": addPocketArchive,
+    "pet-atlases": addAtlasArchive,
+  };
+  for (const [id, { publishedArchive }] of Object.entries(games)) {
+    if (!publishedArchive) continue;
+    const addArchive = archiveWriters[publishedArchive.kind];
+    assert(
+      typeof addArchive === "function" &&
+        Object.hasOwn(archiveWriters, publishedArchive.kind),
+      id + ": unknown published archive kind",
+    );
+    assert(features[id], id + ": missing offline package");
+    await addArchive(features[id], publishedArchive);
+  }
 
   const history = "assets/data/history";
   const supplemental = [register("data/weather.json", 2)];
@@ -155,6 +169,29 @@ async function resourceManifest(root, shell) {
   const modules = JSON.parse(
     fs.readFileSync(path.join(root, "workspace/.vite/manifest.json"), "utf8"),
   );
+  const ocr = modules["src/overtime/ocr.ts"];
+  const ocrBuildFiles = [
+    ...ocr.assets,
+    ...ocr.dynamicImports.flatMap((id) => {
+      const { file, assets = [] } = modules[id];
+      return [file, ...assets];
+    }),
+  ];
+  const scheduledOcr = [
+    "assets/vendor/overtime-ocr/ort-wasm-simd-threaded.jsep.wasm",
+  ];
+  for (const pattern of [
+    /^assets\/opencv-.*\.js$/,
+    /^assets\/worker-entry-.*\.js$/,
+    /^assets\/ort-wasm-simd-threaded\.jsep-.*\.wasm$/,
+  ]) {
+    const file = ocrBuildFiles.find((file) => pattern.test(file));
+    assert(file, "Missing OCR asset: " + pattern);
+    scheduledOcr.push("workspace/" + file);
+  }
+  features.ocr.files.push(
+    ...scheduledOcr.map((file) => register(file, 3, { ocrWindow: true })),
+  );
   for (const { file, imports, css, assets } of Object.values(modules)) {
     const spec = resources["workspace/" + file];
     if (!spec) continue;
@@ -166,12 +203,18 @@ async function resourceManifest(root, shell) {
     if (dependencies.length) spec.dependencies = [...new Set(dependencies)];
   }
   for (const [id, group] of Object.entries(features)) {
-    const { tiers = [2], exclude = [], priority } = prefetchPolicy[id] || {};
+    const game = games[id];
+    const { omitRules, priority, retain } = game?.prefetch ?? {};
+    const exclude = omitRules ? game.rules : [];
     if (priority) group.prefetchPriority = priority;
+    if (retain) group.retain = true;
     group.prefetch = group.files.filter((file) => {
       const spec = resources[file];
       return (
-        (tiers.includes(spec.tier) || (spec.tier === 3 && spec.gameModel)) &&
+        spec.tier !== 1 &&
+        ((retain && group.archive === file) ||
+          Math.max(spec.bytes, spec.expandedBytes || 0) <=
+            automaticCacheMaxBytes) &&
         !exclude.includes(file)
       );
     });
@@ -195,6 +238,7 @@ async function resourceManifest(root, shell) {
   return {
     version: shell.version,
     budget,
+    automaticCacheMaxBytes,
     shell: shellFiles,
     resources,
     features,

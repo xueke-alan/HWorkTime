@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-memory",
-  nameKey: "games.memory.name",
-  descriptionKey: "games.memory.description",
-  icon: "game-memory",
   create({ container, signal }) {
     const rules = WorkTimeApp.games.memoryRules;
     const archive = WorkTimeApp.services.gameArchive;

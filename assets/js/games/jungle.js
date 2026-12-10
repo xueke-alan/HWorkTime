@@ -2,9 +2,6 @@
 
 WorkTimeApp.games.register({
   id: "game-jungle",
-  nameKey: "games.jungle.name",
-  descriptionKey: "games.jungle.description",
-  icon: "game-jungle",
   create({ container, signal }) {
     const G = WorkTimeApp.games,
       rules = G.jungleRules,

@@ -7,7 +7,15 @@ pnpm run prepare:vocabulary
 node scripts/verify/vocabulary/verify-local-dictionary.cjs
 ```
 
-在摸摸背单词设置中选择 `OutResource/HWorkTime-LocalDictionary`。词典包格式为 2，目录顶层的 `manifest.json` 指向验证后的版本。旧混合包格式为 1，历史资料归档可在工作区的 `OutResource/HWorkTime-VocabularyArchive` 查阅。
+发布站点时，`prepare:site` 从 `scripts/vocabulary/HWorkTime-Vocabulary-Data.zip` 发布当前的词库清单和文字分片。摸摸背单词会按需读取，可直接查词、练习回忆和拼写。使用听写或词典原声时，先解压配套的发音包，再在「偏好」中点「导入发音包」，选择解压出的 `HWorkTime-LocalDictionary` 文件夹。
+
+更新词库时，先执行上面的词典构建和验证，再导出配套的两个包。
+
+```powershell
+python -X utf8 scripts/vocabulary/export_dictionary_packs.py --audio OutResource/HWorkTime-LocalDictionary-Split/HWorkTime-Vocabulary-Audio.zip
+```
+
+文字 ZIP 随源代码提交，发音 ZIP 保存在 `OutResource`。词典的目录格式为 2，原有完整词典文件夹也可用于连接对应版本的录音。历史资料归档可在 `OutResource/HWorkTime-VocabularyArchive` 查阅。
 
 本地包按卡片 ID 收录词典内容。英美音分别匹配，单词和例句播放使用词典原声。听写按所选口音的录音排队，回忆和拼写按双语释义排队。词表查询和历史记录可独立打开。停用的合成模型与缓存保留在设备上的原位置。
 
@@ -21,7 +29,7 @@ node scripts/verify/vocabulary/verify-local-dictionary.cjs
 
 `reviewed-pronunciations.tsv` 保存逐条核对的词卡、口音、词典条目与原声文件。生成时核验词典正文中的录音链接，只用于补该卡片的缺音。词典有独立口音原声但缺少对应音标时，词卡仍可播放该录音，报告只计入录音覆盖。
 
-站点构建独立于本地词典包，包含词卡索引、复习调度和本地读取功能。
+站点构建使用已导出的文字 ZIP，无需安装原始 MDX/MDD 或本地发音包。
 
 朗文缺少同拼写断点时，生成程序会核对词卡音标和同口音的词典读法。若有与音节数一致的 Wiktionary 或 Moby 拼写断点，就记录其来源。明确的发音音节边界也可用于生成唯一可对齐的拼写断点。Wolfram 作为拼写断点的备份，须与该口音的音节数及已有对齐证据相符。缺音标的词卡可用同口音的词典读法、Britfone 或 CMUdict 核对音节数。补拆只影响单词标题的分隔点和可核对的重音。
 

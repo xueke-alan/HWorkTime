@@ -58,6 +58,11 @@ assert.equal(
   "var(--level-picker-status-height)minmax(0,1fr)var(--level-picker-status-height)",
 );
 assert.equal(
+  value(".game-level-picker-category-summary", "grid-area"),
+  "1 / 2",
+);
+assert.equal(value(".game-level-picker-category-summary", "text-align"), "end");
+assert.equal(
   value(".game-level-picker-card-status", "justify-content"),
   "space-between",
 );

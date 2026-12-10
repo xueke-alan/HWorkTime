@@ -54,8 +54,8 @@ const proposed = {
     adult: { standard: 0, creative: 6 },
   },
   study: [
-    { price: 20, hours: 12, chance: 0.1, perAnimal: 2 },
-    { price: 35, hours: 24, chance: 0.25, perAnimal: 3 },
+    { price: 20, hours: 6, chance: 0.1, perAnimal: 2 },
+    { price: 35, hours: 12, chance: 0.25, perAnimal: 3 },
   ],
 };
 
@@ -227,15 +227,17 @@ function checkShop() {
       (color) => appearance.appearanceGrade(type, color) === "gold",
     ),
   ).length;
+  const professional = rules.ranchShopTiers.at(-1);
+  const offerCount = rules.shopOfferCount(professional.minSpecies);
   const odds = [0, 10, 50, 100].map((crowns) => {
     const { gold } = rules.shopOddsWithCrowns(crowns);
-    const expectedGoldSlots = (rules.shopOfferCount * gold) / 100;
+    const expectedGoldSlots = (offerCount * gold) / 100;
     return {
       crowns,
       goldPerSlotPercent: gold,
-      anyGoldPerRound: 1 - (1 - gold / 100) ** rules.shopOfferCount,
+      anyGoldPerRound: 1 - (1 - gold / 100) ** offerCount,
       namedGoldRounds: [
-        (goldCoats - rules.shopOfferCount) / expectedGoldSlots,
+        (goldCoats - offerCount) / expectedGoldSlots,
         goldCoats / expectedGoldSlots,
       ],
     };
@@ -464,7 +466,10 @@ function checkProgression() {
       pickup: 5 * 60_000,
     },
   ];
-  assert.deepEqual(rules.slotPrices, proposed.permits);
+  assert.deepEqual(
+    rules.slotPrices.slice(0, proposed.permits.length),
+    proposed.permits,
+  );
   const baseline = { permits: baselinePermits, starter: false };
   const candidate = { permits: rules.slotPrices, starter: true };
   function run(profile, config) {

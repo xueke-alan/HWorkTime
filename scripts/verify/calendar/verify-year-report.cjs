@@ -20,6 +20,7 @@ for (const file of [
   ...["time", "state", "calendar", "records", "schedule", "statistics"].map(
     (name) => "assets/js/domain/" + name + ".js",
   ),
+  "assets/js/ui/calendar-lunar.js",
   "assets/js/year-view.js",
 ])
   vm.runInContext(fs.readFileSync(path.join(root, file), "utf8"), realm);

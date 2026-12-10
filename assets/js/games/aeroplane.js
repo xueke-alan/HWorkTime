@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-aeroplane",
-  nameKey: "games.aeroplane.name",
-  descriptionKey: "games.aeroplane.description",
-  icon: "game-aeroplane",
   create({ container, signal }) {
     const G = WorkTimeApp.games,
       R = G.aeroplaneRules,

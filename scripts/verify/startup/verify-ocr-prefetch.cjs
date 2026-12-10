@@ -8,6 +8,45 @@ const source = fs.readFileSync(
   "utf8",
 );
 const flush = () => new Promise(setImmediate);
+function verifyCalendarWindow() {
+  const domain = { domain: {}, data: {} };
+  const context = vm.createContext({ WorkTimeApp: domain });
+  for (const file of [
+    "assets/data/calendars.js",
+    "assets/data/major-festivals.js",
+    "assets/data/struggle-days.js",
+    "assets/js/domain/time.js",
+    "assets/js/domain/calendar.js",
+  ])
+    vm.runInContext(
+      fs.readFileSync(path.join(__dirname, "../../..", file), "utf8"),
+      context,
+    );
+  const { overtimeCacheUntil } = domain.domain.calendar;
+  const friday = Date.parse("2026-12-11T00:00:00+08:00");
+  assert.equal(overtimeCacheUntil("2026-12-09"), friday);
+  assert.equal(overtimeCacheUntil("2026-12-10"), friday);
+  assert.equal(
+    overtimeCacheUntil("2026-12-11"),
+    0,
+    "Sunday does not extend the window",
+  );
+  assert.equal(
+    overtimeCacheUntil("2026-12-08", { "2026-12-11": { leaveMinutes: 480 } }),
+    0,
+    "full-day leave does not start a rest period",
+  );
+  const makeup = { "2026-12-12": { kind: "work" } };
+  const saturday = Date.parse("2026-12-12T00:00:00+08:00");
+  assert.equal(overtimeCacheUntil("2026-12-09", makeup), 0);
+  assert.equal(overtimeCacheUntil("2026-12-10", makeup), saturday);
+  assert.equal(overtimeCacheUntil("2026-12-11", makeup), saturday);
+  const holiday = Date.parse("2026-09-30T00:00:00+08:00");
+  assert.equal(overtimeCacheUntil("2026-09-28"), holiday);
+  assert.equal(overtimeCacheUntil("2026-09-29"), holiday);
+  assert.equal(overtimeCacheUntil("2026-09-30"), 0);
+}
+
 function setup({ protocol = "https:", controlled = true, fail = false } = {}) {
   const window = new EventTarget();
   window.isSecureContext = true;
@@ -74,6 +113,7 @@ function setup({ protocol = "https:", controlled = true, fail = false } = {}) {
   };
 }
 async function verify() {
+  verifyCalendarWindow();
   const app = setup({ controlled: false });
   await app.ready();
   assert.equal(app.idle.length, 0, "Wait for page load");

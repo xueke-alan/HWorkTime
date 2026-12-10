@@ -1,7 +1,12 @@
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
-const catalog = require("../../assets/icons/tabler.json");
+const { games } = require("../lib/game-manifest.cjs");
+const catalog = { ...require("../../assets/icons/tabler.json") };
+for (const [id, { icon }] of games) {
+  if (Object.hasOwn(catalog, id)) throw Error(`${id}: duplicate icon ID`);
+  catalog[id] = icon;
+}
 const controlIconCatalog = Object.fromEntries(
   [
     "caret-down",
@@ -46,10 +51,13 @@ function symbolBody(glyph) {
 }
 
 function iconSymbols(entries = catalog) {
-  return Object.entries(entries).map(
-    ([id, glyph]) =>
-      ` <symbol id="icon-${id}" viewBox="0 0 24 24">${symbolBody(glyph)}</symbol>`,
-  );
+  return Object.entries(entries).map(([id, glyph]) => {
+    try {
+      return ` <symbol id="icon-${id}" viewBox="0 0 24 24">${symbolBody(glyph)}</symbol>`;
+    } catch (error) {
+      throw Error(`${id}: invalid icon ${glyph}`, { cause: error });
+    }
+  });
 }
 
 function standaloneIcon(glyph) {
@@ -57,6 +65,7 @@ function standaloneIcon(glyph) {
 }
 
 module.exports = {
+  catalog,
   iconBody,
   symbolBody,
   iconSymbols,

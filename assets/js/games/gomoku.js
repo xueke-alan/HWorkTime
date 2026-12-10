@@ -2,9 +2,6 @@
 
 WorkTimeApp.games.register({
   id: "game-gomoku",
-  nameKey: "games.gomoku.name",
-  descriptionKey: "games.gomoku.description",
-  icon: "game-gomoku",
   create({ container, signal }) {
     const compat = WorkTimeApp.ui.animationCompat;
     let resultEffect = null;

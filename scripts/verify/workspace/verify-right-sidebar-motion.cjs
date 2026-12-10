@@ -1,4 +1,5 @@
 "use strict";
+const { readWorkspaceCss } = require("../../lib/vite-entry-css.cjs");
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -21,6 +22,7 @@ async function verify() {
   f.window.getComputedStyle = (node) => ({
     ...getComputedStyle(node),
     visibility: node.style.visibility ?? "visible",
+    translate: node.style.translate ?? "none",
   });
   let observe;
   f.window.MutationObserver = class {
@@ -87,6 +89,18 @@ async function verify() {
     "",
     "field",
   );
+  const more = add(settings, "pageDisplaySettingsPane", "", 105, 390);
+  const moreSwitcher = add(more, "", "more-settings-bar", 110);
+  moreSwitcher.setAttribute("data-sidebar-page-chrome", "");
+  const moreGeneral = add(more, "moreGeneralSettings", "", 145, 350);
+  const morePet = add(more, "morePetSettings", "", 145, 350);
+  const moreOnline = add(more, "moreOnlineSettings", "", 145, 350);
+  const morePages = [moreGeneral, morePet, moreOnline];
+  const moreGeneralRow = add(moreGeneral, "", "field", 150);
+  const morePetRow = add(morePet, "", "field", 150);
+  const moreOnlineRows = [150, 185].map((top) =>
+    add(moreOnline, "", "field", top),
+  );
   const overtime = add(content, "overtimeApplication", "", 75, 420);
   const overtimeForm = add(overtime, "", "overtime-form", 75, 420);
   const overtimeContent = add(
@@ -122,6 +136,7 @@ async function verify() {
     general,
     schedule,
     personal,
+    ...morePages,
     overtime,
     list,
     form,
@@ -132,7 +147,12 @@ async function verify() {
   [general, schedule, personal].forEach((page, i) =>
     page.setAttribute("data-sidebar-order", 10 * (i + 1)),
   );
+  morePages.forEach((page, i) =>
+    page.setAttribute("data-sidebar-order", 40 + i),
+  );
   switcher.setAttribute("data-sidebar-region-chrome", "");
+  const isSwitcher = (element) =>
+    element === switcher || element === moreSwitcher;
   for (const row of [
     ...dayRows,
     ...day.children,
@@ -143,6 +163,9 @@ async function verify() {
     generalRow,
     scheduleRow,
     personalRow,
+    moreGeneralRow,
+    morePetRow,
+    ...moreOnlineRows,
     ...overtimeContent.children,
     overtimeError,
     overtimeActions,
@@ -157,6 +180,7 @@ async function verify() {
   const show = (page) => {
     for (const entry of pages) entry.hidden = entry !== page;
     settings.hidden = !settings.contains(page);
+    more.hidden = !morePages.includes(page);
     editor.classList.toggle("is-settings-open", !settings.hidden);
     agenda.hidden = !agenda.contains(page);
   };
@@ -238,7 +262,7 @@ async function verify() {
     for (const effect of live()) {
       assert.equal(
         effect.keyframes[1].translate,
-        `${effect.element === switcher ? Math.sign(delta) * timing.headingDistance : delta}px 0px`,
+        `${isSwitcher(effect.element) ? Math.sign(delta) * timing.headingDistance : delta}px 0px`,
       );
       assert.equal(effect.keyframes[1].opacity, 0);
       assert.equal(effect.options.duration, timing.leave);
@@ -246,14 +270,14 @@ async function verify() {
     }
     assert.deepEqual(phases, [
       timing.leave +
-        30 * (leavingRows.filter((row) => row !== switcher).length - 1),
+        30 * (leavingRows.filter((row) => !isSwitcher(row)).length - 1),
     ]);
     assert(
       live().every(
         (effect, index) =>
           effect.startTime === startTime &&
           effect.options.delay ===
-            (effect.element === switcher ? 0 : index * 30),
+            (isSwitcher(effect.element) ? 0 : index * 30),
       ),
     );
     if (openingBatch || closingBatch) {
@@ -291,19 +315,19 @@ async function verify() {
     for (const [index, effect] of live().entries()) {
       assert.equal(
         effect.keyframes[0].translate,
-        `${effect.element === switcher ? -Math.sign(delta) * timing.headingDistance : -delta}px 0px`,
+        `${isSwitcher(effect.element) ? -Math.sign(delta) * timing.headingDistance : -delta}px 0px`,
       );
       assert.equal(effect.keyframes[0].opacity, 0);
       assert.equal(effect.options.duration, timing.enter);
       assert.equal(
         effect.options.delay,
-        effect.element === switcher ? 0 : index * 30,
+        isSwitcher(effect.element) ? 0 : index * 30,
       );
       assert.equal(effect.options.easing, timing.easing);
       assert.equal(effect.startTime, linkedStart);
     }
-    const tabsEffect = live().find(({ element }) => element === switcher);
-    if (tabsEffect) assert.deepEqual(tabsEffect.options, live()[0].options);
+    for (const effect of live().filter(({ element }) => isSwitcher(element)))
+      assert.deepEqual(effect.options, live()[0].options);
     await finishEffects();
     assert.equal(live().length, 0);
   }
@@ -350,6 +374,51 @@ async function verify() {
   await switchPage(schedule, personal, [scheduleRow], [personalRow]);
   await switchPage(personal, schedule, [personalRow], [scheduleRow]);
   await switchPage(schedule, personal, [scheduleRow], [personalRow]);
+  await switchPage(
+    personal,
+    moreGeneral,
+    [personalRow],
+    [moreGeneralRow, moreSwitcher],
+  );
+  await switchPage(
+    moreGeneral,
+    morePet,
+    [moreGeneralRow, moreSwitcher],
+    [morePetRow, moreSwitcher],
+  );
+  await switchPage(
+    morePet,
+    moreOnline,
+    [morePetRow, moreSwitcher],
+    [...moreOnlineRows, moreSwitcher],
+  );
+  await switchPage(
+    moreOnline,
+    moreGeneral,
+    [...moreOnlineRows, moreSwitcher],
+    [moreGeneralRow, moreSwitcher],
+  );
+  const leavingMore = motion.run(morePet.id, () =>
+    assert.fail("Superseded subpage"),
+  );
+  assert.equal(moreSwitcher.inert, false);
+  moreSwitcher.style.translate = "3px 0px";
+  const returnToMore = motion.run(moreGeneral.id, () => show(moreGeneral));
+  assert.equal(await leavingMore, false);
+  assert.equal(await returnToMore, true);
+  const returningSwitcher = live().find(
+    ({ element }) => element === moreSwitcher,
+  );
+  assert.equal(returningSwitcher.keyframes[0].translate, "3px 0px");
+  assert.equal(returningSwitcher.keyframes[1].translate, "0px 0px");
+  delete moreSwitcher.style.translate;
+  await finishEffects();
+  await switchPage(
+    moreGeneral,
+    personal,
+    [moreGeneralRow, moreSwitcher],
+    [personalRow],
+  );
   await switchPage(
     personal,
     overtime,
@@ -589,23 +658,9 @@ async function verify() {
 
   const root = path.resolve(__dirname, "../../..");
   const published = process.argv.includes("--published");
-  const manifest =
-    published &&
-    JSON.parse(
-      fs.readFileSync(
-        path.join(root, "_site/workspace/.vite/manifest.json"),
-        "utf8",
-      ),
-    );
-  const css = fs.readFileSync(
-    path.join(
-      root,
-      published
-        ? "_site/workspace/" + manifest["style.css"].file
-        : "src/styles/sidebar-layout.css",
-    ),
-    "utf8",
-  );
+  const css = published
+    ? readWorkspaceCss(path.join(root, "_site/workspace"))
+    : fs.readFileSync(path.join(root, "src/styles/sidebar-layout.css"), "utf8");
   let clipped = false;
   let gutter = false;
   postcss.parse(css).walkRules((rule) => {

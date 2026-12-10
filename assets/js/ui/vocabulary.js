@@ -318,7 +318,7 @@ WorkTimeApp.ui.createVocabularyWorkspace = () => {
         renderStudyView();
         content.querySelector(".vocabulary-answer")?.focus();
       }
-    } else if (result === "unavailable" || !localDictionary.available) {
+    } else if (result === "unavailable" || !localDictionary.audioAvailable) {
       unavailableAudio.add(accent + ":" + id);
       if (correction) correction = null;
       nextCard();
@@ -712,8 +712,9 @@ WorkTimeApp.ui.createVocabularyWorkspace = () => {
         failed.candidate.settings.splitWords !== splitWords
           ? retrySave
           : undefined,
-      hasAudio:
-        !!local?.audio || (!record && localDictionary.has(entry.id, accent)),
+      hasAudio: record
+        ? localDictionary.audioAvailable && !!local?.audio
+        : localDictionary.has(entry.id, accent),
       play: () => play(entry, miniPlayback),
     };
   }
@@ -820,8 +821,13 @@ WorkTimeApp.ui.createVocabularyWorkspace = () => {
               selectedDetailTab = key;
               renderStudyView();
             },
-            speak: (word, audio) =>
-              play({ word, kind: "example" }, false, { record: local, audio }),
+            speak: localDictionary.audioAvailable
+              ? (word, audio) =>
+                  play({ word, kind: "example" }, false, {
+                    record: local,
+                    audio,
+                  })
+              : undefined,
           }
         : undefined,
       history: detail ? memoryHistory(entry) : undefined,
@@ -1003,19 +1009,27 @@ WorkTimeApp.ui.createVocabularyWorkspace = () => {
     else if (view === "preferences") preferences();
     else home();
     if (view === "home" && localDictionaryLoaded) {
+      const needsAudio =
+        localDictionary.available &&
+        data.settings.mode === "dictation" &&
+        !localDictionary.audioAvailable;
       const prompt = node(
         "p",
         t(
-          localDictionary.available ? "dictionaryNoStudy" : "dictionaryConnect",
+          needsAudio
+            ? "dictionaryImportAudio"
+            : localDictionary.available
+              ? "dictionaryNoStudy"
+              : "dictionaryConnect",
         ),
         "vocabulary-muted",
       );
       panel.append(prompt);
-      if (!localDictionary.available) {
+      if (needsAudio || !localDictionary.available) {
         const connect = WorkTimeApp.ui.native.createElement("button");
         connect.type = "button";
         connect.className = "ui-button vocabulary-primary";
-        connect.textContent = t("localDictionaryBind");
+        connect.textContent = t("preferences");
         connect.onclick = () => changePage("preferences");
         panel.append(connect);
       }

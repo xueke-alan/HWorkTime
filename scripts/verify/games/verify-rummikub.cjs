@@ -1917,14 +1917,9 @@ test("catalog, locale, and offline manifest switch to Rummikub", async () => {
     /"games\.rummikub\.emptyBoard":"点击选牌，再点格子放牌。"/,
   );
   if (published) {
-    const workspace = path.join(site, "workspace/assets");
-    const displayed = fs
-      .readdirSync(workspace)
-      .filter((file) => /^workspace-entry-.*\.js$/.test(file))
-      .map((file) => fs.readFileSync(path.join(workspace, file), "utf8"))
-      .map(
-        (source) => source.match(/id:"siteVersion",children:"([^"]+)"/)?.[1],
-      );
-    assert.deepEqual(displayed, [version]);
+    const { version: installed } = JSON.parse(
+      read(".worktime-installed-version"),
+    );
+    assert.equal(installed, version);
   }
 });

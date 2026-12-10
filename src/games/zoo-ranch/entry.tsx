@@ -4,12 +4,19 @@ import { useLanguage } from "../../ApplicationTheme";
 import Select, { type SelectHandle } from "../../components/Select";
 import { mountView } from "../../mount-view";
 import { SidebarHeader } from "../../workspace/SidebarLayout";
-import coverAtlas from "./catalog-covers.json";
-import { StudyMap } from "./study-map";
+import {
+  isStudyDestination,
+  StudyMap,
+  studyRequirements,
+  StudyWorldMap,
+  type StudyRegion,
+} from "./study-map";
 import { Breeding } from "./breeding";
+import { StudyBatchConfirmation } from "./study-booking";
 import {
   animalLabel,
   Button,
+  CatalogCover,
   CoinIcon,
   SexBadge,
   StudyTraitButton,
@@ -25,7 +32,7 @@ import {
   petLabel,
   type PetKind,
 } from "../../workspace/top-pets/pet-catalog";
-import { maxTopPets, type TopPet } from "../../workspace/top-pets/pet-store";
+import type { TopPet } from "../../workspace/top-pets/pet-store";
 import { appearanceGrade } from "../../workspace/top-pets/ranch-appearance";
 import { breedingBusy } from "../../workspace/top-pets/ranch-breeding";
 import {
@@ -43,6 +50,8 @@ import {
   diamondCoinValue,
   diamondDropChance,
   dropInterval,
+  maxExtraShopSlots,
+  maxRanchSlots,
   maxUncollectedCoins,
   maxUncollectedCoinsPerAnimal,
   offlineCoinRate,
@@ -50,7 +59,6 @@ import {
   preservesPurchase,
   ranchCoinProduction,
   ranchSalePrice,
-  ranchShopPremiumPercent,
   ranchShopPrice,
   ranchShopTier,
   ranchShopTiers,
@@ -60,6 +68,7 @@ import {
   shopRefreshPrice,
   shopRound,
   shopOddsWithCrowns,
+  shopSlotPrice,
   slotPrices,
   type RanchAction,
   type RanchAnimal,
@@ -82,10 +91,10 @@ import {
   useRanch,
 } from "../../workspace/top-pets/ranch-store";
 
-type Page = "pasture" | "catalog" | "breeding" | "shop";
+type Page = "pasture" | "catalog" | "breeding" | "study" | "shop";
 type RosterFilter = "all" | "roaming" | "creative" | "gold" | PetKind;
 
-const pages: Page[] = ["pasture", "catalog", "breeding", "shop"];
+const pages: Page[] = ["pasture", "catalog", "breeding", "study", "shop"];
 const gradeOrder = { standard: 0, creative: 1, gold: 2 };
 
 function gradeLabel(grade: ReturnType<typeof appearanceGrade>) {
@@ -107,27 +116,35 @@ function Wallet({ balance }: { balance: number }) {
   );
 }
 
-function CatalogCover({ type, color }: Pick<TopPet, "type" | "color">) {
-  const { columns, rows } = coverAtlas;
-  const cells: Record<string, number> = coverAtlas.cells;
-  const index =
-    cells[`${type}/${color}`] ?? cells[`${type}/${catalog[type].colors[0]}`];
-  const x = ((index % columns) * 100) / Math.max(1, columns - 1);
-  const y = (Math.floor(index / columns) * 100) / Math.max(1, rows - 1);
-  return (
-    <span
-      className="zoo-ranch-catalog-cover"
-      aria-hidden="true"
-      style={{
-        backgroundSize: `${columns * 100}% ${rows * 100}%`,
-        backgroundPosition: `${x}% ${y}%`,
-      }}
-    />
-  );
-}
-
 function hasCollectedAppearance(save: RanchSave, type: PetKind, color: string) {
   return save.collectedCoats[type]?.includes(color) ?? false;
+}
+
+function CatalogProgress({
+  label,
+  value,
+  total,
+}: {
+  label: string;
+  value: number;
+  total: number;
+}) {
+  const { number } = WorkTimeApp.i18n;
+  const count = `${number(value)}/${number(total)}`;
+  return (
+    <div className="zoo-ranch-catalog-progress-card">
+      <div className="zoo-ranch-catalog-progress-label" aria-hidden="true">
+        <span>{label}</span>
+        <span>{count}</span>
+      </div>
+      <progress
+        aria-label={label}
+        aria-valuetext={count}
+        value={value}
+        max={total}
+      />
+    </div>
+  );
 }
 
 function Collection({ save, language }: { save: RanchSave; language: string }) {
@@ -143,11 +160,18 @@ function Collection({ save, language }: { save: RanchSave; language: string }) {
   >(undefined);
   const expanded = detail?.open ?? false;
   const owned = new Map<PetKind, { type: PetKind; color: string }>();
+  let totalCoats = 0;
+  let collectedCoats = 0;
   for (const { type } of ranchSpecies) {
     const color =
       save.animals.find((pet) => pet.type === type)?.color ??
       save.collectedCoats[type]?.[0];
     if (color) owned.set(type, { type, color });
+    const colors = catalog[type].colors;
+    totalCoats += colors.length;
+    for (const coat of colors) {
+      if (hasCollectedAppearance(save, type, coat)) collectedCoats++;
+    }
   }
   const animal = detail && owned.get(detail.type);
   const coats = animal
@@ -218,6 +242,18 @@ function Collection({ save, language }: { save: RanchSave; language: string }) {
         close();
       }}
     >
+      <div className="zoo-ranch-catalog-progress">
+        <CatalogProgress
+          label={t("catalogSpeciesProgress")}
+          value={owned.size}
+          total={ranchSpecies.length}
+        />
+        <CatalogProgress
+          label={t("catalogTotalProgress")}
+          value={collectedCoats}
+          total={totalCoats}
+        />
+      </div>
       <div
         className="zoo-ranch-catalog-index zoo-ranch-scroll"
         inert={expanded}
@@ -225,7 +261,7 @@ function Collection({ save, language }: { save: RanchSave; language: string }) {
         <ul className="zoo-ranch-catalog-grid">
           {ranchSpecies.map(({ type, color }) => {
             const pet = owned.get(type);
-            const name = petLabel(type, language);
+            const name = pet ? petLabel(type, language) : "**";
             const coat = pet?.color ?? color;
             const grade = appearanceGrade(type, coat);
             const sprite = <CatalogCover type={type} color={coat} />;
@@ -258,11 +294,14 @@ function Collection({ save, language }: { save: RanchSave; language: string }) {
                     className="zoo-ranch-catalog-tile"
                     data-appearance-grade={grade}
                     role="img"
-                    aria-label={`${name} · ${t("locked")}`}
+                    aria-label={t("locked")}
                   >
                     {sprite}
                   </div>
                 )}
+                <span className="zoo-ranch-catalog-label" aria-hidden="true">
+                  {name}
+                </span>
               </li>
             );
           })}
@@ -308,14 +347,12 @@ function Collection({ save, language }: { save: RanchSave; language: string }) {
                     animal.type,
                     color,
                   );
-                  const name = unlocked ? colorLabel(color, language, "") : "";
+                  const name = colorLabel(color, language);
                   const label = [
                     name,
                     ...gradeLabel(grade),
                     t(unlocked ? "appearanceCollected" : "locked"),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ");
+                  ].join(" · ");
                   return (
                     <li key={color}>
                       <div
@@ -327,10 +364,10 @@ function Collection({ save, language }: { save: RanchSave; language: string }) {
                         <CatalogCover type={animal.type} color={color} />
                       </div>
                       <span
-                        className="zoo-ranch-catalog-coat-label"
+                        className="zoo-ranch-catalog-label"
                         aria-hidden="true"
                       >
-                        {name || "****"}
+                        {name}
                       </span>
                     </li>
                   );
@@ -428,6 +465,144 @@ function StudyCountdown({
     >
       {countdown}
     </time>
+  );
+}
+
+function StudyPage({
+  save,
+  language,
+  action,
+  now,
+}: {
+  save: RanchSave;
+  language: string;
+  action: RanchDispatch;
+  now: number;
+}) {
+  const [region, setRegion] = useState<StudyRegion>();
+  const [bookingOpen, setBookingOpen] = useState(false);
+  const arrange = useRef<HTMLButtonElement>(null);
+  const regionButton = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  const dialogId = useId();
+  const destination = region && isStudyDestination(region) ? region : undefined;
+  const travelers = region
+    ? save.animals.flatMap((pet) =>
+        pet.studyTrip?.destination === region
+          ? [{ pet, returnAt: pet.studyTrip.returnAt }]
+          : [],
+      )
+    : [];
+  const eligible = destination
+    ? save.animals.flatMap((pet) => {
+        if (
+          pet.studyTrip ||
+          !meetsMinimumStudyAge(pet) ||
+          breedingBusy(save, pet.id, now)
+        )
+          return [];
+        const { term, needsAdult, noTrainableTraits } = studyRequirements(
+          pet,
+          destination,
+        );
+        return term && !needsAdult && !noTrainableTraits
+          ? [{ pet, price: term.price }]
+          : [];
+      })
+    : [];
+  const candidates = eligible.filter(({ price }) => price <= save.balance);
+  useLayoutEffect(() => {
+    if (bookingOpen || !restoreFocus.current) return;
+    const target = arrange.current?.disabled
+      ? regionButton.current
+      : arrange.current;
+    target?.focus({ preventScroll: true });
+    restoreFocus.current = false;
+  }, [bookingOpen]);
+
+  return (
+    <>
+      <div
+        className="zoo-ranch-study-content zoo-ranch-study-page zoo-ranch-scroll"
+        data-sidebar-motion-group=""
+        inert={bookingOpen}
+      >
+        <StudyWorldMap
+          destination={region}
+          onSelect={(next, button) => {
+            regionButton.current = button;
+            setRegion(next);
+          }}
+        />
+        {region ? (
+          <>
+            <div className="zoo-ranch-study-overview" aria-live="polite">
+              <h3>{t(`study.${region}`)}</h3>
+              <p>
+                {t(destination ? `study.about.${destination}` : "study.closed")}
+              </p>
+            </div>
+            <section
+              className="zoo-ranch-study-travelers"
+              aria-label={t("study.travelers")}
+            >
+              <h4>{t("study.travelers")}</h4>
+              {travelers.length ? (
+                <ul className="zoo-ranch-list">
+                  {travelers.map(({ pet: traveler, returnAt }) => (
+                    <li key={traveler.id} className="zoo-ranch-roster-animal">
+                      <span
+                        className="zoo-ranch-roster-avatar"
+                        data-size={traveler.size}
+                      >
+                        <CatalogCover
+                          type={traveler.type}
+                          color={traveler.color}
+                        />
+                      </span>
+                      <span className="zoo-ranch-roster-identity">
+                        <strong>{petLabel(traveler.type, language)}</strong>
+                        <small>{colorLabel(traveler.color, language)}</small>
+                      </span>
+                      <StudyCountdown returnAt={returnAt} />
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>{t("study.noTravelers")}</p>
+              )}
+            </section>
+          </>
+        ) : (
+          <p>{t("study.selectRegion")}</p>
+        )}
+        <div className="zoo-ranch-study-booking">
+          {destination && !candidates.length && (
+            <p role="status">
+              {t(eligible.length ? "insufficient" : "study.noEligibleAnimals")}
+            </p>
+          )}
+          <Button
+            ref={arrange}
+            aria-haspopup="dialog"
+            aria-controls={bookingOpen ? dialogId : undefined}
+            disabled={!candidates.length}
+            onClick={() => {
+              restoreFocus.current = true;
+              setBookingOpen(true);
+            }}
+          >
+            {t("study.open")}
+          </Button>
+        </div>
+      </div>
+      {destination && bookingOpen && (
+        <StudyBatchConfirmation
+          {...{ destination, dialogId, eligible, save, language, action }}
+          onClose={() => setBookingOpen(false)}
+        />
+      )}
+    </>
   );
 }
 
@@ -1173,10 +1348,12 @@ function ShopRules({
   language,
   crowns,
   speciesCount,
+  extraSlots,
 }: {
   language: string;
   crowns: number;
   speciesCount: number;
+  extraSlots: number;
 }) {
   const percent = new Intl.NumberFormat(language, {
     style: "percent",
@@ -1189,15 +1366,9 @@ function ShopRules({
     <>
       <p>
         {t("shopRulesRestock", {
-          count: number(shopOfferCount),
+          count: number(shopOfferCount(speciesCount, extraSlots)),
           minutes: number(shopRefreshInterval / 60_000),
           price: number(shopRefreshPrice),
-        })}
-      </p>
-      <p>
-        {t("shopRulesPrices", {
-          creative: percent.format(ranchShopPremiumPercent.creative / 100),
-          gold: percent.format(ranchShopPremiumPercent.gold / 100),
         })}
       </p>
       <p>{t("study.shopOdds")}</p>
@@ -1222,15 +1393,24 @@ function ShopRules({
       </dl>
       <p>{t("shopRulesUnlocks", { count: number(speciesCount) })}</p>
       <ul className="zoo-ranch-shop-milestones" role="list">
-        {ranchShopTiers.map(({ id, minSpecies }) => (
+        {ranchShopTiers.map(({ id, minSpecies, offerCount }) => (
           <li
             key={id}
             aria-current={id === currentTier.id ? "true" : undefined}
           >
-            {t(`shopSizeMilestone.${id}`, { count: number(minSpecies) })}
+            {t(`shopSizeMilestone.${id}`, {
+              count: number(minSpecies),
+              slots: number(offerCount),
+            })}
           </li>
         ))}
       </ul>
+      <p>
+        {t("shopSlotRules", {
+          count: number(maxExtraShopSlots),
+          price: number(shopSlotPrice),
+        })}
+      </p>
     </>
   );
 }
@@ -1335,7 +1515,11 @@ function AnimalShop({
     .map((part) => String(part).padStart(2, "0"))
     .join(":");
   const round = shopRound(shop);
-  const canUpgradePermit = save.slots < maxTopPets;
+  const speciesCount = collectedSpeciesCount(save.collectedCoats);
+  const extraSlots = shop.extraSlots ?? 0;
+  const canExpandShop = ranchShopTier(speciesCount).id === "professional";
+  const shopFullyExpanded = extraSlots >= maxExtraShopSlots;
+  const canUpgradePermit = save.slots < maxRanchSlots;
   const nextSlotPrice = slotPrices[save.slots - 2];
   const starterPrice = starterOffer && ranchShopPrice(starterOffer);
   const number = (value: number) => WorkTimeApp.i18n.number(value);
@@ -1404,7 +1588,8 @@ function AnimalShop({
           <ShopRules
             language={language}
             crowns={save.collectedCrowns}
-            speciesCount={collectedSpeciesCount(save.collectedCoats)}
+            speciesCount={speciesCount}
+            extraSlots={extraSlots}
           />
         )}
       </section>
@@ -1512,10 +1697,37 @@ function AnimalShop({
             );
           })}
         </ul>
+        {canExpandShop && (
+          <div className="zoo-ranch-upgrade zoo-ranch-shop-slot-purchase">
+            <h3>{t("shopSlotPurchase")}</h3>
+            <span className="zoo-ranch-upgrade-value">
+              {number(extraSlots)}/{number(maxExtraShopSlots)}
+            </span>
+            <Button
+              aria-label={
+                shopFullyExpanded
+                  ? t("maxShopSlots")
+                  : t("expandShopSlots", { price: shopSlotPrice })
+              }
+              disabled={
+                shopFullyExpanded ||
+                save.balance < shopSlotPrice ||
+                !preservesPurchase(save, shopSlotPrice)
+              }
+              onClick={() => action({ kind: "buyShopSlot", extraSlots })}
+            >
+              {shopFullyExpanded ? (
+                t("maxSlots")
+              ) : (
+                <UpgradePrice price={shopSlotPrice} />
+              )}
+            </Button>
+          </div>
+        )}
         <div className="zoo-ranch-upgrade zoo-ranch-slot-purchase">
           <h3>{t("freeRangePermit")}</h3>
           <span className="zoo-ranch-upgrade-value">
-            {number(save.slots)}/{number(maxTopPets)}
+            {number(save.slots)}/{number(maxRanchSlots)}
           </span>
           <Button
             aria-label={
@@ -1735,6 +1947,9 @@ function Ranch({ onReturn }: { onReturn: () => void }) {
                     <div data-sidebar-motion-group="">
                       <Breeding {...{ save, language, action, now }} />
                     </div>
+                  )}
+                  {page === "study" && (
+                    <StudyPage {...{ save, language, action, now }} />
                   )}
                   {page === "shop" && <Shop {...{ save, language, action }} />}
                 </fieldset>

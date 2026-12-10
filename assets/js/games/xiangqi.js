@@ -2,9 +2,6 @@
 
 WorkTimeApp.games.register({
   id: "game-xiangqi",
-  nameKey: "games.xiangqi.name",
-  descriptionKey: "games.xiangqi.description",
-  icon: "game-xiangqi",
   create({ container, signal }) {
     const archive = WorkTimeApp.services.gameArchive;
     const storage = archive.session();

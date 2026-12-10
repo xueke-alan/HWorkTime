@@ -316,6 +316,7 @@ body .agenda-day-toolbar #agendaBack {
   background: transparent;
   box-shadow: none;
 }
+/* deferred: agenda-editor */
 .agenda-editor .agenda-editor-body {
   padding-top: 0.285714rem;
   overscroll-behavior: contain;
@@ -447,6 +448,7 @@ body .agenda-editor .agenda-editor-footer #agendaDraft {
   overflow-wrap: anywhere;
 }
 .agenda-editor .agenda-feedback > p:empty { display: none; }
+/* end-deferred */
 .agenda-toolbar {
   display: flex;
   justify-content: flex-end;
@@ -532,6 +534,7 @@ body .editor .agenda-item.is-complete .agenda-item-copy strong {
   color: var(--theme-text-muted);
   line-height: 1.5;
 }
+/* deferred: agenda-editor */
 .agenda-form fieldset {
   border: 0;
   margin: 0;
@@ -874,6 +877,7 @@ body .editor .agenda-item.is-complete .agenda-item-copy strong {
 .agenda-editor #agendaStatus {
   color: var(--accent);
 }
+/* end-deferred */
 .agenda-summary {
   --agenda-summary-gutter: 15px;
   padding-block: 12px 16px;

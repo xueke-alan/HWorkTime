@@ -1,13 +1,10 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-link",
-  nameKey: "games.link.name",
-  descriptionKey: "games.link.description",
-  icon: "game-link",
   create({ container, signal }) {
     const gameStorage = WorkTimeApp.services.gameArchive.session();
     const rules = WorkTimeApp.games.linkRules,
-      key = "worktime.games.link.v1";
+      key = WorkTimeApp.services.gameArchive.keys["game-link"];
     const compat = WorkTimeApp.ui.animationCompat;
     let animations = [],
       motionRevision = 0,

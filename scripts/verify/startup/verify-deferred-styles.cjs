@@ -37,7 +37,9 @@ async function verify() {
       await ready();
       assert.equal(
         await page
-          .locator('link[href*="analysis.css"],link[href*="game-session.css"]')
+          .locator(
+            'link[href*="analysis-view.css"],link[href*="game-session.css"]',
+          )
           .count(),
         0,
       );
@@ -73,7 +75,7 @@ async function verify() {
       await toggleAgenda(page);
       releaseStyle();
       await page.evaluate(() =>
-        WorkTimeApp.services.assets.style("assets/css/analysis.css"),
+        WorkTimeApp.services.assets.style("assets/css/analysis-view.css"),
       );
       assert.equal(
         await page.locator("#analysisToggle").getAttribute("aria-pressed"),
@@ -85,7 +87,10 @@ async function verify() {
       await page.reload();
       await ready();
       await page.locator("#analysisPage").waitFor({ state: "visible" });
-      assert.equal(await page.locator('link[href*="analysis.css"]').count(), 1);
+      assert.equal(
+        await page.locator('link[href*="analysis-view.css"]').count(),
+        1,
+      );
       await page.route(/analysis\.css/, (route) => route.abort(), { times: 1 });
       await page.reload();
       await ready();

@@ -115,14 +115,14 @@ function ExampleSentence({
   word: string;
   accent: string;
   disabled: boolean;
-  speak: Speak;
+  speak?: Speak;
 }) {
   const index = example.en.toLowerCase().indexOf(word.toLowerCase());
   const audio = example.audio;
   return (
     <div className="vocabulary-example">
       <p>
-        {audio && audio[accent === "uk" ? "uk" : "us"] && (
+        {speak && audio && audio[accent === "uk" ? "uk" : "us"] && (
           <Button
             type="text"
             className="vocabulary-example-play"
@@ -155,7 +155,7 @@ export interface DetailsProps {
   local?: LocalDetails;
   accent: string;
   disabled: boolean;
-  speak: Speak;
+  speak?: Speak;
   selectedTab?: string;
   onSelectTab: (key: string) => void;
 }

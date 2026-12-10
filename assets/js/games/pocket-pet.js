@@ -1,10 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-pocket-pet",
-  nameKey: "games.pocketPet.name",
-  descriptionKey: "games.pocketPet.description",
-  icon: "game-pocket-pet",
-  presentation: "mini",
   create({ container, signal, onReturn, startedAt }) {
     const rules = WorkTimeApp.games.pocketPetRules;
     const media = WorkTimeApp.games.pocketPetMedia;

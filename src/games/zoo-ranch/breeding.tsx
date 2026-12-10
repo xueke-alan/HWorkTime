@@ -133,6 +133,7 @@ export function Breeding({ save, language, now, action }: Props) {
         <p>
           {t("breedingQuota", { count: remaining, limit: breedingStartLimit })}
         </p>
+        <p>{t("breedingQuotaHint")}</p>
         {nextAt !== undefined && (
           <p>
             {t("breedingQuotaRecovery", { time: ranchCountdown(nextAt - now) })}

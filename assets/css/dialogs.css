@@ -39,6 +39,7 @@ dialog {
   }
 }
 
+/* deferred: import-panels */
 .import-history-item {
   margin-top: 13px;
   border: 1px solid var(--line);
@@ -75,6 +76,7 @@ dialog {
   text-align: center;
   padding: 30px 12px;
 }
+/* end-deferred */
 dialog {
   border: var(--ui-stroke) solid var(--theme-border-soft, #dbe6de);
   background: var(--ui-surface, white);
@@ -84,6 +86,7 @@ dialog {
 dialog::backdrop {
   background: var(--ui-control-surface, rgba(64, 64, 64, 0.3));
 }
+/* deferred: runtime-folder */
 #runtimeFolderChange {
   width: 600px;
   max-width: calc(100vw - 32px);
@@ -442,6 +445,7 @@ dialog::backdrop {
     grid-row: auto;
   }
 }
+/* end-deferred */
 #startupPermissionsDialog {
   width: min(380px, calc(100vw - 32px));
 }
@@ -526,12 +530,15 @@ dialog::backdrop {
 .dialog-foot button {
   min-width: 76px;
 }
+/* deferred: settings-pane */
 #settingsDialog {
   width: 600px;
 }
+/* end-deferred */
 #restoreDialog {
   width: 560px;
 }
+/* deferred: import-panels */
 .import-input-grid.hw-field {
   position: relative;
   display: grid;
@@ -582,6 +589,7 @@ dialog::backdrop {
   line-height: 1.75;
   color: var(--theme-text-muted, #5b7564);
 }
+/* end-deferred */
 @media (max-width: 540px) {
   .dialog-head,
   .dialog-body,
@@ -636,6 +644,7 @@ dialog::backdrop {
   width: 17px;
   height: 17px;
 }
+/* deferred: import-panels */
 .import-history-item details > summary,
 #sourceBody details > summary {
   list-style: none;
@@ -704,7 +713,9 @@ dialog::backdrop {
   background: var(--theme-surface-active, #c7e7d4);
   color: var(--theme-text-strong, #174939);
 }
+/* end-deferred */
 
+/* deferred: settings-pane */
 .settings-work-time {
   align-items: end;
 }
@@ -725,6 +736,7 @@ dialog::backdrop {
   aspect-ratio: 1;
   flex: 0 0 44px;
 }
+/* end-deferred */
 .dialog-foot button {
   min-height: var(--control-height);
   display: inline-flex;
@@ -741,6 +753,7 @@ dialog select {
   align-items: center;
   justify-content: center;
 }
+/* deferred: import-panels */
 #importDialog .import-dialog-foot {
   display: flex;
   justify-content: space-between;
@@ -785,18 +798,24 @@ dialog select {
 .import-parse-status[data-state="error"] {
   color: var(--red);
 }
+/* end-deferred */
+/* deferred: settings-pane */
 .settings-add-break {
   align-self: flex-start;
 }
+/* end-deferred */
 .dialog-section-spacing {
   margin-top: 12px;
 }
+/* deferred: import-panels */
 .import-caption {
   font-size: 12px;
 }
+/* end-deferred */
 .restore-backup-actions {
   margin-top: 15px;
 }
+/* deferred: import-panels */
 .import-source-heading {
   margin-top: 9px;
 }
@@ -837,6 +856,7 @@ dialog select {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+/* end-deferred */
 body .dialog-head,
 body .dialog-body,
 body .dialog-foot {
@@ -857,6 +877,7 @@ body dialog .warnings,
 body #importTable {
   font-size: var(--ui-font-size, var(--text-small));
 }
+/* deferred: settings-pane */
 body #settingsDialog {
   max-width: 94vw;
 }
@@ -964,7 +985,9 @@ body #settingsDialog {
     padding-left: 0;
   }
 }
+/* end-deferred */
 
+/* deferred: import-panels */
 body #importDialog {
   width: 600px;
   max-width: 94vw;
@@ -1043,6 +1066,7 @@ body #importDialog {
 #oaShortcut .oa-paperclip {
   transform: translate(16px, 16px) scale(0.82) translate(-16px, -16px);
 }
+/* end-deferred */
 
 #scheduleDraftDialog { width: 520px; }
 #scheduleDraftDialog .dialog-foot { flex-wrap: wrap; }

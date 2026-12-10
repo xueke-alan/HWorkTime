@@ -1,5 +1,4 @@
 import { type CSSProperties, type ReactNode } from "react";
-import "./label.css";
 
 export interface LabelProps {
   title: ReactNode;

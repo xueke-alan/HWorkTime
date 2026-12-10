@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-hanzi-search",
-  nameKey: "games.hanziSearch.name",
-  descriptionKey: "games.hanziSearch.description",
-  icon: "game-hanzi-search",
   create({ container, signal }) {
     const { createAttempt, difficulties, levels, resultRemarkTier } =
       WorkTimeApp.games.hanziSearchRules;

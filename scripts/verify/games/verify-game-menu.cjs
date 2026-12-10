@@ -12,7 +12,7 @@ const languages = ["zh-CN", "en", "zh-TW", "zh-HK", "ja", "ko"];
 async function checkNameOrder(menu) {
   const { names, locale } = await menu.evaluate((panel) => ({
     names: [...panel.querySelectorAll(".game-menu-entry")].map((element) =>
-      element.dataset.game === "game-nonogram"
+      ["game-nonogram", "game-queens"].includes(element.dataset.game)
         ? WorkTimeApp.i18n.t("games.sudoku.name")
         : element.dataset.game === "game-memory"
           ? WorkTimeApp.i18n.t("games.link.name")

@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-breakout",
-  nameKey: "games.breakout.name",
-  descriptionKey: "games.breakout.description",
-  icon: "game-breakout",
   create({ container, signal }) {
     const rules = WorkTimeApp.games.breakoutRules;
     const { width, height, brickWidth, brickHeight, radius, paddleY } = rules;

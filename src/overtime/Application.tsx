@@ -32,7 +32,6 @@ import {
   type ApplicationFields,
   type MissingField,
 } from "./model";
-import { useApplication } from "./state";
 import { templateStorage, type StoredTemplate } from "./storage";
 import { pastedImage, readScreenshot } from "./image";
 import type { OcrPhase } from "./ocr";
@@ -155,7 +154,11 @@ function readCache() {
   }
 }
 
-function ApplicationForm({ context }: { context: ApplicationContext }) {
+export default function ApplicationForm({
+  context,
+}: {
+  context: ApplicationContext;
+}) {
   useLanguage();
   const [cache] = useState(readCache);
   const [initial] = useState(() => {
@@ -223,20 +226,35 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
   const imageGeneration = useRef(0);
   useEffect(() => {
     alive.current = true;
-    const generation = templateGeneration.current;
-    void templateStorage()
-      .then(async (stored) => {
-        if (!stored) return;
-        const { inspectTemplate } = await import("./template");
-        await inspectTemplate(stored.bytes);
-        if (alive.current && templateGeneration.current === generation)
-          setTemplate(stored);
-      })
-      .catch(() => {
-        if (alive.current && templateGeneration.current === generation)
-          setWarning(true);
-      });
+    let active = true;
+    async function restoreTemplate() {
+      try {
+        const stored = await templateStorage();
+        if (!active) return;
+        if (stored) {
+          const { inspectTemplate } = await import("./template");
+          await inspectTemplate(stored.bytes);
+          if (active) setTemplate((current) => current ?? stored);
+          return;
+        }
+      } catch {
+        if (active) setWarning(true);
+      }
+      if (!active) return;
+      try {
+        const { defaultTemplate } = await import("./default-template");
+        if (active) setTemplate((current) => current ?? defaultTemplate);
+      } catch (cause) {
+        if (active && templateGeneration.current === 0)
+          setError({
+            parse: true,
+            ...templateFailure(cause, "templateParserUnavailable"),
+          });
+      }
+    }
+    void restoreTemplate();
     return () => {
+      active = false;
       alive.current = false;
     };
   }, []);
@@ -364,7 +382,7 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
   }
   async function download(event: FormEvent) {
     event.preventDefault();
-    if (busy || loading || imageLoading) return;
+    if (busy || loading || imageLoading || !template) return;
     const invalid = validateFields(fields, !!screenshot);
     setShowValidation(!!invalid);
     if (invalid) {
@@ -375,10 +393,6 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
         if (incompleteTab) setDetailTab(incompleteTab.key);
       }
       setError(invalid);
-      return;
-    }
-    if (!template) {
-      setError("templateRequired");
       return;
     }
     setError("");
@@ -762,21 +776,19 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
           <div className="overtime-form-actions" data-sidebar-motion-group="">
             <Button
               htmlType="button"
-              icon={actionIcon(
-                template ? "#icon-file-type-xls" : "#icon-upload-simple",
-              )}
+              icon={actionIcon("#icon-file-type-xls")}
               loading={loading}
               disabled={busy}
               onClick={() => templateInput.current?.click()}
             >
-              {t(template ? "replaceTemplate" : "loadTemplate")}
+              {t("replaceTemplate")}
             </Button>
             <Button
               htmlType="submit"
               type="primary"
               icon={actionIcon("#icon-download")}
               loading={busy}
-              disabled={loading || imageLoading}
+              disabled={loading || imageLoading || !template}
             >
               {t("download")}
             </Button>
@@ -808,11 +820,4 @@ function ApplicationForm({ context }: { context: ApplicationContext }) {
       )}
     </section>
   );
-}
-
-export default function OvertimeApplication() {
-  const { context } = useApplication();
-  return context ? (
-    <ApplicationForm key={context.session} context={context} />
-  ) : null;
 }

@@ -1,4 +1,5 @@
 "use strict";
+const { readWorkspaceCss } = require("../../lib/vite-entry-css.cjs");
 // Exercise the actual editor, controller and domain code without a browser.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -1104,6 +1105,12 @@ async function main() {
             );
           if (name.endsWith("sidebar-theme"))
             return { SidebarTheme: container };
+          if (name === "./YearCalendarSlot")
+            return { useYearView: () => ({ view: null }) };
+          if (name === "../analysis/load")
+            return { useAnalysisView: () => ({ view: null }) };
+          if (name === "../overtime/state")
+            return { useApplication: () => ({ Form: null, context: null }) };
           if (name === "./views/TimeTemplates")
             return loadEditorComponent("src/workspace/views/TimeTemplates.tsx");
           if (name.endsWith("/TimeRange"))
@@ -2064,14 +2071,11 @@ async function main() {
       .filter((file) => /\.(js|css)$/.test(file))
       .map((file) => fs.readFileSync(file, "utf8"))
       .join("\n");
-    const workspaceManifest = JSON.parse(
-      read("_site/workspace/.vite/manifest.json"),
-    );
     const localWorkspaceStyles = read(
       "_site/assets/js/ui/workspace-file.min.css",
     );
     for (const output of [
-      read("_site/workspace/" + workspaceManifest["style.css"].file),
+      readWorkspaceCss(path.join(root, "_site/workspace")),
       localWorkspaceStyles,
     ])
       verifyTemplateButtonStyles(postcss.parse(output));
@@ -2084,12 +2088,12 @@ async function main() {
         output,
         /\.sidebar-modal-mask-leave-active\s*\{[^}]*animation:\s*sidebar-modal-fade-out/,
       );
-      assert.match(
-        output,
-        /#batchOvertimeFields\s+\.time-input\s*\{[^}]*--time-height:\s*var\(--input-height\)/,
-      );
       assert.doesNotMatch(output, /batch-cutoff-display/);
     }
+    assert.match(
+      read("_site/assets/css/batch-view.css"),
+      /#batchOvertimeFields\s+\.time-input\s*\{[^}]*--time-height:\s*var\(--input-height\)/,
+    );
     const fileWorkspaceEntry = read(
       "_site/assets/js/ui/workspace-file.min.js",
     ).match(

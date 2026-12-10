@@ -1,4 +1,5 @@
 "use strict";
+const { readWorkspaceCss } = require("../../lib/vite-entry-css.cjs");
 // Exercise the real form handlers and XLSX package writer without a browser.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -14,6 +15,10 @@ const { DOMParser, XMLSerializer } = require(
 );
 const root = path.resolve(__dirname, "../../..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+const defaultTemplateName = "延长服务工时申请表.xlsx";
+const defaultWorkbook = fs.readFileSync(
+  path.join(root, "src/overtime", defaultTemplateName),
+);
 function loader(mocks = {}, globals = {}) {
   const loaded = new Map();
   function load(file) {
@@ -183,6 +188,50 @@ async function excelTests(published) {
     overtimeContent: "=SUM(1,2)\n需求截图不可缓存",
     projectName: "PDU-01",
   };
+  const builtInBytes = Uint8Array.from(defaultWorkbook).buffer;
+  await excel.inspectTemplate(builtInBytes);
+  const builtInResult = await JSZip.loadAsync(
+    await excel.fillTemplate(
+      builtInBytes,
+      model.templateValues(fields, "9.50"),
+      {
+        bytes: png,
+        width: 1,
+        height: 1,
+      },
+    ),
+  );
+  const builtInSheet = parse(
+    await builtInResult.file("xl/worksheets/sheet1.xml").async("string"),
+  );
+  assert.deepEqual(
+    elements(builtInSheet, S, "c")
+      .filter((cell) => /^[A-L]2$/.test(cell.getAttribute("r")))
+      .map((cell) => cell.textContent),
+    [
+      "研发",
+      fields.name,
+      "00712",
+      "2026/11/29",
+      "上海",
+      "08:00-17:30",
+      "9.5h",
+      fields.overtimeContent,
+      "PDU-01",
+      "3",
+      "2.05",
+      "",
+    ],
+  );
+  const builtInDrawing = parse(
+    await builtInResult.file("xl/drawings/overtime1.xml").async("string"),
+  );
+  assert.equal(elements(builtInDrawing, X, "col")[0].textContent, "11");
+  assert.equal(elements(builtInDrawing, X, "row")[0].textContent, "1");
+  assert.deepEqual(
+    await builtInResult.file("xl/media/overtime1.png").async("nodebuffer"),
+    Buffer.from(png),
+  );
   const cached = model.cacheFields(fields);
   assert.deepEqual(JSON.parse(JSON.stringify(cached)), {
     projectGroup: "研发",
@@ -932,9 +981,7 @@ async function formTests() {
       "../components/TimeRange": "time-range",
       "../ApplicationTheme": { useLanguage() {} },
       "../workspace/SidebarLayout": { SidebarHeader: "header" },
-      "./state": {
-        useApplication: () => ({ context }),
-      },
+      [`./${defaultTemplateName}?inline`]: `data:application/octet-stream;base64,${defaultWorkbook.toString("base64")}`,
       "./storage": {
         async templateStorage(value) {
           if (failStorage) throw Error("storage");
@@ -978,6 +1025,7 @@ async function formTests() {
     },
     {
       AbortController,
+      atob,
       WorkTimeApp: {
         i18n: {
           t: (key, values) =>
@@ -1011,8 +1059,7 @@ async function formTests() {
   const { cacheKey } = load("src/overtime/model.ts");
   function render() {
     cursor = 0;
-    const child = Component();
-    tree = child ? child.type(child.props) : null;
+    tree = context ? Component({ context }) : null;
     if (!tree) return;
     for (const className of ["overtime-form-content", "overtime-form-footer"]) {
       const container = nodes().find(
@@ -1173,14 +1220,14 @@ async function formTests() {
         button.props.icon.props.children.props.href,
       ],
     );
-  assert.deepEqual(footerActions(), [
-    ["overtime.loadTemplate", "#icon-upload-simple"],
-    ["overtime.download", "#icon-download"],
-  ]);
   const replaceTemplateAction = [
     "overtime.replaceTemplate",
     "#icon-file-type-xls",
   ];
+  assert.deepEqual(footerActions(), [
+    replaceTemplateAction,
+    ["overtime.download", "#icon-download"],
+  ]);
   assert.deepEqual(
     Array.from(formRows, (row) =>
       nodes(row)
@@ -1490,9 +1537,14 @@ async function formTests() {
   render();
   await submit();
   render();
+  assert.deepEqual(downloads.splice(0), [
+    "延长服务工时申请表-张三-20261129.xlsx",
+  ]);
+  assert.deepEqual(Buffer.from(exports.shift().bytes), defaultWorkbook);
   assert.equal(
-    nodes().find((element) => element.props.role === "alert").props.children,
-    "overtime.templateRequired",
+    savedTemplates.length,
+    0,
+    "the bundled default is not saved as a custom template",
   );
   fileChange(".xlsx", templateFile);
   await settle();
@@ -1715,6 +1767,11 @@ async function formTests() {
   const exporting = submit();
   await new Promise(setImmediate);
   assert.equal(typeof finishExport, "function");
+  assert.equal(
+    exports.at(-1).bytes,
+    templateBytes,
+    "a saved custom template takes precedence",
+  );
   unmount();
   finishExport();
   await exporting;
@@ -1818,6 +1875,7 @@ async function imageAndStateTests() {
   };
   let sourceCard = createCard();
   const calendar = {
+    inert: false,
     classList: {
       toggle: (name, active) =>
         active ? calendarClasses.add(name) : calendarClasses.delete(name),
@@ -1827,10 +1885,25 @@ async function imageAndStateTests() {
       return sourceCard;
     },
   };
+  let resolveFormStyle;
+  let styleRequests = 0;
   const state = loader(
-    {},
+    { "./Application": { __esModule: true, default() {} } },
     {
-      WorkTimeApp: { ui },
+      WorkTimeApp: {
+        ui,
+        services: {
+          assets: {
+            style(file) {
+              assert.equal(file, "assets/css/overtime-editor.css");
+              styleRequests++;
+              return new Promise((resolve) => {
+                resolveFormStyle = resolve;
+              });
+            },
+          },
+        },
+      },
       document: {
         getElementById: (id) => (id === "calendar" ? calendar : null),
         querySelectorAll: (selector) => {
@@ -1850,7 +1923,21 @@ async function imageAndStateTests() {
     },
   )("src/overtime/state.ts").overtimeApplication;
   const marker = "data-overtime-average-source";
-  state.open(applicationContext());
+  const firstOpen = state.open(applicationContext());
+  assert.equal(styleRequests, 1);
+  assert.equal(calendar.inert, false);
+  state.reconcile("2026-12-06");
+  resolveFormStyle();
+  assert.equal(
+    await firstOpen,
+    false,
+    "navigation cancels a pending first open",
+  );
+  assert.equal(calendar.inert, false);
+  const nextOpen = state.open(applicationContext());
+  assert.equal(styleRequests, 2);
+  resolveFormStyle();
+  await nextOpen;
   assert(classes.has("is-overtime-application-open"));
   assert(calendarClasses.has("is-overtime-applying"));
   assert.equal(calendar.inert, true);
@@ -2150,6 +2237,14 @@ async function publishedTests() {
   const chunk = manifest["src/overtime/template.ts"];
   assert(chunk?.isDynamicEntry, "Excel support remains a deferred module");
   assert(fs.existsSync(path.join(site, "workspace", chunk.file)));
+  const form = Object.values(manifest).find(
+    (entry) =>
+      entry.isDynamicEntry &&
+      entry.dynamicImports?.includes("src/overtime/default-template.ts"),
+  );
+  const template = manifest["src/overtime/default-template.ts"];
+  assert(form?.isDynamicEntry, "the overtime form loads on first open");
+  assert(template?.isDynamicEntry, "the built-in template loads on demand");
   const html = fs.readFileSync(path.join(site, "index.html"), "utf8");
   assert(
     html.includes('id="icon-edit"'),
@@ -2168,6 +2263,13 @@ async function publishedTests() {
       fs.readFileSync(path.join(site, "workspace", entry.file), "utf8"),
     )
     .join("\n");
+  const encodedWorkbook = defaultWorkbook.toString("base64");
+  assert(
+    fs
+      .readFileSync(path.join(site, "workspace", template.file), "utf8")
+      .includes(encodedWorkbook),
+    "the dedicated template chunk includes the default workbook",
+  );
   assert(code.includes("overtimeApplicationTitle"));
   assert(!code.includes("overtime-template-name"));
   assert(code.includes("#icon-circle-asterisk"));
@@ -2215,16 +2317,20 @@ async function publishedTests() {
   assert(!code.includes("overtime-expectedHours"));
   assert(!code.includes("overtime-overtimeDate"));
   assert(!code.includes("overtime-template-help"));
-  const css = fs.readFileSync(
-    path.join(site, "workspace", manifest["style.css"].file),
+  const overtimeStyles = fs.readFileSync(
+    path.join(site, "assets/css/overtime-editor.css"),
     "utf8",
   );
+  const css =
+    readWorkspaceCss(path.join(site, "workspace")) + "\n" + overtimeStyles;
   for (const styles of [
     css,
     fs.readFileSync(
       path.join(site, "assets/js/ui/workspace-file.min.css"),
       "utf8",
-    ),
+    ) +
+      "\n" +
+      overtimeStyles,
   ]) {
     const toolbarCollapse = styles.match(
       /\.workspace-header-controls :is\(\[data-schedule-toolbar-locked\],\s*\.workspace-context-actions\[inert\]\)\s*\{([^}]*)\}/,
@@ -2260,7 +2366,7 @@ async function publishedTests() {
     css,
     /\.overtime-summary-row\{grid-template-columns:minmax\(0,\s*6\.75rem\)/,
   );
-  assert(css.includes(".overtime-detail-row:has(>:only-child)"));
+  assert.match(css, /\.overtime-detail-row:has\(\s*>\s*:only-child\)/);
   assert.match(css, /\.overtime-form-actions\{[^}]*--icon-size-button:\s*16px/);
   assert.match(
     css,
@@ -2475,10 +2581,11 @@ async function publishedTests() {
     fs.readFileSync(path.join(site, "offline-shell.js"), "utf8"),
     shell,
   );
-  assert(
-    shell.self.WORKTIME_SHELL.assets.includes("workspace/" + chunk.file),
-    "offline cache includes the export module",
-  );
+  for (const entry of [form, template, chunk])
+    assert(
+      shell.self.WORKTIME_SHELL.assets.includes("workspace/" + entry.file),
+      "offline cache includes " + entry.src,
+    );
   assert(
     shell.self.WORKTIME_SHELL.cache.includes(
       require(path.join(root, "package.json")).version,
@@ -2499,6 +2606,7 @@ async function publishedTests() {
     XMLSerializer,
     ArrayBuffer,
     Uint8Array,
+    atob,
     Blob,
     TextDecoder,
     TextEncoder,
@@ -2508,14 +2616,18 @@ async function publishedTests() {
   });
   vm.runInContext("self = globalThis", context);
   const directory = path.join(site, "assets/js/ui/file-chunks");
+  let bundledDefault = false;
   for (const file of fs
     .readdirSync(directory)
-    .filter((name) => name.endsWith(".js")))
-    vm.runInContext(
-      fs.readFileSync(path.join(directory, file), "utf8"),
-      context,
-      { filename: file },
-    );
+    .filter((name) => name.endsWith(".js"))) {
+    const source = fs.readFileSync(path.join(directory, file), "utf8");
+    bundledDefault ||= source.includes(encodedWorkbook);
+    vm.runInContext(source, context, { filename: file });
+  }
+  assert(
+    bundledDefault,
+    "the file-compatible bundle includes the default workbook",
+  );
   function execute(id) {
     const record = records.get(id);
     assert(record, "published dependency " + id);
@@ -2531,11 +2643,18 @@ async function publishedTests() {
     }
     return record.exports;
   }
-  const id = require("node:crypto")
-    .createHash("sha256")
-    .update("src/overtime/template.ts")
-    .digest("hex")
-    .slice(0, 16);
+  const chunkId = (source) =>
+    require("node:crypto")
+      .createHash("sha256")
+      .update(source)
+      .digest("hex")
+      .slice(0, 16);
+  const bundledTemplate = execute(chunkId("src/overtime/default-template.ts"));
+  assert.deepEqual(
+    Buffer.from(bundledTemplate.defaultTemplate.bytes),
+    defaultWorkbook,
+  );
+  const id = chunkId("src/overtime/template.ts");
   const excel = execute(id);
   assert.equal(typeof excel.fillTemplate, "function");
   await excelTests(excel);

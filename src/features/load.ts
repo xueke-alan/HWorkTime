@@ -29,6 +29,19 @@ const views = {
   "zoo-ranch": async () =>
     (await import("../games/zoo-ranch/entry")).registerZooRanchViews(),
 } satisfies Record<Feature, () => Promise<void>>;
+const viewTasks = new Map<Feature, Promise<void>>();
+
+function loadView(id: Feature) {
+  let task = viewTasks.get(id);
+  if (!task) {
+    task = views[id]().catch((error) => {
+      viewTasks.delete(id);
+      throw error;
+    });
+    viewTasks.set(id, task);
+  }
+  return task;
+}
 
 export async function loadFeature(
   id: Feature,
@@ -43,29 +56,16 @@ export async function loadFeature(
   } = {},
 ) {
   const feature = definitions[id];
-  const { assets, backgroundActivity } = WorkTimeApp.services;
+  const { assets } = WorkTimeApp.services;
   const { i18n } = WorkTimeApp;
-  if (background) {
-    const canWarm = () => {
-      if (location.protocol === "file:") return true;
-      const { connection } = navigator as Navigator & {
-        connection?: { saveData?: boolean; effectiveType?: string };
-      };
-      return (
-        navigator.onLine !== false &&
-        !connection?.saveData &&
-        !["slow-2g", "2g"].includes(connection?.effectiveType || "")
-      );
-    };
-    if (!canWarm()) return;
-    const idle = { signal: background };
-    await backgroundActivity.whenIdle(idle);
-    await assets.whenIdle(idle);
-    await backgroundActivity.whenIdle(idle);
-    background.throwIfAborted();
-    if (!canWarm()) return;
-  }
+  background?.throwIfAborted();
   const options = { fetchPriority: background ? "low" : "high" } as const;
+  const fileStyles =
+    location.protocol === "file:"
+      ? (document
+          .querySelector<HTMLMetaElement>(`meta[name="file-style-${id}"]`)
+          ?.content.split(" ") ?? [])
+      : [];
   const scripts = async () => {
     if (feature.secondary)
       await assets.script("assets/js/ui/secondary-runtime.min.js", {
@@ -86,26 +86,36 @@ export async function loadFeature(
                 )
             : undefined,
       });
-    for (const script of feature.scripts ?? [])
+    for (const script of feature.scripts ?? []) {
+      background?.throwIfAborted();
       await assets.script(script, options);
+    }
   };
-  await Promise.all([
-    // A failed module import can persist for this page. Import the view on demand.
-    background ? undefined : views[id](),
+  const resources = [
+    loadView(id),
     scripts(),
     background
       ? i18n.prewarmModule(feature.locale)
       : i18n.loadModule(feature.locale),
-    assets
-      .style(feature.style, {
+    Promise.all([
+      assets.style(feature.style, {
         ...options,
         before: feature.styleBefore
           ? document.querySelector('link[rel="stylesheet"]')
           : null,
-      })
-      .then(styleReady),
-  ]);
+      }),
+      ...fileStyles.map((file) => assets.style(file, options)),
+    ]).then(styleReady),
+  ];
+  if (background) {
+    const results = await Promise.allSettled(resources);
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed) throw failed.reason;
+  } else await Promise.all(resources);
   background?.throwIfAborted();
-  if (feature.runtime)
-    await assets.script(feature.runtime, { ...options, validate });
+  if (!feature.runtime) return;
+  // These scripts construct their workspace and read user state immediately.
+  if (background && (id === "music" || id === "typing"))
+    await assets.prefetch(feature.runtime, false, { signal: background });
+  else await assets.script(feature.runtime, { ...options, validate });
 }

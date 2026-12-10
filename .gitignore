@@ -46,6 +46,8 @@ __pycache__/
 /docs/
 /tests/
 /scripts/*
+!/scripts/akari/
+!/scripts/queens/
 !/scripts/aeroplane/
 !/scripts/calendar/
 !/scripts/gomoku/
@@ -56,12 +58,14 @@ __pycache__/
 !/scripts/lights-out/
 !/scripts/mahjong/
 !/scripts/misty-jungle/
+!/scripts/number-path/
 !/scripts/performance/
 !/scripts/poker/
 !/scripts/pocket-pet/
 !/scripts/pikafish-browser/
 !/scripts/rapfi/
 !/scripts/reader/
+!/scripts/shikaku/
 !/scripts/site/
 !/scripts/sokoban/
 !/scripts/sudoku/

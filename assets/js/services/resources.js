@@ -6,6 +6,8 @@ WorkTimeApp.services.resources = (() => {
     'meta[name="resource-manifest"]',
   )?.content;
   let started = false;
+  let ocrCacheUntil = () => 0;
+  let reportedOcrCacheUntil;
   const lifetime = new AbortController();
   const options = { signal: lifetime.signal };
   const managed = () => Boolean(manifest && workers?.controller);
@@ -16,6 +18,7 @@ WorkTimeApp.services.resources = (() => {
     const locale = config.history === "zh-CN" ? "" : config.history + "/";
     const month = String(new Date().getMonth() + 1).padStart(2, "0");
     const connection = navigator.connection;
+    reportedOcrCacheUntil = ocrCacheUntil();
     workers.controller.postMessage({
       action: "resources:page",
       visible: !forceHidden && !document.hidden && navigator.onLine !== false,
@@ -25,6 +28,7 @@ WorkTimeApp.services.resources = (() => {
       locale: language,
       history: `assets/data/history/${locale}${month}.js`,
       development: WorkTimeApp.isDevelopmentEnabled(),
+      ocrCacheUntil: reportedOcrCacheUntil,
       retry,
     });
   }
@@ -91,6 +95,12 @@ WorkTimeApp.services.resources = (() => {
     start,
     managed,
     configured: () => Boolean(manifest && workers),
+    setOcrCacheCalendar(getUntil) {
+      ocrCacheUntil = getUntil;
+    },
+    refreshOcrCache() {
+      if (started && ocrCacheUntil() !== reportedOcrCacheUntil) publish();
+    },
     async readAtlas(read) {
       return (await atlasRequest({ read }))?.blob;
     },

@@ -3,7 +3,9 @@ import Button from "antd/es/button";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useReload, useRestore } from "../imports/confirmations";
 
-const Confirmations = lazy(() => import("../imports/ImportConfirmations"));
+export const loadImportConfirmations = () =>
+  import("../imports/ImportConfirmations");
+const Confirmations = lazy(loadImportConfirmations);
 function DeferredDialogs() {
   const backup = useRestore();
   const reload = useReload();

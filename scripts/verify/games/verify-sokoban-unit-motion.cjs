@@ -64,6 +64,7 @@ function setup(immediate = false) {
   };
   f.app.services = {
     gameArchive: {
+      keys: { "game-sokoban": "worktime.games.sokoban.v1" },
       session: () => ({
         getItem: () => null,
         setItem: (_key, value) => writes.push(JSON.parse(value)),

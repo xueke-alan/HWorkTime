@@ -1,10 +1,10 @@
 import {
-  catalog,
+  petColors,
   defaultCatColor,
   defaultFoxColor,
   migrateKittenColor,
   type PetKind,
-} from "./pet-catalog";
+} from "./pet-roster";
 
 export const petSizes = ["nano", "small", "medium", "large"] as const;
 export const maxTopPets = 7;
@@ -109,8 +109,8 @@ function parsePet(value: unknown, index: number): Omit<TopPet, "id"> {
   if (!object(value) || typeof value.type !== "string")
     throw Error("Invalid pet");
   const type = storedPetKind(value.type) as PetKind;
-  if (!Object.hasOwn(catalog, type)) throw Error("Unknown pet");
-  const colors = catalog[type].colors;
+  if (!Object.hasOwn(petColors, type)) throw Error("Unknown pet");
+  const colors = petColors[type];
   const color = value.color === "null" ? "" : value.color;
   if (color != null && typeof color !== "string") throw Error("Invalid color");
   const aliases = legacyColors[type];

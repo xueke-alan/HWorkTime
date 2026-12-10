@@ -16,11 +16,14 @@ function functions(file, names) {
   const parts = new Map();
   function visit(node) {
     if (!node || typeof node !== "object") return;
-    if (names.includes(node.id?.name)) {
+    const method = node.type === "Property" && node.method;
+    const name = method ? node.key.name : node.id?.name;
+    if (names.includes(name)) {
+      const code = source.slice(node.start, node.end);
       const prefix = node.type === "VariableDeclarator" ? "const " : "";
       parts.set(
-        node.id.name,
-        prefix + source.slice(node.start, node.end) + ";",
+        name,
+        method ? `const ${name} = ({${code}}).${name};` : prefix + code + ";",
       );
     }
     for (const child of Object.values(node))
@@ -49,13 +52,11 @@ const monthFunctions = functions("ui/agenda", [
   "visibleContent",
   "stopIncoming",
   "revealIncoming",
-  "releaseMonthLock",
   "syncAgendaEditor",
   "monthPaintKey",
   "stageAgendaMonth",
-  "finishMonthMode",
-  "switchMonthMode",
-  "requestMonthMode",
+  "paintMonthCalendar",
+  "monthMode",
   "switchAgendaMode",
 ]);
 const entryFunctions = functions("ui/agenda-entry", [
@@ -67,8 +68,11 @@ const entryFunctions = functions("ui/agenda-entry", [
   "viewSelectionDelay",
   "loadAgendaScript",
   "loadAgendaStyle",
+  "loadAgendaView",
   "prepareAgenda",
-  "warmAgenda",
+  "savedView",
+  "load",
+  "warm",
   "selectWorkspaceView",
   "bind",
 ]);
@@ -84,10 +88,21 @@ function setup({
   unprepared = false,
   weeks = 0,
   lanes = false,
+  saved = null,
 } = {}) {
   const f = fixture();
+  if (process.argv.includes("--published")) {
+    f.run("assets/js/ui/agenda-feature.min.js");
+  } else {
+    f.run("assets/js/ui/agenda-view-rules.js");
+    f.run("assets/js/ui/agenda-month-mode.js");
+  }
   let time = 0,
     development = true;
+  let drawerExit;
+  let mayLeave = true;
+  let discarded = 0;
+  f.app.isDevelopmentEnabled = () => development;
   const events = [];
   const log = (event) => events.push({ event, at: time });
   const add = (parent, attrs = {}, y = 75, h = 420) => {
@@ -108,7 +123,13 @@ function setup({
   };
   f.window.matchMedia = () => ({ matches: narrow });
   f.window.performance = { now: () => time };
-  f.window.localStorage = { getItem: () => null };
+  let savedView = saved && JSON.stringify(saved);
+  f.window.localStorage = {
+    getItem: () => savedView,
+    setItem: (_, value) => {
+      savedView = value;
+    },
+  };
   f.window.alert = (message) => log(message);
   const editor = add(f.workspace, { class: "editor" });
   const sidebar = add(editor);
@@ -214,22 +235,48 @@ function setup({
     assets: {
       script: loadScript,
       style(file) {
-        assert.equal(file, "assets/css/agenda-details.css");
+        assert.equal(file, "assets/css/agenda-view.css");
         log("style");
         return styles ? styles() : Promise.resolve();
       },
     },
+    backgroundActivity: { whenIdle: async () => {} },
+  };
+  f.app.ui.agendaEditorAssets = {
+    async warm() {
+      log("editor resources");
+    },
+  };
+  let viewLoads = 0;
+  f.app.ui.loadAgendaView = async () => {
+    viewLoads++;
   };
   const model = {
+    analysisMode: false,
     month: "2026-12",
     selected: "2026-12-01",
     state: { days: {}, agenda: chips ? [{}] : [] },
   };
   let renderCalendar;
   const readMode = () => vm.runInContext("active", f.context);
+  const triggerHost = add(f.workspace);
+  const trigger = add(triggerHost, { id: "agendaMode" });
+  let agendaTrigger = trigger;
+  f.app.ui.native = {
+    destroyButton() {
+      if (f.document.activeElement === trigger) f.document.activeElement = null;
+      trigger.remove();
+    },
+  };
+  f.app.ui.createAgenda = () => vm.runInContext("agendaController", f.context);
   Object.assign(f.context, {
     AbortController,
-    trigger: add(f.workspace),
+    trigger,
+    triggerHost,
+    options: {},
+    yearViewToggle: null,
+    $: (id) =>
+      id === "agendaMode" ? agendaTrigger : f.document.getElementById(id),
     renderYearDisplay() {},
     render() {},
     calendar,
@@ -261,7 +308,12 @@ function setup({
     },
     isDevelopmentEnabled: () => development,
     canAnimate: () => !f.document.hidden,
-    canLeaveForm: () => true,
+    form: {
+      canLeave: () => mayLeave,
+      discard() {
+        discarded++;
+      },
+    },
     hasPreparedAgendaMonth: () => !unprepared,
     *renderAgendaContent(_narrow, staged, cardRects) {
       if (staged) assert.equal(cardRects.get(card), agendaRect);
@@ -297,34 +349,38 @@ function setup({
       },
       renderEditor() {},
     },
-    discardForm() {},
-    setAuxiliary() {},
-    drawerExit: null,
-    getDrawerEntryTop() {},
-    animateDrawerLayout() {},
-    animateDrawerExit() {},
-    clearDrawerExit() {},
-    load() {
-      return loadScript().then(() => {
-        log("mounted");
-        vm.runInContext("controller = agendaController", f.context);
-      });
+    drawer: {
+      syncEditor() {
+        editor.classList.toggle("agenda-sidebar", readMode());
+        list.hidden = !readMode();
+      },
+      refresh() {},
+      animateExit: () => drawerExit?.promise,
+      cancelExit() {},
+      finishExit() {
+        drawerExit?.resolve();
+        drawerExit = null;
+      },
+    },
+    mountAgenda() {
+      log("mounted");
+      agendaTrigger = add(f.workspace, { id: "agendaMode" });
     },
   });
   vm.runInContext(
     `let weekView = ${weeks};` +
       "let active = false, disposed = false, busy = false, switchingMode = false, auxiliaryOpen = false;" +
       "let workdaysOnly = false, showAllForMode = false, preparingWeekLayout = false;" +
-      "let monthModeTransition = null, monthModeWanted = null, monthModeTask = null, deferredAgendaSidebar = null, pendingWeekModeContent = null;" +
+      "let deferredAgendaSidebar = null, pendingWeekModeContent = null;" +
       "let toolbarShown, toolbarWanted, toolbarHandoff, toolbarTask, toolbarAnimation, toolbarDividerAnimation, toolbarStarted, toolbarSequence = 0;" +
       "const toolbarStyles = new WeakMap(), incoming = new Map(), outgoing = new Map(), snapshotScroll = new WeakMap(), scope = new AbortController();" +
-      "let controller, requested, selection = Promise.resolve();",
+      "let controller, loading, requested, attendanceAnalysis, yearModeWanted, selection = Promise.resolve();",
     f.context,
   );
   vm.runInContext(
-    monthFunctions +
-      entryFunctions +
-      'const agendaController = { isMonthModeSwitch, selectView(view) { return weekView ? switchAgendaMode() : requestMonthMode(view === "agenda"); } };' +
+    entryFunctions +
+      monthFunctions +
+      'const agendaController = { bind: mountAgenda, isMonthModeSwitch, selectView(view) { return weekView ? switchAgendaMode() : monthMode.request(view === "agenda"); } };' +
       "renderContextToolbar(toolbarControls.attendance);",
     f.context,
   );
@@ -350,6 +406,8 @@ function setup({
     await flush();
   }
   return {
+    viewLoads: () => viewLoads,
+    analysisMode: () => model.analysisMode,
     ...f,
     events,
     tracks,
@@ -362,20 +420,31 @@ function setup({
     hours,
     attendanceContent,
     menu,
+    trigger,
+    currentTrigger: () => agendaTrigger,
     listRow,
     day,
     list,
     visible: readMode,
     bind: () => vm.runInContext("bind()", f.context),
+    warm: () =>
+      vm.runInContext("warm(new AbortController().signal)", f.context),
     request: (view) =>
       vm.runInContext(
         `selectWorkspaceView(${JSON.stringify(view)})`,
         f.context,
       ),
     toggle: (target) =>
-      vm.runInContext(`requestMonthMode(${target})`, f.context),
+      vm.runInContext(`monthMode.request(${target})`, f.context),
     finish: (cancel) =>
-      vm.runInContext(`finishMonthMode(${cancel})`, f.context),
+      vm.runInContext(`monthMode.finish(${cancel})`, f.context),
+    holdDrawerExit: () => {
+      drawerExit = Promise.withResolvers();
+    },
+    allowLeaving: (value) => {
+      mayLeave = value;
+    },
+    draftsDiscarded: () => discarded,
     holdSidebar: (milliseconds) =>
       f.app.ui.rightSidebarMotion.run("dayEditor", () => {}, {
         ready: delay(milliseconds),
@@ -395,6 +464,8 @@ async function verify() {
   verifyMonthLayout();
   verifyRetainedMonthCards();
   await verifyMonthExit();
+  await verifyRequestCancellation();
+  await verifyDraftAndDrawerReversal();
   const warm = setup();
   warm.hours.focus();
   const task = warm.request("agenda");
@@ -588,29 +659,79 @@ async function verify() {
   startup.styles(() => initialStyle);
   const binding = startup.bind();
   await startup.advance(0);
+  assert.deepEqual(startup.events, []);
+  startup.menu.focus();
+  const warming = startup.warm();
+  await startup.advance(0);
   assert.deepEqual(startup.events, [
     { event: "script", at: 0 },
     { event: "style", at: 0 },
   ]);
+  await startup.advance(179);
+  assert(!startup.events.some(({ event }) => event === "editor resources"));
   await startup.advance(180);
   await binding;
-  assert.deepEqual(startup.events.at(-1), { event: "mounted", at: 180 });
+  await warming;
+  assert.deepEqual(startup.events.at(-1), {
+    event: "editor resources",
+    at: 180,
+  });
+  assert.equal(startup.document.activeElement, startup.menu);
+  assert(!startup.events.some(({ event }) => event === "mounted"));
+  assert.equal(
+    startup.viewLoads(),
+    1,
+    "Idle warming loads the React renderers before mounting the agenda",
+  );
+  startup.trigger.focus();
   const firstReadyClick = startup.request("agenda");
   await startup.advance(180);
+  assert(
+    startup.document.activeElement === startup.currentTrigger(),
+    "Focus transfers from the loading button to the mounted button",
+  );
+  assert(
+    startup.events.some(({ event, at }) => event === "style" && at === 180),
+  );
   assert(
     startup.tracks.some(({ node, at }) => node === startup.card && at === 180),
   );
   await startup.advance(1200);
   await firstReadyClick;
+  assert(
+    startup.viewLoads() > 0,
+    "Opening agenda waits for its React renderers",
+  );
 
   const publicStartup = setup({ cold: true });
   publicStartup.disable();
   await publicStartup.bind();
+  await publicStartup.warm();
   assert.deepEqual(publicStartup.events, []);
+
+  const savedAnalysis = setup({
+    cold: true,
+    saved: { mode: "attendance", weeks: 1, analysis: true },
+  });
+  await savedAnalysis.bind();
+  assert(savedAnalysis.analysisMode());
+  assert.equal(savedAnalysis.viewLoads(), 0);
+  assert.deepEqual(savedAnalysis.events, []);
+
+  const savedAgenda = setup({
+    cold: true,
+    saved: { mode: "agenda", weeks: 1, analysis: false },
+  });
+  const restore = savedAgenda.bind();
+  await savedAgenda.advance(80);
+  await restore;
+  assert.equal(savedAgenda.viewLoads(), 1);
+  assert(savedAgenda.events.some(({ event }) => event === "mounted"));
 
   const cold = setup({ cold: true, narrow: true, chips: 0 });
   const loadStyle = cold.delay(180);
   cold.styles(() => loadStyle);
+  cold.trigger.focus();
   const first = cold.request("agenda");
   await cold.advance(0);
   assert.deepEqual(cold.events, [
@@ -619,8 +740,13 @@ async function verify() {
   ]);
   await cold.advance(179);
   assert.equal(cold.tracks.length, 0);
+  cold.menu.focus();
   await cold.advance(1000);
   await first;
+  assert(
+    cold.document.activeElement === cold.menu,
+    "Loading preserves focus moved by the user",
+  );
   assert(
     cold.events.some(
       ({ event, at }) => event === "agenda committed" && at === 180,
@@ -665,6 +791,94 @@ async function verify() {
   console.log(
     "Startup preloading, immediate first-click morph, preparation during morph and sidebar-independent fade verified in Node.",
   );
+}
+
+async function verifyDraftAndDrawerReversal() {
+  const f = setup();
+  const first = f.toggle(true);
+  await f.advance(1000);
+  await first;
+  f.allowLeaving(false);
+  f.listRow.focus();
+  await f.toggle(false);
+  assert(f.visible());
+  assert.equal(
+    f.draftsDiscarded(),
+    0,
+    "Refusing to discard keeps the agenda draft",
+  );
+  assert.equal(f.document.activeElement, f.listRow);
+
+  f.allowLeaving(true);
+  f.holdDrawerExit();
+  const closing = f.toggle(false);
+  await f.advance(1000);
+  assert.equal(f.visible(), false);
+  assert.equal(
+    f.draftsDiscarded(),
+    0,
+    "The form waits for the sidebar handoff",
+  );
+  const reopening = f.toggle(true);
+  await f.advance(1000);
+  assert(
+    f.visible(),
+    "Reversal must release the drawer's pending exit promptly",
+  );
+  await f.advance(2000);
+  await Promise.all([closing, reopening]);
+  assert.equal(f.calendar.inert, false);
+  assert.equal(f.calendar.getAttribute("aria-busy"), null);
+}
+
+async function verifyRequestCancellation() {
+  const f = setup({ unprepared: true });
+  const staleStyle = Promise.withResolvers();
+  const latestStyle = Promise.withResolvers();
+  f.styles(() => staleStyle.promise);
+  const first = f.toggle(true);
+  assert.equal(
+    f.toggle(true),
+    first,
+    "Identical requests share the running task",
+  );
+  await f.advance(0);
+  assert.equal(f.events.filter(({ event }) => event === "style").length, 1);
+
+  f.finish(true);
+  await f.advance(0);
+  assert.equal(vm.runInContext("monthMode.task", f.context), null);
+  await first;
+  assert.equal(f.visible(), false);
+
+  f.styles(() => latestStyle.promise);
+  f.hours.focus();
+  const reopened = f.toggle(true);
+  await f.advance(16);
+  staleStyle.reject(Error("stale style request"));
+  await f.advance(32);
+  assert(!f.events.some(({ event }) => event === "stale style request"));
+  assert.equal(f.visible(), false);
+  latestStyle.resolve();
+  await f.advance(48);
+  assert.equal(f.document.activeElement, f.menu);
+  assert.equal(f.calendar.getAttribute("aria-busy"), "true");
+  assert.equal(f.calendar.dataset.agendaMonthSwitch, "true");
+
+  const closing = f.toggle(false);
+  await f.advance(48);
+  await f.advance(1000);
+  await Promise.all([reopened, closing]);
+  assert.equal(f.visible(), false);
+  assert.equal(f.document.activeElement, f.menu);
+  assert.equal(f.frames.size, 0);
+  assert.equal(f.calendar.getAttribute("aria-busy"), null);
+  assert.equal(f.calendar.dataset.agendaContentPending, undefined);
+  assert.equal(f.calendar.dataset.agendaMonthSwitch, undefined);
+  assert.equal(f.calendar.inert, false);
+  assert(f.effects.every(({ done }) => done));
+  assert.equal(vm.runInContext("monthMode.transition", f.context), null);
+  assert.equal(vm.runInContext("monthMode.task", f.context), null);
 }
 
 async function verifyMonthExit() {
@@ -761,15 +975,7 @@ function verifyBootWarmup() {
         services: { assets: { script: load, style: load } },
       },
     });
-    assert.deepEqual(
-      files.slice(0, -2),
-      development
-        ? [
-            "assets/js/ui/agenda-feature.min.js",
-            "assets/css/agenda-details.css",
-          ]
-        : [],
-    );
+    assert.deepEqual(files.slice(0, -2), []);
     assert.equal(files.at(-1), "assets/js/ui/workspace-file.min.js");
   }
 }
@@ -1008,7 +1214,16 @@ function verifyMonthLayout() {
   assert.equal(chips.filter(({ hidden }) => !hidden).length, 1);
 }
 
-verify().catch((error) => {
+function fail(error) {
   console.error(error);
   process.exitCode = 1;
+}
+let completed = false;
+process.once("beforeExit", () => {
+  if (!completed) fail(Error("Agenda verification stopped before settling"));
 });
+verify()
+  .catch(fail)
+  .finally(() => {
+    completed = true;
+  });

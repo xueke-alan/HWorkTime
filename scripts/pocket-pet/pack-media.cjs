@@ -4,6 +4,7 @@ const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
 const Zip = require("jszip");
 const { directory } = require("./assets.cjs");
+const games = require("../../src/games/manifest.json");
 const root = path.resolve(__dirname, "../..");
 
 async function main() {
@@ -32,7 +33,11 @@ async function main() {
     compression: "DEFLATE",
     compressionOptions: { level: 6 },
   });
-  const output = path.join(root, ".cache", "pocket-pet-media-1.15.3.zip");
+  const output = path.join(
+    root,
+    ".cache",
+    path.basename(games["game-pocket-pet"].publishedArchive.file),
+  );
   const temporary = output + "." + randomUUID() + ".tmp";
   await fs.mkdir(path.dirname(output), { recursive: true });
   try {

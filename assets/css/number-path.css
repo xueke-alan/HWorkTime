@@ -1,0 +1,257 @@
+.game-number-path {
+  width: 100%;
+  height: var(--number-path-height, 100%);
+  min-width: 0;
+  container-type: size;
+}
+
+.game-number-path [hidden] {
+  display: none;
+}
+
+.number-path-play {
+  --rail: clamp(13rem, 30cqw, 20rem);
+  --gap: clamp(12px, 3cqw, 30px);
+  --board: min(38rem, calc(100cqw - var(--rail) - var(--gap) - 16px), calc(100cqh - 16px));
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: var(--board) var(--rail);
+  align-items: start;
+  justify-content: center;
+  align-content: safe center;
+  gap: var(--gap);
+  height: 100%;
+  min-width: 0;
+  overflow: auto;
+  padding: 8px;
+}
+
+.number-path-stage {
+  position: relative;
+  min-width: 0;
+}
+
+.number-path-board {
+  --line-color: var(--ui-accent);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(var(--number-path-size), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--number-path-size), minmax(0, 1fr));
+  aspect-ratio: 1;
+  border-radius: var(--ui-radius);
+  box-shadow: 0 0 0 1px var(--ui-border);
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+
+.number-path-cell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: inset 0 0 0 0.5px var(--ui-border);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.number-path-cell.is-hole {
+  background: repeating-linear-gradient(135deg, var(--ui-surface) 0 5px, var(--ui-border) 5px 6px);
+  cursor: default;
+}
+
+.number-path-cell.is-visited {
+  background: color-mix(in srgb, var(--line-color) 15%, var(--ui-surface));
+}
+
+.number-path-cell.is-head::before {
+  position: absolute;
+  width: 29%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--line-color);
+  content: "";
+}
+
+.number-path-cell:focus-visible {
+  outline: 2px solid var(--line-color);
+  outline-offset: -3px;
+}
+
+.number-path-clue {
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 56%;
+  aspect-ratio: 1;
+  border: 1px solid var(--ui-border);
+  border-radius: 50%;
+  background: var(--ui-surface);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(10px, calc(var(--board) / var(--number-path-size) * 0.30), 25px);
+  line-height: 1;
+  pointer-events: none;
+}
+
+.number-path-clue.is-start {
+  border-radius: 38%;
+}
+
+.number-path-clue.is-finish {
+  border: 3px double var(--ui-border);
+}
+
+.number-path-cell.is-visited .number-path-clue {
+  border-color: var(--line-color);
+  color: var(--line-color);
+}
+
+.number-path-mark {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 8%;
+  inset-inline-start: 8%;
+  display: grid;
+  width: 34%;
+  height: 34%;
+  place-items: center;
+  border-radius: 3px;
+  background: var(--ui-surface);
+  color: var(--ui-accent);
+  font: 700 clamp(10px, calc(var(--board) / var(--number-path-size) * 0.34), 21px) / 1 monospace;
+  pointer-events: none;
+}
+
+.number-path-drawing {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.number-path-route,
+.number-path-wall {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.number-path-route {
+  stroke: var(--line-color);
+  stroke-width: 0.14;
+}
+
+.number-path-wall {
+  stroke: var(--ui-text);
+  stroke-width: 0.085;
+}
+
+.number-path-board.is-clearing .number-path-route {
+  animation: number-path-clear 420ms ease-out;
+}
+
+@keyframes number-path-clear {
+  from { stroke-width: 0.23; }
+  to { stroke-width: 0.14; }
+}
+
+.number-path-pause {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+}
+
+.number-path-rail {
+  display: grid;
+  align-content: start;
+  gap: 0.65rem;
+  position: relative;
+  min-width: 0;
+  padding: 2px;
+}
+
+.number-path-rail p,
+.number-path-rail h3 {
+  margin: 0;
+}
+
+.game-number-path .game-title {
+  font-size: clamp(1rem, 2.6cqw, 1.4rem);
+  letter-spacing: normal;
+}
+
+.number-path-clock {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 0.45rem 0.7rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.number-path-meter {
+  width: 100%;
+  height: 0.55rem;
+  accent-color: var(--ui-accent);
+}
+
+.number-path-meter-text,
+.number-path-instruction,
+.number-path-status,
+.number-path-warning {
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.number-path-status {
+  min-height: 1.45em;
+}
+
+.number-path-status:empty {
+  display: none;
+}
+
+.number-path-actions,
+.number-path-result-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.number-path-result {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.number-path-rail .game-button {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  height: auto;
+  padding: 0.5rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.number-path-actions [data-game-help]::after {
+  content: attr(aria-label);
+}
+
+@container (max-width: 540px) {
+  .number-path-play {
+    --board: min(30rem, calc(100cqw - 16px));
+    grid-template-columns: var(--board);
+    align-content: start;
+  }
+}

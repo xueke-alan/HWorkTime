@@ -1,10 +1,10 @@
-import { pack, pets } from "./sprite-catalog.json";
+import { pack } from "./sprite-catalog.json";
+import { atlasBase as base, petAtlases } from "./pet-atlases";
 
-const base = "assets/images/top-pets/";
 const revision = pack.hash.slice(0, 16);
 const marker = ".complete";
 const catalog = new Map(
-  Object.values(pets).flatMap(({ variants }) =>
+  Object.values(petAtlases).flatMap((variants) =>
     Object.values(variants).map(({ url }) => {
       const [name, hash] = url.slice(base.length).split("?v=");
       return [name, hash] as const;

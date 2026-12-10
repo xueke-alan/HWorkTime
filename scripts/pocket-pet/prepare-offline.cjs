@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { directory, mediaManifest } = require("./assets.cjs");
+const games = require("../../src/games/manifest.json");
 
 function prepareOffline(root, write) {
   const read = (name) =>
@@ -33,6 +34,7 @@ function prepareOffline(root, write) {
     frame,
     edition,
     manifest,
+    mediaArchive: games["game-pocket-pet"].publishedArchive.file,
     resources: {
       "media.json": json("media.json"),
       "screen.html": read("screen.html"),

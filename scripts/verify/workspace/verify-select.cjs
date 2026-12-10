@@ -1,4 +1,5 @@
 "use strict";
+const { readWorkspaceCss } = require("../../lib/vite-entry-css.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -311,19 +312,23 @@ function verifyArtifacts() {
   );
   const localStyle = "assets/js/ui/workspace-file.min.css";
   assert.equal(read(localStyle), read("_site/" + localStyle));
-  for (const file of [
-    localStyle,
-    "_site/workspace/" + manifest["style.css"].file,
-  ]) {
-    const css = read(file);
-    for (const selector of [
-      ".hw-combobox-popup",
-      ".settings-field-row",
-      ".auto-backup-settings",
-    ])
-      assert.ok(css.includes(selector), file + " missing " + selector);
-    assert.match(css, /@container settings-content\s*\(max-width:\s*267px\)/);
-  }
+  for (const css of [
+    read(localStyle),
+    readWorkspaceCss(path.join(root, "_site/workspace")),
+  ])
+    assert(css.includes(".hw-combobox-popup"));
+  const settingsStyle = "assets/css/settings-pane.css";
+  const settingsCss = read(settingsStyle);
+  assert.equal(settingsCss, read("_site/" + settingsStyle));
+  for (const selector of [".settings-field-row", ".auto-backup-settings"])
+    assert(
+      settingsCss.includes(selector),
+      settingsStyle + " missing " + selector,
+    );
+  assert.match(
+    settingsCss,
+    /@container settings-content\s*\(max-width:\s*267px\)/,
+  );
   console.log("Published and local settings bundles verified.");
 }
 

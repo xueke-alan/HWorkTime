@@ -1,4 +1,4 @@
-import { catalog } from "./pet-catalog";
+import { petColors } from "./pet-roster";
 import { appearanceGrade } from "./ranch-appearance";
 import { growthStageBySize } from "./ranch-growth";
 import type { RanchAnimal, RanchSave } from "./ranch-rules";
@@ -79,7 +79,7 @@ export function breedingColors(first: Parent, second: Parent) {
   const gold = Math.max(-5, traitEffect(traits, "goldMutation"));
   const grades = { standard: 60 - gold, creative: 35, gold: 5 + gold };
   const groups = Object.entries(grades).flatMap(([grade, weight]) => {
-    const colors = catalog[type].colors.filter(
+    const colors = petColors[type].filter(
       (color) =>
         color !== first.color &&
         color !== second.color &&

@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-sudoku",
-  nameKey: "games.sudoku.name",
-  descriptionKey: "games.sudoku.description",
-  icon: "game-sudoku",
   create({ container, signal }) {
     const gameStorage = WorkTimeApp.services.gameArchive.session();
     const rules = WorkTimeApp.games.sudokuRules;
@@ -42,7 +39,7 @@ WorkTimeApp.games.register({
         (categoryOrder.get(a.id) ?? categoryOrder.size) -
         (categoryOrder.get(b.id) ?? categoryOrder.size),
     );
-    const key = "worktime.games.sudoku.v1";
+    const key = WorkTimeApp.services.gameArchive.keys["game-sudoku"];
     const t = (name, params) =>
       WorkTimeApp.i18n.t("games.sudoku." + name, params);
     const groupPuzzles = (group) => [

@@ -70,6 +70,11 @@ function setup(configure = () => {}, overtimeField) {
   const { app: W, Node, context, document, window } = f;
   W.domain = {};
   W.services = {
+    assets: {
+      async style(file) {
+        assert.equal(file, "assets/css/batch-view.css");
+      },
+    },
     archive: {
       error: (message, code) => Object.assign(Error(message), { code }),
     },
@@ -344,7 +349,7 @@ async function verifyDefaultCutoffs() {
     });
     f.model.month = month;
     f.model.today = today;
-    f.click("batchToggle");
+    await f.click("batchToggle");
     f.chooseMode("overtime");
     assert.equal(f.model.batchCutoff, cutoff);
     assert.ok(f.model.batchDays.size > 0);
@@ -435,7 +440,7 @@ async function verifyAverageNumberField() {
     );
     f.model.month = "2026-12";
     f.model.today = "2026-12-10";
-    f.click("batchToggle");
+    await f.click("batchToggle");
     f.chooseMode("overtime");
     const cutoff = "2026-12-09";
     await f.selectDay(cutoff);
@@ -544,7 +549,7 @@ async function verifyAverageMode() {
     input.value = value;
     input.dispatchEvent({ type: "input" });
   }
-  f.click("batchToggle");
+  await f.click("batchToggle");
   f.chooseMode("overtime");
   assert.equal(f.model.batchCutoff, f.model.today);
   assert.equal(f.$("batchFillStart").value, "");
@@ -632,7 +637,7 @@ async function verifyAverageMode() {
     f.initial.days["2026-10-19"],
   );
 
-  f.click("batchToggle");
+  await f.click("batchToggle");
   f.cleared();
   f.model.today = cutoff;
   f.chooseMode("overtime");
@@ -660,7 +665,7 @@ async function verifyAverageMode() {
   assert.equal(average(f.owner.state, nextCutoff), 90);
 
   const negative = setup();
-  negative.click("batchToggle");
+  await negative.click("batchToggle");
   negative.chooseMode("overtime");
   await negative.selectDay(known);
   negative.$("batchFillStart").value = "08:00";
@@ -671,14 +676,14 @@ async function verifyAverageMode() {
   negative.controller.refreshBatchPreview();
   assert.ok(negative.model.batchDraft.canSubmit);
   assert.equal(average(negative.model.batchPreview.state, known), -60);
-  negative.click("batchToggle");
+  await negative.click("batchToggle");
   assert.equal(negative.writes.length, 0);
   assert.equal(negative.owner.state.days[known], undefined);
 
   const overnight = setup((state) => {
     state.days[known] = { draft: { start: "", end: "02:00", nextDay: true } };
   });
-  overnight.click("batchToggle");
+  await overnight.click("batchToggle");
   overnight.chooseMode("overtime");
   await overnight.selectDay(known);
   overnight.$("batchFillStart").value = "22:00";
@@ -798,7 +803,12 @@ async function verifyCalendarFadeTiming() {
     });
   };
   const editing = () => calendar.classList.contains("is-batch-editing");
+  const styles = Promise.withResolvers();
+  f.W.services.assets.style = () => styles.promise;
   const entering = f.click("batchToggle");
+  assert.equal(editing(), false, "The calendar waits for the batch stylesheet");
+  styles.resolve();
+  await new Promise(setImmediate);
   assert.equal(editing(), true, "Card styles start with the sidebar exit");
   assert.equal(
     calendar.style.getPropertyValue("--calendar-batch-duration"),
@@ -864,11 +874,53 @@ async function verifyCalendarFadeTiming() {
   f.controller.dispose();
 }
 
+async function verifyBatchSettingsHandoff() {
+  const f = setup();
+  const style = Promise.withResolvers();
+  f.W.services.assets.style = () => style.promise;
+  const settings = f.$("settingsPane");
+  let settingsCloses = 0;
+  f.actions.closeSettings = () => {
+    settingsCloses++;
+    settings.hidden = true;
+  };
+
+  const opening = f.click("batchToggle");
+  f.controller.cancelPendingBatch();
+  settings.hidden = false;
+  style.resolve();
+  await opening;
+  assert.equal(f.model.batchMode, false);
+  assert.equal(settings.hidden, false);
+  assert.equal(settingsCloses, 0);
+
+  await f.click("batchToggle");
+  assert.equal(f.model.batchMode, true);
+  assert.equal(settingsCloses, 1);
+
+  const reverse = setup();
+  const reverseStyle = Promise.withResolvers();
+  reverse.W.services.assets.style = () => reverseStyle.promise;
+  let settingsPending = true;
+  reverse.W.ui.secondaryControllers = {
+    cancelSettings() {
+      settingsPending = false;
+      return true;
+    },
+  };
+  const reverseOpening = reverse.click("batchToggle");
+  assert.equal(settingsPending, false);
+  reverseStyle.resolve();
+  await reverseOpening;
+  assert.equal(reverse.model.batchMode, true);
+}
+
 async function verify() {
+  await verifyBatchSettingsHandoff();
   await verifyCalendarFadeTiming();
   {
     const toggles = setup();
-    toggles.click("batchToggle");
+    await toggles.click("batchToggle");
     toggles.fill([first], "", "");
     assert.equal(toggles.$("batchNextToggle").disabled, false);
     toggles.click("batchNextToggle");
@@ -920,18 +972,18 @@ async function verify() {
   let f = setup();
   for (let index = 0; index < 3; index++) {
     const before = f.renders.calendar;
-    f.click("batchToggle");
+    await f.click("batchToggle");
     assert.equal(f.model.batchMode, true);
     assert.equal(
       f.renders.calendar - before,
       1,
       "Entering batch must render the month once, after its preview is ready",
     );
-    f.click("batchToggle");
+    await f.click("batchToggle");
     assert.equal(f.model.batchMode, false);
     assert.equal(f.renders.calendar - before, 2, "Leaving renders once too");
   }
-  f.click("batchToggle");
+  await f.click("batchToggle");
   assert.equal(f.$("batchPreviewStatus").textContent, "batch.chooseDates");
   f.fill([first, second], "02:00", "22:00", true);
   assert.equal(f.$("batchPreviewStatus").textContent, "");
@@ -968,14 +1020,14 @@ async function verify() {
   assert.equal(f.writes.length, 1, "Incomplete input cannot be submitted");
 
   f.fill([third], "19:30");
-  f.click("batchToggle");
+  await f.click("batchToggle");
   assert.equal(f.model.batchMode, false);
   assert.equal(f.model.batchPreview, null);
   assert.equal(f.owner.state.days[first].estimate.end, "02:00");
   assert.deepEqual(plain(f.owner.state.days[third]), f.initial.days[third]);
   assert.equal(f.writes.length, 1, "Toolbar exit only discards current input");
 
-  f.click("batchToggle");
+  await f.click("batchToggle");
   f.cleared();
   f.fill([first, third], "20:00");
   const beforeFailure = plain(f.owner.state);
@@ -998,7 +1050,7 @@ async function verify() {
     beforeFailure,
     "Pending writes do not publish",
   );
-  f.click("batchToggle");
+  await f.click("batchToggle");
   f.chooseMode("overtime");
   assert.equal(modeControl.value, "direct");
   assert.deepEqual([...f.model.batchDays], [first, third]);

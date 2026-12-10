@@ -2,9 +2,6 @@
 
 WorkTimeApp.games.register({
   id: "game-chinese-checkers",
-  nameKey: "games.chineseCheckers.name",
-  descriptionKey: "games.chineseCheckers.description",
-  icon: "game-chinese-checkers",
   create({ container, signal }) {
     const G = WorkTimeApp.games,
       R = G.chineseCheckersRules;

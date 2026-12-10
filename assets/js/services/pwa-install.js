@@ -5,6 +5,7 @@ WorkTimeApp.services.pwaInstall = (() => {
   let installed = false;
   let canReload = () => false;
   let pendingUpdate = null;
+  let preparingUpdate = false;
   let reloadRequested = false;
   let updateStatus = null;
   let checkingSince = 0;
@@ -21,8 +22,13 @@ WorkTimeApp.services.pwaInstall = (() => {
   }
   function showUpdateResult(result) {
     if (!updateStatus || result === "blocked" || result === "reloading") return;
+    const phase =
+      result === "failed" &&
+      (preparingUpdate || updateStatus.phase === "reloading")
+        ? "updateFailed"
+        : result;
     function show() {
-      publishUpdate(result);
+      publishUpdate(phase);
       statusTimer = setTimeout(() => publishUpdate(), 2000);
     }
     // Let the existing footer roll settle for a quick check result.
@@ -51,24 +57,26 @@ WorkTimeApp.services.pwaInstall = (() => {
   }
   window.addEventListener("beforeinstallprompt", onBeforeInstall);
   window.addEventListener("appinstalled", onInstalled);
+  function replacementWorker(workers, registration, previous) {
+    const controller = workers.controller;
+    return (
+      (controller !== previous && controller) ||
+      registration?.waiting ||
+      registration?.installing ||
+      (registration?.active !== previous && registration?.active)
+    );
+  }
   async function findCandidate(workers, registration, previous, signal) {
-    function replacement() {
-      const controller = workers.controller;
-      return (
-        (controller !== previous && controller) ||
-        registration.waiting ||
-        registration.installing ||
-        registration.active
-      );
-    }
+    const replacement = () =>
+      replacementWorker(workers, registration, previous);
     const available = replacement();
-    if (available !== previous || !previous) return available;
+    if (available || !previous) return available;
 
     let discover;
     const found = new Promise((resolve) => {
       discover = () => {
         const worker = replacement();
-        if (worker && worker !== previous) resolve(worker);
+        if (worker) resolve(worker);
       };
     });
     registration.addEventListener("updatefound", discover, { signal });
@@ -77,7 +85,14 @@ WorkTimeApp.services.pwaInstall = (() => {
       // Discovery and takeover can happen before update() settles.
       return await Promise.race([
         found,
-        registration.update().then(replacement),
+        registration.update().then(
+          () => replacement() || previous,
+          (error) => {
+            const worker = replacement();
+            if (worker) return worker;
+            throw error;
+          },
+        ),
       ]);
     } finally {
       registration.removeEventListener("updatefound", discover);
@@ -94,9 +109,13 @@ WorkTimeApp.services.pwaInstall = (() => {
           (controller === candidate || controller !== previous);
         const failed = signal.aborted || candidate.state === "redundant";
         if (!controlled && !failed) {
-          if (registration.waiting === candidate && !requestedActivation) {
+          if (registration?.waiting === candidate && !requestedActivation) {
             requestedActivation = true;
-            candidate.postMessage({ action: "site-update:activate" });
+            try {
+              candidate.postMessage({ action: "site-update:activate" });
+            } catch {
+              // The worker can start activating before the message is sent.
+            }
           }
           return;
         }
@@ -125,48 +144,58 @@ WorkTimeApp.services.pwaInstall = (() => {
     });
   }
   async function installedVersion(signal) {
-    const response = await fetch("./.worktime-installed-version", {
-      cache: "no-store",
-      signal,
-    });
-    if (!response.ok) return;
-    const { version } = await response.json();
-    if (
-      typeof version === "string" &&
-      /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(version)
-    )
-      return version;
+    const read = new AbortController();
+    const timer = setTimeout(() => read.abort(), 4000);
+    try {
+      const response = await fetch("./.worktime-installed-version", {
+        cache: "no-store",
+        signal: AbortSignal.any([signal, read.signal]),
+      });
+      if (!response.ok) return;
+      const { version } = await response.json();
+      if (
+        typeof version === "string" &&
+        /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(version)
+      )
+        return version;
+    } finally {
+      clearTimeout(timer);
+    }
   }
   async function applyUpdate(signal, setDeadline) {
     const workers = navigator.serviceWorker;
     const pageVersion = document.getElementById("siteVersion")?.textContent;
     if (!pageVersion) return "failed";
     const previous = workers.controller;
+    const scope = new URL("./", location.href).href;
+    let registration = await workers.getRegistration(scope);
+    signal.throwIfAborted();
+    if (registration?.scope !== scope) registration = undefined;
+    let candidate = replacementWorker(workers, registration, previous);
     let controller = previous;
     let version;
     // An already installed update is usable even if the next online check fails.
-    if (previous?.state === "activated")
+    if (registration && !candidate && previous?.state === "activated") {
       version = await installedVersion(signal).catch(() => undefined);
-    signal.throwIfAborted();
+      signal.throwIfAborted();
+      candidate = replacementWorker(workers, registration, previous);
+    }
     if (
-      !version ||
-      version === pageVersion ||
-      workers.controller !== previous
+      !candidate &&
+      (!version || version === pageVersion || workers.controller !== previous)
     ) {
-      const registration = await workers.register("./service-worker.js", {
+      registration ??= await workers.register("./service-worker.js", {
         updateViaCache: "none",
       });
       signal.throwIfAborted();
-      const candidate = await findCandidate(
-        workers,
-        registration,
-        previous,
-        signal,
-      );
+      candidate = await findCandidate(workers, registration, previous, signal);
       signal.throwIfAborted();
       if (!candidate) return "failed";
+    }
+    if (candidate) {
       if (candidate !== previous && candidate.state !== "activated") {
         setDeadline(75000);
+        preparingUpdate = true;
         if (previous || updateStatus) publishUpdate("preparing");
       }
       controller = await waitForControl(
@@ -215,7 +244,7 @@ WorkTimeApp.services.pwaInstall = (() => {
     if (reloadRequested) return Promise.resolve("reloading");
     if (!background && (!pendingUpdate || !updateStatus)) {
       checkingSince = performance.now();
-      publishUpdate("checking");
+      publishUpdate(preparingUpdate ? "preparing" : "checking");
     }
     if (pendingUpdate) return pendingUpdate;
 
@@ -236,9 +265,11 @@ WorkTimeApp.services.pwaInstall = (() => {
     window.addEventListener("pagehide", stop, { once: true });
     // Registration and its update request do not accept abort signals.
     const interrupted = new Promise((resolve) => {
-      controller.signal.addEventListener("abort", () => resolve("failed"), {
-        once: true,
-      });
+      controller.signal.addEventListener(
+        "abort",
+        () => resolve(navigator.onLine === false ? "offline" : "failed"),
+        { once: true },
+      );
     });
     pendingUpdate = Promise.race([
       applyUpdate(controller.signal, setDeadline),
@@ -253,6 +284,7 @@ WorkTimeApp.services.pwaInstall = (() => {
         setDeadline(0);
         window.removeEventListener("pagehide", stop);
         pendingUpdate = null;
+        preparingUpdate = false;
       });
     return pendingUpdate;
   }
@@ -333,51 +365,51 @@ WorkTimeApp.services.pwaInstall = (() => {
   };
   const t = (key) =>
     copy[key][Math.max(0, languages.indexOf(WorkTimeApp.i18n.language))];
-  document.addEventListener(
-    "worktime:ready",
-    () => {
-      const host = document.querySelector(".auto-backup-settings");
-      if (!host) return;
-      const service = WorkTimeApp.services.pwaInstall;
-      const heading = document.getElementById("appInstallLabel");
-      const button = document.getElementById("appInstallButton");
-      let pending = false;
-      function render() {
-        heading.textContent = t("heading");
-        const label = t(service.state.installed ? "installed" : "install");
-        button.dataset.hintText = label;
-        button.setAttribute("aria-label", label);
-        button.disabled = pending || service.state.installed;
+  let mounted = false;
+  function mount() {
+    const host = document.querySelector(".auto-backup-settings");
+    if (!host || mounted) return;
+    mounted = true;
+    const service = WorkTimeApp.services.pwaInstall;
+    const heading = document.getElementById("appInstallLabel");
+    const button = document.getElementById("appInstallButton");
+    let pending = false;
+    function render() {
+      heading.textContent = t("heading");
+      const label = t(service.state.installed ? "installed" : "install");
+      button.dataset.hintText = label;
+      button.setAttribute("aria-label", label);
+      button.disabled = pending || service.state.installed;
+    }
+    button.addEventListener("click", async () => {
+      if (pending || service.state.installed) return;
+      if (!service.state.installable) {
+        window.alert(t("manual"));
+        return;
       }
-      button.addEventListener("click", async () => {
-        if (pending || service.state.installed) return;
-        if (!service.state.installable) {
-          window.alert(t("manual"));
-          return;
-        }
-        pending = true;
-        try {
-          // Invoke synchronously from the click to retain browser user activation.
-          const result = service.prompt();
-          render();
-          await result;
-        } finally {
-          pending = false;
-          render();
-        }
-      });
-      const unsubscribe = service.subscribe(render);
-      document.addEventListener("worktime:languagechange", render);
-      window.addEventListener(
-        "pagehide",
-        () => {
-          unsubscribe();
-          document.removeEventListener("worktime:languagechange", render);
-        },
-        { once: true },
-      );
-      render();
-    },
-    { once: true },
-  );
+      pending = true;
+      try {
+        // Invoke synchronously from the click to retain browser user activation.
+        const result = service.prompt();
+        render();
+        await result;
+      } finally {
+        pending = false;
+        render();
+      }
+    });
+    const unsubscribe = service.subscribe(render);
+    document.addEventListener("worktime:languagechange", render);
+    window.addEventListener(
+      "pagehide",
+      () => {
+        unsubscribe();
+        document.removeEventListener("worktime:languagechange", render);
+      },
+      { once: true },
+    );
+    render();
+  }
+  document.addEventListener("worktime:ready", mount, { once: true });
+  document.addEventListener("worktime:settings-mounted", mount, { once: true });
 })();

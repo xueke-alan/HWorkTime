@@ -6,9 +6,17 @@ const vm = require("node:vm");
 const acorn = require("acorn");
 const assert = require("node:assert/strict");
 const { minify_sync: minify } = require("terser");
-const CleanCSS = require("clean-css");
-const postcss = require("postcss");
-const { extraGameAssets } = require("../lib/offline-resources.cjs");
+const { buildSiteStyles, deferredSiteStyles } = require("../lib/site-css.cjs");
+const { extraGameAssets, gameStyle } = require("../lib/offline-resources.cjs");
+const {
+  games: declaredGames,
+  localeSources: gameLocaleSources,
+  validateGameManifest,
+  validateGameLocales,
+  gameArchiveMetadata,
+  bundleArchiveAdapters,
+  archiveRegistrations,
+} = require("../lib/game-manifest.cjs");
 const topPetCatalog = require("../../src/workspace/top-pets/sprite-catalog.json");
 const {
   prepareAtlasFiles,
@@ -20,6 +28,7 @@ const {
 } = require("../zoo-ranch/prepare-covers.cjs");
 const root = path.resolve(__dirname, "../..");
 function prepareAssets({ check = false } = {}) {
+  validateGameManifest(root);
   readAtlasPack(root, topPetCatalog);
   assert(
     coversCurrent(root, topPetCatalog),
@@ -46,6 +55,78 @@ function prepareAssets({ check = false } = {}) {
       }
     }
   }
+  const petKinds = Object.entries(topPetCatalog.pets);
+  write(
+    "src/workspace/top-pets/pet-roster.json",
+    JSON.stringify(
+      {
+        defaults: topPetCatalog.defaults,
+        colors: Object.fromEntries(
+          petKinds.map(([kind, { variants }]) => [kind, Object.keys(variants)]),
+        ),
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  write(
+    "src/workspace/top-pets/pet-display.json",
+    JSON.stringify(
+      {
+        labels: Object.fromEntries(
+          petKinds.map(([kind, { labels }]) => [kind, labels]),
+        ),
+        atlases: Object.fromEntries(
+          petKinds.map(([kind, { variants }]) => {
+            const hashes = [];
+            const layouts = [];
+            for (const [color, { url, layout }] of Object.entries(variants)) {
+              const prefix = `assets/images/top-pets/${kind}/${color}.png?v=`;
+              const hash = url.slice(prefix.length);
+              assert(
+                url.startsWith(prefix) && /^[a-f0-9]{16}$/.test(hash),
+                url,
+              );
+              hashes.push(hash);
+              layouts.push(layout);
+            }
+            return [kind, { hashes, layouts }];
+          }),
+        ),
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  const pixelpets = "src/workspace/pixelpets";
+  function spriteOptions(file, variable) {
+    const { body } = acorn.parse(
+      fs.readFileSync(path.join(root, pixelpets, file), "utf8"),
+      { ecmaVersion: "latest", sourceType: "module" },
+    );
+    return body
+      .flatMap((node) => (node.declaration ?? node).declarations ?? [])
+      .find(({ id }) => id.name === variable).init;
+  }
+  const names = (file, variable) =>
+    spriteOptions(file, variable).elements.map(({ properties }) => {
+      const name = properties.find(({ key }) => key.name === "name").value
+        .value;
+      assert.equal(typeof name, "string");
+      return name;
+    });
+  write(
+    pixelpets + "/appearance-names.json",
+    JSON.stringify(
+      {
+        coats: names("cat-sprite.js", "PATTERNS"),
+        breeds: names("dog-sprite.js", "DOG_PATTERNS"),
+        defaultBreed: spriteOptions("dog-sprite.js", "DEFAULT_DOG_BREED").value,
+      },
+      null,
+      2,
+    ) + "\n",
+  );
   require("../pocket-pet/prepare-locales.cjs").preparePocketLocales(
     root,
     write,
@@ -135,310 +216,50 @@ function prepareAssets({ check = false } = {}) {
     }
   }
   require("./rummikub-worker.cjs").rummikubWorker(root, write);
-  // A file: page can load a classic script, but cannot import adjacent worker modules.
-  const pokerSource = (file) =>
-    fs.readFileSync(path.join(root, file), "utf8").replace(/\r\n/g, "\n");
-  const pokerWorker = [
-    "globalThis.WorkTimeApp = { games: {} };",
-    pokerSource("assets/js/games/poker-rules.js"),
-    pokerSource("assets/js/games/poker-ai.js"),
-    pokerSource("assets/vendor/douzero/worker.mjs"),
-  ].join("\n");
-  write(
-    "assets/vendor/douzero/file-worker.js",
-    "WorkTimeApp.games.pokerFileWorker=" + JSON.stringify(pokerWorker) + ";\n",
-  );
-  const pokerModels = {};
-  for (const file of [
-    "mahjong/ort.wasm.min.mjs",
-    "mahjong/ort-wasm-simd-threaded.mjs",
-    "mahjong/ort-wasm-simd-threaded.wasm",
-    "douzero/landlord.onnx",
-    "douzero/landlord_down.onnx",
-    "douzero/landlord_up.onnx",
-  ]) {
-    const asset = "assets/vendor/" + file;
-    const bytes = file.endsWith(".mjs")
-      ? pokerSource(asset)
-      : fs.readFileSync(path.join(root, asset));
-    pokerModels[path.basename(file)] = require("node:zlib")
-      .gzipSync(bytes)
-      .toString("base64");
-  }
-  write(
-    "assets/vendor/douzero/file-models.js",
-    "WorkTimeApp.games.pokerFileModels=" + JSON.stringify(pokerModels) + ";\n",
-  );
-  // Package a script-loaded copy for direct file:// play, where fetch is restricted.
-  const scan = "assets/vendor/scan/scan_normal.";
-  write(
-    "assets/vendor/scan/file-engine.js",
-    "WorkTimeApp.games.scanFileEngine=" +
-      JSON.stringify({
-        script: fs.readFileSync(path.join(root, scan + "wasm.js"), "utf8"),
-        wasm: fs
-          .readFileSync(path.join(root, scan + "wasm"))
-          .toString("base64"),
-        data: fs
-          .readFileSync(path.join(root, scan + "data"))
-          .toString("base64"),
-      }) +
-      ";\n",
-  );
-  const stockfish = "assets/vendor/stockfish/stockfish-19-lite-single";
-  write(
-    "assets/vendor/stockfish/file-engine.js",
-    "WorkTimeApp.games.chessFileEngine=" +
-      JSON.stringify({
-        script: fs.readFileSync(path.join(root, stockfish + ".js"), "utf8"),
-        wasm: fs
-          .readFileSync(path.join(root, stockfish + ".wasm"))
-          .toString("base64"),
-      }) +
-      ";\n",
-  );
-  const { goAssets } = require("../lib/offline-resources.cjs");
-  write(
-    "assets/vendor/katago/manifest.js",
-    "WorkTimeApp.games.goAssets=" + JSON.stringify(goAssets) + ";\n",
-  );
-  const fileGo = Object.fromEntries(
-    Object.entries(goAssets).map(([id, file]) => {
-      const bytes = fs.readFileSync(path.join(root, file));
-      const normalized = /\.m?js$/.test(file)
-        ? Buffer.from(bytes.toString().replace(/\r\n/g, "\n"))
-        : bytes;
-      return [id, require("node:zlib").gzipSync(normalized).toString("base64")];
-    }),
-  );
-  write(
-    "assets/vendor/katago/file-engine.js",
-    "WorkTimeApp.games.goFileResources=" + JSON.stringify(fileGo) + ";\n",
-  );
-  const games = [
-    "hanzi-search",
-    "pocket-pet",
-    "zoo-ranch",
-    "mine-survey",
-    "mahjong",
-    "2048",
-    "twenty-four",
-    "gem-match",
-    "watermelon",
-    "minesweeper",
-    "snake",
-    "tetris",
-    "sudoku",
-    "nonogram",
-    "jump",
-    "ball-sort",
-    "screw-sort",
-    "bubble-shooter",
-    "zuma",
-    "sokoban",
-    "link",
-    "memory",
-    "spider-solitaire",
-    "garden",
-    "tank",
-    "xiangqi",
-    "chess",
-    "gomoku",
-    "go",
-    "draughts",
-    "chinese-checkers",
-    "junqi",
-    "reversi",
-    "connect-four",
-    "battleship",
-    "sliding-puzzle",
-    "klotski",
-    "lights-out",
-    "jungle",
-    "ultimate-ttt",
-    "dots-and-boxes",
-    "quoridor",
-    "uno",
-    "paodekuai",
-    "doudizhu",
-    "rummikub",
-    "aeroplane",
-    "breakout",
-    "billiards",
-  ];
-  const entries = games.map((id) => {
-    const source = fs.readFileSync(
-      path.join(root, "assets/js/games", id + ".js"),
-      "utf8",
-    );
-    const tree = acorn.parse(source, { ecmaVersion: "latest" });
-    const call = tree.body.find(
-      (node) => node.expression?.callee?.property?.name === "register",
-    ).expression;
-    const metadata = Object.fromEntries(
-      call.arguments[0].properties
-        .filter((node) =>
-          [
-            "id",
-            "nameKey",
-            "descriptionKey",
-            "icon",
-            "presentation",
-            "feature",
-            "development",
-          ].includes(node.key.name),
-        )
-        .map((node) => [node.key.name, node.value.value]),
-    );
-    const rules = [];
-    if (id === "watermelon")
-      rules.push(
-        "assets/vendor/planck/planck.min.js",
-        "assets/js/games/watermelon-art.js",
-      );
-    if (id === "mahjong")
-      rules.push(
-        "assets/vendor/mahjong/manifest.js",
-        "assets/js/games/mahjong-hongzhong.js",
-        "assets/js/games/mahjong-sichuan.js",
-      );
-    if (id === "lights-out") rules.push("assets/data/lights-out-legacy.js");
-    if (id === "gomoku") rules.push("assets/data/gomoku-legacy.js");
-    if (
-      [
-        "sudoku",
-        "nonogram",
-        "sokoban",
-        "xiangqi",
-        "gomoku",
-        "lights-out",
-        "klotski",
-        "ball-sort",
-        "screw-sort",
-        "bubble-shooter",
-      ].includes(id)
-    )
-      rules.push("assets/data/" + id + ".js");
-    if (id === "zuma") rules.push("assets/js/games/zuma-courses.js");
-    if (id === "nonogram") rules.push("assets/js/games/nonogram-art.js");
-    if (id === "aeroplane") rules.push("assets/js/games/dice3d.js");
-    if (id === "billiards") rules.push("assets/js/games/billiards-physics.js");
-    if (id === "tank") rules.push("assets/js/games/tank-stages.js");
-    if (id === "gomoku")
-      rules.push(
-        "assets/js/games/gomoku-search.js",
-        "assets/js/games/gomoku-engine.js",
-      );
-    if (id === "ultimate-ttt")
-      rules.push("assets/js/games/ultimate-ttt-engine.js");
-    if (id === "chess")
-      rules.push(
-        "assets/vendor/chess/chess.js",
-        "assets/js/games/chess-engine.js",
-      );
-    if (id === "xiangqi") rules.push("assets/js/games/xiangqi-engine.js");
-    if (id === "jungle")
-      rules.push(
-        "assets/js/games/jungle-art.js",
-        "assets/js/games/jungle-engine.js",
-      );
-    const poker = id === "paodekuai" || id === "doudizhu";
-    if (poker || id === "spider-solitaire" || id === "twenty-four")
-      rules.push("assets/js/games/playing-card.js");
-    if (poker)
-      rules.push(
-        "assets/js/games/uno-ranking.js",
-        ...["rules", "ai", "table"].map(
-          (part) => "assets/js/games/poker-" + part + ".js",
-        ),
-      );
-    else if (id !== "zoo-ranch")
-      rules.push("assets/js/games/" + id + "-rules.js");
-    if (id === "battleship" || id === "gomoku")
-      rules.push(
-        "assets/js/services/shared-folder-transport.js",
-        "assets/js/services/game-online-session.js",
-        "assets/js/games/online-lobby.js",
-        "assets/js/games/" + id + "-online.js",
-      );
-    if (id === "pocket-pet") rules.push("assets/js/games/pocket-pet-media.js");
-    if (id === "uno")
-      rules.push(
-        "assets/js/games/uno-ai.js",
-        "assets/js/games/uno-model.js",
-        "assets/js/games/uno-view.js",
-        "assets/js/games/uno-ranking.js",
-      );
-    if (id === "aeroplane") rules.push("assets/js/games/aeroplane-ai.js");
-    if (id === "tetris") rules.push("assets/js/games/tetris-ai.js");
-    if (id === "draughts")
-      rules.push(
-        "assets/data/draughts.js",
-        "assets/js/games/draughts-engine.js",
-      );
-    if (id === "junqi") rules.push("assets/js/games/junqi-ai.js");
-    if (id === "reversi") rules.push("assets/js/games/reversi-ai.js");
-    if (id === "connect-four") rules.push("assets/js/games/connect-four-ai.js");
-    if (id === "chinese-checkers")
-      rules.push("assets/js/games/chinese-checkers-ai.js");
-    if (id === "go")
-      rules.push(
-        "assets/vendor/katago/manifest.js",
-        "assets/js/games/go-engine.js",
-      );
-    if (id === "dots-and-boxes")
-      rules.push("assets/js/games/dots-and-boxes-ai.js");
-    if (id === "quoridor") rules.push("assets/js/games/quoridor-ai.js");
-    if (id === "billiards")
-      rules.push(
-        "assets/js/games/billiards-ai.js",
-        "assets/js/games/billiards-challenges.js",
-        "assets/js/games/billiards-table.js",
-      );
-    if (id === "rummikub")
-      rules.push(
-        "assets/js/games/rummikub-ai.js",
-        "assets/js/games/rummikub-engine.js",
-        "assets/js/games/rummikub-grid.js",
-      );
-    let archiveMetadata = {};
-    if (id === "klotski") {
-      const bank = { WorkTimeApp: { data: {} } };
-      vm.runInNewContext(
-        fs.readFileSync(path.join(root, "assets/data/klotski.js"), "utf8"),
-        bank,
-      );
-      archiveMetadata = {
-        retiredIds: bank.WorkTimeApp.data.klotskiRetired.map((l) => l.id),
-      };
-    }
-    const gameScript = "assets/js/games/" + id + ".js";
-    const style =
-      "assets/css/" +
-      (poker
-        ? "poker"
-        : ["reversi", "connect-four", "chinese-checkers", "junqi"].includes(id)
-          ? "gomoku"
-          : id) +
-      ".css";
-    return {
-      ...metadata,
-      ...archiveMetadata,
+  require("./game-engines.cjs").prepareGameEngines(root, write);
+  const entries = declaredGames.map(([id, game]) => {
+    const {
+      nameKey,
+      descriptionKey,
+      menuNeighbor,
+      menuOrder,
+      search,
+      source,
       rules,
-      source: gameScript,
-      ...(id === "2048" ? { play: "assets/js/games/2048-play.min.js" } : {}),
+      archive,
+      presentation,
+      feature,
+      development,
+      play,
+    } = game;
+    const style = gameStyle(game);
+    const prefetchBytes = [...rules, source, style].reduce(
+      (bytes, file) =>
+        bytes +
+        Buffer.byteLength(
+          fs.readFileSync(path.join(root, file), "utf8").replace(/\r\n/g, "\n"),
+        ),
+      0,
+    );
+    return {
+      id,
+      nameKey,
+      descriptionKey,
+      icon: id,
+      menuNeighbor,
+      menuOrder,
+      search,
+      source,
+      rules,
       style,
+      presentation,
+      feature,
+      development,
+      play,
       offline: extraGameAssets(root, id),
-      prefetchBytes: [...rules, gameScript, style].reduce(
-        (bytes, file) =>
-          bytes +
-          Buffer.byteLength(
-            fs
-              .readFileSync(path.join(root, file), "utf8")
-              .replace(/\r\n/g, "\n"),
-          ),
-        0,
-      ),
+      archiveAliases: archive?.aliases && Object.keys(archive.aliases),
+      ...gameArchiveMetadata(root, id, archive),
+      prefetchBytes,
     };
   });
   write(
@@ -447,17 +268,28 @@ function prepareAssets({ check = false } = {}) {
       JSON.stringify(entries) +
       ");\n",
   );
+  write("assets/js/games/archive-adapters.js", bundleArchiveAdapters(root));
+  const archiveService = "assets/js/services/game-archive.js";
   write(
-    "assets/js/games/2048-play.min.js",
-    minify(
-      ["2048-rules.js", "2048.js"]
-        .map((file) =>
-          fs.readFileSync(path.join(root, "assets/js/games", file), "utf8"),
-        )
-        .join("\n;\n"),
-      { compress: true, mangle: true },
-    ).code + "\n",
+    archiveService,
+    archiveRegistrations(
+      fs.readFileSync(path.join(root, archiveService), "utf8"),
+    ),
   );
+  for (const [, { play, rules, source }] of declaredGames) {
+    if (!play) continue;
+    const scripts = [...rules, source]
+      .map((file) => fs.readFileSync(path.join(root, file), "utf8"))
+      .join("\n;\n");
+    write(
+      play,
+      minify(scripts, {
+        compress: true,
+        mangle: true,
+        format: { comments: false },
+      }).code + "\n",
+    );
+  }
   // Calendar cells only use the lunar month and day. Generate their month
   // boundaries from the same provider used for the detailed almanac.
   const { Solar } = require(path.join(root, "assets/vendor/lunar.js"));
@@ -565,9 +397,9 @@ function prepareAssets({ check = false } = {}) {
         "ui/hold-action",
         "ui/notifications",
         "ui/summary",
+        "ui/calendar-lunar",
         "ui/calendar-renderer",
         "ui/calendar",
-        "ui/analysis-graphics",
         "ui/sidebar-scrollbars",
         "ui/sidebar-row-motion",
         "ui/sidebar-transition",
@@ -580,6 +412,11 @@ function prepareAssets({ check = false } = {}) {
         "calendar-weather",
       ],
     ],
+    [
+      "analysis",
+      ["ui/analysis-graphics", "ui/analysis-renderer", "ui/analysis"],
+    ],
+    ["year", ["year-view", "ui/year-renderer"]],
   ]) {
     const runtime = minify(
       modules
@@ -639,6 +476,11 @@ function prepareAssets({ check = false } = {}) {
       "agenda-timetable",
       "agenda-card-renderer",
       "agenda-chip-motion",
+      "agenda-view-rules",
+      "agenda-drawer",
+      "agenda-month-mode",
+      "agenda-editor",
+      "agenda-memo",
       "agenda",
     ]
       .map((name) =>
@@ -653,8 +495,6 @@ function prepareAssets({ check = false } = {}) {
       "popover",
       "date-picker",
       "agenda-entry",
-      "analysis",
-      "analysis-renderer",
       "editor",
       "../services/backup-cache",
       "../services/runtime-folder-text",
@@ -752,6 +592,7 @@ function prepareAssets({ check = false } = {}) {
       "view",
       [
         "games/registry",
+        "games/archive-adapters",
         "services/game-archive",
         "services/pocket-pet-status",
         "ui/media-text-runtime.min",
@@ -762,7 +603,6 @@ function prepareAssets({ check = false } = {}) {
         "ui/countdown-focus",
         "ui/sidebar-apps",
         "date-info-ui",
-        "year-view",
         "summary-numbers",
         "ui/application-runtime.min",
         "ui/agenda-runtime.min",
@@ -791,62 +631,14 @@ function prepareAssets({ check = false } = {}) {
     write(
       "assets/js/ui/" + name + "-runtime.min.js",
       "// Generated by scripts/site/prepare-assets.cjs; edit the source modules.\n" +
+        (name === "startup"
+          ? `WorkTimeApp.data.deferredSiteStyles=${JSON.stringify(deferredSiteStyles)};\n`
+          : "") +
         runtime.code +
         "\n",
     );
   }
-  // All sources share the same directory, so relative URLs keep their meaning.
-  // Compact with cascade-aware merging; keep unrelated rule restructuring disabled.
-  const styles = [
-    "tokens",
-    "base",
-    "layout",
-    "games",
-    "editor",
-    "dialogs",
-    "date-info",
-    "weather",
-    "summary",
-    "calendar",
-    "agenda",
-    "controls",
-    "icons",
-    "motion",
-    "i18n",
-  ];
-  // CleanCSS preserves some selector whitespace; normalize Windows checkouts
-  // so generated bytes also match a clean Git archive or Linux build.
-  const cssSource = postcss.parse(
-    styles
-      .map((name) =>
-        fs
-          .readFileSync(path.join(root, "assets/css", name + ".css"), "utf8")
-          .replace(/\r\n?/g, "\n"),
-      )
-      .join("\n"),
-  );
-  // Explanatory comments stay in editable sources, without consuming the
-  // offline entry's byte budget. Preserve license comments and declaration order.
-  cssSource.walkComments((comment) => {
-    if (!comment.text.startsWith("!")) comment.remove();
-  });
-  const css = new CleanCSS({
-    level: {
-      1: { all: true },
-      2: {
-        mergeIntoShorthands: false,
-        restructureRules: false,
-      },
-    },
-    rebase: false,
-  }).minify(cssSource.toString());
-  if (css.errors.length) throw Error(css.errors.join("\n"));
-  write(
-    "assets/css/site-runtime.css",
-    "/* Generated by scripts/site/prepare-assets.cjs; edit the component styles. */\n" +
-      css.styles +
-      "\n",
-  );
+  for (const [file, styles] of buildSiteStyles(root)) write(file, styles);
   const data = {};
   const context = vm.createContext({ WorkTimeApp: { data } });
   vm.runInContext(
@@ -854,62 +646,17 @@ function prepareAssets({ check = false } = {}) {
     context,
   );
   const locales = ["zh-CN", "en", "zh-TW", "zh-HK", "ko", "ja"];
-  for (const name of [
+  for (const name of new Set([
     ...locales,
     ...locales.slice(1).map((id) => "content-" + id),
     "media",
     "oa",
     "additions",
-    "hanzi-search",
-    "pocket-pet",
-    "zoo-ranch",
-    "mine-survey",
     "offline-applications",
-    "twenty-four",
-    "gem-match",
-    "watermelon",
-    "poker",
-    "mahjong",
-    "snake",
-    "tetris",
-    "sudoku",
-    "nonogram",
-    "jump",
-    "bubble-shooter",
-    "ball-sort",
-    "screw-sort",
-    "zuma",
-    "sokoban",
-    "link",
-    "memory",
-    "spider-solitaire",
-    "garden",
-    "tank",
-    "xiangqi",
-    "chess",
-    "gomoku",
-    "go",
-    "draughts",
-    "chinese-checkers",
-    "junqi",
-    "reversi",
-    "connect-four",
-    "battleship",
-    "sliding-puzzle",
-    "klotski",
-    "lights-out",
-    "jungle",
-    "ultimate-ttt",
-    "dots-and-boxes",
-    "quoridor",
-    "uno",
-    "rummikub",
-    "aeroplane",
-    "breakout",
-    "billiards",
     "typing",
     "vocabulary",
-  ])
+    ...gameLocaleSources,
+  ]))
     vm.runInContext(
       fs.readFileSync(
         path.join(root, "assets/js/locales", name + ".js"),
@@ -917,6 +664,7 @@ function prepareAssets({ check = false } = {}) {
       ),
       context,
     );
+  validateGameLocales(data.locales);
   const catalogKeys = Object.keys(data.locales["zh-CN"]);
   // Navigation, backup summaries and playback shortcuts are visible before their feature opens.
   const sharedLabels = new Set([
@@ -941,25 +689,23 @@ function prepareAssets({ check = false } = {}) {
     "placeholderClose",
   ]);
   const gameLabels = new Set(
-    entries.flatMap((entry) => [entry.nameKey, entry.descriptionKey]),
+    declaredGames.flatMap(([, game]) => [
+      game.nameKey,
+      game.descriptionKey,
+      ...(game.coreLocaleKeys ?? []),
+    ]),
   );
-  gameLabels.add("games.pocketPet.shortcut");
-  gameLabels.add("games.zooRanch.pickup");
-  gameLabels.add("games.zooRanch.pickupAmethyst");
-  gameLabels.add("games.zooRanch.pickupDiamond");
-  for (const mode of ["casual", "challenge", "relay", "rainbow"])
-    gameLabels.add("games.memory." + mode);
-  for (const stat of ["score", "best"])
-    gameLabels.add("games.watermelon." + stat);
+  const gamePrefixes = declaredGames.flatMap(
+    ([, game]) => game.coreLocalePrefixes ?? [],
+  );
   function languageModule(key) {
     const parts = key.split(".");
     if (
-      parts[0] === "games" &&
-      parts[1] === "pocketPet" &&
-      parts[2].startsWith("footer")
+      sharedLabels.has(parts.at(-1)) ||
+      gameLabels.has(key) ||
+      gamePrefixes.some((prefix) => key.startsWith(prefix))
     )
       return "core";
-    if (sharedLabels.has(parts.at(-1)) || gameLabels.has(key)) return "core";
     if (parts[0] === "media" && ["reader", "music"].includes(parts[1]))
       return parts[1];
     if (["typing", "vocabulary"].includes(parts[0])) return parts[0];

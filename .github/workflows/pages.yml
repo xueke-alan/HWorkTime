@@ -31,8 +31,12 @@ jobs:
           node-version: "24"
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile
-      - name: Prepare site
+      - name: Check release source
+        run: pnpm run check:release:source
+      - name: Build site
         run: pnpm run prepare:site
+      - name: Check release artifacts
+        run: pnpm run check:release:artifacts
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

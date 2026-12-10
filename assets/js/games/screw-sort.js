@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-screw-sort",
-  nameKey: "games.screwSort.name",
-  descriptionKey: "games.screwSort.description",
-  icon: "game-screw-sort",
   create({ container, signal }) {
     const { games, ui } = WorkTimeApp;
     const rules = games.screwSortRules,

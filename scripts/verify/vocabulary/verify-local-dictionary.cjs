@@ -12,15 +12,22 @@ const {
 } = require("../../vocabulary/local-dictionary-syllables.cjs");
 
 const root = path.resolve(__dirname, "../../..");
+const args = process.argv.slice(2);
+const [outputArg, catalogArg] = args.filter((arg) => !arg.startsWith("--"));
 const output = path.resolve(
-  process.argv[2] || path.join(root, "OutResource/HWorkTime-LocalDictionary"),
+  outputArg || path.join(root, "OutResource/HWorkTime-LocalDictionary"),
 );
 const catalogPath = path.resolve(
-  process.argv[3] || path.join(root, "assets/data/vocabulary/catalog.js"),
+  catalogArg || path.join(root, "assets/data/vocabulary/catalog.js"),
 );
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const source = fs.readFileSync(
-  path.join(root, "assets/js/services/vocabulary-local-dictionary.js"),
+  path.join(
+    root,
+    args.includes("--published")
+      ? "_site/assets/js/ui/vocabulary-runtime.min.js"
+      : "assets/js/services/vocabulary-local-dictionary.js",
+  ),
   "utf8",
 );
 
@@ -108,11 +115,16 @@ async function verifyRuntime() {
     },
   };
   const database = storage();
-  function newRuntime() {
+  function newRuntime({
+    indexedDB = database,
+    picker = async () => dir,
+    fetch = async () => new Response(null, { status: 404 }),
+  } = {}) {
     const context = vm.createContext({
-      WorkTimeApp: { services: {} },
-      window: { showDirectoryPicker: async () => dir },
-      indexedDB: database,
+      WorkTimeApp: { services: {}, ui: {} },
+      window: { showDirectoryPicker: picker },
+      indexedDB,
+      fetch,
       crypto: webcrypto,
       TextEncoder,
       TextDecoder,
@@ -126,7 +138,48 @@ async function verifyRuntime() {
     vm.runInContext(source, context);
     return context.WorkTimeApp.services.vocabularyLocalDictionary;
   }
-  let service = newRuntime();
+  let hostedDescription = description;
+  const fullPack = {
+    indexedDB: storage(),
+    async fetch(url) {
+      return url.endsWith("/manifest.json")
+        ? Response.json(hostedDescription)
+        : hostedShard();
+    },
+  };
+  let hostedShard = () => new Response(null, { status: 503 });
+  let service = newRuntime(fullPack);
+  assert.equal(await service.bind(), true);
+  service = newRuntime(fullPack);
+  let fallback = await service.read(record);
+  assert.equal(
+    fallback?.meaning,
+    "狗",
+    "A missing hosted shard uses local data",
+  );
+  assert.equal((await service.clip(fallback, reference))?.type, "audio/mpeg");
+  hostedShard = () => Response.json({});
+  fallback = await service.read(record);
+  assert.equal(fallback?.id, id, "A corrupt hosted shard uses local data");
+  granted = false;
+  assert.equal(await service.read(record), null);
+  hostedShard = () => Response.json({ [id]: record });
+  assert.equal((await service.read(record))?.id, id, "Hosted reads retry");
+  assert.equal(await service.clip(fallback, reference), null);
+  granted = true;
+
+  hostedDescription = { ...description, generation: "e".repeat(64) };
+  hostedShard = () => new Response(null, { status: 404 });
+  service = newRuntime(fullPack);
+  fallback = await service.read(record);
+  assert.equal(fallback?.generation, generation);
+  assert.equal((await service.clip(fallback, reference))?.type, "audio/mpeg");
+  hostedShard = () => Response.json({ [id]: record });
+  const latest = await service.read(record);
+  assert.equal(latest?.generation, hostedDescription.generation);
+  assert.equal(await service.clip(latest, reference), null);
+
+  service = newRuntime();
   assert.equal(await service.read(record), null);
   description.format = 1;
   await service.bind();
@@ -171,6 +224,64 @@ async function verifyRuntime() {
     await service.clip(local, { ...reference, size: audio.length + 1 }),
     null,
   );
+
+  const requests = [];
+  const audioOnly = {
+    queryPermission: dir.queryPermission,
+    getDirectoryHandle: async (name) => {
+      assert.equal(name, generation);
+      return {
+        getFileHandle: async (name) => {
+          assert.equal(name, "audio.bin");
+          return { getFile: async () => new File([audio], name) };
+        },
+      };
+    },
+  };
+  const hosted = {
+    indexedDB: storage(),
+    picker: async () => audioOnly,
+    async fetch(url) {
+      requests.push(url);
+      const body = url.endsWith("/manifest.json")
+        ? description
+        : { [id]: record };
+      return Response.json(body);
+    },
+  };
+  service = newRuntime(hosted);
+  local = await service.read(record);
+  assert.equal(local?.meaning, "狗");
+  assert.equal(service.has(id, "meaning"), true);
+  assert.equal(service.has(id, "uk"), false);
+  assert.equal(await service.clip(local, reference), null);
+  assert.deepEqual(requests, [
+    "assets/data/vocabulary/dictionary/manifest.json",
+    `assets/data/vocabulary/dictionary/${generation}/${shard}.json`,
+  ]);
+  assert.equal(await service.bind(), true);
+  assert.equal(service.has(id, "uk"), true);
+  assert.equal((await service.clip(local, reference)).type, "audio/mpeg");
+  service = newRuntime(hosted);
+  assert.equal((await service.read(record))?.meaning, "狗");
+  assert.equal(service.audioAvailable, true);
+  granted = false;
+  assert.equal(await service.clip(local, reference), null);
+  assert.equal(service.has(id, "uk"), false);
+  assert.equal((await service.read(record))?.meaning, "狗");
+  service = newRuntime({
+    ...hosted,
+    indexedDB: storage(),
+    picker: async () => ({
+      getDirectoryHandle: async () => {
+        throw new DOMException("Missing matching generation", "NotFoundError");
+      },
+    }),
+  });
+  assert.equal(await service.bind(), false);
+  assert.equal(service.audioAvailable, false);
+  assert.equal((await service.read(record))?.meaning, "狗");
+  assert(requests.every((url) => url.endsWith(".json")));
 }
 
 async function verifyStudyQueue() {
@@ -199,7 +310,7 @@ async function verifyStudyQueue() {
       draft: { revealed: false },
     },
     localDictionary: {
-      available: true,
+      audioAvailable: true,
       has: (id, field) => eligible[field] === id,
       play: async () => playback,
     },
@@ -853,7 +964,7 @@ for (const [accent, ipa, cambridge] of [
 verifyRuntime()
   .then(verifyStudyQueue)
   .then(() => {
-    verifyPack();
+    if (!args.includes("--unit")) verifyPack();
     console.log("Local dictionary checks passed.");
   })
   .catch((error) => {

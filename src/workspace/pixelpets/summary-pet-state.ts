@@ -1,11 +1,6 @@
 import { useSyncExternalStore } from "react";
-import {
-  DEFAULT_DOG_BREED,
-  DOG_PATTERNS,
-  PATTERNS,
-  type CatHome,
-  type PetSpecies,
-} from "./cat-live.js";
+import type { CatHome, PetSpecies } from "./cat-live.js";
+import { coats, breeds, defaultBreed } from "./appearance-names.json";
 
 const key = "worktime.pixelpets.v1";
 const initialHome: CatHome = {
@@ -16,7 +11,7 @@ const initial = {
   ...initialHome,
   enabled: false,
   species: "cat" as PetSpecies,
-  dog: { ...initialHome, breed: DEFAULT_DOG_BREED },
+  dog: { ...initialHome, breed: defaultBreed },
   coat: "Tuxedo",
 };
 
@@ -43,13 +38,11 @@ function readSummaryPet(): SummaryPetState {
       species: saved.species === "dog" ? "dog" : "cat",
       dog: {
         ...readHome(saved.dog),
-        breed: DOG_PATTERNS.some(({ name }) => name === saved.dog?.breed)
+        breed: breeds.includes(saved.dog?.breed)
           ? saved.dog.breed
-          : DEFAULT_DOG_BREED,
+          : defaultBreed,
       },
-      coat: PATTERNS.some(({ name }) => name === saved.coat)
-        ? saved.coat
-        : initial.coat,
+      coat: coats.includes(saved.coat) ? saved.coat : initial.coat,
     };
   } catch {
     return initial;

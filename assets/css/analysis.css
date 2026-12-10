@@ -703,21 +703,6 @@ body .editor.is-analysis-mode #dayEditor {
   border-radius: 0;
   opacity: 0.4;
 }
-body .panel-head #analysisToggle {
-  flex: 0 0 auto;
-}
-body
-  .panel-head
-  :is(#analysisToggle.is-active, #agendaMode[aria-pressed="true"]) {
-  color: var(--theme-text-on-accent, var(--paper));
-  background: var(--theme-accent-deep, var(--accent));
-}
-body
-  .panel-head
-  :is(#analysisToggle.is-active, #agendaMode[aria-pressed="true"])
-  .ui-icon {
-  color: inherit;
-}
 @media (min-width: 1151px) {
   .analysis-page {
     display: grid;

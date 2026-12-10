@@ -2,9 +2,6 @@
 
 WorkTimeApp.games.register({
   id: "game-quoridor",
-  nameKey: "games.quoridor.name",
-  descriptionKey: "games.quoridor.description",
-  icon: "game-quoridor",
   create({ container, signal }) {
     const id = "game-quoridor";
     const G = WorkTimeApp.games,

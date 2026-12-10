@@ -5,6 +5,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const postcss = require("postcss");
+const {
+  publishedAssetVersions,
+} = require("../../lib/published-asset-versions.cjs");
 const root = path.resolve(
   process.argv[2] || path.resolve(__dirname, "../../.."),
 );
@@ -218,11 +221,7 @@ if (process.argv[2]) {
   // Verify the active published bundles and their cache versions, not just copies
   // of the editable source files included in the site directory.
   const { createHash } = require("node:crypto");
-  const versions = JSON.parse(
-    read("assets/js/site.js").match(
-      /Object.assign\(WorkTimeApp.data.assetVersions,(\{.*?\})\);/s,
-    )[1],
-  );
+  const versions = publishedAssetVersions(read("assets/js/site.js"));
   for (const file of [
     "assets/js/ui/date-runtime.min.js",
     "assets/js/ui/core-runtime.min.js",

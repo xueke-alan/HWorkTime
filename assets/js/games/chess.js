@@ -2,9 +2,6 @@
 
 WorkTimeApp.games.register({
   id: "game-chess",
-  nameKey: "games.chess.name",
-  descriptionKey: "games.chess.description",
-  icon: "game-chess",
   create({ container, signal }) {
     const G = WorkTimeApp.games,
       R = G.chessRules,

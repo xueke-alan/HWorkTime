@@ -10,6 +10,7 @@
 WorkTimeApp.games = (() => {
   const entries = new Map();
   const definitions = new Map();
+  const archiveAliases = new Map();
   let catalogLoaded = false;
   async function ensureCatalog() {
     if (!catalogLoaded)
@@ -57,6 +58,8 @@ WorkTimeApp.games = (() => {
         if (definitions.has(definition.id) || entries.has(definition.id))
           throw Error("Duplicate game definition");
         definitions.set(definition.id, Object.freeze(definition));
+        for (const alias of definition.archiveAliases ?? [])
+          archiveAliases.set(alias, definition.id);
         entries.set(
           definition.id,
           Object.freeze({ ...definition, lazy: true }),
@@ -71,13 +74,15 @@ WorkTimeApp.games = (() => {
       await ensureCatalog();
       return Promise.all(
         (ids ?? [...definitions.keys()])
-          .filter((id) => id !== "game-tile-meld")
-          .map((id) =>
-            load(id === "game-tamaweb" ? "game-pocket-pet" : id, true),
-          ),
+          .filter(
+            (id) => !WorkTimeApp.services.gameArchive?.isRetiredGame?.(id),
+          )
+          .map((id) => load(archiveAliases.get(id) ?? id, true)),
       );
     },
     register(entry) {
+      const definition = definitions.get(entry?.id);
+      if (definition) entry = { ...definition, create: entry.create };
       if (
         !entry ||
         typeof entry.id !== "string" ||
@@ -97,21 +102,15 @@ WorkTimeApp.games = (() => {
     list() {
       const { t, locale } = WorkTimeApp.i18n;
       const collator = new Intl.Collator(locale, { numeric: true });
-      const menuNeighbor = {
-        "game-nonogram": "game-sudoku",
-        "game-chess": "game-xiangqi",
-        "game-memory": "game-link",
-        "game-draughts": "game-gomoku",
-        "game-reversi": "game-gomoku",
-      };
       const menuName = (entry) =>
-        t(entries.get(menuNeighbor[entry.id])?.nameKey ?? entry.nameKey);
+        t(entries.get(entry.menuNeighbor)?.nameKey ?? entry.nameKey);
+      const menuOrder = (entry) => entry.menuOrder ?? entry.id;
       return [...entries.values()]
         .filter(({ id }) => isVisible(id))
         .sort(
           (a, b) =>
             collator.compare(menuName(a), menuName(b)) ||
-            a.id.localeCompare(b.id),
+            menuOrder(a).localeCompare(menuOrder(b)),
         );
     },
     get: (id) => (isVisible(id) ? entries.get(id) : undefined),

@@ -18,15 +18,6 @@
     { once: true },
   );
   async function start() {
-    if (WorkTimeApp.isDevelopmentEnabled()) {
-      const { assets } = WorkTimeApp.services;
-      // Start both requests alongside the workspace. The visible agenda
-      // command will reuse them when binding its controller.
-      void Promise.all([
-        assets.script("assets/js/ui/agenda-feature.min.js"),
-        assets.style("assets/css/agenda-details.css"),
-      ]).catch(() => {});
-    }
     const entry = document.querySelector(
       'meta[name="workspace-module"]',
     )?.content;

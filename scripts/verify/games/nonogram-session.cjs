@@ -7,6 +7,7 @@ module.exports = function session(app, context, owner) {
   let time = 0,
     hit,
     result,
+    catalog,
     cardGrid;
   let timerId = 0;
   let restartConfirm;
@@ -98,15 +99,14 @@ module.exports = function session(app, context, owner) {
   };
   Object.assign(app.games, {
     createLevelPicker: (options) => {
-      const picker =
-        require("../../lib/level-picker-view-double.cjs").pickerDouble(
-          options,
-          element,
-          (text) =>
-            Object.assign(element(), { textContent: text, nodeValue: text }),
-        );
-      cardGrid = picker.grid;
-      return picker;
+      catalog = require("../../lib/level-picker-view-double.cjs").pickerDouble(
+        options,
+        element,
+        (text) =>
+          Object.assign(element(), { textContent: text, nodeValue: text }),
+      );
+      cardGrid = catalog.grid;
+      return catalog;
     },
     createPauseCover: () => Object.assign(noop, { reset: noop }),
     createCelebration: () => ({ stop: noop, play: noop, dispose: noop }),
@@ -118,6 +118,10 @@ module.exports = function session(app, context, owner) {
   });
   const byClass = (name) => elements.find((el) => el.classList.contains(name));
   const byText = (name) => elements.find((el) => el.textContent === name);
+  const groupSummary = () =>
+    catalog.data.categories.find(
+      ({ id }) => id === catalog.data.selectedCategoryId,
+    )?.summary;
   const click = (el) => {
     assert.ok(el && !el.disabled && !el.hidden);
     el.events.click();
@@ -131,6 +135,8 @@ module.exports = function session(app, context, owner) {
     return game;
   }
   let game = mount();
+  assert.equal(groupSummary(), undefined);
+  assert.equal(cardGrid.children[0].card.bestTime, undefined);
   click(cardGrid.children[0]);
   const play = byClass("nonogram-play");
   const rail = byClass("nonogram-rail");
@@ -283,6 +289,10 @@ module.exports = function session(app, context, owner) {
   assertPainting(heart, true);
   assert.equal(timers.size, 0);
   click(byText("games.sudoku.choose"));
+  const heartBestTime = { text: "0:03", label: "games.nonogram.best 0:03" };
+  assert.deepEqual({ ...cardGrid.children[0].card.bestTime }, heartBestTime);
+  assert.equal(cardGrid.children[1].card.bestTime, undefined);
+  assert.equal(groupSummary(), "games.nonogram.average 0:03");
   click(cardGrid.children[0]);
   assertPainting(heart, true); // restored solved board paints immediately
   assert.equal(timers.size, 0);
@@ -291,7 +301,7 @@ module.exports = function session(app, context, owner) {
     assert.equal(cell(i).style["--reveal-color"] || "", "");
     assert.ok(!cell(i).classList.contains("is-revealed"));
   }
-  time += 4000;
+  time += 7000;
   for (const [i, mark] of [...image].entries())
     if (mark === "#") event("keydown", i, { key: " " });
   const oldHeartCells = Array.from({ length: 25 }, (_, i) => cell(i));
@@ -310,7 +320,11 @@ module.exports = function session(app, context, owner) {
   }
   for (let i = 0; i < 25; i++)
     assert.equal(cell(i).style["--reveal-color"] || "", "");
+  game.dispose();
+  game = mount();
   click(byText("games.sudoku.choose"));
+  assert.deepEqual({ ...cardGrid.children[0].card.bestTime }, heartBestTime);
+  assert.equal(groupSummary(), "games.nonogram.average 0:05");
   const visibleCards = () => cardGrid.children.filter((card) => !card.hidden);
   for (const [n, completed, total] of [
     [5, 1, 15],
@@ -322,6 +336,10 @@ module.exports = function session(app, context, owner) {
     click(byText(`${n}×${n} · ${completed}/${total}`));
     assert.equal(visibleCards().length, total);
     assert.equal(save().size, n);
+    assert.equal(
+      groupSummary(),
+      n === 5 ? "games.nonogram.average 0:05" : undefined,
+    );
   }
   click(visibleCards().at(-1));
   assert.equal(save().current, "sundial");
@@ -364,8 +382,35 @@ module.exports = function session(app, context, owner) {
   result.actions.find((action) => action.id === "continue").run();
   assert.equal(save().current, "dragonfly");
   click(byText("games.sudoku.choose"));
-  click(byText("30×30 · 0/30"));
+  click(byText("28×28 · 0/30"));
   assert.equal(visibleCards().length, 30);
+  assert.equal(save().size, 28);
+  click(visibleCards()[0]);
+  assert.equal(save().current, "watermelonSlice");
+  assert.equal(board().children.length, 1 + 28 + 28 + 784);
+  const watermelon = app.data.nonogram.find(
+    (level) => level.id === "watermelonSlice",
+  );
+  time += 1000;
+  for (const [i, mark] of [...watermelon.rows.join("")].entries())
+    if (mark === "#") event("keydown", i, { key: " " });
+  assert.equal(result.title, "games.nonogram.watermelonSlice");
+  assert.equal(save().completed.watermelonSlice, 1000);
+  assertPainting(watermelon, false);
+  assertRevealTiming(watermelon);
+  result.actions.find((action) => action.id === "continue").run();
+  assert.equal(save().current, "cassetteTape");
+  event("keydown", 783, { key: "x" });
+  game.dispose();
+  game = mount();
+  assert.equal(save().current, "cassetteTape");
+  assert.equal(cell(783).dataset.value, "2");
+  click(byText("games.sudoku.choose"));
+  assert.ok(byText("28×28 · 1/30"));
+  click(byText("30×30 · 29/30"));
+  assert.equal(visibleCards().length, 30);
+  assert.equal(visibleCards()[1].card.bestTime.text, "0:10");
+  assert.equal(groupSummary(), "games.nonogram.average 0:12");
   click(visibleCards()[0]);
   const mandala = app.data.nonogram.find((level) => level.id === "mandala");
   time += 1000;
@@ -373,8 +418,14 @@ module.exports = function session(app, context, owner) {
     if (mark === "#") event("keydown", i, { key: " " });
   assertPainting(mandala, false);
   assertRevealTiming(mandala);
+  assert.equal(
+    byClass("nonogram-warning").textContent,
+    "games.achievements.justUnlocked",
+  );
   click(byText("games.sudoku.choose"));
+  assert.equal(groupSummary(), "games.nonogram.average 0:11");
   click(byText("25×25 · 1/30"));
+  assert.equal(groupSummary(), "games.nonogram.average 0:01");
   click(visibleCards()[1]);
   assert.equal(save().current, "dragonfly");
   game.dispose();

@@ -1525,6 +1525,7 @@ body .summary-sidebar .fixed-record-count {
   font-variant-numeric: tabular-nums;
 }
 
+/* deferred: import-panels */
 /* OA panes replace the overview while the shared buttons stay visible. */
 body .summary-sidebar.is-oa-open {
   overflow: hidden;
@@ -1533,14 +1534,6 @@ body .summary-sidebar .sidebar-overview-hidden,
 body .summary-sidebar .sidebar-pane-inactive,
 body .summary-sidebar .sidebar-oa-workspace[hidden] {
   display: none !important;
-}
-body .summary-sidebar .sidebar-oa-workspace {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-  width: 100%;
 }
 body .summary-sidebar :is(#importDialog, #sourceDialog).sidebar-oa-pane[open] {
   position: static;
@@ -1605,13 +1598,6 @@ body .summary-sidebar :is(#importDialog, #sourceDialog).sidebar-oa-pane .import-
 body .summary-sidebar :is(#importDialog, #sourceDialog).sidebar-oa-pane .table-wrap {
   max-width: 100%;
   overflow-x: auto;
-}
-@media (max-width: 1150px) {
-  body .summary-sidebar .sidebar-oa-workspace {
-    height: 75dvh;
-    min-height: 28rem;
-    flex: none;
-  }
 }
 /* Keep input and actions together; history uses the remaining sidebar height. */
 body .summary-sidebar #importDialog.sidebar-oa-pane .dialog-body {
@@ -1779,6 +1765,7 @@ body #sourceDialog.import-detail-view .dialog-head h2 > span { font-size: 1.2857
 .import-parsed-list { display: grid; gap: 0.571429rem; }
 .import-parsed-list > article { display: flex; flex-direction: column; gap: 0.285714rem; padding: 0.714286rem; border: 1px solid var(--line); border-radius: var(--ui-radius); }
 .import-parsed-list > article > span { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* end-deferred */
 body #importOpen .import-main > span {
   white-space: nowrap;
 }
@@ -1801,6 +1788,7 @@ body #importOpen .import-main > .ui-icon {
     --sidebar-action-font-size: 0.785714rem;
   }
 }
+/* deferred: import-panels */
 .sidebar-history-heading { flex-wrap: wrap; }
 .sidebar-history-heading #importHistoryCount { margin-left: auto; margin-right: 0.428571rem; }
 /* Inset captions slightly from rounded field and card edges. */
@@ -1970,6 +1958,7 @@ body .summary-sidebar #sourceDialog.import-detail-view #sourceBody {
 body .summary-sidebar #sourceDialog.import-detail-view #sourceBody > :is(.import-detail-toolbar, .import-parsed-list) {
   margin-inline: 0.428571rem;
 }
+/* end-deferred */
 /* Three figures share a right edge; the divider steps up between columns. */
 body .summary-sidebar .cards > .target-panel {
   /* Include every row exposed by display: contents in the outer grid's sizing. */

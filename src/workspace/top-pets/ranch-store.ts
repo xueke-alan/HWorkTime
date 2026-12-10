@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { catalog } from "./pet-catalog";
+import { petColors } from "./pet-roster";
 import { getTopPets, petSizes, type TopPet } from "./pet-store";
 import {
   growthHeartbeat,
@@ -9,6 +9,7 @@ import {
 import {
   applyRanchAction,
   initialRanch,
+  maxExtraShopSlots,
   migrateRanch,
   ranchVersion,
   recoverNorthAmericaCoatResults,
@@ -85,7 +86,7 @@ const isRecordList = (value: unknown) =>
   Array.isArray(value) && value.every(isRecord);
 const isAppearance = (value: Pick<TopPet, "type" | "color">) =>
   !!value &&
-  Object.hasOwn(catalog, value.type) &&
+  Object.hasOwn(petColors, value.type) &&
   typeof value.color === "string";
 const isAnimal = (pet: RanchAnimal) =>
   isAppearance(pet) &&
@@ -116,6 +117,7 @@ const isAnimal = (pet: RanchAnimal) =>
 function validateBackup(value: unknown): RanchSave {
   if (!isRecord(value)) throw Error("Invalid ranch save");
   const save = readSave(value as RanchSave | LegacyRanchSave, Date.now());
+  const extraSlots = save.shop?.extraSlots ?? 0;
   if (
     ![
       save.revision,
@@ -132,6 +134,9 @@ function validateBackup(value: unknown): RanchSave {
     !save.animals.every(isAnimal) ||
     !Array.isArray(save.shop?.offers) ||
     !save.shop.offers.every(isAppearance) ||
+    !Number.isSafeInteger(extraSlots) ||
+    extraSlots < 0 ||
+    extraSlots > maxExtraShopSlots ||
     !Number.isFinite(save.shop.nextRefresh) ||
     !Number.isFinite(save.growthClock?.at) ||
     !Number.isFinite(save.growthClock.offlineUsed) ||

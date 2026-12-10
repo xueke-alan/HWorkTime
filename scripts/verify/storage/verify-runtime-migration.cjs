@@ -114,7 +114,7 @@ async function main() {
       await WorkTimeApp.services.assets.script(
         "assets/js/ui/runtime-folder-change.js",
       );
-      WorkTimeApp.ui.showRuntimeFolderChange();
+      await WorkTimeApp.ui.showRuntimeFolderChange();
     });
     await page.locator("#runtimeFolderChange").screenshot({
       path: path.join(

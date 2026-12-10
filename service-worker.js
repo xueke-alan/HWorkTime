@@ -33,6 +33,13 @@ const PRECACHE = new Set(
 );
 const APPS = new Map(SHELL.apps.map((app) => [app.id, app]));
 const pocketArchive = RESOURCES?.features["game-pocket-pet"]?.archive;
+const retainedResources = new Set(
+  Object.values(RESOURCES?.features || {}).flatMap((feature) =>
+    feature.retain ? feature.files : [],
+  ),
+);
+for (const [id, spec] of Object.entries(RESOURCES?.resources || {}))
+  if (retainedResources.has(spec.archive)) retainedResources.add(id);
 const APP_URLS = new Map();
 const INSTALLING = new Map();
 const absoluteUrl = (file) => new URL(file, self.registration.scope).href;
@@ -94,6 +101,8 @@ async function appReady(app) {
 
 async function pinnedResourceKeys() {
   const pinned = new Set();
+  for (const id of retainedResources)
+    pinned.add(RESOURCE_CACHE.key(id, RESOURCES.resources[id]));
   for (const app of APPS.values()) {
     if (
       INSTALLING.get(app.id)?.action !== "offline:download" &&
@@ -320,26 +329,38 @@ const RESOURCE_READER =
   });
 const RESOURCE_SCHEDULER =
   RESOURCES &&
-  self.WorkTimeResourceScheduler(RESOURCES, async (id) => {
-    if (id === pocketArchive) {
-      if ((await atlasReady(id)) && !(await pocketMedia.needsFolder()))
+  self.WorkTimeResourceScheduler(
+    RESOURCES,
+    async (id) => {
+      if (id === pocketArchive) {
+        if ((await atlasReady(id)) && !(await pocketMedia.needsFolder()))
+          return { response: new Response(), saved: Promise.resolve(true) };
+        if (
+          !(await RESOURCE_CACHE.hasSpaceFor(atlasEntries(id), {
+            background: false,
+          }))
+        )
+          return { response: new Response(), saved: Promise.resolve(false) };
+        const { saved } = await pocketMedia.prepare("low");
+        return { response: new Response(), saved };
+      }
+      if (await atlasReady(id))
         return { response: new Response(), saved: Promise.resolve(true) };
-      const { saved } = await pocketMedia.prepare("low");
-      return { response: new Response(), saved };
-    }
-    if (await atlasReady(id))
-      return { response: new Response(), saved: Promise.resolve(true) };
-    const spec = RESOURCES.resources[id];
-    const cacheOnly =
-      !!spec.gameModel &&
-      !(await withRuntimeRoot(() => true)) &&
-      !(await RESOURCE_CACHE.hasSpace(id, spec).catch(() => false));
-    return RESOURCE_READER.get(id, null, {
-      priority: "low",
-      cacheOnly,
-      evict: !spec.gameModel,
-    });
-  });
+      const spec = RESOURCES.resources[id];
+      const background = !retainedResources.has(id);
+      const cacheOnly =
+        !(await RESOURCE_CACHE.hasSpaceFor([[id, spec]], {
+          background: background && !spec.ocrWindow,
+        }).catch(() => false)) &&
+        (spec.ocrWindow || !(await withRuntimeRoot(() => true)));
+      return RESOURCE_READER.get(id, null, {
+        priority: "low",
+        cacheOnly,
+        background,
+      });
+    },
+    RESOURCE_CACHE.getOcrCacheUntil,
+  );
 
 const atlasMarker = (spec) => absoluteUrl(".worktime-atlas-" + spec.hash);
 async function atlasReady(id) {
@@ -608,9 +629,10 @@ async function readModel(file, request, { pack, stream } = {}) {
     });
     if (saved) await cache?.delete(cacheKey).catch(() => {});
     else if (!pack && !cached)
-      await putResource(MODEL_CACHE, cacheKey, modelResponse(file, blob)).catch(
-        () => {},
-      );
+      await putResource(MODEL_CACHE, cacheKey, modelResponse(file, blob), {
+        automatic: true,
+        bytes: blob.size,
+      }).catch(() => {});
   }
 }
 async function appDownload(app) {
@@ -634,7 +656,11 @@ async function appDownload(app) {
           (await RESOURCE_CACHE.match(id, spec))
         )
           void response.body?.cancel();
-        else if (!(await RESOURCE_CACHE.store(id, spec, response)))
+        else if (
+          !(await RESOURCE_CACHE.store(id, spec, response, false, {
+            automatic: false,
+          }))
+        )
           throw Error("Offline cache budget exceeded");
       }
     } else
@@ -760,7 +786,14 @@ self.addEventListener("message", (event) => {
     return;
   }
   if (RESOURCE_SCHEDULER && action === "resources:page" && event.source?.id) {
-    event.waitUntil(RESOURCE_SCHEDULER.page(event.source.id, event.data));
+    event.waitUntil(
+      (async () => {
+        const { visible, ocrCacheUntil } = event.data;
+        if (visible && Number.isFinite(ocrCacheUntil))
+          await RESOURCE_CACHE.setOcrCacheUntil(ocrCacheUntil).catch(() => {});
+        await RESOURCE_SCHEDULER.page(event.source.id, event.data);
+      })(),
+    );
     return;
   }
   if (RESOURCE_SCHEDULER && action === "resources:prioritize") {
@@ -902,6 +935,7 @@ async function readShellAsset(file, previous, signal) {
   const cached = await previous?.match(key).catch(() => undefined);
   if (cached && (await verifyResponse(file, cached).catch(() => false)))
     return cached;
+  signal.throwIfAborted();
 
   const url = new URL(key);
   if (!url.search) url.searchParams.set("v", hash.slice(0, 16));
@@ -931,36 +965,33 @@ async function installShell() {
     const previous = previousName && (await caches.open(previousName));
     const entries = [];
     let index = 0;
-    const results = await Promise.allSettled(
+    await Promise.all(
       Array.from({ length: 6 }, async () => {
-        try {
-          while (index < SHELL.assets.length) {
-            signal.throwIfAborted();
-            const file = SHELL.assets[index++];
-            const response = await readShellAsset(file, previous, signal);
-            entries.push({ name: CACHE, url: absoluteUrl(file), response });
-          }
-        } catch (error) {
-          controller.abort(error);
-          throw error;
+        while (index < SHELL.assets.length) {
+          signal.throwIfAborted();
+          const file = SHELL.assets[index++];
+          const response = await readShellAsset(file, previous, signal);
+          entries.push({ name: CACHE, url: absoluteUrl(file), response });
         }
       }),
     );
-    const failed = results.find(({ status }) => status === "rejected");
-    if (failed) throw signal.reason;
     signal.throwIfAborted();
 
     if (RESOURCE_CACHE) {
       // Check the shared cache budget once for the verified shell.
-      if (!(await RESOURCE_CACHE.putBatch(entries)))
+      if (!(await RESOURCE_CACHE.putBatch(entries, { signal })))
         throw Error("Offline cache budget exceeded");
     } else {
       const cache = await caches.open(CACHE);
-      for (const { url, response } of entries) await cache.put(url, response);
+      for (const { url, response } of entries) {
+        signal.throwIfAborted();
+        await cache.put(url, response);
+      }
     }
     signal.throwIfAborted();
     await self.skipWaiting();
   } catch (error) {
+    controller.abort(error);
     // Keep the previous worker and its complete shell active.
     await caches.delete(CACHE).catch(() => {});
     throw error;
@@ -969,10 +1000,20 @@ async function installShell() {
   }
 }
 self.addEventListener("install", (event) => event.waitUntil(installShell()));
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    (async () => {
+async function activateShell() {
+  await self.clients.claim();
+  let timer;
+  let maintenanceExpired = false;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      maintenanceExpired = true;
+      resolve();
+    }, 4000);
+  });
+  try {
+    async function cleanPreviousCaches() {
       const names = await caches.keys().catch(() => []);
+      if (maintenanceExpired) return;
       const previousShell =
         RESOURCES &&
         names
@@ -996,10 +1037,15 @@ self.addEventListener("activate", (event) => {
           )
           .map((name) => caches.delete(name)),
       );
-      await clearLegacyModelPolicy();
-      await self.clients.claim();
-    })(),
-  );
+      if (!maintenanceExpired) await clearLegacyModelPolicy();
+    }
+    await Promise.race([cleanPreviousCaches(), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+self.addEventListener("activate", (event) => {
+  event.waitUntil(activateShell());
 });
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
@@ -1150,6 +1196,10 @@ self.addEventListener("fetch", (event) => {
   const cachedFirst = !navigation && (immutable || PRECACHE.has(url.href));
   const assetType = executableAssetType(url.pathname);
   const optional = !navigation && APP_URLS.has(url.href);
+  const cacheName =
+    optional || (RESOURCES && !navigation && !PRECACHE.has(url.href))
+      ? RUNTIME
+      : CACHE;
   async function network(cache) {
     const response = await fetch(event.request);
     // A static host can return its HTML entry with 200 for a missing asset.
@@ -1158,11 +1208,11 @@ self.addEventListener("fetch", (event) => {
     // Keep the installed entry paired with the assets from the same build.
     if (response.ok && response.type !== "opaque" && !installedPage) {
       try {
-        const saved = await putResource(
-          optional ? RUNTIME : CACHE,
-          event.request.url,
-          response.clone(),
-        );
+        const copy = response.clone();
+        const saved = await putResource(cacheName, event.request.url, copy, {
+          automatic: true,
+        }).catch(() => false);
+        if (!saved) void copy.body?.cancel().catch(() => {});
         // Bound historical content-hash variants of dynamically loaded assets.
         if (saved && versioned && cache)
           for (const request of await cache.keys())
@@ -1182,7 +1232,7 @@ self.addEventListener("fetch", (event) => {
   const response = (async () => {
     let cache, cached;
     try {
-      cache = await caches.open(optional ? RUNTIME : CACHE);
+      cache = await caches.open(cacheName);
       cached = await cache.match(
         installedPage
           ? isEntry
@@ -1191,13 +1241,17 @@ self.addEventListener("fetch", (event) => {
           : event.request,
       );
       if (!matchesAssetType(cached, assetType)) cached = undefined;
+      if (cached) RESOURCE_CACHE?.touch(event.request.url);
     } catch {
       // Private browsing or storage pressure can disable CacheStorage.
     }
     if ((installedPage || cachedFirst) && cached) return cached;
     if (RESOURCES && immutable && !cached) {
       const previous = await caches.match(event.request).catch(() => undefined);
-      if (previous && matchesAssetType(previous, assetType)) return previous;
+      if (previous && matchesAssetType(previous, assetType)) {
+        RESOURCE_CACHE.touch(event.request.url);
+        return previous;
+      }
     }
     if (optional) {
       const installed = await applicationResponse(url.href).catch(

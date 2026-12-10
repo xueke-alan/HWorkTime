@@ -28,30 +28,6 @@ function files(root, directory, matches) {
     .sort();
 }
 
-const goAssets = {
-  worker: "assets/vendor/katago/worker.mjs",
-  model: "assets/vendor/katago/b6c96.onnx",
-  rules: "assets/js/games/go-rules.js",
-  ai: "assets/js/games/go-ai.js",
-  runtime: "assets/vendor/mahjong/ort.wasm.min.mjs",
-  glue: "assets/vendor/mahjong/ort-wasm-simd-threaded.mjs",
-  wasm: "assets/vendor/mahjong/ort-wasm-simd-threaded.wasm",
-};
-const gameEngines = {
-  mahjong: [
-    "mahjong",
-    /^(worker\.mjs|ort.*\.(mjs|wasm)|(?:riichi|fan)\.wasm|(?:kdens[012]|mortal|tanyao)\.onnx)$/,
-  ],
-  aeroplane: ["aeroplane", /^(manifest|model)\.js$/],
-  gomoku: ["rapfi", /^(manifest|worker-source)\.js$|\.(?:wasm|lz4|bin)$/],
-  jungle: ["misty-jungle", /^(manifest|worker-source)\.js$|\.wasm$/],
-  "ultimate-ttt": ["utttai", /^(manifest|worker-source)\.js$|\.(?:wasm|onnx)$/],
-  draughts: ["scan", /^scan_normal\.(?:wasm\.js|wasm|data)$/],
-  chess: ["stockfish", /^stockfish-19-lite-single\.(js|wasm)$/],
-  xiangqi: ["pikafish", /^(manifest|worker)\.js$|\.(?:wasm|nnue)$/],
-  rummikub: ["rummikub", /^worker-source\.js$/],
-};
-
 function pocketCompanionAssets(root) {
   const include = pocketMediaFilter(root);
   const css = pocketDirectory + "/styles.css";
@@ -76,31 +52,30 @@ function pocketCompanionAssets(root) {
       include(name) && (media.ready || name !== css) && !bundled.has(name),
   );
 }
-function extraGameAssets(root, name) {
-  const extra = [];
-  if (name === "hanzi-search") extra.push("assets/fonts/seven-segment.ttf");
-  if (name === "zoo-ranch")
-    extra.push(
-      "assets/fonts/fusion-pixel-12px.woff2",
-      "licenses/fusion-pixel-font.txt",
-      ...files(root, "assets/images/zoo-ranch", (file) =>
-        file.endsWith(".png"),
-      ).filter(
-        (file) => !require("../zoo-ranch/prepare-loot.cjs").strips.has(file),
-      ),
-    );
-  if (name === "pocket-pet")
-    extra.push(
-      ...pocketCompanionAssets(root),
-      "assets/fonts/fusion-pixel-12px.woff2",
-      "licenses/fusion-pixel-font.txt",
-      "licenses/pocket-pet.txt",
-      "licenses/pocket-pet-upstream.txt",
-      "licenses/pocket-pet-terms.txt",
-    );
-  if (name === "mahjong")
-    extra.push(...files(root, "assets/vendor/mahjong/hangzhou", () => true));
-  if (name === "gem-match") {
+
+function kitchenStarters(root, starterIds) {
+  const { edition, picture } = require("./emoji-kitchen.cjs");
+  const info = edition(root);
+  return [
+    info.base + "index.js",
+    ...starterIds(info).map((id) => picture(id, info)),
+  ];
+}
+
+const gameAssetCollections = {
+  "pocket-companion": pocketCompanionAssets,
+  "zoo-ranch-art": (root) =>
+    files(root, "assets/images/zoo-ranch", (file) =>
+      file.endsWith(".png"),
+    ).filter(
+      (file) => !require("../zoo-ranch/prepare-loot.cjs").strips.has(file),
+    ),
+  "hanzi-search-starters": (root) =>
+    kitchenStarters(root, ({ hanziSearch }) => [
+      ...new Set(hanziSearch?.groups.slice(0, hanziSearch.starterCount).flat()),
+    ]),
+  "memory-starters": (root) => kitchenStarters(root, ({ starter }) => starter),
+  "gem-match-art": (root) => {
     const { edition, picture } = require("./emoji-kitchen.cjs");
     const info = edition(root);
     const app = { games: {} };
@@ -111,83 +86,31 @@ function extraGameAssets(root, name) {
       ),
       { WorkTimeApp: app },
     );
-    for (const id of app.games.gemMatchRules.artwork)
-      extra.push(picture(Number(id.slice(3)), info));
-  }
-  if (name === "go")
-    extra.push(
-      ...Object.values(goAssets).filter((file) => file !== goAssets.rules),
+    return app.games.gemMatchRules.artwork.map((id) =>
+      picture(Number(id.slice(3)), info),
     );
-  if (name === "junqi")
-    extra.push(
-      "assets/images/xiangqi/ink-wash.svg",
-      "assets/images/xiangqi/ink-splash.svg",
-    );
-  if (name === "reversi" || name === "junqi")
-    extra.push(
-      ...["win", "draw", "loss"].map(
-        (result) => "assets/images/gomoku/" + result + "-brush.png",
-      ),
-    );
-  if (name === "quoridor")
-    extra.push(
-      "assets/images/gomoku/win-brush.png",
-      "assets/images/gomoku/loss-brush.png",
-    );
-  if (name === "chinese-checkers")
-    extra.push(
-      "assets/images/gomoku/win-brush.png",
-      "assets/images/gomoku/loss-brush.png",
-      "assets/images/xiangqi/ink-wash.svg",
-      "assets/images/xiangqi/ink-splash.svg",
-    );
-  if (name === "memory" || name === "hanzi-search") {
-    const { edition, picture } = require("./emoji-kitchen.cjs");
-    const info = edition(root);
-    const starter =
-      name === "memory"
-        ? info.starter
-        : [
-            ...new Set(
-              info.hanziSearch?.groups
-                .slice(0, info.hanziSearch.starterCount)
-                .flat(),
-            ),
-          ];
-    extra.push(info.base + "index.js", ...starter.map((n) => picture(n, info)));
-  }
-  if (name === "paodekuai" || name === "doudizhu")
-    extra.push("assets/vendor/douzero/worker.mjs");
-  if (name === "doudizhu")
-    extra.push(
-      ...files(root, "assets/vendor/douzero", (file) => file.endsWith(".onnx")),
-      ...files(root, "assets/vendor/mahjong", (file) =>
-        /^ort.*\.(wasm|mjs)$/.test(file),
-      ),
-    );
-  const engine = gameEngines[name];
-  if (engine)
-    extra.push(
-      ...files(root, "assets/vendor/" + engine[0], (file) =>
-        engine[1].test(file),
-      ),
-    );
-  if (name === "xiangqi" || name === "gomoku")
-    extra.push(
-      ...files(root, "assets/images/" + name, (file) =>
-        /-brush\.png$/.test(file),
-      ),
-    );
-  if (name === "jungle") extra.push("assets/js/games/jungle-resources.js");
-  return extra;
+  },
+};
+const manifest = require("../../src/games/manifest.json");
+const definitions = require("../../src/features/manifest.json");
+
+function extraGameAssets(root, name) {
+  const id = name.startsWith("game-") ? name : "game-" + name;
+  const { offline, rules, engine } = manifest[id];
+  return [
+    ...offline.flatMap((asset) =>
+      typeof asset === "string"
+        ? [asset]
+        : gameAssetCollections[asset.collection](root),
+    ),
+    ...(engine?.worker ? [engine.worker.entry] : []),
+    ...Object.values(engine?.assets ?? {}).filter(
+      (file) => !rules.includes(file),
+    ),
+  ];
 }
 
-const definitions = require("../../src/features/manifest.json");
-const gameViews = new Map(
-  Object.values(definitions)
-    .filter(({ gameId }) => gameId)
-    .map((entry) => [entry.gameId, entry]),
-);
+const gameStyle = (game) => game.style ?? definitions[game.feature]?.style;
 
 function featureAssets(entry) {
   return [
@@ -199,19 +122,6 @@ function featureAssets(entry) {
   ];
 }
 function offlineResources(root) {
-  let games;
-  vm.runInNewContext(
-    fs.readFileSync(path.join(root, "assets/js/games/catalog.js"), "utf8"),
-    {
-      WorkTimeApp: {
-        games: {
-          define: (entries) => {
-            games = entries;
-          },
-        },
-      },
-    },
-  );
   const menu = definitions["game-menu"];
   const session = definitions["game-session"];
   return [
@@ -236,29 +146,32 @@ function offlineResources(root) {
             : []),
         ],
       })),
-    ...games.map(
-      ({ id, nameKey, development, rules, source, play, style, offline }) => {
-        const gameView = gameViews.get(id) ?? session;
-        return {
-          id,
-          nameKey,
-          development,
-          views: [menu.view, gameView.view],
-          assets: [
-            ...new Set([
-              ...featureAssets(menu),
-              ...featureAssets(gameView),
-              ...rules,
-              play || source,
-              style,
-              ...(id === "game-pocket-pet"
-                ? extraGameAssets(root, "pocket-pet")
-                : offline),
-            ]),
-          ],
-        };
-      },
-    ),
+    ...Object.entries(manifest).map(([id, game]) => {
+      const { nameKey, development, feature, rules, source, play } = game;
+      const gameView = definitions[feature] ?? session;
+      return {
+        id,
+        nameKey,
+        development,
+        views: [menu.view, gameView.view],
+        assets: [
+          ...new Set([
+            ...featureAssets(menu),
+            ...featureAssets(gameView),
+            ...rules,
+            play || source,
+            gameStyle(game),
+            ...extraGameAssets(root, id),
+          ]),
+        ],
+      };
+    }),
   ];
 }
-module.exports = { extraGameAssets, localeAssets, offlineResources, goAssets };
+module.exports = {
+  extraGameAssets,
+  gameAssetCollections,
+  gameStyle,
+  localeAssets,
+  offlineResources,
+};

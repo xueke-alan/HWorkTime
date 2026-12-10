@@ -2,9 +2,6 @@
 
 WorkTimeApp.games.register({
   id: "game-ultimate-ttt",
-  nameKey: "games.uttt.name",
-  descriptionKey: "games.uttt.description",
-  icon: "game-ultimate-ttt",
   create({ container, signal }) {
     const G = WorkTimeApp.games,
       R = G.ultimateTttRules;

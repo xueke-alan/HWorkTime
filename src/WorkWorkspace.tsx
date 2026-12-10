@@ -5,7 +5,7 @@ import CalendarPanel from "./workspace/CalendarPanel";
 import SummarySidebar from "./workspace/SummarySidebar";
 import WorkEditor from "./workspace/WorkEditor";
 import WorkspaceDialogs from "./workspace/WorkspaceDialogs";
-import TopPets from "./workspace/top-pets/TopPets";
+import TopPets from "./workspace/top-pets/TopPetsSlot";
 import "./styles/workspace.css";
 import "./styles/sidebar-layout.css";
 const menubar = <WorkspaceMenubar />;

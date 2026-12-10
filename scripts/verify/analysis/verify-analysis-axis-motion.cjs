@@ -4,7 +4,6 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const acorn = require("acorn");
 const { DOMParser, XMLSerializer } = require(
   require.resolve("@xmldom/xmldom", { paths: [require.resolve("epubjs")] }),
 );
@@ -184,31 +183,10 @@ const app = {
 };
 const preference = { matches: false };
 const realm = vm.createContext({ WorkTimeApp: app });
-for (const [file, runtime, name] of [
-  ["analysis-graphics", "application", "createAnalysisGraphics"],
-  ["analysis-renderer", "agenda", "createAnalysisRenderer"],
-]) {
-  let source = read(`assets/js/ui/${file}.js`);
-  if (process.argv.includes("--published")) {
-    const bundle = read(`_site/assets/js/ui/${runtime}-runtime.min.js`);
-    source = null;
-    function visit(node) {
-      if (!node || typeof node !== "object") return;
-      if (
-        node.type === "AssignmentExpression" &&
-        node.left?.property?.name === name
-      )
-        source = bundle.slice(node.start, node.end);
-      for (const value of Object.values(node)) {
-        if (Array.isArray(value)) value.forEach(visit);
-        else if (value && typeof value === "object") visit(value);
-      }
-    }
-    visit(acorn.parse(bundle, { ecmaVersion: "latest" }));
-    assert(source, `Published runtime contains ${name}`);
-  }
-  vm.runInContext(source, realm);
-}
+const sources = process.argv.includes("--published")
+  ? ["_site/assets/js/ui/analysis-runtime.min.js"]
+  : ["assets/js/ui/analysis-graphics.js", "assets/js/ui/analysis-renderer.js"];
+for (const file of sources) vm.runInContext(read(file), realm);
 const graphics = app.ui.createAnalysisGraphics({
   escape: String,
   t: String,

@@ -46,7 +46,10 @@
     "locale": "games",
     "style": "assets/css/game-menu.css",
     "runtime": "assets/js/ui/games-panel-runtime.min.js",
-    "scripts": ["assets/js/controllers/workspace-expansion.js", "assets/js/games/catalog.js"],
+    "scripts": [
+      "assets/js/controllers/workspace-expansion.js",
+      "assets/js/games/catalog.js"
+    ],
     "offline": [
       "assets/vendor/rive-trophy/bronze.riv",
       "assets/vendor/rive-trophy/silver.riv",
@@ -70,7 +73,6 @@
     "styleBefore": true
   },
   "zoo-ranch": {
-    "gameId": "game-zoo-ranch",
     "view": "src/games/zoo-ranch/entry.tsx",
     "locale": "games",
     "style": "assets/css/zoo-ranch.css"

@@ -229,7 +229,9 @@ for (const file of [
     "batch",
     "statistics",
   ].map((name) => "assets/js/domain/" + name + ".js"),
+  "assets/js/ui/calendar-lunar.js",
   "assets/js/year-view.js",
+  "assets/js/ui/year-renderer.js",
   "assets/js/ui/calendar.js",
 ])
   vm.runInContext(read(file), realm);
@@ -329,16 +331,19 @@ const calendarOptions = {
 };
 app.ui.hourMinuteParts ??= (minutes) => ({ text: String(minutes) });
 const calendar = app.ui.createCalendar(calendarOptions);
-// Startup prepares actual data and the independent year page synchronously.
+// The default month renders before an annual renderer exists.
 const importTimingBoundaries = [];
-calendar.renderCalendar(false, {
-  startTiming(phase) {
-    importTimingBoundaries.push([phase, "start", monthWrites, dataBuilds]);
-    return () => {
-      importTimingBoundaries.push([phase, "end", monthWrites, dataBuilds]);
-    };
-  },
-});
+function startTiming(phase) {
+  importTimingBoundaries.push([phase, "start", monthWrites, dataBuilds]);
+  return () => {
+    importTimingBoundaries.push([phase, "end", monthWrites, dataBuilds]);
+  };
+}
+calendar.renderCalendar(false, { startTiming });
+assert.equal(snapshot, null);
+assert.equal(dataBuilds, 0);
+calendar.enableYear();
+calendar.prepareYearEntry(startTiming);
 assert.deepEqual(importTimingBoundaries, [
   ["monthData", "start", 0, 0],
   ["monthData", "end", 0, 0],
@@ -1132,6 +1137,7 @@ console.log(
 
 async function verifyImportDeletionFade() {
   const fadeCalendar = app.ui.createCalendar(calendarOptions);
+  fadeCalendar.enableYear();
   view.month = "2026-12";
   view.selected = "2026-12-01";
   view.batchMode = view.yearMode = view.analysisMode = false;

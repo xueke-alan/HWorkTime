@@ -1,6 +1,6 @@
 "use strict";
 WorkTimeApp.games.pocketPetRules = (() => {
-  const key = "worktime.games.tamaweb.v1";
+  const saveKey = () => WorkTimeApp.services.gameArchive.keys["game-tamaweb"];
   const fields = new Set([
     "pet",
     "settings",
@@ -122,7 +122,7 @@ WorkTimeApp.games.pocketPetRules = (() => {
     let browserText = null;
     let browserAvailable = true;
     try {
-      browserText = storage.getItem(key);
+      browserText = storage.getItem(saveKey());
     } catch (error) {
       if (!disk) throw error;
       browserAvailable = false;
@@ -141,5 +141,12 @@ WorkTimeApp.games.pocketPetRules = (() => {
       data: (fromFolder ? folder : browser) || {},
     };
   }
-  return { key, restore, legacy, readSave };
+  return {
+    get key() {
+      return saveKey();
+    },
+    restore,
+    legacy,
+    readSave,
+  };
 })();

@@ -124,10 +124,13 @@ export function LevelPicker({
           Number.parseFloat(style.getPropertyValue("--level-picker-grid-gap")),
         );
       const value = width ? width + "px" : "";
-      if (main.style.getPropertyValue("--level-picker-content-width") === value)
-        return;
-      if (value) main.style.setProperty("--level-picker-content-width", value);
-      else main.style.removeProperty("--level-picker-content-width");
+      const property = "--level-picker-content-width";
+      if (entries.style.getPropertyValue(property) === value) return;
+      // The outgoing pane keeps the measured width when it is cloned.
+      for (const node of [main, entries]) {
+        if (value) node.style.setProperty(property, value);
+        else node.style.removeProperty(property);
+      }
     };
     sync();
     if (typeof ResizeObserver === "undefined") return;
@@ -531,6 +534,11 @@ export function LevelPicker({
                       })
                     : copy("settingsHint")}
                 </p>
+                {selectedCategory?.summary && (
+                  <p className="game-level-picker-category-summary">
+                    {selectedCategory.summary}
+                  </p>
+                )}
               </div>
             )}
             {sections.map((section) => (

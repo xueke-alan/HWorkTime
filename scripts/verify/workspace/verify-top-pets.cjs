@@ -1,4 +1,5 @@
 "use strict";
+const { readWorkspaceCss } = require("../../lib/vite-entry-css.cjs");
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -668,13 +669,13 @@ for (const [type, { colors, next, special, start }] of Object.entries(
       sources.push(url);
     }
   }
-  const canvas = {
+  const canvas = Object.assign(new EventTarget(), {
     ownerDocument: { defaultView: { Image: TestImage } },
     getContext: () => ({
       clearRect() {},
       drawImage: (...args) => calls.push(args),
     }),
-  };
+  });
   paintPetSprite(canvas, walk);
   paintPetSprite(canvas, walk);
   paintPetSprite(canvas, catFrame("walk", walkDelays[0]));
@@ -694,6 +695,9 @@ for (const [type, { colors, next, special, start }] of Object.entries(
     walk.size,
     walk.size,
   ]);
+  canvas.dispatchEvent(new Event("contextrestored"));
+  paintPetSprite(canvas, catFrame("walk", walkDelays[0]));
+  assert.equal(calls.length, 3, "a restored canvas repaints the same frame");
 }
 
 {
@@ -705,7 +709,7 @@ for (const [type, { colors, next, special, start }] of Object.entries(
     naturalWidth = walk.size * 8;
     naturalHeight = walk.size * 16;
   }
-  const canvas = {
+  const canvas = Object.assign(new EventTarget(), {
     style: {},
     ownerDocument: { defaultView: { Image: Atlas } },
     getContext: () => ({ drawImage: (...args) => draws.push(args) }),
@@ -730,7 +734,7 @@ for (const [type, { colors, next, special, start }] of Object.entries(
       tracks.push(track);
       return track;
     },
-  };
+  });
   const present = (pose, elapsed, displaySize = 36) =>
     presentPetSprite(
       canvas,
@@ -793,6 +797,12 @@ for (const [type, { colors, next, special, start }] of Object.entries(
   assert.equal(tracks.at(-1).options.iterations, 1);
   assert(resizedWalk.cancelled);
   assert.equal(draws.length, 1, "Changing poses reuses the uploaded atlas");
+  const groom = tracks.at(-1);
+  canvas.dispatchEvent(new Event("contextrestored"));
+  assert.equal(present("groom", 16), true);
+  assert(groom.cancelled);
+  assert.equal(tracks.at(-1).currentTime, 16);
+  assert.equal(draws.length, 2, "a restored canvas uploads the atlas again");
 }
 
 const rails = {
@@ -2249,12 +2259,27 @@ if (published) {
   const manifest = JSON.parse(
     fs.readFileSync(path.join(workspace, ".vite/manifest.json"), "utf8"),
   );
-  const entry = "src/workspace-entry.ts";
-  const bundle = [entry, ...(manifest[entry].imports ?? [])]
-    .map((id) =>
-      fs.readFileSync(path.join(workspace, manifest[id].file), "utf8"),
-    )
-    .join("\n");
+  function bundleFrom(entry) {
+    const files = new Set();
+    function visit(id) {
+      const chunk = manifest[id];
+      if (files.has(chunk.file)) return;
+      files.add(chunk.file);
+      for (const dependency of chunk.imports ?? []) visit(dependency);
+    }
+    visit(entry);
+    return [...files]
+      .map((file) => fs.readFileSync(path.join(workspace, file), "utf8"))
+      .join("\n");
+  }
+  const startup = bundleFrom("src/workspace-entry.ts");
+  const overlay = "src/workspace/top-pets/TopPets.tsx";
+  assert(manifest[overlay].isDynamicEntry);
+  assert(
+    !startup.includes("top-pets-layer") && !startup.includes("planPatrol"),
+  );
+  assert.match(startup, /worktime-zoo-ranch/);
+  const bundle = startup + "\n" + bundleFrom(overlay);
   assert.match(bundle, /top-pets-layer/);
   assert.match(bundle, /planPatrol/);
   assert.match(bundle, /assignBallChaser/);
@@ -2324,10 +2349,7 @@ if (published) {
     sprite,
     /onPointerEnter|onPointerDown|onContextMenu|\.greet\(/,
   );
-  const styles = fs.readFileSync(
-    path.join(workspace, manifest["style.css"].file),
-    "utf8",
-  );
+  const styles = readWorkspaceCss(workspace);
   assertOverlayStyles(styles);
   assertSpriteStyles(styles);
   assert.doesNotMatch(styles, /top-pets-present/);
@@ -3579,6 +3601,41 @@ async function verifyControls() {
     assert.equal(liveScene.sideOf(third.id), "left");
 
     setBox(right, rightHeader);
+    await act(() => {
+      frames();
+      liveScene.joinPatrol(third.id, "right", 1660, false, 1, measured);
+      frames();
+    });
+    await setExpanded(true);
+    await finishFades();
+    setBox(right, { ...rightHeader, right: rightHeader.left });
+    await setExpanded(false);
+    await startStagedFade([cat(), dog()]);
+    await finishFades();
+    await act(() => {
+      for (let i = 0; i < 1200 && fox().hidden; i++) frames();
+    });
+    assert(
+      !fox().hidden,
+      "returning from a game recovers a pet on a lost rail",
+    );
+    await finishFades();
+    await waitForPatrol();
+    assert.equal(liveScene.sideOf(third.id), "left");
+    setBox(right, rightHeader);
+
+    await act(() => {
+      liveScene.joinPatrol(third.id, "left", 210, true, 1, measured);
+      setBox(panel, { ...leftPanelBox, top: 0 });
+      frames();
+    });
+    assert.equal(measured.left.upper, undefined);
+    assert(
+      !fox().hidden,
+      "a pet leaves an upper rail that is above the screen",
+    );
+    setBox(panel, leftPanelBox);
+
     const reward = (id, position) => ({
       id,
       animal: pair[0].id,

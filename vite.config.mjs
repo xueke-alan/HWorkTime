@@ -9,13 +9,14 @@ const { livePreview } = createRequire(import.meta.url)(
 export default defineConfig({
   base: "./",
   appType: "mpa",
+  assetsInclude: ["**/*.xlsx"],
   plugins: [react(), livePreview()],
   build: {
     outDir: "dist/workspace",
     manifest: true,
     minify: "terser",
     terserOptions: { ecma: 2022, compress: { passes: 2 } },
-    cssCodeSplit: false,
+    cssCodeSplit: true,
     rollupOptions: {
       preserveEntrySignatures: "strict",
       input: {

@@ -1,11 +1,11 @@
 import { useLayoutEffect } from "react";
-import AnalysisMetrics from "../analysis/AnalysisMetrics";
-import AnalysisHover from "../analysis/AnalysisHover";
+import { useAnalysisView } from "../analysis/load";
 import CalendarGrid from "./CalendarGrid";
 import CalendarSourceHint from "./CalendarSourceHint";
-import YearCalendar from "./YearCalendar";
+import YearCalendar from "./YearCalendarSlot";
 
 export default function CalendarPanel() {
+  const { view } = useAnalysisView();
   useLayoutEffect(() => {
     const observer = new ResizeObserver((entries) => {
       // Desktop tracks size themselves; the cached height is only needed when
@@ -36,7 +36,7 @@ export default function CalendarPanel() {
               aria-label="本月作息"
               hidden
             >
-              <AnalysisMetrics />
+              {view && <view.AnalysisMetrics />}
               <div id="analysisDetails">
                 <div
                   id="analysisChart"
@@ -50,7 +50,7 @@ export default function CalendarPanel() {
                     id="analysisPlot"
                     className="analysis-plot-viewport"
                   ></div>
-                  <AnalysisHover />
+                  {view && <view.AnalysisHover />}
                 </div>
                 <div className="analysis-legends">
                   <span

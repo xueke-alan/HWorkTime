@@ -9,7 +9,7 @@ const root = path.resolve(__dirname, "../../..");
 const site = path.join(root, "_site");
 const read = (file) => fs.readFileSync(path.join(site, file), "utf8");
 const levelNames =
-  "sudoku nonogram sokoban ball-sort screw-sort bubble-shooter zuma garden tank klotski lights-out xiangqi gomoku draughts billiards hanzi-search".split(
+  "sudoku nonogram queens shikaku sokoban ball-sort screw-sort bubble-shooter zuma garden tank klotski lights-out xiangqi gomoku draughts billiards hanzi-search".split(
     " ",
   );
 const setupNames =

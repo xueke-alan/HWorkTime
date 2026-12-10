@@ -33,13 +33,10 @@ WorkTimeApp.games.snakePath = function (
 };
 WorkTimeApp.games.register({
   id: "game-snake",
-  nameKey: "games.snake.name",
-  descriptionKey: "games.snake.description",
-  icon: "game-snake",
   create({ container, signal }) {
     const gameStorage = WorkTimeApp.services.gameArchive.session();
     const rules = WorkTimeApp.games.snakeRules;
-    const key = "worktime.games.snake.v1";
+    const key = WorkTimeApp.services.gameArchive.keys["game-snake"];
     const t = (name, params) =>
       WorkTimeApp.i18n.t("games.snake." + name, params);
     let state = rules.create(),

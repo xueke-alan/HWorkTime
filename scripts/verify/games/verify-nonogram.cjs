@@ -4,7 +4,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { offlineResources } = require("../../lib/offline-resources.cjs");
-const root = path.resolve(process.argv[2] || path.join(__dirname, "../../.."));
+const workspace = path.resolve(__dirname, "../../..");
+const root = process.argv.includes("--published")
+  ? path.join(workspace, "_site")
+  : path.resolve(process.argv[2] || workspace);
 const app = { data: {}, services: {} };
 const context = vm.createContext({ WorkTimeApp: app });
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
@@ -13,21 +16,61 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 const id = "game-nonogram";
 load("assets/js/games/registry.js");
 load("assets/js/games/catalog.js");
-const entries = app.games.resources();
 const entry = app.games.get(id);
-assert.equal(
-  entries[entries.findIndex((g) => g.id === id) - 1].id,
-  "game-sudoku",
-);
-assert.ok(entry.lazy);
+assert.ok(entry?.lazy);
 const offline = offlineResources(root).find((game) => game.id === id);
 for (const asset of [...entry.rules, entry.source, entry.style]) {
   assert.ok(offline.assets.includes(asset));
   assert.ok(read(asset).length);
 }
+load("assets/js/games/archive-adapters.js");
+load("assets/js/services/game-archive.js");
+const archive = app.services.gameArchive;
+const archiveKey = archive.keys[id];
+const trophyTiers = [
+  ["bronze", 25],
+  ["silver", 28],
+  ["gold", 30],
+];
+const completeSize = (size, elapsed = 0) =>
+  Object.fromEntries(
+    entry.levelIdsBySize[size].map((level) => [level, elapsed]),
+  );
+const makeOwner = (raw = new Map()) =>
+  archive.create(() => ({
+    getItem: (k) => raw.get(k) ?? null,
+    setItem: (k, v) => raw.set(k, v),
+    removeItem: (k) => raw.delete(k),
+  }));
+const unlocked = (owner) =>
+  plain(
+    owner
+      .achievements(id)
+      .filter((trophy) => trophy.unlocked)
+      .map(({ tier }) => tier),
+  );
+const legacySilver = makeOwner(
+  new Map([
+    [
+      archiveKey,
+      JSON.stringify({
+        version: 1,
+        size: 28,
+        current: null,
+        drafts: {},
+        completed: completeSize(28),
+      }),
+    ],
+  ]),
+);
+assert.equal(app.data.nonogram, undefined);
+assert.deepEqual(
+  unlocked(legacySilver),
+  ["silver"],
+  "menu restores trophies before loading the game",
+);
 entry.rules.forEach(load);
 load(entry.source);
-load("assets/js/services/game-archive.js");
 const levels = app.data.nonogram;
 const rules = app.games.nonogramRules;
 const art = app.games.nonogramArt;
@@ -67,6 +110,7 @@ const counts = [
   [15, 30],
   [20, 30],
   [25, 30],
+  [28, 30],
   [30, 30],
 ];
 assert.equal(new Set(levels.map((level) => level.id)).size, levels.length);
@@ -82,6 +126,13 @@ assert.deepEqual(
   plain(levels.map((level) => level.rows.length)),
   counts.flatMap(([size, count]) => Array(count).fill(size)),
 );
+for (const [size] of counts)
+  assert.deepEqual(
+    plain(entry.levelIdsBySize[size]),
+    plain(
+      levels.filter((level) => level.rows.length === size).map(({ id }) => id),
+    ),
+  );
 assert.ok(read("index.html").includes('id="icon-game-nonogram"'));
 
 // Only retain placements consistent with known cells. A cell is deduced when
@@ -144,12 +195,22 @@ function deduce(n, clues) {
   return { cells, rounds, initialKnown };
 }
 const advancedDifficulty = [];
+const newGroupDifficulty = [];
 for (const level of levels) {
   const n = level.rows.length;
   assert.ok(level.rows.every((row) => row.length === n && /^[.#]+$/.test(row)));
   const answer = [...level.rows.join("")].map((char) => Number(char === "#"));
   const deduction = deduce(n, rules.clues(level));
   assert.deepEqual(deduction.cells, answer, level.id);
+  if (n === 28 || n === 30) {
+    const enlarged = level.rows.every((row, r) =>
+      [...row].every(
+        (cell, c) => cell === level.rows[r - (r % 2)][c - (c % 2)],
+      ),
+    );
+    assert.ok(!enlarged, level.id + ` must be native ${n}×${n} pixel art`);
+  }
+  if (n === 28) newGroupDifficulty.push(deduction.rounds);
   if (n === 30) {
     // Editorial bounds for this group, measured with the same solver for all
     // pictures. These are dependency rounds, not a prediction of human time.
@@ -166,12 +227,6 @@ for (const level of levels) {
         lines.filter((line) => !line.includes("#")).length <= 6,
         level.id,
       );
-    const enlarged = level.rows.every((row, r) =>
-      [...row].every(
-        (cell, c) => cell === level.rows[r - (r % 2)][c - (c % 2)],
-      ),
-    );
-    assert.ok(!enlarged, level.id + " must be native 30×30 pixel art");
     advancedDifficulty.push(deduction.rounds);
   }
   assert.ok(rules.won(level, answer));
@@ -180,27 +235,71 @@ for (const level of levels) {
   withCrosses[answer.indexOf(0)] = 1;
   assert.ok(!rules.won(level, withCrosses));
 }
+function solvedDraft(id, elapsed) {
+  const level = levels.find((level) => level.id === id);
+  return {
+    elapsed,
+    cells: [...level.rows.join("")].map((pixel) => Number(pixel === "#")),
+  };
+}
 // Replaced pictures cannot inherit old marks or best times. Earlier puzzles
 // and drafts for the new pictures must survive both migration and reloading.
 const legacy = {
-  ...rules.fresh(),
+  version: 1,
   size: 30,
   current: "level301",
   drafts: {
-    heart: rules.newDraft(levels[0]),
+    heart: solvedDraft("heart", 7000),
+    umbrella: solvedDraft("umbrella", 4000),
     level301: { elapsed: 1234, cells: Array(900).fill(1) },
     level330: { elapsed: 2000, cells: Array(900).fill(0) },
-    mandala: rules.newDraft(levels.find((level) => level.id === "mandala")),
+    mandala: {
+      ...rules.newDraft(levels.find((level) => level.id === "mandala")),
+      elapsed: 9000,
+    },
   },
-  completed: { heart: 3000, level301: 1000, level330: 1500, mandala: 5000 },
+  completed: {
+    heart: 3000,
+    umbrella: 4000,
+    level301: 1000,
+    level330: 1500,
+    mandala: 5000,
+  },
 };
 const migrated = rules.restore(legacy);
 assert.ok(migrated);
 assert.equal(migrated.current, null);
 assert.equal(migrated.size, 30);
-assert.deepEqual(Object.keys(migrated.drafts), ["heart", "mandala"]);
-assert.deepEqual(plain(migrated.completed), { heart: 3000, mandala: 5000 });
+assert.deepEqual(Object.keys(migrated.drafts), [
+  "heart",
+  "umbrella",
+  "mandala",
+]);
+assert.deepEqual(plain(migrated.completed), {
+  heart: 3000,
+  umbrella: 4000,
+  mandala: 5000,
+});
+assert.deepEqual(plain(migrated.completionStats), {
+  heart: { count: 2, totalElapsed: 10000 },
+  umbrella: { count: 1, totalElapsed: 4000 },
+  mandala: { count: 1, totalElapsed: 5000 },
+});
 assert.deepEqual(plain(rules.restore(migrated)), plain(migrated));
+assert.deepEqual(
+  plain(
+    rules.restore({
+      ...legacy,
+      completionStats: { heart: { count: 1, totalElapsed: 7000 } },
+    }),
+  ),
+  plain(migrated),
+);
+rules.recordCompletion(migrated, "heart", 8000);
+assert.deepEqual(plain(rules.restore(migrated).completionStats.heart), {
+  count: 3,
+  totalElapsed: 18000,
+});
 assert.equal(rules.restore({ ...legacy, current: "level331" }), null);
 assert.equal(rules.restore({ ...legacy, size: 25 }), null);
 assert.equal(
@@ -211,6 +310,9 @@ assert.equal(
   null,
 );
 assert.equal(rules.restore({ ...legacy, completed: { level301: -1 } }), null);
+console.log(
+  `30 native 28×28 pictures: ${Math.min(...newGroupDifficulty)}–${Math.max(...newGroupDifficulty)} synchronous deduction rounds.`,
+);
 console.log(
   `30 native 30×30 pictures: ${Math.min(...advancedDifficulty)}–${Math.max(...advancedDifficulty)} synchronous deduction rounds; legacy progress migrated selectively.`,
 );
@@ -229,13 +331,17 @@ for (const lang of ["zh-CN", "en", "zh-TW", "zh-HK", "ja", "ko"]) {
   load("assets/js/locales/runtime/" + lang + ".js");
   load("assets/js/locales/runtime/games/" + lang + ".js");
   app.i18n = { locale: lang, t: (key) => app.data.locales[lang][key] };
-  const ids = app.games.list().map((game) => game.id);
+  const ids = app.games
+    .list()
+    .map((game) => game.id)
+    .filter((gameId) => gameId !== "game-shikaku");
   assert.equal(Math.abs(ids.indexOf(id) - ids.indexOf("game-sudoku")), 1);
   for (const key of [
     "name",
     "description",
     "tutorial",
     "cell",
+    "average",
     ...levels.map((level) => level.id),
   ])
     assert.ok(
@@ -246,15 +352,53 @@ for (const lang of ["zh-CN", "en", "zh-TW", "zh-HK", "ja", "ko"]) {
     app.data.locales[lang]["games.nonogram.description"],
     new RegExp(`\\b${levels.length}\\b`),
   );
+  for (const [tier, size] of trophyTiers) {
+    const key = "games.nonogram.trophy" + tier[0].toUpperCase() + tier.slice(1);
+    assert.ok(app.i18n.t(key)?.includes(`${size}×${size}`), lang + " " + key);
+  }
 }
 async function verifyArchive() {
-  const archive = app.services.gameArchive;
-  const raw = new Map();
-  const owner = archive.create(() => ({
-    getItem: (k) => raw.get(k) ?? null,
-    setItem: (k, v) => raw.set(k, v),
-    removeItem: (k) => raw.delete(k),
-  }));
+  for (const [tier, size] of trophyTiers) {
+    const owner = makeOwner();
+    const storage = owner.session();
+    const write = (save) =>
+      plain(storage.setItem(archiveKey, JSON.stringify(save)));
+    const save = rules.fresh();
+    save.completed = { ...completeSize(20), ...completeSize(size) };
+    const [finalLevel] = entry.levelIdsBySize[size];
+    delete save.completed[finalLevel];
+    save.drafts[finalLevel] = solvedDraft(finalLevel, 100);
+    assert.deepEqual(write(save), []);
+    assert.deepEqual(unlocked(owner), []);
+    save.completed[finalLevel] = 100;
+    assert.deepEqual(plain(archive.normalize(id, save).achievements), [tier]);
+    assert.deepEqual(write(save), [tier]);
+    assert.deepEqual(unlocked(owner), [tier]);
+    assert.deepEqual(write(save), []);
+    const award = owner.achievements(id).find((entry) => entry.tier === tier);
+    assert.ok(award.earnedAt > 0);
+    const restored = makeOwner();
+    await restored.replace(owner.snapshot(), async () => ({ persisted: true }));
+    assert.deepEqual(
+      plain(restored.achievements(id)),
+      plain(owner.achievements(id)),
+    );
+  }
+  const completed = completeSize(30, 10000);
+  delete completed.mandala;
+  const [, oldLevel] = entry.levelIdsBySize[30];
+  const owner = makeOwner(
+    new Map([
+      [
+        archiveKey,
+        JSON.stringify({
+          ...rules.fresh(),
+          completed,
+          drafts: { [oldLevel]: solvedDraft(oldLevel, 71000) },
+        }),
+      ],
+    ]),
+  );
   const session = require("./nonogram-session.cjs");
   session(app, context, owner);
   const exported = owner.snapshot();
@@ -262,23 +406,32 @@ async function verifyArchive() {
   assert.ok(value.drafts.heart && value.drafts.umbrella);
   assert.equal(value.drafts.sundial.cells[0], 2);
   assert.ok(value.completed.heart > 0);
+  assert.deepEqual(plain(value.completionStats.heart), {
+    count: 2,
+    totalElapsed: 10000,
+  });
   assert.equal(value.current, "dragonfly");
   assert.equal(value.drafts.dragonfly.cells.length, 625);
   assert.ok(value.completed.octopus > 0);
+  assert.ok(value.completed.watermelonSlice > 0);
+  assert.equal(value.drafts.cassetteTape.cells.length, 784);
+  assert.equal(value.drafts.cassetteTape.cells[783], 2);
   assert.ok(value.completed.mandala > 0);
+  assert.deepEqual(plain(value.achievements), ["gold"]);
   await owner.replace(exported, async () => ({ persisted: true }));
   assert.deepEqual(plain(owner.snapshot().games), plain(exported.games));
-  assert.equal(owner.progressSummary(id).value, 3);
+  assert.equal(owner.progressSummary(id).value, 33);
   for (const invalid of [
     { ...value, current: "missing" },
     { ...value, size: 99 },
     { ...value, completed: { heart: -1 } },
+    { ...value, completionStats: { heart: { count: 0, totalElapsed: 0 } } },
     { ...value, drafts: { heart: { elapsed: 0, cells: [5] } } },
   ])
     assert.throws(() => archive.normalize(id, invalid));
 }
 verifyArchive().then(() =>
   console.log(
-    `Verified ${levels.length} deduction-solvable, multicolor nonograms, reference clues, six languages, reveal lifecycle, session input, timing and archive round-trip.`,
+    `Verified ${levels.length} deduction-solvable, multicolor nonograms, six languages, reveal lifecycle, session input, trophy unlocks and archive round-trip.`,
   ),
 );

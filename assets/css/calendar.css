@@ -1817,6 +1817,7 @@ body .month-controls .month-title:hover {
 body .month-controls .month-title:focus-visible {
   outline: 0;
 }
+/* deferred: calendar-year */
 body .workspace .year-calendar {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -2034,6 +2035,7 @@ body .calendar-footer .year-legend {
   overflow-x: auto;
   overflow-y: hidden;
 }
+/* end-deferred */
 body .calendar-footer :is(.calendar-foot, .year-legend) {
   transition:
     opacity 180ms ease-out,
@@ -2045,6 +2047,7 @@ body .calendar-footer :is(.calendar-foot, .year-legend).is-inactive {
   pointer-events: none;
   transition-delay: 0s, 180ms;
 }
+/* deferred: calendar-year */
 /* Native page fades own the footer opacity. Preparation retains the old
    content; the zero base is needed only while its outgoing fill is released. */
 body
@@ -2115,6 +2118,7 @@ body button.year-day:hover:not(:disabled) {
   );
   filter: none;
 }
+/* end-deferred */
 /* One semantic date control owns its colour, number and optional notes.
    Both display modes share the same grid and never insert overlay grids. */
 .year-page {
@@ -2125,6 +2129,7 @@ body button.year-day:hover:not(:disabled) {
   min-width: 0;
   min-height: 0;
 }
+/* deferred: calendar-year */
 .year-calendar {
   flex: 1;
   min-height: 0;
@@ -2431,6 +2436,7 @@ body .calendar-footer .year-scale > .year-min {
 body .calendar-footer .year-scale > .year-max {
   justify-content: flex-start;
 }
+/* end-deferred */
 body .month-controls .month-title {
   width: var(--month-title-width);
 }
@@ -2575,9 +2581,11 @@ body .calendar .worktime-corner > svg {
   width: 100%;
   height: 100%;
 }
+/* deferred: batch-view */
 body .calendar.is-batch-editing .worktime-corner {
   opacity: 0;
 }
+/* end-deferred */
 body .calendar .payday-icon {
   --date-marker-background: #efd5ce;
   display: block;
@@ -2663,6 +2671,7 @@ body .calendar .day-date .daynum-text .summary-number-column {
     flex-wrap: wrap;
   }
 }
+/* deferred: calendar-year */
 /* Calendar density follows the viewport without querying its own flex/grid
    ancestor or cascading measured heights through hundreds of date controls. */
 @media (min-width: 1151px) {
@@ -2738,6 +2747,7 @@ body .calendar .day-date .daynum-text .summary-number-column {
     background: currentColor;
   }
 }
+/* end-deferred */
 .calendar
   .day
   :is(
@@ -2830,11 +2840,13 @@ body .calendar .day-date .daynum-text .summary-number-column {
   outline: none;
   background: color-mix(in srgb, var(--ui-accent) 12%, var(--ui-surface));
 }
+/* deferred: batch-view */
 .calendar.is-batch-editing
   .day
   > :is(.calendar-weather-icon, .calendar-weather-outgoing) img {
   opacity: 0;
 }
+/* end-deferred */
 /* Soft holiday scenery and motifs extend beneath text and weather. */
 .calendar .day[data-holiday]:not([data-holiday="国庆"], .full-leave)::after {
   content: "";
@@ -2947,6 +2959,7 @@ body .calendar .day[data-festival] .daykind {
   font-weight: 700;
 }
 
+/* deferred: batch-view */
 body
   .calendar.is-batch-editing
   > .day:is(.batch-eligible, .batch-has-time):not(.batchselected) {
@@ -2974,6 +2987,7 @@ body .calendar.is-batch-editing > .day[aria-disabled="true"],
 body .calendar.is-batch-editing > .day[aria-disabled="true"] > .day-select {
   cursor: default;
 }
+/* end-deferred */
 
 .calendar .day > :is(.dayhours, .day-footer) {
   position: relative;
@@ -3000,6 +3014,7 @@ body .calendar .date-markers {
 body .calendar .date-markers.date-marker-spacer {
   pointer-events: none;
 }
+/* deferred: batch-view */
 body .calendar .date-markers:is(.batch-date-checkbox, .batch-date-cutoff) {
   width: clamp(20px, calc(var(--date-circle-size) + 2px), 24px);
   height: clamp(20px, calc(var(--date-circle-size) + 2px), 24px);
@@ -3102,6 +3117,7 @@ body .calendar.is-batch-editing .day.batch-fill-pending > :is(.daytime, .dayhour
 body .calendar.is-batch-editing .day.batch-fill-pending .day-footer > :is(.day-average, .daystatus) {
   opacity: 1;
 }
+/* end-deferred */
 body .calendar .date-marker-track {
   display: block;
   width: 100%;
@@ -3278,6 +3294,7 @@ body .calendar .date-marker-track[data-count="6"] {
 .calendar .day-footer > :is(.day-average, .daystatus) {
   transition: opacity 180ms var(--motion-ease);
 }
+/* deferred: batch-view */
 .calendar.is-batch-editing
   .day:is(.batch-eligible, .batch-has-time):not(
     .batchselected,
@@ -3303,6 +3320,7 @@ body .calendar .date-marker-track[data-count="6"] {
   display: flex;
   align-items: flex-end;
 }
+/* end-deferred */
 body
   .calendar.is-batch-editing
   > .day[data-date]:not(.batch-eligible, .batch-has-time),
@@ -3312,6 +3330,7 @@ body #calendar.is-overtime-applying > .day:not(.selected):not(
   --day-opacity: var(--calendar-muted-card-opacity);
   opacity: var(--day-opacity);
 }
+/* deferred: batch-view */
 .calendar[data-batch-calendar-motion] .day > :is(.daytime, .dayhours),
 .calendar[data-batch-calendar-motion] .day-footer > :is(.day-average, .daystatus),
 body .calendar[data-batch-calendar-motion] .worktime-corner,
@@ -3323,6 +3342,7 @@ body .calendar[data-batch-calendar-motion] .worktime-corner,
 .calendar[data-batch-checkbox-pending] .batch-date-checkbox {
   opacity: 0;
 }
+/* end-deferred */
 /* Composite the source card's wash below its live average number. */
 body #calendar.is-overtime-applying
   > .day[data-overtime-average-source]:not(.selected):has(.day-average-value) {
@@ -3469,12 +3489,14 @@ body .calendar-footer .site-footer-status {
   color: var(--accent);
   text-decoration: underline;
 }
+/* deferred: calendar-year */
 body .calendar-footer .year-legend {
   grid-column: 1;
   grid-row: 1;
   justify-self: start;
   justify-content: flex-start;
 }
+/* end-deferred */
 body .calendar-footer:has(.year-legend:not(.hidden)) {
   grid-template-columns: auto minmax(0, 1fr) auto;
 }
@@ -3510,6 +3532,7 @@ body .calendar-footer:has(.year-legend:not(.hidden)) .site-footer-status {
   }
 }
 
+/* deferred: calendar-year */
 /* Year overview sidebar is available before lazy analysis styles load. */
 body .editor.is-year-view #dayEditor,
 body .editor.is-year-view #batchBar {
@@ -3582,6 +3605,7 @@ body .editor.is-year-view #batchBar {
   font-size: clamp(34px, 3vw, 42px);
   text-align: right;
 }
+/* end-deferred */
 /* Emphasize dates, workday ordinals, planned hours and daily averages. */
 body .calendar .day,
 body .calendar .day * {

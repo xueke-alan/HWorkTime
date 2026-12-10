@@ -1,10 +1,12 @@
 /* Agenda shares surfaces, colors and controls with the attendance workspace. */
+/* deferred: agenda-view */
 .agenda-controls[hidden], .agenda-overview-dialog:not([open]) { display: none !important; }
 body .agenda-mode > section.panel > .panel-head:not(.workspace-header) { display: flex; flex-direction: column; align-items: stretch; height: auto; gap: 10px; }
 body .agenda-mode .panel-head > .row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; }
 body .agenda-mode .panel-head .calendar-toolbar-actions { width: auto; flex: none; }
 .agenda-controls { display: flex; flex: none; gap: 8px; padding: 0.25rem 0.75rem; flex-wrap: wrap; }
 .agenda-view-toggle[hidden] { display: none !important; }
+/* end-deferred */
 .agenda-toolbar-region { display: flex; align-items: center; gap: 6px; flex: none; overflow: clip; overflow-clip-margin: 4px; }
 .agenda-toolbar-region[hidden] { display: none !important; }
 .agenda-toolbar-slot { position: relative; display: grid; flex: none; width: calc(var(--control-height) * 1.4); height: var(--control-height); overflow: clip; overflow-clip-margin: 4px; }
@@ -20,11 +22,25 @@ body .calendar-toolbar-actions .agenda-toolbar-slot > button { grid-area: 1 / 1;
 .workspace-tool-buttons { position: relative; }
 .workspace-tool-buttons > .workspace-context-actions { overflow: visible; }
 .agenda-toolbar-divider { flex: 0 0 1px; width: 1px; height: 16px; background: var(--line); margin-inline: 3px; }
+body .panel-head #analysisToggle {
+  flex: 0 0 auto;
+}
+body .panel-head :is(#analysisToggle.is-active, #agendaMode[aria-pressed="true"]) {
+  color: var(--theme-text-on-accent, var(--paper));
+  background: var(--theme-accent-deep, var(--accent));
+}
+body .panel-head :is(#analysisToggle.is-active, #agendaMode[aria-pressed="true"]) .ui-icon {
+  color: inherit;
+}
 /* Anchor the permanent actions when the leading mode action collapses. */
 @media (max-width: 850px) {
   body .panel-head .calendar-toolbar-actions { justify-content: flex-end; }
   body .agenda-mode .panel-head .calendar-toolbar-actions { width: 100%; flex: 0 0 100%; }
 }
+/* The controller can create the drawer before its view stylesheet loads. */
+.agenda-drawer-grip { display: none; }
+.agenda-drawer-content-border { display: none; }
+/* deferred: agenda-view */
 @media (min-width: 1151px) { .agenda-controls { display: none; } }
 #agendaOverviewOpen { display: none; }
 .agenda-overview-dialog {
@@ -90,7 +106,6 @@ body .editor.agenda-sidebar.agenda-auxiliary-sidebar > .sidebar-content { visibi
 body .editor.agenda-sidebar.agenda-auxiliary-sidebar > .sidebar-header > [data-sidebar-heading]:not(.sidebar-app-heading),
 body .editor.agenda-sidebar:not(.agenda-auxiliary-sidebar) > .sidebar-header > .sidebar-app-heading { display: none; }
 /* Float the full hit area above the content edge, including when it is collapsed. */
-.agenda-drawer-grip { display: none; }
 body .editor.agenda-sidebar .agenda-drawer-grip {
   display: grid;
   position: absolute;
@@ -123,7 +138,6 @@ body .editor.agenda-sidebar .agenda-drawer-grip::before {
 }
 body .editor.agenda-sidebar .agenda-drawer-grip:is(:hover, :focus-visible) { color: var(--ui-accent, var(--accent)); }
 .agenda-drawer-grip > .ui-icon { display: block; width: 32px; height: 32px; }
-.agenda-drawer-content-border { display: none; }
 body .editor.agenda-sidebar .agenda-drawer-content-border {
   display: block;
   position: absolute;
@@ -152,23 +166,27 @@ body .editor.agenda-sidebar.agenda-auxiliary-closing .date-info-area > :not(.age
 @media (max-width: 850px) {
   .workspace.agenda-mode { grid-template-columns: minmax(0, 1fr); }
 }
+/* end-deferred */
 .panel-content {
   position: relative;
 }
 .summary-sidebar .sidebar-actions[hidden] {
   display: none !important;
 }
+/* deferred: agenda-view */
 .agenda-mode #analysisPage,
 .agenda-mode .calendar-footer > .legend,
 .editor.agenda-sidebar  .editor-content {
   display: none !important;
 }
+/* end-deferred */
 .agenda-editor[hidden],
 .agenda-times[hidden],
 .workspace:not(.agenda-mode) :is(.agenda-card-items, .agenda-week-layers, .agenda-day-more),
 .workspace:not(.agenda-mode) .day > .agenda-week-select {
   display: none;
 }
+/* deferred: agenda-view */
 .calendar[data-agenda-content-pending] :is(.agenda-card-items, .agenda-week-layers, .agenda-day-more, .timetable-scroll) {
   visibility: hidden;
 }
@@ -196,6 +214,7 @@ body .editor.agenda-sidebar.agenda-auxiliary-closing .date-info-area > :not(.age
   min-width: 0;
   pointer-events: none;
 }
+/* end-deferred */
 #calendar { position: relative; }
 /* Keep the additional mode control beside analysis on narrow calendars. */
 @container calendar-panel (max-width: 359px) {
@@ -204,6 +223,7 @@ body .editor.agenda-sidebar.agenda-auxiliary-closing .date-info-area > :not(.age
   }
 }
 
+/* deferred: agenda-view */
 /* The selected row expands into the existing calendar's available area. */
 .weekdays.agenda-single-weekdays,
 body .workspace .calendar.agenda-week-view {
@@ -395,6 +415,7 @@ body.agenda-timetable-resizing, body.agenda-timetable-resizing * { cursor: ns-re
   display: none;
 }
 /* Keep mode navigation reachable when the middle column is narrow. */
+/* end-deferred */
 @container calendar-panel (max-width: 699px) {
   body .panel-head > .row {
     grid-template-columns: minmax(0, 1fr);
@@ -409,6 +430,7 @@ body.agenda-timetable-resizing, body.agenda-timetable-resizing * { cursor: ns-re
   }
 }
 
+/* deferred: agenda-view */
 /* The week suffix reuses the month header's text slash and typography. */
 body .agenda-mode .month-controls .month-title {
   justify-content: flex-start;
@@ -528,7 +550,9 @@ body .agenda-mode .panel-head .calendar-toolbar-actions {
     justify-content: flex-end;
   }
 }
+/* end-deferred */
 
+/* deferred: agenda-view */
 [data-status="pending"] { --agenda-status-fill: transparent; --agenda-status-border: #737d8c; }
 [data-status="completed"] { --agenda-status-fill: #238653; --agenda-status-border: #1d7045; }
 [data-status="in-progress"] { --agenda-status-fill: #2775d4; --agenda-status-border: #2163b3; }
@@ -599,6 +623,7 @@ body .editor .agenda-item > .agenda-complete .ui-icon {
   border-radius: 50%;
   background: var(--agenda-status-fill);
 }
+/* end-deferred */
 
 /* Local fallback escapes clipped panels without affecting native popovers. */
 .popover-compat-host {
@@ -613,6 +638,7 @@ body .editor .agenda-item > .agenda-complete .ui-icon {
   display: none !important;
 }
 
+/* deferred: agenda-view */
 /* Date and gutter pieces meet the actual strokes without extra blank strips. */
 .agenda-week-lane .agenda-chip.agenda-sliced { background: transparent; box-shadow: none; border-left-color: transparent; }
 .agenda-sliced > :is(.agenda-chip-title, .agenda-chip-time, .agenda-chip-note) { position: relative; z-index: 1; }
@@ -682,3 +708,4 @@ body .editor .agenda-item > .agenda-complete .ui-icon {
 .agenda-week-lane .agenda-chip > :is(.agenda-chip-time, .agenda-chip-note) {
   clip-path: inset(0 max(0px, calc(100% - var(--agenda-text-width, 100%))) 0 0);
 }
+/* end-deferred */

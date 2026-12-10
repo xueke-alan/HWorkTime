@@ -992,9 +992,15 @@ async function main() {
     "Retained footer fields keep the existing opacity transition",
   );
   const sourceStyles = process.argv.includes("--published")
-    ? require("postcss").parse(
-        fs.readFileSync(path.join(root, "_site/assets/css/site.css"), "utf8"),
-      ).nodes
+    ? ["site", "batch-view"].flatMap(
+        (file) =>
+          require("postcss").parse(
+            fs.readFileSync(
+              path.join(root, `_site/assets/css/${file}.css`),
+              "utf8",
+            ),
+          ).nodes,
+      )
     : rules;
   for (const [selector, property, expected] of [
     [

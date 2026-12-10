@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-spider-solitaire",
-  nameKey: "games.spider.name",
-  descriptionKey: "games.spider.description",
-  icon: "game-spider-solitaire",
   create({ container, signal }) {
     const rules = WorkTimeApp.games.spiderRules;
     const archive = WorkTimeApp.services.gameArchive;

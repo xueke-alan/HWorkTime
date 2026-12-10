@@ -1,14 +1,11 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-lights-out",
-  nameKey: "games.lights.name",
-  descriptionKey: "games.lights.description",
-  icon: "game-lights-out",
   create({ container, signal }) {
     const rules = WorkTimeApp.games.lightsOutRules;
     const levels = WorkTimeApp.data.lightsOut;
     const storage = WorkTimeApp.services.gameArchive.session();
-    const key = "worktime.games.lights-out.v1";
+    const key = WorkTimeApp.services.gameArchive.keys["game-lights-out"];
     let history = null,
       replayState = null;
     const t = (name, params) =>

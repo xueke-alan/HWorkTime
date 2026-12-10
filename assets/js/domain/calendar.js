@@ -72,6 +72,23 @@ const WorkTimeDomainCalendar = (() => {
       weekend: weekend && !work,
     };
   }
+  function overtimeCacheUntil(today, days = {}) {
+    const cursor = localDate(today);
+    cursor.setDate(cursor.getDate() + 1);
+    let previous = dateKey(cursor);
+    let previousWork = calendarInfo(previous, days[previous]).work;
+    for (let offset = 2; offset <= 3; offset++) {
+      cursor.setDate(cursor.getDate() + 1);
+      const date = dateKey(cursor);
+      const work = calendarInfo(date, days[date]).work;
+      // Only the first day of a break counts. Leave minutes never change work.
+      if (previousWork && !work)
+        return Date.parse(previous + "T00:00:00+08:00");
+      previous = date;
+      previousWork = work;
+    }
+    return 0;
+  }
   /** Consecutive days off after a workday, including full-day leave.
    * @param {string} date @param {Object<string, WorkDay>} [days]
    * @param {(day:WorkDay,date:string)=>boolean} [isFullLeave]
@@ -141,6 +158,7 @@ const WorkTimeDomainCalendar = (() => {
     calendarSchedules,
     calendarKnown,
     calendarInfo,
+    overtimeCacheUntil,
     isLongHolidayEve,
     longHolidayBreak,
     attendanceFocusDate,

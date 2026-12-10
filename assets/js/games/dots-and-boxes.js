@@ -2,9 +2,6 @@
 
 WorkTimeApp.games.register({
   id: "game-dots-and-boxes",
-  nameKey: "games.dots.name",
-  descriptionKey: "games.dots.description",
-  icon: "game-dots-and-boxes",
   create({ container, signal }) {
     const id = "game-dots-and-boxes";
     const G = WorkTimeApp.games,

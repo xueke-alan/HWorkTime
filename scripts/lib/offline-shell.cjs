@@ -4,6 +4,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { localeAssets, offlineResources } = require("./offline-resources.cjs");
 const { atlasFile } = require("../zoo-ranch/prepare-loot.cjs");
+const { deferredSiteStyles } = require("./site-css.cjs");
 
 const MAX_CORE_BYTES = 5 * 1024 * 1024;
 const sha256 = (bytes) =>
@@ -56,6 +57,16 @@ function offlineShellData(
   const modules = published
     ? JSON.parse(read("workspace/.vite/manifest.json"))
     : fileModules;
+  const overtimeTemplate = "src/overtime/default-template.ts";
+  // Vite can give the form's shared chunk a generated manifest key.
+  const overtimeForm = published
+    ? Object.keys(modules).find(
+        (id) =>
+          modules[id].isDynamicEntry &&
+          modules[id].dynamicImports?.includes(overtimeTemplate),
+      )
+    : "src/overtime/Application.tsx";
+  if (!overtimeForm) throw Error("Missing offline overtime form entry");
   function includeModules(target, roots) {
     const seen = new Set();
     function add(id) {
@@ -76,10 +87,18 @@ function offlineShellData(
   }
   includeModules(entries, [
     ...(published
-      ? ["src/workspace-entry.ts", "src/converter/mount.ts", "style.css"]
+      ? ["src/workspace-entry.ts", "src/converter/mount.ts"]
       : ["src/file-workspace.ts"]),
     "src/agenda/mount.ts",
+    "src/agenda/workspace-view.ts",
+    "src/workspace/SettingsPane.tsx",
     "src/imports/ImportConfirmations.tsx",
+    "src/analysis/view.ts",
+    "src/workspace/YearCalendar.tsx",
+    "src/workspace/pixelpets/SummaryPet.tsx",
+    "src/workspace/top-pets/TopPets.tsx",
+    overtimeForm,
+    overtimeTemplate,
     "src/overtime/template.ts",
   ]);
   for (const file of [
@@ -91,15 +110,14 @@ function offlineShellData(
           "assets/js/ui/converter-file.min.css",
         ]
       : []),
-    ...["core", "date", "view", "startup", "secondary"].map(
+    ...["core", "date", "view", "startup", "secondary", "analysis", "year"].map(
       (name) => "assets/js/ui/" + name + "-runtime.min.js",
     ),
     ...localeAssets(),
     "assets/vendor/lunar.min.js",
     "assets/data/international-festivals.js",
     "assets/data/festivals.js",
-    "assets/css/analysis.css",
-    "assets/css/agenda-details.css",
+    ...deferredSiteStyles,
     "assets/js/ui/agenda-feature.min.js",
     "assets/js/ui/runtime-folder-change.js",
     "assets/js/services/runtime-repair.js",

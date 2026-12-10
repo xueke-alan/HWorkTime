@@ -1,5 +1,3 @@
-import "../styles/analysis-clock.css";
-
 export default function NextDayMarker() {
   return (
     <sup

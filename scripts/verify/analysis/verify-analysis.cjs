@@ -17,7 +17,7 @@ async function prepareAnalysis(page) {
   );
   await page.evaluate(async () => {
     await WorkTimeApp.services.preferences.page.saveMotionMode("system");
-    await WorkTimeApp.services.assets.style("assets/css/analysis.css");
+    await WorkTimeApp.services.assets.style("assets/css/analysis-view.css");
   });
 }
 

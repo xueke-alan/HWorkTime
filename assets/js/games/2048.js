@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-2048",
-  nameKey: "games.puzzleName",
-  descriptionKey: "games.puzzleDescription",
-  icon: "game-2048",
   create({ container, signal }) {
     const gameId = "game-2048";
     const archive = WorkTimeApp.services.gameArchive;

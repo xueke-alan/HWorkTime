@@ -1,13 +1,10 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-jump",
-  nameKey: "games.jump.name",
-  descriptionKey: "games.jump.description",
-  icon: "game-jump",
   create({ container, signal }) {
     const gameStorage = WorkTimeApp.services.gameArchive.session();
     const rules = WorkTimeApp.games.jumpRules;
-    const storageKey = "worktime.games.jump.best.v1";
+    const storageKey = WorkTimeApp.services.gameArchive.keys["game-jump"];
     const t = (name, params) =>
       WorkTimeApp.i18n.t("games.jump." + name, params);
     let state = rules.create(),

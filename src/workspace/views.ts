@@ -23,7 +23,6 @@ import {
   cancelDayActionsTransition,
 } from "./day-actions-motion";
 import { setCheckedValue } from "./SwitchField";
-import { createWorkspaceSelect } from "./select";
 import { mountCityField } from "./CityField";
 import { mountNotice } from "./Notice";
 import { mountNotificationScrollbar } from "./notification-scrollbar";
@@ -39,19 +38,15 @@ import StartupPermissions from "./views/StartupPermissions";
 import OnboardingSteps from "./views/OnboardingSteps";
 import FolderChange from "./views/FolderChange";
 import DatePickerFrame from "./views/DatePickerFrame";
-import AgendaDayFrame from "./views/AgendaDayFrame";
-import AgendaScheduleFields from "./views/AgendaScheduleFields";
 import YearDisplay from "./views/YearDisplay";
-import AgendaDisplay from "./views/AgendaDisplay";
 import DateInfoDisplay from "./views/DateInfoDisplay";
 import HistoryTimeline from "./views/HistoryTimeline";
 import { mountAlmanacLayout } from "./almanac-layout";
 import { createAlmanacMotion } from "./almanac-motion";
 import { createDateInfoMotion } from "./date-info-motion";
 import { createFunctionTabMotion } from "./function-tab-motion";
-import { AgendaList, AgendaOverview } from "../agenda/AgendaLists";
 const roots = new WeakMap<HTMLElement, ReturnType<typeof mountView>>();
-function viewFor(host: HTMLElement) {
+export function viewFor(host: HTMLElement) {
   let view = roots.get(host);
   if (!view) {
     view = mountView(host);
@@ -92,7 +87,6 @@ export const workspaceViews = {
   mountCityField,
   mountNotice,
   mountNotificationScrollbar,
-  createWorkspaceSelect,
   mountSummary,
   mountAlmanacLayout,
   createAlmanacMotion,
@@ -109,12 +103,6 @@ export const workspaceViews = {
     props: ComponentProps<typeof DateInfoDisplay>,
   ) {
     viewFor(host).render(createElement(DateInfoDisplay, props));
-  },
-  AgendaDisplay(
-    host: HTMLElement,
-    props: ComponentProps<typeof AgendaDisplay>,
-  ) {
-    viewFor(host).render(createElement(AgendaDisplay, props));
   },
   YearDisplay(host: HTMLElement, props: ComponentProps<typeof YearDisplay>) {
     viewFor(host).render(createElement(YearDisplay, props));
@@ -134,15 +122,6 @@ export const workspaceViews = {
     target?.focus({ preventScroll: true });
   },
   oaActions,
-  AgendaList(host: HTMLElement, props: ComponentProps<typeof AgendaList>) {
-    viewFor(host).render(createElement(AgendaList, props));
-  },
-  AgendaOverview(
-    host: HTMLElement,
-    props: ComponentProps<typeof AgendaOverview>,
-  ) {
-    viewFor(host).render(createElement(AgendaOverview, props));
-  },
   PickerGrid(host: HTMLElement, props: ComponentProps<typeof PickerGrid>) {
     viewFor(host).render(createElement(PickerGrid, props));
   },
@@ -163,12 +142,6 @@ export const workspaceViews = {
   },
   DatePickerFrame(host: HTMLElement) {
     viewFor(host).render(createElement(DatePickerFrame));
-  },
-  AgendaDayFrame(host: HTMLElement) {
-    viewFor(host).render(createElement(AgendaDayFrame));
-  },
-  AgendaScheduleFields(host: HTMLElement, props: { prefix: string }) {
-    viewFor(host).render(createElement(AgendaScheduleFields, props));
   },
   dispose(host: HTMLElement) {
     roots.get(host)?.dispose();

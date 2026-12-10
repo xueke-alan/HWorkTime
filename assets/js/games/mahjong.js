@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-mahjong",
-  nameKey: "games.mahjong.name",
-  descriptionKey: "games.mahjong.description",
-  icon: "game-mahjong",
   create({ container, signal }) {
     const { mahjongRules: rules, mahjongAssets: manifest } = WorkTimeApp.games;
     const t = (key) => WorkTimeApp.i18n.t("games.mahjong." + key);

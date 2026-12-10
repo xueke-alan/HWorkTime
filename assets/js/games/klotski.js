@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-klotski",
-  nameKey: "games.klotski.name",
-  descriptionKey: "games.klotski.description",
-  icon: "game-klotski",
   create({ container, signal }) {
     const G = WorkTimeApp.games,
       rules = G.klotskiRules;
@@ -16,7 +13,7 @@ WorkTimeApp.games.register({
       escapeAnimation = null,
       coverAnimation = null;
     const storage = archive.session(),
-      key = "worktime.games.klotski.v1";
+      key = archive.keys["game-klotski"];
     const t = (name, params) =>
       WorkTimeApp.i18n.t("games.klotski." + name, params);
     let failed = false,

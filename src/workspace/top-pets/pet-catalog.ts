@@ -1,7 +1,9 @@
 import behavior from "./pet-behavior.json";
-import sprites from "./sprite-catalog.json";
+import { labels } from "./pet-display.json";
+import { colorLabels } from "./sprite-catalog.json";
+import { petColors, type PetKind } from "./pet-roster";
 
-export type PetKind = keyof typeof sprites.pets;
+export type { PetKind } from "./pet-roster";
 export type SpecialTrigger = "rest" | "patrol" | "land" | "catch";
 export type SpecialPose = "gesture" | "groom" | "yawn";
 
@@ -77,30 +79,16 @@ const specials: Partial<Record<PetKind, PetSpecial>> = {
 };
 
 export const catalog = {} as Record<PetKind, PetDefinition>;
-for (const kind of Object.keys(sprites.pets) as PetKind[]) {
-  const { variants, labels } = sprites.pets[kind];
+for (const kind of Object.keys(petColors) as PetKind[]) {
   catalog[kind] = {
     ...(existing[related[kind] ?? kind] ?? generic),
-    labels,
-    colors: Object.keys(variants),
+    labels: labels[kind],
+    colors: petColors[kind],
     special: specials[kind],
   };
 }
 
-export const defaultCatColor = sprites.defaults.cat;
-export const defaultFoxColor = sprites.defaults.fox;
-const colors: Record<string, Record<string, string>> = sprites.colorLabels;
-const kittenCoats = new Map([
-  ["creative-dawn-and-dusk-kittens", "creative-snowy-night-cat"],
-  ["creative-sea-salt-kittens", "creative-mirror-lake-cat"],
-  ["creative-candy-wrapper-kittens", "creative-crimson-siamese"],
-  ["creative-amber-mint-twins", "creative-bay-leaf-silver-dapple"],
-]);
-
-export function migrateKittenColor(color: string) {
-  if (catalog.cat.colors.includes(color)) return color;
-  return kittenCoats.get(color) ?? defaultCatColor;
-}
+const colors: Record<string, Record<string, string>> = colorLabels;
 
 function translatedLabel(labels: Record<string, string>, language: string) {
   return labels[language.toLowerCase()] ?? labels.en;

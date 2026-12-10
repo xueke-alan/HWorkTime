@@ -1,0 +1,213 @@
+.game-shikaku {
+  width: 100%;
+  height: var(--shikaku-height, 100%);
+  min-width: 0;
+  container-type: size;
+}
+.game-shikaku [hidden] {
+  display: none;
+}
+.shikaku-play {
+  --rail: clamp(10rem, 27cqw, 16rem);
+  --gap: clamp(8px, 2cqw, 20px);
+  --board: min(
+    32rem,
+    calc(100cqw - var(--rail) - var(--gap) - 4px),
+    calc(100cqh - 4px)
+  );
+  display: grid;
+  grid-template-columns: var(--board) var(--rail);
+  grid-template-rows: minmax(0, auto);
+  gap: var(--gap);
+  align-items: start;
+  justify-content: center;
+  padding: 2px;
+  box-sizing: border-box;
+  height: 100%;
+}
+.shikaku-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid #829da3;
+  border-radius: var(--ui-radius, 9px);
+  background: #fbfcfc;
+  color: #17373f;
+  box-sizing: border-box;
+}
+.shikaku-board,
+.shikaku-regions {
+  display: grid;
+  grid-template: repeat(var(--size), minmax(0, 1fr)) / repeat(
+      var(--size),
+      minmax(0, 1fr)
+    );
+}
+.shikaku-board {
+  height: 100%;
+  position: relative;
+  isolation: isolate;
+  touch-action: none;
+  user-select: none;
+}
+.game-shikaku .shikaku-cell {
+  position: relative;
+  display: grid;
+  place-content: center;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: 700 clamp(0.78rem, calc(var(--board) / var(--size) * 0.45), 1.85rem) / 1
+    var(--font-numeric, system-ui);
+  font-variant-numeric: tabular-nums;
+  cursor: crosshair;
+}
+.shikaku-cell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid transparent;
+  border-block-end-color: #afc2c678;
+  border-inline-end-color: #afc2c678;
+  pointer-events: none;
+}
+.game-shikaku .shikaku-cell:is(:hover, :active):not(:disabled) {
+  background: #0d789513;
+  color: inherit;
+}
+.shikaku-cell.is-preview::before {
+  background: #23aeca36;
+  border-color: #2588a28a;
+}
+.shikaku-cell.is-invalid:not(.is-anchor)::before {
+  background: #bc493a2c;
+  border-color: #ae4d45a0;
+}
+.shikaku-cell.is-anchor::after,
+.shikaku-cell:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  z-index: 2;
+  border: 2px solid #146883;
+  border-radius: 3px;
+  pointer-events: none;
+}
+.shikaku-regions {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+.shikaku-region {
+  border: 2px solid var(--shikaku-edge, #428494);
+  background: var(--shikaku-fill, #d9edf1);
+}
+.shikaku-region[data-color="1"] {
+  --shikaku-edge: #98733f;
+  --shikaku-fill: #f4e7cb;
+}
+.shikaku-region[data-color="2"] {
+  --shikaku-edge: #6d6599;
+  --shikaku-fill: #ebe4f5;
+}
+.shikaku-region[data-color="3"] {
+  --shikaku-edge: #53896d;
+  --shikaku-fill: #daede1;
+}
+.shikaku-region[data-color="4"] {
+  --shikaku-edge: #aa6667;
+  --shikaku-fill: #f5e0e1;
+}
+.shikaku-region[data-color="5"] {
+  --shikaku-edge: #567f9e;
+  --shikaku-fill: #dce9f4;
+}
+.shikaku-region[data-color="6"] {
+  --shikaku-edge: #8a823b;
+  --shikaku-fill: #f2edcf;
+}
+.shikaku-region[data-color="7"] {
+  --shikaku-edge: #66895c;
+  --shikaku-fill: #e6eed8;
+}
+.shikaku-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-content: center;
+  background: #fbfcfc;
+}
+.shikaku-rail {
+  position: relative;
+  display: grid;
+  gap: 0.65rem;
+  max-height: 100%;
+  min-width: 0;
+  overflow: auto;
+  padding: 2px;
+  box-sizing: border-box;
+}
+.game-shikaku .game-title {
+  margin: 0;
+  font-size: clamp(1.05rem, 3cqw, 1.45rem);
+  letter-spacing: normal;
+}
+.shikaku-actions,
+.shikaku-result-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+.game-shikaku .shikaku-rail .game-button {
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 44px;
+  padding: 0.4rem;
+  font-size: 0.95rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.shikaku-actions [data-game-help]::after {
+  content: attr(aria-label);
+}
+.shikaku-rail
+  :is(.shikaku-guide, .shikaku-feedback, .shikaku-warning, .shikaku-result h3) {
+  margin: 0;
+  line-height: 1.5;
+}
+.shikaku-result h3 {
+  padding-block-end: 0.55rem;
+}
+.shikaku-feedback {
+  padding: 0.55rem 0.65rem;
+  border-radius: var(--ui-radius, 9px);
+  border: 1px solid currentColor;
+}
+.shikaku-rail .game-help-screen {
+  justify-content: safe center;
+  padding: 0.65rem;
+  gap: 0.65rem;
+}
+@container (max-width: 525px) {
+  .shikaku-play {
+    --board: min(100%, 28rem, max(14rem, calc(100cqh - 11rem)));
+    grid-template-columns: minmax(0, var(--board));
+    grid-template-rows: auto auto;
+    align-content: start;
+    overflow: auto;
+  }
+  .game-shikaku .shikaku-cell {
+    font-size: clamp(0.8rem, calc(40cqw / var(--size)), 1.5rem);
+  }
+}

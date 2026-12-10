@@ -616,30 +616,6 @@ assert.deepEqual(
   "Only expanded tools close the overtime form",
 );
 
-const agendaSource = fs.readFileSync(
-  path.join(root, "assets/js/ui/agenda.js"),
-  "utf8",
-);
-const agendaBody = acorn.parse(agendaSource, { ecmaVersion: "latest" }).body[1]
-  .expression.right.body.body;
-const drawerFunctions = agendaBody
-  .filter((node) =>
-    [
-      "applyDrawerLayout",
-      "settleDrawer",
-      "setAuxiliary",
-      "animateDrawerHeader",
-      "animateDrawerLayout",
-      "animateDrawerExit",
-      "clearDrawerExit",
-      "getDrawerEntryTop",
-      "syncAgendaEditor",
-      "toggleDrawer",
-      "requestAuxiliary",
-    ].includes(node.id?.name),
-  )
-  .map(({ start, end }) => agendaSource.slice(start, end))
-  .join("\n");
 const expanded = new Map();
 const classes = new Set([
   "agenda-sidebar",
@@ -648,34 +624,50 @@ const classes = new Set([
 ]);
 const tracks = [];
 const grip = new Map();
+const listeners = new Map();
 let focusedTab;
 let sidebarView = false;
 let normalAreaHidden = false;
 let paintedTop;
 let holdTracks = false;
+let observerDisconnected = false;
+let areaTabIndex = "3";
 const drawerGrip = {
+  inert: false,
+  remove() {},
   offsetHeight: 27,
   setAttribute: (key, value) => grip.set(key, value),
 };
-const drawerContentBorder = {};
+const drawerContentBorder = { setAttribute() {}, remove() {} };
+const notificationTabs = {};
 const timeline = { currentTime: 100 };
 const drawer = vm.createContext({
   document: { timeline },
-  window: { getComputedStyle: () => ({ opacity: "0.4" }) },
+  window: {
+    getComputedStyle: () => ({ opacity: "0.4" }),
+    ResizeObserver: class {
+      observe() {}
+      disconnect() {
+        observerDisconnected = true;
+      }
+    },
+  },
   active: true,
-  auxiliaryOpen: false,
-  drawerTarget: "closed",
-  drawerAnimation: null,
-  drawerHeaderEntry: null,
-  drawerExit: null,
-  drawerTab: null,
-  drawerGrip,
-  drawerContentBorder,
-  monthModeTransition: null,
-  deferredAgendaSidebar: null,
   pane: {},
+  make: (tag) => (tag === "button" ? drawerGrip : drawerContentBorder),
   t: (key) => key,
   auxiliaryArea: {
+    getAttribute: () => areaTabIndex,
+    setAttribute: (key, value) => {
+      areaTabIndex = value;
+    },
+    set tabIndex(value) {
+      areaTabIndex = String(value);
+    },
+    removeAttribute: () => {
+      areaTabIndex = null;
+    },
+    prepend() {},
     classList: {
       contains: (name) => name === "has-sidebar-view" && sidebarView,
     },
@@ -700,19 +692,21 @@ const drawer = vm.createContext({
     },
   },
   editor: {
-    querySelector: (selector) =>
-      selector === '.notification-tab[aria-selected="true"]'
-        ? { dataset: { tab: "notifications" } }
-        : selector === "#readerSidebarPanel"
-          ? { getBoundingClientRect: () => ({ top: 105, height: 795 }) }
-          : {
-              focus: () => {
-                focusedTab = selector;
-              },
-            },
+    style: { removeProperty() {} },
+    querySelector(selector) {
+      if (selector === ".date-info-area") return drawer.auxiliaryArea;
+      if (selector === ".notification-tabs") return notificationTabs;
+      if (selector === '.notification-tab[aria-selected="true"]')
+        return { dataset: { tab: "notifications" } };
+      return {
+        focus: () => {
+          focusedTab = selector;
+        },
+      };
+    },
     classList: {
       contains: (name) => classes.has(name),
-      remove: (name) => classes.delete(name),
+      remove: (...names) => names.forEach((name) => classes.delete(name)),
       toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)),
     },
     querySelectorAll: () =>
@@ -726,10 +720,19 @@ const drawer = vm.createContext({
   animationCompat: {
     animateHeld(element, frames, { duration }, startTime) {
       const { promise, resolve: finish } = Promise.withResolvers();
-      tracks.push({ element, frames, duration, startTime, finish });
+      const track = {
+        element,
+        frames,
+        duration,
+        startTime,
+        finish,
+        cancelled: false,
+      };
+      tracks.push(track);
       if (!holdTracks) finish();
       return {
         cancel() {
+          track.cancelled = true;
           finish();
           paintedTop = undefined;
         },
@@ -738,7 +741,19 @@ const drawer = vm.createContext({
     },
   },
 });
-vm.runInContext(drawerFunctions, drawer);
+for (const file of process.argv.includes("--published")
+  ? ["_site/assets/js/ui/agenda-feature.min.js"]
+  : ["assets/js/ui/agenda-view-rules.js", "assets/js/ui/agenda-drawer.js"])
+  vm.runInContext(fs.readFileSync(path.join(root, file), "utf8"), drawer);
+drawer.WorkTimeApp.ui.animationCompat = drawer.animationCompat;
+const agendaDrawer = drawer.WorkTimeApp.ui.createAgendaDrawer({
+  ...drawer,
+  onExit: () => agendaDrawer.syncEditor(),
+  isActive: () => drawer.active,
+});
+agendaDrawer.bind((node, name, callback) =>
+  listeners.set(node === drawerGrip ? "grip-click" : name, callback),
+);
 const agendaTabs = run("notifications");
 agendaTabs.context.editor.classList.contains = (name) => classes.has(name);
 agendaTabs.context.navigate = (id, afterRender) => {
@@ -753,11 +768,11 @@ agendaTabs.context.requestAuxiliary = (id, open) => {
     cancelable: true,
     detail: { id, open },
   });
-  drawer.requestAuxiliary(event);
+  listeners.get("worktime:auxiliaryrequest")(event);
   return !event.defaultPrevented;
 };
 const activate = agendaTabs.frames[0].activate;
-drawer.setAuxiliary(false);
+agendaDrawer.setOpen(false);
 assert(
   !classes.has("agenda-auxiliary-open"),
   "Settings starts with the drawer closed",
@@ -765,18 +780,18 @@ assert(
 for (const id of orderedIds) assert.equal(expanded.get(id), "false");
 assert.equal(grip.get("aria-expanded"), "false");
 assert.equal(grip.get("aria-label"), "expandDrawer");
-drawer.toggleDrawer();
+listeners.get("grip-click")();
 assert.equal(expanded.get("notifications"), "true");
 assert.equal(grip.get("aria-expanded"), "true");
 assert.equal(grip.get("aria-label"), "collapseDrawer");
 assert.equal(tracks.at(-1).frames[0].transform, "translateY(300px)");
-drawer.toggleDrawer();
+listeners.get("grip-click")();
 assert.equal(focusedTab, '.notification-tab[data-tab="notifications"]');
 assert.equal(
   tracks.at(-1).frames[1].clipPath,
   "inset(var(--agenda-drawer-clip-top) 0px 300px 0px)",
 );
-drawer.settleDrawer();
+agendaDrawer.settle();
 activate("tools");
 assert.equal(tracks.at(-1).duration, 320);
 assert.equal(expanded.get("tools"), "true");
@@ -792,7 +807,7 @@ assert.equal(
   "Selecting the current tab keeps the drawer open",
 );
 paintedTop = 690;
-drawer.toggleDrawer();
+listeners.get("grip-click")();
 assert.equal(tracks.at(-1).duration, 240);
 assert.equal(tracks.at(-1).frames[0].transform, "translateY(90px)");
 assert.equal(
@@ -826,8 +841,8 @@ agendaTabs.context.requestAuxiliary("tools", true);
 assert.equal(expanded.get("tools"), "true");
 assert(classes.has("is-settings-open"), "Using the drawer keeps Settings open");
 sidebarView = true;
-drawer.setAuxiliary(true);
-assert.equal(drawer.drawerTarget, "sidebar");
+agendaDrawer.setOpen(true);
+assert.equal(classes.has("agenda-auxiliary-sidebar"), true);
 assert(classes.has("agenda-auxiliary-sidebar"));
 assert(classes.has("agenda-auxiliary-full-height"));
 assert.equal(tracks.at(-1).duration, 460);
@@ -839,29 +854,29 @@ for (const frame of tracks.at(-1).frames) {
 }
 sidebarView = false;
 paintedTop = 340;
-drawer.setAuxiliary(true);
-assert.equal(drawer.drawerTarget, "mini");
+agendaDrawer.setOpen(true);
+assert.equal(classes.has("agenda-auxiliary-sidebar"), false);
 assert.equal(tracks.at(-1).frames[0].transform, "translateY(237px)");
 assert.equal(tracks.at(-1).frames[1].transform, "translateY(497px)");
-drawer.settleDrawer();
+agendaDrawer.settle();
 assert(
   !classes.has("agenda-auxiliary-full-height") &&
     !classes.has("agenda-auxiliary-sidebar"),
 );
 assert(classes.has("agenda-auxiliary-open"));
 sidebarView = true;
-drawer.setAuxiliary(true);
-drawer.settleDrawer();
+agendaDrawer.setOpen(true);
+agendaDrawer.settle();
 const beforeClose = tracks.length;
-drawer.toggleDrawer();
+listeners.get("grip-click")();
 assert.equal(
-  drawer.drawerTarget,
-  "closed",
+  grip.get("aria-expanded"),
+  "false",
   "The top grip closes the drawer directly",
 );
 assert.equal(tracks.length, beforeClose + 1);
 assert.equal(tracks.at(-1).frames[1].transform, "translateY(797px)");
-drawer.settleDrawer();
+agendaDrawer.settle();
 let compactRequests = 0;
 drawer.WorkTimeApp.ui.dateInfo = {
   openDrawerMini() {
@@ -869,18 +884,18 @@ drawer.WorkTimeApp.ui.dateInfo = {
     return true;
   },
 };
-drawer.toggleDrawer();
+listeners.get("grip-click")();
 assert.equal(compactRequests, 1);
 assert.equal(
-  drawer.drawerTarget,
-  "closed",
+  grip.get("aria-expanded"),
+  "false",
   "The drawer waits for the compact view",
 );
 sidebarView = false;
 agendaTabs.context.requestAuxiliary("tools", true);
 assert.equal(
-  drawer.drawerTarget,
-  "mini",
+  grip.get("aria-expanded"),
+  "true",
   "The bottom grip only opens the small drawer",
 );
 assert.equal(
@@ -889,21 +904,24 @@ assert.equal(
   "The current panel remains selected",
 );
 assert(!classes.has("agenda-auxiliary-full-height"));
-drawer.setAuxiliary(true);
+agendaDrawer.setOpen(true);
 assert.equal(
-  drawer.drawerTarget,
-  "mini",
+  grip.get("aria-expanded"),
+  "true",
   "A render keeps the small drawer at the same height",
 );
-drawer.toggleDrawer();
+listeners.get("grip-click")();
 assert.equal(
-  drawer.drawerTarget,
-  "closed",
+  grip.get("aria-expanded"),
+  "false",
   "The small drawer grip closes to the bottom",
 );
 drawer.active = false;
-drawer.setAuxiliary(true);
-assert(!drawer.auxiliaryOpen && !classes.has("agenda-auxiliary-open"));
+agendaDrawer.setOpen(true);
+assert(
+  grip.get("aria-expanded") === "false" &&
+    !classes.has("agenda-auxiliary-open"),
+);
 assert.equal(expanded.size, 0);
 console.log(
   "Agenda drawer opens, switches and closes over Settings, including the music player.",
@@ -927,7 +945,7 @@ async function verifyDrawerEntry() {
     sidebarView = normalAreaHidden = fullHeight;
     drawer.active = true;
     const beforeEntry = tracks.length;
-    drawer.syncAgendaEditor();
+    agendaDrawer.syncEditor();
     const [collapse, reveal, border] = tracks.slice(beforeEntry);
     assert.equal(tracks.length, beforeEntry + 3);
     assert.equal(collapse.element, drawer.auxiliaryArea);
@@ -947,7 +965,7 @@ async function verifyDrawerEntry() {
     assert.equal(reveal.startTime, timeline.currentTime);
     assertBorderFade(border, reveal, 1, 0);
     assert(classes.has("agenda-auxiliary-closing"));
-    drawer.syncAgendaEditor();
+    agendaDrawer.syncEditor();
     assert.equal(tracks.length, beforeEntry + 3);
     collapse.finish();
     reveal.finish();
@@ -955,18 +973,18 @@ async function verifyDrawerEntry() {
     await new Promise(setImmediate);
     assert(!classes.has("agenda-auxiliary-closing"));
     assert(!classes.has("agenda-auxiliary-open"));
-    assert.equal(drawer.drawerHeaderEntry, null);
+    assert(reveal.cancelled && border.cancelled);
     drawer.active = false;
-    drawer.syncAgendaEditor(true);
+    agendaDrawer.syncEditor(true);
   }
 
   sidebarView = normalAreaHidden = false;
   drawer.active = true;
-  drawer.syncAgendaEditor();
+  agendaDrawer.syncEditor();
   drawer.active = false;
   const beforeReverse = tracks.length;
-  drawer.syncAgendaEditor();
-  const reverse = drawer.drawerExit.finished;
+  agendaDrawer.syncEditor();
+  const reverse = agendaDrawer.animateExit();
   const [open, fade, border] = tracks.slice(beforeReverse);
   assert.equal(fade.frames[0].opacity, 0.4);
   assertBorderFade(border, fade, 0.6, 1);
@@ -980,11 +998,11 @@ async function verifyDrawerEntry() {
 
 async function verifyDrawerExit() {
   drawer.active = true;
-  drawer.syncAgendaEditor(true);
+  agendaDrawer.syncEditor(true);
   drawer.active = false;
   let beforeExit = tracks.length;
-  drawer.syncAgendaEditor();
-  const collapsedExit = drawer.drawerExit.finished;
+  agendaDrawer.syncEditor();
+  const collapsedExit = agendaDrawer.animateExit();
   const [open, fade, border] = tracks.slice(beforeExit);
   assert.equal(tracks.length, beforeExit + 3);
   assert.equal(open.element, drawer.auxiliaryArea);
@@ -1012,11 +1030,11 @@ async function verifyDrawerExit() {
   for (const fullHeight of [false, true]) {
     sidebarView = fullHeight;
     drawer.active = true;
-    drawer.syncAgendaEditor(true);
-    drawer.setAuxiliary(true);
-    drawer.settleDrawer();
+    agendaDrawer.syncEditor(true);
+    agendaDrawer.setOpen(true);
+    agendaDrawer.settle();
     beforeExit = tracks.length;
-    const expandedExit = drawer.animateDrawerExit();
+    const expandedExit = agendaDrawer.animateExit();
     await new Promise(setImmediate);
     assert.equal(tracks.length, beforeExit + 2);
     const [fade, border] = tracks.slice(beforeExit);
@@ -1028,7 +1046,7 @@ async function verifyDrawerExit() {
     border.finish();
     await expandedExit;
     drawer.active = false;
-    drawer.syncAgendaEditor();
+    agendaDrawer.syncEditor();
     assert(!classes.has("agenda-sidebar"));
     assert(!classes.has("agenda-auxiliary-full-height"));
     assert(!classes.has("agenda-auxiliary-sidebar"));
@@ -1036,6 +1054,69 @@ async function verifyDrawerExit() {
   }
   console.log(
     "Collapsed, compact and full-height drawer exit motion verified.",
+  );
+}
+async function verifyDrawerCancellation() {
+  drawer.active = true;
+  sidebarView = false;
+  agendaDrawer.syncEditor(true);
+  listeners.get("worktime:auxiliaryrequest")({
+    detail: { id: "weather", open: true },
+  });
+  const opening = tracks.at(-1);
+  paintedTop = 690;
+  let prevented = false;
+  listeners.get("keydown")({
+    key: "Escape",
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  const closing = tracks.at(-1);
+  assert(prevented && opening.cancelled);
+  assert.equal(focusedTab, '.notification-tab[data-tab="weather"]');
+  assert.equal(closing.frames[0].transform, "translateY(90px)");
+  paintedTop = 740;
+  listeners.get("worktime:auxiliaryrequest")({
+    detail: { id: "tools", open: true },
+  });
+  const reopening = tracks.at(-1);
+  assert.equal(reopening.frames[0].transform, "translateY(140px)");
+  await new Promise(setImmediate);
+  assert(closing.cancelled);
+  assert(!reopening.cancelled);
+  assert.equal(expanded.get("tools"), "true");
+  reopening.finish();
+  await new Promise(setImmediate);
+
+  const exit = agendaDrawer.animateExit();
+  const leaving = tracks.slice(-2);
+  assert(drawerGrip.inert);
+  agendaDrawer.cancelExit();
+  await exit;
+  assert(leaving.every(({ cancelled }) => cancelled));
+  assert(!drawerGrip.inert && classes.has("agenda-sidebar"));
+  assert.equal(expanded.get("tools"), "true");
+
+  agendaDrawer.setOpen(false);
+  agendaDrawer.settle();
+  const beforeDisposalExit = tracks.length;
+  const disposedExit = agendaDrawer.animateExit();
+  const disposedTracks = tracks.slice(beforeDisposalExit);
+  assert.equal(
+    disposedTracks.length,
+    3,
+    "A closed drawer travels and fades on exit",
+  );
+  agendaDrawer.dispose();
+  await disposedExit;
+  assert(disposedTracks.every(({ cancelled }) => cancelled));
+  assert(!drawerGrip.inert && observerDisconnected);
+  assert.equal(areaTabIndex, "3");
+  assert.equal(expanded.size, 0);
+  assert(![...classes].some((name) => name.startsWith("agenda-auxiliary-")));
+  console.log(
+    "Drawer reversal, Escape focus, exit cancellation and disposal verified.",
   );
 }
 async function verifySidebarTabHandoff() {
@@ -1136,6 +1217,7 @@ verifySidebarTabHandoff()
   .then(verifyGameFooterHandoff)
   .then(verifyDrawerEntry)
   .then(verifyDrawerExit)
+  .then(verifyDrawerCancellation)
   .catch((error) => {
     console.error(error);
     process.exitCode = 1;

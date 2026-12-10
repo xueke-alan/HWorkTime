@@ -146,9 +146,6 @@ WorkTimeApp.games.ballSortFlight = function (
 };
 WorkTimeApp.games.register({
   id: "game-ball-sort",
-  nameKey: "games.ballSort.name",
-  descriptionKey: "games.ballSort.description",
-  icon: "game-ball-sort",
   create({ container, signal }) {
     const games = WorkTimeApp.games,
       rules = games.ballSortRules;

@@ -3,6 +3,8 @@ import { flushSync } from "react-dom";
 import { controllerState } from "../controller-state";
 import { InnerShadowLeftIcon } from "../tabler-icons";
 
+export { default as YearReport } from "./YearReport";
+
 export interface YearDay {
   date: string;
   number: number;
@@ -180,24 +182,15 @@ export default function YearCalendar() {
     value: { snapshot, month },
   } = layout.useSnapshot();
   return (
-    <section
-      id="yearPage"
-      className="year-page"
-      data-active="false"
-      aria-hidden="true"
-      inert
-    >
-      <div id="yearCalendar" className="year-calendar">
-        {snapshot?.months.map((value) => (
-          <Month
-            key={value.month}
-            value={value}
-            selected={value.key === month}
-            snapshot={snapshot}
-          />
-        ))}
-      </div>
-      <div id="yearWatermark" className="year-watermark" aria-hidden="true" />
-    </section>
+    <>
+      {snapshot?.months.map((value) => (
+        <Month
+          key={value.month}
+          value={value}
+          selected={value.key === month}
+          snapshot={snapshot}
+        />
+      ))}
+    </>
   );
 }

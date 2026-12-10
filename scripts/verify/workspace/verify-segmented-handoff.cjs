@@ -1,4 +1,5 @@
 "use strict";
+const { readWorkspaceCss } = require("../../lib/vite-entry-css.cjs");
 // Render the installed library's end-of-motion frame without a DOM or browser.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -97,16 +98,14 @@ assert.equal(handoff.props.style.transform, undefined);
 assert.equal(handoff.props.style["--thumb-active-width"], "86px");
 assert.equal(handoff.props.style["--thumb-active-left"], "78px");
 
-const cssFile = process.argv.includes("--published")
-  ? path.join(
-      root,
-      "_site/workspace/assets",
-      fs
-        .readdirSync(path.join(root, "_site/workspace/assets"))
-        .find((name) => /^style-.*\.css$/.test(name)),
-    )
-  : path.join(root, "src/styles/toolbar-segmented.css");
-const css = postcss.parse(fs.readFileSync(cssFile, "utf8"));
+const css = postcss.parse(
+  process.argv.includes("--published")
+    ? readWorkspaceCss(path.join(root, "_site/workspace"))
+    : fs.readFileSync(
+        path.join(root, "src/styles/toolbar-segmented.css"),
+        "utf8",
+      ),
+);
 const normalize = (selector) =>
   selector.replace(/\s+/g, "").replace(/::(before|after)/g, ":$1");
 function declarations(selector) {

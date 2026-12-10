@@ -1,11 +1,7 @@
 import type { PetKind } from "./pet-catalog";
+import { petAtlases } from "./pet-atlases";
 import { withTopPetAtlas } from "./pet-media";
-import sprites from "./sprite-catalog.json";
-
-interface Atlas {
-  url: string;
-  layout: number;
-}
+import { columns, layouts as spriteLayouts } from "./sprite-catalog.json";
 
 interface SpriteLayout {
   size: number;
@@ -13,8 +9,7 @@ interface SpriteLayout {
   clips: Record<string, { first: number; durations: number[] } | undefined>;
 }
 
-const pets: Record<string, { variants: Record<string, Atlas> }> = sprites.pets;
-const layouts: SpriteLayout[] = sprites.layouts;
+const layouts: SpriteLayout[] = spriteLayouts;
 const atlases = new Map<string, HTMLImageElement>();
 const painted = new WeakMap<
   HTMLCanvasElement,
@@ -35,10 +30,34 @@ const playing = new WeakMap<
   }
 >();
 const frameFallback = new WeakSet<HTMLCanvasElement>();
+const contexts = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
+
+function clearSpritePlayback(canvas: HTMLCanvasElement) {
+  playing.get(canvas)?.animation.cancel();
+  playing.delete(canvas);
+  if (sheets.delete(canvas)) {
+    canvas.style.width = "";
+    canvas.style.height = "";
+  }
+}
+
+function spriteContext(canvas: HTMLCanvasElement) {
+  const cached = contexts.get(canvas);
+  if (cached) return cached;
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  contexts.set(canvas, context);
+  canvas.addEventListener("contextrestored", () => {
+    // The canvas bitmap was cleared, even if the pose and frame stayed the same.
+    painted.delete(canvas);
+    clearSpritePlayback(canvas);
+  });
+  return context;
+}
 
 function spriteForPose(type: PetKind, color: string, pose: string) {
   const action = pose === "walk_fast" ? "walk" : pose;
-  const { url, layout } = pets[type].variants[color];
+  const { url, layout } = petAtlases[type][color];
   const { size, poses, clips } = layouts[layout];
   const clip = clips[poses[action] ?? ""];
   return { url, size, clip, idle: clips[poses.idle]! };
@@ -67,8 +86,8 @@ export function petSpriteFrame(
     url,
     size,
     index,
-    x: (index % sprites.columns) * size,
-    y: Math.floor(index / sprites.columns) * size,
+    x: (index % columns) * size,
+    y: Math.floor(index / columns) * size,
   };
 }
 
@@ -114,7 +133,7 @@ export function paintPetSprite(
     canvas.width = size;
     canvas.height = size;
   }
-  const context = canvas.getContext("2d");
+  const context = spriteContext(canvas);
   if (!context) return;
   context.clearRect(0, 0, size, size);
   context.drawImage(image, x, y, size, size, 0, 0, size, size);
@@ -163,7 +182,7 @@ export function presentPetSprite(
     if (durations.length > 1) {
       const image = loadPetAtlas(canvas, url);
       if (!image?.complete || !image.naturalWidth) return;
-      const context = canvas.getContext("2d");
+      const context = spriteContext(canvas);
       if (context && image.naturalHeight) {
         if (sheets.get(canvas) !== url) {
           canvas.width = image.naturalWidth;
@@ -180,8 +199,8 @@ export function presentPetSprite(
         let time = 0;
         const poses = durations.map((ms, frame) => {
           const index = first + frame;
-          const x = -(index % sprites.columns) * displaySize;
-          const y = -Math.floor(index / sprites.columns) * displaySize;
+          const x = -(index % columns) * displaySize;
+          const y = -Math.floor(index / columns) * displaySize;
           const keyframe = {
             offset: time / duration,
             transform: `translate(${x}px, ${y}px)`,
@@ -217,13 +236,6 @@ export function presentPetSprite(
     }
   }
 
-  if (track) {
-    track.animation.cancel();
-    playing.delete(canvas);
-  }
-  if (sheets.delete(canvas)) {
-    canvas.style.width = "";
-    canvas.style.height = "";
-  }
+  clearSpritePlayback(canvas);
   return paintPetSprite(canvas, petSpriteFrame(type, color, pose, elapsed));
 }

@@ -11,6 +11,7 @@
   let delayTimer = null;
   let finishDelay = null;
   let homeTimer = null;
+  const workspaceWarmup = new AbortController();
   function schedule(callback) {
     frame = requestAnimationFrame(() => {
       frame = 0;
@@ -46,6 +47,7 @@
   function dispose() {
     if (disposed) return;
     disposed = true;
+    workspaceWarmup.abort();
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
     clearTimeout(numberTimer);
@@ -98,7 +100,9 @@
         homeTimer = null;
         root.classList.remove("app-revealing");
         WorkTimeApp.ui.background?.reveal();
-        WorkTimeApp.ui.secondaryControllers?.afterIntro();
+        void WorkTimeApp.ui
+          .warmWorkspace?.(workspaceWarmup.signal)
+          .catch(() => {});
       };
       if (animate) homeTimer = setTimeout(afterIntro, 350);
       else afterIntro();

@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-zuma",
-  icon: "game-zuma",
-  nameKey: "games.zuma.name",
-  descriptionKey: "games.zuma.description",
   create({ container, signal }) {
     const G = WorkTimeApp.games,
       R = G.zumaRules;

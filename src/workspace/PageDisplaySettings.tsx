@@ -18,11 +18,8 @@ import Select from "../components/Select";
 import { usePreference } from "./PreferenceFields";
 import { SwitchField } from "./SwitchField";
 import ToolbarSegmented from "./ToolbarSegmented";
-import {
-  DOG_PATTERNS,
-  PATTERNS,
-  type PetSpecies,
-} from "./pixelpets/cat-live.js";
+import type { PetSpecies } from "./pixelpets/cat-live.js";
+import { breeds, coats } from "./pixelpets/appearance-names.json";
 import { updateSummaryPet, useSummaryPet } from "./pixelpets/summary-pet-state";
 
 const currentOvertimeApplication = () =>
@@ -1489,7 +1486,7 @@ function SummaryPetSettings({ title }: { title: string }) {
           aria-label={t(appearanceKey)}
           value={isDog ? dog.breed : coat}
           disabled={!enabled}
-          options={(isDog ? DOG_PATTERNS : PATTERNS).map(({ name }, index) => ({
+          options={(isDog ? breeds : coats).map((name, index) => ({
             value: name,
             label: t(`${appearanceKey}.${index}`),
           }))}
@@ -1567,7 +1564,7 @@ export default function PageDisplaySettings() {
   };
   return (
     <>
-      <div className="more-settings-bar">
+      <div className="more-settings-bar" data-sidebar-page-chrome="">
         <ToolbarSegmented<MoreSettingsTab>
           className="more-settings-switcher"
           size="small"

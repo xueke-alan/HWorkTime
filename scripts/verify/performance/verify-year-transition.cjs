@@ -7,18 +7,19 @@ const vm = require("node:vm");
 const acorn = require("acorn");
 const { fixture } = require("../../lib/sidebar-motion-test-helpers.cjs");
 const root = path.resolve(__dirname, "../../..");
-function verifyAttendancePaintHandoff() {
-  const css = require("postcss").parse(
-    fs.readFileSync(
-      path.join(
-        root,
-        process.argv.includes("--published")
-          ? "_site/assets/css/site.css"
-          : "assets/css/calendar.css",
-      ),
-      "utf8",
-    ),
+function readYearCss() {
+  const published = process.argv.includes("--published");
+  return require("postcss").parse(
+    (published
+      ? ["_site/assets/css/site.css", "_site/assets/css/calendar-year.css"]
+      : ["assets/css/calendar.css"]
+    )
+      .map((file) => fs.readFileSync(path.join(root, file), "utf8"))
+      .join("\n"),
   );
+}
+function verifyAttendancePaintHandoff() {
+  const css = readYearCss();
   let activeOpacity,
     inactiveOpacity,
     incomingVeils = 0;
@@ -110,22 +111,13 @@ function verifyAttendancePaintHandoff() {
   );
 }
 function verifyYearModeStyles() {
-  const css = require("postcss").parse(
-    fs.readFileSync(
-      path.join(
-        root,
-        process.argv.includes("--published")
-          ? "_site/assets/css/site.css"
-          : "assets/css/calendar.css",
-      ),
-      "utf8",
-    ),
-  );
+  const css = readYearCss();
   const normalized = (selector) => selector.replace(/\s+/g, "");
-  function declarations(selector) {
+  function declarations(selector, applies = () => true) {
     const result = {};
     css.walkRules((rule) => {
       if (
+        !applies(rule) ||
         !rule.selectors.some(
           (part) => normalized(part) === normalized(selector),
         )
@@ -138,6 +130,20 @@ function verifyYearModeStyles() {
     assert.ok(Object.keys(result).length, selector);
     return result;
   }
+  const desktop = (rule) =>
+    rule.parent.type === "root" ||
+    (rule.parent.name === "media" &&
+      normalized(rule.parent.params) === "(min-width:1151px)");
+  const calendar = declarations("body .workspace .year-calendar", desktop);
+  assert.equal(calendar.overflow, "hidden", "Year grid fits the desktop panel");
+  assert.equal(calendar["align-items"], "stretch");
+  assert.equal(
+    declarations("body .calendar-footer .year-legend", desktop)[
+      "justify-content"
+    ],
+    "flex-start",
+    "The year legend stays at the start of the shared footer",
+  );
   const number = declarations(
     ".year-calendar.is-mode-transition .year-day-number",
   );
@@ -1190,7 +1196,7 @@ async function verifyYearToolbar() {
   const agendaToolbarRealm = {
     model,
     active: false,
-    monthModeTransition: null,
+    monthMode: { transition: null },
     weekView: 0,
     busy: false,
     workspace: new Element(),
@@ -1586,6 +1592,7 @@ async function verifyNavigation() {
   const activePageAnimations = new Map();
   let autoFinish = false,
     toolbarGate;
+  const yearView = Promise.withResolvers();
   const app = {
     ui: {
       createEventScope: () => ({
@@ -1760,6 +1767,7 @@ async function verifyNavigation() {
     reports = [];
   let footerHeld = false,
     footerPaint;
+  let analysisReady;
   element("calendarFoot").textContent = "month";
   const navigation = app.ui.createNavigationController({
     model,
@@ -1767,6 +1775,8 @@ async function verifyNavigation() {
     clock: { today: () => "2026-11-28" },
     core: { validDate: (value) => !Number.isNaN(Date.parse(value)) },
     actions: {
+      prepareAnalysis: () => analysisReady,
+      prepareYearView: () => yearView.promise,
       render() {
         if (model.yearMode) fullYearRenders++;
         renders++;
@@ -2172,6 +2182,22 @@ async function verifyNavigation() {
   model.viewYear = 2026;
   model.batchDays = new Set();
   model.returnMonth = model.month;
+  model.yearMode = false;
+  const coldYear = element("monthTitle").onclick();
+  assert.equal(
+    model.yearMode,
+    false,
+    "Keep the month until the year view is ready",
+  );
+  await element("monthTitle").onclick();
+  yearView.resolve();
+  await coldYear;
+  assert.equal(
+    model.yearMode,
+    false,
+    "Reversing a pending year view request keeps the month",
+  );
+  model.yearMode = true;
   // Click the real title twice while its exit is still running. The second
   // target must be based on the pending destination, not the visible model.
   const beforeTitleReverse = renders;
@@ -2451,6 +2477,22 @@ async function verifyNavigation() {
   assert.equal(model.yearMode, false);
   assert.equal(model.month, "2026-11");
   assert.equal(element("settingsPane").hidden, false);
+
+  model.analysisMode = false;
+  let finishAnalysisLoad;
+  analysisReady = new Promise((resolve) => {
+    finishAnalysisLoad = resolve;
+  });
+  const cancelledAnalysis = navigation.transitionAnalysis(true);
+  assert.equal(model.analysisMode, false, "a cold analysis view stays hidden");
+  await navigation.transitionAnalysis(false);
+  finishAnalysisLoad();
+  await cancelledAnalysis;
+  assert.equal(model.analysisMode, false, "a stale load cannot switch views");
+  await navigation.transitionAnalysis(true);
+  assert.equal(model.analysisMode, true, "a ready analysis view can open");
+  await navigation.transitionAnalysis(false);
+  assert.equal(model.analysisMode, false);
 
   // Exercise the real sidebar queue with the calendar controller, including a
   // reverse request arriving before the first sidebar entry has completed.

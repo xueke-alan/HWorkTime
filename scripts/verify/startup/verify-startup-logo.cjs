@@ -134,8 +134,8 @@ async function fixture({
   );
   let sequence = 0,
     animation,
-    backgroundRequests = 0,
-    warmed = 0;
+    backgroundRequests = 0;
+  const workspaceWarmups = [];
   const splash = {
     animate(keyframes, options) {
       if (fails) throw Error("Animation unavailable");
@@ -188,14 +188,14 @@ async function fixture({
             backgroundRequests++;
           },
         },
-        secondaryControllers: {
-          afterIntro() {
-            warmed++;
-          },
+        async warmWorkspace(signal) {
+          assert.ok(
+            !classes.has("app-loading") && !classes.has("app-revealing"),
+          );
+          workspaceWarmups.push(signal);
         },
       },
       services: {
-        backgroundActivity: { whenIdle: () => new Promise(() => {}) },
         resources: { start: () => resourceEvents.push("start") },
       },
     },
@@ -216,8 +216,9 @@ async function fixture({
     window,
     timers,
     resourceEvents,
+    workspaceWarmups,
     animation: () => animation,
-    warmed: () => warmed,
+    warmed: () => workspaceWarmups.length,
     backgroundRequests: () => backgroundRequests,
     flush,
   };
@@ -286,6 +287,9 @@ async function fixture({
     1,
     "Request background fade after content entry",
   );
+  assert.equal(normal.workspaceWarmups[0].aborted, false);
+  normal.window.dispatchEvent(new Event("pagehide"));
+  assert.equal(normal.workspaceWarmups[0].aborted, true);
   for (const options of [{ loading: false }, { splashExists: false }]) {
     const skipped = await fixture(options);
     assert.ok(!skipped.classes.has("app-loading"));

@@ -110,18 +110,24 @@ body .editor #dayForm input:not(:where(.editor .ant-input,.editor .ant-input-num
   min-height: var(--input-height) !important;
   max-height: var(--input-height) !important;
 }
+/* deferred: settings-pane */
 body #settingsForm .settings-requirement input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).number-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
   font-size: var(--ui-font-size, 1rem);
   font-weight: 600;
 }
+/* end-deferred */
+/* deferred: settings-pane */
 body #personalSettingsForm :is(#employmentDate:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)), #workCity:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn))) {
   font-size: 1rem;
 }
+/* end-deferred */
 /* City names use CJK fallback glyphs, which do not need the numeric font's
    downward optical correction. Keep the native text centered in its field. */
+/* deferred: settings-pane */
 body #personalSettingsForm #workCity:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
   padding-block: 0 !important;
 }
+/* end-deferred */
 body .editor #dayForm .time-entry .clock-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn))::placeholder,
 body #settingsForm #workCity:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn))::placeholder,
 body input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn))::placeholder,

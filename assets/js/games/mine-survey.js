@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-mine-survey",
-  nameKey: "games.mineSurvey.name",
-  descriptionKey: "games.mineSurvey.description",
-  icon: "game-mine-survey",
   create({ container, signal }) {
     const { games, i18n, ui } = WorkTimeApp;
     const rules = games.mineSurveyRules;

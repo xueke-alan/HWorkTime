@@ -136,6 +136,9 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
       region !== content && region !== regionOf(other)
         ? region.querySelector("[data-sidebar-region-chrome]")
         : null;
+    const pageChrome = Array.from(page.parentElement?.children ?? []).find(
+      (element) => element.hasAttribute("data-sidebar-page-chrome"),
+    );
     const tracks = [];
     const track = (row, { delay = 0, distance } = {}) => {
       const departure = task.poses.get(row.element);
@@ -151,10 +154,11 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
         { element: heading, opacity: getStyle(heading).opacity },
         { distance: timing.headingDistance },
       );
-    if (shown(chrome)) {
-      if (!entering) lock(task, chrome);
+    for (const element of [chrome, pageChrome]) {
+      if (!shown(element)) continue;
+      if (!entering && element === chrome) lock(task, element);
       track(
-        { element: chrome, opacity: getStyle(chrome).opacity },
+        { element, opacity: getStyle(element).opacity },
         { distance: timing.headingDistance },
       );
     }

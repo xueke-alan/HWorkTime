@@ -229,6 +229,23 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.game-level-picker-pane-heading:has(.game-level-picker-category-summary) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+  width: min(
+    100%,
+    var(--level-picker-content-width, var(--level-picker-max-grid-width))
+  );
+}
+.game-level-picker-pane-heading:has(.game-level-picker-category-summary)
+  > p:first-of-type {
+  grid-column: 1 / -1;
+}
+.game-level-picker-category-summary {
+  grid-area: 1 / 2;
+  align-self: center;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
 .game-level-picker-entries > .game-level-picker-pane-heading {
   margin-bottom: 12px;
 }

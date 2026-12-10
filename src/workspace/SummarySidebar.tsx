@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DeviceDesktopDownIcon } from "../tabler-icons";
 import { oaActions, useOAActions } from "./views";
 import { useLanguage } from "../ApplicationTheme";
-import SummaryPet from "./pixelpets/SummaryPet";
+import SummaryPet from "./pixelpets/SummaryPetSlot";
 import {
   ImportRows,
   ImportHistory,

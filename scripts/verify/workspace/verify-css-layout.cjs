@@ -9,6 +9,7 @@ const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 const postcss = require("postcss");
 const acorn = require("acorn");
+const { loadBtn } = require("./verify-btn.cjs");
 const root = path.resolve(__dirname, "../../..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 
@@ -131,6 +132,7 @@ const menu = loadReactModule(
   {
     "./ToolbarSegmented": { default: Toolbar },
     "./selection-queue": loadReactModule("src/workspace/selection-queue.ts"),
+    "../components/Btn": { default: loadBtn() },
     "../tabler-icons": loadReactModule("src/tabler-icons.tsx"),
     "../ApplicationTheme": { useLanguage() {} },
   },
@@ -170,7 +172,7 @@ for (const file of [
   css.walkRules((rule) => rules.push(rule));
   css.walkDecls((decl) =>
     assert(
-      !/--view-left|--view-right|--year-footer-shift|--analysis-legend-inset|--leave-value-offset|--leave-unit-offset/.test(
+      !/--view-left|--view-right|--year-footer-shift|--leave-value-offset|--leave-unit-offset/.test(
         decl.value,
       ),
     ),
@@ -213,7 +215,8 @@ assert(
 );
 assert.equal(
   value(".analysis-legends", "padding-inline-start"),
-  "var(--analysis-axis-gutter, 56px)",
+  "calc(var(--analysis-legend-inset, 56px) - 4px)",
+  "The legend dot's center aligns with the first chart column",
 );
 assert.equal(
   value(
@@ -240,8 +243,9 @@ assert(
   ),
 );
 const legendRealm = vm.createContext({});
+const yearRenderer = read("assets/js/ui/year-renderer.js");
 const calendarFactory = acorn
-  .parse(calendar, { ecmaVersion: "latest" })
+  .parse(yearRenderer, { ecmaVersion: "latest" })
   .body.find((node) => node.expression?.type === "AssignmentExpression")
   .expression.right;
 const legendFunction = calendarFactory.body.body.find(
@@ -251,7 +255,7 @@ const legendFunction = calendarFactory.body.body.find(
 );
 assert(legendFunction);
 vm.runInContext(
-  calendar.slice(legendFunction.start, legendFunction.end),
+  yearRenderer.slice(legendFunction.start, legendFunction.end),
   legendRealm,
 );
 const labels = [0, 1].map(() => ({
@@ -279,16 +283,12 @@ assert(
   ),
 );
 
+const leaveDocument = { body: {} };
 function node() {
   const attributes = new Map();
   return {
     inert: false,
     unavailable: false,
-    classList: {
-      toggle(name, enabled) {
-        this[name] = enabled;
-      },
-    },
     matches() {
       return this.unavailable;
     },
@@ -297,7 +297,7 @@ function node() {
     },
     getAttribute: (name) => attributes.get(name),
     focus() {
-      this.focused = true;
+      leaveDocument.activeElement = this;
     },
     getBoundingClientRect() {
       assert.fail("Leave editing must not measure positions");
@@ -308,15 +308,22 @@ const panel = node(),
   toggle = node(),
   area = node(),
   action = node(),
-  unavailable = node();
+  unavailable = node(),
+  leaveInput = node();
 unavailable.unavailable = true;
+let leaveSelected = false;
+leaveInput.select = () => (leaveSelected = true);
+panel.contains = (element) => element === leaveInput;
 const row = {
   children: [area, action, unavailable],
-  classList: node().classList,
+  contains(element) {
+    return element === toggle || this.children.includes(element);
+  },
 };
-area.closest = () => row;
+toggle.focus();
 const editor = read("assets/js/ui/editor.js");
 const leaveRealm = vm.createContext({
+  document: leaveDocument,
   WorkTimeApp: {
     ui: {
       workspaceViews: {
@@ -330,9 +337,8 @@ const leaveRealm = vm.createContext({
     ({
       dayLeavePanel: panel,
       dayLeaveToggle: toggle,
-      dayLeaveArea: area,
       dayDefaultActions: row,
-      dayLeave: { focus() {}, select() {} },
+      dayLeave: leaveInput,
     })[id],
 });
 vm.runInContext(
@@ -348,21 +354,26 @@ assert.equal(toggle.getAttribute("aria-expanded"), "true");
 assert.equal(area.inert, true);
 assert.equal(panel.hidden, false);
 assert.equal(row.hidden, true);
+assert.equal(row.inert, true);
 assert.equal(action.inert, true);
+assert.equal(leaveDocument.activeElement, leaveInput);
+assert.equal(leaveSelected, true);
 leaveRealm.setLeavePanel(false, true);
 assert.equal(panel.inert, true);
 assert.equal(toggle.inert, false);
-assert.equal(toggle.focused, true);
+assert.equal(leaveDocument.activeElement, toggle);
 assert.equal(action.inert, false);
 assert.equal(unavailable.inert, true);
 assert.equal(panel.hidden, true);
 assert.equal(row.hidden, false);
+assert.equal(row.inert, false);
 
 let reads = 0,
   draws = 0,
   plotWidth = 760,
   desktop = true,
-  drawnWidth;
+  drawnWidth,
+  legendInset;
 const plot = {
   getBoundingClientRect() {
     reads++;
@@ -373,20 +384,25 @@ const plot = {
   },
 };
 const analysis = read("assets/js/ui/analysis.js");
+const graphics = { ui: {} };
+vm.runInNewContext(read("assets/js/ui/analysis-graphics.js"), {
+  WorkTimeApp: graphics,
+});
+const { chartLayout } = graphics.ui.createAnalysisGraphics({});
 const chartRealm = vm.createContext({
-  currentData: {},
+  currentData: { calendarDays: Array(30) },
   getView: () => ({ analysisMode: true }),
   window: { matchMedia: () => ({ matches: desktop }), document: {} },
   plot,
   $: () => ({
     style: {
       setProperty(name, value) {
-        assert.equal(name, "--analysis-axis-gutter");
-        assert.equal(value, "56px");
+        assert.equal(name, "--analysis-legend-inset");
+        legendInset = value;
       },
     },
   }),
-  chartInset: () => 56,
+  chartLayout,
   groupFrom: () => null,
   lastSize: "",
   selectedDate: null,
@@ -412,6 +428,7 @@ chartRealm.drawChart();
 chartRealm.drawChart();
 assert.equal(reads, 2, "Only responsive plot dimensions are read");
 assert.equal(draws, 1);
+assert.equal(legendInset, 56 + (760 - 56) / 60 + "px");
 desktop = false;
 plotWidth = 1000;
 chartRealm.drawChart();
@@ -420,6 +437,7 @@ assert.equal(
   1000,
   "Wide mobile charts keep SVG units aligned with legend CSS pixels",
 );
+assert.equal(legendInset, 56 + (1000 - 56) / 60 + "px");
 plotWidth = 500;
 chartRealm.drawChart();
 assert.equal(
@@ -427,7 +445,8 @@ assert.equal(
   760,
   "Narrow charts retain the scrollable minimum width",
 );
-assert(!/getScreenCTM|legendX|analysis-legend-inset/.test(analysis));
+assert.equal(legendInset, 56 + (760 - 56) / 60 + "px");
+assert(!/getScreenCTM|legendX/.test(analysis));
 console.log(
   "Native toolbar Segmented, inset thumb paint, input states, typed callbacks, legend labels, leave focus/inert handling and measurement-free legend indentation verified.",
 );

@@ -46,7 +46,6 @@ import {
   type RanchSave,
 } from "./ranch-rules";
 import { getRanch, runRanch, useRanch } from "./ranch-store";
-import "./top-pets.css";
 
 const noOutsidePets: TopPet[] = [];
 const tapSlop = 8;
@@ -249,7 +248,10 @@ function railFor(
     top,
     ceiling: Math.max(0, rect.top),
     upper:
-      panelBounds && panelBounds.width > 0 && panelBounds.top < top - 12
+      panelBounds &&
+      panelBounds.width > 0 &&
+      panelBounds.top > 0 &&
+      panelBounds.top < top - 12
         ? {
             left: panelBounds.left + 3,
             right: panelBounds.right - 3,
@@ -762,14 +764,19 @@ export default function TopPets({
           ...frame,
           surface: scene.surfaceOf(id, rails.current),
         };
-        if (pet && entering && (restoring || restoringIds.current.has(id))) {
-          pet.arrived = true;
-          pet.passage = undefined;
-        } else if (pet && entering) {
+        if (pet && entering) {
+          const resumePatrol =
+            (restoring || (restoringIds.current.has(id) && !pet.passage)) &&
+            target &&
+            inViewport(target);
           const entry = pet.passage?.entering ? pet.passage.gate : undefined;
           const lostEntrance =
             entry && !gates.current.some((gate) => samePetGate(entry, gate));
-          if (
+          if (resumePatrol) {
+            pet.arrived = true;
+            pet.passage = undefined;
+          } else if (
+            restoring ||
             lostEntrance ||
             (pet.arrived && !target && gates.current.length)
           ) {
@@ -806,6 +813,7 @@ export default function TopPets({
       let waitingForAtlases = false;
       for (const { waiting, size, canvas, type, color } of sprites) {
         if (
+          !restoring &&
           waiting &&
           size &&
           gates.current.length &&
@@ -840,7 +848,7 @@ export default function TopPets({
               )
             : gates.current;
         const view =
-          pet && !(waiting && waitingForAtlases)
+          pet && (!restoring || wasArrived) && !(waiting && waitingForAtlases)
             ? presentPet(
                 pet,
                 entering,

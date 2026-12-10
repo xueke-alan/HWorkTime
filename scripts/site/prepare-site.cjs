@@ -3,8 +3,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { version } = require("../../package.json");
 const { bundleSite } = require("./bundle-site.cjs");
+const { viteEntryCss } = require("../lib/vite-entry-css.cjs");
 const { checkMotionPolicy } = require("./check-motion-policy.cjs");
+const { checkStartupCss } = require("./check-startup-css.cjs");
 const { versionSite } = require("./version-site.cjs");
+const { publishVocabulary } = require("./publish-vocabulary.cjs");
 const {
   createSiteStage,
   discardSiteStage,
@@ -29,14 +32,6 @@ prepareSite(site).catch((error) => {
 });
 
 async function prepareSite(site) {
-  const pocketPack =
-    "assets/vendor/pocket-pet-media/pocket-pet-media-1.15.3.zip";
-  if (
-    !fs
-      .statSync(path.join(root, pocketPack), { throwIfNoEntry: false })
-      ?.isFile()
-  )
-    throw Error("Missing Pocket Companion release pack: " + pocketPack);
   const includeMedia = pocketMediaFilter(root);
   for (const entry of [
     "index.html",
@@ -64,6 +59,7 @@ async function prepareSite(site) {
       },
     });
   }
+  await publishVocabulary(root, site);
   bundlePocketStartup(site);
   bundleSite(site);
   fs.cpSync(path.join(root, "dist/workspace"), path.join(site, "workspace"), {
@@ -80,13 +76,29 @@ async function prepareSite(site) {
       path.join(site, "assets/vendor/overtime-ocr", file),
     );
   const manifest = JSON.parse(
-    fs.readFileSync(
-      path.join(root, "dist/workspace/.vite/manifest.json"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(site, "workspace/.vite/manifest.json"), "utf8"),
   );
   const agendaModule = manifest["src/agenda/mount.ts"].file;
-  const stylesheet = manifest["style.css"].file;
+  const workspaceStyles = viteEntryCss(manifest, "src/workspace-entry.ts");
+  const converterStyles = viteEntryCss(manifest, "src/converter/mount.ts");
+  const styleLinks = (styles, prefix) =>
+    styles
+      .map((file) => `<link rel="stylesheet" href="${prefix}${file}">`)
+      .join("\n");
+  // The published file:// entry uses the classic JS loader. Give its lazy
+  // features the CSS that Vite would otherwise load with their module imports.
+  const featureStyles = Object.entries(
+    require("../../src/features/manifest.json"),
+  )
+    .map(([id, { view }]) => {
+      const styles = viteEntryCss(manifest, view)
+        .filter((file) => !workspaceStyles.includes(file))
+        .map((file) => `workspace/${file}`);
+      return styles.length
+        ? `<meta name="file-style-${id}" content="${styles.join(" ")}">`
+        : "";
+    })
+    .join("");
   const entry = path.join(site, "index.html");
   fs.writeFileSync(
     entry,
@@ -94,7 +106,7 @@ async function prepareSite(site) {
       .readFileSync(entry, "utf8")
       .replace(
         "</head>",
-        `<link rel="stylesheet" href="workspace/${stylesheet}"><meta name="resource-manifest" content="resource-manifest.json"><meta name="workspace-module" content="workspace/${manifest["src/workspace-entry.ts"].file}"><meta name="agenda-editor-module" content="workspace/${agendaModule}"></head>`,
+        `${styleLinks(workspaceStyles, "workspace/")}${featureStyles}<meta name="resource-manifest" content="resource-manifest.json"><meta name="workspace-module" content="workspace/${manifest["src/workspace-entry.ts"].file}"><meta name="agenda-editor-module" content="workspace/${agendaModule}"></head>`,
       ),
   );
   const converter = path.join(site, "tools/convert-backup.html");
@@ -104,10 +116,11 @@ async function prepareSite(site) {
       .readFileSync(converter, "utf8")
       .replace(
         "</head>",
-        `<link rel="stylesheet" href="../workspace/${stylesheet}"><meta name="converter-module" content="../workspace/${manifest["src/converter/mount.ts"].file}"></head>`,
+        `${styleLinks(converterStyles, "../workspace/")}<meta name="converter-module" content="../workspace/${manifest["src/converter/mount.ts"].file}"></head>`,
       ),
   );
   versionSite(site);
+  checkStartupCss(site);
   const {
     offlineShellData,
     serializeOfflineShell,

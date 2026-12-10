@@ -203,6 +203,7 @@ body .notification-empty {
   text-overflow: ellipsis;
 }
 
+/* deferred: batch-view */
 .batch-selection-count {
   margin: 0;
   padding-block: 0.857143rem;
@@ -250,6 +251,7 @@ body .notification-empty {
   width: auto;
   min-width: 0;
 }
+/* end-deferred */
 .editor {
   background: linear-gradient(180deg, #fff, #fdfefd);
 }
@@ -290,9 +292,11 @@ body .notification-empty {
 .calc-preview strong {
   color: var(--theme-text-strong, #20593f);
 }
+/* deferred: batch-view */
 .batch-editor-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
   border-radius: var(--ui-button-radius);
 }
+/* end-deferred */
 @media (min-width: 1151px) {
   .editor {
     padding: 18px;
@@ -442,6 +446,7 @@ body .notification-empty {
 .nextday-toggle[aria-pressed="true"]:active:not(:disabled) {
   background: var(--theme-accent-deep, #0e4834);
 }
+/* deferred: batch-view */
 #batchForm .batch-time-fields {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
   gap: 8px;
@@ -513,6 +518,7 @@ body .notification-empty {
     grid-column: 1 / -1;
   }
 }
+/* end-deferred */
 @media (min-width: 1800px) and (min-height: 900px) {
   .nextday-toggle {
     width: 40px;
@@ -644,36 +650,6 @@ body .editor #dayForm .day-action-row #dayLeaveArea { position: static; }
     padding: 9px 5px;
   }
 }
-.editor-info #yearNotice {
-  width: calc(100% + 36px);
-  margin-inline: -18px;
-  border: 0;
-  border-radius: 0;
-  background: #fff8e7;
-  padding: 10px 18px;
-  box-shadow: none;
-}
-@media (min-width: 1800px) and (min-height: 900px) {
-  .editor-info #yearNotice {
-    width: calc(100% + 44px);
-    margin-inline: -22px;
-    padding-inline: 22px;
-  }
-}
-@media (max-width: 1150px) {
-  .editor-info #yearNotice {
-    width: calc(100% + 40px);
-    margin-inline: -20px;
-    padding-inline: 20px;
-  }
-}
-@media (max-width: 540px) {
-  .editor-info #yearNotice {
-    width: calc(100% + 36px);
-    margin-inline: -18px;
-    padding-inline: 18px;
-  }
-}
 .editor-info .feedback-list {
   display: flex;
   flex-direction: column;
@@ -710,9 +686,11 @@ body .editor #dayForm .day-action-row #dayLeaveArea { position: static; }
   font-weight: 600;
   line-height: 1.3;
 }
+/* deferred: batch-view */
 .batch-calc-fields label {
   padding-inline-start: 8px;
 }
+/* end-deferred */
 @media (min-width: 1151px) {
   .editor {
     --editor-column-gutter: 18px;
@@ -746,6 +724,7 @@ body .editor #dayForm .day-action-row #dayLeaveArea { position: static; }
   padding: 0;
   aspect-ratio: 1;
 }
+/* deferred: batch-view */
 .batch-inline-form .batch-time-fields {
   gap: 8px !important;
 }
@@ -761,6 +740,7 @@ body .editor #dayForm .day-action-row #dayLeaveArea { position: static; }
   align-items: center;
   justify-content: center;
 }
+/* end-deferred */
 .template-toolbar #addTimeTemplate,
 .template-toolbar #batchAddTimeTemplate {
   height: var(--form-control-height);
@@ -831,6 +811,7 @@ body .time-template-chip {
   border-radius: var(--ui-button-radius);
   overflow: hidden;
 }
+/* deferred: batch-view */
 .editor #batchForm .batch-calc-fields {
   gap: 8px;
   align-items: end;
@@ -845,6 +826,7 @@ body .time-template-chip {
   width: 18px;
   height: 18px;
 }
+/* end-deferred */
 body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).nextday-toggle,
 body #batchCalculateEnd {
   height: var(--input-height) !important;
@@ -860,12 +842,14 @@ body #batchCalculateEnd {
       --input-height
     );
 }
+/* deferred: batch-view */
 .editor #batchForm .batch-time-fields {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--input-height) !important;
 }
 .editor #batchForm .batch-calc-fields {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--input-height);
 }
+/* end-deferred */
 body #dayForm .time-fields .nextday-toggle:not(:where(.day-time-range .nextday-toggle)),
 body #batchForm .batch-time-fields input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)),
 body #batchForm .batch-time-fields .nextday-toggle {
@@ -1029,6 +1013,7 @@ body .editor .editor-actions.day-action-row button:not(:where(.editor .ant-input
   line-height: 1;
   align-items: center;
 }
+/* deferred: batch-view */
 body .editor #batchForm .batch-editor-actions {
   --control-height: var(--action-control-height);
   display: grid;
@@ -1067,6 +1052,9 @@ body .editor #batchForm .batch-editor-actions .ui-icon {
     padding-bottom: var(--editor-gutter);
     flex: none;
   }
+}
+/* end-deferred */
+@media (min-width: 1151px) {
   body .editor #dayForm .day-action-row {
     margin-top: auto;
     padding-top: 0.857143rem;
@@ -1122,6 +1110,7 @@ body .editor #dayForm .day-action-row #dayLeaveArea {
   align-self: center;
   line-height: 1;
 }
+/* deferred: settings-pane */
 /* Calculation settings replace the right editor without covering the calendar. */
 body .workspace > .editor .settings-view-hidden { display: none !important; }
 body .workspace > .editor.is-settings-open { overflow: hidden; }
@@ -1142,9 +1131,11 @@ body .workspace > .editor #settingsDialog.settings-sidebar-pane[open] {
   animation: none;
   background: transparent;
 }
+/* end-deferred */
 /* Keep the daily actions on one row as the sidebar becomes narrower. */
 body .editor #dayForm .day-action-row { flex-wrap: nowrap; }
 body .editor #dayForm .day-action-row :is(#dayLeaveArea, #plannedOvertimeArea) { flex: 1 1 0; min-width: 0; justify-content: flex-start; }
+/* deferred: settings-pane */
 body .editor #settingsDialog .dialog-head {
   flex: none;
   padding: 1rem;
@@ -1302,6 +1293,7 @@ body .editor .settings-content-divider {
 @media (max-width: 1150px) {
   body .editor.is-page-settings-open { height: 80dvh; min-height: 32rem; }
 }
+/* end-deferred */
 
 /* Equal-width expected attendance, recorded attendance and average overtime. */
 
@@ -1311,6 +1303,7 @@ body .editor :is(#settingsForm, #batchForm) {
   --field-spacing: 0.428571rem;
   --row-spacing: 0.571429rem;
 }
+/* deferred: settings-pane */
 body .editor #settingsForm .dialog-body {
   padding-block: var(--section-spacing);
 }
@@ -1319,12 +1312,14 @@ body .editor #settingsForm .settings-work-time {
   gap: var(--row-spacing);
   align-items: end;
 }
+/* end-deferred */
 body .editor #settingsForm .settings-work-time .field,
 body .editor #batchForm .batch-time-fields .field,
 body .editor #batchForm .batch-calc-fields .field {
   margin-block: 0;
   gap: var(--field-spacing);
 }
+/* deferred: settings-pane */
 body .editor #settingsForm .settings-breaks {
   margin-top: var(--section-spacing);
   gap: var(--field-spacing);
@@ -1343,6 +1338,8 @@ body .editor #settingsForm :is(.settings-requirement, .settings-employment .fiel
   margin: 0;
   gap: var(--field-spacing);
 }
+/* end-deferred */
+/* deferred: batch-view */
 body .editor #batchForm {
   --control-height: var(--input-height);
   padding-top: var(--section-spacing);
@@ -1363,6 +1360,7 @@ body .editor #batchForm :is(.batch-time-fields, .batch-calc-fields) {
 }
 body .editor #batchForm .batch-calc-result:empty { display: none; }
 body .editor #batchForm .batch-calc-result { margin-top: var(--field-spacing); }
+/* end-deferred */
 
 /* The date editor follows the same section and row rhythm as settings and batch. */
 body .editor #dayForm {
@@ -1516,6 +1514,7 @@ body .editor #dayForm .day-action-row > button:not(:where(.editor .ant-input,.ed
 .theme-save-notice:empty { display: none; }
 
 /* One settings surface owns navigation and keeps inactive drafts mounted. */
+/* deferred: settings-pane */
 body .editor #settingsPane[hidden],
 body .editor #settingsPane .settings-tab-panel[hidden] { display: none !important; }
 body .editor #settingsPane { overflow: hidden; }
@@ -1530,7 +1529,9 @@ body .editor .settings-tabs .settings-tab:hover { color: var(--ui-accent, var(--
 body .editor .settings-tabs .settings-tab[aria-selected="true"] { color: var(--ui-accent, var(--accent)); border-bottom-color: var(--ui-accent, var(--accent)); }
 
 body .workspace > .editor.is-settings-open { display: flex; flex-direction: column; }
+/* end-deferred */
 
+/* deferred: batch-view */
 body .editor #batchForm .batch-editor-actions {
   --button-icon-inset: 0.285714rem;
   margin-top: 0;
@@ -1539,7 +1540,9 @@ body .editor #batchForm .batch-editor-actions {
 }
 body .editor #batchForm .batch-editor-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) { gap: 0.214286rem; }
 #batchError:empty, #batchPreviewStatus:empty { display: none; }
+/* end-deferred */
 
+/* deferred: batch-view */
 body .editor #batchForm .batch-time-fields {
   --nextday-track: calc(var(--input-height) + var(--row-spacing));
   position: relative;
@@ -1549,12 +1552,14 @@ body .editor #batchForm .batch-time-fields {
   overflow-clip-margin: 4px;
   transition: padding-inline-end 240ms var(--motion-ease);
 }
+/* end-deferred */
 body .editor .editor-time-fields .field > label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* deferred: batch-view */
 #batchNextField {
   position: absolute;
   inset-inline-end: 0;
@@ -1578,3 +1583,4 @@ body .editor #batchForm .batch-input-section[data-input-mode="overtime"] .batch-
   visibility: hidden;
   transition-delay: 0s, 200ms;
 }
+/* end-deferred */

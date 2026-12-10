@@ -4,9 +4,11 @@ import type { ApplicationContext } from "./model";
 
 const view = controllerState({
   context: null as (ApplicationContext & { session: number }) | null,
+  Form: null as typeof import("./Application").default | null,
 });
 let session = 0;
 let opening: ApplicationContext | null = null;
+let loading: { context: ApplicationContext } | null = null;
 let averageSourceCard: Element | null = null;
 const toolbarLocks = new Map<HTMLElement, boolean>();
 
@@ -54,8 +56,26 @@ function switchPage(
   if (!options.valid || options.valid()) commit();
 }
 export const useApplication = view.useSnapshot;
+async function loadForm(options?: { fetchPriority?: "low" | "high" }) {
+  const [{ default: Form }] = await Promise.all([
+    import("./Application"),
+    WorkTimeApp.services.assets.style(
+      "assets/css/overtime-editor.css",
+      options,
+    ),
+  ]);
+  return Form;
+}
 export const overtimeApplication = {
-  open(
+  async warm(signal: AbortSignal) {
+    if (!view.state.Form) {
+      const Form = await loadForm({ fetchPriority: "low" });
+      signal.throwIfAborted();
+      view.state.Form = Form;
+    }
+    await import("./default-template");
+  },
+  async open(
     context: ApplicationContext,
     {
       selectCalendar,
@@ -67,6 +87,20 @@ export const overtimeApplication = {
       valid?: () => boolean;
     } = {},
   ) {
+    if (valid && !valid()) return false;
+    if (!view.state.Form) {
+      const request = (loading = { context });
+      try {
+        const Form = await loadForm();
+        if (loading !== request) return false;
+        if (valid && !valid()) return false;
+        view.state.Form = Form;
+      } catch {
+        return false;
+      } finally {
+        if (loading === request) loading = null;
+      }
+    }
     let started = false;
     const prepareCalendar = () => {
       // The sidebar queue calls ready as the outgoing rows start to animate.
@@ -100,6 +134,7 @@ export const overtimeApplication = {
     });
   },
   close(after?: () => void) {
+    loading = null;
     const current = view.state.context;
     if (opening) {
       opening = null;
@@ -122,7 +157,7 @@ export const overtimeApplication = {
     );
   },
   reconcile(date: string | null) {
-    const context = opening ?? view.state.context;
+    const context = loading?.context ?? opening ?? view.state.context;
     if (context && context.date !== date) this.close();
   },
   refreshCalendar() {

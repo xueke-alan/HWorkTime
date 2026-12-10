@@ -276,7 +276,9 @@ async function session() {
   let saved = null,
     nodes = [],
     requests = [],
-    replay;
+    replay,
+    picker,
+    pickerModel;
   const noop = () => {};
   function element() {
     const el = {
@@ -310,15 +312,18 @@ async function session() {
     }),
   };
   Object.assign(G, {
-    createLevelPage: () => ({
-      page: element(),
-      entries: element(),
-      categories: element(),
-      back: element(),
-      selectCategory: noop,
-      refresh: noop,
-      setReturn: noop,
-    }),
+    createLevelPicker(options) {
+      picker = options;
+      return {
+        historyHost: element(),
+        focusCategory: noop,
+        setVisible: noop,
+        dispose: noop,
+        update(model) {
+          pickerModel = model;
+        },
+      };
+    },
     createCompletionHistory: (opts) => {
       replay = opts;
       return {
@@ -358,8 +363,22 @@ async function session() {
   }
   const action = (v) => click("draughtsAction", v),
     square = (v) => click("square", v);
+  function category(id) {
+    assert.ok(
+      pickerModel.categories.some((entry) => entry.id === id),
+      id,
+    );
+    picker.onCategoryChange(id);
+  }
+  function start(id) {
+    const command = pickerModel.sections
+      ?.flatMap(({ actions }) => actions)
+      .find((action) => action.id === id);
+    assert.ok(command, id);
+    command.run();
+  }
   let view = mount();
-  action("white");
+  start("white");
   square(31);
   square(26);
   const stale = requests.at(-1);
@@ -379,8 +398,14 @@ async function session() {
     [16, 21],
   ]);
   action("setup");
-  action("intermediate");
-  action("d05");
+  category("intermediate");
+  assert.ok(
+    pickerModel.levels.some(
+      ({ id, categoryId }) =>
+        id === "d05" && categoryId === pickerModel.selectedCategoryId,
+    ),
+  );
+  picker.onSelectLevel("d05");
   square(6);
   square(17);
   assert.deepEqual(data().puzzlePath, []);
@@ -398,12 +423,12 @@ async function session() {
   playing = false;
   replay.onExit();
   assert.equal(saved, before);
-  action("ai");
-  action("resume");
+  category("ai");
+  start("resume");
   assert.equal(data().state.path.length, 2);
   action("setup");
-  action("local");
-  action("start-local");
+  category("local");
+  start("local");
   square(31);
   square(26);
   square(16);
@@ -423,8 +448,8 @@ async function session() {
   playing = false;
   replay.onExit();
   assert.equal(saved, prior);
-  action("ai");
-  action("black");
+  category("ai");
+  start("black");
   const old = requests.at(-1);
   view.pause();
   old.resolve([31, 26]);

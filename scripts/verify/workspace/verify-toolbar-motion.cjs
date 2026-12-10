@@ -165,7 +165,7 @@ async function verify() {
     );
     await page.evaluate(() => WorkTimeApp.ui.selectWorkspaceView("calendar"));
     await page.evaluate(() =>
-      WorkTimeApp.services.assets.style("assets/css/agenda-details.css"),
+      WorkTimeApp.services.assets.style("assets/css/agenda-view.css"),
     );
     const settle = () =>
       page.waitForFunction(

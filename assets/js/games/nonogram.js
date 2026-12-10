@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-nonogram",
-  nameKey: "games.nonogram.name",
-  descriptionKey: "games.nonogram.description",
-  icon: "game-nonogram",
   create({ container, signal }) {
     const games = WorkTimeApp.games;
     const rules = games.nonogramRules;
@@ -15,6 +12,7 @@ WorkTimeApp.games.register({
     const common = (id, args) => WorkTimeApp.i18n.t("games.sudoku." + id, args);
     let data = rules.fresh(),
       saveFailed = false;
+    let announcedTiers = [];
     try {
       const raw = storage.getItem(key);
       if (raw !== null)
@@ -188,20 +186,26 @@ WorkTimeApp.games.register({
             },
           };
         }
-        storage.setItem(key, JSON.stringify(snapshot));
+        const unlocked = storage.setItem(key, JSON.stringify(snapshot));
+        if (unlocked?.length) announcedTiers = unlocked;
         saveFailed = false;
       } catch {
         saveFailed = true;
       }
-      showWarning();
+      paintFeedback();
     }
-    function showWarning() {
-      if (saveFailed) {
-        const host = controls;
-        if (warning.parentElement !== host) host.append(warning);
-      }
-      warning.textContent = saveFailed ? common("saveFailed") : "";
-      warning.hidden = !saveFailed;
+    function paintFeedback() {
+      const translate = WorkTimeApp.i18n.t;
+      warning.textContent = saveFailed
+        ? common("saveFailed")
+        : announcedTiers
+            .map((tier) =>
+              translate("games.achievements.justUnlocked", {
+                trophy: translate("games.achievements." + tier),
+              }),
+            )
+            .join(" · ");
+      warning.hidden = !saveFailed && !announcedTiers.length;
     }
     function renderCatalog() {
       catalog.update({
@@ -211,26 +215,41 @@ WorkTimeApp.games.register({
         notice: saveFailed ? common("saveFailed") : "",
         categories: rules.sizes.map((size) => {
           const group = levels.filter((entry) => entry.rows.length === size);
+          let completed = 0;
+          let count = 0;
+          let totalElapsed = 0;
+          for (const { id } of group) {
+            if (Object.hasOwn(data.completed, id)) completed++;
+            const stats = data.completionStats[id];
+            if (!stats) continue;
+            count += stats.count;
+            totalElapsed += stats.totalElapsed;
+          }
           return {
             id: size,
             order: size,
             label: size + "×" + size,
-            progress: {
-              completed: group.filter((entry) =>
-                Object.hasOwn(data.completed, entry.id),
-              ).length,
-              total: group.length,
-            },
+            progress: { completed, total: group.length },
+            summary: count
+              ? t("average") + " " + format(totalElapsed / count)
+              : undefined,
           };
         }),
-        levels: levels.map((entry, i) => ({
-          id: entry.id,
-          categoryId: entry.rows.length,
-          number: i + 1,
-          label: common("level", { n: i + 1 }),
-          completed: Object.hasOwn(data.completed, entry.id),
-          hasDraft: !!data.drafts[entry.id]?.cells.some(Boolean),
-        })),
+        levels: levels.map((entry, i) => {
+          const best = data.completed[entry.id];
+          const time = best === undefined ? undefined : format(best);
+          return {
+            id: entry.id,
+            categoryId: entry.rows.length,
+            number: i + 1,
+            label: common("level", { n: i + 1 }),
+            completed: best !== undefined,
+            hasDraft: !!data.drafts[entry.id]?.cells.some(Boolean),
+            bestTime: time
+              ? { text: time, label: t("best") + " " + time }
+              : undefined,
+          };
+        }),
       });
     }
     function chooseLevel() {
@@ -248,6 +267,7 @@ WorkTimeApp.games.register({
     }
     function open(entry, reset = false) {
       finishStroke();
+      announcedTiers = [];
       stopClock();
       celebration.stop();
       clearReveal();
@@ -410,7 +430,7 @@ WorkTimeApp.games.register({
       catalog.setVisible(choosing);
       play.hidden = choosing;
       help.refresh();
-      showWarning();
+      paintFeedback();
       if (choosing) {
         renderCatalog();
         return;
@@ -523,10 +543,7 @@ WorkTimeApp.games.register({
       solved = rules.won(level, draft.cells);
       if (solved) {
         stopClock();
-        data.completed[level.id] = Math.min(
-          data.completed[level.id] ?? Infinity,
-          draft.elapsed,
-        );
+        rules.recordCompletion(data, level.id, draft.elapsed);
         render();
         celebration.play(stage);
         revealColor(true);

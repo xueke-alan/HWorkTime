@@ -1,4 +1,5 @@
 "use strict";
+const { readWorkspaceCss } = require("../../lib/vite-entry-css.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -442,26 +443,42 @@ async function verifySharedMotion() {
   assert.equal(f.frames.size + f.timers.size, 0);
 }
 function verifyCSS() {
-  let css = fs.readFileSync(
-    path.join(rootPath, "src/styles/summary-sidebar.css"),
+  const published = process.argv.includes("--published");
+  const startupCss = published
+    ? readWorkspaceCss(path.join(rootPath, "_site/workspace"))
+    : fs.readFileSync(
+        path.join(rootPath, "assets/js/ui/workspace-file.min.css"),
+        "utf8",
+      );
+  const overview = new Map();
+  postcss.parse(startupCss).each((rule) => {
+    if (
+      rule.type === "rule" &&
+      rule.selectors.includes("body .summary-sidebar #cards")
+    )
+      rule.walkDecls((decl) => overview.set(decl.prop, decl.value));
+  });
+  assert.equal(
+    overview.get("padding"),
+    "0 15px 12px",
+    "Overview startup inset",
+  );
+  assert.equal(overview.get("overflow-y"), "auto", "Overview startup scroll");
+  assert.equal(overview.get("scrollbar-gutter"), "stable");
+
+  const importCss = fs.readFileSync(
+    path.join(
+      rootPath,
+      published
+        ? "_site/assets/css/import-panels.css"
+        : "src/styles/import-panels.css",
+    ),
     "utf8",
   );
-  if (process.argv.includes("--published")) {
-    const manifest = JSON.parse(
-      fs.readFileSync(
-        path.join(rootPath, "_site/workspace/.vite/manifest.json"),
-        "utf8",
-      ),
-    );
-    css = fs.readFileSync(
-      path.join(rootPath, "_site/workspace", manifest["style.css"].file),
-      "utf8",
-    );
-  }
   let nativeHidden = false,
     gutter = false,
     thumb = false;
-  postcss.parse(css).walkRules((rule) => {
+  postcss.parse(startupCss + "\n" + importCss).walkRules((rule) => {
     if (rule.selector.includes("[data-left-custom-scroll]")) {
       rule.walkDecls("scrollbar-width", (decl) => {
         nativeHidden ||= decl.value === "none";

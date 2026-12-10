@@ -5,13 +5,8 @@ WorkTimeApp.ui.secondaryControllers = (() => {
   const records = new Map();
   let loading = null,
     failed = false,
-    closed = false,
-    eligible = false;
-  let introTimer = 0;
-  let idle = 0,
-    timer = 0,
-    frame = 0,
-    sequence = 0;
+    closed = false;
+  let sequence = 0;
   let pending = null,
     notice = null,
     origin = null;
@@ -89,7 +84,7 @@ WorkTimeApp.ui.secondaryControllers = (() => {
     }
     if (
       records.size === 3 &&
-      [...records.values()].every((item) => item.value) &&
+      [...records.values()].every((item) => item.disposed || item.value) &&
       completedAt === null
     ) {
       completedAt = performance.now();
@@ -97,15 +92,21 @@ WorkTimeApp.ui.secondaryControllers = (() => {
     }
   }
   async function fulfill(entry) {
+    const valid = () => !closed && sequence === entry.id && !document.hidden;
     try {
-      await load("high");
-      if (closed || sequence !== entry.id || document.hidden) return;
+      const preparations = new Set(
+        entry.names.map((name) => records.get(name)?.prepare).filter(Boolean),
+      );
+      await Promise.all([
+        load("high"),
+        ...[...preparations].map((prepare) => prepare(valid)),
+      ]);
+      if (!valid()) return;
       entry.names.forEach(initialize);
       if (closed || sequence !== entry.id) return;
       pending = null;
       clearNotice();
       entry.run(() => !closed && sequence === entry.id);
-      queueWarm();
     } catch {
       if (!closed && sequence === entry.id) {
         pending = entry;
@@ -132,125 +133,23 @@ WorkTimeApp.ui.secondaryControllers = (() => {
     showNotice(entry);
     void fulfill(entry);
   }
-  function stopIdle() {
-    if (idle) window.cancelIdleCallback(idle);
-    clearTimeout(timer);
-    idle = timer = 0;
-  }
-  function queueWarm() {
-    if (
-      closed ||
-      !eligible ||
-      document.hidden ||
-      failed ||
-      idle ||
-      timer ||
-      completedAt !== null
-    )
-      return;
-    // An idle task can arrive between animation frames. Initializing optional
-    // forms here used to inject styles/layout in the middle of calendar motion.
-    if (
-      document.querySelector(
-        '.is-attendance-transition,#yearViewToggle[data-transitioning="true"],#yearCalendar[data-transitioning="true"]',
-      )
-    ) {
-      timer = setTimeout(() => {
-        timer = 0;
-        queueWarm();
-      }, 450);
-      return;
-    }
-    const run = () => {
-      idle = timer = 0;
-      void warmNext();
-    };
-    if (typeof window.requestIdleCallback === "function")
-      idle = window.requestIdleCallback(run, { timeout: 2000 });
-    else timer = setTimeout(run, 50);
-  }
-  async function warmNext() {
-    if (closed || document.hidden) return;
-    if (
-      document.querySelector(
-        '.is-attendance-transition,#yearViewToggle[data-transitioning="true"],#yearCalendar[data-transitioning="true"]',
-      )
-    ) {
-      queueWarm();
-      return;
-    }
+  async function warm(name, signal) {
+    const record = records.get(name);
+    const valid = () => !closed && !signal.aborted && !record.disposed;
+    if (!record || record.value || failed || !valid()) return;
     if (startedAt === null) {
       startedAt = performance.now();
       document.dispatchEvent(new Event("worktime:prewarm-start"));
     }
-    try {
-      await load("low");
-      if (closed || document.hidden) return;
-      if (
-        document.querySelector(
-          '.is-attendance-transition,#yearViewToggle[data-transitioning="true"],#yearCalendar[data-transitioning="true"]',
-        )
-      ) {
-        queueWarm();
-        return;
-      }
-      const next = [...records.keys()].find(
-        (name) => !records.get(name).value && !records.get(name).disposed,
-      );
-      if (next) initialize(next);
-      queueWarm();
-    } catch {
-      // Background failures do not interrupt startup; the next explicit use retries.
-      failed = true;
-    }
-  }
-  function afterIntro() {
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      if (closed) return;
-      const panels = [
-        ...document.querySelectorAll(".workspace>.panel,main.wrap>footer"),
-      ];
-      const motions = panels
-        .flatMap((panel) => panel.getAnimations?.() || [])
-        .filter((animation) => animation.animationName === "motion-startup");
-      let finished;
-      if (panels.every((panel) => typeof panel.getAnimations === "function"))
-        finished = Promise.all(
-          motions.map((animation) => animation.finished.catch(() => {})),
-        );
-      else {
-        const wait = Math.max(
-          0,
-          ...panels.map((panel) => {
-            const style = getComputedStyle(panel);
-            return (
-              parseFloat(style.animationDuration) * 1000 +
-              parseFloat(style.animationDelay) * 1000
-            );
-          }),
-        );
-        finished = new Promise((resolve) => {
-          introTimer = setTimeout(() => {
-            introTimer = 0;
-            resolve();
-          }, wait + 50);
-        });
-      }
-      void finished.then(() => {
-        if (closed) return;
-        frame = requestAnimationFrame(() => {
-          frame = 0;
-          eligible = true;
-          queueWarm();
-        });
-      });
-    });
+    const { backgroundActivity } = WorkTimeApp.services;
+    await load("low");
+    await backgroundActivity.whenIdle({ signal });
+    if (!valid()) return;
+    await record.prepare?.(valid);
+    if (valid()) initialize(name);
   }
   function visibility() {
-    if (document.hidden) stopIdle();
-    else if (pending) void fulfill(pending);
-    else queueWarm();
+    if (!document.hidden && pending) void fulfill(pending);
   }
   function keydown(event) {
     if (event.key === "Escape") cancel();
@@ -269,9 +168,6 @@ WorkTimeApp.ui.secondaryControllers = (() => {
   function dispose() {
     closed = true;
     cancel();
-    stopIdle();
-    clearTimeout(introTimer);
-    if (frame) cancelAnimationFrame(frame);
     document.removeEventListener("visibilitychange", visibility);
     document.removeEventListener("keydown", keydown);
     document.removeEventListener("click", click, true);
@@ -286,9 +182,14 @@ WorkTimeApp.ui.secondaryControllers = (() => {
   window.addEventListener("pagehide", dispose, { once: true });
   document.addEventListener("worktime:failed", dispose, { once: true });
   return {
-    afterIntro,
+    warm,
     request,
     cancel,
+    cancelSettings() {
+      if (!pending?.names.includes("settings")) return false;
+      cancel();
+      return true;
+    },
     get state() {
       return closed
         ? "closed"
@@ -318,8 +219,8 @@ WorkTimeApp.ui.secondaryControllers = (() => {
       );
       return true;
     },
-    register(name, options) {
-      const record = { options, value: null, disposed: false };
+    register(name, options, prepare) {
+      const record = { options, prepare, value: null, disposed: false };
       records.set(name, record);
       return record;
     },
@@ -328,7 +229,11 @@ WorkTimeApp.ui.secondaryControllers = (() => {
 
 WorkTimeApp.ui.createSettingsController = function (options) {
   const manager = WorkTimeApp.ui.secondaryControllers,
-    record = manager.register("settings", options);
+    record = manager.register(
+      "settings",
+      options,
+      WorkTimeApp.ui.loadSettingsView,
+    );
   return {
     bind() {
       options.element("pageSettingsOpen").dataset.secondaryEntry = "settings";
@@ -356,6 +261,7 @@ WorkTimeApp.ui.createPersonalSettingsController = function (options) {
   const record = WorkTimeApp.ui.secondaryControllers.register(
     "personal",
     options,
+    WorkTimeApp.ui.loadSettingsView,
   );
   return {
     bind() {},

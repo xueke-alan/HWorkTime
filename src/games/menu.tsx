@@ -6,7 +6,7 @@ import { useLanguage } from "../ApplicationTheme";
 import { MagnifyingGlassIcon, SpinnerIcon } from "../tabler-icons";
 import { WorkspaceReturnButton } from "../workspace/WorkspaceReturnButton";
 import { bindScroll } from "./menu-scroll";
-import { searchGames } from "./menu-search";
+import { searchGames, type MenuSearchTerms } from "./menu-search";
 import useDevelopmentEnabled from "../useDevelopmentEnabled";
 import type { TrophyAchievement } from "./trophy-development";
 import { RiveTrophy } from "./RiveTrophy";
@@ -17,6 +17,7 @@ export interface MenuEntry {
   nameKey: string;
   descriptionKey: string;
   icon: string;
+  search?: MenuSearchTerms;
 }
 export interface GameMenuOptions {
   selectedId: string;

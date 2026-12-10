@@ -86,9 +86,16 @@ WorkTimeApp.ui.autoBackupFolderText = (() => {
   };
 })();
 (() => {
+  let mounted = false;
   function mount() {
     const host = document.querySelector(".auto-backup-settings");
-    if (!host || document.documentElement.dataset.appState === "failed") return;
+    if (
+      !host ||
+      mounted ||
+      document.documentElement.dataset.appState === "failed"
+    )
+      return;
+    mounted = true;
     const service = WorkTimeApp.services.autoBackupFolder;
     const t = WorkTimeApp.ui.autoBackupFolderText;
     const field = document.getElementById("autoBackupFolder");
@@ -177,6 +184,7 @@ WorkTimeApp.ui.autoBackupFolderText = (() => {
     render();
     void service.initialize();
   }
+  document.addEventListener("worktime:settings-mounted", mount, { once: true });
   if (document.readyState === "loading")
     document.addEventListener("DOMContentLoaded", mount, { once: true });
   else mount();

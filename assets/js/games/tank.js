@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-tank",
-  nameKey: "games.tank.name",
-  descriptionKey: "games.tank.description",
-  icon: "game-tank",
   create({ container, signal }) {
     const gameStorage = WorkTimeApp.services.gameArchive.session();
     const rules = WorkTimeApp.games.tankRules;
@@ -121,7 +118,7 @@ WorkTimeApp.games.register({
       painting = null;
     const keys = new Map(),
       touch = new Map();
-    const storage = "worktime.games.tank.v1";
+    const storage = WorkTimeApp.services.gameArchive.keys["game-tank"];
     try {
       const saved = JSON.parse(gameStorage.getItem(storage));
       if (Number.isSafeInteger(saved?.best) && saved.best >= 0)

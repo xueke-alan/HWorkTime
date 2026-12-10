@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-gem-match",
-  nameKey: "games.gemMatch.name",
-  descriptionKey: "games.gemMatch.description",
-  icon: "game-gem-match",
   create({ container, signal }) {
     const { games, ui, services, i18n } = WorkTimeApp;
     const rules = games.gemMatchRules,

@@ -1,13 +1,39 @@
 import BatchEditor from "./BatchEditor";
 import DayEditor from "./DayEditor";
 import { SidebarLayout, SidebarHeader } from "./SidebarLayout";
-import AnalysisSidebar from "../analysis/AnalysisSidebar";
-import SettingsPane from "./SettingsPane";
+import { useAnalysisView } from "../analysis/load";
+import SettingsPane from "./SettingsPaneSlot";
 import TimeTemplateDialog from "./TimeTemplateDialog";
-import YearReport from "./YearReport";
-import OvertimeApplication from "../overtime/Application";
-import "../styles/overtime-application.css";
+import { useYearView } from "./YearCalendarSlot";
+import { useApplication } from "../overtime/state";
 import "../styles/notifications.css";
+
+function AnalysisSidebarSlot() {
+  const { view } = useAnalysisView();
+  return (
+    <section
+      id="analysisSidebar"
+      data-sidebar-page=""
+      className="analysis-sidebar"
+      hidden
+      aria-labelledby="analysisSidebarTitle"
+    >
+      {view && <view.AnalysisSidebar />}
+    </section>
+  );
+}
+
+function YearReportSlot() {
+  const { view } = useYearView();
+  return view ? <view.YearReport /> : null;
+}
+
+function OvertimeApplicationSlot() {
+  const { Form, context } = useApplication();
+  return Form && context ? (
+    <Form key={context.session} context={context} />
+  ) : null;
+}
 
 export default function WorkEditor() {
   return (
@@ -206,13 +232,13 @@ export default function WorkEditor() {
                 年度报告
               </h2>
             </SidebarHeader>
-            <YearReport />
+            <YearReportSlot />
           </section>
-          <AnalysisSidebar />
+          <AnalysisSidebarSlot />
           <BatchEditor />
           <DayEditor />
         </div>
-        <OvertimeApplication />
+        <OvertimeApplicationSlot />
         <SettingsPane />
         <TimeTemplateDialog />
       </SidebarLayout>

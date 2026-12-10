@@ -2,9 +2,6 @@
 
 WorkTimeApp.games.register({
   id: "game-junqi",
-  nameKey: "games.junqi.name",
-  descriptionKey: "games.junqi.description",
-  icon: "game-junqi",
   create({ container, signal }) {
     const G = WorkTimeApp.games,
       R = G.junqiRules;

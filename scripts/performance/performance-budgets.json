@@ -2,6 +2,10 @@
   "sourceJavaScriptBytes": 1500000,
   "blockingJavaScriptBytes": 120000,
   "sourceCssBytes": 325000,
+  "startupCssCeilings": {
+    "fileWorkspace": 342000,
+    "converter": 18000
+  },
   "cpuThrottle": 4,
   "startupMs": 2500,
   "totalLongTaskMs": 1250,

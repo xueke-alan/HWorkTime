@@ -1,4 +1,5 @@
 "use strict";
+const { readWorkspaceCss } = require("../../lib/vite-entry-css.cjs");
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -1656,7 +1657,7 @@ function verifyPublished() {
   assert(published.includes("#2f3138") && published.includes("#d8e84a"));
   assert(published.includes("beginDrag") && published.includes("endDrag"));
   assert(published.includes("homeScope"));
-  const css = read(site, "workspace/" + manifest["style.css"].file);
+  const css = readWorkspaceCss(path.join(site, "workspace"));
   assert.match(
     css,
     /\.hw-combobox\[data-disabled=(?:"true"|true)\]\{[^}]*opacity:\s*(?:0?\.5)/,

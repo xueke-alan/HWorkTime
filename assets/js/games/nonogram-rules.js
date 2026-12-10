@@ -60,6 +60,7 @@ WorkTimeApp.games.nonogramRules = (() => {
     current: null,
     drafts: {},
     completed: {},
+    completionStats: {},
   });
   const newDraft = (level) => ({
     cells: Array(level.rows.length ** 2).fill(0),
@@ -68,6 +69,14 @@ WorkTimeApp.games.nonogramRules = (() => {
   const record = (v) =>
     v !== null && typeof v === "object" && !Array.isArray(v);
   const time = (v) => Number.isSafeInteger(v) && v >= 0;
+  function recordCompletion(save, id, elapsed) {
+    save.completed[id] = Math.min(save.completed[id] ?? Infinity, elapsed);
+    const previous = save.completionStats[id];
+    const count = (previous?.count ?? 0) + 1;
+    const totalElapsed = (previous?.totalElapsed ?? 0) + elapsed;
+    if (Number.isSafeInteger(count) && time(totalElapsed))
+      save.completionStats[id] = { count, totalElapsed };
+  }
   function restore(input) {
     if (
       !record(input) ||
@@ -98,6 +107,39 @@ WorkTimeApp.games.nonogramRules = (() => {
       if ((!byId.has(id) && !retired(id)) || !time(best)) return null;
       if (byId.has(id)) save.completed[id] = best;
     }
+    if (input.completionStats !== undefined) {
+      if (!record(input.completionStats)) return null;
+      for (const [id, stats] of Object.entries(input.completionStats)) {
+        if (
+          !Object.hasOwn(input.completed, id) ||
+          !record(stats) ||
+          !Number.isSafeInteger(stats.count) ||
+          stats.count < 1 ||
+          !time(stats.totalElapsed) ||
+          stats.totalElapsed / stats.count < input.completed[id]
+        )
+          return null;
+        if (byId.has(id))
+          save.completionStats[id] = {
+            count: stats.count,
+            totalElapsed: stats.totalElapsed,
+          };
+      }
+    }
+    for (const [id, best] of Object.entries(save.completed)) {
+      const stats = save.completionStats[id];
+      if (stats) {
+        // A slower single-run total leaves the stored best as a separate attempt.
+        if (stats.count === 1 && stats.totalElapsed > best)
+          recordCompletion(save, id, best);
+        continue;
+      }
+      recordCompletion(save, id, best);
+      // A completed draft preserves the most recent run in older saves.
+      const draft = save.drafts[id];
+      if (draft && draft.elapsed !== best && won(byId.get(id), draft.cells))
+        recordCompletion(save, id, draft.elapsed);
+    }
     if (retired(input.current)) {
       if (save.size !== 30 || !Object.hasOwn(input.drafts, input.current))
         return null;
@@ -123,6 +165,7 @@ WorkTimeApp.games.nonogramRules = (() => {
     undo,
     fresh,
     newDraft,
+    recordCompletion,
     restore,
   };
 })();

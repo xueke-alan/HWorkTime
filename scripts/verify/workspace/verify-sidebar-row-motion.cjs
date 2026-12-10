@@ -1,4 +1,5 @@
 "use strict";
+const { readWorkspaceCss } = require("../../lib/vite-entry-css.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -815,7 +816,14 @@ async function verifyPanels() {
     },
   };
   f.run("assets/js/ui/sidebar-panels.js");
-  const panels = f.app.ui.createSidebarPanels({ ...f, leaveBatch() {} });
+  let pendingBatch = false;
+  const panels = f.app.ui.createSidebarPanels({
+    ...f,
+    leaveBatch() {},
+    cancelPendingBatch() {
+      pendingBatch = false;
+    },
+  });
   editor.classList.add("is-overtime-application-open");
   notifyEditorChange();
   assert.equal(
@@ -858,17 +866,58 @@ async function verifyPanels() {
     },
   };
   let openWhenReady;
+  let settingsStyle = Promise.withResolvers();
+  const importStyle = Promise.withResolvers();
+  let styleRequests = 0;
+  f.app.services = {
+    ...f.app.services,
+    assets: {
+      style(file, options) {
+        if (file === "assets/css/import-panels.css") return importStyle.promise;
+        assert.equal(file, "assets/css/settings-pane.css");
+        assert.equal(options.fetchPriority, "high");
+        styleRequests++;
+        return settingsStyle.promise;
+      },
+    },
+  };
   f.app.ui.secondaryControllers = {
+    cancelSettings() {
+      if (!openWhenReady) return false;
+      openWhenReady = undefined;
+      return true;
+    },
     deferSettings(run) {
       openWhenReady = run;
       return true;
     },
   };
+  pendingBatch = true;
   settingsButton.dispatchEvent({ type: "click" });
+  assert.equal(
+    pendingBatch,
+    false,
+    "Settings cancel batch entry before loading",
+  );
   assert.equal(settings.hidden, true);
   assert.equal(!miniMode, true);
+  assert.equal(styleRequests, 0);
+  settingsButton.dispatchEvent({ type: "click" });
+  assert.equal(openWhenReady, undefined);
+  assert.equal(settings.hidden, true);
+  settingsButton.dispatchEvent({ type: "click" });
   delete f.app.ui.secondaryControllers;
   openWhenReady();
+  assert.equal(settings.hidden, true, "Settings wait for their stylesheet");
+  settingsStyle.reject(Error("Offline stylesheet unavailable"));
+  await new Promise(setImmediate);
+  assert.equal(settings.hidden, true);
+  assert.equal(!miniMode, true, "Failure preserves the outgoing panel");
+  settingsStyle = Promise.withResolvers();
+  settingsButton.dispatchEvent({ type: "click" });
+  settingsStyle.resolve();
+  await new Promise(setImmediate);
+  assert.equal(styleRequests, 2, "The next open retries the stylesheet");
   assert.equal(!miniMode, false);
   assert.deepEqual(titles, ["Vocabulary", "Settings"]);
   settingsButton.dispatchEvent({ type: "click" });
@@ -900,6 +949,7 @@ async function verifyPanels() {
     "Keep the mini mode when settings opened from it",
   );
   assert.equal(vocabularyCollapses, 2);
+  assert.equal(styleRequests, 2, "Reopening uses the loaded stylesheet");
   delete f.app.ui.sidebarApps;
 
   let readerSidebar = false;
@@ -1066,6 +1116,12 @@ async function verifyPanels() {
   imports.addEventListener("sidebar-hide", onHidden);
   open.focus();
   panels.open("importDialog");
+  assert(
+    !imports.open,
+    "Keep the import dialog hidden while its stylesheet loads",
+  );
+  importStyle.resolve();
+  await new Promise(setImmediate);
   f.frame();
   assert.equal(
     f.app.ui.workspaceViews.oaActions.back,
@@ -1530,10 +1586,11 @@ function verifyDisplayFreeze() {
   );
 }
 function verifyScrollCSS() {
-  const source = fs.readFileSync(
-    path.join(rootPath, "src/styles/summary-sidebar.css"),
-    "utf8",
-  );
+  const source = ["summary-sidebar.css", "import-panels.css"]
+    .map((file) =>
+      fs.readFileSync(path.join(rootPath, "src/styles", file), "utf8"),
+    )
+    .join("\n");
   const css = postcss.parse(source);
   const selectorKey = (value) => value.replace(/\s|["']/g, "");
   const declarations = (selector, tree = css) => {
@@ -1626,19 +1683,13 @@ function verifyScrollCSS() {
     path.join(rootPath, "src/styles/workspace.css"),
     "utf8",
   );
-  let cascade;
-  if (process.argv.includes("--published")) {
-    const manifest = JSON.parse(
+  const cascade = process.argv.includes("--published")
+    ? readWorkspaceCss(path.join(rootPath, "_site/workspace")) +
       fs.readFileSync(
-        path.join(rootPath, "_site/workspace/.vite/manifest.json"),
+        path.join(rootPath, "_site/assets/css/import-panels.css"),
         "utf8",
-      ),
-    );
-    cascade = fs.readFileSync(
-      path.join(rootPath, "_site/workspace", manifest["style.css"].file),
-      "utf8",
-    );
-  } else cascade = source + "\n" + workspace;
+      )
+    : source + "\n" + workspace;
   const publishedCSS = postcss.parse(cascade);
   assert.equal(
     declarations(currentRecordSelector, publishedCSS)["box-shadow"],
@@ -1766,7 +1817,7 @@ async function verifyAgendaSidebar(
     `({ actions, summaryPage, summary, overviewDialog }) => {
       let active = false;
       let sidebarMode = null;
-      const monthModeTransition = null;
+      const monthMode = { transition: null };
       const canAnimate = () => !document.hidden;
       ${functions.join("\n")}
       return (mode) => {
@@ -2015,6 +2066,7 @@ async function verifyNavigationExits(f, panels) {
     model,
     actions: {
       render() {},
+      async prepareAnalysis() {},
       closeImport() {
         panels.closeImport();
         throw stop;
@@ -2025,7 +2077,9 @@ async function verifyNavigationExits(f, panels) {
     bound: true,
     pageTransition: null,
     pendingAnalysis: null,
-    analysisStyleRequest: 0,
+    analysisRequest: 0,
+    pendingYearStyle: null,
+    pendingBatchStyle: null,
     yearOrigin: null,
     discardAttendanceRequests() {},
     stopAttendanceTransition() {},

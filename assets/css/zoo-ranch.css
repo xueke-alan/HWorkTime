@@ -706,6 +706,219 @@ body .editor .sidebar-app-padded.zoo-ranch-panel {
   margin: 6px 0;
 }
 
+.zoo-ranch-screen.is-study {
+  overflow: hidden;
+}
+
+.zoo-ranch-screen.is-study .zoo-ranch-content {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+}
+
+.zoo-ranch-study-overview,
+.zoo-ranch-study-travelers {
+  padding-block: 8px 2px;
+  border-block-end: 1px solid #dfc996;
+}
+
+.zoo-ranch-study-page :is(h3, h4) {
+  margin: 0;
+  font-size: inherit;
+}
+
+.zoo-ranch-study-travelers .zoo-ranch-roster-animal {
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+.zoo-ranch-study-travelers time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoo-ranch-study-booking {
+  margin-block-start: 8px;
+}
+
+.zoo-ranch-study-booking > button {
+  width: 100%;
+}
+
+.zoo-ranch-study-picker {
+  min-width: 0;
+  margin: 9px 0 10px;
+  padding: 0;
+  border: 0;
+}
+
+.zoo-ranch-study-picker > legend {
+  padding: 0;
+  color: var(--ranch-muted);
+  font-size: 12px;
+}
+
+.zoo-ranch-study-options {
+  max-height: 190px;
+  margin: 3px 0 0;
+  padding: 2px;
+  overflow-x: hidden;
+  border: 4px solid transparent;
+  border-image: url("../images/zoo-ranch/badge.png") 4 fill;
+  background: #f8e9c4;
+  list-style: none;
+}
+
+.zoo-ranch-study-options li + li {
+  border-block-start: 1px solid #d8c293;
+}
+
+.zoo-ranch-study-option {
+  position: relative;
+  display: grid;
+  grid-template-columns: 20px 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+  min-height: 42px;
+  padding: 4px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.zoo-ranch-study-option:has(input:not(:disabled)):is(:hover, :focus-within) {
+  background: #fff2d2;
+}
+
+.zoo-ranch-study-option:has(input:checked) {
+  background: #e2eac1;
+}
+
+.zoo-ranch-study-option:has(input:disabled) {
+  color: var(--ranch-muted);
+  cursor: default;
+}
+
+.zoo-ranch-study-option > input[type="checkbox"] {
+  position: absolute;
+  inset-inline-start: 4px;
+  inset-block-start: calc(50% - 10px);
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.zoo-ranch-study-check {
+  --ranch-check-art: var(--ranch-button);
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 4px solid transparent;
+  border-image: var(--ranch-check-art) 4 fill;
+}
+
+.zoo-ranch-study-option > input:checked + .zoo-ranch-study-check {
+  --ranch-check-art: var(--ranch-selected);
+}
+
+.zoo-ranch-study-option > input:checked + .zoo-ranch-study-check::after {
+  width: 2px;
+  height: 2px;
+  background: currentColor;
+  box-shadow:
+    2px 2px,
+    4px 4px,
+    6px 2px,
+    8px 0,
+    10px -2px;
+  translate: -5px -1px;
+  content: "";
+}
+
+.zoo-ranch-study-option > input:disabled + .zoo-ranch-study-check {
+  --ranch-check-art: url("../images/zoo-ranch/button-disabled.png");
+}
+
+.zoo-ranch-study-option > input:focus-visible + .zoo-ranch-study-check {
+  outline: 1px solid #2d604c;
+  outline-offset: 1px;
+}
+
+.zoo-ranch-study-option .zoo-ranch-roster-avatar {
+  height: 28px;
+}
+
+.zoo-ranch-study-option-info {
+  display: grid;
+  min-width: 0;
+  line-height: 15px;
+}
+
+.zoo-ranch-study-option-name,
+.zoo-ranch-study-option-meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 5px;
+}
+
+.zoo-ranch-study-option-meta,
+.zoo-ranch-study-option-name > span {
+  color: var(--ranch-muted);
+  font-size: 12px;
+}
+
+.zoo-ranch-study-option-price {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-inline: 2px;
+  color: #654922;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.zoo-ranch-study-batch > h4 {
+  padding-block-end: 5px;
+  border-block-end: 1px solid #d8c293;
+  font-size: 15px;
+}
+
+.zoo-ranch-study-batch > .zoo-ranch-study-total {
+  margin: 9px 0 0;
+  padding: 4px 6px;
+  border: 4px solid transparent;
+  border-image: url("../images/zoo-ranch/badge.png") 4 fill;
+  font-weight: 700;
+}
+
+.zoo-ranch-study-batch > .zoo-ranch-study-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  margin-block-start: 6px;
+}
+
+.zoo-ranch-study-batch .zoo-ranch-study-actions > button:last-child:enabled {
+  --ranch-button-art: var(--ranch-selected);
+}
+
+.zoo-ranch-study-batch .zoo-ranch-study-actions > button:last-child:enabled:hover {
+  filter: brightness(1.06);
+}
+
+.zoo-ranch-study-quote {
+  padding-block: 3px;
+  border-block-start: 1px solid #dfc996;
+}
+
+.zoo-ranch-study-quote > summary {
+  cursor: pointer;
+}
+
 .zoo-ranch-study-map {
   position: relative;
   max-width: 420px;
@@ -756,6 +969,10 @@ body .editor .sidebar-app-padded.zoo-ranch-panel {
 }
 
 .zoo-ranch-study-destination:disabled {
+  filter: grayscale(1);
+}
+
+.zoo-ranch-study-destination[data-closed]:not([aria-pressed="true"]) {
   filter: grayscale(1);
 }
 
@@ -963,19 +1180,90 @@ body .editor .sidebar-app-padded.zoo-ranch-panel {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   height: 100%;
+}
+
+.zoo-ranch-screen.is-catalog .zoo-ranch-content,
+.zoo-ranch-catalog-progress {
   background: url("../images/zoo-ranch/paper.png") 0 0 repeat;
 }
 
 .zoo-ranch-collection {
   --ranch-catalog-duration: 240ms;
-  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
+}
+
+.zoo-ranch-catalog-progress {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px 3px 4px;
+}
+
+.zoo-ranch-catalog-progress-card {
+  --ranch-progress-fill: #6d8d47;
+  --ranch-progress-texture: repeating-linear-gradient(
+      90deg,
+      transparent 0 7px,
+      #47381938 7px 8px
+    ), linear-gradient(#fff4cf66 0 2px, transparent 2px),
+    var(--ranch-progress-fill);
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-width: 0;
+  gap: 3px;
+  padding: 1px 4px 3px;
+  border: 5px solid transparent;
+  border-image: url("../images/zoo-ranch/card.png") 5 fill;
+  font-size: 12px;
+  line-height: 14px;
+}
+
+.zoo-ranch-catalog-progress-card + .zoo-ranch-catalog-progress-card {
+  --ranch-progress-fill: #b47b39;
+}
+
+.zoo-ranch-catalog-progress-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 4px;
+}
+
+.zoo-ranch-catalog-progress-label > :last-child {
+  color: var(--ranch-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.zoo-ranch-catalog-progress progress {
+  appearance: none;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 8px;
+  border: 1px solid #997e51;
+  background: #dfc99b;
+}
+
+.zoo-ranch-catalog-progress progress::-webkit-progress-bar {
+  background: #dfc99b;
+}
+
+.zoo-ranch-catalog-progress progress::-webkit-progress-value {
+  background: var(--ranch-progress-texture);
+}
+
+.zoo-ranch-catalog-progress progress::-moz-progress-bar {
+  background: var(--ranch-progress-texture);
 }
 
 .zoo-ranch-catalog-index,
 .zoo-ranch-catalog-appearances {
-  position: absolute;
-  inset: 0;
+  grid-area: 2 / 1;
 }
 
 .zoo-ranch-catalog-index {
@@ -989,6 +1277,7 @@ body .editor .sidebar-app-padded.zoo-ranch-panel {
 }
 
 .zoo-ranch-catalog-appearances {
+  position: relative;
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
   align-items: start;
@@ -1030,7 +1319,7 @@ body .editor .sidebar-app-padded.zoo-ranch-panel {
 .zoo-ranch-catalog-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px 3px;
+  gap: 8px 3px;
 }
 
 .zoo-ranch-catalog-coats {
@@ -1045,13 +1334,19 @@ body .editor .sidebar-app-padded.zoo-ranch-panel {
   width: min(100%, 50px);
 }
 
-.zoo-ranch-catalog-coat-label {
+.zoo-ranch-catalog-label {
   display: block;
-  margin-top: 1px;
+  margin-block-start: 2px;
+  padding-inline: 1px;
   font-size: 12px;
   line-height: 13px;
   text-align: center;
+  text-wrap: balance;
   overflow-wrap: anywhere;
+}
+
+.zoo-ranch-catalog-tile:not(.is-owned) + .zoo-ranch-catalog-label {
+  color: var(--ranch-muted);
 }
 
 .zoo-ranch-catalog-tile {

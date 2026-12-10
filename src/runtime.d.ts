@@ -98,6 +98,7 @@ declare global {
         settle(element: HTMLElement): void;
       };
       overtimeApplication: typeof import("./overtime/state").overtimeApplication;
+      loadAnalysisView: typeof import("./analysis/load").loadAnalysisView;
       rightSidebarMotion?: {
         run(
           page: string,
@@ -136,7 +137,13 @@ declare global {
       mountReplayHistory: typeof import("./games/ReplayHistory").mountReplayHistory;
       calendarCells: typeof import("./workspace/CalendarGrid").calendarCells;
       renderYearCalendar: typeof import("./workspace/YearCalendar").renderYearCalendar;
+      loadYearView: typeof import("./workspace/YearCalendarSlot").loadYearView;
       mountTimetable: typeof import("./agenda/Timetable").mountTimetable;
+      loadAgendaView: () => Promise<void>;
+      loadSettingsView: typeof import("./workspace/SettingsPaneSlot").loadSettingsView;
+      loadImportConfirmations: typeof import("./workspace/WorkspaceDialogs").loadImportConfirmations;
+      loadSummaryPet: typeof import("./workspace/pixelpets/SummaryPetSlot").loadSummaryPet;
+      loadTopPets: typeof import("./workspace/top-pets/TopPetsSlot").loadTopPets;
       mountMusicLibrary: typeof import("./media/MusicLibrary").mountMusicLibrary;
       loadFeature: typeof import("./features/load").loadFeature;
       fileWorkspace?: {
@@ -211,6 +218,11 @@ declare global {
       assets: {
         url(path: string): string;
         whenIdle(options?: { signal?: AbortSignal }): Promise<void>;
+        prefetch(
+          path: string,
+          style?: boolean,
+          options?: { signal?: AbortSignal },
+        ): Promise<void>;
         script(
           path: string,
           options?: {

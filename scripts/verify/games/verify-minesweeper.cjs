@@ -173,7 +173,7 @@ async function ready(page) {
   );
 }
 async function verifyOfficialIcons(page) {
-  const catalog = require("../../../assets/icons/tabler.json");
+  const { catalog, symbolBody } = require("../../site/tabler-icons.cjs");
   const source = fs.readFileSync(entry, "utf8");
   const symbols = new Map(
     [...source.matchAll(/<symbol id="([^"]+)"[^>]*>([\s\S]*?)<\/symbol>/g)].map(
@@ -201,7 +201,7 @@ async function verifyOfficialIcons(page) {
     const id = ref.slice(1),
       glyph = catalog[id.slice("icon-".length)];
     assert.ok(glyph && symbols.has(id), "official icon exists: " + id);
-    const official = require("../../site/tabler-icons.cjs").symbolBody(glyph);
+    const official = symbolBody(glyph);
     assert.equal(
       symbols.get(id),
       official,

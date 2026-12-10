@@ -26,10 +26,12 @@ WorkTimeApp.services.bootstrap.run(
       rightSidebarMotion.dispose();
       delete WorkTimeApp.ui.rightSidebarMotion;
     });
+    const actions = {};
     const sidebarPanels = WorkTimeApp.ui.createSidebarPanels({
       document,
       window,
       leaveBatch: () => workspace.leaveBatch(),
+      cancelPendingBatch: () => actions.cancelPendingBatch?.(),
     });
     lifecycle.defer(() => sidebarPanels.dispose());
     const persistence = WorkTimeApp.services.indexedStorage.create({
@@ -71,7 +73,6 @@ WorkTimeApp.services.bootstrap.run(
       corrupt: loaded.corrupt,
       today: clock.today(),
     });
-    const actions = {};
     let agenda = null;
     const stateOwner = WorkTimeApp.services.application.createState({
       state: model.state,
@@ -145,6 +146,13 @@ WorkTimeApp.services.bootstrap.run(
     lifecycle.defer(() => derived.dispose());
     lifecycle.defer(() => importIndex.dispose());
     const getState = () => model.state;
+    const resources = WorkTimeApp.services.resources;
+    if (resources) {
+      resources.setOcrCacheCalendar(() =>
+        D.calendar.overtimeCacheUntil(clock.today(), getState().days),
+      );
+      lifecycle.defer(stateOwner.subscribe(() => resources.refreshOcrCache()));
+    }
     const getView = () => ({
       today: model.today,
       month: model.month,
@@ -233,12 +241,66 @@ WorkTimeApp.services.bootstrap.run(
     });
     lifecycle.defer(() => weatherLayer.dispose());
     WorkTimeApp.ui.calendarWeather = weatherLayer;
-    const analysisUI = WorkTimeApp.ui.createAnalysis(shared);
-    lifecycle.defer(() => analysisUI.dispose());
+    let analysisUI;
+    async function prepareAnalysis(fetchPriority = "high", signal) {
+      if (analysisUI) return;
+      const { assets } = WorkTimeApp.services;
+      await Promise.all([
+        assets.script("assets/js/ui/analysis-runtime.min.js", {
+          fetchPriority,
+          validate: () => typeof WorkTimeApp.ui.createAnalysis === "function",
+        }),
+        assets.style("assets/css/analysis-view.css", { fetchPriority }),
+      ]);
+      if (signal?.aborted || lifecycle.closed) return;
+      await WorkTimeApp.ui.loadAnalysisView(() => !lifecycle.closed);
+      if (!analysisUI && !lifecycle.closed) {
+        analysisUI = WorkTimeApp.ui.createAnalysis(shared);
+        lifecycle.defer(() => analysisUI.dispose());
+      }
+    }
     await new Promise((resolve) => window.setTimeout(resolve, 0));
     if (lifecycle.closed) return;
+    async function prepareYearView(fetchPriority = "high", signal) {
+      const { assets } = WorkTimeApp.services;
+      await Promise.all([
+        assets.script("assets/js/ui/year-runtime.min.js", {
+          fetchPriority,
+          validate: () =>
+            typeof WorkTimeApp.ui.createYearRenderer === "function",
+        }),
+        assets.style("assets/css/calendar-year.css", { fetchPriority }),
+      ]);
+      if (signal?.aborted || lifecycle.closed) return;
+      await WorkTimeApp.ui.loadYearView(() => !lifecycle.closed);
+      if (!lifecycle.closed) calendarUI.enableYear();
+    }
+    const yearViewKey = "worktime.yearView";
+    let yearViewReady = false,
+      savedYearView;
+    function rememberYearView() {
+      if (!yearViewReady) return;
+      const value = model.yearMode
+        ? JSON.stringify({ month: model.month, mode: model.yearViewMode })
+        : null;
+      if (value === savedYearView) return;
+      savedYearView = value;
+      try {
+        if (value) window.localStorage.setItem(yearViewKey, value);
+        else window.localStorage.removeItem(yearViewKey);
+      } catch {
+        // View selection also works without local storage.
+      }
+    }
+    function persistYearView(draw) {
+      return (...args) => {
+        const result = draw(...args);
+        rememberYearView();
+        return result;
+      };
+    }
     const calendarUI = WorkTimeApp.ui.createCalendar({
-      renderAnalysis: analysisUI.render,
+      renderAnalysis: () => analysisUI?.render(),
       ...shared,
       getState: getPreviewState,
       getOriginalState: getState,
@@ -277,10 +339,12 @@ WorkTimeApp.services.bootstrap.run(
       statusTag,
       tag,
       trendIcon,
-      year: WorkTimeApp.ui.year,
+      get year() {
+        return WorkTimeApp.ui.year;
+      },
       weatherLayer,
     });
-    const { renderCalendar } = calendarUI;
+    const renderCalendar = persistYearView(calendarUI.renderCalendar);
     lifecycle.defer(() => calendarUI.dispose());
     const {
       updateResetDayButton,
@@ -469,6 +533,8 @@ WorkTimeApp.services.bootstrap.run(
     });
     Object.assign(actions, {
       prepareAgendaArchive: () => agenda?.prepareAgendaArchive(),
+      prepareAnalysis,
+      prepareYearView,
       controlIcon,
       clone: D.state.cloneState,
       saveFeedback,
@@ -505,10 +571,10 @@ WorkTimeApp.services.bootstrap.run(
         return true;
       },
       renderYearToolbar: () => agenda?.renderToolbar(),
-      renderAttendanceView: calendarUI.renderAttendanceView,
+      renderAttendanceView: persistYearView(calendarUI.renderAttendanceView),
       holdAttendanceFooter: calendarUI.holdAttendanceFooter,
       prepareYearEntry: calendarUI.prepareYearEntry,
-      renderYearNavigation: calendarUI.renderYearNavigation,
+      renderYearNavigation: persistYearView(calendarUI.renderYearNavigation),
       prepareNeighboringYears: calendarUI.prepareNeighboringYears,
       updateResetDayButton,
       updatePlannedOvertime,
@@ -721,15 +787,46 @@ WorkTimeApp.services.bootstrap.run(
     controllers.push(agenda);
     lifecycle.defer(() => agenda.dispose());
     await agenda.bind();
+    if (lifecycle.closed) return;
     if (model.analysisMode) {
       try {
-        await WorkTimeApp.services.assets.style("assets/css/analysis.css");
+        await prepareAnalysis();
       } catch {
-        // Keep the calendar usable if the saved view's stylesheet is unavailable.
+        // Keep attendance usable if restoring the saved view fails.
         model.analysisMode = false;
+      }
+    } else {
+      try {
+        savedYearView = window.localStorage.getItem(yearViewKey);
+        const saved = JSON.parse(savedYearView);
+        if (
+          /^\d{4}-\d{2}$/.test(saved?.month) &&
+          D.time.validDate(saved.month + "-01") &&
+          ["heatmap", "calendar"].includes(saved.mode)
+        ) {
+          await prepareYearView();
+          if (lifecycle.closed) return;
+          model.yearMode = true;
+          model.month = model.returnMonth = saved.month;
+          model.viewYear = Number(saved.month.slice(0, 4));
+          model.yearViewMode = saved.mode;
+          model.selected = model.calendarSelected =
+            D.calendar.attendanceFocusDate(
+              saved.month,
+              model.today,
+              model.state.days,
+            );
+        }
+      } catch {
+        // Keep the month available if the saved year cannot be loaded.
       }
     }
     if (lifecycle.closed) return;
+    yearViewReady = true;
+    document.addEventListener("worktime:yearviewselect", rememberYearView);
+    lifecycle.defer(() =>
+      document.removeEventListener("worktime:yearviewselect", rememberYearView),
+    );
     // Let the browser process the assembled controls before mounting the main
     // calendar and measuring the shared footer, keeping startup responsive.
     await new Promise((resolve) => window.setTimeout(resolve, 0));
@@ -743,7 +840,6 @@ WorkTimeApp.services.bootstrap.run(
     WorkTimeApp.services.usageStats?.start();
     lifecycle.defer(() => WorkTimeApp.services.usageStats?.dispose());
     const gamesPanel = $("gamesPanel");
-    const gameMenuWarmup = new AbortController();
     const loadGamesMenu = (background) =>
       WorkTimeApp.ui.loadFeature("game-menu", {
         background,
@@ -754,7 +850,6 @@ WorkTimeApp.services.bootstrap.run(
     function openGamesPanel() {
       if (gamesPanel.hidden || games || lifecycle.closed) return;
       if (openingGames) return openingGames;
-      gameMenuWarmup.abort();
       openingGames = loadGamesMenu()
         .then(() => {
           if (gamesPanel.hidden || lifecycle.closed) return;
@@ -783,14 +878,91 @@ WorkTimeApp.services.bootstrap.run(
       attributeFilter: ["hidden"],
     });
     lifecycle.defer(() => {
-      gameMenuWarmup.abort();
       gameVisibility.disconnect();
       games?.dispose();
     });
     await openGamesPanel();
     if (lifecycle.closed) return;
-    if (!gameMenuWarmup.signal.aborted)
-      void loadGamesMenu(gameMenuWarmup.signal).catch(() => {});
+    WorkTimeApp.ui.warmWorkspace = async (signal) => {
+      const { assets } = WorkTimeApp.services;
+      const { ui } = WorkTimeApp;
+      const low = { fetchPriority: "low" };
+      const style = (name) => assets.style("assets/css/" + name + ".css", low);
+      const feature = (id, validate) =>
+        ui.loadFeature(id, { background: signal, validate });
+      const warmController = (name) =>
+        ui.secondaryControllers.warm(name, signal);
+      const common = assets
+        .warmSequentially(
+          [
+            async () => {
+              await style("import-panels");
+              if (!signal.aborted) await warmController("imports");
+            },
+            async () => {
+              await style("settings-pane");
+              if (!signal.aborted) await warmController("settings");
+            },
+            () => warmController("personal"),
+            () => prepareYearView("low", signal),
+            () => prepareAnalysis("low", signal),
+            () => style("batch-view"),
+            () => ui.overtimeApplication.warm(signal),
+            () => ui.loadAutoBackupFolderSettings(low),
+            () => assets.script("assets/js/ui/runtime-folder-change.js", low),
+            () => style("runtime-folder"),
+            () => ui.loadImportConfirmations(),
+            () => ui.loadSummaryPet(),
+            () => ui.loadTopPets(),
+            () => loadGamesMenu(signal),
+            () => feature("music"),
+            () =>
+              feature(
+                "vocabulary",
+                () => typeof ui.createVocabularyWorkspace === "function",
+              ),
+            () => feature("game-session"),
+            () => feature("zoo-ranch"),
+          ],
+          signal,
+        )
+        .then(() => assets.warmDeferredStyles(signal).catch(() => {}));
+      let development;
+      function warmDevelopment() {
+        if (
+          development ||
+          signal.aborted ||
+          !WorkTimeApp.isDevelopmentEnabled()
+        )
+          return;
+        const whenEnabled = (task) => () =>
+          WorkTimeApp.isDevelopmentEnabled() ? task() : undefined;
+        development = common
+          .then(() =>
+            assets.warmSequentially(
+              [
+                whenEnabled(() => agenda.warm(signal)),
+                whenEnabled(() =>
+                  feature(
+                    "reader",
+                    () => typeof ui.createReaderWorkspace === "function",
+                  ),
+                ),
+                whenEnabled(() => feature("typing")),
+              ],
+              signal,
+            ),
+          )
+          .finally(() => {
+            development = undefined;
+          });
+      }
+      window.addEventListener("hashchange", warmDevelopment, { signal });
+      warmDevelopment();
+      await common;
+      await development;
+    };
+    lifecycle.defer(() => delete WorkTimeApp.ui.warmWorkspace);
     const openSidebarGame = async (id) => {
       await WorkTimeApp.ui.closeWorkspacePage?.(
         gamesPanel.closest(".workspace"),
@@ -883,7 +1055,10 @@ WorkTimeApp.services.bootstrap.run(
     lifecycle.defer(
       clock.watch({
         document,
-        onChange: workspace.dateChanged,
+        onChange(date) {
+          workspace.dateChanged(date);
+          resources?.refreshOcrCache();
+        },
       }),
     );
   },

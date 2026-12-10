@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-watermelon",
-  nameKey: "games.watermelon.name",
-  descriptionKey: "games.watermelon.description",
-  icon: "game-watermelon",
   create({ container, signal }) {
     const games = WorkTimeApp.games,
       rules = games.watermelonRules;

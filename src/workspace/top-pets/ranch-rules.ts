@@ -1,10 +1,10 @@
 import {
-  catalog,
+  petColors,
   defaultCatColor,
   defaultFoxColor,
   migrateKittenColor,
   type PetKind,
-} from "./pet-catalog";
+} from "./pet-roster";
 import {
   isStarterTopPet,
   maxTopPets,
@@ -110,18 +110,21 @@ const starterColors: Partial<Record<PetKind, string>> = {
 export const ranchSpecies = (Object.keys(ranchPrices) as PetKind[]).map(
   (type) => ({
     type,
-    color: starterColors[type] ?? catalog[type].colors[0],
+    color: starterColors[type] ?? petColors[type][0],
   }),
 );
-export const slotPrices = [10, 16, 24, 32, 42];
+export const slotPrices = [10, 16, 24, 32, 42, 54, 68, 84, 102, 122];
+export const maxRanchSlots = 2 + slotPrices.length;
 export const ranchShopTiers: readonly {
   id: "small" | "medium" | "large" | "professional";
   minSpecies: number;
+  offerCount: number;
   species: readonly PetKind[];
 }[] = [
   {
     id: "small",
     minSpecies: 0,
+    offerCount: 3,
     species: [
       "cat",
       "bunny",
@@ -141,16 +144,19 @@ export const ranchShopTiers: readonly {
   {
     id: "medium",
     minSpecies: 10,
+    offerCount: 6,
     species: ["crow", "baby-fox", "piglet", "baby-hedgehog", "deer"],
   },
   {
     id: "large",
     minSpecies: 15,
+    offerCount: 6,
     species: ["bat", "crane", "dragonfly", "baby-axolotl", "baby-otter"],
   },
   {
     id: "professional",
     minSpecies: 20,
+    offerCount: 9,
     species: [
       "falcon",
       "raccoon",
@@ -182,17 +188,30 @@ export function shopOddsWithCrowns(crowns: number) {
   const excess = crowns - early;
   const diminishing = excess / (excess + 50);
   const rareBonus = early * 0.2 + 5 * diminishing;
-  const goldBonus = early * 0.03 + diminishing;
+  const goldRate = 0.03;
+  const goldBonusAtThreshold = 10 - ranchShopOdds.gold;
+  const goldThreshold = Math.ceil(goldBonusAtThreshold / goldRate);
+  const goldExcess = Math.max(0, crowns - goldThreshold);
+  const goldBonus =
+    Math.min(crowns * goldRate, goldBonusAtThreshold) +
+    goldExcess / (goldExcess + 50);
   return {
     standard: ranchShopOdds.standard - rareBonus - goldBonus,
     creative: ranchShopOdds.creative + rareBonus,
     gold: ranchShopOdds.gold + goldBonus,
   };
 }
-export const shopOfferCount = 3;
+export const maxExtraShopSlots = 3;
+export const shopSlotPrice = 100;
+
+export function shopOfferCount(speciesCount: number, extraSlots = 0) {
+  const tier = ranchShopTier(speciesCount);
+  return tier.offerCount + (tier.id === "professional" ? extraSlots : 0);
+}
+
 const shopPool = ranchShopTiers.flatMap(({ minSpecies, species }) =>
   species.flatMap((type) =>
-    catalog[type].colors.map((color) => ({
+    petColors[type].map((color) => ({
       type,
       color,
       minSpecies,
@@ -249,7 +268,12 @@ export interface RanchCoin extends DropPosition {
 }
 type LegacyShopOffer = { type: PetKind; color: string; sold?: boolean };
 type ShopOffer = LegacyShopOffer & { sex: RanchSex };
-type RanchShop = { nextRefresh: number; paid: boolean; offers: ShopOffer[] };
+type RanchShop = {
+  nextRefresh: number;
+  paid: boolean;
+  offers: ShopOffer[];
+  extraSlots?: number;
+};
 const starterShopOffer: ShopOffer = {
   type: "bunny",
   color: "snow-white",
@@ -462,7 +486,7 @@ function migrateAppearance<T extends { type: SavedPetKind; color: string }>({
 }
 
 function migrateKittenOffers(offers: PreviousRanchSave["shop"]["offers"]) {
-  const available = new Set(catalog.cat.colors);
+  const available = new Set(petColors.cat);
   for (const { type, color } of offers)
     if (type === "cat") available.delete(color);
 
@@ -659,6 +683,8 @@ export interface PlaySample extends DropPosition {
   from: number;
   until: number;
 }
+type AnimalStudyBooking = StudyBooking & { id: string };
+
 export type RanchAction =
   | { kind: "send" | "recall"; id: string }
   | { kind: "moveSide"; id: string; side: PetSide }
@@ -668,11 +694,13 @@ export type RanchAction =
   | { kind: "claimBreeding"; id: string }
   | { kind: "sellAnimal"; id: string; price: number }
   | { kind: "buySlot"; slots: number }
+  | { kind: "buyShopSlot"; extraSlots: number }
   | { kind: "refreshShop"; round: string }
   | { kind: "pickup"; id: number }
   | { kind: "pickupCrown"; id: number }
   | { kind: "dismissStudyReturn"; id: string }
-  | ({ kind: "startStudy"; id: string } & StudyBooking)
+  | ({ kind: "startStudy" } & AnimalStudyBooking)
+  | { kind: "startStudyBatch"; bookings: AnimalStudyBooking[] }
   | {
       kind: "preferences";
       changes: Partial<Pick<RanchSave, "enabled" | "pointerThrow">>;
@@ -868,7 +896,7 @@ function addStudyCompanion(
       : roll < (companionOdds.standard + companionOdds.creative) / 100
         ? "creative"
         : "gold";
-  const colors = catalog[type].colors.filter(
+  const colors = petColors[type].filter(
     (color) => appearanceGrade(type, color) === grade,
   );
   const color = colors[Math.floor(random() * colors.length)];
@@ -1040,12 +1068,13 @@ function initialShop(
   return {
     nextRefresh: now + shopRefreshInterval,
     paid: false,
-    offers: drawOffers(speciesCount, random, 0),
+    offers: drawOffers(speciesCount, shopOfferCount(speciesCount), random, 0),
   };
 }
 
 function drawOffers(
   speciesCount: number,
+  count: number,
   random: () => number,
   crowns: number,
   previous: ShopOffer[] = [],
@@ -1066,8 +1095,8 @@ function drawOffers(
     )
       available[grade].push({ type, color });
   }
-  // Even the first tier has enough of each grade to replace a whole round.
-  const offers = Array.from({ length: shopOfferCount }, () => {
+  // Each tier has enough of each grade to replace a whole round.
+  const offers = Array.from({ length: count }, () => {
     const roll = random();
     const grade =
       roll < odds.standard / 100
@@ -1112,6 +1141,7 @@ function restock(state: RanchSave, random: () => number) {
       : undefined;
   const offers = drawOffers(
     speciesCount,
+    shopOfferCount(speciesCount, state.shop.extraSlots),
     random,
     state.collectedCrowns,
     state.shop.offers,
@@ -1356,6 +1386,86 @@ export function settleOfflineCrowns(
   return drops.length > 0;
 }
 
+function planStudyTrip(
+  state: RanchSave,
+  booking: AnimalStudyBooking,
+  balance: number,
+  random: () => number,
+  now: number,
+) {
+  const pet = state.animals.find(({ id }) => id === booking.id);
+  if (pet && breedingBusy(state, pet.id, now)) return "unavailable";
+  if (
+    !pet ||
+    pet.studyTrip ||
+    studyCount(pet, booking.destination) !== booking.completed
+  )
+    return "unchanged";
+  const term = ranchStudyTerms(pet, booking.destination);
+  if (!term) return "unchanged";
+  if (!meetsMinimumStudyAge(pet)) return "unavailable";
+  if (booking.destination === "africa" && !canStudyInAfrica(pet))
+    return "unavailable";
+  const samples = state.coatSamples?.[pet.type] ?? 0;
+  if (booking.destination === "northAmerica") {
+    if (northAmericaStudyRestriction(pet)) return "unavailable";
+    if (booking.expectedSamples !== samples) return "unchanged";
+  }
+  if (balance < term.price) return "balance";
+  const departure = Math.max(now, state.growthClock.at);
+  const returnAt = departure + term.duration;
+  let trip: StudyTrip;
+  if (booking.destination === "asia") {
+    const traitEdit = rollTraitStudyEdit(pet.traits, random);
+    if (!traitEdit) return "unchanged";
+    trip = { destination: booking.destination, returnAt, traitEdit };
+  } else if (booking.destination === "northAmerica") {
+    trip = {
+      destination: booking.destination,
+      returnAt,
+      coatEdit: {
+        odds: coatEditOdds(pet, samples),
+        contribution: coatSampleContribution(pet),
+      },
+    };
+  } else {
+    trip = { destination: booking.destination, returnAt };
+  }
+  return { pet, trip, departure, price: term.price };
+}
+
+function startStudyTrips(
+  state: RanchSave,
+  bookings: AnimalStudyBooking[],
+  random: () => number,
+  now: number,
+): RanchResult {
+  if (!bookings.length) return "unchanged";
+  const planned = new Set<string>();
+  const trips = [];
+  let balance = state.balance;
+  for (const booking of bookings) {
+    if (planned.has(booking.id)) return "unchanged";
+    const plan = planStudyTrip(state, booking, balance, random, now);
+    if (typeof plan === "string") return plan;
+    balance -= plan.price;
+    planned.add(booking.id);
+    trips.push({ ...plan, term: booking.completed + 1 });
+  }
+  for (const { pet, trip, departure, term } of trips) {
+    pet.outside = false;
+    pet.studyTrip = trip;
+    recordRanchEvent(pet, {
+      kind: "study",
+      destination: trip.destination,
+      term,
+      at: departure,
+    });
+  }
+  state.balance = balance;
+  return "ok";
+}
+
 export function applyRanchAction(
   state: RanchSave,
   action: RanchAction,
@@ -1387,56 +1497,10 @@ export function applyRanchAction(
       returns.splice(index, 1);
       return "ok";
     }
-    case "startStudy": {
-      const pet = state.animals.find(({ id }) => id === action.id);
-      if (pet && breedingBusy(state, pet.id, now)) return "unavailable";
-      if (
-        !pet ||
-        pet.studyTrip ||
-        studyCount(pet, action.destination) !== action.completed
-      )
-        return "unchanged";
-      const term = ranchStudyTerms(pet, action.destination);
-      if (!term) return "unchanged";
-      if (!meetsMinimumStudyAge(pet)) return "unavailable";
-      if (action.destination === "africa" && !canStudyInAfrica(pet))
-        return "unavailable";
-      const samples = state.coatSamples?.[pet.type] ?? 0;
-      if (action.destination === "northAmerica") {
-        if (northAmericaStudyRestriction(pet)) return "unavailable";
-        if (action.expectedSamples !== samples) return "unchanged";
-      }
-      if (state.balance < term.price) return "balance";
-      const departure = Math.max(now, state.growthClock.at);
-      const returnAt = departure + term.duration;
-      let trip: StudyTrip;
-      if (action.destination === "asia") {
-        const traitEdit = rollTraitStudyEdit(pet.traits, random);
-        if (!traitEdit) return "unchanged";
-        trip = { destination: action.destination, returnAt, traitEdit };
-      } else if (action.destination === "northAmerica") {
-        trip = {
-          destination: action.destination,
-          returnAt,
-          coatEdit: {
-            odds: coatEditOdds(pet, samples),
-            contribution: coatSampleContribution(pet),
-          },
-        };
-      } else {
-        trip = { destination: action.destination, returnAt };
-      }
-      state.balance -= term.price;
-      pet.outside = false;
-      pet.studyTrip = trip;
-      recordRanchEvent(pet, {
-        kind: "study",
-        destination: action.destination,
-        term: action.completed + 1,
-        at: departure,
-      });
-      return "ok";
-    }
+    case "startStudy":
+      return startStudyTrips(state, [action], random, now);
+    case "startStudyBatch":
+      return startStudyTrips(state, action.bookings, random, now);
     case "startBreeding": {
       const [firstId, secondId] = action.parents;
       const first = state.animals.find(({ id }) => id === firstId);
@@ -1528,13 +1592,37 @@ export function applyRanchAction(
       return "ok";
     }
     case "buySlot": {
-      if (action.slots !== state.slots || state.slots >= maxTopPets)
+      if (action.slots !== state.slots || state.slots >= maxRanchSlots)
         return "unchanged";
       const price = slotPrices[state.slots - 2];
       if (state.balance < price) return "balance";
       if (!preservesPurchase(state, price)) return "keepAnimal";
       state.balance -= price;
       state.slots++;
+      return "ok";
+    }
+    case "buyShopSlot": {
+      const { shop } = state;
+      const extraSlots = shop.extraSlots ?? 0;
+      const speciesCount = collectedSpeciesCount(state.collectedCoats);
+      if (
+        action.extraSlots !== extraSlots ||
+        extraSlots >= maxExtraShopSlots ||
+        ranchShopTier(speciesCount).id !== "professional"
+      )
+        return "unchanged";
+      if (state.balance < shopSlotPrice) return "balance";
+      if (!preservesPurchase(state, shopSlotPrice)) return "keepAnimal";
+      const [offer] = drawOffers(
+        speciesCount,
+        1,
+        random,
+        state.collectedCrowns,
+        shop.offers,
+      );
+      state.balance -= shopSlotPrice;
+      shop.extraSlots = extraSlots + 1;
+      shop.offers.push(offer);
       return "ok";
     }
     case "refreshShop": {

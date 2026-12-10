@@ -36,12 +36,23 @@ WorkTimeApp.services.assets = (() => {
   function load(
     path,
     style = false,
-    { fetchPriority = "auto", before, deferDuringCalendar = false } = {},
+    {
+      fetchPriority = style &&
+      WorkTimeApp.data.deferredSiteStyles?.includes(path)
+        ? "high"
+        : "auto",
+      before,
+      deferDuringCalendar = false,
+    } = {},
   ) {
     if (pending.has(path)) {
       if (fetchPriority === "high" && elements.has(path))
         elements.get(path).fetchPriority = "high";
       return pending.get(path).task;
+    }
+    if (fetchPriority === "high") {
+      const hint = prefetches.get(path)?.link;
+      if (hint?.onload) hint.fetchPriority = "high";
     }
     const element = document.createElement(style ? "link" : "script");
     const task = new Promise((resolve, reject) => {
@@ -117,13 +128,15 @@ WorkTimeApp.services.assets = (() => {
   async function scripts(paths) {
     for (const path of paths) await load(path);
   }
-  function prefetch(path, style = false) {
+  function prefetch(path, style = false, { signal } = {}) {
+    const cancelled = () => new DOMException("Cancelled", "AbortError");
+    if (signal?.aborted) return Promise.reject(cancelled());
     if (pending.has(path)) return pending.get(path).task;
-    if (prefetches.has(path)) return prefetches.get(path);
+    if (prefetches.has(path)) return prefetches.get(path).task;
     // Optional features may stay unused for the entire visit. Prefetch their
     // bytes without promising immediate use, executing scripts or applying CSS.
+    const link = document.createElement("link");
     const task = new Promise((resolve, reject) => {
-      const link = document.createElement("link");
       const url = new URL(path, root);
       if (versions[path]) url.searchParams.set("v", versions[path]);
       link.rel = "prefetch";
@@ -134,8 +147,10 @@ WorkTimeApp.services.assets = (() => {
         () => finish(Error("Prefetch timed out: " + path)),
         15000,
       );
+      const abort = () => finish(cancelled());
       function finish(error) {
         clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
         link.onload = link.onerror = null;
         if (error) {
           link.remove();
@@ -144,11 +159,54 @@ WorkTimeApp.services.assets = (() => {
       }
       link.onload = () => finish();
       link.onerror = () => finish(Error("Prefetch failed: " + path));
+      signal?.addEventListener("abort", abort, { once: true });
       document.head.append(link);
     });
-    prefetches.set(path, task);
+    prefetches.set(path, { task, link });
     task.catch(() => prefetches.delete(path));
     return task;
+  }
+  function canWarm() {
+    return (
+      root.protocol === "file:" ||
+      (navigator.onLine !== false &&
+        !navigator.connection?.saveData &&
+        !["slow-2g", "2g"].includes(navigator.connection?.effectiveType))
+    );
+  }
+  async function waitForWarmup(signal) {
+    const options = { signal };
+    const { backgroundActivity } = WorkTimeApp.services;
+    await backgroundActivity.whenIdle(options);
+    await whenIdle(options);
+    await backgroundActivity.whenIdle(options);
+    return !signal.aborted && canWarm();
+  }
+  async function warmSequentially(tasks, signal) {
+    for (const task of tasks) {
+      if (signal.aborted || !canWarm()) return;
+      try {
+        if (!(await waitForWarmup(signal))) return;
+        await task();
+      } catch {
+        // The regular entry can retry a failed optional asset.
+      }
+    }
+  }
+  async function warmDeferredStyles(signal) {
+    for (const path of WorkTimeApp.data.deferredSiteStyles ?? []) {
+      if (signal.aborted || !canWarm()) return;
+      // The agenda entry warms these after its script and only when available.
+      if (
+        path === "assets/css/agenda-view.css" ||
+        path === "assets/css/agenda-editor.css"
+      )
+        continue;
+      if (pending.has(path)) continue;
+      if (!(await waitForWarmup(signal))) return;
+      // A failed hint leaves the normal stylesheet load available on demand.
+      await prefetch(path, true, { signal }).catch(() => {});
+    }
   }
   return {
     url: (path) => new URL(path, root).href,
@@ -156,6 +214,8 @@ WorkTimeApp.services.assets = (() => {
     script,
     style: (path, options) => load(path, true, options),
     scripts,
+    warmDeferredStyles,
+    warmSequentially,
     whenIdle,
   };
 })();

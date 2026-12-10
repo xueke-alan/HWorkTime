@@ -1276,6 +1276,7 @@ function verifyMarkup() {
         path.join(root, "src/styles/summary-sidebar.css"),
         "utf8",
       ) +
+      fs.readFileSync(path.join(root, "src/styles/import-panels.css"), "utf8") +
       fs.readFileSync(path.join(root, "assets/css/dialogs.css"), "utf8") +
       fs.readFileSync(path.join(root, "src/components/btn.css"), "utf8"),
   );

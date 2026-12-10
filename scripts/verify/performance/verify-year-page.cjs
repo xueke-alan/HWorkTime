@@ -123,8 +123,11 @@ document.defaultView = window;
 const React = require("react");
 const { createRoot } = require("react-dom/client");
 const { flushSync } = require("react-dom");
+require.extensions[".css"] = () => {};
 for (const extension of [".ts", ".tsx"])
   require.extensions[extension] = (module, filename) => {
+    const load = module.require.bind(module);
+    module.require = (id) => load(id.replace(/^antd\/es\//, "antd/lib/"));
     module._compile(
       ts.transpileModule(fs.readFileSync(filename, "utf8"), {
         compilerOptions: {
@@ -137,9 +140,10 @@ for (const extension of [".ts", ".tsx"])
       filename,
     );
   };
-const { default: YearCalendar, renderYearCalendar } = require(
-  path.join(root, "src/workspace/YearCalendar.tsx"),
+const { default: YearCalendar, loadYearView } = require(
+  path.join(root, "src/workspace/YearCalendarSlot.tsx"),
 );
+global.WorkTimeApp = { ui: {} };
 function snapshot(year) {
   return {
     year,
@@ -206,181 +210,201 @@ assert.equal(
   "Initial shell allocates no empty day buttons",
 );
 assert.equal(sections().length, 0, "Initial shell allocates no empty months");
-const a = snapshot(2026);
-renderYearCalendar(a, "2026-11");
-assert.equal(host.firstChild, page, "Data fills the existing year surface");
-const originalButtons = buttons();
-const originalSections = sections();
-const count = allocations;
-assert.equal(originalButtons.length, 504);
-assert.equal(originalSections.length, 12);
-assert.equal(originalButtons.filter((node) => !node.disabled).length, 365);
-assert.equal(
-  all(page, (node) => node.getAttribute?.("class") === "year-day-number")
-    .length,
-  504,
-);
-assert.equal(
-  all(page, (node) =>
-    /year-ink|year-detail-colors|year-heat-labels/.test(
-      node.getAttribute?.("class") || "",
-    ),
-  ).length,
-  0,
-);
-for (let i = 0; i < 100; i++) {
-  page.setAttribute("data-active", String(i % 2 === 0));
+assert.equal(WorkTimeApp.ui.renderYearCalendar, undefined);
+
+async function verifyYearPage() {
+  await loadYearView();
+  const { renderYearCalendar } = WorkTimeApp.ui;
+  const a = snapshot(2026);
   renderYearCalendar(a, "2026-11");
-}
-assert.equal(allocations, count, "Warm entry allocates no elements");
-assert.deepEqual(buttons(), originalButtons);
-assert.deepEqual(sections(), originalSections);
-page.setAttribute("data-active", "true");
-const previousReads = lunarReads;
-renderYearCalendar(a, "2026-06");
-assert.equal(
-  page.getAttribute("data-active"),
-  "true",
-  "React data updates retain controller visibility",
-);
-assert.equal(sections()[5].getAttribute("aria-current"), "true");
-assert.equal(sections()[10].getAttribute("aria-current"), null);
-assert.equal(allocations, count, "Month selection retains content nodes");
-assert.equal(lunarReads, previousReads, "Month selection skips date rendering");
-console.log(
-  JSON.stringify({
-    initialYearShellElements: shellAllocations,
-    firstYearButtons: originalButtons.length,
-    monthSelectionDayReads: lunarReads - previousReads,
-    measured: "Node React host element allocations and date data reads",
-  }),
-);
-const focused = buttons().find(
-  (node) => node.getAttribute("data-year-date") === "2026-01-01",
-);
-focused.focus();
-renderYearCalendar(snapshot(2028), "2028-06");
-assert.equal(buttons().filter((node) => !node.disabled).length, 366);
-assert.deepEqual(
-  buttons(),
-  originalButtons,
-  "Changing year reuses all 504 controls",
-);
-assert.deepEqual(sections(), originalSections);
-assert.equal(
-  document.activeElement,
-  originalSections[0],
-  "Padding no longer traps date focus",
-);
-const updated = snapshot(2028);
-updated.months[0].days[0].description = "updated record";
-renderYearCalendar(updated, "2028-06");
-assert.equal(
-  buttons()
-    .find((node) => node.getAttribute("data-year-date") === "2028-01-01")
-    .getAttribute("aria-label"),
-  "updated record",
-);
-flushSync(() => view.unmount());
-assert.equal(host.childNodes.length, 0);
-const css = require("postcss").parse(
-  fs.readFileSync(path.join(root, "assets/css/calendar.css"), "utf8"),
-);
-const surfaces = css.nodes.find(
-  (node) =>
-    node.type === "rule" &&
-    node.selector === ".panel-content > :is(.month-page, .year-page)",
-);
-assert.ok(surfaces);
-assert.ok(!surfaces.nodes.some((node) => node.prop === "will-change"));
-const composited = css.nodes.find(
-  (node) =>
-    node.type === "rule" &&
-    node.selectors.includes(".panel-content > .year-page"),
-);
-assert.ok(
-  composited?.selectors.includes(
-    ".panel-content > .month-page:is(.is-attendance-incoming, .is-attendance-outgoing)",
-  ),
-);
-assert.ok(
-  composited.nodes.some(
-    (node) =>
-      node.prop === "will-change" && node.value === "transform, opacity",
-  ),
-);
-assert.ok(
-  surfaces.nodes.some(
-    (node) =>
-      node.prop === "contain" &&
-      node.value.includes("layout") &&
-      node.value.includes("paint"),
-  ),
-);
-assert.ok(
-  !surfaces.nodes.some((node) =>
-    ["display", "position", "visibility"].includes(node.prop),
-  ),
-  "Mode changes cannot replace or remove permanent drawing surfaces",
-);
-assert.equal(
-  all(
-    page,
-    (node) =>
-      node.getAttribute?.("hidden") !== null &&
-      node.getAttribute?.("hidden") !== undefined,
-  ).length,
-  0,
-);
-assert.ok(
-  !css.nodes.some(
+  assert.equal(host.firstChild, page, "Data fills the existing year surface");
+  const originalButtons = buttons();
+  const originalSections = sections();
+  const count = allocations;
+  assert.equal(originalButtons.length, 504);
+  assert.equal(originalSections.length, 12);
+  assert.equal(originalButtons.filter((node) => !node.disabled).length, 365);
+  assert.equal(
+    all(page, (node) => node.getAttribute?.("class") === "year-day-number")
+      .length,
+    504,
+  );
+  assert.equal(
+    all(page, (node) =>
+      /year-ink|year-detail-colors|year-heat-labels/.test(
+        node.getAttribute?.("class") || "",
+      ),
+    ).length,
+    0,
+  );
+  for (let i = 0; i < 100; i++) {
+    page.setAttribute("data-active", String(i % 2 === 0));
+    renderYearCalendar(a, "2026-11");
+  }
+  assert.equal(allocations, count, "Warm entry allocates no elements");
+  assert.deepEqual(buttons(), originalButtons);
+  assert.deepEqual(sections(), originalSections);
+  page.setAttribute("data-active", "true");
+  const previousReads = lunarReads;
+  renderYearCalendar(a, "2026-06");
+  assert.equal(
+    page.getAttribute("data-active"),
+    "true",
+    "React data updates retain controller visibility",
+  );
+  assert.equal(sections()[5].getAttribute("aria-current"), "true");
+  assert.equal(sections()[10].getAttribute("aria-current"), null);
+  assert.equal(allocations, count, "Month selection retains content nodes");
+  assert.equal(
+    lunarReads,
+    previousReads,
+    "Month selection skips date rendering",
+  );
+  console.log(
+    JSON.stringify({
+      initialYearShellElements: shellAllocations,
+      firstYearButtons: originalButtons.length,
+      monthSelectionDayReads: lunarReads - previousReads,
+      measured: "Node React host element allocations and date data reads",
+    }),
+  );
+  const focused = buttons().find(
+    (node) => node.getAttribute("data-year-date") === "2026-01-01",
+  );
+  focused.focus();
+  renderYearCalendar(snapshot(2028), "2028-06");
+  assert.equal(buttons().filter((node) => !node.disabled).length, 366);
+  assert.deepEqual(
+    buttons(),
+    originalButtons,
+    "Changing year reuses all 504 controls",
+  );
+  assert.deepEqual(sections(), originalSections);
+  assert.equal(
+    document.activeElement,
+    originalSections[0],
+    "Padding no longer traps date focus",
+  );
+  const updated = snapshot(2028);
+  updated.months[0].days[0].description = "updated record";
+  renderYearCalendar(updated, "2028-06");
+  assert.equal(
+    buttons()
+      .find((node) => node.getAttribute("data-year-date") === "2028-01-01")
+      .getAttribute("aria-label"),
+    "updated record",
+  );
+  flushSync(() => view.unmount());
+  assert.equal(host.childNodes.length, 0);
+  const css = require("postcss").parse(
+    fs.readFileSync(path.join(root, "assets/css/calendar.css"), "utf8"),
+  );
+  const surfaces = css.nodes.find(
     (node) =>
       node.type === "rule" &&
-      /(?:month-page|year-page)\[hidden\]/.test(node.selector),
-  ),
-  "Inactive calendar pages must remain laid out",
-);
-const declarations = (selector) => {
-  const rule = css.nodes.find(
-    (node) => node.type === "rule" && node.selector === selector,
+      node.selector === ".panel-content > :is(.month-page, .year-page)",
   );
-  assert.ok(rule, selector);
-  return Object.fromEntries(
-    rule.nodes
-      .filter((node) => node.type === "decl")
-      .map((node) => [node.prop, node.value]),
+  assert.ok(surfaces);
+  assert.ok(!surfaces.nodes.some((node) => node.prop === "will-change"));
+  const composited = css.nodes.find(
+    (node) =>
+      node.type === "rule" &&
+      node.selectors.includes(".panel-content > .year-page"),
   );
-};
-assert.equal(declarations("body .year-day")["display"], "grid");
-assert.equal(declarations(".year-day-number").position, "relative");
-assert.equal(declarations(".year-day-number")["grid-area"], "1 / 1 / -1 / -1");
-assert.equal(
-  declarations(".year-day-number").transform.replace(/\s+/g, " "),
-  "translate3d(0, var(--year-number-shift), 0) scale(var(--year-number-scale))",
-);
-assert.equal(
-  declarations(".year-day-number").opacity,
-  undefined,
-  "Retained date numbers must never fade out during a display-mode change",
-);
-assert.equal(
-  declarations(".year-detail-cell").opacity,
-  "var(--year-detail-opacity)",
-);
-assert.ok(!css.toString().includes("is-mode-leaving"));
-assert.ok(declarations(".year-watermark").transition.includes("opacity 280ms"));
-assert.ok(!declarations(".year-watermark").transition.includes("transform"));
-assert.equal(declarations(".year-detail-cell")["grid-area"], "2 / 1 / 3 / 2");
-assert.equal(declarations(".year-detail-cell").overflow, "hidden");
-assert.equal(
-  declarations(".year-day-note-track > span").flex,
-  "0 0 var(--year-note-height)",
-);
-assert.ok(
-  !css.toString().includes("view-transition-old(year-display)"),
-  "Annual mode text must never be overlaid by a second snapshot",
-);
-assert.ok(css.toString().includes("--year-cell-progress"));
-console.log(
-  "Actual React year page: 12 months, 504 stable buttons, one number per slot, separate number/note grid rows, clipped notes, retained updates, focus and unmount verified (no browser).",
-);
+  assert.ok(
+    composited?.selectors.includes(
+      ".panel-content > .month-page:is(.is-attendance-incoming, .is-attendance-outgoing)",
+    ),
+  );
+  assert.ok(
+    composited.nodes.some(
+      (node) =>
+        node.prop === "will-change" && node.value === "transform, opacity",
+    ),
+  );
+  assert.ok(
+    surfaces.nodes.some(
+      (node) =>
+        node.prop === "contain" &&
+        node.value.includes("layout") &&
+        node.value.includes("paint"),
+    ),
+  );
+  assert.ok(
+    !surfaces.nodes.some((node) =>
+      ["display", "position", "visibility"].includes(node.prop),
+    ),
+    "Mode changes cannot replace or remove permanent drawing surfaces",
+  );
+  assert.equal(
+    all(
+      page,
+      (node) =>
+        node.getAttribute?.("hidden") !== null &&
+        node.getAttribute?.("hidden") !== undefined,
+    ).length,
+    0,
+  );
+  assert.ok(
+    !css.nodes.some(
+      (node) =>
+        node.type === "rule" &&
+        /(?:month-page|year-page)\[hidden\]/.test(node.selector),
+    ),
+    "Inactive calendar pages must remain laid out",
+  );
+  const declarations = (selector) => {
+    const rule = css.nodes.find(
+      (node) => node.type === "rule" && node.selector === selector,
+    );
+    assert.ok(rule, selector);
+    return Object.fromEntries(
+      rule.nodes
+        .filter((node) => node.type === "decl")
+        .map((node) => [node.prop, node.value]),
+    );
+  };
+  assert.equal(declarations("body .year-day")["display"], "grid");
+  assert.equal(declarations(".year-day-number").position, "relative");
+  assert.equal(
+    declarations(".year-day-number")["grid-area"],
+    "1 / 1 / -1 / -1",
+  );
+  assert.equal(
+    declarations(".year-day-number").transform.replace(/\s+/g, " "),
+    "translate3d(0, var(--year-number-shift), 0) scale(var(--year-number-scale))",
+  );
+  assert.equal(
+    declarations(".year-day-number").opacity,
+    undefined,
+    "Retained date numbers must never fade out during a display-mode change",
+  );
+  assert.equal(
+    declarations(".year-detail-cell").opacity,
+    "var(--year-detail-opacity)",
+  );
+  assert.ok(!css.toString().includes("is-mode-leaving"));
+  assert.ok(
+    declarations(".year-watermark").transition.includes("opacity 280ms"),
+  );
+  assert.ok(!declarations(".year-watermark").transition.includes("transform"));
+  assert.equal(declarations(".year-detail-cell")["grid-area"], "2 / 1 / 3 / 2");
+  assert.equal(declarations(".year-detail-cell").overflow, "hidden");
+  assert.equal(
+    declarations(".year-day-note-track > span").flex,
+    "0 0 var(--year-note-height)",
+  );
+  assert.ok(
+    !css.toString().includes("view-transition-old(year-display)"),
+    "Annual mode text must never be overlaid by a second snapshot",
+  );
+  assert.ok(css.toString().includes("--year-cell-progress"));
+  console.log(
+    "Actual React year page: 12 months, 504 stable buttons, one number per slot, separate number/note grid rows, clipped notes, retained updates, focus and unmount verified (no browser).",
+  );
+}
+
+verifyYearPage().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

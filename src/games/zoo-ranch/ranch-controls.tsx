@@ -1,5 +1,9 @@
 import { useEffect, useId, useState, type ComponentPropsWithRef } from "react";
-import { colorLabel, petLabel } from "../../workspace/top-pets/pet-catalog";
+import {
+  catalog,
+  colorLabel,
+  petLabel,
+} from "../../workspace/top-pets/pet-catalog";
 import type {
   RanchAction,
   RanchAnimal,
@@ -11,6 +15,7 @@ import {
   type RanchSex,
   type RanchTrait,
 } from "../../workspace/top-pets/ranch-traits";
+import coverAtlas from "./catalog-covers.json";
 
 export const t = (key: string, values?: Record<string, string | number>) =>
   WorkTimeApp.i18n.t(`games.zooRanch.${key}`, values);
@@ -36,6 +41,28 @@ export function Button({
 
 export function CoinIcon() {
   return <span className="zoo-ranch-coin-icon" aria-hidden="true" />;
+}
+
+export function CatalogCover({
+  type,
+  color,
+}: Pick<RanchAnimal, "type" | "color">) {
+  const { columns, rows } = coverAtlas;
+  const cells: Record<string, number> = coverAtlas.cells;
+  const index =
+    cells[`${type}/${color}`] ?? cells[`${type}/${catalog[type].colors[0]}`];
+  const x = ((index % columns) * 100) / Math.max(1, columns - 1);
+  const y = (Math.floor(index / columns) * 100) / Math.max(1, rows - 1);
+  return (
+    <span
+      className="zoo-ranch-catalog-cover"
+      aria-hidden="true"
+      style={{
+        backgroundSize: `${columns * 100}% ${rows * 100}%`,
+        backgroundPosition: `${x}% ${y}%`,
+      }}
+    />
+  );
 }
 
 export function UpgradePrice({ price }: { price: number }) {

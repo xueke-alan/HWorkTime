@@ -5,6 +5,10 @@ const vm = require("node:vm");
 const assert = require("node:assert/strict");
 const acorn = require("acorn");
 const { validateDates } = require("../calendar/data-update.cjs");
+const {
+  localeSources: gameLocaleSources,
+  validateGameLocales,
+} = require("../lib/game-manifest.cjs");
 const root = path.resolve(__dirname, "../..");
 function checkI18n() {
   const context = vm.createContext({
@@ -15,7 +19,7 @@ function checkI18n() {
     vm.runInContext(read(file), context, { filename: file });
   run("assets/js/language-config.js");
   run("assets/data/klotski-names.js");
-  for (const locale of [
+  for (const locale of new Set([
     "zh-CN",
     "en",
     "zh-TW",
@@ -30,57 +34,14 @@ function checkI18n() {
     "media",
     "oa",
     "additions",
-    "hanzi-search",
-    "pocket-pet",
-    "zoo-ranch",
-    "mine-survey",
     "offline-applications",
-    "twenty-four",
-    "poker",
-    "tetris",
-    "gem-match",
-    "watermelon",
-    "sudoku",
-    "nonogram",
-    "jump",
-    "bubble-shooter",
-    "ball-sort",
-    "screw-sort",
-    "zuma",
-    "sokoban",
-    "xiangqi",
-    "chess",
-    "gomoku",
-    "go",
-    "draughts",
-    "junqi",
-    "reversi",
-    "connect-four",
-    "chinese-checkers",
-    "battleship",
-    "sliding-puzzle",
-    "klotski",
-    "lights-out",
-    "jungle",
-    "ultimate-ttt",
-    "dots-and-boxes",
-    "quoridor",
-    "uno",
-    "rummikub",
-    "aeroplane",
-    "breakout",
-    "mahjong",
-    "billiards",
     "typing",
     "vocabulary",
-    "link",
-    "memory",
-    "spider-solitaire",
-    "garden",
-    "tank",
-  ])
+    ...gameLocaleSources,
+  ]))
     run("assets/js/locales/" + locale + ".js");
   const catalogs = context.WorkTimeApp.data.locales;
+  validateGameLocales(catalogs);
   const zh = catalogs["zh-CN"],
     en = catalogs.en;
   assert.deepEqual(

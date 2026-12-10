@@ -2,7 +2,9 @@
 /** A proposed directory is kept separate until the explicit commit succeeds. */
 WorkTimeApp.ui.showRuntimeFolderChange = (() => {
   let dialog;
-  return () => {
+  return async () => {
+    if (dialog?.open) return;
+    await WorkTimeApp.services.assets.style("assets/css/runtime-folder.css");
     if (dialog?.open) return;
     if (dialog) {
       WorkTimeApp.ui.workspaceViews.dispose(dialog);

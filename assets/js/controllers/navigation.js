@@ -15,6 +15,10 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     attendanceRequest = null,
     attendanceQueueTask = null,
     attendanceQueueVersion = 0,
+    pendingYearStyle = null,
+    yearPrepared = false,
+    pendingBatchStyle = null,
+    batchStyled = false,
     monthAnimations = [],
     monthTransition = null,
     yearDrawFrame = null,
@@ -102,6 +106,8 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     attendanceQueueVersion++;
     attendanceRequest = null;
     attendanceQueueTask = null;
+    pendingYearStyle = null;
+    pendingBatchStyle = null;
   }
   function stopPageTransition(settle = true, keepAttendanceQueue = false) {
     if (!keepAttendanceQueue) discardAttendanceRequests();
@@ -581,7 +587,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         stopPageTransition(transition.committed);
     }
   }
-  let analysisStyleRequest = 0,
+  let analysisRequest = 0,
     pendingAnalysis = null;
   async function transitionAnalysis(
     target,
@@ -589,20 +595,22 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     afterRender = null,
     { focusAttendance = false, rightPage } = {},
   ) {
-    const request = ++analysisStyleRequest;
+    pendingYearStyle = null;
+    pendingBatchStyle = null;
+    const request = ++analysisRequest;
     pendingAnalysis = target;
     if (target) {
       try {
-        await WorkTimeApp.services.assets.style("assets/css/analysis.css");
+        await actions.prepareAnalysis();
       } catch (error) {
-        if (request === analysisStyleRequest && bound) {
+        if (request === analysisRequest && bound) {
           pendingAnalysis = null;
           window.alert(WorkTimeApp.i18n.message(error.message));
         }
         return;
       }
     }
-    if (request !== analysisStyleRequest || !bound) return;
+    if (request !== analysisRequest || !bound) return;
     if (
       target === Boolean(model.analysisMode) &&
       !pageTransition &&
@@ -638,7 +646,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         afterRender,
       });
     } finally {
-      if (request === analysisStyleRequest) pendingAnalysis = null;
+      if (request === analysisRequest) pendingAnalysis = null;
     }
   }
   function toggleAnalysis() {
@@ -652,8 +660,32 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     model.yearMode = false;
     model.analysisMode = false;
   }
-  function transitionYearView(target) {
+  async function transitionYearView(target) {
     if (resettingBatch || model.batchMode || model.schedulePreview) return;
+    if (pendingAnalysis !== null) {
+      analysisRequest++;
+      pendingAnalysis = null;
+    }
+    if (!target && pendingYearStyle && !model.yearMode) {
+      pendingYearStyle = null;
+      return;
+    }
+    if (target && !yearPrepared) {
+      const request = (pendingYearStyle = {});
+      try {
+        await actions.prepareYearView();
+        yearPrepared = true;
+      } catch (error) {
+        if (pendingYearStyle === request) {
+          pendingYearStyle = null;
+          window.alert(WorkTimeApp.i18n.message(error.message));
+        }
+        return;
+      }
+      if (pendingYearStyle !== request) return;
+      pendingYearStyle = null;
+      if (resettingBatch || model.batchMode || model.schedulePreview) return;
+    }
     return transitionPage({
       direction: target ? 1 : -1,
       sidebarTransition: true,
@@ -2026,9 +2058,10 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     });
     events.handler($("monthTitle"), "onclick", () => {
       const target = !(
-        attendanceRequest?.targetYearMode ??
-        attendanceTransition?.targetYearMode ??
-        model.yearMode
+        pendingYearStyle ||
+        (attendanceRequest?.targetYearMode ??
+          attendanceTransition?.targetYearMode ??
+          model.yearMode)
       );
       return transitionYearView(target);
     });
@@ -2104,14 +2137,35 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       if (!model.analysisMode) highlightToday();
     });
     events.handler($("analysisToggle"), "onclick", toggleAnalysis);
-    events.handler($("batchToggle"), "onclick", () => {
+    events.handler($("batchToggle"), "onclick", async () => {
+      const cancelledOpening = Boolean(pendingBatchStyle);
       stopBatchSweep();
       stopPageTransition();
-      if (resettingBatch || model.analysisMode) return;
+      if (cancelledOpening || resettingBatch || model.analysisMode) return;
+      WorkTimeApp.ui.secondaryControllers?.cancelSettings();
+      if (pendingAnalysis !== null) {
+        analysisRequest++;
+        pendingAnalysis = null;
+      }
       stopTodayAttention();
       const target = WorkTimeApp.ui.rightSidebarMotion?.target;
       const leaving =
         target === "batchBar" || (target !== "dayEditor" && model.batchMode);
+      if (!leaving && !batchStyled) {
+        const request = (pendingBatchStyle = {});
+        try {
+          await WorkTimeApp.services.assets.style("assets/css/batch-view.css");
+          batchStyled = true;
+        } catch (error) {
+          if (pendingBatchStyle === request) {
+            pendingBatchStyle = null;
+            window.alert(WorkTimeApp.i18n.message(error.message));
+          }
+          return;
+        }
+        if (pendingBatchStyle !== request) return;
+        pendingBatchStyle = null;
+      }
       return changeBatchSidebar(leaving, () => {
         if (resettingBatch || model.analysisMode) return;
         if (!$("settingsPane").hidden)
@@ -2158,7 +2212,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
 
   function dispose() {
     stopBatchSweep();
-    analysisStyleRequest++;
+    analysisRequest++;
     cancelYearNavigation();
     stopPageTransition(false);
     stopTodayAttention();
@@ -2169,6 +2223,9 @@ WorkTimeApp.ui.createNavigationController = function (options) {
   return {
     bind,
     dispose,
+    cancelPendingBatch() {
+      pendingBatchStyle = null;
+    },
     updateBatchNextToggle,
     refreshBatchPreview,
     transitionAnalysis,
@@ -2180,7 +2237,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     highlightToday,
     finishCalendarNavigation({ settle = true } = {}) {
       cancelYearNavigation();
-      analysisStyleRequest++;
+      analysisRequest++;
       pendingAnalysis = null;
       stopPageTransition(settle);
       stopMonthTransition();

@@ -2,9 +2,6 @@
 
 WorkTimeApp.games.register({
   id: "game-battleship",
-  nameKey: "games.battleship.name",
-  descriptionKey: "games.battleship.description",
-  icon: "game-battleship",
   create({ container, signal }) {
     const R = WorkTimeApp.games.battleshipRules;
     const sinkDuration = 680;

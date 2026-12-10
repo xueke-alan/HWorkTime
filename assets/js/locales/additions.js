@@ -471,6 +471,7 @@
     "failed",
     "local",
     "unsupported",
+    "updateFailed",
   ];
   const labels = {
     "zh-CN": [
@@ -484,6 +485,7 @@
       "无法检查更新，请重试。",
       "请打开站点地址检查更新。",
       "请在支持应用更新的浏览器中打开本站。",
+      "更新未完成，请点击重试。",
     ],
     "zh-TW": [
       "檢查更新",
@@ -496,6 +498,7 @@
       "無法檢查更新，請再試一次。",
       "請開啟網站網址以檢查更新。",
       "請使用支援應用程式更新的瀏覽器開啟本站。",
+      "更新未完成，請點擊重試。",
     ],
     "zh-HK": [
       "檢查更新",
@@ -508,6 +511,7 @@
       "無法檢查更新，請再試一次。",
       "請開啟網站網址以檢查更新。",
       "請使用支援應用程式更新的瀏覽器開啟本站。",
+      "更新未完成，請點擊重試。",
     ],
     en: [
       "Check for updates",
@@ -520,6 +524,7 @@
       "Couldn't check for updates. Try again.",
       "Open the website to check for updates.",
       "Open this site in a browser that supports app updates.",
+      "The update couldn't finish. Click to retry.",
     ],
     ja: [
       "更新を確認",
@@ -532,6 +537,7 @@
       "更新を確認できませんでした。再試行してください。",
       "ウェブサイトを開いて更新を確認してください。",
       "アプリの更新に対応したブラウザーでこのサイトを開いてください。",
+      "更新が完了しませんでした。クリックして再試行してください。",
     ],
     ko: [
       "업데이트 확인",
@@ -544,6 +550,7 @@
       "업데이트를 확인할 수 없습니다. 다시 시도하세요.",
       "웹사이트를 열어 업데이트를 확인하세요.",
       "앱 업데이트를 지원하는 브라우저에서 이 사이트를 여세요.",
+      "업데이트를 완료하지 못했습니다. 클릭하여 다시 시도하세요.",
     ],
   };
   const shortLabels = {
@@ -557,6 +564,7 @@
       "检查失败",
       "请打开站点",
       "暂不支持更新",
+      "更新失败",
     ],
     "zh-TW": [
       "正在檢查更新",
@@ -568,6 +576,7 @@
       "檢查失敗",
       "請開啟網站",
       "暫不支援更新",
+      "更新失敗",
     ],
     "zh-HK": [
       "正在檢查更新",
@@ -579,6 +588,7 @@
       "檢查失敗",
       "請開啟網站",
       "暫不支援更新",
+      "更新失敗",
     ],
     en: [
       "Checking…",
@@ -590,6 +600,7 @@
       "Check failed",
       "Open the site",
       "Unavailable",
+      "Update failed",
     ],
     ja: [
       "更新を確認中…",
@@ -601,6 +612,7 @@
       "確認できません",
       "サイトを開く",
       "更新に未対応",
+      "更新に失敗",
     ],
     ko: [
       "업데이트 확인 중",
@@ -612,6 +624,7 @@
       "확인 실패",
       "사이트 열기",
       "업데이트 미지원",
+      "업데이트 실패",
     ],
   };
   for (const [language, copy] of Object.entries(labels))
@@ -6622,7 +6635,7 @@ for (const [language, labels] of Object.entries({
 
 for (const [language, labels] of Object.entries({
   "zh-CN": [
-    "我的名称（必填）",
+    "我的网络名称",
     "保存",
     "填写 1–24 个字符，同一房间内的昵称必须不同。",
     "请输入 1–24 个有效字符。",
@@ -6630,7 +6643,7 @@ for (const [language, labels] of Object.entries({
     "无法保存昵称，请重试。",
   ],
   "zh-TW": [
-    "我的名稱（必填）",
+    "我的網絡名稱",
     "儲存",
     "填寫 1–24 個字元，同一房間內的暱稱必須不同。",
     "請輸入 1–24 個有效字元。",
@@ -6638,7 +6651,7 @@ for (const [language, labels] of Object.entries({
     "無法儲存暱稱，請重試。",
   ],
   "zh-HK": [
-    "我的名稱（必填）",
+    "我的網絡名稱",
     "儲存",
     "填寫 1–24 個字元，同一房間內的暱稱必須不同。",
     "請輸入 1–24 個有效字元。",
@@ -6646,7 +6659,7 @@ for (const [language, labels] of Object.entries({
     "無法儲存暱稱，請重試。",
   ],
   en: [
-    "My name (required)",
+    "My online name",
     "Save",
     "Use 1–24 characters. Nicknames must be unique in each room.",
     "Enter 1–24 valid characters.",
@@ -6654,7 +6667,7 @@ for (const [language, labels] of Object.entries({
     "Could not save the nickname. Try again.",
   ],
   ja: [
-    "自分の名前（必須）",
+    "自分のオンライン名",
     "保存",
     "1〜24文字。同じルーム内では別々の名前を使用してください。",
     "有効な文字を1〜24文字入力してください。",
@@ -6662,7 +6675,7 @@ for (const [language, labels] of Object.entries({
     "保存できませんでした。もう一度お試しください。",
   ],
   ko: [
-    "내 이름(필수)",
+    "내 온라인 이름",
     "저장",
     "1~24자로 입력하세요. 같은 방에서는 서로 다른 닉네임을 사용해야 합니다.",
     "유효한 문자 1~24자를 입력하세요.",

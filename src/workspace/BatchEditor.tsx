@@ -10,7 +10,6 @@ import { SidebarHeader } from "./SidebarLayout";
 import ToolbarSegmented from "./ToolbarSegmented";
 import { batchInputMode, useBatchInputMode } from "./batch-input-mode";
 import { TimeTemplateEditToggle } from "./views/TimeTemplates";
-import "../styles/batch-editor.css";
 
 const actionIcon = (href: string) => (
   <svg

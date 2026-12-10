@@ -1,0 +1,179 @@
+.game-akari {
+  width: 100%;
+  height: var(--akari-height, 100%);
+  min-width: 0;
+  container-type: size;
+}
+.game-akari [hidden] {
+  display: none;
+}
+.akari-play {
+  --rail: clamp(10rem, 27cqw, 16rem);
+  --gap: clamp(8px, 2cqw, 20px);
+  --board: min(
+    32rem,
+    calc(100cqw - var(--rail) - var(--gap) - 4px),
+    calc(100cqh - 4px)
+  );
+  display: grid;
+  grid-template-columns: var(--board) var(--rail);
+  gap: var(--gap);
+  align-items: start;
+  justify-content: center;
+  height: 100%;
+  padding: 2px;
+  box-sizing: border-box;
+}
+.akari-stage {
+  position: relative;
+  aspect-ratio: 1;
+  border: 2px solid #49586b;
+  border-radius: var(--ui-radius, 9px);
+  background: #e9edf1;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.akari-board {
+  display: grid;
+  grid-template: repeat(var(--size), minmax(0, 1fr)) / repeat(
+      var(--size),
+      minmax(0, 1fr)
+    );
+  height: 100%;
+  user-select: none;
+  touch-action: manipulation;
+}
+.game-akari .akari-cell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-block-end: 1px solid #64748b65;
+  border-inline-end: 1px solid #64748b65;
+  border-radius: 0;
+  background: #e9edf1;
+  box-shadow: none;
+  color: #3d4f64;
+  font: 700 clamp(0.8rem, calc(var(--board) / var(--size) * 0.46), 2rem) / 1
+    var(--font-numeric, system-ui);
+  cursor: pointer;
+}
+.game-akari .akari-cell.is-wall {
+  background: #303c4d;
+  border-color: #6f8097;
+  color: #fff;
+  cursor: default;
+}
+.game-akari .akari-cell.is-lit {
+  background: #ffecaf;
+  color: #654600;
+}
+.game-akari .akari-cell.is-bulb {
+  background: #ffdf7c;
+  color: #573900;
+}
+.game-akari .akari-cell.is-matched {
+  color: #b4e4c9;
+}
+.game-akari .akari-cell.is-conflict {
+  background: #a52f44;
+  color: #fff;
+}
+.akari-cell .ui-icon {
+  width: 65%;
+  height: 65%;
+}
+.akari-cell:not(.is-bulb) .ui-icon,
+.akari-cell:not(.is-mark) .akari-cross {
+  display: none;
+}
+.game-akari .akari-cell:not(.is-wall):hover {
+  box-shadow: inset 0 0 0 2px #556980;
+}
+.game-akari .akari-cell:focus-visible {
+  z-index: 1;
+  outline: 2px solid #0264a2;
+  outline-offset: -3px;
+}
+.game-akari .akari-cell.is-wall:focus-visible {
+  outline-color: #92e1ff;
+}
+.akari-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-content: center;
+  background: #e9edf1;
+  color: #303c4d;
+}
+.akari-rail {
+  position: relative;
+  display: grid;
+  gap: 0.6rem;
+  max-height: 100%;
+  min-width: 0;
+  overflow: auto;
+  padding: 2px;
+  box-sizing: border-box;
+}
+.game-akari .game-title {
+  margin: 0;
+  font-size: clamp(1.05rem, 3cqw, 1.45rem);
+  letter-spacing: normal;
+}
+.akari-actions,
+.akari-result-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+.game-akari .akari-rail .game-button {
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 44px;
+  padding: 0.4rem;
+  font-size: 0.95rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.game-akari .akari-rail .game-button[aria-pressed="true"] {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+  font-weight: 700;
+}
+.akari-actions [data-game-help]::after {
+  content: attr(aria-label);
+}
+.akari-rail :is(p, .akari-result h3) {
+  margin: 0;
+  line-height: 1.5;
+}
+.akari-result h3 {
+  padding-block-end: 0.55rem;
+}
+.akari-warning {
+  padding: 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: var(--ui-radius, 9px);
+}
+.akari-rail .game-help-screen {
+  justify-content: safe center;
+  padding: 0.65rem;
+}
+@container (max-width: 525px) {
+  .akari-play {
+    --board: min(100%, 28rem, max(14rem, calc(100cqh - 11rem)));
+    grid-template-columns: minmax(0, var(--board));
+    grid-template-rows: auto auto;
+    align-content: start;
+    overflow: auto;
+  }
+  .game-akari .akari-cell {
+    font-size: clamp(0.8rem, calc(40cqw / var(--size)), 1.5rem);
+  }
+}

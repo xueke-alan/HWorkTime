@@ -57,7 +57,7 @@ function storage(onKeys = () => {}, onMatch = () => {}) {
   };
 }
 
-function browserServices(caches = storage(), navigator = {}) {
+function browserServices(caches = storage(), navigator = {}, clock = Date) {
   const scope = {
     self: {},
     navigator,
@@ -65,6 +65,7 @@ function browserServices(caches = storage(), navigator = {}) {
     Response,
     Headers,
     URL,
+    Date: clock,
   };
   for (const module of ["cache", "reader", "scheduler"])
     vm.runInNewContext(
@@ -105,6 +106,7 @@ async function verifyManifest() {
     output.baseline.wholeUpdateRemainingBytes,
   );
   assert.equal(output.budget, 128 * 1024 * 1024);
+  assert.equal(output.automaticCacheMaxBytes, 5 * 1024 * 1024);
   assert.equal(output.resources[atlasCatalog.pack.file].expandedBytes, 3095274);
   const { features, resources } = output;
   const pocketArchive = features["game-pocket-pet"].archive;
@@ -113,6 +115,7 @@ async function verifyManifest() {
   );
   assert.equal(pocketEntries.length, 864);
   assert.equal(resources[pocketArchive].expandedBytes, 13_027_550);
+  assert.equal(features["game-pocket-pet"].retain, true);
   assert(features["game-pocket-pet"].prefetch.includes(pocketArchive));
   assert(
     pocketEntries.every(
@@ -128,28 +131,46 @@ async function verifyManifest() {
   );
   assert(features.ocr.prefetch.length > 0);
   assert(features.ocr.prefetch.every((id) => resources[id].tier === 3));
+  const scheduledOcr = features.ocr.files.filter(
+    (id) => resources[id].ocrWindow,
+  );
+  assert.equal(scheduledOcr.length, 4);
+  assert(
+    scheduledOcr.every(
+      (id) => resources[id].bytes > output.automaticCacheMaxBytes,
+    ),
+  );
+  assert(scheduledOcr.every((id) => !features.ocr.prefetch.includes(id)));
   assert(
     features["game-pocket-pet"].prefetch.some((id) => resources[id].tier === 3),
   );
   const mahjongPrefetch = features["game-mahjong"].prefetch.map(
     (id) => resources[id],
   );
-  assert(
-    mahjongPrefetch.some(({ tier, gameModel }) => tier === 3 && gameModel),
-  );
-  assert(
-    mahjongPrefetch.every(
-      ({ tier, gameModel }) => tier === 2 || (tier === 3 && gameModel),
-    ),
-  );
+  assert(mahjongPrefetch.length > 0);
+  assert(mahjongPrefetch.every(({ gameModel }) => !gameModel));
   const queued = new Set(
     Object.values(features).flatMap((group) => group.prefetch),
   );
+  assert(queued.has("assets/vendor/reader/pdf-worker.js"));
+  for (const id of queued) {
+    const { bytes, expandedBytes } = resources[id];
+    assert(
+      id === pocketArchive ||
+        Math.max(bytes, expandedBytes || 0) <= output.automaticCacheMaxBytes,
+      id,
+    );
+  }
   for (const [id, spec] of Object.entries(resources)) {
     if (!spec.model || id.startsWith("assets/vendor/overtime-ocr/")) continue;
     assert.equal(spec.tier, 3, id);
-    assert(spec.gameModel && queued.has(id), id);
-    assert.equal(Boolean(spec.preferFolder), spec.bytes > 5 * 1024 * 1024, id);
+    assert(spec.gameModel, id);
+    assert.equal(
+      Boolean(spec.preferFolder),
+      spec.bytes > output.automaticCacheMaxBytes,
+      id,
+    );
+    assert.equal(queued.has(id), !spec.preferFolder, id);
   }
   assert(resources["assets/data/history/12.js"].currentHistory);
   assert(Object.values(resources).some((spec) => spec.locale === "zh-CN"));
@@ -184,7 +205,11 @@ async function verifyBudgetAndReads() {
       "new.tar": { url: "new.tar", tier: 3, hash: "new", bytes: 6 },
     },
   };
-  const cache = platform.WorkTimeResourceCache(manifest, scope);
+  const cache = platform.WorkTimeResourceCache(
+    manifest,
+    scope,
+    async () => new Set([cache.key("two.js", manifest.resources["two.js"])]),
+  );
   for (const id of ["one.js", "two.js", "old.tar", "new.tar"]) {
     const spec = manifest.resources[id];
     assert.equal(await cache.store(id, spec, bytes(spec.bytes)), true);
@@ -342,7 +367,7 @@ async function verifyBatchWrites() {
   };
   const small = browserServices().WorkTimeResourceCache(
     {
-      budget: 10,
+      budget: 6,
       baseline: { residentBytes: 5 },
       resources: smallResources,
     },
@@ -384,6 +409,165 @@ async function verifyBatchWrites() {
     "a background model must not evict an earlier third-tier resource",
   );
   assert(await small.match("new.tar", smallResources["new.tar"]));
+
+  let releaseLock;
+  const queuedCaches = storage();
+  const queued = browserServices(queuedCaches, {
+    locks: {
+      request(name, { signal }, action) {
+        assert.equal(name, "worktime-cache-budget");
+        return new Promise((resolve, reject) => {
+          const cancel = () => reject(signal.reason);
+          signal.addEventListener("abort", cancel, { once: true });
+          releaseLock = () => {
+            signal.removeEventListener("abort", cancel);
+            if (!signal.aborted) resolve(action());
+          };
+        });
+      },
+    },
+  }).WorkTimeResourceCache({ budget: 20, resources: {} }, scope);
+  const controller = new AbortController();
+  const name = "worktime-shell-next";
+  const url = scope + "index.html";
+  const writing = queued.putBatch([{ name, url, response: bytes(4) }], {
+    signal: controller.signal,
+  });
+  controller.abort();
+  await assert.rejects(writing, { name: "AbortError" });
+  releaseLock();
+  assert.equal(await queuedCaches.match(url), undefined);
+
+  const retry = queued.putBatch([{ name, url, response: bytes(4) }], {
+    signal: new AbortController().signal,
+  });
+  releaseLock();
+  assert.equal(await retry, true);
+  assert.equal(await (await queuedCaches.match(url)).text(), "xxxx");
+}
+
+async function verifyAutomaticCachePolicy() {
+  const caches = storage();
+  const platform = browserServices(caches);
+  const resources = Object.fromEntries(
+    [
+      ["core.js", 1, 3],
+      ["pinned.js", 2, 3],
+      ["old.js", 2, 3],
+      ["recent.js", 3, 3],
+      ["large.bin", 3, 8],
+      ["background.js", 3, 5],
+      ["fill.js", 2, 3],
+      ["foreground.js", 2, 3],
+    ].map(([id, tier, bytes]) => [id, { url: id, tier, bytes, hash: id }]),
+  );
+  const manifest = { budget: 20, automaticCacheMaxBytes: 6, resources };
+  const cache = platform.WorkTimeResourceCache(
+    manifest,
+    scope,
+    async () => new Set([cache.key("pinned.js", resources["pinned.js"])]),
+  );
+  const store = (id, options) =>
+    cache.store(id, resources[id], bytes(resources[id].bytes), false, options);
+  for (const id of ["core.js", "pinned.js", "old.js", "recent.js"])
+    assert.equal(await store(id), true);
+  assert.equal(await store("large.bin"), false);
+  assert.equal(
+    await cache.put(
+      "worktime-app-runtime-test",
+      scope + "large.bin",
+      bytes(8),
+      {
+        automatic: true,
+      },
+    ),
+    false,
+    "the size limit also covers unlisted resources",
+  );
+  assert.equal(await store("large.bin", { automatic: false }), true);
+  assert.equal(
+    await cache.hasSpace("background.js", resources["background.js"]),
+    true,
+  );
+  assert.equal(await store("background.js", { background: true }), true);
+  assert.equal(
+    await cache.match("large.bin", resources["large.bin"]),
+    undefined,
+  );
+  assert.equal(
+    await store("fill.js", { background: true }),
+    true,
+    "can fill the entire budget",
+  );
+  assert.equal(
+    await cache.hasSpace("foreground.js", resources["foreground.js"]),
+    false,
+  );
+  assert.equal(await store("foreground.js", { background: true }), false);
+  assert.equal(
+    await store("foreground.js"),
+    true,
+    "actual use can replace a cached optional file",
+  );
+  for (const id of ["core.js", "pinned.js", "foreground.js"])
+    assert(await cache.match(id, resources[id]));
+
+  const reader = platform.WorkTimeResourceReader({
+    manifest,
+    cache,
+    fromLocal: async () => undefined,
+    fromInstalled: async () => undefined,
+    toLocal: async () => false,
+    verify: async (_id, response) => Boolean(response),
+    fetchAsset: async () => bytes(8),
+  });
+  const { response, saved } = await reader.get("large.bin");
+  assert.equal(await response.text(), "xxxxxxxx");
+  assert.equal(
+    await saved,
+    false,
+    "large files remain usable without a cached copy",
+  );
+}
+
+async function verifyOcrCacheWindow() {
+  let now = 1000;
+  class Clock extends Date {
+    static now() {
+      return now;
+    }
+  }
+  const caches = storage();
+  const makeCache = () =>
+    browserServices(caches, {}, Clock).WorkTimeResourceCache(manifest, scope);
+  const ocr = { tier: 3, hash: "ocr", bytes: 8, ocrWindow: true };
+  const regular = { tier: 2, hash: "regular", bytes: 4 };
+  const manifest = {
+    budget: 8,
+    automaticCacheMaxBytes: 5,
+    resources: { "ocr.wasm": ocr, "ordinary.js": regular },
+  };
+  const cache = makeCache();
+  assert.equal(await cache.store("ordinary.js", regular, bytes(4)), true);
+  assert.equal(await cache.store("ocr.wasm", ocr, bytes(8)), false);
+  await cache.setOcrCacheUntil(2000);
+  assert.equal(await cache.hasSpace("ocr.wasm", ocr), true);
+  assert.equal(
+    await cache.store("ocr.wasm", ocr, bytes(8), false, { background: true }),
+    true,
+  );
+  assert.equal(await cache.match("ordinary.js", regular), undefined);
+  assert.equal(await cache.store("ordinary.js", regular, bytes(4)), false);
+  const restored = makeCache();
+  assert.equal(await restored.getOcrCacheUntil(), 2000);
+  assert.equal(
+    await (await restored.match("ocr.wasm", ocr)).text(),
+    "xxxxxxxx",
+  );
+  now = 2000;
+  assert.equal(await restored.match("ocr.wasm", ocr), undefined);
+  await restored.setOcrCacheUntil(0);
+  assert.equal(await restored.store("ordinary.js", regular, bytes(4)), true);
 }
 
 async function verifyScheduler() {
@@ -504,6 +688,27 @@ async function verifyScheduler() {
     ["a", "a", "model", "a"],
     "a reconnect can retry deferred work",
   );
+
+  const retainedOrder = [];
+  const retained = platform.WorkTimeResourceScheduler(
+    {
+      resources: {
+        a: resources.a,
+        b: resources.b,
+        zip: { tier: 3, bytes: 12, format: "zip" },
+      },
+      features: {
+        ordinary: { prefetch: ["a"] },
+        pocket: { prefetch: ["b", "zip"], archive: "zip", retain: true },
+      },
+    },
+    async (id) => {
+      retainedOrder.push(id);
+      return { response: new Response(), saved: Promise.resolve(true) };
+    },
+  );
+  await retained.page("retained", active);
+  assert.deepEqual(retainedOrder, ["zip", "b", "a"]);
 }
 
 async function verifyPublishedWorker() {
@@ -869,19 +1074,32 @@ async function verifyPublishedWorker() {
   };
   const media = (options) =>
     message({ action: "resources:pocket-pet-media", ...options });
+  const coldPrefetch = new Map(
+    Object.values(pocket.features).map((group) => [group, group.prefetch]),
+  );
+  const startupResources = (visible) =>
+    message(
+      {
+        action: "resources:page",
+        visible,
+        locale: "zh-CN",
+        history: "assets/data/history/12.js",
+      },
+      { id: "pocket-startup" },
+    );
   allowed = true;
   mediaWriteFails = true;
-  const [launch, prefetch] = await Promise.all([
-    media(),
-    media({ warm: true }),
-  ]);
+  for (const group of coldPrefetch.keys()) group.prefetch = [];
+  pocket.features["game-pocket-pet"].prefetch = [zip];
+  const [launch] = await Promise.all([media(), startupResources(true)]);
+  await startupResources(false);
+  for (const [group, prefetch] of coldPrefetch) group.prefetch = prefetch;
   assert.equal(launch.files.length, 864);
   assert.equal(launch.timing.browserFiles, 0);
   assert.equal(launch.timing.zipSource, "network");
   assert(launch.timing.zipDownloadMs >= 0);
   assert(launch.timing.zipLookupMs >= launch.timing.zipDownloadMs);
   assert(launch.timing.zipUnpackMs >= 0);
-  assert.equal(prefetch.ok, true);
   assert.equal(expansions, 1);
   assert.equal(
     lookupsBeforePocketDownload,
@@ -898,9 +1116,41 @@ async function verifyPublishedWorker() {
   assert.equal(await legacy.match(scope + zip), undefined);
   assert(await managed.match(hashURL(sample)));
   assert.equal(await mediaFiles.get(mediaDirectory + "edition").text(), "");
+  quotaFull = true;
+  const competingWrite = await vm.runInContext(
+    `RESOURCE_CACHE.put("worktime-app-runtime-pressure",
+      self.registration.scope + "unrelated.bin",
+      new Response(new Uint8Array(11 * 1024 * 1024)))`,
+    context,
+  );
+  quotaFull = false;
+  assert.equal(
+    competingWrite,
+    false,
+    "Cache pressure cannot evict retained game media",
+  );
+  assert(await managed.match(hashURL(sample)));
 
   const { features, resources } = self.WORKTIME_RESOURCES;
-  const folderModel = features["game-ultimate-ttt"].prefetch.find(
+  const modules = JSON.parse(
+    fs.readFileSync(path.join(site, "workspace/.vite/manifest.json"), "utf8"),
+  );
+  const smallChunk =
+    "workspace/" + modules["src/games/rive-trophy-player.ts"].file;
+  const largeChunk =
+    "workspace/" +
+    Object.values(modules).find(({ file }) => /^assets\/opencv-/.test(file))
+      .file;
+  const cacheReadsStart = requestLog.length;
+  assert.equal((await fetchThroughWorker(smallChunk)).ok, true);
+  assert.equal((await fetchThroughWorker(largeChunk)).ok, true);
+  online = false;
+  assert.equal((await fetchThroughWorker(smallChunk)).ok, true);
+  assert.equal(await cached.match(scope + largeChunk), undefined);
+  assert.deepEqual(requestLog.slice(cacheReadsStart), [smallChunk, largeChunk]);
+  online = true;
+
+  const folderModel = features["game-ultimate-ttt"].files.find(
     (id) => resources[id].preferFolder,
   );
   const browserModel = features["game-chess"].prefetch.find(
@@ -912,7 +1162,7 @@ async function verifyPublishedWorker() {
   );
   for (const group of originalPrefetch.keys()) group.prefetch = [];
   const historyId = "assets/data/history/12.js";
-  const page = (visible = true) =>
+  const page = (visible = true, ocrCacheUntil) =>
     message(
       {
         action: "resources:page",
@@ -920,6 +1170,7 @@ async function verifyPublishedWorker() {
         retry: true,
         locale: "zh-CN",
         history: historyId,
+        ocrCacheUntil,
         localModels: [fixture, folderModel, browserModel],
       },
       { id: "model-test" },
@@ -939,10 +1190,20 @@ async function verifyPublishedWorker() {
     allowed = true;
     quotaFull = false;
     features["game-chess"].prefetch = [];
-    features["game-ultimate-ttt"].prefetch = [folderModel];
+    assert(
+      !originalPrefetch
+        .get(features["game-ultimate-ttt"])
+        .includes(folderModel),
+    );
     features.date.prefetch = [historyId];
     start = requestLog.length;
     await page();
+    assert.deepEqual(requestLog.slice(start), [historyId]);
+    const fetchedModel = await fetchThroughWorker(folderModel);
+    assert.equal(
+      (await fetchedModel.blob()).size,
+      resources[folderModel].bytes,
+    );
     assert.deepEqual(requestLog.slice(start), [historyId, folderModel]);
     assert.equal(
       mediaFiles.get(`/game/utttai/${path.basename(folderModel)}`).size,
@@ -973,6 +1234,38 @@ async function verifyPublishedWorker() {
     await page();
     assert.deepEqual(requestLog.slice(start), [browserModel]);
     assert(await managed.match(hashURL(resources[browserModel])));
+
+    start = requestLog.length;
+    const scheduled = features.ocr.files.filter(
+      (id) => resources[id].ocrWindow,
+    );
+    await page(true, Date.now() + 3600000);
+    assert.deepEqual(requestLog.slice(start).sort(), [...scheduled].sort());
+    const windowCache = "worktime-resources-ocr-v1";
+    for (const id of scheduled)
+      assert(
+        await cached.match(hashURL(resources[id]), { cacheName: windowCache }),
+      );
+    online = false;
+    const warmOcr = await fetchThroughWorker(largeChunk);
+    assert.equal(warmOcr.ok, true);
+    await warmOcr.arrayBuffer();
+    assert.equal(requestLog.length - start, scheduled.length);
+
+    online = true;
+    start = requestLog.length;
+    await page(true, 0);
+    assert.equal(
+      requestLog.length,
+      start,
+      "An expired window does not warm OCR files",
+    );
+    assert(!(await cached.keys()).includes(windowCache));
+    const coldOcr = await fetchThroughWorker(largeChunk);
+    assert.equal(coldOcr.ok, true);
+    await coldOcr.arrayBuffer();
+    assert.deepEqual(requestLog.slice(start), [largeChunk]);
+    assert(!(await cached.keys()).includes(windowCache));
   } finally {
     await page(false);
     for (const [group, prefetch] of originalPrefetch) group.prefetch = prefetch;
@@ -1019,7 +1312,15 @@ async function verifyPublishedWorker() {
     864,
     "runtime folder restores a missing browser cache offline",
   );
-  assert.equal(runtimeLaunch.timing.runtimeFiles, 864);
+  assert(
+    runtimeLaunch.timing.runtimeFiles > 0,
+    "the folder supplies missing files",
+  );
+  assert.equal(
+    runtimeLaunch.timing.runtimeFiles + runtimeLaunch.timing.browserFiles,
+    864,
+    "a retry can reuse files cached before the budget refusal",
+  );
   assert(runtimeLaunch.timing.runtimeFolderReadMs >= 0);
   assert.equal(runtimeLaunch.timing.zipSource, undefined);
   assert.equal((await media({ name: sampleName })).blob.size, sample.bytes);
@@ -1097,6 +1398,8 @@ async function verify2048Launch() {
   if (!unitOnly) await verifyManifest();
   await verifyBudgetAndReads();
   await verifyBatchWrites();
+  await verifyAutomaticCachePolicy();
+  await verifyOcrCacheWindow();
   await verifyScheduler();
   if (!unitOnly) {
     await verifyPublishedWorker();

@@ -4,9 +4,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const ts = require("typescript");
+const postcss = require("postcss");
 const root = path.resolve(__dirname, "../../..");
 const definitions = require("../../../src/features/manifest.json");
+const games = require("../../../src/games/manifest.json");
 const { MAX_CORE_BYTES } = require("../../lib/offline-shell.cjs");
+const { viteEntryCss } = require("../../lib/vite-entry-css.cjs");
+const { deferredSiteStyles } = require("../../lib/site-css.cjs");
+const {
+  publishedAssetVersions,
+} = require("../../lib/published-asset-versions.cjs");
 
 async function verifyLocaleIsolation() {
   const requests = [];
@@ -67,12 +74,11 @@ async function verifyLoader() {
   let valid = false;
   let fail = false;
   let priority = "high";
-  let waitForActivity = async () => {};
   let sessionHelpersReady = false;
+  let fileStyleReady;
   const context = vm.createContext({
     exports: {},
     location: { protocol: "https:" },
-    navigator: { connection: { saveData: false, effectiveType: "4g" } },
     require: (name) => {
       if (name === "./manifest.json") return { default: definitions };
       if (name === "../media/music-entry")
@@ -106,12 +112,11 @@ async function verifyLoader() {
       ui: {},
       games: {},
       services: {
-        backgroundActivity: {
-          whenIdle: (options) => waitForActivity(options),
-        },
         assets: {
-          async whenIdle() {
-            calls.push("asset-idle");
+          async prefetch(file, style, options) {
+            assert.equal(style, false);
+            assert.equal(options.signal.aborted, false);
+            calls.push("prefetch:" + file);
           },
           async script(file, options) {
             calls.push(file);
@@ -134,6 +139,7 @@ async function verifyLoader() {
           async style(file, options) {
             calls.push(file);
             assert.equal(options.fetchPriority, priority);
+            if (file.startsWith("workspace/")) return fileStyleReady.promise;
             assert.equal(options.before, null);
           },
         },
@@ -197,46 +203,26 @@ async function verifyLoader() {
   calls.length = 0;
   const signal = new AbortController().signal;
   const warm = (background = signal) => load("game-menu", { background });
-  context.navigator.connection.saveData = true;
-  await warm();
-  assert.deepEqual(calls, [], "Respect data saver");
-  context.navigator.connection.saveData = false;
-  context.navigator.connection.effectiveType = "2g";
-  await warm();
-  assert.deepEqual(calls, [], "Skip slow connections");
-  context.navigator.connection.effectiveType = "4g";
   const cancelled = new AbortController();
-  waitForActivity = ({ signal }) =>
-    new Promise((resolve, reject) =>
-      signal.addEventListener("abort", () => reject(signal.reason), {
-        once: true,
-      }),
-    );
-  const waiting = warm(cancelled.signal);
   cancelled.abort();
-  await assert.rejects(waiting, { name: "AbortError" });
+  await assert.rejects(warm(cancelled.signal), { name: "AbortError" });
   assert.deepEqual(calls, [], "Cancellation leaves queued assets untouched");
 
   priority = "low";
-  waitForActivity = async (options) => {
-    assert.equal(options.signal, signal);
-    calls.push("activity-idle");
-  };
   await warm();
   const menu = definitions["game-menu"];
-  assert.deepEqual(calls.slice(0, 3), [
-    "activity-idle",
-    "asset-idle",
-    "activity-idle",
-  ]);
   assert(calls.includes("warm-games") && !calls.includes("games"));
-  assert(calls.includes(menu.style) && !calls.includes("game-menu-view"));
+  assert(calls.includes(menu.style) && calls.includes("game-menu-view"));
   assert.equal(calls.at(-1), menu.runtime);
+  calls.length = 0;
+  await load("music", { background: signal });
+  assert(calls.includes("prefetch:" + music.runtime));
+  assert(!calls.includes(music.runtime));
   priority = "high";
   calls.length = 0;
   await load("game-menu");
-  assert(calls.includes("games") && !calls.includes("activity-idle"));
-  assert(calls.includes("game-menu-view"));
+  assert(calls.includes("games"));
+  assert(!calls.includes("game-menu-view"), "Reuse the registered menu view");
 
   // A load event with missing helpers must reject before a game factory runs.
   context.document.querySelector = () => null;
@@ -247,6 +233,21 @@ async function verifyLoader() {
     typeof context.WorkTimeApp.games.createCompletionHistory,
     "function",
   );
+
+  context.location.protocol = "file:";
+  context.document.querySelector = (selector) =>
+    selector === 'meta[name="file-style-game-session"]'
+      ? { content: "workspace/assets/session.css" }
+      : null;
+  fileStyleReady = Promise.withResolvers();
+  const fileSession = load("game-session", {
+    styleReady: () => calls.push("file-style-ready"),
+  });
+  assert(calls.includes("workspace/assets/session.css"));
+  assert(!calls.includes("file-style-ready"));
+  fileStyleReady.resolve();
+  await fileSession;
+  assert(calls.includes("file-style-ready"));
 }
 
 function verifyArtifacts() {
@@ -256,10 +257,100 @@ function verifyArtifacts() {
   vm.runInNewContext(read("offline-shell.js"), shell);
   const { assets, apps } = shell.self.WORKTIME_SHELL;
   const vite = JSON.parse(read("workspace/.vite/manifest.json"));
-  const versions = JSON.parse(
-    read("assets/js/site.js").match(/assetVersions,(\{[^\n]+\})\);/)[1],
-  );
+  const versions = publishedAssetVersions(read("assets/js/site.js"));
   const defaultPaths = new Set(assets.map((url) => url.split("?")[0]));
+  const workspaceModules = new Set();
+  function visitWorkspace(id) {
+    if (workspaceModules.has(id)) return;
+    workspaceModules.add(id);
+    for (const dependency of vite[id].imports ?? []) visitWorkspace(dependency);
+  }
+  visitWorkspace("src/workspace-entry.ts");
+  const overtimeForm = Object.keys(vite).find(
+    (id) =>
+      vite[id].isDynamicEntry &&
+      vite[id].dynamicImports?.includes("src/overtime/default-template.ts"),
+  );
+  for (const id of [
+    "src/agenda/workspace-view.ts",
+    "src/analysis/view.ts",
+    "src/imports/ImportConfirmations.tsx",
+    overtimeForm,
+    "src/workspace/SettingsPane.tsx",
+    "src/workspace/YearCalendar.tsx",
+    "src/workspace/pixelpets/SummaryPet.tsx",
+    "src/workspace/top-pets/TopPets.tsx",
+  ]) {
+    assert(vite[id]?.isDynamicEntry && !workspaceModules.has(id), id);
+    assert(defaultPaths.has("workspace/" + vite[id].file), id + " offline");
+  }
+  assert.match(read("assets/css/settings-pane.css"), /\.hw-label\s*\{/);
+  const workspaceCss = viteEntryCss(vite, "src/workspace-entry.ts");
+  const converterCss = viteEntryCss(vite, "src/converter/mount.ts");
+  for (const [page, prefix, styles] of [
+    ["index.html", "workspace/", workspaceCss],
+    ["tools/convert-backup.html", "../workspace/", converterCss],
+  ]) {
+    const html = read(page);
+    const links = [
+      ...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g),
+    ].map((match) => match[1]);
+    assert.deepEqual(
+      links.filter((file) => file.startsWith(prefix)),
+      styles.map((file) => prefix + file),
+      page,
+    );
+    assert(
+      !links.some((file) => deferredSiteStyles.includes(file.split("?")[0])),
+    );
+  }
+  assert(
+    workspaceCss.some((file) => !converterCss.includes(file)),
+    "Converter skips workspace CSS",
+  );
+  const baseStyles = postcss.parse(read("assets/css/site.css"));
+  const agendaStyles = postcss.parse(read("assets/css/agenda-view.css"));
+  for (const [selector, display] of [
+    [".agenda-drawer-grip", "grid"],
+    [".agenda-drawer-content-border", "block"],
+  ]) {
+    for (const [sheet, ruleSelector, value] of [
+      [baseStyles, selector, "none"],
+      [agendaStyles, `body .editor.agenda-sidebar ${selector}`, display],
+    ]) {
+      let actual;
+      sheet.walkRules((rule) => {
+        if (rule.selectors.includes(ruleSelector))
+          rule.walkDecls("display", (decl) => (actual = decl.value));
+      });
+      assert.equal(actual, value, `${ruleSelector} must use display: ${value}`);
+    }
+  }
+  const startupStyles = [
+    "assets/css/site.css",
+    ...workspaceCss.map((css) => "workspace/" + css),
+    "assets/js/ui/workspace-file.min.css",
+  ].map(read);
+  for (const [name, marker] of Object.entries({
+    "agenda-view": ".agenda-week-lane",
+    "agenda-editor": "#agendaTitle",
+    "calendar-year": "--year-cell-progress",
+    "analysis-view": ".analysis-hover-content",
+    "batch-view": "@keyframes batch-marker-enter",
+    "overtime-editor": ".overtime-detail-track",
+    "import-panels": ".import-history-face",
+    "runtime-folder": "#runtimeFolderChange .folder-change-current",
+    "settings-pane": ".settings-pane-content",
+  })) {
+    const file = `assets/css/${name}.css`;
+    assert(defaultPaths.has(file), `${file} is cached for offline use`);
+    assert(read(file).includes(marker), `${file} contains its view styles`);
+    assert(
+      startupStyles.every((css) => !css.includes(marker)),
+      `${file} is absent from both startup bundles`,
+    );
+  }
+  const workspaceHtml = read("index.html");
   for (const [id, definition] of Object.entries(definitions)) {
     assert.equal(
       vite[definition.view].isDynamicEntry,
@@ -268,11 +359,25 @@ function verifyArtifacts() {
     );
     const view = "workspace/" + vite[definition.view].file;
     assert(!defaultPaths.has(view), id + " view is outside the default cache");
-    const packId =
-      definition.gameId ?? (id.startsWith("game-") ? "game-2048" : id);
+    const game = Object.entries(games).find(
+      ([, entry]) => entry.feature === id,
+    );
+    const packId = game?.[0] ?? (id.startsWith("game-") ? "game-2048" : id);
     const app = apps.find((pack) => pack.id === packId);
+    assert(app, id + " has an offline package");
     assert(app.files.includes(view), id + " view is in its offline package");
     assert(app.files.some((url) => url.split("?")[0] === definition.style));
+    const fileStyles = viteEntryCss(vite, definition.view)
+      .filter((file) => !workspaceCss.includes(file))
+      .map((file) => "workspace/" + file);
+    const linkedFileStyles = workspaceHtml.match(
+      new RegExp(`<meta name="file-style-${id}" content="([^"]+)">`),
+    );
+    assert.deepEqual(linkedFileStyles?.[1].split(" ") ?? [], fileStyles, id);
+    assert(
+      fileStyles.every((file) => app.files.includes(file)),
+      id + " CSS is available offline",
+    );
   }
   for (const app of apps)
     for (const url of app.files) {

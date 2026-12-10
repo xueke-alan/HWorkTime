@@ -22,7 +22,6 @@ import {
   type SummaryPetState,
 } from "./summary-pet-state";
 import { useSummaryPetSpace } from "./use-summary-pet-space";
-import "./summary-pet.css";
 
 interface PetPress {
   id: number;

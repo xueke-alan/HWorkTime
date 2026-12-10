@@ -7,7 +7,8 @@ const { createHash, webcrypto } = require("node:crypto");
 const Zip = require("jszip");
 
 const root = path.resolve(__dirname, "../../..");
-const asset = "assets/vendor/pocket-pet-media/pocket-pet-media-1.15.3.zip";
+const gamesManifest = require("../../../src/games/manifest.json");
+const asset = gamesManifest["game-pocket-pet"].publishedArchive.file;
 const url = "https://fixture.invalid/HWorkTime/" + asset;
 const source = fs.readFileSync(
   path.join(root, "assets/js/services/pocket-pet-pack.js"),
@@ -55,7 +56,9 @@ function setup({
       return stored.delete(key);
     },
   };
-  const games = { pocketOfflineData: { edition, manifest } };
+  const games = {
+    pocketOfflineData: { edition, manifest, mediaArchive: asset },
+  };
   let context;
   const services = {
     resources: { managed: () => Boolean(worker) },
@@ -304,8 +307,23 @@ async function verify() {
       path.join(site, "assets/js/ui/core-runtime.min.js"),
       "utf8",
     );
-    assert.ok(startup.includes(asset));
     assert.ok(startup.includes("pocketPetPack"));
+    const offline = { WorkTimeApp: { games: {} } };
+    vm.runInNewContext(
+      fs.readFileSync(
+        path.join(site, "assets/vendor/pocket-companion/offline-data.js"),
+        "utf8",
+      ),
+      offline,
+    );
+    assert.equal(
+      offline.WorkTimeApp.games.pocketOfflineData.mediaArchive,
+      asset,
+    );
+    const resources = JSON.parse(
+      fs.readFileSync(path.join(site, "resource-manifest.json"), "utf8"),
+    );
+    assert.equal(resources.features["game-pocket-pet"].archive, asset);
     const shell = { self: {} };
     vm.runInNewContext(
       fs.readFileSync(path.join(site, "offline-shell.js"), "utf8"),

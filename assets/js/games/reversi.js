@@ -2,9 +2,6 @@
 
 WorkTimeApp.games.register({
   id: "game-reversi",
-  nameKey: "games.reversi.name",
-  descriptionKey: "games.reversi.description",
-  icon: "game-reversi",
   create({ container, signal }) {
     const G = WorkTimeApp.games,
       R = G.reversiRules;

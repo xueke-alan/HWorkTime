@@ -328,7 +328,13 @@ async function fixture({ withDialog = false } = {}) {
       "assets/js/ui/runtime-folder-change.js",
     ])
       vm.runInContext(read(path), context, { filename: path });
-    app.ui.showRuntimeFolderChange();
+    app.services.assets = {
+      ...app.services.assets,
+      async style(file) {
+        assert.equal(file, "assets/css/runtime-folder.css");
+      },
+    };
+    await app.ui.showRuntimeFolderChange();
   }
   const layout = async () => {
     for (const path of [

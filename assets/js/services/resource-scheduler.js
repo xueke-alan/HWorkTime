@@ -3,20 +3,25 @@
 self.WorkTimeResourceScheduler = function createResourceScheduler(
   manifest,
   read,
+  getOcrCacheUntil = async () => 0,
 ) {
   const ready = new Map();
   const settled = new Set();
   const deferred = new Set();
   const selected = new Set();
   const inFlight = new Map();
+  const scheduledOcr = Object.keys(manifest.resources).filter(
+    (id) => manifest.resources[id].ocrWindow,
+  );
   const featureOrder = Object.keys(manifest.features).sort(
     (a, b) =>
       (manifest.features[b].prefetchPriority || 0) -
       (manifest.features[a].prefetchPriority || 0),
   );
   let running;
+  let ocrCacheUntil = 0;
 
-  function plan(tier) {
+  function plan(tier, retained = false) {
     const enabled = [...ready.values()];
     const languages = new Set(enabled.map(({ locale }) => locale));
     const histories = new Set(enabled.map(({ history }) => history));
@@ -25,12 +30,19 @@ self.WorkTimeResourceScheduler = function createResourceScheduler(
     const needs = new Set();
     for (const feature of order) {
       const group = manifest.features[feature];
-      if (!group || (group.development && !development)) continue;
+      if (
+        !group ||
+        Boolean(group.retain) !== retained ||
+        (group.development && !development)
+      )
+        continue;
+      if (retained && group.prefetch?.includes(group.archive))
+        needs.add(group.archive);
       for (const id of group.prefetch || []) {
         const spec = manifest.resources[id];
         if (spec.locale && !languages.has(spec.locale)) continue;
         if (spec.currentHistory && !histories.has(id)) continue;
-        if (spec.tier === tier) needs.add(id);
+        if (tier === undefined || spec.tier === tier) needs.add(id);
       }
     }
     const items = [...needs];
@@ -69,9 +81,21 @@ self.WorkTimeResourceScheduler = function createResourceScheduler(
 
   async function drain() {
     while (ready.size || inFlight.size) {
+      const until = scheduledOcr.length ? await getOcrCacheUntil() : 0;
+      if (until !== ocrCacheUntil) {
+        ocrCacheUntil = until;
+        for (const id of scheduledOcr) {
+          settled.delete(id);
+          deferred.delete(id);
+        }
+      }
       const outstanding = (id) => !settled.has(id) && !deferred.has(id);
       const second = plan(2).filter(outstanding);
-      const pending = second.length ? second : plan(3).filter(outstanding);
+      const pending = [
+        ...plan(undefined, true).filter(outstanding),
+        ...(until ? scheduledOcr.filter(outstanding) : []),
+        ...(second.length ? second : plan(3).filter(outstanding)),
+      ];
       const limit = [...ready.values()].some((page) => !page.slow) ? 2 : 1;
       const busyHeavy = () => [...inFlight.keys()].some(heavy);
       for (const id of pending) {

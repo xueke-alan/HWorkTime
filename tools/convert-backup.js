@@ -14,7 +14,8 @@ if (converterModule && location.protocol !== "file:") {
   void import(new URL(converterModule, document.baseURI).href);
 } else {
   void Promise.all([
-    WorkTimeApp.services.assets.style("assets/js/ui/converter-file.min.css"),
+    !converterModule &&
+      WorkTimeApp.services.assets.style("assets/js/ui/converter-file.min.css"),
     WorkTimeApp.services.assets.script("assets/js/ui/converter-file.min.js"),
   ]);
 }

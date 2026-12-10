@@ -457,6 +457,17 @@ async function main() {
       id: "ssr",
       data: {
         ...data,
+        categories: [
+          { ...data.categories[0], summary: "Average time 1:02" },
+          { ...data.categories[1], summary: "Average time 0:05" },
+        ],
+        levels: [
+          data.levels[0],
+          {
+            ...data.levels[1],
+            bestTime: { text: "0:03", label: "Best time 0:03" },
+          },
+        ],
         selectedCategoryId: 1,
         currentLevelId: "stable-b",
         onReturn() {},
@@ -473,6 +484,7 @@ async function main() {
   assert(markup.includes('data-has-subtitle="false"'));
   assert(markup.includes("★★★"));
   assert(markup.includes("game-level-picker-draft"));
+  assert.match(markup, /aria-label="[^"]*Best time 0:03/);
   assert(!markup.includes("game-button"));
   const cardMarkup = markup.match(
     /<button\b[^>]*data-level-id="stable-b"[^>]*>([\s\S]*?)<\/button>/,
@@ -487,6 +499,11 @@ async function main() {
     "plain-number cards have no empty subtitle slot",
   );
   assert(cardMarkup.indexOf("card-status") < cardMarkup.indexOf("card-main"));
+  assert.match(
+    cardMarkup.slice(0, cardMarkup.indexOf("card-main")),
+    /game-level-picker-best-time">0:03<\/span>/,
+  );
+  assert(!cardMarkup.includes("Average time"));
   assert(cardMarkup.indexOf("card-main") < cardMarkup.indexOf("card-footer"));
   assert(markup.includes("game-level-picker-category-content"));
   assert(markup.includes("game-level-picker-back"));
@@ -506,6 +523,14 @@ async function main() {
     (markup.match(/game-level-picker-pane-heading/g) ?? []).length,
     1,
   );
+  const paneHeading = markup.match(
+    /<div class="game-level-picker-pane-heading">([\s\S]*?)<\/div>/,
+  )[1];
+  assert.match(
+    paneHeading,
+    /class="game-level-picker-category-summary">Average time 0:05<\/p>/,
+  );
+  assert(!markup.includes("Average time 1:02"));
   const navMarkup = markup.match(/<nav\b[^>]*>([\s\S]*?)<\/nav>/)[1];
   assert(!navMarkup.includes("game-level-picker-pane-heading"));
   assert(!navMarkup.includes("games.levelPicker.categories"));

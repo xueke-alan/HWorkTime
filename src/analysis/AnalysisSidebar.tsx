@@ -7,7 +7,6 @@ import { sidebar, type SidebarView } from "./sidebar";
 import SidebarValue from "./SidebarValue";
 import FadingText from "./FadingText";
 import NextDayMarker from "./NextDayMarker";
-import "../styles/analysis-sidebar.css";
 
 function FocusDates({
   choices = [],
@@ -83,13 +82,7 @@ export default function AnalysisSidebar() {
     { label: t("analysis.sidebarDepartureDelta"), value: "—" },
   ];
   return (
-    <section
-      id="analysisSidebar"
-      data-sidebar-page=""
-      className="analysis-sidebar"
-      hidden
-      aria-labelledby="analysisSidebarTitle"
-    >
+    <>
       <SidebarHeader className="analysis-sidebar-header">
         <p id="analysisSidebarMonth" className="calendar-today-number">
           {view?.month}
@@ -172,6 +165,6 @@ export default function AnalysisSidebar() {
           )}
         </div>
       </Card>
-    </section>
+    </>
   );
 }

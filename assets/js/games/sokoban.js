@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-sokoban",
-  nameKey: "games.sokoban.name",
-  descriptionKey: "games.sokoban.description",
-  icon: "game-sokoban",
   create({ container, signal }) {
     const gameStorage = WorkTimeApp.services.gameArchive.session();
     const rules = WorkTimeApp.games.sokobanRules;
@@ -11,7 +8,7 @@ WorkTimeApp.games.register({
     const levels = bank.levels;
     const chaptersConfig = bank.chapters;
     const maps = levels.map(rules.parse);
-    const key = "worktime.games.sokoban.v1";
+    const key = WorkTimeApp.services.gameArchive.keys["game-sokoban"];
     let history = null,
       replayState = null;
     const historySave = { completionHistory: {} };

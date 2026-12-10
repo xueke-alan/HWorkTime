@@ -9,6 +9,7 @@ export interface LevelCategory {
   id: LevelKey;
   label: string;
   description?: string;
+  summary?: string;
   groupId?: string;
   order?: number;
   progress?: { completed: number; total: number };

@@ -495,7 +495,7 @@ async function verifyWordDetails() {
       morphology: ["walk + er"],
     },
   };
-  const full = render({ details });
+  const full = render({ details: { ...details, speak() {} } });
   const tabKeys = (html) =>
     [...html.matchAll(/data-node-key="([^"]+)"/g)].map((match) => match[1]);
   assert.deepEqual(tabKeys(full), [
@@ -514,6 +514,9 @@ async function verifyWordDetails() {
   assert.equal([...full.matchAll(/role="tabpanel"/g)].length, 1);
   assert.match(full, /<mark>walk<\/mark>/);
   assert.match(full, /vocabulary-example-play/);
+  const withoutAudio = render({ details });
+  assert.match(withoutAudio, /<mark>walk<\/mark>/);
+  assert.doesNotMatch(withoutAudio, /vocabulary-example-play/);
   assert.doesNotMatch(full, /walked|vocabulary-memory-history/);
 
   const selectedTab = "dictionaryCollocations";
@@ -742,6 +745,7 @@ async function verifyWordDetails() {
   assert.deepEqual(actions, ['[data-grade="3"]', "undo"]);
   const focusedEntries = [];
   const miniBindings = {
+    syncUsage() {},
     view: "word",
     viewedEntry: { word: "walk" },
     current: { word: "study" },

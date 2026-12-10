@@ -1,4 +1,4 @@
-import { catalog } from "./pet-catalog";
+import { petColors } from "./pet-roster";
 import { appearanceGrade } from "./ranch-appearance";
 import { growthStageBySize } from "./ranch-growth";
 import type { RanchAnimal } from "./ranch-rules";
@@ -9,18 +9,18 @@ import {
 } from "./ranch-traits";
 
 const hour = 3_600_000;
-const northAmericaTerm = { pricePercent: 60, duration: 12 * hour } as const;
+const northAmericaTerm = { pricePercent: 60, duration: 6 * hour } as const;
 export const studyDestinations = {
   europe: [
     {
       price: 20,
-      duration: 12 * hour,
+      duration: 6 * hour,
       crownChance: 0.1,
       crownLimit: 2,
     },
     {
       price: 35,
-      duration: 24 * hour,
+      duration: 12 * hour,
       crownChance: 0.25,
       crownLimit: 3,
     },
@@ -28,17 +28,17 @@ export const studyDestinations = {
   africa: [
     {
       pricePercent: 95,
-      duration: 12 * hour,
+      duration: 6 * hour,
       companionOdds: { standard: 88, creative: 10, gold: 2 },
     },
     {
       pricePercent: 115,
-      duration: 24 * hour,
+      duration: 12 * hour,
       companionOdds: { standard: 80, creative: 16, gold: 4 },
     },
   ],
   northAmerica: [northAmericaTerm, northAmericaTerm],
-  asia: { duration: 6 * hour },
+  asia: { duration: 3 * hour },
 } as const;
 export type StudyDestination = keyof typeof studyDestinations;
 type RegularDestination = Exclude<StudyDestination, "northAmerica" | "asia">;
@@ -94,7 +94,7 @@ export function coatSampleContribution(pet: EditableCoat) {
 }
 
 function coatEditColors(pet: EditableCoat, grade: CoatGrade) {
-  return catalog[pet.type].colors.filter(
+  return petColors[pet.type].filter(
     (color) =>
       color !== pet.color && appearanceGrade(pet.type, color) === grade,
   );

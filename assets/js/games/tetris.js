@@ -1,9 +1,6 @@
 "use strict";
 WorkTimeApp.games.register({
   id: "game-tetris",
-  nameKey: "games.tetris.name",
-  descriptionKey: "games.tetris.description",
-  icon: "game-tetris",
   create({ container, signal }) {
     const games = WorkTimeApp.games,
       rules = games.tetrisRules;

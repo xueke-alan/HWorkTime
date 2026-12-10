@@ -27,7 +27,12 @@ self.WorkTimeResourceReader = function createResourceReader(options) {
   async function get(
     id,
     request,
-    { cacheOnly = false, persist = true, priority = "high", evict = true } = {},
+    {
+      cacheOnly = false,
+      persist = true,
+      priority = "high",
+      background = false,
+    } = {},
   ) {
     const spec = manifest.resources[id];
     if (!spec) throw Error(`Unknown resource: ${id}`);
@@ -58,7 +63,8 @@ self.WorkTimeResourceReader = function createResourceReader(options) {
     }
 
     async function search() {
-      const local = () => valid(fromLocal(id, spec));
+      const local = () =>
+        spec.ocrWindow ? Promise.resolve() : valid(fromLocal(id, spec));
       const checkStored = async (response) => {
         if (!response) return;
         const verified = await valid(response);
@@ -71,7 +77,9 @@ self.WorkTimeResourceReader = function createResourceReader(options) {
       let match;
       if (spec.tier === 3 || spec.bytes > 1024 * 1024) {
         const [disk, browser] = await Promise.all([
-          fromLocal(id, spec).catch(() => undefined),
+          spec.ocrWindow
+            ? undefined
+            : fromLocal(id, spec).catch(() => undefined),
           wrapper(),
         ]);
         const sources = [
@@ -105,7 +113,7 @@ self.WorkTimeResourceReader = function createResourceReader(options) {
 
       let source = match?.source;
       let response = match?.response;
-      if (!response) {
+      if (!response && !spec.ocrWindow) {
         response = await valid(fromInstalled(spec.url));
         if (response) source = "installed";
       }
@@ -118,11 +126,15 @@ self.WorkTimeResourceReader = function createResourceReader(options) {
         return { response, saved: Promise.resolve(source !== "network") };
 
       const browserCopy =
-        source === "network" || (source === "local" && !spec.preferFolder)
+        (source === "network" || (source === "local" && !spec.preferFolder)) &&
+        (await (cache.canAutoStore?.(spec) ??
+          spec.bytes <= (manifest.automaticCacheMaxBytes ?? Infinity)))
           ? response.clone()
           : null;
       const folderCopy =
-        source !== "local" && !spec.expandedBytes ? response.clone() : null;
+        source !== "local" && !spec.expandedBytes && !spec.ocrWindow
+          ? response.clone()
+          : null;
       const saved = backup(async () => {
         const existing = source !== "network";
         let localAvailable = source === "local";
@@ -142,14 +154,13 @@ self.WorkTimeResourceReader = function createResourceReader(options) {
           if (
             source === "network" ||
             !(await cache.match(id, spec).catch(() => undefined))
-          )
-            return (
-              (await cache
-                .store(id, spec, browserCopy, localAvailable, { evict })
-                .catch(() => false)) ||
-              localAvailable ||
-              existing
-            );
+          ) {
+            const stored = await cache
+              .store(id, spec, browserCopy, localAvailable, { background })
+              .catch(() => false);
+            if (!stored) void browserCopy.body?.cancel().catch(() => {});
+            return stored || localAvailable || existing;
+          }
           void browserCopy.body?.cancel();
         }
         return localAvailable || existing;

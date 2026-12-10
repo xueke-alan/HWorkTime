@@ -1,0 +1,35 @@
+{
+  "coats": [
+    "Orange Tabby",
+    "Mackerel Tabby",
+    "Brown Tabby",
+    "Siamese",
+    "Tuxedo",
+    "Black",
+    "Gray",
+    "White",
+    "Cream",
+    "Tortoiseshell",
+    "Calico",
+    "Slate",
+    "Chocolate",
+    "Russian Blue"
+  ],
+  "breeds": [
+    "Golden Retriever",
+    "Shiba Inu",
+    "Corgi",
+    "Beagle",
+    "Siberian Husky",
+    "Dalmatian",
+    "German Shepherd",
+    "Border Collie",
+    "Dachshund",
+    "Pug",
+    "Black Lab",
+    "Poodle",
+    "Australian Shepherd",
+    "Chihuahua"
+  ],
+  "defaultBreed": "Black Lab"
+}
