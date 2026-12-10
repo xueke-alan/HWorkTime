@@ -184,6 +184,9 @@ declare global {
       preferences: { themes: { id: string; name: string; color: string }[] };
     };
     services: {
+      clipboard: {
+        readPermission(navigator: Navigator): Promise<PermissionState | null>;
+      };
       resources?: {
         managed(): boolean;
         readAtlas?(path: string): Promise<Blob | undefined>;

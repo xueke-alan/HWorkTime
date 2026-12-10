@@ -963,8 +963,55 @@ async function formTests() {
   const Input = () => {};
   Input.TextArea = "textarea";
   const screenshot = { bytes: png, width: 1, height: 1 };
+  const screenshotFile = new Blob([png], { type: "image/png" });
+  const previewSources = new Map();
+  let nextPreviewUrl = 0;
+  let loadedPreviewUrl;
   const ocrRequests = [];
+  let warmOcrCalls = 0;
   let deferOcr = false;
+  const windowEvents = new EventTarget();
+  const documentEvents = new EventTarget();
+  let focused = true;
+  let hidden = false;
+  let clipboardPermission = "prompt";
+  let clipboardReads = 0;
+  let clipboardItems = [];
+  let pendingClipboard;
+  const navigator = {
+    clipboard: {
+      async read() {
+        clipboardReads++;
+        return pendingClipboard ?? clipboardItems;
+      },
+    },
+  };
+  const { createCanvas, loadImage } = require("@napi-rs/canvas");
+  const clipboardImage = loader(
+    {},
+    {
+      navigator,
+      File,
+      crypto: globalThis.crypto,
+      URL,
+      Image: class {
+        naturalWidth = 1;
+        naturalHeight = 1;
+        async decode() {}
+      },
+      WorkTimeApp: {
+        services: {
+          clipboard: { readPermission: async () => clipboardPermission },
+        },
+      },
+      document: { createElement: () => createCanvas(1, 1) },
+      async createImageBitmap(file) {
+        const decoded = await loadImage(Buffer.from(await file.arrayBuffer()));
+        decoded.close = () => {};
+        return decoded;
+      },
+    },
+  )("src/overtime/image.ts");
   const { inspectTemplate: inspectXlsxTemplate } = loader()(
     "src/overtime/template.ts",
   );
@@ -1008,13 +1055,24 @@ async function formTests() {
         },
       },
       "./image": {
+        ...clipboardImage,
         pastedImage: (data) => data.file,
         async readScreenshot(file) {
           if (file.invalid) throw Error("invalidImage");
-          return file.image ?? screenshot;
+          const image = file.image ?? screenshot;
+          return {
+            file: file.source ?? screenshotFile,
+            width: image.width,
+            height: image.height,
+            preparePng: file.preparePng ?? (async () => image),
+          };
         },
       },
       "./ocr": {
+        async warmOcr() {
+          warmOcrCalls++;
+          throw Error("warm-up failed");
+        },
         async recognizeScreenshot(image, signal, onProgress) {
           if (!deferOcr) return { text: "", filtered: false };
           return new Promise((resolve, reject) => {
@@ -1026,6 +1084,10 @@ async function formTests() {
     {
       AbortController,
       atob,
+      isSecureContext: true,
+      navigator,
+      crypto: globalThis.crypto,
+      window: windowEvents,
       WorkTimeApp: {
         i18n: {
           t: (key, values) =>
@@ -1040,10 +1102,22 @@ async function formTests() {
         },
       },
       URL: {
-        createObjectURL: () => "blob:result",
+        createObjectURL(source) {
+          if (!source.type.startsWith("image/")) return "blob:export";
+          const url = `blob:preview-${++nextPreviewUrl}`;
+          previewSources.set(url, source);
+          return url;
+        },
         revokeObjectURL: (url) => revoked.push(url),
       },
       document: {
+        get hidden() {
+          return hidden;
+        },
+        hasFocus: () => focused,
+        addEventListener: documentEvents.addEventListener.bind(documentEvents),
+        removeEventListener:
+          documentEvents.removeEventListener.bind(documentEvents),
         body: { append() {} },
         createElement: () => ({
           click() {
@@ -1087,7 +1161,7 @@ async function formTests() {
     pending = [];
     effects.forEach((effect) => effect());
   }
-  async function settle() {
+  async function settle({ loadPreview = true } = {}) {
     await new Promise(setImmediate);
     if (inspectingTemplate) {
       await Promise.allSettled([inspectingTemplate]);
@@ -1096,6 +1170,14 @@ async function formTests() {
     render();
     await new Promise(setImmediate);
     render();
+    const thumbnail = byClass("overtime-image-thumbnail");
+    if (loadPreview && thumbnail && thumbnail.props.src !== loadedPreviewUrl) {
+      loadedPreviewUrl = thumbnail.props.src;
+      thumbnail.props.onLoad();
+      render();
+      await new Promise(setImmediate);
+      render();
+    }
   }
   function unmount() {
     for (const hook of hooks) hook?.cleanup?.();
@@ -1163,6 +1245,10 @@ async function formTests() {
   };
   render();
   await settle();
+  assert.equal(warmOcrCalls, 1, "opening the empty form starts OCR prewarming");
+  assert.equal(ocrRequests.length, 0);
+  assert.equal(clipboardReads, 0, "a permission prompt must not be triggered");
+  assert.equal(alertText(), undefined, "background OCR failure stays silent");
   const header = nodes().find((element) => element.type === "header");
   assert.equal(header.props.children.type, "h2");
   assert.equal(header.props.children.props.id, "overtimeApplicationTitle");
@@ -1525,7 +1611,8 @@ async function formTests() {
   thumbnail.props.onClick({ detail: 1 });
   render();
   assert.equal(previewModal().props.open, true);
-  assert.equal(previewModal().props.children.props.src, "blob:result");
+  assert.equal(previewModal().props.children.props.src, thumbnail.props.src);
+  assert.equal(previewSources.get(thumbnail.props.src), screenshotFile);
   assert.equal(imagePickerClicks, 1);
   previewModal().props.onCancel();
   render();
@@ -1628,7 +1715,10 @@ async function formTests() {
   assert(!nodes().some((element) => element.type === "img"));
   assert.equal(previewModal(), undefined);
   assert(byClass("overtime-image-paste"));
-  assert(revoked.includes("blob:result"), "removing an image releases its URL");
+  assert(
+    revoked.includes(thumbnail.props.src),
+    "removing an image releases its URL",
+  );
   fileChange("image/png,image/jpeg,image/webp", {});
   await settle();
   unmount();
@@ -1761,12 +1851,62 @@ async function formTests() {
   change("averageHours", "3");
   change("overtimeContent", "new private request");
   change("projectName", "PDU-02");
-  fileChange("image/png,image/jpeg,image/webp", {});
+  const jpeg = new Blob(["jpeg preview"], { type: "image/jpeg" });
+  const webp = new Blob(["webp preview"], { type: "image/webp" });
+  let jpegPng, webpPng, finishJpeg, finishWebp;
+  fileChange("image/png,image/jpeg,image/webp", {
+    source: jpeg,
+    preparePng: () =>
+      (jpegPng ??= new Promise((resolve) => (finishJpeg = resolve))),
+  });
+  await settle({ loadPreview: false });
+  assert.equal(
+    previewSources.get(byClass("overtime-image-thumbnail").props.src),
+    jpeg,
+  );
+  assert.equal(
+    finishJpeg,
+    undefined,
+    "conversion waits for the original preview to load",
+  );
+  await settle();
+  assert.equal(typeof finishJpeg, "function");
+  assert.equal(
+    nodes(form()).find((element) => element.props.htmlType === "submit").props
+      .disabled,
+    false,
+    "the user can request export during conversion",
+  );
+  const existingExports = exports.length;
+  const staleExport = submit();
+  fileChange("image/png,image/jpeg,image/webp", {
+    source: webp,
+    preparePng: () =>
+      (webpPng ??= new Promise((resolve) => (finishWebp = resolve))),
+  });
+  await settle({ loadPreview: false });
+  assert.equal(
+    previewSources.get(byClass("overtime-image-thumbnail").props.src),
+    webp,
+  );
+  assert.equal(finishWebp, undefined);
+  finishJpeg(screenshot);
+  await staleExport;
+  assert.equal(
+    exports.length,
+    existingExports,
+    "a replaced screenshot cannot finish an export",
+  );
   await settle();
   deferredExport = true;
   const exporting = submit();
   await new Promise(setImmediate);
+  assert.equal(finishExport, undefined, "Excel waits for the prepared PNG");
+  const preparedImage = { ...screenshot };
+  finishWebp(preparedImage);
+  await new Promise(setImmediate);
   assert.equal(typeof finishExport, "function");
+  assert.equal(exports.at(-1).image, preparedImage);
   assert.equal(
     exports.at(-1).bytes,
     templateBytes,
@@ -1780,6 +1920,183 @@ async function formTests() {
     1,
     "an export completing after exit never starts a download",
   );
+
+  const canvas = createCanvas(1, 1);
+  const pixels = canvas.getContext("2d");
+  pixels.fillRect(0, 0, 1, 1);
+  const copied = new Blob([canvas.toBuffer("image/png")], {
+    type: "image/png",
+  });
+  const reencoded = new Blob([canvas.toBuffer("image/jpeg")], {
+    type: "image/jpeg",
+  });
+  pixels.fillStyle = "white";
+  pixels.fillRect(0, 0, 1, 1);
+  const different = new Blob([canvas.toBuffer("image/png")], {
+    type: "image/png",
+  });
+  clipboardPermission = "granted";
+  clipboardItems = [
+    {
+      types: ["text/plain", "image/png"],
+      async getType(type) {
+        assert.equal(type, "image/png", "only the image is requested");
+        return copied;
+      },
+    },
+  ];
+  deferOcr = true;
+  async function awaitForm(predicate) {
+    const deadline = Date.now() + 2000;
+    do {
+      await settle();
+      if (predicate()) return;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    } while (Date.now() < deadline);
+    assert.fail("Timed out waiting for clipboard OCR state");
+  }
+  const initialOcrCount = ocrRequests.length;
+  context = { ...formContext, date: "2026-12-19", session: 5 };
+  alive = true;
+  render();
+  await awaitForm(() => ocrRequests.length > initialOcrCount);
+  assert.equal(clipboardReads, 1, "open reads an already granted clipboard");
+  assert.equal(ocrRequests.length, initialOcrCount + 1);
+  assert.equal(byClass("overtime-image-thumbnail"), undefined);
+  function returnToForm() {
+    focused = false;
+    windowEvents.dispatchEvent(new Event("blur"));
+    focused = true;
+    windowEvents.dispatchEvent(new Event("focus"));
+    documentEvents.dispatchEvent(new Event("visibilitychange"));
+  }
+  const firstCandidate = ocrRequests.at(-1);
+  returnToForm();
+  await settle();
+  assert.equal(clipboardReads, 2, "focus and visibility share one read");
+  assert.equal(
+    ocrRequests.at(-1),
+    firstCandidate,
+    "the same clipboard keeps its task",
+  );
+  firstCandidate.resolve({ text: "提前读到的内容", filtered: false });
+  byClass("overtime-screenshot").props.onPaste({
+    clipboardData: { file: { source: copied } },
+    preventDefault() {},
+  });
+  await awaitForm(() => byClass("overtime-ocr-fill")?.props.disabled === false);
+  assert.equal(ocrRequests.length, initialOcrCount + 1);
+  assert.equal(ocrButton().disabled, false);
+  assert.equal(reasonValue(), "");
+  ocrButton().onClick();
+  render();
+  assert.equal(reasonValue(), "提前读到的内容");
+  returnToForm();
+  await settle();
+  assert.equal(clipboardReads, 2, "an occupied screenshot area skips reads");
+
+  byClass("overtime-image-remove").props.onClick();
+  render();
+  returnToForm();
+  await awaitForm(() => ocrRequests.at(-1) !== firstCandidate);
+  const pendingCandidate = ocrRequests.at(-1);
+  assert.notEqual(pendingCandidate, firstCandidate);
+  pendingCandidate.onProgress("loading");
+  fileChange("image/png,image/jpeg,image/webp", { source: reencoded });
+  await awaitForm(
+    () => byClass("overtime-ocr-status")?.props["data-status"] === "ocrLoading",
+  );
+  assert.equal(
+    ocrRequests.at(-1),
+    pendingCandidate,
+    "equal pixels share pending OCR",
+  );
+  assert.equal(
+    byClass("overtime-ocr-status").props["data-status"],
+    "ocrLoading",
+  );
+  pendingCandidate.onProgress("recognizing");
+  render();
+  assert.equal(
+    byClass("overtime-ocr-status").props["data-status"],
+    "ocrWorking",
+  );
+  pendingCandidate.reject(Error("speculative OCR failed"));
+  await awaitForm(() => ocrRequests.at(-1) !== pendingCandidate);
+  const retry = ocrRequests.at(-1);
+  assert.notEqual(
+    retry,
+    pendingCandidate,
+    "failed speculation falls back to normal OCR",
+  );
+  retry.resolve({ text: "同一张图", filtered: false });
+  await settle();
+  assert.equal(ocrButton().disabled, false);
+  assert.equal(reasonValue(), "提前读到的内容");
+
+  byClass("overtime-image-remove").props.onClick();
+  render();
+  returnToForm();
+  await awaitForm(() => ocrRequests.at(-1) !== retry);
+  const mismatched = ocrRequests.at(-1);
+  fileChange("image/png,image/jpeg,image/webp", { source: different });
+  await awaitForm(() => ocrRequests.at(-1) !== mismatched);
+  assert(mismatched.signal.aborted);
+  assert.notEqual(
+    ocrRequests.at(-1),
+    mismatched,
+    "different pixels use normal OCR",
+  );
+  mismatched.resolve({ text: "过期内容", filtered: false });
+  await settle();
+  assert.equal(ocrButton().loading, true);
+  const selected = ocrRequests.at(-1);
+  unmount();
+  assert(selected.signal.aborted);
+  selected.resolve({ text: "已关闭表单", filtered: false });
+
+  context = { ...formContext, date: "2026-12-20", session: 6 };
+  render();
+  await awaitForm(() => ocrRequests.at(-1) !== selected);
+  const lastCandidate = ocrRequests.at(-1);
+  assert.notEqual(lastCandidate, selected);
+  unmount();
+  assert(
+    lastCandidate.signal.aborted,
+    "closing the form cancels the candidate",
+  );
+  lastCandidate.resolve({ text: "已关闭的预识别", filtered: false });
+  const readsAfterClose = clipboardReads;
+  returnToForm();
+  await new Promise(setImmediate);
+  assert.equal(clipboardReads, readsAfterClose);
+
+  let finishClipboard;
+  pendingClipboard = new Promise((resolve) => (finishClipboard = resolve));
+  hidden = true;
+  context = { ...formContext, date: "2026-12-21", session: 7 };
+  render();
+  await settle();
+  assert.equal(clipboardReads, readsAfterClose, "a hidden page skips reads");
+  hidden = false;
+  documentEvents.dispatchEvent(new Event("visibilitychange"));
+  await settle();
+  assert.equal(clipboardReads, readsAfterClose + 1);
+  fileChange("image/png,image/jpeg,image/webp", { source: copied });
+  await awaitForm(() => ocrRequests.at(-1) !== lastCandidate);
+  const foreground = ocrRequests.at(-1);
+  finishClipboard(clipboardItems);
+  await settle();
+  assert.equal(
+    ocrRequests.at(-1),
+    foreground,
+    "a late clipboard read is ignored",
+  );
+  foreground.resolve({ text: "正式提交的截图", filtered: false });
+  await settle();
+  assert.equal(ocrButton().disabled, false);
+  assert.equal(reasonValue(), "");
+  unmount();
 }
 
 async function storageTests() {
@@ -2016,6 +2333,11 @@ async function imageAndStateTests() {
   assert(toolbar.every((element) => !element.inert));
   assert(!classes.has("is-overtime-application-open"));
   const revoked = [];
+  const frames = [];
+  let dimensions = [100, 50];
+  let failDecode = false;
+  let failEncoding = false;
+  let encodes = 0;
   const image = loader(
     {},
     {
@@ -2024,22 +2346,28 @@ async function imageAndStateTests() {
         revokeObjectURL: (url) => revoked.push(url),
       },
       Image: class {
-        naturalWidth = 100;
-        naturalHeight = 50;
-        async decode() {}
+        naturalWidth = dimensions[0];
+        naturalHeight = dimensions[1];
+        async decode() {
+          if (failDecode) throw Error("decode failed");
+        }
       },
+      requestAnimationFrame: (callback) => frames.push(callback),
       document: {
-        createElement: () => ({
+        createElement: (tag) => ({
           getContext: () => ({ drawImage() {} }),
           toBlob(callback, type) {
+            assert.equal(tag, "canvas");
+            assert.deepEqual([this.width, this.height], dimensions);
             assert.equal(type, "image/png");
-            callback(new Blob([png], { type }));
+            encodes++;
+            callback(failEncoding ? null : new Blob([png], { type }));
           },
         }),
       },
     },
   )("src/overtime/image.ts");
-  const file = { type: "image/webp", size: 10 };
+  const file = new Blob(["webp data"], { type: "image/webp" });
   assert.equal(
     image.pastedImage({
       items: [
@@ -2053,10 +2381,55 @@ async function imageAndStateTests() {
     image.pastedImage({ items: [{ kind: "string", type: "text/plain" }] }),
     null,
   );
-  const screenshot = await image.readScreenshot(file);
-  assert.equal(screenshot.width, 100);
-  assert.deepEqual(screenshot.bytes, png);
+  const source = await image.readScreenshot(file);
+  assert.equal(source.file, file);
+  assert.equal(source.width, 100);
+  assert.equal(source.height, 50);
+  assert.equal(
+    frames.length,
+    0,
+    "reading the source leaves conversion to the caller",
+  );
   assert.deepEqual(revoked, ["blob:source"]);
+  const conversion = source.preparePng();
+  assert.equal(
+    source.preparePng(),
+    conversion,
+    "callers share pending conversion",
+  );
+  assert.equal(encodes, 0);
+  frames.shift()();
+  assert.equal(encodes, 0, "canvas work starts after the rendering frame");
+  assert.deepEqual((await conversion).bytes, png);
+  assert.equal(source.preparePng(), conversion, "prepared bytes are reused");
+
+  const pngFile = new Blob([png], { type: "image/png" });
+  const original = await image.readScreenshot(pngFile);
+  assert.equal(original.file, pngFile);
+  assert.deepEqual((await original.preparePng()).bytes, png);
+  assert.equal(frames.length, 0);
+  assert.equal(encodes, 1, "validated PNG bypasses the canvas");
+
+  const jpeg = await image.readScreenshot(
+    new Blob(["jpeg data"], { type: "image/jpeg" }),
+  );
+  failEncoding = true;
+  const failed = jpeg.preparePng();
+  frames.shift()();
+  await assert.rejects(failed, /invalidImage/);
+  failEncoding = false;
+  const retry = jpeg.preparePng();
+  frames.shift()();
+  assert.deepEqual((await retry).bytes, png);
+  await assert.rejects(
+    image.readScreenshot(new Blob(["not a PNG"], { type: "image/png" })),
+    /invalidImage/,
+  );
+  failDecode = true;
+  await assert.rejects(image.readScreenshot(pngFile), /decode failed/);
+  failDecode = false;
+  dimensions = [10000, 4001];
+  await assert.rejects(image.readScreenshot(pngFile), /invalidImage/);
   await assert.rejects(
     image.readScreenshot({ type: "image/svg+xml", size: 10 }),
   );
@@ -2068,6 +2441,7 @@ async function imageAndStateTests() {
 async function ocrProgressTests(cachedRecognition, unreadableCache = false) {
   let finishDownload;
   const downloads = [];
+  const cacheReads = [];
   let finishLoading;
   let initializations = 0;
   const engine = {
@@ -2075,7 +2449,7 @@ async function ocrProgressTests(cachedRecognition, unreadableCache = false) {
       return [{ items: [] }];
     },
   };
-  const { recognizeScreenshot } = loader(
+  const { recognizeScreenshot, warmOcr } = loader(
     {
       "@paddleocr/paddleocr-js": {
         PaddleOCR: {
@@ -2095,6 +2469,7 @@ async function ocrProgressTests(cachedRecognition, unreadableCache = false) {
       document: { baseURI: "https://example.test/HWorkTime/" },
       fetch(url, options) {
         if (options.cache === "only-if-cached") {
+          cacheReads.push(url.pathname);
           assert.equal(options.mode, "same-origin");
           if (unreadableCache && url.pathname.endsWith("_rec.tar")) {
             return Promise.resolve({
@@ -2116,6 +2491,9 @@ async function ocrProgressTests(cachedRecognition, unreadableCache = false) {
       },
     },
   )("src/overtime/ocr.ts");
+  const warming = warmOcr();
+  assert.equal(warmOcr(), warming, "concurrent warm-ups share the same task");
+  await new Promise(setImmediate);
   const phases = [];
   const screenshot = { bytes: png };
   const request = new AbortController();
@@ -2137,7 +2515,7 @@ async function ocrProgressTests(cachedRecognition, unreadableCache = false) {
     assert.deepEqual(phases, ["downloading", "loading"]);
   }
   finishLoading();
-  await first;
+  await Promise.all([warming, first]);
   assert.deepEqual(
     phases,
     cachedRecognition
@@ -2149,6 +2527,11 @@ async function ocrProgressTests(cachedRecognition, unreadableCache = false) {
     phases.push(phase),
   );
   assert.equal(initializations, 1);
+  assert.equal(
+    cacheReads.length,
+    2,
+    "prewarming and recognition share model reads",
+  );
   assert.deepEqual(phases, ["recognizing"], "reuse the loaded OCR engine");
   phases.length = 0;
   request.abort();
@@ -2158,6 +2541,61 @@ async function ocrProgressTests(cachedRecognition, unreadableCache = false) {
     ),
   );
   assert.deepEqual(phases, [], "aborted requests must not report progress");
+}
+
+async function ocrWarmFailureAndCancellationTests() {
+  let initializations = 0;
+  let predictions = 0;
+  let finishLoading;
+  const engine = {
+    async predict() {
+      predictions++;
+      return [{ items: [] }];
+    },
+  };
+  const { recognizeScreenshot, warmOcr } = loader(
+    {
+      "@paddleocr/paddleocr-js": {
+        PaddleOCR: {
+          async create() {
+            if (++initializations === 1) throw Error("Worker failed to start");
+            return new Promise((resolve) => {
+              finishLoading = () => resolve(engine);
+            });
+          },
+        },
+      },
+      "./chat-screenshot": { filterChatScreenshot: () => ({ text: "ready" }) },
+    },
+    {
+      URL,
+      document: { baseURI: "https://example.test/HWorkTime/" },
+      fetch: async () => new Response("cached model"),
+    },
+  )("src/overtime/ocr.ts");
+  await assert.rejects(warmOcr(), /Worker failed to start/);
+
+  const screenshot = { bytes: png };
+  const request = new AbortController();
+  const phases = [];
+  const canceled = recognizeScreenshot(screenshot, request.signal, (phase) =>
+    phases.push(phase),
+  );
+  await new Promise(setImmediate);
+  assert.equal(initializations, 2, "pasting retries a failed warm-up");
+  assert.deepEqual(phases, ["loading"]);
+  request.abort();
+  const cancellation = assert.rejects(canceled, { name: "AbortError" });
+  const replacement = recognizeScreenshot(
+    { ...screenshot },
+    new AbortController().signal,
+  );
+  finishLoading();
+  await cancellation;
+  assert.equal((await replacement).text, "ready");
+  assert.deepEqual(phases, ["loading"]);
+  assert.equal(initializations, 2, "replacement reuses initialization");
+  assert.equal(predictions, 1, "the canceled image never reaches the engine");
 }
 
 async function ocrModelBytesTests() {
@@ -2285,8 +2723,20 @@ async function publishedTests() {
   assert(code.includes("#icon-text-scan-ai"));
   assert(code.includes("ocrDownloading"));
   assert(code.includes("ocrLoading"));
-  const ocr = manifest["src/overtime/ocr.ts"];
-  assert(ocr?.isDynamicEntry, "OCR only loads once a screenshot is selected");
+  const ocrModule = "src/overtime/ocr.ts";
+  const ocr = manifest[ocrModule];
+  assert(ocr?.isDynamicEntry, "OCR remains a deferred module");
+  assert(form.dynamicImports?.includes(ocrModule));
+  const formCode = fs.readFileSync(
+    path.join(site, "workspace", form.file),
+    "utf8",
+  );
+  assert(
+    formCode.includes("warmOcr"),
+    "the published form can start OCR prewarming",
+  );
+  assert(form.dynamicImports?.includes("src/overtime/clipboard-ocr.ts"));
+  assert(code.includes("readPermission") && code.includes("SHA-256"));
   const ocrCode = fs.readFileSync(
     path.join(site, "workspace", ocr.file),
     "utf8",
@@ -2816,6 +3266,7 @@ function calendarWaveThemeTests() {
   await ocrProgressTests(false);
   await ocrProgressTests(false, true);
   await ocrProgressTests(true);
+  await ocrWarmFailureAndCancellationTests();
   await ocrModelBytesTests();
   await formTests();
   await storageTests();

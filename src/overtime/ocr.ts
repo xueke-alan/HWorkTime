@@ -9,44 +9,36 @@ const modelUrls = [detectionModel, recognitionModel].map(
   (name) => new URL(`${name}.tar`, modelDirectory),
 );
 
-export type OcrPhase = "downloading" | "loading" | "recognizing";
+type InitializationPhase = "downloading" | "loading";
+export type OcrPhase = InitializationPhase | "recognizing";
 
-async function readCachedModel(url: URL, signal: AbortSignal) {
+async function readCachedModel(url: URL) {
   try {
     const response = await fetch(url, {
       cache: "only-if-cached",
       mode: "same-origin",
-      signal,
     });
     if (response.ok) return await response.blob();
   } catch {
-    signal.throwIfAborted();
-    // A canceled or unreadable cache body is handled before a network retry.
+    // An unreadable cache body can still be downloaded from the network.
   }
   return null;
 }
 
-async function downloadModel(url: URL, signal: AbortSignal) {
-  const response = await fetch(url, { cache: "reload", signal });
+async function downloadModel(url: URL) {
+  const response = await fetch(url, { cache: "reload" });
   if (!response.ok)
     throw Error(`OCR model download failed: ${response.status}`);
   return response.blob();
 }
 
-async function initialize(
-  signal: AbortSignal,
-  onProgress?: (phase: OcrPhase) => void,
-) {
-  const cached = await Promise.all(
-    modelUrls.map((url) => readCachedModel(url, signal)),
-  );
-  signal.throwIfAborted();
-  if (cached.includes(null)) onProgress?.("downloading");
+async function initialize(onProgress: (phase: InitializationPhase) => void) {
+  const cached = await Promise.all(modelUrls.map(readCachedModel));
+  if (cached.includes(null)) onProgress("downloading");
   const models = await Promise.all(
-    modelUrls.map((url, index) => cached[index] ?? downloadModel(url, signal)),
+    modelUrls.map((url, index) => cached[index] ?? downloadModel(url)),
   );
-  signal.throwIfAborted();
-  onProgress?.("loading");
+  onProgress("loading");
   // Keep using the verified model bytes while PaddleOCR initializes its worker.
   const urls = models.map((model) => URL.createObjectURL(model));
   try {
@@ -75,8 +67,26 @@ function createEngine([detectionUrl, recognitionUrl]: string[]) {
   });
 }
 
-let engine: Awaited<ReturnType<typeof initialize>> | undefined;
+let enginePromise: ReturnType<typeof initialize> | undefined;
+let initializationPhase: InitializationPhase | undefined;
+let reportInitializationProgress:
+  ((phase: InitializationPhase) => void) | undefined;
 let queue = Promise.resolve();
+
+export function warmOcr() {
+  // The page owns initialization so replacing a screenshot can reuse it.
+  return (enginePromise ??= initialize((phase) => {
+    initializationPhase = phase;
+    reportInitializationProgress?.(phase);
+  })
+    .finally(() => {
+      initializationPhase = undefined;
+    })
+    .catch((error) => {
+      enginePromise = undefined;
+      throw error;
+    }));
+}
 
 export function recognizeScreenshot(
   screenshot: Screenshot,
@@ -85,18 +95,28 @@ export function recognizeScreenshot(
 ) {
   const task = queue.then(async () => {
     signal.throwIfAborted();
-    engine ??= await initialize(signal, onProgress);
+    let readyEngine;
+    reportInitializationProgress = (phase) => {
+      if (!signal.aborted) onProgress?.(phase);
+    };
+    try {
+      if (initializationPhase)
+        reportInitializationProgress(initializationPhase);
+      readyEngine = await warmOcr();
+    } finally {
+      reportInitializationProgress = undefined;
+    }
     signal.throwIfAborted();
     onProgress?.("recognizing");
     const image = new Blob([new Uint8Array(screenshot.bytes)], {
       type: "image/png",
     });
     try {
-      const [result] = await engine.predict(image);
+      const [result] = await readyEngine.predict(image);
       return filterChatScreenshot(result.items);
     } catch (error) {
-      void engine.dispose();
-      engine = undefined;
+      enginePromise = undefined;
+      void readyEngine.dispose();
       throw error;
     }
   });

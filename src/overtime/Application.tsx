@@ -33,15 +33,32 @@ import {
   type MissingField,
 } from "./model";
 import { templateStorage, type StoredTemplate } from "./storage";
-import { pastedImage, readScreenshot } from "./image";
+import { pastedImage, readScreenshot, type ScreenshotSource } from "./image";
+import type { watchClipboardOcr } from "./clipboard-ocr";
 import type { OcrPhase } from "./ocr";
-import type { Screenshot, TemplateError } from "./template";
+import type { TemplateError } from "./template";
 
 declare const __WORKTIME_FILE_BUNDLE__: boolean;
 const loadOcr =
   typeof __WORKTIME_FILE_BUNDLE__ !== "undefined" && __WORKTIME_FILE_BUNDLE__
     ? undefined
     : () => import("./ocr");
+const loadClipboardOcr =
+  typeof __WORKTIME_FILE_BUNDLE__ !== "undefined" && __WORKTIME_FILE_BUNDLE__
+    ? undefined
+    : () => import("./clipboard-ocr");
+
+function recognizeImage(
+  load: NonNullable<typeof loadOcr>,
+  image: ScreenshotSource,
+  signal: AbortSignal,
+  onProgress: (phase: OcrPhase) => void,
+) {
+  return Promise.all([load(), image.preparePng()]).then(
+    ([{ recognizeScreenshot }, prepared]) =>
+      recognizeScreenshot(prepared, signal, onProgress),
+  );
+}
 
 const t = (key: string, values?: Record<string, string>) =>
   WorkTimeApp.i18n.t("overtime." + key, values);
@@ -134,10 +151,10 @@ function completionMark(complete: boolean) {
 }
 type ApplicationDraft = {
   fields: Omit<ApplicationFields, "averageHours">;
-  screenshot: Screenshot | null;
+  screenshot: ScreenshotSource | null;
 };
 type ScreenshotText = {
-  image: Screenshot;
+  image: ScreenshotSource;
   status: "ready" | "empty" | "filtered" | "failed";
   text: string;
 };
@@ -177,7 +194,13 @@ export default function ApplicationForm({
   const detailTabIndex = detailTabs.findIndex(({ key }) => key === detailTab);
   const estimatedMinutes = expectedMinutes(context, fields);
   const [template, setTemplate] = useState<StoredTemplate | null>(null);
-  const [preview, setPreview] = useState("");
+  const [previewState, setPreview] = useState<{
+    image: ScreenshotSource;
+    url: string;
+    loaded: boolean;
+  } | null>(null);
+  const preview = previewState?.image === screenshot ? previewState.url : "";
+  const previewLoaded = !!preview && previewState?.loaded;
   const [previewOpen, setPreviewOpen] = useState(false);
   const [error, setError] = useState<ApplicationFeedback>("");
   const [showValidation, setShowValidation] = useState(false);
@@ -190,7 +213,7 @@ export default function ApplicationForm({
   );
   const [ocrAttempt, setOcrAttempt] = useState(0);
   const [ocrProgress, setOcrProgress] = useState<{
-    image: Screenshot;
+    image: ScreenshotSource;
     phase: OcrPhase;
   } | null>(null);
   const ocrAvailable = !!loadOcr && globalThis.location?.protocol !== "file:";
@@ -223,7 +246,8 @@ export default function ApplicationForm({
   const reasonInput = useRef<ComponentRef<typeof Input.TextArea>>(null);
   const alive = useRef(true);
   const templateGeneration = useRef(0);
-  const imageGeneration = useRef(0);
+  const imageRequest = useRef<object | null>(null);
+  const clipboardOcr = useRef<ReturnType<typeof watchClipboardOcr>>(undefined);
   useEffect(() => {
     alive.current = true;
     let active = true;
@@ -256,30 +280,68 @@ export default function ApplicationForm({
     return () => {
       active = false;
       alive.current = false;
+      imageRequest.current = null;
     };
   }, []);
   useEffect(() => {
+    const load = loadOcr;
+    if (!ocrAvailable || !load || !loadClipboardOcr) return;
+    let active = true;
+    void load()
+      .then(({ warmOcr }) => warmOcr())
+      .catch(() => {}); // Recognition can retry a failed warm-up when a screenshot is added.
+    void loadClipboardOcr()
+      .then(({ watchClipboardOcr }) => {
+        if (!active) return;
+        clipboardOcr.current = watchClipboardOcr(
+          () => !imageRequest.current && !currentDraft.current.screenshot,
+          (image, signal, onProgress) =>
+            recognizeImage(load, image, signal, onProgress),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      clipboardOcr.current?.dispose();
+      clipboardOcr.current = undefined;
+    };
+  }, [ocrAvailable]);
+  useEffect(() => {
     if (!screenshot) {
-      setPreview("");
+      setPreview(null);
       return;
     }
-    const url = URL.createObjectURL(
-      new Blob([new Uint8Array(screenshot.bytes)], { type: "image/png" }),
-    );
-    setPreview(url);
+    const url = URL.createObjectURL(screenshot.file);
+    setPreview({ image: screenshot, url, loaded: false });
     return () => URL.revokeObjectURL(url);
   }, [screenshot]);
   useEffect(() => {
-    if (!screenshot || !ocrAvailable || !loadOcr) return;
+    if (!screenshot || !previewLoaded) return;
+    const load = loadOcr;
+    if (!ocrAvailable || !load) {
+      // Export can retry the preparation and report a failure if it persists.
+      void screenshot.preparePng().catch(() => {});
+      return;
+    }
     const request = new AbortController();
     const { signal } = request;
+    const candidate = clipboardOcr.current?.take();
     setOcrProgress(null);
-    void loadOcr()
-      .then(({ recognizeScreenshot }) =>
-        recognizeScreenshot(screenshot, signal, (phase) => {
-          if (!signal.aborted) setOcrProgress({ image: screenshot, phase });
-        }),
-      )
+    const onProgress = (phase: OcrPhase) => {
+      if (!signal.aborted) setOcrProgress({ image: screenshot, phase });
+    };
+    async function recognize(
+      image: ScreenshotSource,
+      load: NonNullable<typeof loadOcr>,
+    ) {
+      if (candidate) {
+        const result = await candidate.reuse(image, signal, onProgress);
+        if (result) return result;
+      }
+      signal.throwIfAborted();
+      return recognizeImage(load, image, signal, onProgress);
+    }
+    void recognize(screenshot, load)
       .then(({ text, filtered }) => {
         if (signal.aborted) return;
         setScreenshotText({
@@ -292,8 +354,11 @@ export default function ApplicationForm({
         if (signal.aborted) return;
         setScreenshotText({ image: screenshot, status: "failed", text: "" });
       });
-    return () => request.abort();
-  }, [screenshot, ocrAttempt, ocrAvailable]);
+    return () => {
+      request.abort();
+      candidate?.cancel();
+    };
+  }, [screenshot, previewLoaded, ocrAttempt, ocrAvailable]);
   function updateDraft(changes: Partial<ApplicationDraft>) {
     const next = { ...currentDraft.current, ...changes };
     currentDraft.current = next;
@@ -365,24 +430,32 @@ export default function ApplicationForm({
     }
   }
   async function loadImage(file: File) {
-    const generation = ++imageGeneration.current;
+    const request = (imageRequest.current = {});
+    clipboardOcr.current?.invalidateRead();
     setImageLoading(true);
     setError("");
     try {
       const image = await readScreenshot(file);
-      if (alive.current && generation === imageGeneration.current)
-        updateDraft({ screenshot: image });
+      if (imageRequest.current === request) updateDraft({ screenshot: image });
     } catch {
-      if (alive.current && generation === imageGeneration.current)
-        setError("invalidImage");
+      if (imageRequest.current === request) setError("invalidImage");
     } finally {
-      if (alive.current && generation === imageGeneration.current)
+      if (imageRequest.current === request) {
+        imageRequest.current = null;
         setImageLoading(false);
+      }
     }
   }
   async function download(event: FormEvent) {
     event.preventDefault();
-    if (busy || loading || imageLoading || !template) return;
+    if (
+      busy ||
+      loading ||
+      imageLoading ||
+      (screenshot && !previewLoaded) ||
+      !template
+    )
+      return;
     const invalid = validateFields(fields, !!screenshot);
     setShowValidation(!!invalid);
     if (invalid) {
@@ -398,13 +471,21 @@ export default function ApplicationForm({
     setError("");
     setBusy(true);
     try {
-      const { fillTemplate } = await import("./template");
+      const [{ fillTemplate }, image] = await Promise.all([
+        import("./template"),
+        screenshot!.preparePng().catch(() => {
+          throw { code: "invalidImage" };
+        }),
+      ]);
+      if (!alive.current || currentDraft.current.screenshot !== screenshot)
+        return;
       const bytes = await fillTemplate(
         template.bytes,
         templateValues(fields, expectedHours(context, fields)),
-        screenshot!,
+        image,
       );
-      if (!alive.current) return;
+      if (!alive.current || currentDraft.current.screenshot !== screenshot)
+        return;
       const blob = new Blob([new Uint8Array(bytes)], {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       });
@@ -421,7 +502,8 @@ export default function ApplicationForm({
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
     } catch (cause) {
-      if (alive.current) setError(templateFailure(cause, "exportFailed"));
+      if (alive.current && currentDraft.current.screenshot === screenshot)
+        setError(templateFailure(cause, "exportFailed"));
     } finally {
       if (alive.current) setBusy(false);
     }
@@ -574,6 +656,13 @@ export default function ApplicationForm({
                       className="overtime-image-thumbnail"
                       src={preview}
                       alt={t("requirementScreenshot")}
+                      onLoad={() =>
+                        setPreview((current) =>
+                          current?.url === preview && !current.loaded
+                            ? { ...current, loaded: true }
+                            : current,
+                        )
+                      }
                       role="button"
                       aria-label={t("previewImage")}
                       tabIndex={0}
@@ -596,7 +685,7 @@ export default function ApplicationForm({
                       title={t("removeImage")}
                       icon={<TrashIcon size={18} />}
                       onClick={() => {
-                        imageGeneration.current++;
+                        imageRequest.current = null;
                         setImageLoading(false);
                         updateDraft({ screenshot: null });
                         setPreviewOpen(false);
@@ -788,7 +877,12 @@ export default function ApplicationForm({
               type="primary"
               icon={actionIcon("#icon-download")}
               loading={busy}
-              disabled={loading || imageLoading || !template}
+              disabled={
+                loading ||
+                imageLoading ||
+                (!!screenshot && !previewLoaded) ||
+                !template
+              }
             >
               {t("download")}
             </Button>
