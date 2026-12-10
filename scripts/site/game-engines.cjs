@@ -1,7 +1,8 @@
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
-const { gzipSync } = require("node:zlib");
+// The committed gzip bundles must match on Windows and Linux.
+const { gzip } = require("pako");
 const { games } = require("../lib/game-manifest.cjs");
 
 function prepareGameEngines(root, write) {
@@ -32,9 +33,9 @@ function prepareGameEngines(root, write) {
           const script = /\.m?js$/.test(file);
           const value =
             bundle.encoding === "gzip"
-              ? gzipSync(script ? normalizedScript(file) : read(file)).toString(
-                  "base64",
-                )
+              ? Buffer.from(
+                  gzip(script ? normalizedScript(file) : read(file)),
+                ).toString("base64")
               : read(file).toString(script ? "utf8" : "base64");
           return [name, value];
         }),

@@ -1,6 +1,6 @@
 {
   "name": "hworktime",
-  "version": "4.64.0",
+  "version": "4.64.1",
   "private": true,
   "description": "HWorkTime on GitHub Pages",
   "scripts": {
@@ -125,6 +125,7 @@
     "jszip": "3.10.2",
     "ocr-onnxruntime-web": "npm:onnxruntime-web@1.24.3",
     "opencc-js": "1.0.5",
+    "pako": "1.0.11",
     "pdfjs-dist": "6.5.438",
     "playwright": "1.62.1",
     "postcss": "8.5.28",
