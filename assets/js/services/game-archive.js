@@ -13,7 +13,7 @@ WorkTimeApp.services.gameArchive = (() => {
   const isRetiredGame = (id) => id === retired;
   // BEGIN GENERATED GAME ARCHIVE REGISTRATIONS
   // prettier-ignore
-  const declaredArchives = {"game-hanzi-search":{"storageKey":"worktime.games.hanzi-search.v1","trophies":[{"tier":"bronze","target":8,"requirementKey":"games.hanziSearch.trophyBronze"},{"tier":"silver","target":3,"requirementKey":"games.hanziSearch.trophySilver"},{"tier":"gold","target":9,"requirementKey":"games.hanziSearch.trophyGold"}]},"game-pocket-pet":{"storageKey":"worktime.games.pocket-pet.v1","aliases":{"game-tamaweb":"worktime.games.tamaweb.v1"}},"game-mine-survey":{"storageKey":"worktime.games.mine-survey.v1"},"game-mahjong":{"storageKey":"worktime.games.mahjong.v1"},"game-2048":{"storageKey":"worktime.games.2048.v1","trophies":[{"tier":"bronze","target":2048,"requirementKey":"games.puzzle.trophy"},{"tier":"silver","target":4096,"requirementKey":"games.puzzle.trophy"},{"tier":"gold","target":8192,"requirementKey":"games.puzzle.trophy"}]},"game-twenty-four":{"storageKey":"worktime.games.twenty-four.v1"},"game-gem-match":{"storageKey":"worktime.games.gem-match.v1"},"game-watermelon":{"storageKey":"worktime.games.watermelon.v1","trophies":[{"tier":"bronze","target":1000,"requirementKey":"games.watermelon.trophy"},{"tier":"silver","target":2000,"requirementKey":"games.watermelon.trophy"},{"tier":"gold","target":4000,"requirementKey":"games.watermelon.trophy"}],"achievementDatesKey":"worktime.games.watermelon.v1.achievement-dates"},"game-minesweeper":{"storageKey":"worktime.games.minesweeper.v1","trophies":[{"tier":"bronze","target":300,"requirementKey":"games.mine.trophyBronze"},{"tier":"silver","target":180,"requirementKey":"games.mine.trophySilver"},{"tier":"gold","target":120,"requirementKey":"games.mine.trophyGold"}]},"game-snake":{"storageKey":"worktime.games.snake.v1"},"game-tetris":{"storageKey":"worktime.games.tetris.v1","trophies":[{"tier":"bronze","target":10000,"requirementKey":"games.tetris.trophy"},{"tier":"silver","target":30000,"requirementKey":"games.tetris.trophy"},{"tier":"gold","target":100000,"requirementKey":"games.tetris.trophy"}]},"game-sudoku":{"storageKey":"worktime.games.sudoku.v1","trophies":[{"tier":"bronze","target":1,"requirementKey":"games.sudoku.trophyBronze"},{"tier":"silver","target":5,"requirementKey":"games.sudoku.trophySilver"},{"tier":"gold","target":15,"requirementKey":"games.sudoku.trophyGold"}]},"game-jump":{"storageKey":"worktime.games.jump.best.v1","trophies":[{"tier":"bronze","target":100,"requirementKey":"games.jump.trophy"},{"tier":"silver","target":300,"requirementKey":"games.jump.trophy"},{"tier":"gold","target":600,"requirementKey":"games.jump.trophy"}],"achievementDatesKey":"worktime.games.jump.best.v1.achievement-dates"},"game-ball-sort":{"storageKey":"worktime.games.ball-sort.v1"},"game-screw-sort":{"storageKey":"worktime.games.screw-sort.v1"},"game-bubble-shooter":{"storageKey":"worktime.games.bubble-shooter.v1"},"game-zuma":{"storageKey":"worktime.games.zuma.v1"},"game-sokoban":{"storageKey":"worktime.games.sokoban.v1","trophies":[{"tier":"bronze","target":20,"requirementKey":"games.sokoban.trophyBronze"},{"tier":"silver","target":60,"requirementKey":"games.sokoban.trophySilver"},{"tier":"gold","target":100,"requirementKey":"games.sokoban.trophyGold"}],"completionHistory":true},"game-link":{"storageKey":"worktime.games.link.v1"},"game-memory":{"storageKey":"worktime.games.memory.v1"},"game-spider-solitaire":{"storageKey":"worktime.games.spider-solitaire.v1"},"game-garden":{"storageKey":"worktime.games.garden.v1"},"game-tank":{"storageKey":"worktime.games.tank.v1"},"game-xiangqi":{"storageKey":"worktime.games.xiangqi.v1","completionHistory":true,"matchHistory":true},"game-chess":{"storageKey":"worktime.games.chess.v1","matchHistory":true},"game-gomoku":{"storageKey":"worktime.games.gomoku.v1","completionHistory":true,"matchHistory":true},"game-go":{"storageKey":"worktime.games.go.v1","matchHistory":true},"game-draughts":{"storageKey":"worktime.games.draughts.v1","matchHistory":true},"game-chinese-checkers":{"storageKey":"worktime.games.chinese-checkers.v1","matchHistory":true},"game-junqi":{"storageKey":"worktime.games.junqi.v1","matchHistory":true},"game-reversi":{"storageKey":"worktime.games.reversi.v1","matchHistory":true},"game-connect-four":{"storageKey":"worktime.games.connect-four.v1","matchHistory":true},"game-battleship":{"storageKey":"worktime.games.battleship.v1"},"game-sliding-puzzle":{"storageKey":"worktime.games.sliding-puzzle.v1"},"game-klotski":{"storageKey":"worktime.games.klotski.v1","completionHistory":true},"game-lights-out":{"storageKey":"worktime.games.lights-out.v1","completionHistory":true},"game-jungle":{"storageKey":"worktime.games.jungle.v1","trophies":[{"tier":"bronze","target":1,"requirementKey":"games.jungle.trophyBronze"},{"tier":"silver","target":2,"requirementKey":"games.jungle.trophySilver"},{"tier":"gold","target":3,"requirementKey":"games.jungle.trophyGold"}],"matchHistory":true},"game-ultimate-ttt":{"storageKey":"worktime.games.ultimate-ttt.v1","trophies":[{"tier":"bronze","target":1,"requirementKey":"games.uttt.trophyBronze"},{"tier":"silver","target":2,"requirementKey":"games.uttt.trophySilver"},{"tier":"gold","target":3,"requirementKey":"games.uttt.trophyGold"}],"matchHistory":true},"game-dots-and-boxes":{"storageKey":"worktime.games.dots-and-boxes.v1","matchHistory":true},"game-quoridor":{"storageKey":"worktime.games.quoridor.v1","matchHistory":true},"game-uno":{"storageKey":"worktime.games.uno.v1"},"game-paodekuai":{"storageKey":"worktime.games.paodekuai.v1"},"game-doudizhu":{"storageKey":"worktime.games.doudizhu.v1"},"game-rummikub":{"storageKey":"worktime.games.rummikub.v1"},"game-aeroplane":{"storageKey":"worktime.games.aeroplane.v1"},"game-breakout":{"storageKey":"worktime.games.breakout.v1"},"game-billiards":{"storageKey":"worktime.games.billiards.v1"},"game-akari":{"storageKey":"worktime.games.akari.v1"},"game-nonogram":{"storageKey":"worktime.games.nonogram.v1","trophies":[{"tier":"bronze","target":25,"requirementKey":"games.nonogram.trophyBronze"},{"tier":"silver","target":28,"requirementKey":"games.nonogram.trophySilver"},{"tier":"gold","target":30,"requirementKey":"games.nonogram.trophyGold"}]},"game-queens":{"storageKey":"worktime.games.queens.v1"},"game-shikaku":{"storageKey":"worktime.games.shikaku.v1"},"game-number-path":{"storageKey":"worktime.games.number-path.v1"}};
+  const declaredArchives = {"game-hanzi-search":{"storageKey":"worktime.games.hanzi-search.v1","trophies":[{"tier":"bronze","target":8,"requirementKey":"games.hanziSearch.trophyBronze"},{"tier":"silver","target":3,"requirementKey":"games.hanziSearch.trophySilver"},{"tier":"gold","target":9,"requirementKey":"games.hanziSearch.trophyGold"}]},"game-pocket-pet":{"storageKey":"worktime.games.pocket-pet.v1","aliases":{"game-tamaweb":"worktime.games.tamaweb.v1"}},"game-mine-survey":{"storageKey":"worktime.games.mine-survey.v1"},"game-mahjong":{"storageKey":"worktime.games.mahjong.v1"},"game-2048":{"storageKey":"worktime.games.2048.v1","trophies":[{"tier":"bronze","target":2048,"requirementKey":"games.puzzle.trophy"},{"tier":"silver","target":4096,"requirementKey":"games.puzzle.trophy"},{"tier":"gold","target":8192,"requirementKey":"games.puzzle.trophy"}]},"game-twenty-four":{"storageKey":"worktime.games.twenty-four.v1"},"game-gem-match":{"storageKey":"worktime.games.gem-match.v1"},"game-watermelon":{"storageKey":"worktime.games.watermelon.v1","trophies":[{"tier":"bronze","target":1000,"requirementKey":"games.watermelon.trophy"},{"tier":"silver","target":2000,"requirementKey":"games.watermelon.trophy"},{"tier":"gold","target":4000,"requirementKey":"games.watermelon.trophy"}],"achievementDatesKey":"worktime.games.watermelon.v1.achievement-dates"},"game-minesweeper":{"storageKey":"worktime.games.minesweeper.v1","trophies":[{"tier":"bronze","target":300,"requirementKey":"games.mine.trophyBronze"},{"tier":"silver","target":180,"requirementKey":"games.mine.trophySilver"},{"tier":"gold","target":120,"requirementKey":"games.mine.trophyGold"}]},"game-snake":{"storageKey":"worktime.games.snake.v1"},"game-tetris":{"storageKey":"worktime.games.tetris.v1","trophies":[{"tier":"bronze","target":10000,"requirementKey":"games.tetris.trophy"},{"tier":"silver","target":30000,"requirementKey":"games.tetris.trophy"},{"tier":"gold","target":100000,"requirementKey":"games.tetris.trophy"}]},"game-sudoku":{"storageKey":"worktime.games.sudoku.v1","trophies":[{"tier":"bronze","target":1,"requirementKey":"games.sudoku.trophyBronze"},{"tier":"silver","target":5,"requirementKey":"games.sudoku.trophySilver"},{"tier":"gold","target":15,"requirementKey":"games.sudoku.trophyGold"}]},"game-jump":{"storageKey":"worktime.games.jump.best.v1","trophies":[{"tier":"bronze","target":100,"requirementKey":"games.jump.trophy"},{"tier":"silver","target":300,"requirementKey":"games.jump.trophy"},{"tier":"gold","target":600,"requirementKey":"games.jump.trophy"}],"achievementDatesKey":"worktime.games.jump.best.v1.achievement-dates"},"game-ball-sort":{"storageKey":"worktime.games.ball-sort.v1"},"game-screw-sort":{"storageKey":"worktime.games.screw-sort.v1"},"game-bubble-shooter":{"storageKey":"worktime.games.bubble-shooter.v1"},"game-zuma":{"storageKey":"worktime.games.zuma.v1"},"game-sokoban":{"storageKey":"worktime.games.sokoban.v1","trophies":[{"tier":"bronze","target":20,"requirementKey":"games.sokoban.trophyBronze"},{"tier":"silver","target":60,"requirementKey":"games.sokoban.trophySilver"},{"tier":"gold","target":100,"requirementKey":"games.sokoban.trophyGold"}],"completionHistory":true},"game-link":{"storageKey":"worktime.games.link.v1"},"game-memory":{"storageKey":"worktime.games.memory.v1"},"game-spider-solitaire":{"storageKey":"worktime.games.spider-solitaire.v1"},"game-garden":{"storageKey":"worktime.games.garden.v1"},"game-tank":{"storageKey":"worktime.games.tank.v1"},"game-xiangqi":{"storageKey":"worktime.games.xiangqi.v1","completionHistory":true,"matchHistory":true},"game-chess":{"storageKey":"worktime.games.chess.v1","matchHistory":true},"game-gomoku":{"storageKey":"worktime.games.gomoku.v1","completionHistory":true,"matchHistory":true},"game-go":{"storageKey":"worktime.games.go.v1","matchHistory":true},"game-draughts":{"storageKey":"worktime.games.draughts.v1","matchHistory":true},"game-chinese-checkers":{"storageKey":"worktime.games.chinese-checkers.v1","matchHistory":true},"game-junqi":{"storageKey":"worktime.games.junqi.v1","matchHistory":true},"game-reversi":{"storageKey":"worktime.games.reversi.v1","matchHistory":true},"game-connect-four":{"storageKey":"worktime.games.connect-four.v1","matchHistory":true},"game-battleship":{"storageKey":"worktime.games.battleship.v1"},"game-sliding-puzzle":{"storageKey":"worktime.games.sliding-puzzle.v1"},"game-klotski":{"storageKey":"worktime.games.klotski.v1","completionHistory":true},"game-lights-out":{"storageKey":"worktime.games.lights-out.v1","completionHistory":true},"game-jungle":{"storageKey":"worktime.games.jungle.v1","trophies":[{"tier":"bronze","target":1,"requirementKey":"games.jungle.trophyBronze"},{"tier":"silver","target":2,"requirementKey":"games.jungle.trophySilver"},{"tier":"gold","target":3,"requirementKey":"games.jungle.trophyGold"}],"matchHistory":true},"game-ultimate-ttt":{"storageKey":"worktime.games.ultimate-ttt.v1","trophies":[{"tier":"bronze","target":1,"requirementKey":"games.uttt.trophyBronze"},{"tier":"silver","target":2,"requirementKey":"games.uttt.trophySilver"},{"tier":"gold","target":3,"requirementKey":"games.uttt.trophyGold"}],"matchHistory":true},"game-dots-and-boxes":{"storageKey":"worktime.games.dots-and-boxes.v1","matchHistory":true},"game-quoridor":{"storageKey":"worktime.games.quoridor.v1","matchHistory":true},"game-uno":{"storageKey":"worktime.games.uno.v1"},"game-paodekuai":{"storageKey":"worktime.games.paodekuai.v1"},"game-doudizhu":{"storageKey":"worktime.games.doudizhu.v1"},"game-rummikub":{"storageKey":"worktime.games.rummikub.v1"},"game-aeroplane":{"storageKey":"worktime.games.aeroplane.v1"},"game-breakout":{"storageKey":"worktime.games.breakout.v1"},"game-billiards":{"storageKey":"worktime.games.billiards.v1"},"game-akari":{"storageKey":"worktime.games.akari.v1"},"game-nonogram":{"storageKey":"worktime.games.nonogram.v1","trophies":[{"tier":"bronze","target":20,"requirementKey":"games.nonogram.trophyBronze"},{"tier":"silver","target":25,"requirementKey":"games.nonogram.trophySilver"},{"tier":"gold","target":30,"requirementKey":"games.nonogram.trophyGold"}]},"game-queens":{"storageKey":"worktime.games.queens.v1"},"game-shikaku":{"storageKey":"worktime.games.shikaku.v1"},"game-number-path":{"storageKey":"worktime.games.number-path.v1"}};
   // END GENERATED GAME ARCHIVE REGISTRATIONS
   const adapters = new Map(
     Object.entries(WorkTimeApp.data?.gameArchiveAdapters ?? {}),
@@ -92,7 +92,7 @@ WorkTimeApp.services.gameArchive = (() => {
       .filter(({ target }) => reached >= target)
       .map(({ tier }) => tier);
   }
-  function parseScoreDates(text) {
+  function parseJSON(text) {
     try {
       return JSON.parse(text);
     } catch {
@@ -234,19 +234,23 @@ WorkTimeApp.services.gameArchive = (() => {
     "game-sudoku": sudokuAchievements,
     "game-sokoban": sokobanAchievements,
   };
+  function gameDefinition(id) {
+    return WorkTimeApp.games.resources?.().find((game) => game.id === id);
+  }
+  function puzzleTrophyState(id, save) {
+    const adapter = adapters.get(id);
+    if (!adapter?.trophyState) return;
+    const state = adapter.trophyState(save, {
+      definition: gameDefinition(id),
+      trophies: trophiesFor(id),
+      plain,
+      integer,
+    });
+    state.achievementDates = achievementDates(id, state.achievementDates);
+    return state;
+  }
   function earnedPuzzleTiers(id, save) {
-    return (
-      adapters.get(id)?.achievements?.(save, {
-        definition: WorkTimeApp.games
-          .resources?.()
-          .find((game) => game.id === id),
-        trophies: trophiesFor(id),
-        plain,
-        integer,
-      }) ??
-      puzzleAchievements[id]?.(save) ??
-      []
-    );
+    return puzzleAchievements[id]?.(save) ?? [];
   }
   function readAchievementTiers(id, text) {
     try {
@@ -533,6 +537,8 @@ WorkTimeApp.services.gameArchive = (() => {
       );
       result.achievements = achievements;
     }
+    const state = puzzleTrophyState(id, input);
+    if (state) Object.assign(result, state);
     const puzzleTiers = earnedPuzzleTiers(id, result);
     if (puzzleTiers.length)
       result.achievements = achievementTiers(id, [
@@ -1276,14 +1282,18 @@ WorkTimeApp.services.gameArchive = (() => {
       try {
         const storage = getStorage();
         if (!storage.getItem(JOURNAL)) {
-          unlocked = readAchievementTiers(id, storage.getItem(keys[id]));
-          const save = JSON.parse(storage.getItem(keys[id]));
-          dates = achievementDates(
-            id,
-            Object.hasOwn(scoreDateKeys, id)
-              ? parseScoreDates(storage.getItem(scoreDateKeys[id]))
-              : save?.achievementDates,
-          );
+          const text = storage.getItem(keys[id]);
+          const save = JSON.parse(text);
+          const state = puzzleTrophyState(id, save);
+          unlocked = state?.achievements ?? readAchievementTiers(id, text);
+          dates =
+            state?.achievementDates ??
+            achievementDates(
+              id,
+              Object.hasOwn(scoreDateKeys, id)
+                ? parseJSON(storage.getItem(scoreDateKeys[id]))
+                : save?.achievementDates,
+            );
         }
       } catch {
         // Restricted storage still allows the menu to show the requirements.
@@ -1321,7 +1331,13 @@ WorkTimeApp.services.gameArchive = (() => {
       if (!plain(save) || (save.version !== undefined && save.version !== 1))
         return { kind: "empty" };
       const adapter = adapters.get(id);
-      if (adapter) return adapter.summarize(save, { summary, values, integer });
+      if (adapter)
+        return adapter.summarize(save, {
+          definition: gameDefinition(id),
+          summary,
+          values,
+          integer,
+        });
       switch (id) {
         case "game-mine-survey":
           return summary("best", save.best, Boolean(save.checkpoint));
@@ -1683,7 +1699,7 @@ WorkTimeApp.services.gameArchive = (() => {
         Object.fromEntries(
           Object.entries(rawAchievementDates).map(([id, text]) => [
             id,
-            parseScoreDates(text),
+            parseJSON(text),
           ]),
         ),
       );
@@ -1806,7 +1822,7 @@ WorkTimeApp.services.gameArchive = (() => {
             if (unlocked.length) {
               scoreDates = achievementDates(
                 id,
-                parseScoreDates(storage.getItem(scoreDateKeys[id])),
+                parseJSON(storage.getItem(scoreDateKeys[id])),
               );
               const now = Date.now();
               for (const tier of unlocked) scoreDates[tier] = now;
@@ -1860,6 +1876,25 @@ WorkTimeApp.services.gameArchive = (() => {
               bestTimes,
               ...(Object.keys(dates).length && { achievementDates: dates }),
             });
+          } else if (adapters.get(id)?.trophyState) {
+            const save = JSON.parse(text);
+            const incoming = puzzleTrophyState(id, save);
+            const previous = puzzleTrophyState(
+              id,
+              parseJSON(storage.getItem(key)),
+            );
+            unlocked = incoming.achievements.filter(
+              (tier) => !previous.achievements.includes(tier),
+            );
+            const now = Date.now();
+            for (const tier of incoming.achievements) {
+              if (unlocked.includes(tier))
+                incoming.achievementDates[tier] = now;
+              else if (previous.achievementDates[tier])
+                incoming.achievementDates[tier] =
+                  previous.achievementDates[tier];
+            }
+            text = JSON.stringify({ ...save, ...incoming });
           } else if (trophiesFor(id).length) {
             const save = JSON.parse(text);
             const incoming = achievementTiers(id, [

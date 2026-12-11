@@ -79,7 +79,7 @@ async function verifyAuthorizationDialog(
     "../ApplicationTheme": { useLanguage() {} },
     "../components/Select": () => null,
     "./PreferenceFields": { usePreference: () => ({ value: true }) },
-    "./pixelpets/cat-live.js": { PATTERNS: [] },
+    "./pixelpets/appearance-names.json": { breeds: [], coats: [] },
     "./pixelpets/summary-pet-state": {
       useSummaryPet: () => ({ species: "cat" }),
     },
@@ -1939,14 +1939,16 @@ async function main() {
   }
   const WorkTimeApp = { games: {}, services: {} };
   let nextPoll;
+  let poll;
   let presenceTime = 0;
   const context = vm.createContext({
     WorkTimeApp,
     crypto,
     TextEncoder,
     performance: { now: () => presenceTime },
-    setTimeout(_callback, delay) {
+    setTimeout(callback, delay) {
       nextPoll = delay;
+      poll = callback;
     },
     clearTimeout() {},
   });
@@ -2017,6 +2019,82 @@ async function main() {
   ];
   const fire = (side, cell) =>
     side.submit({ type: "shot", cell, head: side.match.head });
+
+  async function verifyLiveSync() {
+    const observers = [];
+    context.FileSystemObserver = class {
+      constructor(notify) {
+        this.notify = notify;
+      }
+      async observe(handle) {
+        assert.equal(handle.name, "events");
+        observers.push(this);
+      }
+      disconnect() {
+        this.disconnected = true;
+      }
+      emit(type, eventId) {
+        this.notify([
+          { type, relativePathComponents: eventId ? [eventId + ".json"] : [] },
+        ]);
+      }
+    };
+    async function until(predicate, message) {
+      const deadline = Date.now() + 5000;
+      while (!predicate()) {
+        assert.ok(Date.now() < deadline, message);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    }
+    const roomId = transfer.newId();
+    const host = client("create", roomId);
+    const guest = client("join", roomId, memoryStore(), secondTransport);
+    try {
+      await host.start();
+      await until(() => observers.length === 1, "Host should observe events");
+      await guest.start();
+      await until(() => observers.length === 2, "Guest should observe events");
+      observers[0].emit("appeared", guest.data.view.accepted[0].eventId);
+      await until(
+        () => host.data.view.actors[1],
+        "An event notification should wake a waiting room without a timer",
+      );
+
+      await host.submit({ type: "ready", fleet });
+      assert.equal(nextPoll, 175, "Waiting for the opponent's fleet");
+      await guest.submit({ type: "ready", fleet });
+      assert.equal(nextPoll, 175, "Waiting for the opponent's first shot");
+      await host.sync();
+      assert.equal(nextPoll, 1000, "Waiting for this player's own shot");
+      controls.eventReads = controls.eventStats = controls.eventScans = 0;
+      await poll();
+      assert.equal(controls.eventScans, 1);
+      assert.equal(controls.eventStats, 0, "A warm poll only lists filenames");
+      assert.equal(controls.eventReads, 0);
+
+      await fire(host, 0);
+      assert.equal(nextPoll, 175, "Waiting for a shot result");
+      const resultPoll = poll;
+      observers[1].emit("appeared", host.match.pending.eventId);
+      await until(
+        () => guest.match.charts[0].marks[0] === "hit",
+        "A shot notification should trigger the automatic reply",
+      );
+      observers[0].emit("errored");
+      assert.equal(observers[0].disconnected, true);
+      controls.eventStats = 0;
+      await resultPoll();
+      assert.equal(host.match.charts[0].marks[0], "hit");
+      assert.equal(controls.eventStats, 1, "Only the new result needs a read");
+      assert.equal(nextPoll, 175, "Waiting for the opponent's next shot");
+      guest.stop();
+      assert.equal(observers[1].disconnected, true);
+    } finally {
+      host.close();
+      guest.close();
+      delete context.FileSystemObserver;
+    }
+  }
 
   try {
     const roomWithZeroCode = "0".repeat(32);
@@ -2117,9 +2195,9 @@ async function main() {
     );
 
     await a.submit({ type: "ready", fleet });
-    assert.equal(nextPoll, 1000, "Waiting for the second fleet");
+    assert.equal(nextPoll, 175, "Waiting for the second fleet");
     await b.submit({ type: "ready", fleet });
-    assert.equal(nextPoll, 500, "Battle started");
+    assert.equal(nextPoll, 175, "Waiting for the opponent's first shot");
     await a.sync();
     const preBattle = await transport.listRecords(roomId);
     controls.eventReads = controls.eventScans = 0;
@@ -2253,6 +2331,7 @@ async function main() {
     );
     assert.equal(await game.verify(a.data.room, a.match), "Verified");
     await verifyCleanup(folder, transfer, sessions, game, roomId);
+    await verifyLiveSync();
     const unrevealed = structuredClone(a.data.view);
     unrevealed.state.revealed[0] = null;
     assert.equal(

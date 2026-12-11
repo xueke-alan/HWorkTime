@@ -31,6 +31,11 @@ WorkTimeApp.games.register({
       challenges = { active: false, best: {}, attempt: null },
       settingsVariant = s.variant,
       pendingMode = s.mode;
+    let online = null,
+      localPosition = null,
+      onlineApplied = null,
+      onlinePlayback = null,
+      onlineSending = false;
     let charge = null,
       strike = null,
       cueFade = null,
@@ -39,16 +44,34 @@ WorkTimeApp.games.register({
       poses = new Map(),
       sound = null,
       soundOn = false;
+    const playingOnline = () => localPosition !== null;
+    const playingChallenge = () => !playingOnline() && challenges.active;
+    const winner = () => (playingOnline() ? onlineApplied.winner : s.winner);
+    const onlineActive = () =>
+      !suspended && !disposed && !signal.aborted && !document.hidden;
+    const billiardsOnlineLabels = new Set([
+      "onlineHelp",
+      "onlinePreviousProgress",
+      "onlineStatusWaitingPlayer",
+      "onlineStatusYourTurn",
+      "onlineStatusTheirTurn",
+      "onlineStatusSendingShot",
+      "onlineStatusInvalidShot",
+    ]);
+    const onlineText = (key, args) =>
+      billiardsOnlineLabels.has(key)
+        ? t(key, args)
+        : WorkTimeApp.i18n.t("games.battleship." + key, args);
     const level = () => C.levels.find((l) => l.id === challenges.attempt?.id);
     const bankLevel = () =>
-      challenges.active && level()?.route ? level() : null;
+      playingChallenge() && level()?.route ? level() : null;
     const bankRoute = (l) =>
       [
         ...l.route.map((i) => t("bankRail" + i)),
         t("bankPocket" + l.pocket),
       ].join(" → ");
     const result = () =>
-      challenges.active ? C.outcome(challenges.attempt) : "";
+      playingChallenge() ? C.outcome(challenges.attempt) : "";
     try {
       const raw = store.getItem(key);
       if (raw !== null) {
@@ -62,6 +85,7 @@ WorkTimeApp.games.register({
       warning = "invalid";
     }
     function save() {
+      if (playingOnline()) return;
       try {
         if (!setup && !challenges.active) normal = s;
         const data = { version: 1, state: normal };
@@ -120,8 +144,12 @@ WorkTimeApp.games.register({
       container: root,
       id: "billiards-level-page",
       signal,
-      onReturn: enterTable,
+      onReturn() {
+        closeOnline();
+        enterTable();
+      },
       onCategoryChange(id) {
+        if (settingsVariant !== id) closeOnline();
         settingsVariant = id;
         sync();
         help.refresh();
@@ -157,6 +185,7 @@ WorkTimeApp.games.register({
       );
     }
     function requestMatch(mode, source) {
+      closeOnline();
       pendingMode = mode;
       if (
         normal?.winner === null &&
@@ -167,6 +196,7 @@ WorkTimeApp.games.register({
     }
     function resumeNormal() {
       if (!normal) return;
+      closeOnline();
       if (normal !== s) {
         resetShot();
         s = normal;
@@ -290,6 +320,16 @@ WorkTimeApp.games.register({
       },
     });
     function showSetup() {
+      if (playingOnline()) {
+        leaveOnlineTable();
+        setup = true;
+        online.entered = false;
+        sync();
+        help.refresh();
+        if (online.enter.hidden) catalog.focusCategory(settingsVariant);
+        else online.enter.focus();
+        return;
+      }
       stop();
       save();
       setup = true;
@@ -300,6 +340,7 @@ WorkTimeApp.games.register({
     }
     function openLevel(item, resume) {
       if (!item) return;
+      closeOnline();
       const existing =
         resume &&
         challenges.attempt?.id === item.id &&
@@ -313,6 +354,180 @@ WorkTimeApp.games.register({
       }
       enterTable();
     }
+    function onlinePhase() {
+      const snapshot = online?.snapshot;
+      if (
+        snapshot?.status !== "Connected" ||
+        !snapshot.view?.actors[1] ||
+        snapshot.view.actors[snapshot.local?.seat] !== snapshot.local?.actorId
+      )
+        return null;
+      return snapshot.view.state.winner === null ? "battle" : "finished";
+    }
+
+    function openOnline() {
+      if (online) {
+        closeOnline();
+        sync();
+        return;
+      }
+      online = G.createOnlineLobby({
+        game: G.billiardsOnline,
+        signal,
+        t: onlineText,
+        active: onlineActive,
+        isLobbyVisible: () => setup,
+        getConfig: () => ({ variant: settingsVariant }),
+        phase: onlinePhase,
+        onLobbyChange: sync,
+        onSnapshot(snapshot) {
+          const phase = onlinePhase();
+          if (snapshot.status === "Connected")
+            online.message =
+              phase === "finished"
+                ? "ResumeFinished"
+                : !phase
+                  ? "WaitingPlayer"
+                  : snapshot.view.state.turn === snapshot.local.seat
+                    ? "YourTurn"
+                    : "TheirTurn";
+          if (playingOnline()) {
+            syncOnlineTable();
+            sync();
+          }
+        },
+        onEnter() {
+          localPosition = s;
+          resetShot();
+          setOnlinePosition(online.snapshot.view.state);
+          enterTable();
+        },
+        onLeave() {
+          leaveOnlineTable();
+          onlineSending = false;
+          sync();
+        },
+        roomText: ({ room, view }) =>
+          t(room.config.variant) +
+          " · " +
+          t("onlinePreviousProgress", { shots: view?.state.shots ?? 0 }),
+        progressText: (progress) =>
+          onlineText(
+            progress.finished
+              ? "onlinePreviousFinished"
+              : progress.started
+                ? "onlinePreviousProgress"
+                : "onlineStatusWaitingPlayer",
+            progress,
+          ),
+        joinText: ({ code, host, config }) =>
+          t("onlineJoinPreview", { code, host, rule: t(config.variant) }),
+        playerText: (_, name) => name,
+      });
+      sync();
+    }
+
+    function leaveOnlineTable() {
+      if (!playingOnline()) return;
+      resetShot();
+      s = localPosition;
+      localPosition = onlineApplied = onlinePlayback = null;
+      resetAim();
+    }
+
+    function closeOnline() {
+      leaveOnlineTable();
+      online?.dispose();
+      online = null;
+      onlineSending = false;
+    }
+
+    function setOnlinePosition(state) {
+      onlineApplied = state;
+      s = {
+        ...state.position,
+        balls: state.position.balls.map((ball) => ({ ...ball })),
+      };
+      resetAim();
+    }
+
+    function syncOnlineTable() {
+      if (!onlinePhase()) return;
+      const state = online.snapshot.view.state;
+      if (state.head === onlineApplied.head) return;
+      if (!onlineActive()) {
+        resetShot();
+        onlinePlayback = null;
+        setOnlinePosition(state);
+        return;
+      }
+      if (onlinePlayback) return;
+      if (state.shots === onlineApplied.shots + 1) {
+        const { before, shot } = state.latest;
+        cancelCharge();
+        onlinePlayback = state;
+        s = before;
+        placing = false;
+        placementPreview = null;
+        angle = shot.angle;
+        power = shot.power;
+        color = shot.color ?? color;
+        pocket = shot.pocket ?? pocket;
+        startStrike();
+      } else {
+        resetShot();
+        setOnlinePosition(state);
+      }
+    }
+
+    function canShootOnline() {
+      return (
+        !onlineSending &&
+        !onlinePlayback &&
+        onlinePhase() === "battle" &&
+        !online.snapshot.local.pending &&
+        online.snapshot.view.state.turn === online.snapshot.local.seat
+      );
+    }
+
+    function onlineMatchStatus() {
+      if (!playingOnline() || winner() !== null || onlinePlayback) return "";
+      const status = online.snapshot?.status ?? "Sync";
+      if (status !== "Busy" && status !== "Connected")
+        return onlineText("onlineStatus" + status);
+      if (onlineSending || online.snapshot.local?.pending)
+        return t("onlineStatusSendingShot");
+      return t(
+        canShootOnline() ? "onlineStatusYourTurn" : "onlineStatusTheirTurn",
+      );
+    }
+
+    function submitShot() {
+      if (!canShootOnline()) return;
+      const { session, snapshot } = online;
+      const cue = s.balls.find(({ id }) => id === 0);
+      onlineSending = true;
+      sync();
+      void session
+        .submit({
+          type: "shot",
+          head: snapshot.view.state.head,
+          shot: {
+            angle: Math.atan2(Math.sin(angle), Math.cos(angle)),
+            power,
+            place: s.hand ? { x: cue.x, y: cue.y } : null,
+            pocket: needsPocket() ? pocket : null,
+            color:
+              s.variant === "snooker" && s.stage === "color" ? color : null,
+          },
+        })
+        .finally(() => {
+          if (online?.session !== session || signal.aborted || disposed) return;
+          onlineSending = false;
+          sync();
+        });
+    }
+
     function playSound(type, speed) {
       if (!soundOn || sound?.state !== "running") return;
       const now = sound.currentTime;
@@ -334,23 +549,25 @@ WorkTimeApp.games.register({
       osc.start();
       osc.stop(now + duration);
     }
-    const cpu = () => !challenges.active && s.mode === "cpu" && s.turn === 1;
+    const cpu = () =>
+      !playingOnline() &&
+      !playingChallenge() &&
+      s.mode === "cpu" &&
+      s.turn === 1;
     const active = () =>
-      !setup &&
-      !suspended &&
-      !disposed &&
-      !overlay &&
-      !signal.aborted &&
-      !document.hidden &&
-      s.winner === null &&
-      !result();
-    const humanReady = () => active() && !cpu() && !sim && strike === null;
+      !setup && onlineActive() && !overlay && winner() === null && !result();
+    const humanReady = () =>
+      active() &&
+      !cpu() &&
+      !sim &&
+      strike === null &&
+      (!playingOnline() || canShootOnline());
     const needsPocket = () =>
       s.variant === "eight" && !s.opening && R.targets(s)[0] === 8;
     function pocketHint() {
       if (bankLevel() && !setup) return "target";
-      if (setup || s.winner !== null || !needsPocket() || result()) return null;
-      if (challenges.active || charge || strike !== null || sim)
+      if (setup || winner() !== null || !needsPocket() || result()) return null;
+      if (playingChallenge() || charge || strike !== null || sim)
         return "target";
       return humanReady() && !placing ? "choose" : null;
     }
@@ -362,10 +579,12 @@ WorkTimeApp.games.register({
       angle = cue && b ? Math.atan2(b.y - cue.y, b.x - cue.x) : 0;
       power = 0;
       color = 16;
-      pocket = challenges.active ? (level().pocket ?? 0) : 0;
+      pocket = playingChallenge() ? (level().pocket ?? 0) : 0;
       placing = !!s.hand;
     }
     function sideName(side) {
+      const nickname = playingOnline() && online.snapshot?.view?.names[side];
+      if (nickname) return nickname;
       if (s.mode === "cpu" && side === 1) return t("computer");
       return t(s.mode === "doubles" ? "team" : "player", { n: side + 1 });
     }
@@ -380,7 +599,7 @@ WorkTimeApp.games.register({
     }
     function draw() {
       let highlight = null;
-      if (!setup && !sim && s.winner === null) {
+      if (!setup && !sim && winner() === null) {
         if (
           s.variant === "nine" ||
           needsPocket() ||
@@ -459,6 +678,12 @@ WorkTimeApp.games.register({
                         else requestMatch(id, source);
                       },
                     })),
+                    {
+                      id: "online",
+                      label: t("online"),
+                      pressed: !!online,
+                      run: openOnline,
+                    },
                     ...(normal && hasMatch(normal.mode)
                       ? [
                           {
@@ -473,6 +698,9 @@ WorkTimeApp.games.register({
                   ],
                 },
               ]),
+          ...(online
+            ? [{ id: "online-room", title: t("online"), content: online.panel }]
+            : []),
           {
             id: "levels",
             title: t(settingsVariant === "bank" ? "bank" : "challenge"),
@@ -508,19 +736,26 @@ WorkTimeApp.games.register({
       catalog.setVisible(setup);
       panel.hidden = stage.hidden = setup;
       back.textContent = t("back");
-      if (setup) syncCatalog();
+      if (setup) {
+        online?.update();
+        syncCatalog();
+      }
       error.hidden = !warning;
       error.textContent = warning ? t(warning) : "";
       canvas.setAttribute("aria-label", t("name") + " · " + t("controls"));
       if (!setup) {
-        const done = s.winner !== null || !!result(),
+        const resultWinner = winner();
+        const done = resultWinner !== null || !!result(),
           can = humanReady(),
           hint = pocketHint(),
           name = sideName(s.turn);
         const bank = bankLevel();
         ruleTitle.textContent = t(bank ? "bank" : s.variant);
         sides.forEach(({ box, label, points }, i) => {
-          box.classList.toggle("is-active", i === (done ? s.winner : s.turn));
+          box.classList.toggle(
+            "is-active",
+            i === (done ? resultWinner : s.turn),
+          );
           label.textContent = sideName(i);
           points.textContent = String(s.scores[i]);
           box.title = t(s.variant === "snooker" ? "points" : "pots");
@@ -532,10 +767,12 @@ WorkTimeApp.games.register({
               t("player", { n: s.turn + 1 + 2 * s.seats[s.turn] })
             : name;
         turn.textContent = done
-          ? t("won", { who: sideName(s.winner) })
+          ? resultWinner === "draw"
+            ? t("onlineDraw")
+            : t("won", { who: sideName(resultWinner) })
           : t("turn", { who });
-        scores.hidden = challenges.active;
-        if (challenges.active) {
+        scores.hidden = playingChallenge();
+        if (playingChallenge()) {
           const why = result();
           if (why === "bankWrongRail") {
             const { actual, expected } = C.bankVerdict(
@@ -560,10 +797,10 @@ WorkTimeApp.games.register({
             (s.variant === "snooker"
               ? " · " + t("breakScore", { n: s.stroke })
               : "");
-        if (hint === "target" && !challenges.active)
+        if (hint === "target" && !playingChallenge())
           target.textContent += " · " + t("pocketN", { n: pocket + 1 });
         if (bank) target.textContent = bankRoute(bank);
-        else if (challenges.active && !done) {
+        else if (playingChallenge() && !done) {
           const l = level(),
             goal =
               l.variant === "eight"
@@ -584,15 +821,16 @@ WorkTimeApp.games.register({
             ? t("rolling")
             : cpu()
               ? t("thinking")
-              : placing
+              : (!playingOnline() || can) && placing
                 ? t(s.hand === "d" ? "placeD" : "placeAny")
-                : s.opening
+                : (!playingOnline() || can) && s.opening
                   ? t("aimHint")
                   : "";
         status.textContent = [
-          challenges.active && !bank && result() === "solved"
+          onlineMatchStatus(),
+          playingChallenge() && !bank && result() === "solved"
             ? t("bestShots", { n: challenges.best[level().id] })
-            : !challenges.active && s.reason && !sim
+            : !playingChallenge() && s.reason && !sim
               ? t(s.reason)
               : "",
           promptText,
@@ -618,17 +856,17 @@ WorkTimeApp.games.register({
         nominated.input.disabled = !can || placing || !!charge;
         called.input.disabled = called.wrap.hidden;
         actions.hidden = !(
-          challenges.active ||
+          playingChallenge() ||
           (can && s.hand) ||
           !called.wrap.hidden ||
           !nominated.wrap.hidden
         );
         fire.hidden = !placing || !can;
         fire.textContent = t("confirmPlace");
-        retry.hidden = !challenges.active || (bank && !done);
+        retry.hidden = !playingChallenge() || (bank && !done);
         retry.textContent = t("retryLevel");
         next.hidden =
-          !challenges.active || result() !== "solved" || !C.nextLevel(level());
+          !playingChallenge() || result() !== "solved" || !C.nextLevel(level());
         next.textContent = t("nextLevel");
         reposition.hidden = !s.hand || placing || !can;
         reposition.textContent = t("reposition");
@@ -671,7 +909,14 @@ WorkTimeApp.games.register({
     }
     function shoot() {
       if (!active() || sim || strike !== null) return;
+      if (playingOnline()) {
+        submitShot();
+        return;
+      }
       save();
+      startStrike();
+    }
+    function startStrike() {
       strike = 0;
       last = null;
       sync();
@@ -745,9 +990,18 @@ WorkTimeApp.games.register({
         for (const drop of drops) drop.age += dt;
         drops = drops.filter((d) => d.age < 0.34);
         if (!sim.done) P.forVariant(s.variant).advance(sim, dt);
+        if (onlinePlayback && sim.ticks >= 30 / P.forVariant(s.variant).step)
+          sim.done = true;
         if (sim.done && !drops.length && !cueFade) {
           poses = new Map(sim.balls.map((b) => [b.id, b.pose]));
-          if (challenges.active) {
+          if (onlinePlayback) {
+            sim = null;
+            last = null;
+            setOnlinePosition(onlinePlayback);
+            onlinePlayback = null;
+            syncOnlineTable();
+            sync();
+          } else if (playingChallenge()) {
             const a = challenges.attempt;
             C.finish(a, sim, { color, pocket });
             if (result() === "solved")
@@ -756,11 +1010,13 @@ WorkTimeApp.games.register({
                 a.used,
               );
           } else R.finish(s, sim, { color, pocket });
-          sim = null;
-          last = null;
-          resetAim();
-          save();
-          sync();
+          if (!playingOnline()) {
+            sim = null;
+            last = null;
+            resetAim();
+            save();
+            sync();
+          }
         } else draw();
       }
       schedule();
@@ -899,8 +1155,16 @@ WorkTimeApp.games.register({
       sync();
       help.refresh();
     });
+    function refreshOnline() {
+      if (onlineActive()) void online?.refresh();
+      else {
+        online?.stop();
+        if (playingOnline()) syncOnlineTable();
+      }
+    }
     listen(document, "visibilitychange", () => {
       stop();
+      refreshOnline();
       sync();
       schedule();
     });
@@ -911,16 +1175,19 @@ WorkTimeApp.games.register({
       pause() {
         suspended = true;
         stop();
+        refreshOnline();
         sync();
       },
       resume() {
         suspended = false;
+        refreshOnline();
         sync();
         schedule();
       },
       dispose() {
-        catalog.dispose();
         disposed = true;
+        closeOnline();
+        catalog.dispose();
         stop();
         if (sound) void sound.close().catch(() => {});
         root.remove();

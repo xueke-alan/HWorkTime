@@ -28,8 +28,8 @@ load("assets/js/services/game-archive.js");
 const archive = app.services.gameArchive;
 const archiveKey = archive.keys[id];
 const trophyTiers = [
-  ["bronze", 25],
-  ["silver", 28],
+  ["bronze", 20],
+  ["silver", 25],
   ["gold", 30],
 ];
 const completeSize = (size, elapsed = 0) =>
@@ -49,26 +49,43 @@ const unlocked = (owner) =>
       .filter((trophy) => trophy.unlocked)
       .map(({ tier }) => tier),
   );
-const legacySilver = makeOwner(
-  new Map([
-    [
-      archiveKey,
-      JSON.stringify({
-        version: 1,
-        size: 28,
-        current: null,
-        drafts: {},
-        completed: completeSize(28),
-      }),
-    ],
-  ]),
-);
+const legacy28 = {
+  version: 1,
+  size: 28,
+  current: "watermelonSlice",
+  drafts: {
+    heart: { elapsed: 2000, cells: Array(25).fill(2) },
+    watermelonSlice: { elapsed: 4000, cells: Array(784).fill(1) },
+    cassetteTape: { elapsed: 1000, cells: Array(784).fill(2) },
+  },
+  completed: { watermelonSlice: 3000 },
+  completionStats: { watermelonSlice: { count: 2, totalElapsed: 7000 } },
+  achievements: ["silver"],
+  achievementDates: { silver: 2222 },
+};
+const withLocalSave = (save) =>
+  makeOwner(new Map([[archiveKey, JSON.stringify(save)]]));
+const legacySilver = withLocalSave(legacy28);
+const legacyTrophies = {
+  ...legacy28,
+  completed: {
+    ...completeSize(20),
+    ...completeSize(25),
+    ...legacy28.completed,
+    ...completeSize(30),
+  },
+  achievements: ["bronze", "silver", "gold"],
+  achievementDates: { bronze: 1111, silver: 2222, gold: 3333 },
+};
+const legacyOwner = withLocalSave(legacyTrophies);
 assert.equal(app.data.nonogram, undefined);
+assert.deepEqual(unlocked(legacySilver), []);
+assert.deepEqual(unlocked(legacyOwner), ["bronze", "silver", "gold"]);
 assert.deepEqual(
-  unlocked(legacySilver),
-  ["silver"],
-  "menu restores trophies before loading the game",
+  plain(legacyOwner.achievements(id).map(({ earnedAt }) => earnedAt)),
+  [null, 1111, 3333],
 );
+assert.equal(legacyOwner.progressSummary(id).value, 90);
 entry.rules.forEach(load);
 load(entry.source);
 const levels = app.data.nonogram;
@@ -110,9 +127,10 @@ const counts = [
   [15, 30],
   [20, 30],
   [25, 30],
-  [28, 30],
   [30, 30],
 ];
+assert.equal(levels.length, 150);
+assert.equal(entry.levelIdsBySize[28], undefined);
 assert.equal(new Set(levels.map((level) => level.id)).size, levels.length);
 assert.equal(
   new Set(levels.map((level) => level.rows.join())).size,
@@ -195,23 +213,19 @@ function deduce(n, clues) {
   return { cells, rounds, initialKnown };
 }
 const advancedDifficulty = [];
-const newGroupDifficulty = [];
 for (const level of levels) {
   const n = level.rows.length;
   assert.ok(level.rows.every((row) => row.length === n && /^[.#]+$/.test(row)));
   const answer = [...level.rows.join("")].map((char) => Number(char === "#"));
   const deduction = deduce(n, rules.clues(level));
   assert.deepEqual(deduction.cells, answer, level.id);
-  if (n === 28 || n === 30) {
+  if (n === 30) {
     const enlarged = level.rows.every((row, r) =>
       [...row].every(
         (cell, c) => cell === level.rows[r - (r % 2)][c - (c % 2)],
       ),
     );
     assert.ok(!enlarged, level.id + ` must be native ${n}×${n} pixel art`);
-  }
-  if (n === 28) newGroupDifficulty.push(deduction.rounds);
-  if (n === 30) {
     // Editorial bounds for this group, measured with the same solver for all
     // pictures. These are dependency rounds, not a prediction of human time.
     assert.ok(deduction.rounds >= 8 && deduction.rounds <= 14, level.id);
@@ -310,9 +324,9 @@ assert.equal(
   null,
 );
 assert.equal(rules.restore({ ...legacy, completed: { level301: -1 } }), null);
-console.log(
-  `30 native 28×28 pictures: ${Math.min(...newGroupDifficulty)}–${Math.max(...newGroupDifficulty)} synchronous deduction rounds.`,
-);
+assert.equal(rules.restore({ ...legacy28, size: 25 }), null);
+assert.equal(rules.restore({ ...legacy28, drafts: {} }), null);
+assert.equal(rules.restore({ ...legacy28, current: null }).size, 25);
 console.log(
   `30 native 30×30 pictures: ${Math.min(...advancedDifficulty)}–${Math.max(...advancedDifficulty)} synchronous deduction rounds; legacy progress migrated selectively.`,
 );
@@ -352,19 +366,55 @@ for (const lang of ["zh-CN", "en", "zh-TW", "zh-HK", "ja", "ko"]) {
     app.data.locales[lang]["games.nonogram.description"],
     new RegExp(`\\b${levels.length}\\b`),
   );
+  assert.equal(
+    app.data.locales[lang]["games.nonogram.watermelonSlice"],
+    undefined,
+  );
   for (const [tier, size] of trophyTiers) {
     const key = "games.nonogram.trophy" + tier[0].toUpperCase() + tier.slice(1);
     assert.ok(app.i18n.t(key)?.includes(`${size}×${size}`), lang + " " + key);
   }
 }
 async function verifyArchive() {
+  const migratedArchive = legacyOwner.snapshot();
+  const migratedSave = migratedArchive.games[id];
+  assert.equal(migratedSave.size, 25);
+  assert.equal(migratedSave.current, null);
+  assert.deepEqual(plain(migratedSave.drafts), {
+    heart: legacy28.drafts.heart,
+  });
+  assert.equal(migratedSave.completed.watermelonSlice, undefined);
+  assert.equal(migratedSave.completionStats.watermelonSlice, undefined);
+  assert.deepEqual(plain(migratedSave.achievementDates), {
+    silver: 1111,
+    gold: 3333,
+  });
+  const restoredLegacy = makeOwner();
+  await restoredLegacy.replace(
+    {
+      ...migratedArchive,
+      games: { [id]: legacyTrophies },
+    },
+    async () => ({ persisted: true }),
+  );
+  assert.deepEqual(
+    plain(restoredLegacy.snapshot().games),
+    plain(migratedArchive.games),
+  );
+  const carried = legacySilver.snapshot().games[id];
+  assert.deepEqual(plain(carried.achievements), []);
+  assert.deepEqual(plain(carried.achievementDates), {});
+  assert.deepEqual(
+    plain(legacySilver.session().setItem(archiveKey, JSON.stringify(carried))),
+    [],
+  );
   for (const [tier, size] of trophyTiers) {
     const owner = makeOwner();
     const storage = owner.session();
     const write = (save) =>
       plain(storage.setItem(archiveKey, JSON.stringify(save)));
     const save = rules.fresh();
-    save.completed = { ...completeSize(20), ...completeSize(size) };
+    save.completed = { ...completeSize(15), ...completeSize(size) };
     const [finalLevel] = entry.levelIdsBySize[size];
     delete save.completed[finalLevel];
     save.drafts[finalLevel] = solvedDraft(finalLevel, 100);
@@ -413,9 +463,7 @@ async function verifyArchive() {
   assert.equal(value.current, "dragonfly");
   assert.equal(value.drafts.dragonfly.cells.length, 625);
   assert.ok(value.completed.octopus > 0);
-  assert.ok(value.completed.watermelonSlice > 0);
-  assert.equal(value.drafts.cassetteTape.cells.length, 784);
-  assert.equal(value.drafts.cassetteTape.cells[783], 2);
+  assert.ok(value.completed.sundial > 0);
   assert.ok(value.completed.mandala > 0);
   assert.deepEqual(plain(value.achievements), ["gold"]);
   await owner.replace(exported, async () => ({ persisted: true }));

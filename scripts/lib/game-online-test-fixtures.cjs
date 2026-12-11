@@ -70,6 +70,8 @@ function diskDirectory(folder, controls) {
       }
       return {
         async getFile() {
+          if (folder.endsWith("events"))
+            controls.eventStats = (controls.eventStats ?? 0) + 1;
           const info = await fs.stat(file).catch(() => {
             throw unavailable();
           });

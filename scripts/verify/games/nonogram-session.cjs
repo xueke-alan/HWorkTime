@@ -382,32 +382,29 @@ module.exports = function session(app, context, owner) {
   result.actions.find((action) => action.id === "continue").run();
   assert.equal(save().current, "dragonfly");
   click(byText("games.sudoku.choose"));
-  click(byText("28×28 · 0/30"));
-  assert.equal(visibleCards().length, 30);
-  assert.equal(save().size, 28);
-  click(visibleCards()[0]);
-  assert.equal(save().current, "watermelonSlice");
-  assert.equal(board().children.length, 1 + 28 + 28 + 784);
-  const watermelon = app.data.nonogram.find(
-    (level) => level.id === "watermelonSlice",
-  );
+  assert.ok(catalog.data.categories.every(({ id }) => id !== 28));
+  click(visibleCards().at(-1));
+  assert.equal(save().current, "sundial");
+  assert.equal(cell(0).dataset.value, "2");
+  const sundial = app.data.nonogram.find((level) => level.id === "sundial");
   time += 1000;
-  for (const [i, mark] of [...watermelon.rows.join("")].entries())
+  for (const [i, mark] of [...sundial.rows.join("")].entries())
     if (mark === "#") event("keydown", i, { key: " " });
-  assert.equal(result.title, "games.nonogram.watermelonSlice");
-  assert.equal(save().completed.watermelonSlice, 1000);
-  assertPainting(watermelon, false);
-  assertRevealTiming(watermelon);
+  assert.equal(result.title, "games.nonogram.sundial");
+  assert.equal(save().completed.sundial, 1000);
+  assertPainting(sundial, false);
+  assertRevealTiming(sundial);
   result.actions.find((action) => action.id === "continue").run();
-  assert.equal(save().current, "cassetteTape");
-  event("keydown", 783, { key: "x" });
+  assert.equal(save().current, "mandala");
+  assert.equal(save().size, 30);
+  assert.equal(board().children.length, 1 + 30 + 30 + 900);
+  event("keydown", 899, { key: "x" });
   game.dispose();
   game = mount();
-  assert.equal(save().current, "cassetteTape");
-  assert.equal(cell(783).dataset.value, "2");
+  assert.equal(save().current, "mandala");
+  assert.equal(cell(899).dataset.value, "2");
   click(byText("games.sudoku.choose"));
-  assert.ok(byText("28×28 · 1/30"));
-  click(byText("30×30 · 29/30"));
+  assert.ok(byText("30×30 · 29/30"));
   assert.equal(visibleCards().length, 30);
   assert.equal(visibleCards()[1].card.bestTime.text, "0:10");
   assert.equal(groupSummary(), "games.nonogram.average 0:12");
@@ -424,7 +421,7 @@ module.exports = function session(app, context, owner) {
   );
   click(byText("games.sudoku.choose"));
   assert.equal(groupSummary(), "games.nonogram.average 0:11");
-  click(byText("25×25 · 1/30"));
+  click(byText("25×25 · 2/30"));
   assert.equal(groupSummary(), "games.nonogram.average 0:01");
   click(visibleCards()[1]);
   assert.equal(save().current, "dragonfly");

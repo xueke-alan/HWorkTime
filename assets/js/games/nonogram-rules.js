@@ -3,10 +3,45 @@ WorkTimeApp.games.nonogramRules = (() => {
   const levels = WorkTimeApp.data.nonogram;
   const sizes = [...new Set(levels.map((level) => level.rows.length))];
   const byId = new Map(levels.map((level) => [level.id, level]));
-  // These enlarged pictures were replaced. Discard only their progress while
-  // retaining the first 70 puzzles when loading a local save or an old backup.
-  const retired = (id) =>
-    typeof id === "string" && /^level3(?:0[1-9]|[12]\d|30)$/.test(id);
+  // Keep dimensions for validating drafts from earlier catalogs.
+  const retired28 = new Set([
+    "watermelonSlice",
+    "cassetteTape",
+    "bambooPanda",
+    "typewriter",
+    "filmProjector",
+    "accordion",
+    "rhinoceros",
+    "waterTower",
+    "harborSeal",
+    "toriiGate",
+    "sewingMachine",
+    "streetcar",
+    "toucan",
+    "pineapple",
+    "shoreCrab",
+    "camperVan",
+    "hedgehog",
+    "broccoli",
+    "sunflower",
+    "snareDrum",
+    "harvestPumpkin",
+    "igloo",
+    "monstera",
+    "lotusBlossom",
+    "giraffe",
+    "mapleLeaf",
+    "lunarRover",
+    "flamingo",
+    "microscope",
+    "maracas",
+  ]);
+  // The original enlarged 30×30 pictures were also replaced.
+  function retiredSize(id) {
+    if (retired28.has(id)) return 28;
+    if (typeof id === "string" && /^level3(?:0[1-9]|[12]\d|30)$/.test(id))
+      return 30;
+  }
   function runs(line) {
     const groups = [];
     let length = 0;
@@ -81,16 +116,16 @@ WorkTimeApp.games.nonogramRules = (() => {
     if (
       !record(input) ||
       input.version !== 1 ||
-      !sizes.includes(input.size) ||
+      (!sizes.includes(input.size) && input.size !== 28) ||
       !record(input.drafts) ||
       !record(input.completed)
     )
       return null;
     const save = fresh();
-    save.size = input.size;
+    save.size = input.size === 28 ? 25 : input.size;
     for (const [id, draft] of Object.entries(input.drafts)) {
       const level = byId.get(id);
-      const size = level ? level.rows.length : retired(id) ? 30 : 0;
+      const size = level?.rows.length ?? retiredSize(id);
       if (
         !size ||
         !record(draft) ||
@@ -104,7 +139,7 @@ WorkTimeApp.games.nonogramRules = (() => {
         save.drafts[id] = { elapsed: draft.elapsed, cells: [...draft.cells] };
     }
     for (const [id, best] of Object.entries(input.completed)) {
-      if ((!byId.has(id) && !retired(id)) || !time(best)) return null;
+      if ((!byId.has(id) && !retiredSize(id)) || !time(best)) return null;
       if (byId.has(id)) save.completed[id] = best;
     }
     if (input.completionStats !== undefined) {
@@ -140,8 +175,12 @@ WorkTimeApp.games.nonogramRules = (() => {
       if (draft && draft.elapsed !== best && won(byId.get(id), draft.cells))
         recordCompletion(save, id, draft.elapsed);
     }
-    if (retired(input.current)) {
-      if (save.size !== 30 || !Object.hasOwn(input.drafts, input.current))
+    const removedSize = retiredSize(input.current);
+    if (removedSize) {
+      if (
+        input.size !== removedSize ||
+        !Object.hasOwn(input.drafts, input.current)
+      )
         return null;
       return save;
     }
@@ -149,7 +188,7 @@ WorkTimeApp.games.nonogramRules = (() => {
       input.current !== null &&
       (!byId.has(input.current) ||
         !Object.hasOwn(save.drafts, input.current) ||
-        byId.get(input.current).rows.length !== save.size)
+        byId.get(input.current).rows.length !== input.size)
     )
       return null;
     save.current = input.current;

@@ -3,6 +3,7 @@
 WorkTimeApp.services.sharedFolderTransport = (() => {
   const id = (value) =>
     typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
+  const eventFileName = /^[a-f0-9]{32}\.json$/;
   const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
   const roomCode = (value) =>
     typeof value === "string" &&
@@ -387,21 +388,64 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
         throw error("RoomRetired");
     }
 
-    async function listRecords(roomId, cache, audit = false) {
+    function watchRecords(roomId, onChange) {
+      const Observer = globalThis.FileSystemObserver;
+      if (typeof Observer !== "function") return;
+      let stopped = false;
+      let observer;
+      const stop = () => {
+        stopped = true;
+        observer?.disconnect();
+      };
+      async function start() {
+        const parent = await roomDirectory(roomId);
+        const events = await parent.getDirectoryHandle("events");
+        if (stopped) return;
+        observer = new Observer((changes) => {
+          if (stopped) return;
+          if (changes.some(({ type }) => type === "errored")) stop();
+          else if (
+            changes.some(
+              ({ type, relativePathComponents: path }) =>
+                type === "unknown" ||
+                (path?.length === 1 && eventFileName.test(path[0])),
+            )
+          )
+            onChange();
+        });
+        await observer.observe(events);
+        if (stopped) observer.disconnect();
+      }
+      void start().catch(stop);
+      return stop;
+    }
+
+    async function listRecords(
+      roomId,
+      cache,
+      audit = false,
+      namesOnly = false,
+    ) {
       const parent = await roomDirectory(roomId);
       await ensureRoomOpen(parent);
       const events = await parent.getDirectoryHandle("events");
       const records = [];
       const incomplete = [];
       const seen = new Set();
+      let changed = false;
       for await (const name of events.keys()) {
-        if (!/^[a-f0-9]{32}\.json$/.test(name)) continue;
+        if (!eventFileName.test(name)) continue;
         if (seen.size >= 512) throw error("Damaged");
         const eventId = name.slice(0, -5);
         seen.add(eventId);
+        const previous = cache?.get(eventId);
+        // Committed records are immutable. Full scans still check existing files.
+        if (namesOnly && previous) {
+          records.push(previous);
+          continue;
+        }
         try {
           const file = await fileAt(events, name);
-          const previous = cache?.get(eventId);
           const record =
             !audit &&
             Number.isFinite(file.lastModified) &&
@@ -410,6 +454,7 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
               ? previous
               : await decode(file);
           if (record.value?.eventId !== eventId) throw error("Conflict");
+          if (record !== previous) changed = true;
           cache?.set(eventId, record);
           records.push(record);
         } catch (failure) {
@@ -419,9 +464,13 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
           incomplete.push(eventId);
         }
       }
-      for (const eventId of cache?.keys() ?? [])
-        if (!seen.has(eventId)) cache.delete(eventId);
-      return { records, incomplete };
+      for (const eventId of cache?.keys() ?? []) {
+        if (!seen.has(eventId)) {
+          cache.delete(eventId);
+          changed = true;
+        }
+      }
+      return { records, incomplete, changed };
     }
 
     const day = 86400000;
@@ -684,6 +733,7 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
         return (await read(parent, "room.json")).value;
       },
       listRecords,
+      watchRecords,
       watchProbe,
       async writeRecord(roomId, record, fresh = false) {
         if (!id(record.eventId)) throw error("Damaged");

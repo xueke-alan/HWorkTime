@@ -60,7 +60,10 @@ WorkTimeApp.games.gomokuOnline = (() => {
       moves: state.position.path.length,
       started: !!actors[1],
     }),
-    pollInterval: (state) => (state?.winner === null ? 500 : 1000),
+    waitingForPeer: (view, seat) =>
+      !!view?.actors[1] &&
+      view.state.winner === null &&
+      view.state.turn !== seat,
     validConfig: (config) => typeof config?.forbidden === "boolean",
     validSlot: (name) =>
       name === "join" ||

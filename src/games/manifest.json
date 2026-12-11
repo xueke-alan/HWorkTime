@@ -1463,7 +1463,11 @@
       "assets/js/games/billiards-rules.js",
       "assets/js/games/billiards-ai.js",
       "assets/js/games/billiards-challenges.js",
-      "assets/js/games/billiards-table.js"
+      "assets/js/games/billiards-table.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/billiards-online.js"
     ],
     "style": "assets/css/billiards.css",
     "localeSource": "billiards",
@@ -1523,12 +1527,12 @@
       "trophies": [
         {
           "tier": "bronze",
-          "target": 25,
+          "target": 20,
           "requirementKey": "games.nonogram.trophyBronze"
         },
         {
           "tier": "silver",
-          "target": 28,
+          "target": 25,
           "requirementKey": "games.nonogram.trophySilver"
         },
         {

@@ -231,8 +231,13 @@ WorkTimeApp.games.battleshipOnline = (() => {
     canResume: (room, state, local) =>
       !state.ready[local.seat] || hasMatchingFleet(room, state, local),
     verify,
-    pollInterval: (state) =>
-      state?.winner === null && state.ready.every(Boolean) ? 500 : 1000,
+    waitingForPeer(view, seat) {
+      if (!view?.actors[1]) return false;
+      const { winner, ready, revealed, pending, turn } = view.state;
+      if (winner !== null) return !revealed[1 - seat];
+      if (!ready.every(Boolean)) return !!ready[seat] && !ready[1 - seat];
+      return pending ? pending.seat === seat : turn !== seat;
+    },
     validConfig: (value) =>
       R.boards.has(value?.size) && ["single", "streak"].includes(value.rule),
     validSlot: (slot) =>

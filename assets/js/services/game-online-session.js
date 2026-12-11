@@ -4,6 +4,8 @@ WorkTimeApp.services.gameOnlineSession = (() => {
   const { id, newId, error, normalizeNickname } =
     WorkTimeApp.services.sharedFolderTransport;
   const protocol = 3;
+  const idlePollMs = 1000;
+  const waitingPollMs = 175;
   const validName = (name) => !!name && normalizeNickname(name) === name;
   const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
 
@@ -208,9 +210,12 @@ WorkTimeApp.services.gameOnlineSession = (() => {
     let disposed = false;
     let running = false;
     let timer;
+    let stopWatching;
+    let pendingNotice = false;
     let failures = 0;
     let lastError;
     let lastPulseAt = -Infinity;
+    let lastPresenceCheckAt = -Infinity;
     let peerPulse;
     let peerSeenAt = -Infinity;
     const now = () => globalThis.performance?.now() ?? Date.now();
@@ -236,7 +241,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         });
     }
 
-    async function updatePresence() {
+    async function updatePresence(force = false) {
       if (
         view.actors[local.seat] !== local.actorId ||
         view.state.winner !== null
@@ -244,9 +249,11 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         peerSeenAt = -Infinity;
         return;
       }
+      const timestamp = now();
+      if (!force && timestamp - lastPresenceCheckAt < idlePollMs) return;
+      lastPresenceCheckAt = timestamp;
       try {
-        const timestamp = now();
-        if (timestamp - lastPulseAt >= 1000) {
+        if (timestamp - lastPulseAt >= idlePollMs) {
           await transport.writePresence(roomId, local.actorId);
           lastPulseAt = timestamp;
         }
@@ -274,29 +281,41 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       local = record;
     }
 
-    async function scan(repairPending = false, forceAudit = false) {
-      const nextRoom = validateRoom(
-        roomId,
-        await transport.readRoom(roomId),
-        game,
-      );
-      const source = JSON.stringify(nextRoom);
-      if (local.roomSource && source !== local.roomSource)
-        throw error("Conflict");
-      room = nextRoom;
+    async function scan({ repairPending, forceAudit, light } = {}) {
       const audit = forceAudit || now() - lastAudit >= 30000;
-      const found = await transport.listRecords(roomId, recordsCache, audit);
+      const namesOnly = light && !audit;
+      if (!namesOnly) {
+        const nextRoom = validateRoom(
+          roomId,
+          await transport.readRoom(roomId),
+          game,
+        );
+        if (local.roomSource && JSON.stringify(nextRoom) !== local.roomSource)
+          throw error("Conflict");
+        room = nextRoom;
+      }
+      const found = await transport.listRecords(
+        roomId,
+        recordsCache,
+        audit,
+        namesOnly,
+      );
       if (audit) lastAudit = now();
       incomplete = found.incomplete;
+      if (namesOnly && !found.changed && !incomplete.length) return null;
       const previousWinner = view?.state.winner;
-      const issue = await applyRecords(found.records, source, repairPending);
+      const issue = await applyRecords(
+        found.records,
+        JSON.stringify(room),
+        repairPending,
+      );
       if (
         !issue &&
         !audit &&
         previousWinner === null &&
         view.state.winner !== null
       )
-        return scan(false, true);
+        return scan({ forceAudit: true });
       return issue;
     }
 
@@ -391,7 +410,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         );
         if (issue) throw error(issue);
         if (previousWinner === null && view.state.winner !== null) {
-          const auditIssue = await scan(false, true);
+          const auditIssue = await scan({ forceAudit: true });
           if (auditIssue) throw error(auditIssue);
         }
       }
@@ -419,7 +438,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       }
     }
 
-    async function sync(action, audit) {
+    async function sync(action, audit, light) {
       if (!(await transport.checkPermission())) throw error("Permission");
       await transport.checkAvailable?.();
       local = await store.read(key);
@@ -441,7 +460,16 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         });
       }
       await initialize();
-      const issue = await scan(true, audit);
+      const issue = await scan({
+        repairPending: true,
+        forceAudit: audit,
+        light:
+          light &&
+          view &&
+          !local.pending &&
+          local.baseline?.length === view.accepted.length &&
+          local.roomSource === JSON.stringify(room),
+      });
       if (issue) throw error(issue);
       if (local.pending) {
         await flush();
@@ -484,19 +512,42 @@ WorkTimeApp.services.gameOnlineSession = (() => {
           }
         }
       }
-      await updatePresence();
+      await updatePresence(!light);
     }
 
-    function run(action, audit = false) {
+    function stopNotifications() {
+      stopWatching?.();
+      stopWatching = undefined;
+      pendingNotice = false;
+    }
+
+    function wake() {
+      if (!running || disposed || (lastError && lastError !== "Sync")) return;
+      if (busy) pendingNotice = true;
+      else void run({ light: true });
+    }
+
+    function nextPoll() {
+      const interval = game.waitingForPeer?.(view, local?.seat)
+        ? waitingPollMs
+        : idlePollMs;
+      if (lastError === "Paused") return idlePollMs;
+      if (!failures) return interval;
+      // A creation notice can precede the writer closing the event file.
+      if (lastError === "Sync" && failures < 3) return interval;
+      return Math.min(idlePollMs * failures, 5000);
+    }
+
+    function run({ action, audit = false, light = false } = {}) {
       if (disposed || !running) return Promise.resolve();
       if (action && lastError === "Paused") return Promise.resolve();
       if (busy)
-        return action || audit ? busy.then(() => run(action, audit)) : busy;
+        return action || audit ? busy.then(() => run({ action, audit })) : busy;
       clearTimeout(timer);
       if (action) publish("Busy");
       const execute = async () => {
         ensureOpen();
-        await sync(action, audit);
+        await sync(action, audit, light && !lastError);
       };
       const operation = globalThis.navigator?.locks
         ? navigator.locks.request("hworktime-online:" + roomId, execute)
@@ -506,6 +557,8 @@ WorkTimeApp.services.gameOnlineSession = (() => {
           () => {
             failures = 0;
             lastError = undefined;
+            if (running && !disposed && !stopWatching)
+              stopWatching = transport.watchRecords?.(roomId, wake);
             publish("Connected");
           },
           (failure) => {
@@ -540,13 +593,15 @@ WorkTimeApp.services.gameOnlineSession = (() => {
               "NicknameRequired",
               "NicknameTaken",
             ].includes(lastError)
-          )
-            timer = setTimeout(
-              () => run(),
-              failures && lastError !== "Paused"
-                ? Math.min(1000 * failures, 5000)
-                : (game.pollInterval?.(view?.state) ?? 1000),
-            );
+          ) {
+            if (pendingNotice && (!lastError || lastError === "Sync")) {
+              pendingNotice = false;
+              wake();
+            } else {
+              pendingNotice = false;
+              timer = setTimeout(() => run({ light: true }), nextPoll());
+            }
+          } else stopNotifications();
         });
       return busy;
     }
@@ -555,20 +610,23 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       isPeerActive,
       start(audit = false) {
         running = true;
-        return run(undefined, audit);
+        return run({ audit });
       },
       stop() {
         running = false;
         peerPulse = undefined;
         peerSeenAt = -Infinity;
+        lastPresenceCheckAt = -Infinity;
         clearTimeout(timer);
+        stopNotifications();
       },
-      syncNow: () => run(undefined, true),
-      submit: (action) => run(action),
+      syncNow: () => run({ audit: true }),
+      submit: (action) => run({ action }),
       dispose() {
         disposed = true;
         running = false;
         clearTimeout(timer);
+        stopNotifications();
       },
     };
   }
