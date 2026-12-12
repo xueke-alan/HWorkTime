@@ -599,7 +599,16 @@ export function renderGameMenu(
     dispose: view.dispose,
   };
 }
-function SessionToolbar({ title, exit }: { title?: string; exit: () => void }) {
+type TableSwitch = { table: boolean; toggle: () => void };
+function SessionToolbar({
+  title,
+  exit,
+  mode,
+}: {
+  title?: string;
+  exit: () => void;
+  mode?: TableSwitch;
+}) {
   useLanguage();
   const { t } = WorkTimeApp.i18n;
   return (
@@ -610,13 +619,21 @@ function SessionToolbar({ title, exit }: { title?: string; exit: () => void }) {
         onClick={exit}
       />
       <h2 id="gameTitle">{title && t(title)}</h2>
+      {mode && (
+        <Button
+          data-game-table={mode.table ? "local" : "online"}
+          onClick={mode.toggle}
+        >
+          {t(mode.table ? "games.table.local" : "games.gomoku.online")}
+        </Button>
+      )}
     </>
   );
 }
 export function mountGameToolbar(host: HTMLElement, exit: () => void) {
   const view = mountView(host);
-  function show(title?: string) {
-    view.render(<SessionToolbar title={title} exit={exit} />);
+  function show(title?: string, mode?: TableSwitch) {
+    view.render(<SessionToolbar title={title} exit={exit} mode={mode} />);
   }
   show();
   return { show, dispose: view.dispose };

@@ -282,11 +282,14 @@ self.WorkTimeResourceCache = function createResourceCache(
       const keepOcr = Boolean(await getOcrCacheUntil());
       const current = await entries();
       const sizes = new Map(current.map(({ index, size }) => [index, size]));
+      const incoming = new Set();
       let additional = 0;
       for (const [id, spec] of items) {
         if (spec.ocrWindow ? !keepOcr : spec.bytes > automaticLimit)
           return false;
         const index = cacheName(spec) + " " + key(id, spec);
+        if (incoming.has(index)) continue;
+        incoming.add(index);
         additional += Math.max(0, spec.bytes - (sizes.get(index) || 0));
       }
       if (!additional) return true;
@@ -299,7 +302,8 @@ self.WorkTimeResourceCache = function createResourceCache(
         current.reduce(
           (total, entry) =>
             total +
-            (reclaimable(entry, protectedKeys, background, keepOcr)
+            (!incoming.has(entry.index) &&
+            reclaimable(entry, protectedKeys, background, keepOcr)
               ? entry.size
               : 0),
           0,

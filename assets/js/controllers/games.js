@@ -643,7 +643,7 @@ WorkTimeApp.ui.createGamesController = function ({
   };
   events.listen(content, "contextmenu", preventRightClickMenu, true);
   events.listen(miniContent, "contextmenu", preventRightClickMenu, true);
-  async function prepareGame(id, nameKey) {
+  async function prepareGame(id, nameKey, table = false) {
     releaseGame();
     const token = loadGeneration;
     const current = () =>
@@ -672,7 +672,20 @@ WorkTimeApp.ui.createGamesController = function ({
       try {
         if (!entry) throw failure || Error("Game unavailable");
         abort = new window.AbortController();
-        instance = entry.create({ container: content, signal: abort.signal });
+        if (entry.rules?.includes("assets/js/games/table-room.js")) {
+          toolbarView.show(nameKey, {
+            table,
+            async toggle() {
+              if (!current() || state !== "open") return;
+              const mount = await prepareGame(id, nameKey, !table);
+              mount?.();
+            },
+          });
+        }
+        const options = { container: content, signal: abort.signal };
+        instance = table
+          ? WorkTimeApp.games.createTableRoom(id.slice(5), options)
+          : entry.create(options);
         if (!instance || typeof instance.dispose !== "function")
           throw Error("Game must return a disposable instance");
         try {

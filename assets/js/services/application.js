@@ -680,21 +680,11 @@ const WorkTimeServiceApplication = (() => {
       },
       async removeImport(id) {
         await service.hydrateImports();
-        const dates = Object.keys(state.days).filter(
-          (date) => state.days[date].oa?.importId === id,
-        );
-        const affected = new Set(dates);
-        const candidate = {
-          ...state,
-          days: Object.fromEntries(
-            Object.entries(state.days).map(([date, day]) => [
-              date,
-              affected.has(date) ? clone(day) : day,
-            ]),
-          ),
-          imports: [...state.imports],
-        };
-        const impact = C.deleteImport(candidate, id);
+        const dates = WorkTimeApp.domain.observations.datesForImport(state, id);
+        const candidate = { ...state, days: { ...state.days } };
+        for (const date of dates)
+          candidate.days[date] = { ...state.days[date] };
+        const impact = C.deleteImport(candidate, id, dates);
         for (const date of dates)
           if (!candidate.days[date]) {
             const known = [

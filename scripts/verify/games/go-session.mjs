@@ -76,6 +76,7 @@ export async function verifySession(app, context, load) {
       },
     }),
   });
+  load("assets/js/games/board-online.js");
   load("assets/js/games/go.js");
   function mount() {
     elements = [];

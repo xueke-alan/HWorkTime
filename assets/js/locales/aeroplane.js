@@ -2,6 +2,54 @@
 (() => {
   const locales = ["zh-CN", "en", "zh-TW", "zh-HK", "ko", "ja"];
   const strings = {
+    roomFull: [
+      "房间已满，请换一个房间。",
+      "Room full. Try another room.",
+      "房間已滿，請換一個房間。",
+      "房間已滿，請選擇其他房間。",
+      "방이 가득 찼습니다. 다른 방을 선택하세요.",
+      "満室です。別のルームを選んでください。",
+    ],
+    allPresent: [
+      "玩家已到齐，可以开始。",
+      "Everyone is here. Ready to start.",
+      "玩家已到齊，可以開始。",
+      "玩家已到齊，可以開始。",
+      "모두 모여 시작할 수 있습니다.",
+      "全員そろいました。開始できます。",
+    ],
+    waitingReturn: [
+      "等待其他玩家回到房间。",
+      "Waiting for the other players to return.",
+      "等待其他玩家回到房間。",
+      "等待其他玩家回到房間。",
+      "다른 플레이어가 방에 돌아오기를 기다리는 중입니다.",
+      "他のプレイヤーの復帰を待っています。",
+    ],
+    waitingPlayers: [
+      "等待玩家到齐，座位将在开局时确定。",
+      "Waiting for players. Seats are assigned when the room fills.",
+      "等待玩家到齊，座位將於開局時確定。",
+      "等待玩家到齊，座位將於開局時確定。",
+      "모든 플레이어가 모이면 자리가 정해집니다.",
+      "全員がそろうと座席が決まります。",
+    ],
+    onlinePlayers: [
+      "联机人数",
+      "Online players",
+      "連線人數",
+      "連線人數",
+      "온라인 인원",
+      "参加人数",
+    ],
+    onlineHelp: [
+      "选择同一共享目录，用房间编号加入。人齐后红方先行，空位由房主设备上的电脑补齐。请房主保持在线。",
+      "Use the same shared folder and room code. Red starts once everyone joins. The host runs the computer players in the remaining seats and needs to stay online.",
+      "選擇相同的共用資料夾，使用房間代碼加入。到齊後紅方先行，空位由房主裝置上的電腦補齊。請房主保持連線。",
+      "選擇相同的共用資料夾，用房間編號加入。人齊後紅方先行，空位由房主裝置上的電腦補齊。請房主保持連線。",
+      "같은 공유 폴더와 방 코드로 참가하세요. 모두 모이면 빨강부터 시작합니다. 방장 기기에서 빈자리를 컴퓨터로 채우므로 방장은 연결을 유지하세요.",
+      "同じ共有フォルダーとルームコードで参加します。全員そろうと赤から開始します。空席のコンピューターはホストの端末で動くため、ホストは接続を維持してください。",
+    ],
     launchPad: [
       "起飞位",
       "Launch pad",

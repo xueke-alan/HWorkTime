@@ -19,6 +19,7 @@ self.WorkTimeResourceScheduler = function createResourceScheduler(
       (manifest.features[a].prefetchPriority || 0),
   );
   let running;
+  let plans;
   let ocrCacheUntil = 0;
 
   function plan(tier, retained = false) {
@@ -89,12 +90,19 @@ self.WorkTimeResourceScheduler = function createResourceScheduler(
           deferred.delete(id);
         }
       }
+      // Page and feature changes invalidate the order. A finished download
+      // only changes which entries in that order are outstanding.
+      plans ??= {
+        retained: plan(undefined, true),
+        second: plan(2),
+        third: plan(3),
+      };
       const outstanding = (id) => !settled.has(id) && !deferred.has(id);
-      const second = plan(2).filter(outstanding);
+      const second = plans.second.filter(outstanding);
       const pending = [
-        ...plan(undefined, true).filter(outstanding),
+        ...plans.retained.filter(outstanding),
         ...(until ? scheduledOcr.filter(outstanding) : []),
-        ...(second.length ? second : plan(3).filter(outstanding)),
+        ...(second.length ? second : plans.third.filter(outstanding)),
       ];
       const limit = [...ready.values()].some((page) => !page.slow) ? 2 : 1;
       const busyHeavy = () => [...inFlight.keys()].some(heavy);
@@ -110,9 +118,18 @@ self.WorkTimeResourceScheduler = function createResourceScheduler(
   }
 
   function run() {
-    running ||= drain().finally(() => {
-      running = undefined;
-    });
+    plans = undefined;
+    running ||= (async () => {
+      try {
+        // A page can become visible after drain returns but before this
+        // continuation runs. Keep its work in the same shared promise.
+        do {
+          await drain();
+        } while (ready.size && !plans);
+      } finally {
+        running = undefined;
+      }
+    })();
     return running;
   }
 

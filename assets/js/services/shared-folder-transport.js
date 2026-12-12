@@ -435,7 +435,8 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
       let changed = false;
       for await (const name of events.keys()) {
         if (!eventFileName.test(name)) continue;
-        if (seen.size >= 512) throw error("Damaged");
+        // A private table records each guest request and its dealer response.
+        if (seen.size >= 2048) throw error("Damaged");
         const eventId = name.slice(0, -5);
         seen.add(eventId);
         const previous = cache?.get(eventId);

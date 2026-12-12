@@ -62,6 +62,44 @@ WorkTimeApp.games.register({
       actionAttribute: "data-chess-action",
       canInteract: active,
     });
+    const online = G.createBoardOnline({
+      game: G.createBoardProtocol({
+        id: "chess",
+        create: R.create,
+        maxMoves: 20000,
+        turn: (position) => (position.game.turn() === "w" ? 0 : 1),
+        // chess.js mutates the replay board. A pending submission must not.
+        legal: (position, move) =>
+          typeof move === "string" &&
+          position.game
+            .moves({ verbose: true })
+            .some((candidate) => candidate.lan === move),
+        play: (position, move) => (R.play(position, move, 1) ? position : null),
+      }),
+      signal,
+      catalog: page,
+      render,
+      active,
+      sideName: (color) => side(color === 1 ? "w" : "b"),
+      mount({ position, path }, config) {
+        cancel();
+        const offline = { match, state, focus };
+        match = { ...config, path, undosRemaining: 0 };
+        state = position;
+        focus = 52;
+        setupOpen = false;
+        selected = promotion = null;
+        render();
+        cells[focus].el.focus();
+        return () => {
+          cancel();
+          ({ match, state, focus } = offline);
+          selected = promotion = null;
+          setupOpen = true;
+        };
+      },
+      onMove: commit,
+    });
     const levels = Object.keys(R.levels);
 
     const play = node(root, "div", "chess-play");
@@ -149,6 +187,7 @@ WorkTimeApp.games.register({
     const armies = ["w", "b"].map(() => node(taken, "div", "chess-taken-row"));
     const actions = node(panel, "div", "chess-actions");
     const undo = button(actions, "undo", () => {
+      if (online.playing) return;
       const length = R.undoLength(match);
       if (length < 0) return;
       cancel();
@@ -164,8 +203,13 @@ WorkTimeApp.games.register({
       persist();
       advance();
     });
-    const restart = button(actions, "restart", () => prompt.open(restart));
+    const restart = button(
+      actions,
+      "restart",
+      () => !online.playing && prompt.open(restart),
+    );
     const settings = button(actions, "settings", () => {
+      if (online.playing) return online.back();
       cancel();
       selected = promotion = null;
       setupOpen = true;
@@ -213,6 +257,7 @@ WorkTimeApp.games.register({
       return active() && !setupOpen;
     }
     function humanTurn() {
+      if (online.playing) return online.canPlay();
       return (state.game.turn() === "w" ? 1 : 2) === match.human;
     }
     function cancel() {
@@ -289,16 +334,23 @@ WorkTimeApp.games.register({
         );
       }
     }
-    function commit(move) {
-      if (!R.play(state, move, match.human)) return false;
+    function commit(move, confirmed) {
+      if (online.playing && !confirmed) {
+        if (!online.canPlay()) return false;
+        selected = promotion = null;
+        void online.submit(move);
+        return true;
+      }
+      if (confirmed) state = confirmed;
+      else if (!R.play(state, move, match.human)) return false;
       const from = move.slice(0, 2),
         to = move.slice(2, 4);
       const castling =
         state.game.get(to).type === "k" &&
         Math.abs(from.charCodeAt(0) - to.charCodeAt(0)) === 2;
-      match.path.push(move);
+      match = { ...match, path: [...match.path, move] };
       selected = promotion = null;
-      persist();
+      if (!online.playing) persist();
       advance();
       slide(from, to);
       if (castling) {
@@ -310,6 +362,7 @@ WorkTimeApp.games.register({
     function advance() {
       if (
         available() &&
+        !online.playing &&
         state.status === "playing" &&
         !humanTurn() &&
         !failed &&
@@ -352,8 +405,8 @@ WorkTimeApp.games.register({
       warning.hidden = setupOpen || !saveFailed;
       history?.render();
       if (setupOpen) {
-        page.update({
-          title: tr("xiangqi.aiSettings"),
+        online.setup({
+          title: tr("reversi.setup"),
           categories: [{ id: "versus", label: tr("xiangqi.aiVersus") }],
           selectedCategoryId: "versus",
           notice: saveFailed ? tr("xiangqi.saveFailed") : "",
@@ -413,7 +466,7 @@ WorkTimeApp.games.register({
       const game = state.game,
         last = match.path.at(-1) ?? "";
       heading.textContent = [
-        t(match.difficulty),
+        online.playing ? online.title : t(match.difficulty),
         t(match.human === 1 ? "white" : "black"),
       ].join(" · ");
       const result =
@@ -422,14 +475,22 @@ WorkTimeApp.games.register({
           : state.reason === "mate"
             ? t("mate") +
               " · " +
-              tr(state.status === "won" ? "xiangqi.aiWon" : "xiangqi.aiLost")
-            : failed
-              ? t("error")
-              : history?.active
-                ? tr("reversi.turn", { side: side(game.turn()) })
-                : humanTurn()
-                  ? tr("xiangqi.aiTurn")
-                  : tr("gomoku.thinking");
+              (online.playing
+                ? tr("reversi.victory", {
+                    side: side(state.winner === 1 ? "w" : "b"),
+                  })
+                : tr(
+                    state.status === "won" ? "xiangqi.aiWon" : "xiangqi.aiLost",
+                  ))
+            : online.playing
+              ? online.status
+              : failed
+                ? t("error")
+                : history?.active
+                  ? tr("reversi.turn", { side: side(game.turn()) })
+                  : humanTurn()
+                    ? tr("xiangqi.aiTurn")
+                    : tr("gomoku.thinking");
       status.textContent =
         (game.isCheck() && state.status === "playing"
           ? t("check") + " · "
@@ -498,7 +559,10 @@ WorkTimeApp.games.register({
       });
       undo.disabled = R.undoLength(match) < 0;
       restart.textContent = tr("xiangqi.restart");
-      settings.textContent = tr("xiangqi.aiSettings");
+      settings.textContent = online.playing
+        ? online.backLabel
+        : tr("xiangqi.aiSettings");
+      undo.hidden = restart.hidden = online.playing;
       retry.textContent = t("retry");
       retry.hidden = !failed;
     }
@@ -511,6 +575,7 @@ WorkTimeApp.games.register({
       records: () => save.matchHistory ?? [],
       title: (record, date) => G.matchRecordTitle(id, record, date),
       onStart(record) {
+        online.stop();
         cancel();
         snapshot = { state, match, setupOpen, focus };
         match = { ...record.config, path: [] };
@@ -523,6 +588,7 @@ WorkTimeApp.games.register({
         render();
       },
       onExit() {
+        online.refresh();
         ({ state, match, setupOpen, focus } = snapshot);
         snapshot = null;
         advance();
@@ -537,6 +603,7 @@ WorkTimeApp.games.register({
     advance();
     return {
       pause() {
+        online.stop();
         paused = true;
         history.pause();
         cancel();
@@ -544,9 +611,11 @@ WorkTimeApp.games.register({
       },
       resume() {
         paused = false;
+        online.refresh();
         advance();
       },
       dispose() {
+        online.dispose();
         disposed = true;
         history.dispose();
         cancel();

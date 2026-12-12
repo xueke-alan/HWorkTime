@@ -409,6 +409,19 @@ async function verifyBatchWrites() {
     "a background model must not evict an earlier third-tier resource",
   );
   assert(await small.match("new.tar", smallResources["new.tar"]));
+  assert.equal(
+    await small.hasSpaceFor(Object.entries(smallResources).slice(1), {
+      background: false,
+    }),
+    false,
+    "a batch cannot reclaim the copy it must keep",
+  );
+  const extra = ["extra.tar", smallResources["extra.tar"]];
+  assert.equal(
+    await small.hasSpaceFor([extra, extra], { background: false }),
+    true,
+    "count each destination only once",
+  );
 
   let releaseLock;
   const queuedCaches = storage();
@@ -613,11 +626,12 @@ async function verifyScheduler() {
     history: "c",
     localModels: ["local"],
   };
-  await queue.page("hidden", { ...active, visible: false });
-  await queue.prioritize("games");
+  const hidden = queue.page("hidden", { ...active, visible: false });
+  void queue.prioritize("games");
   assert.deepEqual(started, []);
   const done = queue.page("first", active);
   void queue.page("second", active);
+  await Promise.resolve();
   await tick();
   assert.deepEqual(started, ["a", "b"], "two total downloads across both tabs");
   stop.get("a")();
@@ -655,7 +669,7 @@ async function verifyScheduler() {
     "largeGame",
   ]);
   stop.get("largeGame")();
-  await done;
+  await Promise.all([hidden, done]);
 
   const attempts = [];
   let unavailable = true;

@@ -126,7 +126,7 @@ export async function verifySession(root) {
     ),
   );
   const games = {},
-    app = { games },
+    app = { games, services: {} },
     cached = new Map(),
     calls = [];
   const bytes = new Uint8Array([13, 34, 8]),

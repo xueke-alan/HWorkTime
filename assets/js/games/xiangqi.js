@@ -114,19 +114,20 @@ WorkTimeApp.games.register({
       return element;
     }
     const root = node(container, "section", "game-xiangqi game-session");
+    function onCategoryChange(id) {
+      if (paused || signal.aborted) return;
+      if (id === "ai") switchMode(true);
+      else {
+        versus = false;
+        selectedGroup = id;
+        render();
+      }
+    }
     const catalog = WorkTimeApp.games.createLevelPicker({
       container: root,
       id: "xiangqi-level-page",
       signal,
-      onCategoryChange(id) {
-        if (paused || signal.aborted) return;
-        if (id === "ai") switchMode(true);
-        else {
-          versus = false;
-          selectedGroup = id;
-          render();
-        }
-      },
+      onCategoryChange,
       onSelectLevel(id) {
         if (!paused && !signal.aborted)
           start(
@@ -206,6 +207,7 @@ WorkTimeApp.games.register({
     const actions = node(controls, "div", "xiangqi-actions");
     const undo = button(actions, "undo", undoRound);
     const restart = button(actions, "restart", (keyboard) => {
+      if (online.playing) return;
       if (versus) {
         restartPrompt.open(restart);
         return;
@@ -240,6 +242,7 @@ WorkTimeApp.games.register({
     );
     actions.prepend(next);
     const choose = button(actions, "choose", () => {
+      if (online.playing) return online.back();
       if (versus) {
         cancelSearch();
         level = null;
@@ -283,6 +286,114 @@ WorkTimeApp.games.register({
       }
     }
 
+    const startingBoard = rules.parse(initialPosition);
+    const sideName = (side) =>
+      WorkTimeApp.i18n.t(
+        side === 1 ? "games.jungle.red" : "games.reversi.black",
+      );
+    function displayOnline(next) {
+      path = next.path;
+      position = {
+        ...next,
+        status:
+          next.winner && (next.winner === 1) !== humanRed
+            ? "lost"
+            : next.status,
+      };
+      selected = message = null;
+      render();
+    }
+    const online = WorkTimeApp.games.createBoardOnline({
+      game: WorkTimeApp.games.createBoardProtocol({
+        id: "xiangqi",
+        create: () => ({
+          board: startingBoard,
+          boards: [startingBoard],
+          path: [],
+          turn: 1,
+          status: "playing",
+        }),
+        play(state, move) {
+          if (!rules.legal(state.board, state.turn === 1, move)) return null;
+          const board = rules.apply(state.board, move),
+            path = [...state.path, move],
+            turn = 3 - state.turn;
+          const outcome = rules.result(board, turn === 1);
+          const repeat =
+            outcome === "playing" &&
+            state.boards.includes(board) &&
+            rules.repetition(startingBoard, path);
+          const winner =
+            outcome !== "playing"
+              ? state.turn
+              : repeat && repeat.loser !== null
+                ? repeat.loser
+                  ? 2
+                  : 1
+                : 0;
+          return {
+            board,
+            boards: [...state.boards, board],
+            path,
+            turn,
+            outcome: repeat?.outcome ?? outcome,
+            winner,
+            status: winner ? "won" : repeat ? "draw" : "playing",
+          };
+        },
+      }),
+      signal,
+      catalog,
+      render,
+      active: () => !paused && !replaying(),
+      sideName,
+      onOpen: () => cancelSearch(true),
+      onCategoryChange,
+      mount({ position: next }, config) {
+        const previous = {
+          versus,
+          humanRed,
+          versusInitialBoard,
+          level,
+          path,
+          position,
+          focus,
+          engineError,
+          renderedPathLength,
+        };
+        cancelSearch(true);
+        stopPresentation();
+        level = versusLevel;
+        versus = true;
+        humanRed = config.human === 1;
+        versusInitialBoard = startingBoard;
+        engineError = false;
+        focus = humanRed ? 76 : 13;
+        renderedPathLength = next.path.length;
+        displayOnline(next);
+        focusBoard();
+        return () => {
+          stopPresentation();
+          clearResult();
+          selected = message = null;
+          ({
+            versus,
+            humanRed,
+            versusInitialBoard,
+            level,
+            path,
+            position,
+            focus,
+            engineError,
+            renderedPathLength,
+          } = previous);
+        };
+      },
+      onMove(move, next) {
+        displayOnline(next);
+        if (position.status !== "playing") showResult();
+      },
+    });
     function switchMode(value) {
       cancelSearch(!value);
       stopPresentation();
@@ -335,6 +446,7 @@ WorkTimeApp.games.register({
     }
 
     async function prepareEngine() {
+      if (online.selected) return;
       const generation = searchGeneration;
       try {
         engine ??= WorkTimeApp.games.createXiangqiEngine();
@@ -454,6 +566,7 @@ WorkTimeApp.games.register({
     }
 
     async function replyVersus() {
+      if (online.selected) return;
       if (replaying()) return;
       if (restartPrompt.isOpen()) return;
       if (
@@ -720,6 +833,7 @@ WorkTimeApp.games.register({
     }
 
     function canUndo() {
+      if (online.playing) return false;
       return (
         path.length > (versus && !humanRed ? 1 : 0) &&
         (!versus || undosRemaining > 0)
@@ -744,6 +858,7 @@ WorkTimeApp.games.register({
     }
 
     function activate(square) {
+      if (online.playing && !online.canPlay()) return;
       if (versus && (thinking || !humanTurn())) return;
       if (puzzleReplyPending()) return;
       if (position.status !== "playing") return;
@@ -771,6 +886,7 @@ WorkTimeApp.games.register({
           render();
           return;
         }
+        if (online.playing) return void online.submit(move);
         path.push(move);
         versusPosition();
         render();
@@ -880,7 +996,7 @@ WorkTimeApp.games.register({
         cancelCaptureAnimations();
         captureSource = null;
         captureHistory = [];
-        catalog.update({
+        online.setup({
           selectedCategoryId: versus ? "ai" : selectedGroup,
           currentLevelId: returnLevel?.id,
           onReturn:
@@ -976,22 +1092,26 @@ WorkTimeApp.games.register({
       const checkedSquare = rules.checked(displayed, redTurn)
         ? displayed.indexOf(redTurn ? "K" : "k")
         : -1;
-      levelTitle.textContent = versus
-        ? t("aiVersus") + " · " + t("ai" + difficulty)
-        : levelLabel(level, index);
+      levelTitle.textContent = online.playing
+        ? online.title
+        : versus
+          ? t("aiVersus") + " · " + t("ai" + difficulty)
+          : levelLabel(level, index);
       fastest.hidden = false;
       WorkTimeApp.games.paintDetailNumbers(
         fastest,
-        versus
-          ? [
-              t(humanRed ? "aiRed" : "aiBlack"),
-              ...["R", "H", "C"]
-                .filter((piece) => handicaps.has(piece))
-                .map((piece) => t("aiHandicap" + piece)),
-            ].join(" · ")
-          : t("fastest", {
-              goal: t("longGoal", { number: level.goal }),
-            }),
+        online.playing
+          ? online.side
+          : versus
+            ? [
+                t(humanRed ? "aiRed" : "aiBlack"),
+                ...["R", "H", "C"]
+                  .filter((piece) => handicaps.has(piece))
+                  .map((piece) => t("aiHandicap" + piece)),
+              ].join(" · ")
+            : t("fastest", {
+                goal: t("longGoal", { number: level.goal }),
+              }),
       );
       WorkTimeApp.games.paintDetailNumbers(
         played,
@@ -999,7 +1119,8 @@ WorkTimeApp.games.register({
           played: versus ? path.length : Math.ceil(path.length / 2),
         }),
       );
-      const loading = versus && !engineReady && !engineError && !ended;
+      const loading =
+        !online.playing && versus && !engineReady && !engineError && !ended;
       status.textContent =
         versus && engineError
           ? t("aiError")
@@ -1040,6 +1161,17 @@ WorkTimeApp.games.register({
                           ? "inCheck"
                           : "turn"),
                 );
+      if (online.playing)
+        status.textContent = ended
+          ? position.status === "draw"
+            ? t("aiDrawRepetition")
+            : WorkTimeApp.i18n.t("games.reversi.victory", {
+                side: sideName(position.winner),
+              })
+          : message
+            ? t(message)
+            : online.status;
+      undo.hidden = restart.hidden = online.playing;
       thinkingIndicator.toggleAttribute(
         "data-active",
         versus ? !ended && !engineError && (loading || thinking) : blackTurn,
@@ -1087,8 +1219,11 @@ WorkTimeApp.games.register({
         versus || !won || !!presentation || index === levels.length - 1;
       if (versus) {
         choose.querySelector("span.xiangqi-action-label").textContent =
-          t("aiSettings");
-        choose.setAttribute("aria-label", t("aiSettings"));
+          online.playing ? online.backLabel : t("aiSettings");
+        choose.setAttribute(
+          "aria-label",
+          online.playing ? online.backLabel : t("aiSettings"),
+        );
       }
 
       const legal = new Set(
@@ -1137,7 +1272,13 @@ WorkTimeApp.games.register({
         cell.setAttribute("aria-pressed", String(active === square));
         cell.setAttribute(
           "aria-disabled",
-          String(ended || !!presentation || thinking || puzzleReplyPending()),
+          String(
+            (online.playing && !online.canPlay()) ||
+              ended ||
+              !!presentation ||
+              thinking ||
+              puzzleReplyPending(),
+          ),
         );
         cell.setAttribute(
           "aria-label",
@@ -1382,6 +1523,7 @@ WorkTimeApp.games.register({
       title: (record, date) =>
         WorkTimeApp.games.matchRecordTitle("game-xiangqi", record, date),
       onStart(record) {
+        online.stop();
         matchReplaySnapshot = {
           path,
           position,
@@ -1413,6 +1555,7 @@ WorkTimeApp.games.register({
         render();
       },
       onExit() {
+        online.refresh();
         ({
           path,
           position,
@@ -1475,6 +1618,7 @@ WorkTimeApp.games.register({
     replyPuzzle();
     return {
       pause() {
+        online.stop();
         history.pause();
         matchHistory.pause();
         paused = true;
@@ -1483,6 +1627,7 @@ WorkTimeApp.games.register({
       },
       resume() {
         paused = false;
+        online.refresh();
         presentation?.thought?.resume();
         if (versus) {
           prepareEngine();
@@ -1493,6 +1638,7 @@ WorkTimeApp.games.register({
         if (presentation) settle();
       },
       dispose() {
+        online.dispose();
         catalog.dispose();
         history.dispose();
         matchHistory.dispose();

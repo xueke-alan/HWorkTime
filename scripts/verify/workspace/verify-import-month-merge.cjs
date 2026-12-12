@@ -279,6 +279,10 @@ async function verifyDomainAndPersistence() {
   const input = fixture();
   const before = JSON.stringify(input);
   const groups = D.observations.mergeImportsByMonth(input.imports);
+  assert.deepEqual(plain(D.observations.datesForImport(input, "tie-b")), [
+    "2026-01-05",
+  ]);
+  assert.deepEqual(plain(D.observations.datesForImport(input, "tie-a")), []);
   assert.equal(groups.length, 2);
   assert.equal(
     JSON.stringify(input),
@@ -1665,7 +1669,7 @@ async function verifyController() {
           if (id === "sourceDialog" && !wasOpen && element("importDialog").open)
             listeners.get("importDialog:sidebar-hide")?.();
         },
-        clone: plain,
+        clone: () => assert.fail("Deletion preview must not clone all history"),
         saveFeedback(saved) {
           if (!saved) deletionSaveFailures.push(saved);
         },

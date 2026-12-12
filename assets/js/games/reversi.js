@@ -52,6 +52,35 @@ WorkTimeApp.games.register({
         !history?.active &&
         !prompt.isOpen(),
     });
+    const online = G.createBoardOnline({
+      game: G.createBoardProtocol({
+        id: "reversi",
+        create: R.create,
+        play: R.play,
+        maxMoves: 60,
+      }),
+      signal,
+      catalog,
+      sideName,
+      render,
+      active: () => !paused && !disposed && !history?.active,
+      mount({ position, path }, config) {
+        cancel();
+        const offline = { state, match, focus };
+        match = { ...config, path };
+        state = position;
+        setupOpen = false;
+        focus = state.legal[0]?.square ?? path.at(-1) ?? 19;
+        render();
+        cells[focus].cell.focus({ preventScroll: true });
+        return () => {
+          cancel();
+          ({ state, match, focus } = offline);
+          setupOpen = true;
+        };
+      },
+      onMove: makeMove,
+    });
     function button(parent, action, callback) {
       const element = node(parent, "button", "game-button");
       element.type = "button";
@@ -150,6 +179,7 @@ WorkTimeApp.games.register({
     const thinking = G.createThinkingIndicator(controls, "gomoku-thinking");
     const actions = node(controls, "div", "gomoku-actions");
     const undo = button(actions, "undo", () => {
+      if (online.playing) return;
       const length = R.undoLength(match);
       if (length < 0) return;
       cancel();
@@ -161,8 +191,11 @@ WorkTimeApp.games.register({
       persist();
       advance();
     });
-    const restart = button(actions, "restart", () => prompt.open(restart));
+    const restart = button(actions, "restart", () => {
+      if (!online.playing) prompt.open(restart);
+    });
     const settings = button(actions, "setup", () => {
+      if (online.playing) return online.back();
       cancel();
       setupOpen = true;
       difficulty = match.difficulty;
@@ -283,13 +316,18 @@ WorkTimeApp.games.register({
       }
       render();
     }
-    function makeMove(square) {
-      const next = R.play(state, square);
+    function makeMove(square, confirmed) {
+      if (online.playing && !confirmed) {
+        if (online.canPlay() && R.play(state, square))
+          void online.submit(square);
+        return;
+      }
+      const next = confirmed ?? R.play(state, square);
       if (!next) return;
       const previous = state.board;
       state = next;
       match = { ...match, path: [...match.path, square] };
-      persist();
+      if (!online.playing) persist();
       advance();
       for (const [p, { stone }] of cells.entries()) {
         if (previous[p] === state.board[p]) continue;
@@ -327,7 +365,7 @@ WorkTimeApp.games.register({
       feedback.append(warning);
       history?.render();
       if (setupOpen) {
-        catalog.update({
+        online.setup({
           title: WorkTimeApp.i18n.t("games.reversi.setup"),
           categories: [
             { id: "ai", label: shared("ai") },
@@ -380,8 +418,9 @@ WorkTimeApp.games.register({
         });
         return;
       }
-      heading.textContent =
-        match.mode === "local"
+      heading.textContent = online.playing
+        ? online.title + " · " + online.side
+        : match.mode === "local"
           ? t("local")
           : [
               shared("ai"),
@@ -397,9 +436,11 @@ WorkTimeApp.games.register({
           ? shared("draw")
           : state.winner
             ? t("victory", { side: sideName(state.winner) })
-            : task
-              ? shared("thinking")
-              : t("turn", { side: sideName(state.turn) });
+            : online.playing
+              ? online.status
+              : task
+                ? shared("thinking")
+                : t("turn", { side: sideName(state.turn) });
       status.textContent =
         (state.passed
           ? t("pass", { side: sideName(state.passed) }) + " "
@@ -408,8 +449,11 @@ WorkTimeApp.games.register({
       thinking.dataset.side = state.turn === 1 ? "black" : "white";
       actionLabels[0].textContent = shared("undo");
       actionLabels[1].textContent = shared("restart");
-      actionLabels[2].textContent = t("setup");
-      undo.disabled = R.undoLength(match) < 0;
+      actionLabels[2].textContent = online.playing
+        ? online.backLabel
+        : t("setup");
+      undo.hidden = restart.hidden = online.playing;
+      undo.disabled = online.playing || R.undoLength(match) < 0;
       board.setAttribute("aria-label", t("name"));
       board.setAttribute("aria-busy", String(!!task));
       const legal = new Set(state.legal.map((move) => move.square));
@@ -425,7 +469,9 @@ WorkTimeApp.games.register({
           String(
             !legal.has(p) ||
               !available() ||
-              (match.mode === "ai" && match.human !== state.turn),
+              (online.playing
+                ? !online.canPlay()
+                : match.mode === "ai" && match.human !== state.turn),
           ),
         );
         cell.setAttribute(
@@ -449,6 +495,7 @@ WorkTimeApp.games.register({
       records: () => save.matchHistory ?? [],
       title: (record, date) => G.matchRecordTitle(id, record, date),
       onStart(record) {
+        online.stop();
         cancel();
         snapshot = { state, match, setupOpen, focus };
         match = { ...record.config, path: [] };
@@ -463,6 +510,7 @@ WorkTimeApp.games.register({
       onExit() {
         ({ state, match, setupOpen, focus } = snapshot);
         snapshot = null;
+        online.refresh();
         advance();
       },
     });
@@ -480,16 +528,19 @@ WorkTimeApp.games.register({
     return {
       pause() {
         paused = true;
+        online.stop();
         history.pause();
         cancel();
         render();
       },
       resume() {
         paused = false;
+        online.refresh();
         advance();
       },
       dispose() {
         disposed = true;
+        online.dispose();
         history.dispose();
         cancel();
         root.remove();

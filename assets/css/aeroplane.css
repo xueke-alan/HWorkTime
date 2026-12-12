@@ -13,6 +13,7 @@
   padding: clamp(8px, 1.2vw, 16px);
   color: var(--ink);
 }
+.aero-workspace[hidden] { display: none; }
 .aero-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 226px;
@@ -117,7 +118,7 @@
 }
 .aero-player-details { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; line-height: 1.2; }
 .aero-player-details strong { font-size: 13px; white-space: nowrap; }
-.aero-player-kind { color: var(--muted); font-size: 11px; }
+.aero-player-kind { overflow-wrap: anywhere; color: var(--muted); font-size: 11px; }
 .aero-progress {
   justify-self: end;
   color: var(--muted);

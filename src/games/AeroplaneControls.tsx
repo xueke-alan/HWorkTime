@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { mountView } from "../mount-view";
 interface Seat {
   color: string;
+  name?: string;
   kind: string;
   current: boolean;
   arrived: number;
@@ -11,6 +12,7 @@ interface Seat {
 interface Props {
   seats: Seat[];
   setup: boolean;
+  online: boolean;
   startable: boolean;
   error: string;
   message: string;
@@ -49,7 +51,7 @@ export function mountAeroplaneControls(host: HTMLElement, signal: AbortSignal) {
             <span className="aero-player-dot" aria-hidden="true" />
             <div className="aero-player-details">
               <strong>{t(s.color)}</strong>
-              <span className="aero-player-kind">{t(s.kind)}</span>
+              <span className="aero-player-kind">{s.name ?? t(s.kind)}</span>
             </div>
             {p.setup ? (
               <Switch
@@ -93,7 +95,14 @@ export function mountAeroplaneControls(host: HTMLElement, signal: AbortSignal) {
         </div>
         {p.setup
           ? button("start", t("start"), !p.startable)
-          : button("restart", t("exit"))}
+          : button(
+              "restart",
+              p.online
+                ? WorkTimeApp.i18n.t("games.gomoku.onlineLobby")
+                : t("exit"),
+            )}
+        {!p.online &&
+          button("online", WorkTimeApp.i18n.t("games.gomoku.online"))}
         {p.error && (
           <div className="aero-warning" role="alert">
             {t(p.error)}

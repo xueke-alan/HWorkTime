@@ -129,8 +129,12 @@ WorkTimeApp.games.register({
     const hint = node(controls, "p", "quoridor-hint");
     hint.setAttribute("role", "status");
     const actions = node(controls, "div", "quoridor-actions");
-    const restart = button(actions, () => prompt.open(restart));
+    const restart = button(
+      actions,
+      () => !online.playing && prompt.open(restart),
+    );
     const settings = button(actions, () => {
+      if (online.playing) return online.back();
       cancel();
       draft = { ...config };
       setupOpen = true;
@@ -165,6 +169,40 @@ WorkTimeApp.games.register({
         covered = false;
         start();
       },
+    });
+    const online = G.createBoardOnline({
+      game: G.createBoardProtocol({
+        id: "quoridor",
+        create: rules.create,
+        play: (state, move) =>
+          Number.isInteger(move) ? rules.move(state, move) : null,
+        second: -1,
+      }),
+      signal,
+      catalog: page,
+      render,
+      sideName: side,
+      active: () => !paused && !history?.active,
+      mount({ position }, settings) {
+        cancel();
+        const offline = { state, config, tool, showRoutes, wallFocus };
+        state = position;
+        config = settings;
+        setupOpen = false;
+        tool = "walk";
+        showRoutes = false;
+        wallFocus = 0;
+        positionPawns();
+        render();
+        focusBoard();
+        return () => {
+          cancel();
+          ({ state, config, tool, showRoutes, wallFocus } = offline);
+          setupOpen = true;
+          positionPawns();
+        };
+      },
+      onMove: accept,
     });
     function start() {
       cancel();
@@ -205,6 +243,7 @@ WorkTimeApp.games.register({
         !signal.aborted &&
         !document.hidden &&
         !history?.active &&
+        (!online.playing || online.canPlay()) &&
         state.status === "playing"
       );
     }
@@ -234,8 +273,9 @@ WorkTimeApp.games.register({
       );
       image.src = "assets/images/gomoku/" + outcome + "-brush.png";
     }
-    function accept(action) {
-      const next = rules.move(state, action);
+    function accept(action, confirmed) {
+      if (online.playing && !confirmed) return void online.submit(action);
+      const next = confirmed ?? rules.move(state, action);
       if (!next) return;
       const previous = state;
       state = next;
@@ -244,10 +284,10 @@ WorkTimeApp.games.register({
       pending = null;
       hoveredWall = null;
       if (state.status !== "playing") {
-        archive.recordMatch(save, id, config, state.path);
+        if (!online.playing) archive.recordMatch(save, id, config, state.path);
         showResult();
       }
-      persist();
+      if (!online.playing) persist();
       render();
       schedule();
     }
@@ -529,7 +569,7 @@ WorkTimeApp.games.register({
       page.setVisible(setupOpen);
       play.hidden = setupOpen;
       if (setupOpen)
-        page.update({
+        online.setup({
           title: WorkTimeApp.i18n.t("games.reversi.setup"),
           categories: ["ai", "local"].map((id, order) => ({
             id,
@@ -597,7 +637,9 @@ WorkTimeApp.games.register({
       error.hidden = setupOpen || !failed;
       error.textContent = common("saveError");
       if (setupOpen) return;
-      title.textContent = common(config.mode);
+      title.textContent = online.playing
+        ? online.title + " · " + online.side
+        : common(config.mode);
       detail.textContent = [
         "9 × 9",
         ...(config.mode === "ai" ? [difficultyName(config.difficulty)] : []),
@@ -610,11 +652,16 @@ WorkTimeApp.games.register({
       status.textContent =
         (state.winner
           ? common("resultSide", { side: side(state.winner) })
-          : t("turn", { side: side(state.turn) })) +
+          : online.playing
+            ? online.status
+            : t("turn", { side: side(state.turn) })) +
         " · " +
         t("steps", { count: state.path.length });
       restart.textContent = common("restart");
-      settings.textContent = common("settings");
+      restart.hidden = online.playing;
+      settings.textContent = online.playing
+        ? online.backLabel
+        : common("settings");
       guideTitle.textContent = t("guide");
       guideText.textContent = t("rules");
       board.setAttribute("aria-label", t("name"));
@@ -644,6 +691,7 @@ WorkTimeApp.games.register({
         });
       },
       onStart(record) {
+        online.stop();
         cancel();
         snapshot = { config, state, setupOpen, tool, showRoutes };
         config = record.config;
@@ -664,6 +712,7 @@ WorkTimeApp.games.register({
         render();
       },
       onExit() {
+        online.refresh();
         ({ config, state, setupOpen, tool, showRoutes } = snapshot);
         positionPawns();
         snapshot = null;
@@ -686,6 +735,7 @@ WorkTimeApp.games.register({
     schedule();
     return {
       pause() {
+        online.stop();
         paused = true;
         history.pause();
         cancel();
@@ -693,6 +743,7 @@ WorkTimeApp.games.register({
       },
       resume() {
         paused = false;
+        online.refresh();
         render();
         schedule();
       },
@@ -712,6 +763,7 @@ WorkTimeApp.games.register({
         );
       },
       dispose() {
+        online.dispose();
         cancel();
         history.dispose();
         root.remove();

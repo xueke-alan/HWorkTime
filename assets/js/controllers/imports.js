@@ -379,8 +379,7 @@ WorkTimeApp.ui.secondary.imports = function (options) {
     const log = model.state.imports.find((item) => item.id === id);
     if (!log) return;
     importToDelete = log.id;
-    const previewState = actions.clone(model.state),
-      impact = C.deleteImport(previewState, log.id);
+    const affected = C.datesForImport(model.state, log.id).length;
     const description = importIndex.describe(log);
     const dates = description.acceptedDates.length
       ? description.acceptedDates
@@ -392,7 +391,7 @@ WorkTimeApp.ui.secondary.imports = function (options) {
         ? { start: dates[0], end: dates.at(-1) }
         : undefined,
       message: WorkTimeApp.i18n.t("import.deleteSummary", {
-        affected: impact.affected,
+        affected,
       }),
     };
   }

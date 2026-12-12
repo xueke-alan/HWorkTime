@@ -164,7 +164,14 @@
       "assets/vendor/mahjong/manifest.js",
       "assets/js/games/mahjong-hongzhong.js",
       "assets/js/games/mahjong-sichuan.js",
-      "assets/js/games/mahjong-rules.js"
+      "assets/js/games/mahjong-rules.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js",
+      "assets/js/games/table-rules.js",
+      "assets/js/games/table-online.js",
+      "assets/js/games/table-room.js"
     ],
     "style": "assets/css/mahjong.css",
     "localeSource": "mahjong",
@@ -253,7 +260,14 @@
     "source": "assets/js/games/twenty-four.js",
     "rules": [
       "assets/js/games/playing-card.js",
-      "assets/js/games/twenty-four-rules.js"
+      "assets/js/games/twenty-four-rules.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js",
+      "assets/js/games/table-rules.js",
+      "assets/js/games/table-online.js",
+      "assets/js/games/table-room.js"
     ],
     "style": "assets/css/twenty-four.css",
     "localeSource": "twenty-four",
@@ -647,7 +661,16 @@
       "categories": ["puzzle"]
     },
     "source": "assets/js/games/memory.js",
-    "rules": ["assets/js/games/memory-rules.js"],
+    "rules": [
+      "assets/js/games/memory-rules.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js",
+      "assets/js/games/table-rules.js",
+      "assets/js/games/table-online.js",
+      "assets/js/games/table-room.js"
+    ],
     "style": "assets/css/memory.css",
     "localeSource": "memory",
     "offline": [
@@ -742,7 +765,11 @@
     "rules": [
       "assets/data/xiangqi.js",
       "assets/js/games/xiangqi-engine.js",
-      "assets/js/games/xiangqi-rules.js"
+      "assets/js/games/xiangqi-rules.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js"
     ],
     "style": "assets/css/xiangqi.css",
     "localeSource": "xiangqi",
@@ -776,7 +803,11 @@
     "rules": [
       "assets/vendor/chess/chess.js",
       "assets/js/games/chess-engine.js",
-      "assets/js/games/chess-rules.js"
+      "assets/js/games/chess-rules.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js"
     ],
     "style": "assets/css/chess.css",
     "localeSource": "chess",
@@ -854,7 +885,11 @@
     "rules": [
       "assets/js/games/go-rules.js",
       "assets/vendor/katago/manifest.js",
-      "assets/js/games/go-engine.js"
+      "assets/js/games/go-engine.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js"
     ],
     "style": "assets/css/go.css",
     "localeSource": "go",
@@ -905,7 +940,11 @@
     "rules": [
       "assets/js/games/draughts-rules.js",
       "assets/data/draughts.js",
-      "assets/js/games/draughts-engine.js"
+      "assets/js/games/draughts-engine.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js"
     ],
     "style": "assets/css/draughts.css",
     "localeSource": "draughts",
@@ -940,7 +979,11 @@
     "source": "assets/js/games/chinese-checkers.js",
     "rules": [
       "assets/js/games/chinese-checkers-rules.js",
-      "assets/js/games/chinese-checkers-ai.js"
+      "assets/js/games/chinese-checkers-ai.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js"
     ],
     "style": "assets/css/gomoku.css",
     "localeSource": "chinese-checkers",
@@ -974,7 +1017,14 @@
       "categories": ["chess"]
     },
     "source": "assets/js/games/junqi.js",
-    "rules": ["assets/js/games/junqi-rules.js", "assets/js/games/junqi-ai.js"],
+    "rules": [
+      "assets/js/games/junqi-rules.js",
+      "assets/js/games/junqi-ai.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js"
+    ],
     "style": "assets/css/gomoku.css",
     "localeSource": "junqi",
     "offline": [
@@ -1003,7 +1053,11 @@
     "source": "assets/js/games/reversi.js",
     "rules": [
       "assets/js/games/reversi-rules.js",
-      "assets/js/games/reversi-ai.js"
+      "assets/js/games/reversi-ai.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js"
     ],
     "style": "assets/css/gomoku.css",
     "localeSource": "reversi",
@@ -1037,7 +1091,11 @@
     "source": "assets/js/games/connect-four.js",
     "rules": [
       "assets/js/games/connect-four-rules.js",
-      "assets/js/games/connect-four-ai.js"
+      "assets/js/games/connect-four-ai.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js"
     ],
     "style": "assets/css/gomoku.css",
     "localeSource": "connect-four",
@@ -1153,7 +1211,11 @@
     "rules": [
       "assets/js/games/jungle-art.js",
       "assets/js/games/jungle-engine.js",
-      "assets/js/games/jungle-rules.js"
+      "assets/js/games/jungle-rules.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js"
     ],
     "style": "assets/css/jungle.css",
     "localeSource": "jungle",
@@ -1198,7 +1260,11 @@
     "source": "assets/js/games/ultimate-ttt.js",
     "rules": [
       "assets/js/games/ultimate-ttt-engine.js",
-      "assets/js/games/ultimate-ttt-rules.js"
+      "assets/js/games/ultimate-ttt-rules.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js"
     ],
     "style": "assets/css/ultimate-ttt.css",
     "localeSource": "ultimate-ttt",
@@ -1243,7 +1309,11 @@
     "source": "assets/js/games/dots-and-boxes.js",
     "rules": [
       "assets/js/games/dots-and-boxes-rules.js",
-      "assets/js/games/dots-and-boxes-ai.js"
+      "assets/js/games/dots-and-boxes-ai.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js"
     ],
     "style": "assets/css/dots-and-boxes.css",
     "localeSource": "dots-and-boxes",
@@ -1266,7 +1336,11 @@
     "source": "assets/js/games/quoridor.js",
     "rules": [
       "assets/js/games/quoridor-rules.js",
-      "assets/js/games/quoridor-ai.js"
+      "assets/js/games/quoridor-ai.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js"
     ],
     "style": "assets/css/quoridor.css",
     "localeSource": "quoridor",
@@ -1295,7 +1369,14 @@
       "assets/js/games/uno-ai.js",
       "assets/js/games/uno-model.js",
       "assets/js/games/uno-view.js",
-      "assets/js/games/uno-ranking.js"
+      "assets/js/games/uno-ranking.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js",
+      "assets/js/games/table-rules.js",
+      "assets/js/games/table-online.js",
+      "assets/js/games/table-room.js"
     ],
     "style": "assets/css/uno.css",
     "localeSource": "uno",
@@ -1320,7 +1401,14 @@
       "assets/js/games/uno-ranking.js",
       "assets/js/games/poker-rules.js",
       "assets/js/games/poker-ai.js",
-      "assets/js/games/poker-table.js"
+      "assets/js/games/poker-table.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js",
+      "assets/js/games/table-rules.js",
+      "assets/js/games/table-online.js",
+      "assets/js/games/table-room.js"
     ],
     "style": "assets/css/poker.css",
     "localeSource": "poker",
@@ -1345,7 +1433,14 @@
       "assets/js/games/uno-ranking.js",
       "assets/js/games/poker-rules.js",
       "assets/js/games/poker-ai.js",
-      "assets/js/games/poker-table.js"
+      "assets/js/games/poker-table.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js",
+      "assets/js/games/table-rules.js",
+      "assets/js/games/table-online.js",
+      "assets/js/games/table-room.js"
     ],
     "style": "assets/css/poker.css",
     "localeSource": "poker",
@@ -1393,7 +1488,14 @@
       "assets/js/games/rummikub-rules.js",
       "assets/js/games/rummikub-ai.js",
       "assets/js/games/rummikub-engine.js",
-      "assets/js/games/rummikub-grid.js"
+      "assets/js/games/rummikub-grid.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js",
+      "assets/js/games/table-rules.js",
+      "assets/js/games/table-online.js",
+      "assets/js/games/table-room.js"
     ],
     "style": "assets/css/rummikub.css",
     "localeSource": "rummikub",
@@ -1416,7 +1518,11 @@
     "rules": [
       "assets/js/games/dice3d.js",
       "assets/js/games/aeroplane-rules.js",
-      "assets/js/games/aeroplane-ai.js"
+      "assets/js/games/aeroplane-ai.js",
+      "assets/js/services/shared-folder-transport.js",
+      "assets/js/services/game-online-session.js",
+      "assets/js/games/online-lobby.js",
+      "assets/js/games/board-online.js"
     ],
     "style": "assets/css/aeroplane.css",
     "localeSource": "aeroplane",

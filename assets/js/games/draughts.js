@@ -69,19 +69,60 @@ WorkTimeApp.games.register({
       return e;
     }
     const root = node(container, "section", "game-draughts game-session");
+    function onCategoryChange(key) {
+      if (!paused && !signal.aborted) {
+        category = key;
+        render();
+      }
+    }
     const catalog = G.createLevelPicker({
       container: root,
       id: "draughts-setup",
       signal,
-      onCategoryChange(key) {
-        if (!paused && !signal.aborted) {
-          category = key;
-          render();
-        }
-      },
+      onCategoryChange,
       onSelectLevel(id) {
         if (!paused && !signal.aborted)
           startPuzzle(bank.find((entry) => entry.id === id));
+      },
+    });
+    const online = G.createBoardOnline({
+      game: G.createBoardProtocol({
+        id: "draughts",
+        create: () => R.initial(),
+        play: R.play,
+        second: -1,
+      }),
+      signal,
+      catalog,
+      render,
+      sideName: side,
+      active: () => !paused && !disposed && !history?.active,
+      onCategoryChange,
+      mount({ position, path }, config) {
+        stop();
+        const offline = { match, state, level, focus, notice };
+        match = { ...config, path };
+        state = position;
+        level = null;
+        route = [];
+        notice = "";
+        focus = state.legal[0]?.path[0] ?? 32;
+        setupOpen = false;
+        render();
+        cells[focus].cell.focus();
+        return () => {
+          stop();
+          ({ match, state, level, focus, notice } = offline);
+          route = [];
+          setupOpen = true;
+        };
+      },
+      onMove(path, next) {
+        state = next;
+        match = { ...match, path: [...match.path, path] };
+        route = [];
+        notice = "";
+        render();
       },
     });
     const play = node(root, "div", "draughts-play"),
@@ -154,6 +195,7 @@ WorkTimeApp.games.register({
         render();
         return;
       }
+      if (online.playing) return;
       const n = level ? 0 : R.undoLength(match);
       if (n < 0) return;
       stop();
@@ -168,8 +210,13 @@ WorkTimeApp.games.register({
       persist();
       advance();
     });
-    const restart = button(actions, "restart", () => prompt.open(restart));
+    const restart = button(
+      actions,
+      "restart",
+      () => !online.playing && prompt.open(restart),
+    );
     const settings = button(actions, "setup", () => {
+      if (online.playing) return online.back();
       stop();
       route = [];
       setupOpen = true;
@@ -212,6 +259,7 @@ WorkTimeApp.games.register({
     function canPlay() {
       return (
         active() &&
+        (!online.playing || online.canPlay()) &&
         state?.status === "playing" &&
         (level
           ? !save.puzzlePath?.length
@@ -282,6 +330,11 @@ WorkTimeApp.games.register({
         .join(" · ");
     }
     function commit(path) {
+      if (online.playing) {
+        route = [];
+        void online.submit(path);
+        return;
+      }
       const updated = R.play(state, path);
       if (!updated) return;
       route = [];
@@ -362,7 +415,7 @@ WorkTimeApp.games.register({
           match &&
           match.mode === category &&
           R.restoreMatch(match)?.status === "playing";
-        catalog.update({
+        online.setup({
           title: disc("setup"),
           selectedCategoryId: category,
           currentLevelId: level?.id,
@@ -466,11 +519,13 @@ WorkTimeApp.games.register({
         puzzleDone =
           level &&
           (replaying ? snapshot.frame.length : save.puzzlePath?.length);
-      heading.textContent = level
-        ? t("practice") + " · " + level.id.slice(1)
-        : match.mode === "local"
-          ? disc("local")
-          : common("ai") + " · " + common("ai" + match.difficulty);
+      heading.textContent = online.playing
+        ? online.title + " · " + online.side
+        : level
+          ? t("practice") + " · " + level.id.slice(1)
+          : match.mode === "local"
+            ? disc("local")
+            : common("ai") + " · " + common("ai" + match.difficulty);
       goal.hidden = !level;
       goal.textContent = level ? goalText(level) : "";
       const count = state.legal[0]?.taken.length;
@@ -489,7 +544,9 @@ WorkTimeApp.games.register({
                   : route.length > 1
                     ? t("nextJump")
                     : [
-                        disc("turn", { side: side(state.turn) }),
+                        online.playing
+                          ? online.status
+                          : disc("turn", { side: side(state.turn) }),
                         count ? t("compulsory", { n: count }) : "",
                       ]
                         .filter(Boolean)
@@ -500,7 +557,9 @@ WorkTimeApp.games.register({
       undo.disabled =
         !route.length && (level ? !puzzleDone : R.undoLength(match) < 0);
       restart.textContent = common("restart");
-      settings.textContent = disc("setup");
+      settings.textContent = online.playing ? online.backLabel : disc("setup");
+      restart.hidden = online.playing;
+      undo.hidden = online.playing && !route.length;
       retry.hidden = !failed;
       retry.textContent = t("retry");
       next.hidden = !puzzleDone || bank.indexOf(level) === bank.length - 1;
@@ -569,6 +628,7 @@ WorkTimeApp.games.register({
           ? [date, t("practice"), record.id.slice(1)].join(" · ")
           : G.matchRecordTitle(id, record, date),
       onStart(record) {
+        online.stop();
         stop();
         snapshot = { match, level, state, setupOpen, focus, notice, frame: [] };
         notice = "";
@@ -584,6 +644,7 @@ WorkTimeApp.games.register({
         render();
       },
       onExit() {
+        online.refresh();
         ({ match, level, state, setupOpen, focus, notice } = snapshot);
         snapshot = null;
         advance();
@@ -605,6 +666,7 @@ WorkTimeApp.games.register({
     advance();
     return {
       pause() {
+        online.stop();
         paused = true;
         route = [];
         stop();
@@ -613,9 +675,11 @@ WorkTimeApp.games.register({
       },
       resume() {
         paused = false;
+        online.refresh();
         advance();
       },
       dispose() {
+        online.dispose();
         catalog.dispose();
         disposed = true;
         stop();

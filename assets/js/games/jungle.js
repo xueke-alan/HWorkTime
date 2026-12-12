@@ -74,6 +74,60 @@ WorkTimeApp.games.register({
       returnControlId: "continue",
       canInteract: () => !paused && !signal.aborted && !matchHistory?.active,
     });
+    const online = G.createBoardOnline({
+      game: G.createBoardProtocol({
+        id: "jungle",
+        second: -1,
+        create: rules.create,
+        maxMoves: 4096,
+        play: (position, move) =>
+          Array.isArray(move) && move.length === 2
+            ? rules.move(position, move[0], move[1])
+            : null,
+      }),
+      signal,
+      catalog,
+      render,
+      active: () => !paused && !matchHistory?.active,
+      sideName: (player) => t(player === 1 ? "red" : "blue"),
+      mount({ position }, settings) {
+        cancel();
+        const offline = {
+          state,
+          options,
+          focus,
+          engineError,
+          announcedTiers,
+          dismissedResult,
+        };
+        options = settings;
+        state = position;
+        setupOpen = false;
+        engineError = false;
+        announcedTiers = [];
+        selected = -1;
+        dismissedResult = "";
+        focus = displaySquare(settings.human === 1 ? 42 : 20);
+        render();
+        cells[focus].focus({ preventScroll: true });
+        return () => {
+          cancel();
+          ({
+            state,
+            options,
+            focus,
+            engineError,
+            announcedTiers,
+            dismissedResult,
+          } = offline);
+          setupOpen = true;
+          selected = -1;
+        };
+      },
+      onMove(move, next) {
+        accept(next);
+      },
+    });
     const buttons = [];
     function button(parent, action, label, callback) {
       const el = node(parent, "button", "game-button");
@@ -232,6 +286,7 @@ WorkTimeApp.games.register({
     rotateIcon.innerHTML =
       '<g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="9" width="9" height="12" rx="1.5"/><path d="M5 5a8 8 0 0 1 14 5m0-6v6h-5"/></g>';
     const undo = button(actions, "undo", "undo", () => {
+      if (online.playing) return;
       cancel();
       let count = state.path.length - 1;
       if (options.mode === "ai")
@@ -242,10 +297,14 @@ WorkTimeApp.games.register({
       render();
       scheduleAI();
     });
-    const restart = button(actions, "restart", "restart", () =>
-      prompt.open(restart),
+    const restart = button(
+      actions,
+      "restart",
+      "restart",
+      () => !online.playing && prompt.open(restart),
     );
     const settings = button(actions, "settings", "settings", () => {
+      if (online.playing) return online.back();
       cancel();
       draft = { ...options };
       setupOpen = true;
@@ -409,10 +468,11 @@ WorkTimeApp.games.register({
       const p = landscape
         ? (8 - (display % 9)) * 7 + Math.floor(display / 9)
         : display;
-      return options.mode === "ai" && options.human === -1 ? 62 - p : p;
+      return options.mode !== "local" && options.human === -1 ? 62 - p : p;
     }
     function displaySquare(p) {
-      const base = options.mode === "ai" && options.human === -1 ? 62 - p : p;
+      const base =
+        options.mode !== "local" && options.human === -1 ? 62 - p : p;
       return landscape ? (base % 7) * 9 + 8 - Math.floor(base / 7) : base;
     }
     function resize(size) {
@@ -616,6 +676,7 @@ WorkTimeApp.games.register({
     function attempt(p) {
       if (
         !playable() ||
+        (online.playing && !online.canPlay()) ||
         moving ||
         thinking ||
         state.status !== "playing" ||
@@ -628,7 +689,8 @@ WorkTimeApp.games.register({
         return;
       }
       const next = selected < 0 ? null : rules.move(state, selected, p);
-      if (next) accept(next);
+      if (next && online.playing) void online.submit([selected, p]);
+      else if (next) accept(next);
     }
     function accept(next) {
       if (matchHistory?.active) return;
@@ -657,10 +719,10 @@ WorkTimeApp.games.register({
           ]),
         ];
       }
-      if (state.status === "won")
+      if (!online.playing && state.status === "won")
         archive.recordMatch(matchSave, "game-jungle", options, state.path);
       selected = -1;
-      announcedTiers = persist();
+      announcedTiers = online.playing ? [] : persist();
       render();
       const finish = () => {
         if (state.status === "won" && options.mode === "local")
@@ -773,7 +835,7 @@ WorkTimeApp.games.register({
       root.dataset.rulesOpen = String(rulesOpen);
       if (setupOpen && !rulesOpen) {
         const ai = draft.mode === "ai";
-        catalog.update({
+        online.setup({
           title: t("settings"),
           categories: ["ai", "local"].map((id) => ({
             id,
@@ -841,9 +903,11 @@ WorkTimeApp.games.register({
         [restart, "restart", "restart-alt"],
         [settings, "settings", "grid-4x4"],
       ]) {
+        const caption =
+          online.playing && control === settings ? online.backLabel : t(label);
         control.replaceChildren(G.createIcon(icon));
-        node(control, "span", "jungle-action-label").textContent = t(label);
-        control.setAttribute("aria-label", t(label));
+        node(control, "span", "jungle-action-label").textContent = caption;
+        control.setAttribute("aria-label", caption);
       }
       rotate.replaceChildren(
         rotateIcon,
@@ -855,9 +919,11 @@ WorkTimeApp.games.register({
       rotate.disabled = rotating;
       engineFailure.hidden = !engineError;
       engineFailureText.textContent = t("engineError");
-      matchTitle.textContent = t(options.mode);
-      matchDetail.textContent =
-        options.mode === "ai"
+      undo.hidden = restart.hidden = online.playing;
+      matchTitle.textContent = online.playing ? online.title : t(options.mode);
+      matchDetail.textContent = online.playing
+        ? online.side
+        : options.mode === "ai"
           ? t(options.difficulty) +
             " · " +
             t(options.human === 1 ? "first" : "second")
@@ -872,6 +938,7 @@ WorkTimeApp.games.register({
               : thinking
                 ? t("thinking")
                 : t("turn", { side: t(state.turn === 1 ? "red" : "blue") });
+      if (online.playing && online.status) status.textContent = online.status;
       status.dataset.thinking = String(thinking);
       const statusSide =
         state.status === "won"
@@ -895,7 +962,7 @@ WorkTimeApp.games.register({
       renderResult();
       undo.disabled =
         state.path.length <=
-        (options.mode === "ai" && options.human === -1 ? 1 : 0);
+        (options.mode !== "local" && options.human === -1 ? 1 : 0);
       guideHeading.textContent = t("strength");
       strength.setAttribute("aria-label", t("strength"));
       rulesButton.dataset.hintText = t("rulesTitle");
@@ -915,7 +982,7 @@ WorkTimeApp.games.register({
       });
       error.hidden = !failed || setupOpen || rulesOpen;
       error.textContent = t("saveError");
-      const flipped = options.mode === "ai" && options.human === -1;
+      const flipped = options.mode !== "local" && options.human === -1;
       root.dataset.orientation = landscape ? "landscape" : "portrait";
       board.style.setProperty("--jungle-columns", landscape ? "9" : "7");
       board.style.setProperty("--jungle-rows", landscape ? "7" : "9");
@@ -998,6 +1065,7 @@ WorkTimeApp.games.register({
           "aria-disabled",
           String(
             thinking ||
+              (online.playing && !online.canPlay()) ||
               moving ||
               rotating ||
               covered ||
@@ -1062,7 +1130,7 @@ WorkTimeApp.games.register({
         result.hidden = true;
         return;
       }
-      const terminal = options.mode === "ai" && state.status !== "playing";
+      const terminal = options.mode !== "local" && state.status !== "playing";
       if (!terminal) dismissedResult = "";
       result.hidden =
         !terminal ||
@@ -1115,11 +1183,21 @@ WorkTimeApp.games.register({
                   }),
                 )
                 .join(" · ")
-            : t("resultNote" + kind),
+            : online.playing
+              ? status.textContent
+              : t("resultNote" + kind),
         artwork: resultArtwork,
         actions: [
           { id: "result-review", label: t("reviewBoard"), run: reviewResult },
-          { id: "result-restart", label: t("playAgain"), run: restartResult },
+          ...(online.playing
+            ? []
+            : [
+                {
+                  id: "result-restart",
+                  label: t("playAgain"),
+                  run: restartResult,
+                },
+              ]),
         ],
       });
     }
@@ -1144,6 +1222,7 @@ WorkTimeApp.games.register({
       records: () => matchSave.matchHistory ?? [],
       title: (record, date) => G.matchRecordTitle("game-jungle", record, date),
       onStart(record) {
+        online.stop();
         replaySnapshot = {
           options,
           state,
@@ -1165,6 +1244,7 @@ WorkTimeApp.games.register({
         resize(available);
       },
       onExit() {
+        online.refresh();
         ({
           options,
           state,
@@ -1186,16 +1266,19 @@ WorkTimeApp.games.register({
       pause() {
         matchHistory.pause();
         paused = true;
+        online.stop();
         cancel();
         render();
       },
       resume() {
         paused = false;
+        online.refresh();
         render();
         scheduleAI();
       },
       resize,
       dispose() {
+        online.dispose();
         matchHistory.dispose();
         cancel();
         celebration.dispose();

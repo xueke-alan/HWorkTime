@@ -96,6 +96,61 @@ WorkTimeApp.games.register({
       canInteract: () =>
         !paused && !disposed && !covered && !matchHistory?.active,
     });
+    function chainField() {
+      return {
+        id: "chain",
+        kind: "checkbox",
+        label: t("chain"),
+        description: t("chainRules"),
+        controlAttribute: "data-uttt-option",
+        value: draft.chain,
+        onChange(value) {
+          draft.chain = value;
+          render();
+        },
+      };
+    }
+    const online = G.createBoardOnline({
+      game: G.createBoardProtocol({
+        id: "ultimate-ttt",
+        second: -1,
+        create: ({ chain }) => R.create(chain),
+        play: R.move,
+        maxMoves: 810,
+        validConfig: (config) =>
+          Object.keys(config).length === 1 && typeof config.chain === "boolean",
+      }),
+      signal,
+      catalog,
+      render,
+      active: () => !paused && !matchHistory?.active && !disposed,
+      sideName: (player) => (player === 1 ? "X" : "O"),
+      getConfig: () => ({ chain: draft.chain }),
+      ruleName: ({ chain }) => t(chain ? "chain" : "classic"),
+      fields: () => [chainField()],
+      onOpen: cancel,
+      mount({ position }, settings) {
+        cancel();
+        const offline = { state, options, focus, engineError, announcedTiers };
+        options = settings;
+        state = position;
+        setupOpen = false;
+        engineError = false;
+        announcedTiers = [];
+        focus = R.legal(state)[0] ?? 0;
+        render();
+        cells[focus].focus({ preventScroll: true });
+        return () => {
+          cancel();
+          ({ state, options, focus, engineError, announcedTiers } = offline);
+          setupOpen = true;
+          resultLayer.hidden = true;
+        };
+      },
+      onMove(move, next) {
+        accept(next);
+      },
+    });
     const buttons = [];
     function button(parent, action, key, callback) {
       const el = node(parent, "button", "game-button");
@@ -166,7 +221,8 @@ WorkTimeApp.games.register({
           )
             return;
           const next = R.move(state, p);
-          if (next) accept(next);
+          if (next && online.playing) void online.submit(p);
+          else if (next) accept(next);
         },
         { signal },
       );
@@ -245,15 +301,19 @@ WorkTimeApp.games.register({
               cells[focus].focus({ preventScroll: true });
             },
           },
-          {
-            id: "result-restart",
-            label: t("restart"),
-            run: () => {
-              if (paused || disposed) return;
-              restartMatch();
-              cells[focus].focus({ preventScroll: true });
-            },
-          },
+          ...(online.playing
+            ? []
+            : [
+                {
+                  id: "result-restart",
+                  label: t("restart"),
+                  run: () => {
+                    if (paused || disposed) return;
+                    restartMatch();
+                    cells[focus].focus({ preventScroll: true });
+                  },
+                },
+              ]),
         ],
       });
     }
@@ -289,6 +349,7 @@ WorkTimeApp.games.register({
     });
     const actions = node(controls, "div", "uttt-actions");
     const undo = button(actions, "undo", "undo", () => {
+      if (online.playing) return;
       resultLayer.hidden = true;
       cancel();
       engineError = false;
@@ -301,11 +362,15 @@ WorkTimeApp.games.register({
       render();
       advanceTurn();
     });
-    const restart = button(actions, "restart", "restart", () =>
-      prompt.open(restart),
+    const restart = button(
+      actions,
+      "restart",
+      "restart",
+      () => !online.playing && prompt.open(restart),
     );
     const settings = button(actions, "settings", "settings", () => {
       resultLayer.hidden = true;
+      if (online.playing) return online.back();
       cancel();
       draft = { ...options };
       setupOpen = true;
@@ -382,6 +447,7 @@ WorkTimeApp.games.register({
         !paused &&
         !covered &&
         !setupOpen &&
+        (!online.playing || online.canPlay()) &&
         !document.hidden &&
         state.status === "playing"
       );
@@ -410,7 +476,14 @@ WorkTimeApp.games.register({
       root.querySelectorAll(".uttt-ghost").forEach((el) => el.remove());
     }
     function warm() {
-      if (disposed || paused || document.hidden || draft.mode !== "ai") return;
+      if (
+        online.selected ||
+        disposed ||
+        paused ||
+        document.hidden ||
+        draft.mode !== "ai"
+      )
+        return;
       engine ||= G.createUltimateTttEngine();
       const current = engine;
       current.load().catch(() => {
@@ -454,14 +527,14 @@ WorkTimeApp.games.register({
           ]),
         ];
       }
-      if (state.status === "won")
+      if (!online.playing && state.status === "won")
         archive.recordMatch(
           matchSave,
           "game-ultimate-ttt",
           options,
           state.path,
         );
-      announcedTiers = persist();
+      announcedTiers = online.playing ? [] : persist();
       if (state.status !== "playing") showResult();
       render();
       if (!resultLayer.hidden && board.contains(document.activeElement))
@@ -485,7 +558,7 @@ WorkTimeApp.games.register({
       advanceTurn();
     }
     function advanceTurn() {
-      if (!playable()) return;
+      if (!playable() || online.playing) return;
       if (!continuedAt && checkedState !== state) {
         checkedState = state;
         lockedWinner = R.lockedResult(state);
@@ -533,7 +606,7 @@ WorkTimeApp.games.register({
       play.hidden = setupOpen;
       if (setupOpen) {
         const ai = draft.mode === "ai";
-        catalog.update({
+        online.setup({
           title: WorkTimeApp.i18n.t("games.reversi.setup"),
           categories: ["ai", "local"].map((id) => ({
             id,
@@ -581,18 +654,7 @@ WorkTimeApp.games.register({
                       },
                     ]
                   : []),
-                {
-                  id: "chain",
-                  kind: "checkbox",
-                  label: t("chain"),
-                  description: t("chainRules"),
-                  controlAttribute: "data-uttt-option",
-                  value: draft.chain,
-                  onChange(value) {
-                    draft.chain = value;
-                    render();
-                  },
-                },
+                chainField(),
               ],
               actionLabel: ai ? t("side") : undefined,
               actions: (ai ? [1, -1] : [0]).map((human) => ({
@@ -618,13 +680,20 @@ WorkTimeApp.games.register({
         [restart, "restart", "restart-alt"],
         [settings, "settings", "grid-4x4"],
       ]) {
+        const caption =
+          online.playing && el === settings ? online.backLabel : t(key);
         el.replaceChildren(G.createIcon(icon));
-        node(el, "span").textContent = t(key);
-        el.setAttribute("aria-label", t(key));
+        node(el, "span").textContent = caption;
+        el.setAttribute("aria-label", caption);
       }
-      matchTitle.textContent = t(options.mode);
+      undo.hidden = restart.hidden = online.playing;
+      matchTitle.textContent = online.playing ? online.title : t(options.mode);
       detail.textContent = [
-        options.mode === "ai" ? t(options.difficulty) : "",
+        online.playing
+          ? online.side
+          : options.mode === "ai"
+            ? t(options.difficulty)
+            : "",
         options.chain ? t("chain") : t("classic"),
       ]
         .filter(Boolean)
@@ -646,6 +715,7 @@ WorkTimeApp.games.register({
               : thinking
                 ? t("thinking")
                 : t("turn", { side: state.turn === 1 ? "X" : "O" });
+      if (online.playing && online.status) status.textContent = online.status;
       status.dataset.thinking = String(thinking);
       if (!resultLayer.hidden) renderOutcome(resultLayer.dataset.mark);
       thinkingIndicator.toggleAttribute(
@@ -784,6 +854,7 @@ WorkTimeApp.games.register({
       title: (record, date) =>
         G.matchRecordTitle("game-ultimate-ttt", record, date),
       onStart(record) {
+        online.stop();
         replaySnapshot = {
           options,
           state,
@@ -803,6 +874,7 @@ WorkTimeApp.games.register({
         render();
       },
       onExit() {
+        online.refresh();
         ({ options, state, active, setupOpen, focus } = replaySnapshot);
         resultLayer.hidden = replaySnapshot.resultHidden;
         replaySnapshot = null;
@@ -818,11 +890,13 @@ WorkTimeApp.games.register({
       pause() {
         matchHistory.pause();
         paused = true;
+        online.stop();
         cancel();
         render();
       },
       resume() {
         paused = false;
+        online.refresh();
         render();
         if (setupOpen) warm();
         else advanceTurn();
@@ -842,6 +916,7 @@ WorkTimeApp.games.register({
         );
       },
       dispose() {
+        online.dispose();
         matchHistory.dispose();
         disposed = true;
         cancel();

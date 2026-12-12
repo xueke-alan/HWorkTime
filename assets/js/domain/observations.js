@@ -296,20 +296,28 @@ const WorkTimeDomainObservations = (() => {
   function importRecords(log) {
     return log.records;
   }
-  function deleteImport(state, id) {
+  function datesForImport(state, id) {
+    return Object.keys(state.days).filter(
+      (date) => state.days[date].oa?.importId === id,
+    );
+  }
+  function deleteImport(state, id, dates = datesForImport(state, id)) {
     if (!state.imports.some((log) => log.id === id))
       return { removed: false, affected: 0, restored: 0, cleared: 0 };
-    const remaining = state.imports.filter((log) => log.id !== id),
-      rebuilt = {};
-    for (const log of remaining)
-      for (const record of importRecords(log)) {
-        const result = mergeObservation(rebuilt[record.date], record);
-        if (result.record !== rebuilt[record.date])
-          rebuilt[record.date] = { ...result.record, importId: log.id };
-      }
+    const remaining = state.imports.filter((log) => log.id !== id);
+    const affected = new Set(dates);
+    const rebuilt = {};
+    if (affected.size)
+      for (const log of remaining)
+        for (const record of importRecords(log)) {
+          if (!affected.has(record.date)) continue;
+          const result = mergeObservation(rebuilt[record.date], record);
+          if (result.record !== rebuilt[record.date])
+            rebuilt[record.date] = { ...result.record, importId: log.id };
+        }
     const result = { removed: true, affected: 0, restored: 0, cleared: 0 };
-    for (const [date, day] of Object.entries(state.days)) {
-      if (!day.oa || day.oa.importId !== id) continue;
+    for (const date of affected) {
+      const day = state.days[date];
       result.affected++;
       if (rebuilt[date]) {
         day.oa = rebuilt[date];
@@ -344,6 +352,7 @@ const WorkTimeDomainObservations = (() => {
     mergeObservation,
     applyObservation,
     importRecords,
+    datesForImport,
     deleteImport,
   };
 })();

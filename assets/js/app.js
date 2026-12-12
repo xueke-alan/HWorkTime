@@ -703,7 +703,7 @@ WorkTimeApp.services.bootstrap.run(
           "saveOAUrl",
         ],
         {
-          deleteImport: D.observations.deleteImport,
+          datesForImport: D.observations.datesForImport,
           calendarInfo: D.calendar.calendarInfo,
           monthBounds: D.time.monthBounds,
           localDate: D.time.localDate,

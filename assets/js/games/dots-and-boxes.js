@@ -78,6 +78,59 @@ WorkTimeApp.games.register({
       canInteract: () =>
         !paused && !signal.aborted && !history?.active && !prompt.isOpen(),
     });
+    function sizeField() {
+      return {
+        id: "size",
+        label: t("size"),
+        value: draft.size,
+        options: [3, 4, 5].map((value) => ({
+          value,
+          label: dimensions(value),
+        })),
+        onChange(value) {
+          draft.size = value;
+          render();
+        },
+      };
+    }
+    const online = G.createBoardOnline({
+      game: G.createBoardProtocol({
+        id: "dots-and-boxes",
+        second: -1,
+        create: ({ size }) => rules.create(size),
+        play: rules.move,
+        maxMoves: 60,
+        validConfig: (config) =>
+          Object.keys(config).length === 1 && [3, 4, 5].includes(config.size),
+      }),
+      signal,
+      catalog: page,
+      render,
+      active: () => !paused && !history?.active,
+      sideName: side,
+      getConfig: () => ({ size: draft.size }),
+      ruleName: ({ size }) => dimensions(size),
+      fields: () => [sizeField()],
+      mount({ position }, settings) {
+        cancel();
+        const offline = { state, config, focus };
+        config = settings;
+        state = position;
+        setupOpen = false;
+        focus = 0;
+        render();
+        edgeButtons[focus].focus({ preventScroll: true });
+        return () => {
+          cancel();
+          ({ state, config, focus } = offline);
+          setupOpen = true;
+        };
+      },
+      onMove(move, next) {
+        state = next;
+        render();
+      },
+    });
     const play = node(root, "div", "dots-play");
     const stage = node(play, "div", "dots-stage");
     const board = node(stage, "div", "dots-board");
@@ -97,8 +150,12 @@ WorkTimeApp.games.register({
     const status = node(controls, "p", "dots-status");
     status.setAttribute("role", "status");
     const actions = node(controls, "div", "dots-actions");
-    const restart = button(actions, () => prompt.open(restart));
+    const restart = button(
+      actions,
+      () => !online.playing && prompt.open(restart),
+    );
     const settings = button(actions, () => {
+      if (online.playing) return online.back();
       cancel();
       draft = { ...config };
       setupOpen = true;
@@ -166,7 +223,11 @@ WorkTimeApp.games.register({
       );
     }
     function playable() {
-      return canInteract() && state.status === "playing";
+      return (
+        canInteract() &&
+        state.status === "playing" &&
+        (!online.playing || online.canPlay())
+      );
     }
     function computerTurn() {
       return config.mode === "ai" && state.turn !== config.human;
@@ -178,7 +239,7 @@ WorkTimeApp.games.register({
       );
     }
     function undoMove() {
-      if (!canInteract()) return;
+      if (!canInteract() || online.playing) return;
       const index = undoIndex();
       if (index < 0) return;
       cancel();
@@ -193,6 +254,7 @@ WorkTimeApp.games.register({
     function accept(edge) {
       const next = rules.move(state, edge);
       if (!next) return;
+      if (online.playing) return void online.submit(edge);
       state = next;
       if (state.status !== "playing")
         archive.recordMatch(save, id, config, state.path);
@@ -380,7 +442,7 @@ WorkTimeApp.games.register({
       page.setVisible(setupOpen);
       play.hidden = setupOpen;
       if (setupOpen)
-        page.update({
+        online.setup({
           title: WorkTimeApp.i18n.t("games.reversi.setup"),
           categories: ["ai", "local"].map((id, order) => ({
             id,
@@ -407,19 +469,7 @@ WorkTimeApp.games.register({
               id: "match",
               kind: "settings",
               fields: [
-                {
-                  id: "size",
-                  label: t("size"),
-                  value: draft.size,
-                  options: [3, 4, 5].map((value) => ({
-                    value,
-                    label: dimensions(value),
-                  })),
-                  onChange(value) {
-                    draft.size = value;
-                    render();
-                  },
-                },
+                sizeField(),
                 ...(draft.mode === "ai"
                   ? [
                       {
@@ -459,9 +509,10 @@ WorkTimeApp.games.register({
       error.textContent = common("saveError");
       if (setupOpen) return;
       if (drawnSize !== state.size) buildBoard();
-      title.textContent = common(config.mode);
+      title.textContent = online.playing ? online.title : common(config.mode);
       detail.textContent = [
         dimensions(state.size),
+        ...(online.playing ? [online.side] : []),
         ...(config.mode === "ai" ? [difficultyName(config.difficulty)] : []),
       ].join(" · ");
       scores.forEach(({ player, label, value }, i) => {
@@ -477,8 +528,15 @@ WorkTimeApp.games.register({
             : state.gain
               ? t("again", params)
               : t("turn", params);
+      if (online.playing && online.status)
+        status.textContent = state.gain
+          ? status.textContent + " " + online.status
+          : online.status;
       restart.textContent = common("restart");
-      settings.textContent = common("settings");
+      settings.textContent = online.playing
+        ? online.backLabel
+        : common("settings");
+      undo.hidden = restart.hidden = online.playing;
       undo.textContent = common("undo");
       undo.disabled = !canInteract() || undoIndex() < 0;
       guide.textContent = t("rules");
@@ -534,6 +592,7 @@ WorkTimeApp.games.register({
         });
       },
       onStart(record) {
+        online.stop();
         cancel();
         snapshot = { config, state, setupOpen, focus };
         config = record.config;
@@ -546,6 +605,7 @@ WorkTimeApp.games.register({
         render();
       },
       onExit() {
+        online.refresh();
         ({ config, state, setupOpen, focus } = snapshot);
         snapshot = null;
         render();
@@ -568,12 +628,14 @@ WorkTimeApp.games.register({
     return {
       pause() {
         paused = true;
+        online.stop();
         history.pause();
         cancel();
         render();
       },
       resume() {
         paused = false;
+        online.refresh();
         render();
         schedule();
       },
@@ -593,6 +655,7 @@ WorkTimeApp.games.register({
         );
       },
       dispose() {
+        online.dispose();
         cancel();
         history.dispose();
         root.remove();

@@ -65,6 +65,7 @@ WorkTimeApp.games.register({
       busy = false;
     }
     function save() {
+      if (online.playing) return;
       try {
         storage.setItem(
           archive.keys["game-aeroplane"],
@@ -76,6 +77,8 @@ WorkTimeApp.games.register({
     }
     const allowed = () =>
       !disposed &&
+      !signal.aborted &&
+      (!online.selected || online.canPlay()) &&
       !setup &&
       !shellPaused &&
       !busy &&
@@ -92,10 +95,119 @@ WorkTimeApp.games.register({
     const workspace = el("div", "aero-workspace");
     const side = el("aside", "aero-sidebar", undefined, workspace);
     const renderControls = WorkTimeApp.ui.mountAeroplaneControls(side, signal);
+
+    const catalog = G.createGameSetup({
+      container: root,
+      id: "aero-online",
+      signal,
+      visible: false,
+      canInteract: () => !shellPaused && !disposed,
+    });
+    let players = 2;
+    const playerCount = (count) =>
+      WorkTimeApp.i18n.t("games.chineseCheckers.players", { count });
+    function refreshBoard() {
+      if (!busy) {
+        render();
+        schedule();
+      }
+    }
+    const online = G.createBoardOnline({
+      game: G.createBoardProtocol({
+        id: "aeroplane",
+        sides: [0, 1, 2, 3],
+        validConfig: (config) =>
+          Object.keys(config).length === 1 &&
+          [2, 3, 4].includes(config.players),
+        capacity: (config) => config.players,
+        create: (config) =>
+          R.create(
+            R.colors.map((_, i) => (i < config.players ? "human" : "ai")),
+          ),
+        turn: (position, config) =>
+          position.turn < config.players ? position.turn : 0,
+        finished: (position) => position.phase === "won",
+        play(position, action) {
+          if (!Number.isInteger(action)) return null;
+          if (position.phase === "roll")
+            return action >= 1 && action <= 6 ? R.roll(position, action) : null;
+          return R.legal(position).includes(action)
+            ? R.move(position, action).state
+            : null;
+        },
+      }),
+      signal,
+      catalog,
+      render,
+      active: () => !shellPaused && !disposed,
+      sideName: (side) => t(R.colors[side]),
+      labels: {
+        onlineHelp: () => t("onlineHelp"),
+        onlineStatusRoomFull: () => t("roomFull"),
+        onlineStatusBothPresent: () => t("allPresent"),
+        onlineStatusWaitingForReturn: () => t("waitingReturn"),
+        onlineStatusWaitingPlayer: () => t("waitingPlayers"),
+      },
+      getConfig: () => ({ players }),
+      ruleName: (config) => playerCount(config.players),
+      fields: () => [
+        {
+          id: "players",
+          label: t("onlinePlayers"),
+          value: players,
+          options: [2, 3, 4].map((count) => ({
+            id: "players-" + count,
+            value: count,
+            label: playerCount(count),
+          })),
+          onChange(value) {
+            players = value;
+            render();
+          },
+        },
+      ],
+      onOpen: stop,
+      onSettled: refreshBoard,
+      onStatusChange: refreshBoard,
+      mount({ position }) {
+        const previous = { state, setup, error, focused };
+        stop();
+        setup = false;
+        error = "";
+        state = position;
+        refreshBoard();
+        return () => {
+          stop();
+          ({ state, setup, error, focused } = previous);
+        };
+      },
+      onMove(action) {
+        if (busy) {
+          stop();
+          render();
+        }
+        if (state.phase === "roll") void roll(action);
+        else void move(action, true);
+      },
+    });
+
     function render(
       active = document.activeElement?.getAttribute("data-aero-action"),
     ) {
       if (disposed) return;
+      const lobby = online.selected && !online.playing;
+      catalog.setVisible(lobby);
+      workspace.hidden = lobby;
+      if (lobby) {
+        online.setup({
+          title: t("name"),
+          categories: [{ id: "local", label: t("setup") }],
+          selectedCategoryId: "local",
+          sections: [],
+          onCategoryChange: refreshBoard,
+        });
+        return;
+      }
       const previousPlayer =
         root.querySelector(".aero-dice")?.dataset.dicePlayer;
       const previousChoices = root.querySelector(".aero-plane-choices");
@@ -314,7 +426,11 @@ WorkTimeApp.games.register({
           allowed() && human() && state.phase === "roll",
         );
       }
-      const choosing = !setup && state.phase === "move" && human();
+      const choosing =
+        !setup &&
+        state.phase === "move" &&
+        human() &&
+        (!online.playing || online.canPlay() || busy);
       const enabled = allowed();
       const message = setup
         ? ""
@@ -329,7 +445,15 @@ WorkTimeApp.games.register({
         setup,
         startable: seats.includes("human"),
         error,
-        message,
+        online: online.playing,
+        message: online.playing
+          ? [
+              online.side,
+              message || (!human() && enabled ? t("thinking") : online.status),
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : message,
         choiceColor: R.colors[state.turn],
         choosing,
         enabled,
@@ -344,6 +468,7 @@ WorkTimeApp.games.register({
           : [],
         seats: R.colors.map((color, p) => ({
           color,
+          name: online.playing ? online.names[p] : undefined,
           kind: (setup ? seats : state.seats)[p],
           current:
             !setup &&
@@ -548,8 +673,9 @@ WorkTimeApp.games.register({
     function lastDie(player) {
       return state.rolls.findLast(([seat]) => seat === player)?.[1] || 0;
     }
-    async function move(plane) {
-      if (!allowed() || state.phase !== "move") return;
+    async function move(plane, confirmed = false) {
+      if ((!confirmed && !allowed()) || state.phase !== "move") return;
+      if (online.playing && !confirmed) return void online.submit(plane);
       const token = ++generation,
         player = state.turn;
       const result = R.move(state, plane);
@@ -577,19 +703,16 @@ WorkTimeApp.games.register({
       render();
       schedule();
     }
-    async function roll() {
-      if (!allowed() || state.phase !== "roll") return;
+    async function roll(confirmed) {
+      if ((confirmed === undefined && !allowed()) || state.phase !== "roll")
+        return;
+      const result = confirmed ?? G.randomBoardIndex(6) + 1;
+      if (online.playing && confirmed === undefined)
+        return void online.submit(result);
       const token = ++generation;
       busy = true;
       rollingPlayer = state.turn;
       const startingFace = lastDie(rollingPlayer);
-      const bytes = new Uint32Array(1);
-      let value;
-      do {
-        crypto.getRandomValues(bytes);
-        value = bytes[0];
-      } while (value >= 4294967292);
-      const result = (value % 6) + 1;
       state = R.roll(state, result);
       save();
       render();
@@ -719,6 +842,9 @@ WorkTimeApp.games.register({
         const b = e.target.closest("[data-aero-action]");
         if (!b || b.disabled) return;
         const action = b.dataset.aeroAction;
+        if (online.selected && !online.playing) return;
+        if (action === "online" && !online.selected) return online.open();
+        if (action === "restart" && online.playing) return online.back();
         if (setup && action.startsWith("seat-")) {
           const p = Number(action.slice(5));
           seats[p] = seats[p] === "human" ? "ai" : "human";
@@ -728,7 +854,7 @@ WorkTimeApp.games.register({
             .querySelector(".aero-player-kind").textContent = t(seats[p]);
           root.querySelector('[data-aero-action="start"]').disabled =
             !seats.includes("human");
-        } else if (action === "start") {
+        } else if (action === "start" && setup) {
           if (!seats.includes("human")) return;
           stop();
           state = R.create(seats);
@@ -815,16 +941,20 @@ WorkTimeApp.games.register({
     return {
       dispose() {
         disposed = true;
+        online.dispose();
+        catalog.dispose();
         stop();
         root.remove();
       },
       pause() {
         shellPaused = true;
+        online.stop();
         stop();
         render();
       },
       resume() {
         shellPaused = false;
+        online.refresh();
         render();
         schedule();
       },

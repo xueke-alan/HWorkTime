@@ -78,6 +78,35 @@ WorkTimeApp.games.register({
         !history?.active &&
         !prompt.isOpen(),
     });
+    const online = G.createBoardOnline({
+      game: G.createBoardProtocol({
+        id: "chinese-checkers",
+        create: () => R.create(2),
+        play: R.play,
+        maxMoves: Number.MAX_SAFE_INTEGER,
+      }),
+      signal,
+      catalog,
+      sideName,
+      render,
+      active: () => !paused && !disposed && !history?.active,
+      mount({ position, path }, config) {
+        cancel();
+        const offline = { state, match, focus };
+        match = { ...config, players: 2, path };
+        state = position;
+        setupOpen = false;
+        focus = R.goals[R.opposite[match.human]][0];
+        render();
+        cells[focus].focus({ preventScroll: true });
+        return () => {
+          cancel();
+          ({ state, match, focus } = offline);
+          setupOpen = true;
+        };
+      },
+      onMove: makeMove,
+    });
     function button(parent, action, callback) {
       const element = node(parent, "button", "game-button");
       element.type = "button";
@@ -229,6 +258,7 @@ WorkTimeApp.games.register({
       return state.lastTurns[match.human] ?? -1;
     }
     const undo = button(actions, "undo", () => {
+      if (online.playing) return;
       const length = undoLength();
       if (length < 0) return;
       cancel();
@@ -240,8 +270,11 @@ WorkTimeApp.games.register({
       persist();
       advance();
     });
-    const restart = button(actions, "restart", () => prompt.open(restart));
+    const restart = button(actions, "restart", () => {
+      if (!online.playing) prompt.open(restart);
+    });
     const settings = button(actions, "setup", () => {
+      if (online.playing) return online.back();
       cancel();
       setupOpen = true;
       difficulty = match.difficulty;
@@ -312,6 +345,7 @@ WorkTimeApp.games.register({
     function canMove() {
       return (
         !flight &&
+        (!online.playing || online.canPlay()) &&
         !state.winner &&
         (match.mode === "local" || match.human === state.turn)
       );
@@ -381,15 +415,20 @@ WorkTimeApp.games.register({
       }
       render();
     }
-    function makeMove(move) {
-      const next = R.play(state, move);
+    function makeMove(move, confirmed) {
+      if (online.playing && !confirmed) {
+        if (online.canPlay() && R.play(state, move)) void online.submit(move);
+        return;
+      }
+      const next = confirmed ?? R.play(state, move);
       if (!next) return;
+      if (flight) cancel();
       const [from, to] = move;
       const route = R.routes(state.board, from).get(to);
       const mover = state.turn;
       state = next;
       match = { ...match, path: [...match.path, move] };
-      persist();
+      if (!online.playing) persist();
       selected = null;
       destinations.clear();
       const frames = [];
@@ -443,7 +482,7 @@ WorkTimeApp.games.register({
       feedback.append(warning);
       history?.render();
       if (setupOpen) {
-        catalog.update({
+        online.setup({
           title: WorkTimeApp.i18n.t("games.reversi.setup"),
           categories: [
             { id: "ai", label: shared("ai") },
@@ -513,10 +552,16 @@ WorkTimeApp.games.register({
         return;
       }
       const ai = match.mode === "ai";
-      headingMode.textContent = ai ? shared("ai") : t("local");
-      const details = ai
-        ? [shared("ai" + match.difficulty), sideName(match.human)]
-        : [];
+      headingMode.textContent = online.playing
+        ? online.title
+        : ai
+          ? shared("ai")
+          : t("local");
+      const details = online.playing
+        ? [online.side]
+        : ai
+          ? [shared("ai" + match.difficulty), sideName(match.human)]
+          : [];
       details.push(t("players", { count: state.sides.length }));
       detailTokens.forEach((token, i) => {
         token.hidden = i >= details.length;
@@ -525,7 +570,7 @@ WorkTimeApp.games.register({
       const activeSide = flight
         ? state.board[match.path.at(-1)[1]]
         : state.turn;
-      orient(ai ? match.human : state.winner || activeSide);
+      orient(ai || online.playing ? match.human : state.winner || activeSide);
       for (const { side, camp } of camps) {
         const target = R.opposite[activeSide] === side;
         camp.hidden = !state.sides.includes(side) && !target;
@@ -541,13 +586,18 @@ WorkTimeApp.games.register({
         ? t("moving", { side })
         : state.winner
           ? t("victory", { side: sideName(state.winner) })
-          : task
-            ? side + " · " + shared("thinking")
-            : t("turn", { side });
+          : online.playing
+            ? online.status
+            : task
+              ? side + " · " + shared("thinking")
+              : t("turn", { side });
       actionLabels[0].textContent = shared("undo");
       actionLabels[1].textContent = shared("restart");
-      actionLabels[2].textContent = t("setup");
-      undo.disabled = undoLength() < 0;
+      actionLabels[2].textContent = online.playing
+        ? online.backLabel
+        : t("setup");
+      undo.hidden = restart.hidden = online.playing;
+      undo.disabled = online.playing || undoLength() < 0;
       board.setAttribute("aria-label", t("name"));
       board.setAttribute("aria-busy", String(!!task || !!flight));
       for (const [p, cell] of cells.entries()) {
@@ -587,6 +637,7 @@ WorkTimeApp.games.register({
       records: () => save.matchHistory ?? [],
       title: (record, date) => G.matchRecordTitle(id, record, date),
       onStart(record) {
+        online.stop();
         cancel();
         snapshot = { state, match, setupOpen, focus };
         match = { ...record.config, path: [] };
@@ -601,6 +652,7 @@ WorkTimeApp.games.register({
       onExit() {
         ({ state, match, setupOpen, focus } = snapshot);
         snapshot = null;
+        online.refresh();
         advance();
       },
     });
@@ -618,16 +670,19 @@ WorkTimeApp.games.register({
     return {
       pause() {
         paused = true;
+        online.stop();
         history.pause();
         cancel();
         render();
       },
       resume() {
         paused = false;
+        online.refresh();
         advance();
       },
       dispose() {
         disposed = true;
+        online.dispose();
         history.dispose();
         cancel();
         root.remove();

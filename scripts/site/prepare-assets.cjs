@@ -204,6 +204,7 @@ function prepareAssets({ check = false } = {}) {
       outfile: "assets/js/ui/" + name + "-file.min.js",
       bundle: true,
       format: "iife",
+      charset: "utf8",
       jsx: "automatic",
       target: "es2022",
       minify: true,
@@ -655,6 +656,7 @@ function prepareAssets({ check = false } = {}) {
     "offline-applications",
     "typing",
     "vocabulary",
+    "table",
     ...gameLocaleSources,
   ]))
     vm.runInContext(

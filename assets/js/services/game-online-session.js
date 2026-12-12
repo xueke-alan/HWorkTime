@@ -39,23 +39,37 @@ WorkTimeApp.services.gameOnlineSession = (() => {
   }
 
   function replay(room, entries, game) {
+    const capacity = game.capacity?.(room.config) ?? 2;
     const slots = new Map();
+    const times = game.project ? new Map() : null;
+    const joins = [];
     let conflict = false;
-    for (const { value: event } of entries) {
+    for (const { value: event, modified } of entries) {
       if (
         event?.roomId !== room.roomId ||
         !id(event.eventId) ||
         !id(event.actorId) ||
-        ![0, 1].includes(event.seat) ||
+        !Number.isInteger(event.seat) ||
+        event.seat < 0 ||
+        event.seat >= capacity ||
         typeof event.slot !== "string" ||
-        !game.validSlot(event.slot) ||
+        !(game.capacity
+          ? event.slot === "roster" ||
+            event.slot === "join:" + event.actorId ||
+            (event.slot !== "join" && game.validSlot(event.slot))
+          : game.validSlot(event.slot)) ||
         (event.parentId !== null && !id(event.parentId))
       ) {
         conflict = true;
         continue;
       }
-      if (!slots.has(event.slot)) slots.set(event.slot, []);
+      if (!slots.has(event.slot)) {
+        slots.set(event.slot, []);
+        if (game.capacity && event.slot.startsWith("join:"))
+          joins.push(event.slot);
+      }
       slots.get(event.slot).push(event);
+      times?.set(event, modified);
     }
     const accepted = [];
     let stopped = false;
@@ -71,24 +85,74 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       accepted.push(matching[0]);
       return matching[0];
     }
-    const claim = take(
-      "join",
-      (event) =>
-        event.seat === 1 &&
-        event.type === "join" &&
-        event.parentId === null &&
-        event.actorId !== room.creator &&
-        (room.protocol === 1
-          ? event.payload === null
-          : validName(event.payload) &&
-            !sameName(room.hostName, event.payload)),
+    const validJoin = (event) =>
+      event.seat === 1 &&
+      event.type === "join" &&
+      event.parentId === null &&
+      event.actorId !== room.creator &&
+      (room.protocol === 1
+        ? event.payload === null
+        : validName(event.payload) && !sameName(room.hostName, event.payload));
+    let actors, names, locked;
+    if (game.capacity) {
+      // Concurrent guests write independent claims. Only the host commits the
+      // final seating order, so later arrivals cannot renumber a running game.
+      const claims = new Map();
+      for (const slot of joins.sort()) {
+        const event = take(slot, (e) => validJoin(e) && validName(e.payload));
+        if (event) claims.set(event.actorId, event.payload);
+      }
+      const pending = slots.get("roster")?.[0]?.payload;
+      // Files may be replicated in any order. Wait for missing claims.
+      const missing =
+        Array.isArray(pending) &&
+        pending.length === capacity - 1 &&
+        pending.every(id) &&
+        pending.some((actor) => !claims.has(actor));
+      const roster =
+        !missing &&
+        take(
+          "roster",
+          (e) =>
+            e.seat === 0 &&
+            e.actorId === room.creator &&
+            e.type === "roster" &&
+            e.parentId === null &&
+            Array.isArray(e.payload) &&
+            e.payload.length === capacity - 1 &&
+            e.payload.every((actor) => claims.has(actor)) &&
+            new Set(e.payload.map((actor) => claims.get(actor).toLowerCase()))
+              .size ===
+              capacity - 1,
+        );
+      locked = !!roster;
+      const guests = roster ? roster.payload : [];
+      if (!locked) {
+        const seen = new Set();
+        for (const [actor, name] of claims) {
+          if (seen.has(name.toLowerCase())) continue;
+          seen.add(name.toLowerCase());
+          guests.push(actor);
+          if (guests.length === capacity - 1) break;
+        }
+      }
+      actors = [room.creator, ...guests];
+      names = [room.hostName, ...guests.map((actor) => claims.get(actor))];
+    } else {
+      const claim = take("join", validJoin);
+      actors = [room.creator, claim?.actorId];
+      names = room.protocol === 1 ? [] : [room.hostName, claim?.payload];
+    }
+    const state = game.replay(
+      room.config,
+      locked === false ? [room.creator] : actors,
+      take,
+      (event) => times?.get(event) ?? 0,
     );
-    const actors = [room.creator, claim?.actorId];
-    const state = game.replay(room.config, actors, take);
-    const names = room.protocol === 1 ? [] : [room.hostName, claim?.payload];
     return {
       actors,
       names,
+      ...(game.capacity ? { locked } : {}),
       state,
       accepted,
       conflict,
@@ -103,7 +167,13 @@ WorkTimeApp.services.gameOnlineSession = (() => {
     if (!id(roomId)) return "Unavailable";
     try {
       const local = await store.read("room:" + roomId);
-      if (!local || ![0, 1].includes(local.seat) || !id(local.actorId))
+      if (
+        !local ||
+        !Number.isInteger(local.seat) ||
+        local.seat < 0 ||
+        local.seat >= (game.sides?.length ?? 2) ||
+        !id(local.actorId)
+      )
         return "Unavailable";
       if (!(await transport.checkPermission())) return "Permission";
       await transport.checkAvailable?.();
@@ -124,7 +194,9 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       if (
         view.conflict ||
         view.waiting ||
-        view.actors[local.seat] !== local.actorId ||
+        (game.capacity
+          ? !view.actors.includes(local.actorId)
+          : view.actors[local.seat] !== local.actorId) ||
         incomplete.some((eventId) => eventId !== local.pending?.eventId)
       )
         return "Unavailable";
@@ -165,8 +237,12 @@ WorkTimeApp.services.gameOnlineSession = (() => {
   async function previousMatch(options) {
     const result = await resumeStatus(options, (view, local) => ({
       status: "Ready",
-      opponent: view.names[1 - local.seat],
-      hasOpponent: !!view.actors[1 - local.seat],
+      opponent: options.game.capacity
+        ? view.names
+            .filter((_, i) => view.actors[i] !== local.actorId)
+            .join(" · ") || undefined
+        : view.names[1 - local.seat],
+      hasOpponent: !!view.actors[1],
       ...(options.game.previousProgress?.(view.state, view.actors) ?? {
         shots: view.state.history.length,
         started: view.state.ready.every(Boolean),
@@ -183,7 +259,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         const view = replay(room, records, game);
         if (view.conflict || view.waiting) return null;
         if (view.state.winner !== null) return "finished";
-        return view.actors[1] ? "active" : "waiting";
+        return (view.locked ?? view.actors[1]) ? "active" : "waiting";
       },
       now,
       game.id,
@@ -216,7 +292,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
     let lastError;
     let lastPulseAt = -Infinity;
     let lastPresenceCheckAt = -Infinity;
-    let peerPulse;
+    const peers = new Map();
     let peerSeenAt = -Infinity;
     const now = () => globalThis.performance?.now() ?? Date.now();
     const recordsCache = new Map();
@@ -257,15 +333,27 @@ WorkTimeApp.services.gameOnlineSession = (() => {
           await transport.writePresence(roomId, local.actorId);
           lastPulseAt = timestamp;
         }
-        const pulse = await transport.readPresence(
-          roomId,
-          view.actors[1 - local.seat],
+
+        const others = view.actors.filter(
+          (actor) => actor && actor !== local.actorId,
         );
-        // A file left by a closed browser is not proof of presence.
-        if (id(pulse) && id(peerPulse) && pulse !== peerPulse)
-          peerSeenAt = timestamp;
-        peerPulse = pulse;
-        if (!id(pulse)) peerSeenAt = -Infinity;
+        const pulses = await Promise.all(
+          others.map((actor) => transport.readPresence(roomId, actor)),
+        );
+        if (!running || disposed) return;
+        peerSeenAt = others.length ? timestamp : -Infinity;
+        for (const [index, actor] of others.entries()) {
+          const pulse = pulses[index];
+          const last = peers.get(actor);
+          // A file left by a closed browser is not proof of presence.
+          const seen = !id(pulse)
+            ? -Infinity
+            : id(last?.pulse) && last.pulse !== pulse
+              ? timestamp
+              : (last?.seen ?? -Infinity);
+          peers.set(actor, { pulse, seen });
+          peerSeenAt = Math.min(peerSeenAt, seen);
+        }
       } catch (failure) {
         peerSeenAt = -Infinity;
         if (failure.code === "Paused") throw failure;
@@ -338,7 +426,8 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       const conflict =
         next.conflict ||
         changed.size ||
-        (local.seat === 1 &&
+        (!game.capacity &&
+          local.seat === 1 &&
           next.actors[1] &&
           next.actors[1] !== local.actorId);
       if (missing && !changed.size) return "Sync";
@@ -357,12 +446,17 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         return "Sync";
       }
       view = next;
+      const seat = game.capacity
+        ? next.actors.indexOf(local.actorId)
+        : local.seat;
       if (
+        (seat >= 0 && local.seat !== seat) ||
         source !== local.roomSource ||
         next.accepted.length !== baseline.size
       ) {
         await save({
           ...local,
+          seat: seat < 0 ? local.seat : seat,
           roomSource: source,
           baseline: next.accepted.map((event) => [
             event.eventId,
@@ -476,30 +570,46 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       }
       ensureOpen();
       let command;
-      if (view.actors[local.seat] !== local.actorId) {
+      const full =
+        game.capacity && view.actors.length === game.capacity(room.config);
+      if (full && !view.locked && local.seat === 0) {
+        command = {
+          event: {
+            slot: "roster",
+            type: "roster",
+            parentId: null,
+            payload: view.actors.slice(1),
+          },
+        };
+      } else if (view.actors[local.seat] !== local.actorId) {
+        if (full) throw error("RoomFull");
+        if (game.capacity && view.names.some((other) => sameName(other, name)))
+          throw error("NicknameTaken");
         if (local.seat !== 1) throw error("Conflict");
         if (room.protocol >= 2) checkJoinNickname(room, name);
         command = {
           event: {
-            slot: "join",
+            slot: game.capacity ? "join:" + local.actorId : "join",
             type: "join",
             parentId: null,
             payload: room.protocol >= 2 ? name : null,
           },
         };
-      } else {
+      } else if (view.locked !== false) {
+        await game.project?.(room, view, local);
         command = action
           ? await game.command(room, view, local, action)
           : await game.automatic(room, view, local);
       }
       if (command) {
         await write(command.event, command.privateState);
+        if (view.locked) await game.project?.(room, view, local);
       }
       if (room.protocol === protocol) {
         const phase =
           view.state.winner !== null
             ? "finished"
-            : view.actors[1]
+            : (view.locked ?? view.actors[1])
               ? "active"
               : "waiting";
         if (phase !== lifecyclePhase) {
@@ -587,6 +697,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
               "Permission",
               "Version",
               "RoomMissing",
+              "RoomFull",
               "RoomRetired",
               "MissingLocal",
               "Storage",
@@ -614,7 +725,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       },
       stop() {
         running = false;
-        peerPulse = undefined;
+        peers.clear();
         peerSeenAt = -Infinity;
         lastPresenceCheckAt = -Infinity;
         clearTimeout(timer);

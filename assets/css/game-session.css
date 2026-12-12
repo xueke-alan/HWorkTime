@@ -672,3 +672,51 @@ span.poker-card,
 .sea-online-diagnostics .sea-notice:empty {
   margin: 0;
 }
+
+/* Shared online tables, scoped independently of each local game's board. */
+.game-table-room { block-size: 100%; min-height: 0; overflow: auto; }
+.game-table-room .table-game[hidden] { display: none; }
+.table-game { max-width: 1080px; padding: clamp(12px, 3vw, 32px); margin-inline: auto; color: var(--ink); }
+.table-game .table-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.table-game .table-head { align-items: start; justify-content: space-between; margin-bottom: 20px; }
+.table-game .table-scoreboard { flex: 1 1 300px; justify-content: start; }
+.table-game .table-seat { display: grid; gap: 3px; line-height: 1.45; padding: 8px 14px; background: var(--game-board); border-radius: var(--ui-radius); overflow-wrap: anywhere; }
+.table-game .table-seat[data-active="true"] { outline: 2px solid var(--accent); }
+.table-game .table-seat[data-mine="true"] strong { color: var(--accent); }
+.table-game .table-seat span, .table-game .table-note { font-size: var(--text-small, 13px); color: var(--muted); }
+.table-game .table-status { text-align: center; font-weight: 650; margin: 12px 0; color: var(--accent); }
+.table-game .table-board { display: grid; gap: 16px; padding: clamp(14px, 3vw, 30px); border-radius: var(--ui-radius); border: 1px solid var(--game-edge); background: color-mix(in srgb,var(--accent) 5%,var(--paper)); }
+.table-game :is(.table-note,.table-label) { margin: 0; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+.table-game .table-center { min-height: 96px; }
+.table-game .table-label { padding-top: 12px; border-top: 1px solid var(--game-edge); }
+.table-game [data-color="red"], .table-game [data-color="heart"] { --suit: #ae373f; }
+.table-game [data-color="blue"] { --suit: #255797; }
+.table-game [data-color="green"] { --suit: #22714c; }
+.table-game [data-color="orange"] { --suit: #b14f00; }
+.table-game [data-color="yellow"] { --suit: #866600; }
+.table-game [data-color="wild"] { --suit: #673a9b; }
+.table-game .table-card {
+  position: relative; display: inline-grid; place-items: center; min-width: 45px; min-height: 64px; padding: 6px;
+  border-radius: 7px; border: 1px solid #d6dedc; background: #fff; color: var(--suit,#212c35);
+  font-size: 17px; font-weight: 700; box-shadow: 0 2px 0 #183e3426; line-height: 1.2;
+  --game-button-hover: #edf6f0; --game-button-hover-ink: var(--suit,#212c35);
+}
+.table-game :is(.table-card,.table-flip):disabled { opacity: 1; }
+.table-game .table-card:enabled { border-color: var(--accent); }
+.table-game .table-card[aria-pressed="true"] { transform: translateY(-5px); outline: 2px solid var(--accent); }
+.table-game .table-card[data-order]::after { content: attr(data-order); position: absolute; top: -9px; right: -5px; min-width: 17px; padding: 2px; border-radius: 6px; background: var(--accent); color: white; font-size: 11px; }
+.table-game[data-table="uno"] .table-card { color: white; background: var(--suit); border: 3px solid white; --game-button-hover: var(--suit); --game-button-hover-ink: white; }
+.table-game[data-table="uno"] .table-card:enabled { outline: 2px solid var(--accent); }
+.table-game[data-table="uno"] .table-card:disabled { opacity: .64; }
+.table-game .table-top { min-width: 70px; min-height: 96px; font-size: 26px; }
+.table-game .table-rivers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 325px),1fr)); gap: 10px; }
+.table-game .table-river { padding: 10px; border-radius: 8px; background: var(--game-board); overflow-wrap: anywhere; }
+.table-game .table-river .table-row { justify-content: start; gap: 3px; margin-top: 5px; }
+.table-game .table-meld { margin-inline-start: 8px; font-size: 12px; }
+.table-game :is(.table-group,.table-river) .table-card { min-width: 30px; min-height: 38px; font-size: 14px; padding: 3px; }
+.table-game .table-group { padding: 7px; gap: 4px; background: var(--game-board); border-radius: 7px; }
+.table-game .table-memory { width: min(100%, 52vh, 465px); display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 9px; justify-self: center; }
+.table-game .table-flip { aspect-ratio: 1; font-size: clamp(20px, 4vh, 36px); height: auto; padding: 0; }
+.table-game .table-flip[data-visible="false"], .table-game .table-primary { background: var(--accent); color: white; }
+.table-game .table-flip[data-matched="true"] { background: var(--game-board); opacity: .5; }
+.table-game .table-numbers .table-card, .table-game .table-op { font-size: clamp(18px, 2.6vw, 32px); min-width: clamp(40px, 8vw, 84px); min-height: 58px; }

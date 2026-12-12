@@ -2,6 +2,46 @@
 (() => {
   const locales = ["zh-CN", "en", "zh-TW", "zh-HK", "ko", "ja"];
   const strings = {
+    boardHelp: [
+      "双方选择同一共享目录，用房间编号加入。房主先手（{side}）。",
+      "Choose the same shared folder and join with the room code. The host plays {side} and moves first.",
+      "雙方選擇同一共用資料夾，用房間代碼加入。房主先手（{side}）。",
+      "雙方選擇同一共用資料夾，用房間編號加入。房主先手（{side}）。",
+      "같은 공유 폴더를 선택하고 방 코드로 참가하세요. 방장이 {side}(으)로 먼저 둡니다.",
+      "同じ共有フォルダーを選び、ルームコードで参加します。ホストが{side}で先に指します。",
+    ],
+    boardPreviousProgress: [
+      "已走 {moves} 步",
+      "Moves played: {moves}",
+      "已走 {moves} 步",
+      "已走 {moves} 步",
+      "{moves}수 진행",
+      "{moves} 手まで進行",
+    ],
+    boardStatusYourTurn: [
+      "轮到你了。",
+      "Your turn.",
+      "輪到你了。",
+      "輪到你了。",
+      "내 차례입니다.",
+      "あなたの番です。",
+    ],
+    boardStatusTheirTurn: [
+      "等待对手行动。",
+      "Waiting for your opponent.",
+      "等待對手行動。",
+      "等待對手行動。",
+      "상대의 차례입니다.",
+      "相手の番です。",
+    ],
+    boardStatusSendingMove: [
+      "正在同步走法…",
+      "Syncing your move…",
+      "正在同步走法…",
+      "正在同步走法…",
+      "수를 동기화하는 중…",
+      "手を同期中…",
+    ],
     onlineLobby: [
       "返回房间",
       "Back to room",

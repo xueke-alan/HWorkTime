@@ -413,6 +413,7 @@ WorkTimeApp.games.xiangqiRules = (() => {
     checked,
     apply,
     destinations,
+    legal,
     legalMoves,
     result,
     repetition,

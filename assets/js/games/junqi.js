@@ -60,6 +60,47 @@ WorkTimeApp.games.register({
         !history?.active &&
         !prompt.isOpen(),
     });
+    const online = G.createBoardOnline({
+      game: G.createBoardProtocol({
+        id: "junqi",
+        create: R.create,
+        play(position, move) {
+          if (!Array.isArray(move) || move.length !== 2) return null;
+          const [action, piece] = move;
+          if (
+            !R.actions(position).includes(action) ||
+            (action >= 60 && piece !== null)
+          )
+            return null;
+          return R.apply(position, action, piece);
+        },
+      }),
+      catalog,
+      signal,
+      render,
+      sideName,
+      active: () => !paused && !disposed && !history?.active,
+      mount({ position, path }, config) {
+        cancel();
+        const offline = { match, state, focus };
+        match = { ...config, path: path.map(([action]) => action) };
+        state = position;
+        selected = -1;
+        focus = (match.path.at(-1) ?? 0) % 60;
+        setupOpen = false;
+        render();
+        cells[focus].cell.focus();
+        return () => {
+          cancel();
+          ({ match, state, focus } = offline);
+          selected = -1;
+          setupOpen = true;
+        };
+      },
+      onMove([action], next) {
+        makeMove(action, next);
+      },
+    });
     function button(parent, action, callback) {
       const element = node(parent, "button", "game-button");
       element.type = "button";
@@ -149,7 +190,9 @@ WorkTimeApp.games.register({
           if (
             !available() ||
             state.status !== "playing" ||
-            (match.mode === "ai" && match.human !== state.turn)
+            (online.playing
+              ? !online.canPlay()
+              : match.mode === "ai" && match.human !== state.turn)
           )
             return;
           const moves = R.actions(state);
@@ -205,6 +248,7 @@ WorkTimeApp.games.register({
     const thinking = G.createThinkingIndicator(controls, "gomoku-thinking");
     const actions = node(controls, "div", "gomoku-actions");
     const undo = button(actions, "undo", () => {
+      if (online.playing) return;
       const length = R.undoLength(match);
       if (length < 0) return;
       cancel();
@@ -217,8 +261,13 @@ WorkTimeApp.games.register({
       persist();
       advance();
     });
-    const restart = button(actions, "restart", () => prompt.open(restart));
+    const restart = button(
+      actions,
+      "restart",
+      () => !online.playing && prompt.open(restart),
+    );
     const settings = button(actions, "setup", () => {
+      if (online.playing) return online.back();
       cancel();
       setupOpen = true;
       difficulty = match.difficulty;
@@ -346,15 +395,25 @@ WorkTimeApp.games.register({
       }
       render();
     }
-    function makeMove(square) {
+    function makeMove(square, confirmed) {
       if (!R.actions(state).includes(square)) return;
-      const next = R.apply(state, square, layout[square]);
+      // Draw without replacement only on reveal. The room never stores an
+      // unrevealed layout or a shuffle seed.
+      if (online.playing && !confirmed) {
+        const piece =
+          square < 60
+            ? state.unseen[G.randomBoardIndex(state.unseen.length)]
+            : null;
+        void online.submit([square, piece]);
+        return;
+      }
+      const next = confirmed ?? R.apply(state, square, layout[square]);
       selected = -1;
       if (!next) return;
       const previous = state.board;
       state = next;
       match = { ...match, path: [...match.path, square] };
-      persist();
+      if (!online.playing) persist();
       advance();
       for (const [p, { stone }] of cells.entries()) {
         if (previous[p] === state.board[p]) continue;
@@ -387,7 +446,7 @@ WorkTimeApp.games.register({
       feedback.append(warning);
       history?.render();
       if (setupOpen) {
-        catalog.update({
+        online.setup({
           title: WorkTimeApp.i18n.t("games.reversi.setup"),
           categories: [
             { id: "ai", label: shared("ai") },
@@ -440,8 +499,9 @@ WorkTimeApp.games.register({
         });
         return;
       }
-      heading.textContent =
-        match.mode === "local"
+      heading.textContent = online.playing
+        ? online.title + " · " + online.side
+        : match.mode === "local"
           ? t("local")
           : [
               shared("ai"),
@@ -460,15 +520,20 @@ WorkTimeApp.games.register({
           ? shared("draw")
           : state.winner
             ? t("victory", { side: sideName(state.winner) })
-            : task
-              ? shared("thinking")
-              : t("turn", { side: sideName(state.turn) });
+            : online.playing
+              ? online.status
+              : task
+                ? shared("thinking")
+                : t("turn", { side: sideName(state.turn) });
       status.textContent = turn;
       thinking.toggleAttribute("data-active", !!task);
       thinking.dataset.side = state.turn === 1 ? "black" : "white";
       actionLabels[0].textContent = shared("undo");
       actionLabels[1].textContent = shared("restart");
-      actionLabels[2].textContent = t("setup");
+      actionLabels[2].textContent = online.playing
+        ? online.backLabel
+        : t("setup");
+      undo.hidden = restart.hidden = online.playing;
       undo.disabled = R.undoLength(match) < 0;
       board.setAttribute("aria-label", t("name"));
       board.setAttribute("aria-busy", String(!!task));
@@ -495,6 +560,13 @@ WorkTimeApp.games.register({
           match.path.length > 0 && match.path.at(-1) % 60 === p,
         );
         cell.setAttribute("aria-pressed", String(selected === p));
+        cell.setAttribute(
+          "aria-disabled",
+          String(
+            state.status !== "playing" ||
+              (online.playing ? !online.canPlay() : !!task),
+          ),
+        );
         cell.tabIndex = focus === p ? 0 : -1;
         const label = covered
           ? t("covered")
@@ -518,6 +590,7 @@ WorkTimeApp.games.register({
       records: () => save.matchHistory ?? [],
       title: (record, date) => G.matchRecordTitle(id, record, date),
       onStart(record) {
+        online.stop();
         cancel();
         snapshot = { state, match, setupOpen, focus, layout, selected };
         selected = -1;
@@ -532,6 +605,7 @@ WorkTimeApp.games.register({
         render();
       },
       onExit() {
+        online.refresh();
         ({ state, match, setupOpen, focus, layout, selected } = snapshot);
         snapshot = null;
         advance();
@@ -550,6 +624,7 @@ WorkTimeApp.games.register({
     advance();
     return {
       pause() {
+        online.stop();
         paused = true;
         history.pause();
         cancel();
@@ -557,9 +632,11 @@ WorkTimeApp.games.register({
       },
       resume() {
         paused = false;
+        online.refresh();
         advance();
       },
       dispose() {
+        online.dispose();
         disposed = true;
         history.dispose();
         cancel();
