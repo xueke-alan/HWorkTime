@@ -1,11 +1,71 @@
 "use strict";
 const path = require("node:path");
-const { buildSync, transformSync } = require("esbuild");
+const { build: bundle, buildSync, transformSync } = require("esbuild");
 const { createHash } = require("node:crypto");
+const { minify_sync } = require("terser");
+const {
+  fileWorkspaceStyles,
+  styleSignature,
+} = require("./file-workspace-styles.cjs");
 
-// file:// blocks module fetches. Keep esbuild's shared dependency graph and
-// deliver its chunks through the same classic script loader as the game engines.
-function fileWorkspaceBundle(root, write, check) {
+function define(id, deps, code) {
+  const body = minify_sync(code, {
+    ecma: 2022,
+    compress: { passes: 2 },
+    mangle: true,
+    format: { comments: "some" },
+  }).code;
+  return `WorkTimeApp.ui.fileChunks.define("${id}",${JSON.stringify(deps)},function(require,module,exports){${body}\n});\n`;
+}
+
+// Keep just one classic script on the critical path. The first build chose
+// shared module boundaries. Rebundle its static imports in memory, exposing
+// the same module instances (especially React) to deferred features by ID.
+async function bootstrap(entryFile, sources, shared, names) {
+  const entry = names.get(entryFile);
+  const imports = [`import "./${path.posix.basename(entryFile)}";`];
+  const aliases = [];
+  for (const file of shared) {
+    const key = "m" + aliases.length;
+    imports.push(`export * as ${key} from "./${path.posix.basename(file)}";`);
+    aliases.push(
+      `WorkTimeApp.ui.fileChunks.define("${names.get(file)}",{"0":"${entry}"},function(r,m){m.exports=r(0).${key}});\n`,
+    );
+  }
+  const result = await bundle({
+    stdin: { contents: imports.join("\n"), sourcefile: "bootstrap.js" },
+    bundle: true,
+    format: "cjs",
+    charset: "utf8",
+    target: "es2022",
+    minify: true,
+    legalComments: "eof",
+    write: false,
+    plugins: [
+      {
+        name: "workspace-static-imports",
+        setup(api) {
+          api.onResolve({ filter: /^\.\// }, ({ path: file }) => ({
+            path: path.posix.basename(file),
+            namespace: "initial",
+          }));
+          api.onLoad(
+            { filter: /.*/, namespace: "initial" },
+            ({ path: file }) => {
+              if (!sources.has(file))
+                throw Error("Missing startup module: " + file);
+              return { contents: sources.get(file), loader: "js" };
+            },
+          );
+        },
+      },
+    ],
+  });
+  return define(entry, {}, result.outputFiles[0].text) + aliases.join("");
+}
+
+// file:// blocks ES module fetches. Reuse the classic asset loader.
+async function fileWorkspaceBundle(root, write, check) {
   const directory = "assets/js/ui/file-chunks";
   const build = buildSync({
     absWorkingDir: root,
@@ -29,38 +89,44 @@ function fileWorkspaceBundle(root, write, check) {
   });
   const outputs = build.metafile.outputs;
   const names = new Map();
+  const identifiers = new Map();
   for (const [file, info] of Object.entries(outputs)) {
     if (!file.endsWith(".js")) continue;
     // Stable resource names; the Pages manifest versions the bytes separately.
     const identity =
       info.entryPoint || Object.keys(info.inputs).sort().join("\n");
-    names.set(
-      file,
-      createHash("sha256").update(identity).digest("hex").slice(0, 16),
-    );
+    const id = createHash("sha256").update(identity).digest("hex").slice(0, 16);
+    if (identifiers.has(id))
+      throw Error(
+        `Duplicate local module identity ${id}: ${identifiers.get(id)} and ${file}`,
+      );
+    names.set(file, id);
+    identifiers.set(id, file);
   }
-  if (new Set(names.values()).size !== names.size)
-    throw Error("Duplicate local module identity");
   const entryFile = [...names.keys()].find(
     (file) => outputs[file].entryPoint === "src/file-workspace.ts",
   );
-  const entryStyles = outputs[entryFile].cssBundle;
+  const styles = fileWorkspaceStyles(
+    root,
+    write,
+    build.metafile,
+    entryFile,
+    directory,
+  );
+  const entry = names.get(entryFile);
+  const initial = new Set(),
+    sources = new Map(),
+    shared = new Set();
+  function visit(file) {
+    if (initial.has(file)) return;
+    initial.add(file);
+    for (const item of outputs[file].imports)
+      if (item.kind !== "dynamic-import") visit(item.path);
+  }
+  visit(entryFile);
   for (const file of build.outputFiles) {
     const relative = path.relative(root, file.path).split(path.sep).join("/");
-    if (relative.endsWith(".css")) {
-      if (relative === entryStyles)
-        write("assets/js/ui/workspace-file.min.css", file.text);
-      else if (
-        !Object.keys(outputs[relative].inputs).every((input) =>
-          Object.hasOwn(outputs[entryStyles].inputs, input),
-        )
-      ) {
-        throw Error(
-          "File entry is missing a deferred component stylesheet: " + relative,
-        );
-      }
-      continue;
-    }
+    if (relative.endsWith(".css")) continue;
     const deps = {},
       info = outputs[relative];
     const rewrittenImports = new Set();
@@ -83,6 +149,11 @@ function fileWorkspaceBundle(root, write, check) {
           "WorkTimeApp.ui.fileChunks.load(" + JSON.stringify(id) + ")",
         );
       } else deps[spec] = id;
+      if (!initial.has(relative) && initial.has(target)) shared.add(target);
+    }
+    if (initial.has(relative)) {
+      sources.set(path.posix.basename(relative), source);
+      continue;
     }
     const common = transformSync(source, {
       charset: "utf8",
@@ -93,37 +164,33 @@ function fileWorkspaceBundle(root, write, check) {
     }).code;
     write(
       directory + "/" + names.get(relative) + ".js",
-      "WorkTimeApp.ui.fileChunks.define(" +
-        JSON.stringify(names.get(relative)) +
-        "," +
-        JSON.stringify(deps) +
-        ",function(require,module,exports){" +
-        require("terser").minify_sync(common, {
-          ecma: 2022,
-          compress: { passes: 2 },
-          mangle: true,
-          format: { comments: "some" },
-        }).code +
-        "\n" +
-        "});\n",
+      define(names.get(relative), deps, common),
     );
   }
-  const entry = [...names].find(
-    ([file]) => outputs[file].entryPoint === "src/file-workspace.ts",
-  )[1];
+  write(
+    directory + "/" + entry + ".js",
+    await bootstrap(entryFile, sources, shared, names),
+  );
   const fs = require("node:fs");
   const outputDirectory = path.join(root, directory);
-  const active = new Set([...names.values()].map((id) => id + ".js"));
+  const outputId = (file) => (initial.has(file) ? entry : names.get(file));
+  const active = new Set(
+    [...names.keys()].map((file) => outputId(file) + ".js"),
+  );
+  for (const file of Object.values(styles.fileStyles).flat())
+    active.add(path.posix.basename(file));
   for (const item of fs.readdirSync(outputDirectory, { withFileTypes: true })) {
+    const css = item.name.endsWith(".css");
     if (
       !item.isFile() ||
-      !/^[a-f0-9]{16}\.js$/.test(item.name) ||
+      (!css && !/^[a-f0-9]{16}\.js$/.test(item.name)) ||
       active.has(item.name)
     )
       continue;
     const file = path.join(outputDirectory, item.name);
-    const signature =
-      'WorkTimeApp.ui.fileChunks.define("' + item.name.slice(0, -3) + '",';
+    const signature = css
+      ? styleSignature
+      : 'WorkTimeApp.ui.fileChunks.define("' + item.name.slice(0, -3) + '",';
     if (!fs.readFileSync(file, "utf8").startsWith(signature))
       throw Error(
         "Unexpected file in generated module directory: " + item.name,
@@ -139,7 +206,10 @@ function fileWorkspaceBundle(root, write, check) {
         "utf8",
       )
       .replace(/\r\n/g, "\n") +
-      "\nWorkTimeApp.ui.loadFileWorkspace = () => WorkTimeApp.ui.fileChunks.load(" +
+      "\nWorkTimeApp.ui.fileStyles = " +
+      JSON.stringify(styles.fileStyles) +
+      ";\n" +
+      "WorkTimeApp.ui.loadFileWorkspace = () => WorkTimeApp.ui.fileChunks.load(" +
       JSON.stringify(entry) +
       ");\n",
   );
@@ -147,7 +217,8 @@ function fileWorkspaceBundle(root, write, check) {
     [...names].map(([file, id]) => [
       outputs[file].entryPoint || id,
       {
-        file: directory + "/" + id + ".js",
+        file: directory + "/" + outputId(file) + ".js",
+        css: styles.forEntry(outputs[file].entryPoint),
         imports: outputs[file].imports
           .filter(({ kind }) => kind !== "dynamic-import")
           .map(

@@ -162,10 +162,11 @@ function setup(configure = () => {}, overtimeField) {
     setTimeValue: (node, value) => {
       node.value = value;
     },
-    setNumberValue:
-      overtimeField?.setNumberValue ??
+    stepNumericValue: overtimeField?.stepNumericValue,
+    setNumericValue:
+      overtimeField?.setNumericValue ??
       ((node, value) => {
-        node.value = value;
+        node.value = value ?? "";
       }),
     focusMenu() {},
   };
@@ -385,6 +386,8 @@ async function verifyAverageNumberField() {
     "Element",
     "Node",
     "SVGElement",
+    "Event",
+    "AbortController",
     "MutationObserver",
     "getComputedStyle",
   ];
@@ -395,39 +398,49 @@ async function verifyAverageNumberField() {
   );
   const { createRoot } = require("react-dom/client");
   const { flushSync } = require("react-dom");
-  const { outputText } = ts.transpileModule(
-    read("src/workspace/number-field.tsx"),
-    {
+  function load(file) {
+    const { outputText } = ts.transpileModule(read("src/components/" + file), {
       compilerOptions: {
         module: ts.ModuleKind.CommonJS,
         target: ts.ScriptTarget.ES2022,
         jsx: ts.JsxEmit.ReactJSX,
         esModuleInterop: true,
       },
-    },
-  );
-  const numberField = {};
-  vm.compileFunction(outputText, ["exports", "require"])(numberField, (name) =>
-    require(name.replace("antd/es/", "antd/lib/")),
-  );
+    });
+    const exports = {};
+    vm.compileFunction(outputText, ["exports", "require"])(exports, (name) =>
+      name.endsWith(".css")
+        ? {}
+        : name.startsWith("./")
+          ? load(name.slice(2) + ".ts")
+          : require(name),
+    );
+    return exports;
+  }
+  const numberField = load("NumberInput.tsx");
   const root = createRoot(window.document.getElementById("root"));
   try {
     flushSync(() =>
       root.render(
-        createElement(numberField.NumberField, {
+        createElement(numberField.default, {
           id: "batchCalcOvertime",
           placeholder: "1.50",
-          suffix: "h",
+          unit: "h",
           min: -24,
           max: 24,
           step: 0.01,
-          changeOnBlur: false,
+          precision: 2,
         }),
       ),
     );
     const input = window.document.getElementById("batchCalcOvertime");
-    assert.equal(input.type, "number");
-    assert.ok(input.closest(".ant-input-number"));
+    assert.equal(input.getAttribute("role"), "spinbutton");
+    assert.equal(input.inputMode, "decimal");
+    assert.equal(
+      input.closest(".number-input").querySelector(".number-input-unit")
+        .textContent,
+      "h",
+    );
     const f = setup(
       (state) => {
         state.days = {
@@ -465,8 +478,31 @@ async function verifyAverageNumberField() {
       await Promise.resolve();
     };
     input.focus();
+    f.document.activeElement = input;
+    const wheel = (deltaY, ctrlKey = false) => {
+      const event = new window.WheelEvent("wheel", {
+        deltaY,
+        ctrlKey,
+        cancelable: true,
+      });
+      input.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
     await enter("1.505");
     assert.equal(f.model.batchDraft.canSubmit, false);
+    await enter("-24.01");
+    assert.equal(input.validity.valid, false);
+    assert.equal(f.model.batchDraft.canSubmit, false);
+    await enter("-1.50");
+    assert.equal(input.validity.valid, true);
+    assert.equal(wheel(-1, true), false, "A zoom gesture must not edit hours");
+    assert.equal(wheel(-1), true);
+    assert.equal(input.value, "-1.49");
+    assert.equal(wheel(1), true);
+    assert.equal(input.value, "-1.50");
+    await enter("24");
+    wheel(-1);
+    assert.equal(input.value, "24.00");
     await enter("1.50");
     assert.equal(
       f.model.batchDraft.canSubmit,

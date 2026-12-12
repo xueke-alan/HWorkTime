@@ -5936,6 +5936,19 @@ for (const [language, labels] of Object.entries({
 }
 
 for (const [language, labels] of Object.entries({
+  "zh-CN": ["全部", "待办", "新增"],
+  "zh-TW": ["全部", "待辦", "新增"],
+  "zh-HK": ["全部", "待辦", "新增"],
+  en: ["All", "Open", "Add"],
+  ja: ["すべて", "未完了", "追加"],
+  ko: ["전체", "미완료", "추가"],
+})) {
+  ["filterAll", "filterOpen", "addShort"].forEach((key, index) => {
+    WorkTimeApp.data.locales[language]["agenda." + key] = labels[index];
+  });
+}
+
+for (const [language, labels] of Object.entries({
   "zh-CN": ["状态", "切换状态", "进行中", "已取消"],
   "zh-TW": ["狀態", "切換狀態", "進行中", "已取消"],
   "zh-HK": ["狀態", "切換狀態", "進行中", "已取消"],

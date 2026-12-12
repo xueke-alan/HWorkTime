@@ -93,9 +93,9 @@ WorkTimeApp.ui.secondary.settings = function ({
     if (requirements === loadedRequirements) return;
     loadedRequirements = requirements;
     requirements.forEach((minutes, index) =>
-      workspaceViews.setNumberValue(
+      workspaceViews.setNumericValue(
         $("overtimeRequirement" + index),
-        minutes === null ? "" : (minutes / 60).toFixed(1),
+        minutes === null ? null : minutes / 60,
       ),
     );
   }
@@ -422,19 +422,6 @@ WorkTimeApp.ui.secondary.settings = function ({
       if (editingSchedule) endScheduleEdit();
     });
     events.handler($("scheduleEditToggle"), "onclick", toggleScheduleEdit);
-    for (let i = 0; i < 5; i++)
-      events.listen($("overtimeRequirement" + i), "blur", (event) => {
-        const input = event.target,
-          value = Number(input.value);
-        if (
-          input.value !== "" &&
-          !input.validity.badInput &&
-          Number.isFinite(value) &&
-          value >= 0 &&
-          value <= 24
-        )
-          workspaceViews.setNumberValue(input, value.toFixed(1));
-      });
     const onScheduleInput = () => {
       if (!editingSchedule || savingSchedule) return;
       updateSchedulePreview(true, true);

@@ -94,7 +94,7 @@ body .notification-empty {
   gap: 0.4rem;
   margin-top: 0.571429rem;
 }
-.storage-recovery-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.storage-recovery-actions button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   font-size: var(--ui-font-size, var(--text-small));
 }
 @media (max-width: 850px) {
@@ -133,7 +133,7 @@ body .notification-empty {
   .editor .editor-actions + .editor-actions {
     margin-top: 8px;
   }
-  .editor .editor-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+  .editor .editor-actions button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
     font-size: var(--ui-font-size, 12px);
   }
 }
@@ -145,7 +145,7 @@ body .notification-empty {
   padding: 0;
   text-align: left;
 }
-.time-entry input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.time-entry input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   display: block;
   width: 100%;
   margin: 0;
@@ -190,7 +190,7 @@ body .notification-empty {
   overflow: hidden;
   flex: none;
 }
-.time-template-chip button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.time-template-chip button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   border: 0;
   background: transparent;
   border-radius: 0;
@@ -222,7 +222,7 @@ body .notification-empty {
   gap: 9px;
   margin-top: 18px;
 }
-.batch-editor-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.batch-editor-actions button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   width: 100%;
   padding: 9px 12px;
 }
@@ -234,7 +234,7 @@ body .notification-empty {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 7px;
 }
-.batch-inline-form .batch-calc-fields button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.batch-inline-form .batch-calc-fields button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   grid-column: 1/-1;
   width: 100%;
 }
@@ -246,7 +246,7 @@ body .notification-empty {
   margin-top: 12px;
   flex-direction: row;
 }
-.batch-inline-form .batch-editor-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.batch-inline-form .batch-editor-actions button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   flex: 1 1 0;
   width: auto;
   min-width: 0;
@@ -259,7 +259,7 @@ body .notification-empty {
   font-weight: 650;
   letter-spacing: -0.35px;
 }
-.time-entry input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.time-entry input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   min-height: 34px;
   font-variant-numeric: tabular-nums;
 }
@@ -275,7 +275,7 @@ body .notification-empty {
   background: var(--theme-surface-subtle, #edf6ee);
   border-radius: var(--ui-button-radius);
 }
-.time-template-chip button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):hover {
+.time-template-chip button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):hover {
   background: var(--theme-surface-soft, #dfefdf);
 }
 .template-toolbar #addTimeTemplate {
@@ -293,7 +293,7 @@ body .notification-empty {
   color: var(--theme-text-strong, #20593f);
 }
 /* deferred: batch-view */
-.batch-editor-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.batch-editor-actions button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   border-radius: var(--ui-button-radius);
 }
 /* end-deferred */
@@ -309,7 +309,7 @@ body .notification-empty {
     margin-top: 13px;
     gap: 5px;
   }
-  .editor input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):not(:where(.ant-select *)),
+  .editor input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):not(:where(.ant-select *)),
   .editor select {
     padding: 7px 9px;
     font-size: var(--ui-font-size, 12px);
@@ -322,7 +322,7 @@ body .notification-empty {
   .editor .editor-actions {
     margin-top: 13px;
   }
-  .editor .editor-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+  .editor .editor-actions button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
     padding: 7px 10px;
   }
   .editor .hr {
@@ -371,7 +371,7 @@ body .notification-empty {
     margin-top: 16px;
     gap: 6px;
   }
-  .editor input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):not(:where(.ant-select *)),
+  .editor input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):not(:where(.ant-select *)),
   .editor select {
     padding: 9px 11px;
   }
@@ -382,7 +382,7 @@ body .notification-empty {
     padding: 14px;
     margin-top: 18px;
   }
-  .editor .editor-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+  .editor .editor-actions button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
     padding: 9px 11px;
   }
 }
@@ -399,7 +399,7 @@ body .notification-empty {
 .time-template-chip {
   max-width: none;
 }
-.time-template-chip button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.time-template-chip button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   height: 100%;
 }
 .time-template-chip .template-fill {
@@ -487,7 +487,7 @@ body .notification-empty {
 .batch-calc-fields .field {
   margin-top: 0;
 }
-.batch-calc-fields input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn))[type="number"] {
+.batch-calc-fields input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn))[type="number"] {
   border-color: var(--ui-border, var(--theme-border-soft, #c9d0cc));
   background: var(--ui-control-surface, #f4f6f5);
   color: var(--theme-text-strong, #45534d);
@@ -495,11 +495,11 @@ body .notification-empty {
     inset 0 1px 0 #fff,
     0 1px 2px rgba(var(--theme-rgb, 52, 67, 60), 0.05098);
 }
-.batch-calc-fields input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn))[type="number"]:focus {
+.batch-calc-fields input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn))[type="number"]:focus {
   border-color: var(--theme-edge, #8e9a94);
   background: var(--ui-surface, white);
 }
-.batch-calc-fields button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.batch-calc-fields button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   height: 44px;
   min-height: 44px;
   white-space: nowrap;
@@ -514,7 +514,7 @@ body .notification-empty {
   .batch-calc-fields {
     grid-template-columns: 1fr 1fr;
   }
-  .batch-calc-fields button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+  .batch-calc-fields button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
     grid-column: 1 / -1;
   }
 }
@@ -591,7 +591,7 @@ body .editor #dayForm .day-action-row #dayLeaveArea { position: static; }
   line-height: 1.7;
   flex: none;
 }
-.editor-info .notice button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.editor-info .notice button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   font-size: var(--ui-font-size, 12px);
 }
 @media (min-width: 1151px) {
@@ -640,13 +640,13 @@ body .editor #dayForm .day-action-row #dayLeaveArea { position: static; }
 .editor .editor-actions.day-action-row {
   display: flex;
 }
-.editor .editor-actions.day-action-row button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.editor .editor-actions.day-action-row button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   white-space: nowrap;
   padding: 7px 4px;
   font-size: var(--ui-font-size, 11px);
 }
 @media (min-width: 1800px) and (min-height: 900px) {
-  .editor .editor-actions.day-action-row button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+  .editor .editor-actions.day-action-row button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
     padding: 9px 5px;
   }
 }
@@ -668,10 +668,10 @@ body .editor #dayForm .day-action-row #dayLeaveArea { position: static; }
   line-height: 1.55;
   word-break: break-word;
 }
-#dayForm .time-fields .clock-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+#dayForm .time-fields .clock-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   padding: 5px 3px;
 }
-#dayForm .time-fields .clock-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn))::-webkit-calendar-picker-indicator {
+#dayForm .time-fields .clock-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn))::-webkit-calendar-picker-indicator {
   display: none;
 }
 .template-toolbar #addTimeTemplate.icon-only {
@@ -708,11 +708,11 @@ body .editor #dayForm .day-action-row #dayLeaveArea { position: static; }
   gap: 8px;
 }
 .editor .time-fields .nextday-toggle,
-.editor .batch-time-fields input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)),
+.editor .batch-time-fields input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)),
 .editor .batch-time-fields .nextday-toggle {
   padding-block: 0;
 }
-.editor .time-fields .clock-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.editor .time-fields .clock-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   padding-block: 0;
 }
 .editor .time-fields .nextday-toggle,
@@ -728,11 +728,11 @@ body .editor #dayForm .day-action-row #dayLeaveArea { position: static; }
 .batch-inline-form .batch-time-fields {
   gap: 8px !important;
 }
-.batch-inline-form .batch-calc-fields button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.batch-inline-form .batch-calc-fields button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   height: var(--form-control-height);
   min-height: var(--form-control-height);
 }
-.batch-inline-form .batch-editor-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.batch-inline-form .batch-editor-actions button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   height: var(--control-height);
   min-height: var(--control-height);
   padding-block: 0;
@@ -756,13 +756,13 @@ body .editor #dayForm .day-action-row #dayLeaveArea { position: static; }
   min-height: var(--form-control-height);
   align-items: stretch;
 }
-.time-template-chip button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.time-template-chip button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding-block: 0;
 }
-.editor-info .notice button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.editor-info .notice button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -777,9 +777,9 @@ body .editor #dayForm .day-action-row #dayLeaveArea { position: static; }
 .editor #dayForm .time-fields {
   gap: 8px;
 }
-.editor .editor-actions.day-action-row button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)),
-.editor .batch-editor-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)),
-.editor .batch-calc-fields button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.editor .editor-actions.day-action-row button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)),
+.editor .batch-editor-actions button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)),
+.editor .batch-calc-fields button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   height: var(--form-control-height);
   min-height: var(--form-control-height);
   max-height: var(--form-control-height);
@@ -793,12 +793,12 @@ body .editor #dayForm .day-action-row #dayLeaveArea { position: static; }
   height: var(--form-control-height);
   min-height: var(--form-control-height);
 }
-.editor .time-template-chip button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.editor .time-template-chip button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   min-height: 0;
   height: 100%;
   padding-block: 0;
 }
-.editor #dayForm .time-fields .clock-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.editor #dayForm .time-fields .clock-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   padding-block: 0;
 }
 .editor .nextday-toggle .ui-icon {
@@ -827,7 +827,7 @@ body .time-template-chip {
   height: 18px;
 }
 /* end-deferred */
-body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).nextday-toggle,
+body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).nextday-toggle,
 body #batchCalculateEnd {
   height: var(--input-height) !important;
   min-height: var(--input-height) !important;
@@ -851,13 +851,13 @@ body #batchCalculateEnd {
 }
 /* end-deferred */
 body #dayForm .time-fields .nextday-toggle:not(:where(.day-time-range .nextday-toggle)),
-body #batchForm .batch-time-fields input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)),
+body #batchForm .batch-time-fields input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)),
 body #batchForm .batch-time-fields .nextday-toggle {
   height: var(--input-height) !important;
   min-height: var(--input-height) !important;
   max-height: var(--input-height) !important;
 }
-body #dayForm .time-fields .clock-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+body #dayForm .time-fields .clock-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   height: var(--input-height) !important;
   min-height: var(--input-height) !important;
   max-height: var(--input-height) !important;
@@ -877,7 +877,7 @@ body #batchForm .batch-time-fields .nextday-toggle {
     flex-basis: 28%;
   }
 }
-body .editor #dayForm .time-fields .clock-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+body .editor #dayForm .time-fields .clock-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   padding-inline: 4px;
 }
 .editor .editor-time-fields::after {
@@ -934,7 +934,7 @@ body .editor #dayForm .time-fields .clock-input:not(:where(.editor .ant-input,.e
   flex-wrap: wrap;
   gap: 8px;
 }
-.editor .editor-actions.day-action-row button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+.editor .editor-actions.day-action-row button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   flex: 0 0 auto;
   width: auto;
   min-width: 0;
@@ -952,8 +952,8 @@ body .editor .field > label,
 body .editor .theme-settings > legend,
 body .editor .time-template-title,
 body .editor #batchCalcResult,
-body .time-template-chip button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)),
-body .editor-actions.day-action-row button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+body .time-template-chip button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)),
+body .editor-actions.day-action-row button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   font-size: var(--ui-font-size, var(--text-small));
 }
 body .editor .editor-date {
@@ -1005,7 +1005,7 @@ body .editor-info .notice {
 .editor .day-action-row {
   align-items: center;
 }
-body .editor .editor-actions.day-action-row button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+body .editor .editor-actions.day-action-row button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   height: var(--control-height) !important;
   min-height: var(--control-height) !important;
   max-height: var(--control-height) !important;
@@ -1024,7 +1024,7 @@ body .editor #batchForm .batch-editor-actions {
   padding-bottom: 0.857143rem;
   border-top: 1px solid var(--line);
 }
-body .editor #batchForm .batch-editor-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+body .editor #batchForm .batch-editor-actions button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -1081,7 +1081,7 @@ body .editor .time-template-chip {
   gap: 0;
   padding: 0;
 }
-body .editor .time-template-chip button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+body .editor .time-template-chip button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   height: calc(var(--control-height) - 2px) !important;
   min-height: 0 !important;
   max-height: none !important;
@@ -1094,7 +1094,7 @@ body .editor .time-template-chip button:not(:where(.editor .ant-input,.editor .a
 body .editor .time-template-chip .template-fill {
   flex: 1 1 auto;
 }
-body .editor .time-template-chip button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):hover:not(:disabled) {
+body .editor .time-template-chip button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):hover:not(:disabled) {
   background: var(--theme-surface-soft, #dfefdf);
 }
 body .editor .template-toolbar {
@@ -1230,17 +1230,17 @@ body .editor #settingsForm .settings-requirement {
   margin: 0;
 }
 body .editor #settingsForm #breaksList > .breakrow:first-child { margin-top: 0; }
-body .editor #settingsForm .breakrow button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+body .editor #settingsForm .breakrow button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   background: var(--ui-surface, white);
   border-color: var(--ui-border, var(--control-border));
   color: var(--red);
   box-shadow: var(--control-shadow);
 }
-body .editor #settingsForm .breakrow button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):hover:not(:disabled) {
+body .editor #settingsForm .breakrow button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):hover:not(:disabled) {
   background: var(--control-hover);
   border-color: var(--ui-hover-border, var(--theme-border, #aecdbf));
 }
-body .editor #settingsForm .breakrow button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) .ui-icon { width: 18px; height: 18px; }
+body .editor #settingsForm .breakrow button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) .ui-icon { width: 18px; height: 18px; }
 body .editor #settingsForm .settings-goal {
   grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: stretch;
@@ -1265,13 +1265,13 @@ body .editor #settingsForm .settings-requirement label {
   text-align: left;
   white-space: nowrap;
 }
-body .editor #settingsForm .settings-requirement input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+body .editor #settingsForm .settings-requirement input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   --input-height: 2.285714rem;
   appearance: textfield;
   padding-block: 0.285714rem;
 }
-body .editor #settingsForm .settings-requirement input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn))::-webkit-inner-spin-button,
-body .editor #settingsForm .settings-requirement input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn))::-webkit-outer-spin-button { appearance: none; margin: 0; }
+body .editor #settingsForm .settings-requirement input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn))::-webkit-inner-spin-button,
+body .editor #settingsForm .settings-requirement input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn))::-webkit-outer-spin-button { appearance: none; margin: 0; }
 body .editor #settingsForm .settings-breaks > .label,
 body .editor #settingsForm #scheduleEditingDate,
 body .editor #settingsForm .requirements-unit {
@@ -1406,12 +1406,12 @@ body .editor .time-template-header {
   align-items: center;
   flex: none;
 }
-body .editor .time-template-header .template-header-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+body .editor .time-template-header .template-header-actions button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   border: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
 }
-body .editor .time-template-header .template-header-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):hover:not(:disabled) {
+body .editor .time-template-header .template-header-actions button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):hover:not(:disabled) {
   color: var(--ui-accent, var(--accent));
 }
 body .editor .time-template-header .template-header-actions .ui-icon {
@@ -1446,7 +1446,7 @@ body .editor .time-template-area .time-template-chip {
   min-width: 0;
   border-radius: var(--ui-button-radius);
 }
-body .editor .time-template-area .time-template-chip button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+body .editor .time-template-area .time-template-chip button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   font-size: var(--ui-font-size, 0.785714rem);
 }
 body .editor .time-template-area .template-fill {
@@ -1500,7 +1500,7 @@ body .editor #dayForm .day-action-row :is(#dayLeaveArea, #plannedOvertimeArea):i
   transition-delay: 0s, 180ms;
 }
 /* Fill the leave slot while retaining the shared inline editor alignment. */
-body .editor #dayForm .day-action-row > button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+body .editor #dayForm .day-action-row > button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   transition: opacity 180ms ease;
 }
 
@@ -1538,7 +1538,7 @@ body .editor #batchForm .batch-editor-actions {
   padding-top: var(--section-spacing);
   padding-bottom: 0;
 }
-body .editor #batchForm .batch-editor-actions button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) { gap: 0.214286rem; }
+body .editor #batchForm .batch-editor-actions button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) { gap: 0.214286rem; }
 #batchError:empty, #batchPreviewStatus:empty { display: none; }
 /* end-deferred */
 

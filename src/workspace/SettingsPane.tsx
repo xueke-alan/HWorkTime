@@ -1,4 +1,9 @@
-import DateInput from "../components/DateInput";
+import DateInput, {
+  setDateValue,
+  validateDateValue,
+  setDateError,
+} from "../components/DateInput";
+import { mountCityField } from "./CityField";
 import Label from "../components/Label";
 import SettingsSwitcher from "./SettingsTabs";
 import WorkScheduleSettings from "./WorkScheduleSettings";
@@ -6,6 +11,16 @@ import { SidebarHeader } from "./SidebarLayout";
 import Button from "antd/es/button";
 import PreferenceFields from "./PreferenceFields";
 import PageDisplaySettings from "./PageDisplaySettings";
+
+// Personal settings are mounted with this pane. Register the controller
+// bindings at the same boundary so its fields stay out of the initial graph.
+export const settingsViews = {
+  setDateValue,
+  validateDateValue,
+  setDateError,
+  mountCityField,
+};
+
 export default function SettingsPane() {
   return (
     <>

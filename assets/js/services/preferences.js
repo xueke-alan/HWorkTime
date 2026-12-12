@@ -3,6 +3,14 @@
 WorkTimeApp.services.preferences = (() => {
   const key = "worktime.pageTheme",
     rules = WorkTimeApp.domain.preferences;
+  const browserStorage = () => window.localStorage;
+  function readTheme(getStorage = browserStorage) {
+    try {
+      return rules.normalize(getStorage().getItem("worktime.themePaintCache"));
+    } catch {
+      return "green";
+    }
+  }
   function create({ getStorage }) {
     const listeners = new Set();
     let state,
@@ -12,17 +20,8 @@ WorkTimeApp.services.preferences = (() => {
       archive = null,
       pendingPreferences = {};
     let languageRequest = 0;
-    function read() {
-      try {
-        return rules.normalize(
-          getStorage().getItem("worktime.themePaintCache"),
-        );
-      } catch {
-        return "green";
-      }
-    }
     state = Object.freeze({
-      pageTheme: read(),
+      pageTheme: readTheme(getStorage),
       language: WorkTimeApp.i18n.preference,
     });
     const result = (changed, persisted, error = null) => ({
@@ -136,7 +135,7 @@ WorkTimeApp.services.preferences = (() => {
       )
         return;
       if (archive) return;
-      const id = read(),
+      const id = readTheme(getStorage),
         changed = id !== state.pageTheme;
       if (changed) {
         state = Object.freeze({ ...state, pageTheme: id });
@@ -206,7 +205,19 @@ WorkTimeApp.services.preferences = (() => {
     };
     return owner;
   }
-  const page = create({ getStorage: () => window.localStorage });
-  page.mount(window);
-  return { key, create, page };
+  // First paint needs only the theme cache. The archive-backed owner also
+  // needs i18n, which is initialized by the deferred bootstrap.
+  let page;
+  return {
+    key,
+    create,
+    readTheme,
+    get page() {
+      if (!page) {
+        page = create({ getStorage: browserStorage });
+        page.mount(window);
+      }
+      return page;
+    },
+  };
 })();

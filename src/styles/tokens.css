@@ -1,3 +1,4 @@
+@import "./foundation.css";
 @import "./slider.css";
 /* Keep custom SVG stroke defaults; library icons use the shared Tabler weight. */
 svg:has(> use[href^="#icon-"]) {
@@ -26,41 +27,6 @@ svg:has(> use[href^="#icon-"]) {
   border-radius: 50%;
   background: currentColor;
 }
-/* Inherited defaults follow the current workspace palette. */
-:root {
-  --ui-stroke: 1px;
-  --ui-icon-stroke: 1.75;
-  --ui-on-accent: white;
-  --ui-notice-border: #e8d8ae;
-  --ui-notice-surface: #fff8e7;
-  --ui-notice-text: #896428;
-  --ui-badge-neutral-text: #667c6b;
-  --ui-badge-neutral-surface: #edf1ed;
-  --ui-badge-success-text: #278360;
-  --ui-badge-success-surface: #e6f4ed;
-  --ui-badge-warning-text: #ab731d;
-  --ui-badge-warning-surface: #fff1d9;
-  --ui-badge-planned-text: #7150a3;
-  --ui-badge-planned-surface: #f0eafb;
-  --ui-badge-info-text: #637ab5;
-  --ui-badge-info-surface: #edf1fb;
-  --ui-badge-danger-text: #a82f2a;
-  --ui-badge-danger-surface: #fbdeda;
-  --ui-badge-muted-text: #62716b;
-  --ui-badge-muted-surface: #e8ecea;
-  --ui-weight: 500;
-  --ui-line-height: 1.4;
-  --ui-space: 0.5rem;
-  --ui-motion: 150ms;
-  --ui-surface: var(--paper, #fff);
-  --ui-text: var(--ink, #243b36);
-  --ui-border: var(--control-border, #c7d7cf);
-  --ui-accent: var(--accent, #16765e);
-  --ui-focus: var(--ui-accent);
-  --ui-highlight: var(--accent-light, #e3f3ec);
-  --ui-danger: var(--danger, #ae3340);
-}
-
 .ant-btn.ant-btn-color-dangerous:is(
     .ant-btn-variant-outlined,
     .ant-btn-variant-dashed
@@ -82,11 +48,11 @@ svg:has(> use[href^="#icon-"]) {
 }
 
 .hw-button:not(
-  :where(.editor .ant-input, .editor .ant-input-number-input, .editor .ant-btn)
+  :where(.editor .ant-input, .editor .number-input-native, .editor .ant-btn)
 ),
 .hw-select,
 .hw-field:not(
-  :where(.editor .ant-input, .editor .ant-input-number-input, .editor .ant-btn)
+  :where(.editor .ant-input, .editor .number-input-native, .editor .ant-btn)
 ),
 .hw-dialog,
 .hw-options {
@@ -97,11 +63,11 @@ svg:has(> use[href^="#icon-"]) {
   line-height: var(--ui-line-height);
 }
 .hw-button:not(
-  :where(.editor .ant-input, .editor .ant-input-number-input, .editor .ant-btn)
+  :where(.editor .ant-input, .editor .number-input-native, .editor .ant-btn)
 ),
 .hw-select,
 .hw-field:not(
-  :where(.editor .ant-input, .editor .ant-input-number-input, .editor .ant-btn)
+  :where(.editor .ant-input, .editor .number-input-native, .editor .ant-btn)
 ) {
   border: var(--ui-stroke) solid var(--ui-border);
   background: var(--ui-surface);
@@ -110,60 +76,40 @@ svg:has(> use[href^="#icon-"]) {
 }
 .hw-select,
 .hw-field:not(
-  :where(.editor .ant-input, .editor .ant-input-number-input, .editor .ant-btn)
+  :where(.editor .ant-input, .editor .number-input-native, .editor .ant-btn)
 ) {
   border-radius: var(--ui-radius);
 }
 :where(
   .hw-button:not(
-    :where(
-      .editor .ant-input,
-      .editor .ant-input-number-input,
-      .editor .ant-btn
-    )
+    :where(.editor .ant-input, .editor .number-input-native, .editor .ant-btn)
   )
 ) {
   border-radius: var(--ui-button-radius);
 }
 .hw-button:not(
-  :where(.editor .ant-input, .editor .ant-input-number-input, .editor .ant-btn)
+  :where(.editor .ant-input, .editor .number-input-native, .editor .ant-btn)
 ) {
   font-weight: var(--ui-weight);
   cursor: pointer;
 }
 .hw-button:not(
-    :where(
-      .editor .ant-input,
-      .editor .ant-input-number-input,
-      .editor .ant-btn
-    )
+    :where(.editor .ant-input, .editor .number-input-native, .editor .ant-btn)
   )[data-size="small"] {
   font-size: 0.875em;
 }
 .hw-button:not(
-    :where(
-      .editor .ant-input,
-      .editor .ant-input-number-input,
-      .editor .ant-btn
-    )
+    :where(.editor .ant-input, .editor .number-input-native, .editor .ant-btn)
   )[data-size="large"] {
   font-size: 1.125em;
 }
 .hw-button:not(
-    :where(
-      .editor .ant-input,
-      .editor .ant-input-number-input,
-      .editor .ant-btn
-    )
+    :where(.editor .ant-input, .editor .number-input-native, .editor .ant-btn)
   )[data-variant="danger"] {
   color: var(--ui-danger);
 }
 .hw-button:not(
-    :where(
-      .editor .ant-input,
-      .editor .ant-input-number-input,
-      .editor .ant-btn
-    )
+    :where(.editor .ant-input, .editor .number-input-native, .editor .ant-btn)
   ):disabled,
 .hw-select:disabled {
   cursor: default;
@@ -266,11 +212,7 @@ svg:has(> use[href^="#icon-"]) {
 :where(
     [data-ui="button"],
     .hw-button:not(
-      :where(
-        .editor .ant-input,
-        .editor .ant-input-number-input,
-        .editor .ant-btn
-      )
+      :where(.editor .ant-input, .editor .number-input-native, .editor .ant-btn)
     )
   )
   svg[stroke="currentColor"] {
@@ -285,39 +227,23 @@ svg:has(> use[href^="#icon-"]) {
 }
 :is(
     .hw-button:not(
-      :where(
-        .editor .ant-input,
-        .editor .ant-input-number-input,
-        .editor .ant-btn
-      )
+      :where(.editor .ant-input, .editor .number-input-native, .editor .ant-btn)
     ),
     [data-ui="button"],
     [data-ui="summary"],
     .ui-button:not(
-      :where(
-        .editor .ant-input,
-        .editor .ant-input-number-input,
-        .editor .ant-btn
-      )
+      :where(.editor .ant-input, .editor .number-input-native, .editor .ant-btn)
     )
   )
   svg[stroke="currentColor"],
 :is(
     .hw-button:not(
-      :where(
-        .editor .ant-input,
-        .editor .ant-input-number-input,
-        .editor .ant-btn
-      )
+      :where(.editor .ant-input, .editor .number-input-native, .editor .ant-btn)
     ),
     [data-ui="button"],
     [data-ui="summary"],
     .ui-button:not(
-      :where(
-        .editor .ant-input,
-        .editor .ant-input-number-input,
-        .editor .ant-btn
-      )
+      :where(.editor .ant-input, .editor .number-input-native, .editor .ant-btn)
     )
   )
   svg
@@ -346,11 +272,7 @@ svg:has(> use[href^="#icon-"]) {
 }
 .theme-card
   input:not(
-    :where(
-      .editor .ant-input,
-      .editor .ant-input-number-input,
-      .editor .ant-btn
-    )
+    :where(.editor .ant-input, .editor .number-input-native, .editor .ant-btn)
   ) {
   position: absolute;
   width: 1px;

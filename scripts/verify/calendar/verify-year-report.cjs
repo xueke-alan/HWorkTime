@@ -185,7 +185,6 @@ vm.runInNewContext(
     require(name) {
       if (name === "react/jsx-runtime")
         return { jsx, jsxs: jsx, Fragment: "fragment" };
-      if (name === "antd/es/card") return { default: "card" };
       if (name === "../ApplicationTheme") return { useLanguage() {} };
       throw Error("Unexpected dependency: " + name);
     },
@@ -197,7 +196,7 @@ const metrics = [],
 function walk(node) {
   if (!node || typeof node !== "object") return;
   if (Array.isArray(node)) return node.forEach(walk);
-  if (node.type === "card") cards.push(node);
+  if (node.props?.["data-ui"] === "card") cards.push(node);
   if (node.type === "p") paragraphs.push(node);
   if (node.props?.["data-year-metric"])
     metrics.push(node.props["data-year-metric"]);
@@ -205,6 +204,10 @@ function walk(node) {
 }
 walk(exportsObject.default());
 assert.equal(cards.length, 3, "Annual report contains exactly three cards");
+for (const card of cards) {
+  assert.match(card.props.className, /\boverview-metric-card\b/);
+  assert.equal(card.props["data-sidebar-motion-group"], "");
+}
 assert.equal(metrics.length, 10);
 assert.equal(
   paragraphs.length,

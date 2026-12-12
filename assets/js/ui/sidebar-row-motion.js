@@ -5,10 +5,10 @@ WorkTimeApp.ui.sidebarRowMotion = (() => {
   const timing = Object.freeze({
     distance: 40,
     headingDistance: 6,
-    leave: 240,
-    enter: 360,
-    stagger: 30,
-    maxStagger: 240,
+    leave: 180,
+    enter: 260,
+    stagger: 20,
+    maxStagger: 140,
     easing: "cubic-bezier(0.25, 0.65, 0.3, 1)",
   });
   const clock = (document) => document.timeline?.currentTime;

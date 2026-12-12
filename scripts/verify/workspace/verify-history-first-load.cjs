@@ -258,7 +258,11 @@ function fixture({ revealRows, viewport } = {}) {
       if (name === "./history-motion") return motion;
       if (name === "../ApplicationTheme") return { useLanguage() {} };
       if (name === "../tabler-icons") return {};
-      if (name.startsWith("antd/") || name === "../components/Btn")
+      if (
+        name.startsWith("antd/") ||
+        name === "../components/Btn" ||
+        name === "../components/DeferredModal"
+      )
         return () => {};
       if (name === "../components/useOutsideDismiss")
         return { useOutsideDismiss() {} };

@@ -6,6 +6,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { SidebarTheme } from "../sidebar-theme";
+import { registerSidebarHeading } from "./sidebar-headings";
 import "../styles/sidebar-modal.css";
 
 /** All sidebar modes share these three permanent regions. Mount views in the
@@ -54,34 +55,7 @@ export function SidebarHeader({
   }, []);
   useLayoutEffect(() => {
     if (!host) return;
-    const marker = source.current!;
-    const group = heading.current!;
-    const update = () => {
-      let hidden = false;
-      for (let node = marker.parentElement; node; node = node.parentElement) {
-        if (node.hidden || getComputedStyle(node).display === "none") {
-          hidden = true;
-          break;
-        }
-      }
-      if (group.hidden !== hidden) group.hidden = hidden;
-    };
-    const observer = new MutationObserver(update);
-    for (let node = marker.parentElement; node; node = node.parentElement) {
-      observer.observe(node, {
-        attributes: true,
-        attributeFilter: ["hidden", "class", "style"],
-      });
-    }
-    update();
-    // Body transitions need the heading ready before starting their entry effects.
-    host.addEventListener("worktime:sync-sidebar-headings", update);
-    window.addEventListener("resize", update);
-    return () => {
-      observer.disconnect();
-      host.removeEventListener("worktime:sync-sidebar-headings", update);
-      window.removeEventListener("resize", update);
-    };
+    return registerSidebarHeading(host, source.current!, heading.current!);
   }, [host]);
   return (
     <>

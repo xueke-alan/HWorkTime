@@ -20,21 +20,9 @@ body .editor {
 .sidebar-popup .ant-select-item + .ant-select-item {
   margin-block-start: 4px;
 }
-body .editor :is(.ant-input, .ant-input-number, .ant-select) {
+body .editor :is(.ant-input, .ant-select) {
   width: 100%;
   min-width: 0;
-}
-body .editor .ant-input-number-input {
-  appearance: textfield;
-  height: 34px;
-  padding-inline: 8px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-body .editor .ant-input-number-input::-webkit-inner-spin-button,
-body .editor .ant-input-number-input::-webkit-outer-spin-button {
-  appearance: none;
-  margin: 0;
 }
 body .editor .date-input {
   --date-border: var(--control-border);
@@ -273,22 +261,20 @@ body .editor .settings-requirement-inputs {
   border-radius: var(--ui-radius);
   background: var(--paper);
 }
-body .editor .settings-requirement-inputs > .sidebar-number-field {
-  border-radius: 0;
+body .editor .settings-requirement-inputs > .number-input {
+  --number-height: calc(var(--input-height) - 2px);
+  --number-text-offset: 0px;
+  --number-radius: 0;
+  grid-template: minmax(0, 1fr) / 0 minmax(0, 1fr) 0;
+  gap: 0;
+  padding-inline: 2px;
 }
-body
-  .editor
-  .settings-requirement-inputs
-  > .sidebar-number-field
-  + .sidebar-number-field {
+body .editor .settings-requirement-inputs > .number-input + .number-input {
   border-inline-start: 1px solid var(--control-border);
 }
-body .editor .settings-requirement-inputs > .sidebar-number-field:focus-within {
+body .editor .settings-requirement-inputs > .number-input:focus-within {
   background: var(--control-hover);
-}
-body .editor .settings-requirement-inputs .ant-input-number-input {
-  padding: 0 4px;
-  font-weight: 600;
+  box-shadow: inset 0 -2px var(--accent);
 }
 body .editor #breaksList {
   display: grid;
@@ -680,10 +666,6 @@ body .editor .year-analysis-cards {
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
 }
-body .editor .year-report-card {
-  padding: 0;
-  margin: 0;
-}
 body .editor .analysis-sidebar-section .ant-card-body {
   padding: 12px;
 }
@@ -717,7 +699,6 @@ body
   .ant-btn.tool-card:is(:hover, :focus, :focus-visible, :active) {
   border: 0;
   background: transparent;
-  outline: none;
   box-shadow: none;
 }
 body .editor .tools-cards .tool-card:hover .tool-logo {
@@ -740,7 +721,6 @@ body
   color: var(--game-menu-entry-color);
   background: var(--game-menu-entry-background);
   border: 0;
-  outline: none;
   box-shadow: none;
 }
 body .editor .reader-book-open {

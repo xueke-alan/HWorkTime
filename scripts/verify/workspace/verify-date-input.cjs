@@ -28,11 +28,20 @@ function load(file, imports = {}, globals = {}) {
       queueMicrotask,
       ...globals,
       require: (name) =>
-        imports[name] ?? (name.endsWith(".css") ? {} : require(name)),
+        imports[name] ??
+        (name === "./field-paint"
+          ? fieldPaint
+          : name === "./segment-selection"
+            ? segmentSelection
+            : name.endsWith(".css")
+              ? {}
+              : require(name)),
     },
   );
   return entry.exports;
 }
+const fieldPaint = load("src/components/field-paint.ts");
+const segmentSelection = load("src/components/segment-selection.ts");
 const model = load("src/components/date-input-model.ts");
 class Field extends EventTarget {
   constructor(props = {}) {
@@ -575,9 +584,12 @@ async function verify() {
         css.includes("--date-selection-start"),
     );
     assert.ok(
-      read("_site/assets/js/ui/workspace-file.min.css").includes(
+      !read("_site/assets/js/ui/workspace-file.min.css").includes(
         ".date-input-display",
-      ),
+      ) &&
+        read("_site/assets/js/ui/file-chunks/date-input.css").includes(
+          ".date-input-display",
+        ),
     );
     assert.ok(
       !read("_site/assets/js/locales/runtime/zh-CN.js").includes(

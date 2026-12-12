@@ -438,7 +438,8 @@ async function verify() {
           if (name === "react") return hooks;
           if (name === "react/jsx-runtime") return require(name);
           if (name.endsWith("/Btn")) return { default: () => null };
-          if (name === "antd/es/modal") return { default: () => null };
+          if (name === "../components/DeferredModal")
+            return { default: () => null };
           if (name.endsWith("useOutsideDismiss"))
             return { useOutsideDismiss() {} };
           if (name.endsWith("/ApplicationTheme")) return { useLanguage() {} };

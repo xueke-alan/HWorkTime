@@ -1,17 +1,12 @@
 import {
-  setDateValue,
-  validateDateValue,
-  setDateError,
-} from "../components/DateInput";
-import {
   cancelTimeInputFades,
   setTimeValue,
   validateTimeValue,
   setTimeError,
 } from "../components/TimeInput";
-import { setNumberValue } from "./number-field";
 import {
   setNumericValue,
+  stepNumericValue,
   getNumericValue,
   validateNumericValue,
 } from "../components/NumberInput";
@@ -22,8 +17,7 @@ import {
   transitionDayActions,
   cancelDayActionsTransition,
 } from "./day-actions-motion";
-import { setCheckedValue } from "./SwitchField";
-import { mountCityField } from "./CityField";
+import { setCheckedValue } from "./switch-binding";
 import { mountNotice } from "./Notice";
 import { mountNotificationScrollbar } from "./notification-scrollbar";
 import { mountSummary } from "./SummaryCards";
@@ -76,15 +70,11 @@ export const workspaceViews = {
   setNumericValue,
   getNumericValue,
   validateNumericValue,
-  setDateValue,
-  validateDateValue,
-  setDateError,
-  setNumberValue,
+  stepNumericValue,
   setTimeValue,
   validateTimeValue,
   setTimeError,
   setCheckedValue,
-  mountCityField,
   mountNotice,
   mountNotificationScrollbar,
   mountSummary,

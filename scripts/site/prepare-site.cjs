@@ -3,9 +3,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { version } = require("../../package.json");
 const { bundleSite } = require("./bundle-site.cjs");
-const { viteEntryCss } = require("../lib/vite-entry-css.cjs");
+const {
+  fileViewEntries,
+  viteEntryAssets,
+  viteEntryCss,
+  modulePreloads,
+} = require("../lib/vite-entry-css.cjs");
 const { checkMotionPolicy } = require("./check-motion-policy.cjs");
 const { checkStartupCss } = require("./check-startup-css.cjs");
+const { checkStartupAssets } = require("./check-startup-assets.cjs");
 const { versionSite } = require("./version-site.cjs");
 const { publishVocabulary } = require("./publish-vocabulary.cjs");
 const {
@@ -79,20 +85,18 @@ async function prepareSite(site) {
     fs.readFileSync(path.join(site, "workspace/.vite/manifest.json"), "utf8"),
   );
   const agendaModule = manifest["src/agenda/mount.ts"].file;
-  const workspaceStyles = viteEntryCss(manifest, "src/workspace-entry.ts");
-  const converterStyles = viteEntryCss(manifest, "src/converter/mount.ts");
+  const workspace = viteEntryAssets(manifest, "src/workspace-entry.ts");
+  const converterEntry = viteEntryAssets(manifest, "src/converter/mount.ts");
   const styleLinks = (styles, prefix) =>
     styles
       .map((file) => `<link rel="stylesheet" href="${prefix}${file}">`)
       .join("\n");
   // The published file:// entry uses the classic JS loader. Give its lazy
   // features the CSS that Vite would otherwise load with their module imports.
-  const featureStyles = Object.entries(
-    require("../../src/features/manifest.json"),
-  )
-    .map(([id, { view }]) => {
+  const featureStyles = fileViewEntries
+    .map(([id, view]) => {
       const styles = viteEntryCss(manifest, view)
-        .filter((file) => !workspaceStyles.includes(file))
+        .filter((file) => !workspace.styles.includes(file))
         .map((file) => `workspace/${file}`);
       return styles.length
         ? `<meta name="file-style-${id}" content="${styles.join(" ")}">`
@@ -105,8 +109,12 @@ async function prepareSite(site) {
     fs
       .readFileSync(entry, "utf8")
       .replace(
+        "</title>",
+        "</title>\n" + modulePreloads(workspace.modules, "workspace/"),
+      )
+      .replace(
         "</head>",
-        `${styleLinks(workspaceStyles, "workspace/")}${featureStyles}<meta name="resource-manifest" content="resource-manifest.json"><meta name="workspace-module" content="workspace/${manifest["src/workspace-entry.ts"].file}"><meta name="agenda-editor-module" content="workspace/${agendaModule}"></head>`,
+        `${styleLinks(workspace.styles, "workspace/")}${featureStyles}<meta name="resource-manifest" content="resource-manifest.json"><meta name="workspace-module" content="workspace/${manifest["src/workspace-entry.ts"].file}"><meta name="agenda-editor-module" content="workspace/${agendaModule}"></head>`,
       ),
   );
   const converter = path.join(site, "tools/convert-backup.html");
@@ -115,12 +123,17 @@ async function prepareSite(site) {
     fs
       .readFileSync(converter, "utf8")
       .replace(
+        "</title>",
+        "</title>\n" + modulePreloads(converterEntry.modules, "../workspace/"),
+      )
+      .replace(
         "</head>",
-        `${styleLinks(converterStyles, "../workspace/")}<meta name="converter-module" content="../workspace/${manifest["src/converter/mount.ts"].file}"></head>`,
+        `${styleLinks(converterEntry.styles, "../workspace/")}<meta name="converter-module" content="../workspace/${manifest["src/converter/mount.ts"].file}"></head>`,
       ),
   );
   versionSite(site);
   checkStartupCss(site);
+  checkStartupAssets(site);
   const {
     offlineShellData,
     serializeOfflineShell,

@@ -108,6 +108,34 @@ async function verifyWorkspaceQueue() {
     ["first", "second"],
     "Abort skips the remaining stages",
   );
+  const gate = Promise.withResolvers();
+  const controller = new AbortController();
+  const common = assets.warmSequentially(
+    [
+      () => {
+        calls.push("a");
+        return gate.promise;
+      },
+      () => calls.push("c"),
+    ],
+    controller.signal,
+  );
+  const extra = assets.warmSequentially(
+    [() => calls.push("b")],
+    controller.signal,
+  );
+  await flushIdle();
+  assert.deepEqual(calls.slice(2), ["a"]);
+  assert.equal(timers.size, 0, "Background queues share one idle slot");
+  gate.resolve();
+  await flushIdle();
+  await flushIdle();
+  await Promise.all([common, extra]);
+  assert.deepEqual(
+    calls.slice(2),
+    ["a", "b", "c"],
+    "Optional queues take turns",
+  );
 
   const constrained = fixture("https://example.com", {
     navigator: { connection: { effectiveType: "2g" } },

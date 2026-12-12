@@ -182,15 +182,23 @@ WorkTimeApp.services.assets = (() => {
     await backgroundActivity.whenIdle(options);
     return !signal.aborted && canWarm();
   }
+  // The standard and development workspaces can become idle on the same
+  // tick. Queue one optional stage at a time and re-check idle after the
+  // previous stage. Direct foreground loads bypass this queue entirely.
+  let warmTail = Promise.resolve();
   async function warmSequentially(tasks, signal) {
     for (const task of tasks) {
       if (signal.aborted || !canWarm()) return;
-      try {
-        if (!(await waitForWarmup(signal))) return;
-        await task();
-      } catch {
-        // The regular entry can retry a failed optional asset.
-      }
+      warmTail = warmTail
+        .then(async () => {
+          if (signal.aborted || !canWarm() || !(await waitForWarmup(signal)))
+            return;
+          await task();
+        })
+        .catch(() => {
+          // The regular entry can retry a failed optional asset.
+        });
+      await warmTail;
     }
   }
   async function warmDeferredStyles(signal) {

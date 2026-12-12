@@ -116,12 +116,35 @@ function bundleSite(root) {
           .slice(0, 16),
       ]),
   );
-  // Only locale catalogs can be requested before deferred startup begins.
+  // The converter has no site.js. It only needs hashes for locale catalogs.
   const earlyVersions = Object.fromEntries(
     Object.entries(assetVersions).filter(([asset]) =>
       asset.startsWith("assets/js/locales/runtime/"),
     ),
   );
+  function classicSource(files, versions = null) {
+    return files
+      .map(
+        (file) =>
+          "/* " +
+          file +
+          " */\n" +
+          read(file) +
+          (file === "assets/js/namespace.js"
+            ? "\n;WorkTimeApp.data.assetVersions = {};\n" +
+              (versions ? assignVersions(versions) : "")
+            : ""),
+      )
+      .join("\n;\n");
+  }
+  function writeScript(asset, source) {
+    const { code } = minify(source, {
+      ecma: 2022,
+      compress: { passes: 2 },
+      format: { comments: "some" },
+    });
+    fs.writeFileSync(path.join(root, asset), code + "\n");
+  }
   const versions = Object.fromEntries(
     Array.from({ length: 12 }, (_, index) => {
       const month = String(index + 1).padStart(2, "0");
@@ -162,19 +185,7 @@ function bundleSite(root) {
   for (const deferred of [false, true]) {
     const group = scripts.filter((match) => Boolean(match[1]) === deferred);
     const asset = deferred ? "assets/js/site.js" : "assets/js/site-theme.js";
-    const source = group
-      .map(
-        (match) =>
-          "/* " +
-          match[2] +
-          " */\n" +
-          read(match[2]) +
-          (match[2] === "assets/js/namespace.js"
-            ? "\n;WorkTimeApp.data.assetVersions = {};\n" +
-              assignVersions(earlyVersions)
-            : ""),
-      )
-      .join("\n;\n");
+    const source = classicSource(group.map((match) => match[2]));
     const bundle =
       (deferred
         ? '"use strict";\n' +
@@ -183,10 +194,7 @@ function bundleSite(root) {
           JSON.stringify(versions) +
           ";\n"
         : "") + source;
-    fs.writeFileSync(
-      path.join(root, asset),
-      minify(bundle, { ecma: 2022, format: { comments: "some" } }).code + "\n",
-    );
+    writeScript(asset, bundle);
     for (const [index, match] of group.entries())
       html = html.replace(
         match[0],
@@ -212,8 +220,34 @@ function bundleSite(root) {
     preloads.join("\n") + '\n<script defer src="assets/js/site.js"></script>',
   );
   fs.writeFileSync(entry, html);
+  // The converter used to download the separate domain sources before doing
+  // any work. Keep their order and global bindings in a single deferred entry.
+  // The script loader derives the site root from the /assets/js/ segment.
+  const converter = path.join(root, "tools/convert-backup.html");
+  const page = fs.readFileSync(converter, "utf8");
+  const deferredScripts = /<script defer src="([^"]+)"><\/script>/g;
+  const converterFiles = [...page.matchAll(deferredScripts)].map((match) =>
+    path.posix.join("tools", match[1]),
+  );
+  if (
+    converterFiles[0] !== "assets/js/namespace.js" ||
+    converterFiles.at(-1) !== "tools/convert-backup.js"
+  )
+    throw Error("Unexpected converter bootstrap order");
+  writeScript(
+    "assets/js/backup-converter.js",
+    classicSource(converterFiles, earlyVersions),
+  );
+  fs.writeFileSync(
+    converter,
+    page.replace(deferredScripts, (_, src) =>
+      src === "convert-backup.js"
+        ? '<script defer src="../assets/js/backup-converter.js"></script>'
+        : "",
+    ),
+  );
   console.log(
-    `Bundled ${styles.length} styles and ${scripts.length} scripts into 3 entry bundles.`,
+    `Bundled ${styles.length} styles and ${scripts.length + converterFiles.length} scripts into 4 entry bundles.`,
   );
 }
 if (require.main === module)

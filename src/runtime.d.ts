@@ -146,6 +146,7 @@ declare global {
       loadTopPets: typeof import("./workspace/top-pets/TopPetsSlot").loadTopPets;
       mountMusicLibrary: typeof import("./media/MusicLibrary").mountMusicLibrary;
       loadFeature: typeof import("./features/load").loadFeature;
+      fileStyles?: Record<string, string[]>;
       fileWorkspace?: {
         mountWorkspace: typeof import("./workspace-entry").mountWorkspace;
         loadAgenda: () => Promise<typeof import("./agenda/mount")>;
@@ -178,6 +179,10 @@ declare global {
     };
     data: {
       locales: Record<string, Record<string, string>>;
+      controlLocales?: Record<
+        string,
+        typeof import("antd/es/locale/zh_CN").default
+      >;
       trophyRive?: Record<string, string>;
     };
     domain: {
@@ -292,7 +297,8 @@ declare global {
           earnedAt?: number;
         }[];
       };
-      ranchBackup: typeof import("./workspace/top-pets/ranch-store").ranchBackup;
+      ranchBackup?: typeof import("./workspace/top-pets/ranch-store").ranchBackup;
+      loadRanchBackup: typeof import("./workspace/top-pets/TopPetsSlot").loadRanchBackup;
       backup: {
         MAX_BYTES: number;
         decode(

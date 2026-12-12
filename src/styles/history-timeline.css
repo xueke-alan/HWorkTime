@@ -1,26 +1,38 @@
-body #dateInfoPanel .history-timeline.ant-timeline {
+body #dateInfoPanel .history-timeline {
+  list-style: none;
   margin: 0;
   padding: 4px 0 0;
 }
-body #dateInfoPanel .history-timeline .ant-timeline-item {
-  min-height: 0;
-  padding-bottom: 18px;
-}
-body #dateInfoPanel .history-timeline .ant-timeline-item:last-child {
-  padding-bottom: 0;
-}
-body #dateInfoPanel .history-timeline .ant-timeline-item-section {
-  min-width: 0;
-}
-body #dateInfoPanel .history-timeline .ant-timeline-item-rail {
-  border-color: var(--line);
-}
 body #dateInfoPanel .history-event {
-  padding: 0;
+  position: relative;
+  padding-inline-start: 22px;
   border: 0;
   color: var(--ink);
   font-size: 14px;
   line-height: 1.6;
+}
+body #dateInfoPanel .history-event:not(:last-child) {
+  padding-bottom: 18px;
+}
+body #dateInfoPanel .history-event::before,
+body #dateInfoPanel .history-event:not(:last-child)::after {
+  content: "";
+  position: absolute;
+}
+body #dateInfoPanel .history-event::before {
+  box-sizing: border-box;
+  inset-inline-start: 1px;
+  top: 6px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+}
+body #dateInfoPanel .history-event:not(:last-child)::after {
+  inset-inline-start: 5px;
+  top: 19px;
+  bottom: -3px;
+  border-inline-start: 2px solid var(--line);
 }
 body #dateInfoPanel .history-event strong {
   display: block;

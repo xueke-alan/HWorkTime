@@ -6,6 +6,9 @@ const path = require("node:path");
 const vm = require("node:vm");
 const acorn = require("acorn");
 const { JSDOM } = require("jsdom");
+const React = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
+const ts = require("typescript");
 
 const root = path.resolve(__dirname, "../../..");
 const published = process.argv.includes("--published");
@@ -45,6 +48,142 @@ function setup(markup, feature) {
   const listen = (node, event, callback) =>
     node.addEventListener(event, callback);
   return { window, document, $, app, context, run, listen };
+}
+
+function verifyDayList() {
+  const { window, document, $, app } = setup("", "agenda");
+  const day = "2026-12-12";
+  Object.assign(app.i18n, {
+    language: "en",
+    t: (key) => key,
+    date: String,
+    number: String,
+    plural: (count) => count + " events",
+  });
+  // Use the actual frame, list and editor markup with only the outer UI adapters stubbed.
+  function component(path) {
+    const compiled = ts.transpileModule(read("src/" + path), {
+      compilerOptions: {
+        target: ts.ScriptTarget.ES2022,
+        module: ts.ModuleKind.CommonJS,
+        jsx: ts.JsxEmit.ReactJSX,
+      },
+    });
+    const exports = {};
+    vm.runInNewContext(compiled.outputText, {
+      exports,
+      WorkTimeApp: app,
+      require(name) {
+        if (name === "react" || name === "react/jsx-runtime")
+          return require(name);
+        if (name === "react-dom") return { createPortal: () => null };
+        if (name === "antd/es/button")
+          return {
+            default: ({ children, id }) =>
+              React.createElement("button", { id }, children),
+          };
+        if (name === "antd/es/input")
+          return { default: { TextArea: "textarea" } };
+        if (name === "../SidebarLayout") return { SidebarHeader: "header" };
+        if (name === "../ApplicationTheme") return { useLanguage() {} };
+        return {};
+      },
+    });
+    return exports;
+  }
+  const frame = component("workspace/views/AgendaDayFrame.tsx").default;
+  const { AgendaList } = component("agenda/AgendaLists.tsx");
+  const { AgendaEditor } = component("agenda/AgendaEditor.tsx");
+  document.body.innerHTML = renderToStaticMarkup(React.createElement(frame));
+  let paints = 0;
+  app.ui.workspaceViews = {
+    AgendaList(host, props) {
+      paints++;
+      host.innerHTML = renderToStaticMarkup(
+        React.createElement(AgendaList, props),
+      );
+    },
+  };
+  const list = app.ui.createAgendaDayList({
+    element: $,
+    labelTime: (item) => item.time,
+    statusLabel: (status) => status,
+  });
+  const entries = ["pending", "in-progress", "completed", "cancelled"].map(
+    (status, i) => ({
+      id: String(i),
+      title: "Task " + i,
+      status,
+      note: "<note>",
+      time: i ? "09:00–10:00" : "All day",
+    }),
+  );
+  const ids = () =>
+    Array.from(
+      $("agendaList").querySelectorAll("[data-agenda-edit]"),
+      (node) => node.dataset.agendaEdit,
+    );
+  list.render(day, entries, false);
+  assert.deepEqual(ids(), ["0", "1", "2", "3"]);
+  assert.equal(
+    $("agendaList").querySelector("small span").textContent,
+    "All day",
+  );
+  assert.equal(
+    $("agendaList").querySelector(".agenda-note").textContent,
+    "<note>",
+  );
+  assert.deepEqual(
+    Array.from(
+      document.querySelectorAll(".agenda-filter-count"),
+      (node) => node.textContent,
+    ),
+    ["4", "2"],
+  );
+  for (let i = 0; i < 100; i++) list.render(day, entries, false);
+  assert.equal(paints, 1, "Unchanged views skip all 100 repeated list renders");
+  $("agendaList").scrollTop = 80;
+  list.filter(true);
+  assert.equal($("agendaList").scrollTop, 0);
+  assert.deepEqual(ids(), ["0", "1"]);
+  assert.equal($("agendaListCount").textContent, "2 events");
+  list.render(day, entries, true);
+  assert(!$("agendaList").querySelector("button:enabled"));
+  list.render(day, entries, false);
+  assert($("agendaList").querySelector("button:enabled"));
+  app.i18n.language = "ja";
+  const beforeLocale = paints;
+  list.render(day, entries, false);
+  assert.equal(paints, beforeLocale + 1);
+  const closed = entries.slice(2);
+  list.render(day, closed, false);
+  assert.match($("agendaList").textContent, /pendingEmpty/);
+  list.reveal("2");
+  assert.deepEqual(
+    ids(),
+    ["2", "3"],
+    "A restored closed task is reachable for focus",
+  );
+  list.filter(true);
+  list.render("2026-12-13", entries, false);
+  assert.equal(
+    document.querySelector('[data-agenda-filter][aria-pressed="true"]').dataset
+      .agendaFilter,
+    "all",
+  );
+  assert.equal(ids().length, 4);
+  $("agendaFields").innerHTML = renderToStaticMarkup(
+    React.createElement(AgendaEditor, {
+      draft: entries[1],
+      view: {},
+      change() {},
+    }),
+  );
+  const status = $("agendaItemStatus");
+  assert.equal(status.querySelectorAll('input[type="radio"]').length, 4);
+  assert.equal(status.querySelector(":checked").value, "in-progress");
+  assert(status.closest("fieldset").querySelector("legend"));
+  window.close();
 }
 
 async function verifyEditorPreload() {
@@ -139,12 +278,15 @@ async function verifyEditor() {
     },
   };
   app.services.archive = { uuid: () => "created" };
+  let schedulePaints = 0;
   app.ui.createAgendaSchedule = () => ({
     values: () => stored,
     setValue({ date, endDate = date, allDay = true, start = "", end = "" }) {
       stored = { date, endDate, allDay, start, end };
     },
-    render() {},
+    render() {
+      schedulePaints++;
+    },
     close() {},
     dispose() {},
   });
@@ -289,7 +431,14 @@ async function verifyEditor() {
   assert.equal(styleCalls, 2);
   assert.equal(document.activeElement, $("agendaTitle"));
 
+  const beforeTyping = schedulePaints;
+  for (let i = 1; i <= 20; i++) updateDraft({ title: "x".repeat(i) });
   updateDraft({ title: "Keep this draft", note: "notes" });
+  assert.equal(
+    schedulePaints,
+    beforeTyping,
+    "Typing must not redraw date/time controls",
+  );
   $("agendaForm").dispatchEvent(
     new window.Event("submit", { cancelable: true }),
   );
@@ -479,6 +628,7 @@ async function verifyMemo() {
   await archive;
   assert.equal(model.state.memo, "latest");
   assert(!memo.hasDraft());
+  assert.equal(renders, 0, "Saving memo text does not refresh the workspace");
 
   type("failed");
   await flush();
@@ -486,6 +636,7 @@ async function verifyMemo() {
   const blocked = assert.rejects(memo.prepareArchive(), /saveFailed/);
   writes[2].reject(Error("unavailable"));
   await blocked;
+  assert.equal(renders, 1, "A failed write still refreshes storage notices");
   assert.equal(writes.length, 3, "A failed attempt stops the automatic queue");
   assert.equal(status.textContent, "saveFailed");
   assert(!retry.hidden && memo.hasDraft());
@@ -516,11 +667,12 @@ async function verifyMemo() {
 }
 
 verifyEditorPreload()
+  .then(verifyDayList)
   .then(verifyEditor)
   .then(verifyMemo)
   .then(() => {
     console.log(
-      "Agenda editor loading, draft and focus recovery, and memo serial saves and archive waiting verified in Node.",
+      "Agenda filters, status controls, render reuse, draft and focus recovery, and serial memo saves verified in Node.",
     );
   })
   .catch((error) => {

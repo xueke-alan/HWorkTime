@@ -1,5 +1,5 @@
 import Btn from "../components/Btn";
-import Modal from "antd/es/modal";
+import Modal from "../components/DeferredModal";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useLanguage } from "../ApplicationTheme";
 import { useMonthManualClear } from "./month-manual-clear";

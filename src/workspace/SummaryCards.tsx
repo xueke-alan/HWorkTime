@@ -1,4 +1,3 @@
-import Card from "antd/es/card";
 import { useLayoutEffect, useRef } from "react";
 import { mountView } from "../mount-view";
 
@@ -91,9 +90,10 @@ function Summary({ metrics, target, negative, paint }: SummaryProps) {
         const metric = metrics[index];
         const minutes = Number(metric.value);
         return (
-          <Card
+          <div
             key={kind}
             className="overview-metric-card"
+            data-ui="card"
             data-summary-card={kind}
             data-left-motion-row=""
             data-summary-metric={
@@ -310,7 +310,7 @@ function Summary({ metrics, target, negative, paint }: SummaryProps) {
                 </div>
               </>
             )}
-          </Card>
+          </div>
         );
       })}
     </>

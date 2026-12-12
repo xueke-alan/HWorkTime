@@ -8,7 +8,6 @@ import TimeInput, { type TimeInputHandle } from "../components/TimeInput";
 import TimeRange from "../components/TimeRange";
 import { useTimeRange } from "../components/time-range";
 import { AdjustmentsPlusIcon, ClockEditIcon } from "../tabler-icons";
-import { NumberField } from "./number-field";
 import {
   scheduleRangeChoice,
   useScheduleRangeChoice,
@@ -174,7 +173,7 @@ export default function WorkScheduleSettings() {
           </div>
           <div className="settings-requirement-inputs">
             {requirements.map(([, key], day) => (
-              <NumberField
+              <NumberInput
                 key={key}
                 id={`overtimeRequirement${day}`}
                 variant="borderless"

@@ -54,7 +54,12 @@ const session = chunks
   .filter(({ text }) => text.includes("game-level-picker-card"));
 assert.equal(session.length, 1, "One lazy file session view owns the picker");
 acorn.parse(session[0].text, { ecmaVersion: "latest", sourceType: "module" });
-const fileCss = read("assets/js/ui/workspace-file.min.css");
+const fileCss = read("assets/js/ui/file-chunks/level-picker.css");
+assert(
+  !read("assets/js/ui/workspace-file.min.css").includes(
+    ".game-level-picker-grid",
+  ),
+);
 const styleSheet = postcss.parse(fileCss);
 const desktopColumns = [];
 styleSheet.walkRules((rule) => {

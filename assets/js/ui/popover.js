@@ -24,8 +24,9 @@ WorkTimeApp.ui.popover = (() => {
       delete element.dataset.popArrowSide;
       element.style.removeProperty("--pop-arrow-offset");
     }
-    if (!pointers.size && pointerFrame) {
-      cancelAnimationFrame(pointerFrame);
+    if (!pointers.size) {
+      pointerObserver.disconnect();
+      if (pointerFrame) cancelAnimationFrame(pointerFrame);
       pointerFrame = 0;
     }
   }
@@ -48,6 +49,14 @@ WorkTimeApp.ui.popover = (() => {
         if (topLayer) arrow.showPopover();
       }
       entry = { arrow, anchor, attached };
+      if (!pointers.size) {
+        pointerObserver.observe(document.body, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          attributeFilter: ["hidden", "open", "style", "class"],
+        });
+      }
       pointers.set(element, entry);
     }
     entry.anchor = anchor;
@@ -128,15 +137,11 @@ WorkTimeApp.ui.popover = (() => {
         updatePointers();
       });
   }
-  new MutationObserver((records) => {
+  // A page without an open popover should not observe any DOM mutations.
+  const pointerObserver = new MutationObserver((records) => {
     if (!pointers.size) return;
     if (records.some((record) => !record.target.closest?.(".pop-arrow")))
       schedulePointers();
-  }).observe(document.body, {
-    subtree: true,
-    childList: true,
-    attributes: true,
-    attributeFilter: ["hidden", "open", "style", "class"],
   });
   window.addEventListener("resize", schedulePointers);
   document.addEventListener("worktime:themechange", schedulePointers);

@@ -4,7 +4,7 @@ import TimeInput, { type TimeInputHandle } from "../components/TimeInput";
 import TimeRange from "../components/TimeRange";
 import { useTimeRange } from "../components/time-range";
 import { DayResetButton } from "./DayActions";
-import { NumberField } from "./number-field";
+import NumberInput from "../components/NumberInput";
 import Button from "antd/es/button";
 import { SidebarHeader } from "./SidebarLayout";
 import ToolbarSegmented from "./ToolbarSegmented";
@@ -160,14 +160,14 @@ export default function BatchEditor() {
               >
                 累计平均加班
               </label>
-              <NumberField
+              <NumberInput
                 id="batchCalcOvertime"
                 placeholder="1.50"
-                suffix="h"
+                unit="h"
                 min={-24}
                 max={24}
                 step={0.01}
-                changeOnBlur={false}
+                precision={2}
                 aria-describedby="batchPreviewStatus"
               />
             </div>

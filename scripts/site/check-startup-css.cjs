@@ -35,17 +35,16 @@ function checkStartupCss(root) {
     "tools/convert-backup.html",
     published ? [] : ["assets/js/ui/converter-file.min.css"],
   );
-  const ceiling = published ? sourceCssBytes : startupCssCeilings.fileWorkspace;
   assert(
-    workspace <= ceiling,
-    `Workspace startup CSS: ${workspace} B exceeds ${ceiling} B`,
+    workspace <= sourceCssBytes,
+    `Workspace startup CSS: ${workspace} B exceeds ${sourceCssBytes} B`,
   );
   assert(
     converter <= startupCssCeilings.converter,
     `Converter startup CSS: ${converter} B exceeds ${startupCssCeilings.converter} B`,
   );
   console.log(
-    `Startup CSS · ${published ? "published" : "source file://"} workspace ${workspace}/${ceiling} B (target ${sourceCssBytes} B), converter ${converter}/${startupCssCeilings.converter} B.`,
+    `Startup CSS · ${published ? "published" : "source file://"} workspace ${workspace}/${sourceCssBytes} B, converter ${converter}/${startupCssCeilings.converter} B.`,
   );
 }
 

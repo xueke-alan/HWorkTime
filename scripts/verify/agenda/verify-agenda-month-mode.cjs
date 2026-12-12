@@ -497,10 +497,16 @@ async function verify() {
     warm.tracks
       .filter(({ node }) => warm.dayRows.includes(node))
       .map(({ at, options }) => [at, options.duration, options.delay]),
-    warm.dayRows.map((_, index) => [0, 240, index * 30]),
+    warm.dayRows.map((_, index) => [0, 180, index * 20]),
   );
   const morphEnd = monthTrack.options.duration;
-  const sidebarHandoff = 240 + (warm.dayRows.length - 1) * 30;
+  const sidebarHandoff = 180 + (warm.dayRows.length - 1) * 20;
+  await warm.advance(sidebarHandoff - 1);
+  assert.equal(warm.day.hidden, false);
+  assert.equal(warm.list.hidden, true);
+  await warm.advance(sidebarHandoff);
+  assert.equal(warm.day.hidden, true);
+  assert.equal(warm.list.hidden, false);
   await warm.advance(morphEnd - 1);
   assert(!warm.tracks.some(({ node }) => warm.agenda.includes(node)));
   await warm.advance(morphEnd);
@@ -514,16 +520,10 @@ async function verify() {
       ]),
     warm.agenda.map(() => [morphEnd, 0, 1]),
   );
-  await warm.advance(sidebarHandoff - 1);
-  assert.equal(warm.day.hidden, false);
-  assert.equal(warm.list.hidden, true);
-  await warm.advance(sidebarHandoff);
-  assert.equal(warm.day.hidden, true);
-  assert.equal(warm.list.hidden, false);
   assert.equal(warm.calendar.inert, true);
   const switchBackAt = Math.max(
     morphEnd + warm.app.ui.motion.calendar.contentDuration,
-    sidebarHandoff + 360,
+    sidebarHandoff + 260,
   );
   await warm.advance(switchBackAt);
   assert.equal(warm.calendar.inert, false);
@@ -961,8 +961,13 @@ function verifyBootWarmup() {
   const boot = fs.readFileSync(path.join(root, "assets/js/boot.js"), "utf8");
   for (const development of [false, true]) {
     const files = [];
+    let connected = false;
     const pending = new Promise(() => {});
     const load = (file) => {
+      assert(
+        connected,
+        "The deferred owner must take over the early theme before loading the workspace",
+      );
       files.push(file);
       return pending;
     };
@@ -972,11 +977,20 @@ function verifyBootWarmup() {
       window: { addEventListener() {} },
       WorkTimeApp: {
         isDevelopmentEnabled: () => development,
+        ui: {
+          theme: {
+            connect() {
+              connected = true;
+            },
+          },
+        },
         services: { assets: { script: load, style: load } },
       },
     });
-    assert.deepEqual(files.slice(0, -2), []);
-    assert.equal(files.at(-1), "assets/js/ui/workspace-file.min.js");
+    assert.deepEqual(files, [
+      "assets/js/ui/workspace-file.min.css",
+      "assets/js/ui/workspace-file.min.js",
+    ]);
   }
 }
 

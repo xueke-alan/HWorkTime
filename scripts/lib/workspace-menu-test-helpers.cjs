@@ -34,8 +34,10 @@ async function selectAgendaStatus(page, status) {
     (key) => WorkTimeApp.i18n.t("agenda." + key),
     keys[status],
   );
-  await page.locator("#agendaItemStatus").click();
-  await page.getByRole("option", { name, exact: true }).click();
+  await page
+    .locator("#agendaItemStatus")
+    .getByRole("radio", { name, exact: true })
+    .check();
 }
 async function deleteAgendaFromMenu(page, trigger) {
   await trigger.click();

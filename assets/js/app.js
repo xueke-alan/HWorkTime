@@ -1008,12 +1008,18 @@ WorkTimeApp.services.bootstrap.run(
       if (model.batchMode) actions.refreshBatchPreview();
       for (const { element, value, checked, start, end } of drafts) {
         if (!element.isConnected || element.id === "languageSelect") continue;
-        if (element.classList.contains("ant-input-number-input"))
-          WorkTimeApp.ui.workspaceViews.setNumberValue(element, value);
-        else element.value = value;
-        if ("checked" in element)
+        if (element.value !== value) {
+          element.value = value;
+          if (element.hasAttribute("data-number-input"))
+            WorkTimeApp.ui.workspaceViews.validateNumericValue(element);
+        }
+        if ("checked" in element && element.checked !== checked)
           WorkTimeApp.ui.workspaceViews.setCheckedValue(element, checked);
-        if (start !== null) element.setSelectionRange?.(start, end);
+        if (
+          start !== null &&
+          (element.selectionStart !== start || element.selectionEnd !== end)
+        )
+          element.setSelectionRange?.(start, end);
       }
       if (leaveOpen) openLeavePanel();
       previewDay();

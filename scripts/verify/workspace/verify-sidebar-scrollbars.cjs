@@ -370,7 +370,10 @@ async function verifySharedMotion() {
   assert(first && oldTrack);
   assert.deepEqual(oldTrack.keyframes, first.keyframes);
   assert.deepEqual(oldTrack.options, first.options);
-  assert.equal(oldTrack.options.delay, 30);
+  assert.equal(
+    oldTrack.options.delay,
+    f.app.ui.sidebarRowMotion.timing.stagger,
+  );
   assert.equal(oldTrack.startTime, first.startTime);
   assert.equal(first.keyframes.at(-1).translate, "40px 0px");
   oldTrack.finish();
@@ -388,7 +391,10 @@ async function verifySharedMotion() {
   );
   assert.deepEqual(newTrack.keyframes, incoming.keyframes);
   assert.deepEqual(newTrack.options, incoming.options);
-  assert.equal(newTrack.options.delay, 30);
+  assert.equal(
+    newTrack.options.delay,
+    f.app.ui.sidebarRowMotion.timing.stagger,
+  );
   assert.equal(newTrack.startTime, incoming.startTime);
   assert.equal(incoming.keyframes[0].translate, "-40px 0px");
   assert.equal(

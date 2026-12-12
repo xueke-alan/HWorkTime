@@ -1,23 +1,27 @@
 import Btn from "../components/Btn";
 import Button from "antd/es/button";
-import { lazy, Suspense, useEffect, useState } from "react";
-import { useReload, useRestore } from "../imports/confirmations";
+import { createDeferredModule } from "../components/deferred-module";
+import { PendingDialog } from "../components/DeferredModal";
+import { confirmations, useReload, useRestore } from "../imports/confirmations";
 
 export const loadImportConfirmations = () =>
   import("../imports/ImportConfirmations");
-const Confirmations = lazy(loadImportConfirmations);
+const useConfirmations = createDeferredModule(loadImportConfirmations);
 function DeferredDialogs() {
   const backup = useRestore();
   const reload = useReload();
   const visible = backup.visible || !!reload.confirm;
-  const [usedConfirmations, keepConfirmations] = useState(false);
-  useEffect(() => {
-    if (visible) keepConfirmations(true);
-  }, [visible]);
+  const { module, retry } = useConfirmations(visible);
+  if (module) return <module.default />;
+  if (!visible) return null;
   return (
-    <Suspense fallback={null}>
-      {(usedConfirmations || visible) && <Confirmations />}
-    </Suspense>
+    <PendingDialog
+      retry={retry}
+      onCancel={() => {
+        if (backup.visible) confirmations.close(confirmations.restore);
+        else confirmations.reload.confirm = null;
+      }}
+    />
   );
 }
 
@@ -79,9 +83,11 @@ export default function WorkspaceDialogs() {
         </div>
       </dialog>
       <DeferredDialogs />
-      <dialog id="oaLinkDialog" data-ui="dialog">
+      <dialog id="oaLinkDialog" aria-labelledby="oaLinkTitle" data-ui="dialog">
         <div className="dialog-head">
-          <h2 data-i18n-text='{"0":"copy.150aff1e54"}'>OA系统链接</h2>
+          <h2 id="oaLinkTitle" data-i18n-text='{"0":"copy.150aff1e54"}'>
+            OA系统链接
+          </h2>
           <Btn
             data-close="oaLinkDialog"
             aria-label="关闭"
@@ -106,6 +112,7 @@ export default function WorkspaceDialogs() {
               </label>
               <input
                 id="oaLinkInput"
+                aria-describedby="oaLinkError"
                 type="url"
                 required
                 autoComplete="url"
@@ -139,9 +146,16 @@ export default function WorkspaceDialogs() {
           </div>
         </form>
       </dialog>
-      <dialog id="initializeDialog" data-ui="dialog">
+      <dialog
+        id="initializeDialog"
+        aria-labelledby="initializeTitle"
+        aria-describedby="initializeDescription initializeWarning"
+        data-ui="dialog"
+      >
         <div className="dialog-head">
-          <h2 data-i18n-text='{"0":"copy.4e07c587e5"}'>初始化存档</h2>
+          <h2 id="initializeTitle" data-i18n-text='{"0":"copy.4e07c587e5"}'>
+            初始化存档
+          </h2>
           <Button
             data-close="initializeDialog"
             aria-label="关闭"
@@ -155,10 +169,17 @@ export default function WorkspaceDialogs() {
           </Button>
         </div>
         <div className="dialog-body">
-          <p data-i18n-text='{"0":"copy.84340d29f7"}'>
+          <p
+            id="initializeDescription"
+            data-i18n-text='{"0":"copy.84340d29f7"}'
+          >
             初始化将放弃损坏的旧存档及当前页面临时修改，清空全部工作记录、导入历史、时间模板、作息安排和个人工作设置，恢复默认工作设置。保留当前页面主题。
           </p>
-          <p className="help" data-i18n-text='{"0":"copy.5006e352ed"}'>
+          <p
+            id="initializeWarning"
+            className="help"
+            data-i18n-text='{"0":"copy.5006e352ed"}'
+          >
             此操作无法撤销。建议先导出原始数据，供后续排查或修复。
           </p>
           <Button

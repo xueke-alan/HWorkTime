@@ -19,29 +19,39 @@ WorkTimeApp.ui.agendaTimelineMath = (() => {
     };
   }
   function slice(items, dates) {
-    return dates.flatMap((date) => {
-      const base = day(date) * 1440;
-      return items
-        .filter((item) => !item.allDay)
-        .flatMap((item) => {
-          const { start, end } = bounds(item);
-          if (
-            start >= base + 1440 ||
-            (end === null ? start < base : end <= base)
-          )
-            return [];
-          return [
-            {
-              item,
-              date,
-              start: Math.max(0, start - base),
-              end: end === null ? null : Math.min(1440, end - base),
-              continuesBefore: start < base,
-              continuesAfter: end !== null && end > base + 1440,
-            },
-          ];
+    if (!dates.length || !items.length) return [];
+    // Canonical ISO day keys sort chronologically. Skip the rest of the archive
+    // before parsing any times, including weeks with hidden non-workdays.
+    const sorted = [...dates].sort();
+    const first = sorted[0],
+      last = sorted[sorted.length - 1];
+    const days = dates.map((date) => ({
+      date,
+      base: day(date) * 1440,
+      segments: [],
+    }));
+    for (const item of items) {
+      if (
+        item.allDay ||
+        item.date > last ||
+        (item.endDate || item.date) < first
+      )
+        continue;
+      const { start, end } = bounds(item);
+      for (const { date, base, segments } of days) {
+        if (start >= base + 1440 || (end === null ? start < base : end <= base))
+          continue;
+        segments.push({
+          item,
+          date,
+          start: Math.max(0, start - base),
+          end: end === null ? null : Math.min(1440, end - base),
+          continuesBefore: start < base,
+          continuesAfter: end !== null && end > base + 1440,
         });
-    });
+      }
+    }
+    return days.flatMap(({ segments }) => segments);
   }
   function axis(schedules, segments, height) {
     let start = Math.min(...schedules.map((s) => minute(s.workStart)));

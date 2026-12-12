@@ -346,10 +346,9 @@ async function verifyAgendaEditor(page) {
       await page.locator("#agendaEnd").fill("17:45");
       await page.locator("[data-schedule-close]").click();
     }
-    await status.click();
-    const options = page.getByRole("option");
+    const options = status.getByRole("radio");
     assert.equal(await options.count(), 4);
-    await options.nth(index).click();
+    await status.locator(`input[value="${value}"]`).check();
     if (index === 1) await page.locator("#agendaNote").press("Control+Enter");
     else await page.locator("#agendaSave").click();
     await page.locator("#agendaForm").waitFor({ state: "hidden" });
@@ -425,13 +424,15 @@ async function verifyCalendarAndRestore(page) {
   await page.locator("#batchToggle").click();
   await page.locator("#batchForm").waitFor({ state: "hidden" });
   await page.locator("#monthTitle").focus();
-  assert.ok(
-    await page.locator("#monthTitle").evaluate((element) => {
-      const style = getComputedStyle(element);
-      return (
-        style.outlineStyle === "none" || parseFloat(style.outlineWidth) === 0
-      );
-    }),
+  await page.keyboard.press("Tab");
+  assert.notEqual(
+    await page.evaluate(() => document.activeElement.id),
+    "monthTitle",
+  );
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(
+    await page.evaluate(() => document.activeElement.id),
+    "monthTitle",
   );
   await page.keyboard.press("Enter");
   await page.locator("[data-year-date]").first().waitFor();
@@ -439,18 +440,6 @@ async function verifyCalendarAndRestore(page) {
     () => !document.getElementById("panelContent").inert,
   );
   await page.locator("#monthTitle").press("Space");
-  assert.equal(
-    await page.locator("[data-year-date]").first().isVisible(),
-    true,
-  );
-  for (const key of ["Tab", "Shift+Tab"]) {
-    await page.keyboard.press(key);
-    assert.equal(
-      await page.evaluate(() => document.activeElement.id),
-      "monthTitle",
-    );
-  }
-  await page.locator("#monthTitle").click();
   await page.locator(".day[data-date]").first().waitFor();
   await page.waitForFunction(
     () => !document.getElementById("panelContent").inert,

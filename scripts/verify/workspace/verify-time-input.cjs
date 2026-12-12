@@ -47,11 +47,20 @@ function load(file, imports = {}, globals = {}) {
       queueMicrotask,
       ...globals,
       require: (name) =>
-        imports[name] ?? (name.endsWith(".css") ? {} : require(name)),
+        imports[name] ??
+        (name === "./field-paint"
+          ? fieldPaint
+          : name === "./segment-selection"
+            ? segmentSelection
+            : name.endsWith(".css")
+              ? {}
+              : require(name)),
     },
   );
   return entry.exports;
 }
+const fieldPaint = load("src/components/field-paint.ts");
+const segmentSelection = load("src/components/segment-selection.ts");
 const model = load("src/components/time-input-model.ts");
 for (const [raw, expected] of [
   ["0824", "08:24"],
@@ -689,6 +698,41 @@ async function verify() {
   assert.equal(clock.value, "08:30");
   assert.equal(fades.length, 4);
   templateClock.dispose();
+  const { getEventListeners } = require("node:events");
+  const shared = new EventTarget();
+  const idle = Array.from({ length: 24 }, () =>
+    mount({ defaultValue: "08:00" }, shared),
+  );
+  const listeners = () => getEventListeners(shared, "selectionchange").length;
+  assert.equal(listeners(), 0, "Idle fields have no selection listeners");
+  const active = idle[0];
+  active.input.focus();
+  assert.equal(listeners(), 1);
+  active.input.setSelectionRange(1, 4);
+  event(shared, "selectionchange");
+  let writes = 0;
+  for (const field of idle) {
+    for (const part of Object.values(field.parts)) {
+      part.style.setProperty = () => writes++;
+      Object.freeze(part.dataset);
+    }
+  }
+  for (let i = 0; i < 20; i++) event(shared, "selectionchange");
+  assert.equal(writes, 0, "Unchanged selection never rewrites inline styles");
+  for (const field of idle)
+    for (const part of Object.values(field.parts))
+      part.dataset = { ...part.dataset };
+  active.input.blur();
+  assert.equal(listeners(), 0);
+  idle[1].input.focus();
+  assert.equal(listeners(), 1);
+  for (const field of idle) field.dispose();
+  assert.equal(
+    listeners(),
+    0,
+    "Focused field releases its listener on unmount",
+  );
+
   const selection = mount({ defaultValue: "08:00" });
   const selectionText = () =>
     [selection.parts.hour, selection.parts.separator, selection.parts.minute]
@@ -1152,9 +1196,9 @@ async function verify() {
         }),
       },
       "./SwitchField": load("src/workspace/SwitchField.tsx", {
+        "./switch-binding": load("src/workspace/switch-binding.ts"),
         "antd/es/switch": require("antd/lib/switch"),
       }),
-      "./number-field": { NumberField: () => null },
       "./schedule-range-choice": load(
         "src/workspace/schedule-range-choice.ts",
         {

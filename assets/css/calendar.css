@@ -1814,9 +1814,6 @@ body .month-controls .month-title {
 body .month-controls .month-title:hover {
   background: var(--accent-light);
 }
-body .month-controls .month-title:focus-visible {
-  outline: 0;
-}
 /* deferred: calendar-year */
 body .workspace .year-calendar {
   display: grid;
@@ -1929,9 +1926,6 @@ body .workspace .year-calendar {
 }
 .year-month[aria-current="true"] .year-month-marker {
   opacity: 1;
-}
-.year-month:focus-visible {
-  outline: none;
 }
 .year-month-stats {
   display: flex;

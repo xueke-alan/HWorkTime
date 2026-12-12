@@ -129,10 +129,15 @@ WorkTimeApp.ui.createAgendaDrag = function ({
     if (calendar.hasPointerCapture(current.pointer))
       calendar.releasePointerCapture(current.pointer);
   }
+  function clearHint(current) {
+    if (!current.hint) return;
+    WorkTimeApp.ui.popover.clearPointer(current.hint);
+    current.hint.remove();
+  }
   function retire(current, revert) {
     const ghost = current.ghost;
     if (!ghost) return;
-    current.hint?.remove();
+    clearHint(current);
     if (document.hidden || disposed) {
       ghost.remove();
       return;
@@ -175,7 +180,7 @@ WorkTimeApp.ui.createAgendaDrag = function ({
       restorePreviewRows(current);
       release(current);
       current.ghost?.remove();
-      current.hint?.remove();
+      clearHint(current);
     }
     for (const [ghost, animation] of retiring) {
       animation.cancel();
@@ -1554,7 +1559,7 @@ WorkTimeApp.ui.createAgendaDrag = function ({
       );
       if (success) {
         current.ghost?.remove();
-        current.hint?.remove();
+        clearHint(current);
       } else retire(current, !success);
       await revealResizeLayout(current);
       if (session === current) session = null;

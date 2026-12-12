@@ -20,7 +20,13 @@ export interface EditorOptions {
 }
 export function mount(host: HTMLElement, options: EditorOptions) {
   const root = createRoot(host);
+  let previous: unknown[] | undefined;
   function update(view: { editing: boolean; busy: boolean; locked: boolean }) {
+    const { title, note, status } = options.draft;
+    const inputs = [title, note, status, view.editing, view.busy, view.locked];
+    if (previous && inputs.every((value, index) => value === previous?.[index]))
+      return;
+    previous = inputs;
     flushSync(() =>
       root.render(
         createElement(
@@ -43,7 +49,6 @@ export function mount(host: HTMLElement, options: EditorOptions) {
       ),
     );
   }
-  update({ editing: false, busy: false, locked: false });
   return {
     update,
     dispose() {

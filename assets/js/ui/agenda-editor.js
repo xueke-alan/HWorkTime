@@ -51,6 +51,7 @@ WorkTimeApp.ui.createAgendaEditor = function ({
   closeRowMenus,
   onOpen,
   onDraftChange,
+  revealEntry,
 }) {
   const scheduleRoot = document.createElement("div");
   scheduleRoot.id = "agendaSchedule";
@@ -131,6 +132,7 @@ WorkTimeApp.ui.createAgendaEditor = function ({
     $("agendaList").scrollTop = listScroll;
   }
   function focusEntry(itemId) {
+    revealEntry?.(itemId);
     const entry = $("agendaList").querySelector(
       `[data-agenda-edit="${CSS.escape(itemId)}"]`,
     );
@@ -145,31 +147,33 @@ WorkTimeApp.ui.createAgendaEditor = function ({
     return { ...fields, ...schedule.values() };
   }
   const hasDraft = () => JSON.stringify(values()) !== baseline;
+  const nativeSizing = window.CSS?.supports?.("field-sizing", "content");
+  let resizeQueued = false;
   function update() {
-    schedule.render();
     $("agendaDraft").hidden = !hasDraft();
-    if (!controller) return;
+    if (!isOpen || !controller) return;
     const busy = isBusy();
     controller.update({
       editing: Boolean(id),
       busy,
       locked: busy || model.loadIssue === "unsupported",
     });
-    queueMicrotask(resizeFields);
+    if (!nativeSizing && !resizeQueued) {
+      resizeQueued = true;
+      queueMicrotask(resizeFields);
+    }
   }
   function resizeFields() {
+    resizeQueued = false;
     if (disposed || !isOpen) return;
     const title = $("agendaTitle");
-    if (title.getClientRects().length) {
-      title.style.height = "auto";
-      title.style.height = title.scrollHeight + "px";
-    }
     const note = $("agendaNote");
-    if (note.getClientRects().length) {
-      note.style.height = "auto";
-      note.style.height =
-        Math.min(240, Math.max(104, note.scrollHeight)) + "px";
-    }
+    if (!title.getClientRects().length) return;
+    title.style.height = note.style.height = "auto";
+    const titleHeight = title.scrollHeight;
+    const noteHeight = note.scrollHeight;
+    title.style.height = titleHeight + 1 + "px";
+    note.style.height = Math.min(240, Math.max(104, noteHeight + 2)) + "px";
   }
   function changed() {
     $("agendaError").textContent = "";
@@ -201,12 +205,17 @@ WorkTimeApp.ui.createAgendaEditor = function ({
     return !isOpen || !hasDraft() || window.confirm(t("discard"));
   }
   function discard() {
-    reset();
     isOpen = false;
+    reset();
     opener = null;
     session++;
   }
   function leave() {
+    if (!isOpen) {
+      // Invalidate a pending module load without resetting the hidden fields.
+      session++;
+      return true;
+    }
     if (!canLeave()) return false;
     discard();
     return true;
@@ -294,7 +303,7 @@ WorkTimeApp.ui.createAgendaEditor = function ({
     bind,
     renderSchedule(close) {
       if (close) schedule.close();
-      schedule.render();
+      if (isOpen) schedule.render();
     },
     dispose() {
       disposed = true;

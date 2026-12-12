@@ -84,8 +84,8 @@ async function verifyOverviewTiming() {
       leaving.every(
         (effect, index) =>
           effect.element === cards[index] &&
-          effect.options.delay === index * 30 &&
-          effect.options.duration === 240 &&
+          effect.options.delay === index * 20 &&
+          effect.options.duration === 180 &&
           effect.startTime === leaving[0].startTime,
       ),
     );
@@ -103,9 +103,9 @@ async function verifyOverviewTiming() {
       entering.every(
         (effect, index) =>
           effect.element === cards[index] &&
-          effect.options.delay === index * 30 &&
+          effect.options.delay === index * 20 &&
           effect.startTime === entering[0].startTime &&
-          effect.options.duration === 360 &&
+          effect.options.duration === 260 &&
           effect.keyframes[0].translate === "40px 0px",
       ),
     );
@@ -162,7 +162,7 @@ async function verifyCoordinator() {
   const exits = f.effects.slice();
   assert.deepEqual(
     exits.map((effect) => effect.options.delay),
-    [0, 30],
+    [0, timing.stagger],
   );
   for (const effect of exits) {
     assert.equal(effect.options.duration, timing.leave);
@@ -172,7 +172,7 @@ async function verifyCoordinator() {
   exits[0].finish();
   await settle();
   assert.equal(f.effects.length, old.length, "Entry waits for the final exit");
-  f.document.timeline.currentTime += timing.leave + 30;
+  f.document.timeline.currentTime += timing.leave + timing.stagger;
   await finishEffects(f);
   assert.equal(f.effects.length, 6, "Only visible real rows animate");
   assert.deepEqual(log, ["prepare-b", "commit-b"]);
@@ -182,7 +182,7 @@ async function verifyCoordinator() {
   assert.equal(a.getAttribute("data-left-place"), "right");
   assert.deepEqual(
     enteringEffects.map((effect) => effect.options.delay),
-    [0, 30, 60, 90],
+    [0, 1, 2, 3].map((index) => index * timing.stagger),
   );
   for (const effect of enteringEffects) {
     assert.equal(effect.options.duration, timing.enter);
@@ -479,7 +479,10 @@ async function verifyLateRowEntry() {
   assert.equal(effects[0].keyframes[0].translate, `${-distance}px 0px`);
   assert.equal(effects[0].options.duration, enter);
   assert.equal(effects[0].options.delay, 0);
-  assert.equal(effects[1].options.delay, 30);
+  assert.equal(
+    effects[1].options.delay,
+    f.app.ui.sidebarRowMotion.timing.stagger,
+  );
   assert.equal(effects[1].startTime, effects[0].startTime);
   assert.equal(
     second.style.transition,
@@ -1770,7 +1773,10 @@ function verifyScrollCSS() {
     path.join(rootPath, "src/workspace/SummaryCards.tsx"),
     "utf8",
   );
-  assert.match(cards, /<Card\s[^>]*data-left-motion-row=""/);
+  assert.match(
+    cards,
+    /className="overview-metric-card"[^>]*data-left-motion-row=""/,
+  );
   const declaredPages = [
     ...summary.matchAll(
       /data-left-page="([^"]+)"\s+data-sidebar-order="(\d+)"/g,
@@ -1887,7 +1893,8 @@ async function verifyAgendaSidebar(
   assert(
     cardExits.every(
       ({ options, startTime }, index) =>
-        options.delay === index * 30 && startTime === headerExit.startTime,
+        options.delay === index * f.app.ui.sidebarRowMotion.timing.stagger &&
+        startTime === headerExit.startTime,
     ),
   );
   await finishEffects(f);

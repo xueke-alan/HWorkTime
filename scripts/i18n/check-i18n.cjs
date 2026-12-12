@@ -34,6 +34,7 @@ function checkI18n() {
     "media",
     "oa",
     "additions",
+    "runtime-folder",
     "offline-applications",
     "typing",
     "vocabulary",

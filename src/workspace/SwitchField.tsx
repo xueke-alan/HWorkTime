@@ -1,11 +1,6 @@
 import Switch from "antd/es/switch";
 import { useLayoutEffect, useRef, useState } from "react";
-
-const bindings = new WeakMap<HTMLInputElement, (value: boolean) => void>();
-export function setCheckedValue(input: HTMLInputElement, checked: boolean) {
-  input.checked = checked;
-  bindings.get(input)?.(checked);
-}
+import { bindSwitch, setCheckedValue } from "./switch-binding";
 
 /** A hidden checkbox keeps the scheduling controller's existing checked API. */
 export function SwitchField({
@@ -25,13 +20,7 @@ export function SwitchField({
 }) {
   const ref = useRef<HTMLInputElement>(null);
   const [checked, setChecked] = useState(defaultChecked);
-  useLayoutEffect(() => {
-    const input = ref.current!;
-    bindings.set(input, setChecked);
-    return () => {
-      bindings.delete(input);
-    };
-  }, []);
+  useLayoutEffect(() => bindSwitch(ref.current!, setChecked), []);
   useLayoutEffect(() => {
     if (controlledChecked !== undefined)
       setCheckedValue(ref.current!, controlledChecked);

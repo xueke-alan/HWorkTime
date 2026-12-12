@@ -76,11 +76,15 @@ body .panel-head :is(#analysisToggle.is-active, #agendaMode[aria-pressed="true"]
   flex: none;
 }
 .agenda-day-toolbar { display: flex; justify-content: space-between; gap: 8px; padding: 1rem 1.428571rem; flex: none; }
-body .editor.agenda-sidebar { position: relative; display: flex; flex-direction: column; }
+body .editor.agenda-sidebar {
+  --agenda-drawer-grip-height: 27px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
 .agenda-sidebar .agenda-editor [hidden] { display: none !important; }
 .agenda-critical { margin: 0 var(--agenda-gutter) 12px; padding: 10px; background: #fcece9; color: #a4423e; font-size: 12px; overflow-wrap: anywhere; max-height: 100px; overflow: auto; flex: none; }
 body .editor.agenda-sidebar .date-info-area {
-  --agenda-drawer-grip-height: 27px;
   --agenda-drawer-shadow-outset: 20px;
   --agenda-drawer-clip-top: calc(0px - var(--agenda-drawer-grip-height) - var(--agenda-drawer-shadow-outset));
   display: flex;
@@ -160,8 +164,6 @@ body .editor.agenda-sidebar.agenda-auxiliary-closing .date-info-area > :not(.age
   .agenda-mode .work-body > .summary-sidebar { display: none; }
   #agendaOverviewOpen { display: inline-flex; }
   .agenda-controls { justify-content: space-between; }
-  .agenda-sidebar .agenda-editor > .agenda-day-details { min-height: 280px; max-height: 65dvh; }
-  .agenda-sidebar .agenda-editor-body { min-height: 0; max-height: 75dvh; overflow: auto; }
 }
 @media (max-width: 850px) {
   .workspace.agenda-mode { grid-template-columns: minmax(0, 1fr); }
@@ -577,10 +579,6 @@ body .editor .agenda-item > .agenda-complete .ui-icon {
   color: #fff;
 }
 @media (pointer: coarse) {
-  body .editor .agenda-item > :is(.agenda-complete, .agenda-item-more) {
-    width: 44px;
-    height: 44px;
-  }
   body .editor :is(#agendaNew, #agendaUndoDelete),
   .agenda-row-menu button {
     min-height: 44px;

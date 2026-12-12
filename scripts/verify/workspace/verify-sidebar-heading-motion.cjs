@@ -381,7 +381,7 @@ async function verifyCoordinatedTransition() {
   assert(live().every((effect) => effect.startTime === firstRow.startTime));
   assert.deepEqual(
     live().map(({ options }) => options.delay),
-    [0, 30, 60, 0],
+    [0, 20, 40, 0],
   );
   firstRow.finish();
   titleExit.finish();

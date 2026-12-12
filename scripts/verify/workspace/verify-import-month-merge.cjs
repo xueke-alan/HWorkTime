@@ -908,7 +908,7 @@ function verifyMarkup() {
         return require("./verify-btn.cjs").loadBtn();
       // Modal portals are client-only. Inspect their configuration and render
       // the actual content/footer slots without starting a browser.
-      if (name === "antd/es/modal")
+      if (name === "../components/DeferredModal")
         return (props) => {
           modalProps = props;
           return props.open

@@ -859,6 +859,8 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
       const select = WorkTimeApp.ui.native.createElement("button");
       select.type = "button";
       select.className = "day-select";
+      if (card.classList.contains("today"))
+        select.setAttribute("aria-current", "date");
       for (const name of ["aria-label", "aria-pressed", "aria-disabled"]) {
         if (card.hasAttribute(name))
           select.setAttribute(name, card.getAttribute(name));
@@ -1242,6 +1244,7 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
         }
       }
     });
+    WorkTimeApp.ui.calendarKeys?.syncMonth(container);
     if (focusDate && document.activeElement !== focused)
       container
         .querySelector(
@@ -1371,6 +1374,10 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
       entry.source = null;
     }
     calendarMarkup = null;
+    WorkTimeApp.ui.calendarKeys?.syncMonth(
+      container,
+      to?.element.querySelector(":scope > .day-select"),
+    );
     return true;
   }
   return {

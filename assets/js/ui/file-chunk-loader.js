@@ -4,9 +4,11 @@ WorkTimeApp.ui.fileChunks = (() => {
     loaded = new Map(),
     pending = new Map();
   async function initialize(id) {
-    await WorkTimeApp.services.assets.script(
-      "assets/js/ui/file-chunks/" + id + ".js",
-    );
+    if (!definitions.has(id))
+      await WorkTimeApp.services.assets.script(
+        "assets/js/ui/file-chunks/" + id + ".js",
+        { validate: () => definitions.has(id) },
+      );
     const { deps, factory } = definitions.get(id);
     await Promise.all(Object.values(deps).map(load));
     const module = { exports: {} };

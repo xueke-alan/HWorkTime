@@ -42,6 +42,7 @@ function load(relative) {
     {
       module,
       exports: module.exports,
+      WorkTimeApp: { i18n: { language: "zh-CN", t: (key) => key } },
       URL,
       HTMLInputElement: FakeInput,
       queueMicrotask,
@@ -62,9 +63,11 @@ function load(relative) {
 }
 function components() {
   const { SidebarTheme } = load("src/sidebar-theme.tsx");
-  const { NumberField, bindNumberValue, setNumberValue } = load(
-    "src/workspace/number-field.tsx",
-  );
+  const {
+    default: NumberInput,
+    setNumericValue,
+    validateNumericValue,
+  } = load("src/components/NumberInput.tsx");
   for (const dark of [false, true]) {
     for (const locale of [
       "zh_CN",
@@ -101,7 +104,7 @@ function components() {
             React.createElement(Probe, { inside: true }),
             React.createElement(Button, null, "Action"),
             React.createElement(Input, { defaultValue: "08:00" }),
-            React.createElement(NumberField, {
+            React.createElement(NumberInput, {
               id: "requirement",
               min: 0,
               max: 24,
@@ -142,7 +145,10 @@ function components() {
       assert.ok(markup.includes("ant-btn-lg"));
       assert.ok(markup.includes("ant-input-lg"));
       assert.ok(markup.includes("ant-select-lg"));
-      assert.ok(markup.includes('type="number"'));
+      assert.ok(markup.includes('role="spinbutton"'));
+      assert.ok(markup.includes('inputMode="decimal"'));
+      assert.ok(markup.includes('aria-valuemin="0"'));
+      assert.ok(markup.includes('aria-valuemax="24"'));
       assert.ok(markup.includes('step="0.1"'));
       assert.ok(markup.includes('value="1.5"'));
     }
@@ -162,24 +168,26 @@ function components() {
         },
       });
     const values = [];
-    const dispose = bindNumberValue(input, (value) => values.push(value));
-    for (const text of ["0", "1.5", "24", "", "-1", "invalid"])
-      setNumberValue(input, text);
+    for (const text of ["0", "1.5", "24", "", "-1", "invalid"]) {
+      setNumericValue(input, text);
+      assert.equal(input.value, text);
+      values.push(validateNumericValue(input).value);
+    }
     assert.deepEqual(
       values,
       [0, 1.5, 24, null, -1, null],
-      "Preserve blank and invalid values for controller validation, without silently clamping",
+      "Preserve blank and invalid drafts for validation, without silently clamping",
     );
     if (tracked)
       assert.equal(writes, 6, "React's existing value tracker must be called");
-    // rc-input-number writes its native input while committing a render.
-    // Such writes must never call our state update callback (React error #185).
-    input.value = "";
     input.value = "2";
-    assert.equal(values.length, 6, "React commits do not feed back into state");
-    dispose();
-    setNumberValue(input, "3");
-    assert.equal(values.length, 6, "Unbound inputs no longer update React");
+    assert.equal(validateNumericValue(input).value, 2);
+    if (tracked)
+      assert.equal(
+        writes,
+        7,
+        "Validation must never feed back into the setter",
+      );
   }
 }
 async function personal() {
@@ -408,8 +416,18 @@ function leaveControl() {
   assert.match(markup, /id="dayLeave"[^>]*type="text"/);
   assert.match(markup, /class="number-input-unit"[^>]*>h<\/span>/);
   assert.match(markup, /value="0.0"/);
-  assert.match(markup, /class="number-input"[^>]*style="font-size:16px"/);
-  assert.equal([...markup.matchAll(/\bant-btn-block\b/g)].length, 6);
+  for (const id of [
+    "dayLeaveToggle",
+    "plannedOvertimeToggle",
+    "clearMonthManual",
+    "dayLeaveFull",
+    "dayLeaveDone",
+  ]) {
+    const button = markup.match(
+      new RegExp('<button[^>]*id="' + id + '"[^>]*>'),
+    )?.[0];
+    assert.match(button, /\bant-btn-block\b/, id);
+  }
   assert.match(
     markup.match(/<button[^>]*id="dayLeaveDone"[^>]*>/)[0],
     /ant-btn-primary/,
@@ -440,29 +458,39 @@ function leaveControl() {
     ),
   );
   assert.equal(
-    rules.get("body .editor #dayForm .day-action-group[hidden]").display,
+    rules.get("body .editor #dayLeavePanel .number-input")["font-size"],
+    "16px",
+  );
+  assert.equal(
+    rules.get(
+      "body .editor :is(#dayForm, #batchForm) .day-action-group[hidden]",
+    ).display,
     "none",
   );
-  const buttons = rules.get("body .editor #dayForm .day-action-group .ant-btn");
+  const buttons = rules.get(
+    "body .editor :is(#dayForm, #batchForm) .day-action-group .ant-btn",
+  );
   assert.equal(buttons["justify-content"], "center");
   assert.deepEqual(Object.keys(buttons), ["justify-content"]);
   const icons = rules.get(
-    "body .editor #dayForm .day-action-group .ant-btn-icon > svg",
+    "body .editor :is(#dayForm, #batchForm) .day-action-group .ant-btn-icon > svg",
   );
   assert.equal(icons.width, "16px");
   assert.equal(icons.height, "16px");
   assert.equal(icons.transform, "translateX(-8px)");
   assert.equal(
-    rules.get("body .editor #dayForm .day-editor-footer")["margin-top"],
+    rules.get("body .editor :is(#dayForm, #batchForm) .day-editor-footer")[
+      "margin-top"
+    ],
     "auto",
   );
   const row = rules.get(
-    "body .editor #dayForm .day-editor-footer .day-action-row",
+    "body .editor :is(#dayForm, #batchForm) .day-editor-footer .day-action-row",
   );
   assert.equal(row.width, "100%");
   assert.equal(row["align-self"], "stretch");
   assert.equal(
-    rules.get("body .editor #dayForm .day-action-group").width,
+    rules.get("body .editor :is(#dayForm, #batchForm) .day-action-group").width,
     "100%",
   );
 }
@@ -476,6 +504,6 @@ async function main() {
   );
 }
 main().catch((error) => {
-  console.error(error.message);
+  console.error(error);
   process.exitCode = 1;
 });

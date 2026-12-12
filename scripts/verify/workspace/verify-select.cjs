@@ -1,5 +1,8 @@
 "use strict";
-const { readWorkspaceCss } = require("../../lib/vite-entry-css.cjs");
+const {
+  readWorkspaceCss,
+  viteEntryAssets,
+} = require("../../lib/vite-entry-css.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -277,24 +280,21 @@ function verifyCityAdapter() {
 function verifyArtifacts() {
   const read = (relative) => fs.readFileSync(path.join(root, relative), "utf8");
   const manifest = JSON.parse(read("_site/workspace/.vite/manifest.json"));
-  const workspace = manifest["src/workspace-entry.ts"];
-  const siteScripts = [
-    workspace.file,
-    ...workspace.imports.map((id) => manifest[id].file),
-  ];
+  const workspace = viteEntryAssets(manifest, "src/workspace-entry.ts");
+  const settings = viteEntryAssets(manifest, "src/workspace/SettingsPane.tsx");
+  const site = (file) => read("_site/workspace/" + file);
   const hasSettings = (source) =>
     [
-      "hw-combobox",
       "languageTrigger",
       "weatherDays",
       "workCityTrigger",
       "appInstallButton",
       "autoBackupFolderChoose",
     ].every((marker) => source.includes(marker));
-  const siteSettings = siteScripts
-    .map((file) => read("_site/workspace/" + file))
-    .find(hasSettings);
-  assert.ok(siteSettings);
+  const siteSettings = settings.modules.map(site).join("\n");
+  assert.ok(hasSettings(siteSettings));
+  assert.ok(siteSettings.includes("hw-combobox-popup"));
+  assert.ok(!hasSettings(workspace.modules.map(site).join("\n")));
   assert.ok(!siteSettings.includes("settings-offline-applications"));
   const chunks = "assets/js/ui/file-chunks";
   const localChunk = fs
@@ -312,10 +312,15 @@ function verifyArtifacts() {
   );
   const localStyle = "assets/js/ui/workspace-file.min.css";
   assert.equal(read(localStyle), read("_site/" + localStyle));
-  for (const css of [
-    read(localStyle),
-    readWorkspaceCss(path.join(root, "_site/workspace")),
-  ])
+  assert.ok(
+    !readWorkspaceCss(path.join(root, "_site/workspace")).includes(
+      ".hw-combobox-popup",
+    ),
+  );
+  assert(!read(localStyle).includes(".hw-combobox-popup"));
+  const selectStyle = chunks + "/select.css";
+  assert.equal(read(selectStyle), read("_site/" + selectStyle));
+  for (const css of [read(selectStyle), settings.styles.map(site).join("\n")])
     assert(css.includes(".hw-combobox-popup"));
   const settingsStyle = "assets/css/settings-pane.css";
   const settingsCss = read(settingsStyle);

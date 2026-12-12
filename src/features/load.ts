@@ -43,6 +43,20 @@ function loadView(id: Feature) {
   return task;
 }
 
+/** A source checkout gets its styles from the classic module graph.
+ * The published build uses Vite's manifest for both script loaders. */
+export function fileViewStyles(id: Feature | "settings") {
+  const local = WorkTimeApp.ui.fileStyles?.[id];
+  if (local && !document.querySelector('meta[name="workspace-module"]'))
+    return local;
+  if (location.protocol !== "file:") return [];
+  return (
+    document
+      .querySelector<HTMLMetaElement>(`meta[name="file-style-${id}"]`)
+      ?.content.split(" ") ?? []
+  );
+}
+
 export async function loadFeature(
   id: Feature,
   {
@@ -60,12 +74,7 @@ export async function loadFeature(
   const { i18n } = WorkTimeApp;
   background?.throwIfAborted();
   const options = { fetchPriority: background ? "low" : "high" } as const;
-  const fileStyles =
-    location.protocol === "file:"
-      ? (document
-          .querySelector<HTMLMetaElement>(`meta[name="file-style-${id}"]`)
-          ?.content.split(" ") ?? [])
-      : [];
+  const fileStyles = fileViewStyles(id);
   const scripts = async () => {
     if (feature.secondary)
       await assets.script("assets/js/ui/secondary-runtime.min.js", {

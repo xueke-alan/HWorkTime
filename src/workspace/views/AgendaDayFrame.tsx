@@ -26,6 +26,12 @@ export default function AgendaDayFrame() {
           </svg>
         </Button>
         <h2 id="agendaFormTitle"></h2>
+        <p
+          id="agendaDraft"
+          role="status"
+          hidden
+          data-agenda-text="unsavedChanges"
+        />
       </div>
       <div
         id="agendaCritical"
@@ -40,7 +46,25 @@ export default function AgendaDayFrame() {
         className="agenda-day-details"
       >
         <div className="agenda-list-actions" data-sidebar-motion-group="">
-          <p id="agendaListCount" />
+          <div className="agenda-filters">
+            {["all", "open"].map((filter) => (
+              <button
+                type="button"
+                key={filter}
+                data-agenda-filter={filter}
+                aria-pressed={filter === "all"}
+                aria-controls="agendaList"
+              >
+                <span
+                  data-agenda-text={
+                    filter === "all" ? "filterAll" : "filterOpen"
+                  }
+                />
+                <span className="agenda-filter-count" />
+              </button>
+            ))}
+          </div>
+          <p id="agendaListCount" role="status" />
           <Button
             data-ui="button"
             id="agendaNew"
@@ -52,11 +76,13 @@ export default function AgendaDayFrame() {
               </svg>
             }
           >
-            <span data-agenda-text="new" />
+            <span data-agenda-text="addShort" />
           </Button>
         </div>
         <div
           id="agendaList"
+          role="list"
+          aria-labelledby="agendaListCount"
           data-sidebar-motion-list=""
           className="agenda-list"
           tabIndex={0}
@@ -111,13 +137,6 @@ export default function AgendaDayFrame() {
         data-sidebar-motion-group="agendaForm"
         hidden
       >
-        <p
-          id="agendaDraft"
-          className="muted"
-          role="status"
-          hidden
-          data-agenda-text="unsavedChanges"
-        ></p>
         <div className="agenda-actions" data-ui="toolbar"></div>
       </div>
     </>

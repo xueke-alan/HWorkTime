@@ -1569,7 +1569,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     model.batchPreview = null;
     clearBatchTimeInputs();
     WorkTimeApp.ui.workspaceViews.setTimeValue($("batchFillStart"), "");
-    WorkTimeApp.ui.workspaceViews.setNumberValue($("batchCalcOvertime"), "");
+    WorkTimeApp.ui.workspaceViews.setNumericValue($("batchCalcOvertime"), null);
     $("batchNext").checked = false;
     $("batchError").textContent = "";
     updateBatchMode();
@@ -1815,8 +1815,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         events.listen($(id), type, refreshBatchInput);
     for (const type of ["input", "change"])
       events.listen($("batchCalcOvertime"), type, () => {
-        // The calendar renderer flushes React work. Let InputNumber accept
-        // the native edit before that flush can restore its previous value.
+        // Let the field finish validating the draft before flushing the calendar.
         queueMicrotask(() => {
           if (bound) refreshBatchInput();
         });
@@ -1830,13 +1829,18 @@ WorkTimeApp.ui.createNavigationController = function (options) {
           model.batchSaving ||
           model.batchInput?.mode !== "overtime" ||
           document.activeElement !== input ||
+          event.ctrlKey ||
+          event.metaKey ||
+          input.disabled ||
+          input.readOnly ||
           !event.deltaY
         )
           return;
         event.preventDefault();
-        if (event.deltaY < 0) input.stepUp();
-        else input.stepDown();
-        input.dispatchEvent(new Event("input", { bubbles: true }));
+        WorkTimeApp.ui.workspaceViews.stepNumericValue(
+          input,
+          event.deltaY < 0 ? 1 : -1,
+        );
       },
       { passive: false },
     );
@@ -1957,6 +1961,10 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       WorkTimeApp.ui.overtimeApplication?.close();
       return switchSourcePriority(date, true);
     });
+    if (WorkTimeApp.ui.calendarKeys) {
+      for (const id of ["calendar", "yearCalendar"])
+        events.listen($(id), "keydown", WorkTimeApp.ui.calendarKeys.move);
+    }
     events.handler($("calendar"), "onclick", async (e) => {
       if (resettingBatch || e.currentTarget?.inert) return;
       const applicationButton = e.target.closest("[data-overtime-application]");
@@ -1993,7 +2001,10 @@ WorkTimeApp.ui.createNavigationController = function (options) {
               selectCalendar() {
                 calendarUpdated = true;
                 model.selected = model.calendarSelected = date;
-                actions.renderCalendar();
+                actions.renderCalendar(false, {
+                  surfaceOnly: true,
+                  retainMonthSelection: true,
+                });
               },
               renderEditor: () => actions.renderEditor(),
               valid,
@@ -2052,7 +2063,10 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       } else {
         model.selected = model.calendarSelected = k;
         if (!$("settingsPane").hidden) actions.refreshSettings(false);
-        actions.renderCalendar();
+        actions.renderCalendar(false, {
+          surfaceOnly: true,
+          retainMonthSelection: true,
+        });
         actions.renderEditor();
       }
     });

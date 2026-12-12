@@ -77,6 +77,7 @@ const YearDays = memo(function YearDays({
             type="button"
             className={`year-day ${kind}${day?.today ? " is-today" : ""}`}
             disabled={!day}
+            tabIndex={day?.number === 1 ? 0 : -1}
             aria-hidden={day ? undefined : true}
             aria-label={day?.description}
             aria-current={day?.today ? "date" : undefined}

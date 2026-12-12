@@ -191,9 +191,6 @@ W.ui.workspaceViews = {
     node.value = value;
   },
   setTimeError() {},
-  setNumberValue: (node, value) => {
-    node.value = value;
-  },
 };
 W.ui.renderYearMonth = () => {};
 W.ui.headerDateMarkup = () => "";
@@ -1140,7 +1137,6 @@ async function main() {
               timeTemplateDialog: templateView,
               useTimeTemplateDialog: () => templateView,
             };
-          if (name.endsWith("number-field")) return { NumberField: input };
           if (name.endsWith("NumberInput")) return { default: input };
           if (name.endsWith("day-actions-state"))
             return {
@@ -1152,6 +1148,10 @@ async function main() {
             };
           if (name.endsWith("/TimeInput"))
             return loadEditorComponent("src/components/TimeInput.tsx");
+          if (name === "./segment-selection")
+            return loadEditorComponent("src/components/segment-selection.ts");
+          if (name === "./field-paint")
+            return loadEditorComponent("src/components/field-paint.ts");
           if (name === "./time-input-model")
             return loadEditorComponent("src/components/time-input-model.ts");
           if (name === "../tabler-icons")
@@ -1160,7 +1160,7 @@ async function main() {
           if (name === "antd/es/segmented")
             return require("antd/lib/segmented");
           if (
-            name === "antd/es/modal" &&
+            name === "../components/DeferredModal" &&
             file.endsWith("TimeTemplateDialog.tsx")
           )
             return {

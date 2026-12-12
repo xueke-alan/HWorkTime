@@ -23,6 +23,8 @@ WorkTimeApp.ui.createBackupController = function (options) {
   let restoreRequest = 0;
   const BACKUP_MAX_BYTES = WorkTimeApp.services.backup.MAX_BYTES;
   const FULL_FORMAT = "worktime-full-backup";
+  const ranchService = () =>
+    WorkTimeApp.services.ranchBackup ?? WorkTimeApp.services.loadRanchBackup();
   let cache = null,
     backupBusy = false;
   const subscriptions = [];
@@ -56,8 +58,9 @@ WorkTimeApp.ui.createBackupController = function (options) {
         throw Error(WorkTimeApp.i18n.t("backup.unsupported"));
       let ranch;
       if (Object.hasOwn(value, "ranch")) {
+        const service = await ranchService();
         try {
-          ranch = WorkTimeApp.services.ranchBackup.validate(value.ranch);
+          ranch = service.validate(value.ranch);
         } catch {
           throw Error(WorkTimeApp.i18n.t("backup.ranchInvalid"));
         }
@@ -387,7 +390,7 @@ WorkTimeApp.ui.createBackupController = function (options) {
     updateRecovery();
     cache = WorkTimeApp.services.backupCache.create({
       source: backupSource,
-      captureRanch: () => WorkTimeApp.services.ranchBackup.capture(),
+      captureRanch: async () => (await ranchService()).capture(),
     });
     subscriptions.push(
       backupSource.subscribe((changes, reset) =>

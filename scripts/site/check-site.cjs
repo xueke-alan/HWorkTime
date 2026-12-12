@@ -15,7 +15,6 @@ checkMotionPolicy(root, [
   "src",
   "tools",
 ]);
-require("./prepare-assets.cjs").prepareAssets({ check: true });
 require("../verify/site/verify-icons.cjs");
 acorn.parse(fs.readFileSync(path.join(root, "service-worker.js"), "utf8"), {
   ecmaVersion: "latest",
@@ -73,7 +72,15 @@ assert.ok(
       feature.indexOf("WorkTimeApp.ui.createAgendaSchedule="),
   "Agenda schedule must load before its controller",
 );
-console.log(
-  "JavaScript/CSS syntax, release versions and offline page dependencies verified.",
-);
 require("../i18n/check-i18n.cjs").checkI18n();
+require("./prepare-assets.cjs")
+  .prepareAssets({ check: true })
+  .then(() => {
+    console.log(
+      "JavaScript/CSS syntax, release versions and offline page dependencies verified.",
+    );
+  })
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });

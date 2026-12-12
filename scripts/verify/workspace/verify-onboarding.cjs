@@ -108,15 +108,18 @@ async function setup(options = {}) {
     subscribe: () => () => {},
   };
 
-  const styles = [];
+  const styles = [],
+    scripts = [];
   const app = (window.WorkTimeApp = {
     ui: {},
     services: {
       autoBackupFolder: folder,
       pwaInstall: pwa,
       assets: {
-        async script(file) {
+        async script(file, options) {
+          scripts.push(file);
           window.eval(read(file));
+          if (options?.validate) assert.ok(options.validate(), file);
         },
         async style(file) {
           styles.push(file);
@@ -127,7 +130,12 @@ async function setup(options = {}) {
   });
   try {
     window.eval(read("assets/js/ui/workspace-file.min.js"));
-    await app.ui.loadFileWorkspace();
+    await Promise.all([app.ui.loadFileWorkspace(), app.ui.loadFileWorkspace()]);
+    assert.equal(
+      scripts.length,
+      1,
+      "One local script supplies all startup dependencies",
+    );
     // The workspace registers its real view adapters before mounting the main UI.
     await assert.rejects(
       app.ui.fileWorkspace.mountWorkspace(),
@@ -158,6 +166,7 @@ async function setup(options = {}) {
       dispatch,
       localStorage,
       styles,
+      scripts,
       app,
     };
   } catch (error) {
@@ -248,6 +257,49 @@ function verifyStyles() {
 
 async function main() {
   verifyStyles();
+  await verify(
+    { completion: true },
+    async ({ app, window, scripts, styles }) => {
+      const { document } = window;
+      const host = document.createElement("section");
+      host.id = "settingsPane";
+      document.body.append(host);
+      let mounts = 0;
+      app.i18n.apply = (element) => {
+        assert.equal(element, host);
+        mounts++;
+      };
+      let wanted = true;
+      const stale = app.ui.loadSettingsView(() => wanted);
+      wanted = false;
+      await stale;
+      assert.equal(
+        mounts,
+        0,
+        "A switched-away settings view must not mount late",
+      );
+      assert.equal(app.ui.workspaceViews.mountCityField, undefined);
+      const [agenda] = await Promise.all([
+        app.ui.fileWorkspace.loadAgenda(),
+        app.ui.loadAgendaView(),
+        app.ui.loadSettingsView(() => true),
+        app.ui.loadSettingsView(() => true),
+      ]);
+      assert.equal(mounts, 1);
+      for (const file of ["select.css", "date-input.css"])
+        assert(styles.includes("assets/js/ui/file-chunks/" + file), file);
+      assert(!styles.some((file) => file.endsWith("level-picker.css")));
+      assert.equal(typeof agenda.mount, "function");
+      assert.equal(typeof app.ui.workspaceViews.AgendaDayFrame, "function");
+      assert.equal(typeof app.ui.workspaceViews.mountCityField, "function");
+      assert(scripts.length > 1, "Optional views are still deferred");
+      assert.equal(
+        new Set(scripts).size,
+        scripts.length,
+        "Each classic module loads once",
+      );
+    },
+  );
   let releaseRead;
   const clipboardRead = new Promise((resolve) => {
     releaseRead = resolve;

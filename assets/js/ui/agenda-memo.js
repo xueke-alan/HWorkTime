@@ -42,6 +42,7 @@ WorkTimeApp.ui.createAgendaMemo = function ({
         const text = input.value;
         status = "memoSaving";
         render();
+        const failedBefore = model.storageFailed;
         let persisted = false;
         try {
           persisted = (await save(text)).persisted;
@@ -52,7 +53,7 @@ WorkTimeApp.ui.createAgendaMemo = function ({
         dirty = !persisted || input.value !== text;
         status = persisted ? "saved" : "saveFailed";
         render();
-        onSaveSettled();
+        if (!persisted || failedBefore !== model.storageFailed) onSaveSettled();
         if (!persisted) return;
       }
     } finally {

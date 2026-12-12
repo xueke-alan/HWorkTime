@@ -26,25 +26,25 @@
 #cards .overview-metric-card,
 #yearAnalysisCards .overview-metric-card {
   container-type: inline-size;
+  min-width: 0;
+  margin: 0;
+  padding-block: var(
+    --overview-card-block-padding,
+    var(--workspace-inline-gutter, 15px)
+  );
+  padding-inline: var(--workspace-inline-gutter, 15px);
   border-radius: var(--workspace-panel-radius, var(--ui-radius));
   font-family: var(--font-ui-medium);
   background-color: var(
     --theme-surface-subtle,
     color-mix(in srgb, var(--accent) 3%, var(--ui-surface))
   );
-  border-color: var(--theme-border-soft, var(--line));
+  border: 1px solid var(--theme-border-soft, var(--line));
   color: var(--ui-text);
 }
 #cards .overview-metric-card[data-summary-card="totals"],
 #yearAnalysisCards .overview-metric-card[data-summary-card="totals"] {
   background-color: transparent;
-}
-.overview-metric-card .ant-card-body {
-  padding-block: var(
-    --overview-card-block-padding,
-    var(--workspace-inline-gutter, 15px)
-  );
-  padding-inline: var(--workspace-inline-gutter, 15px);
 }
 .overview-metric-heading,
 .overview-detail-row {

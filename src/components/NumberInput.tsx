@@ -15,6 +15,7 @@ import {
   type NumberRules,
   type NumberValidation,
 } from "./number-input-model";
+import { fieldState, fieldAttribute, validationChanges } from "./field-paint";
 import "./number-input.css";
 export type { NumberRules, NumberValidation } from "./number-input-model";
 
@@ -66,8 +67,12 @@ export interface NumberInputProps
 interface Binding {
   set(value: number | string | null): void;
   validate(): NumberValidation;
+  step(direction: 1 | -1): void;
 }
 const bindings = new WeakMap<HTMLInputElement, Binding>();
+export function stepNumericValue(input: HTMLInputElement, direction: 1 | -1) {
+  bindings.get(input)?.step(direction);
+}
 export function setNumericValue(
   input: HTMLInputElement,
   value: number | string | null,
@@ -137,8 +142,8 @@ export default function NumberInput(props: NumberInputProps) {
       accepted = "",
       observed = "",
       edited = false;
-    let lastValidation = "",
-      composing = false,
+    const notifyValidation = validationChanges<NumberValidation>();
+    let composing = false,
       touched = false,
       revision = 0;
     const rules = (): NumberRules => ({
@@ -148,40 +153,36 @@ export default function NumberInput(props: NumberInputProps) {
       max: input.max === "" ? undefined : Number(input.max),
     });
     function paint() {
-      if (input.value !== observed) edited = true;
+      // A controller may restore a draft after a language or view change.
+      if (input.value !== observed) {
+        edited = true;
+        accepted = observed = input.value;
+      }
+      const limits = rules();
       const meta = validateNumberDraft(
         input.value,
-        rules(),
+        limits,
         edited ? undefined : exact,
       );
-      root.dataset.disabled = String(input.disabled);
-      root.dataset.readonly = String(input.readOnly);
-      root.dataset.error = String(
+      fieldState(
+        root,
+        input,
         meta.status === "invalid" ||
           (touched && meta.status === "incomplete") ||
           options.current.status === "error" ||
           options.current["aria-invalid"] === true ||
           options.current["aria-invalid"] === "true",
       );
-      input.setAttribute("aria-invalid", root.dataset.error);
-      for (const [name, value] of [
-        ["aria-valuenow", meta.value],
-        ["aria-valuemin", rules().min],
-        ["aria-valuemax", rules().max],
-      ] as const) {
-        if (value === null || value === undefined) input.removeAttribute(name);
-        else input.setAttribute(name, String(value));
-      }
+      fieldAttribute(input, "aria-valuenow", meta.value);
+      fieldAttribute(input, "aria-valuemin", limits.min);
+      fieldAttribute(input, "aria-valuemax", limits.max);
       input.setCustomValidity(
         !input.disabled &&
           (meta.status === "invalid" || meta.status === "incomplete")
           ? "Invalid number"
           : "",
       );
-      if (JSON.stringify(meta) !== lastValidation) {
-        lastValidation = JSON.stringify(meta);
-        options.current.onValidationChange?.(meta);
-      }
+      notifyValidation(meta, options.current.onValidationChange);
       return meta;
     }
     function set(next: number | string | null) {
@@ -214,7 +215,8 @@ export default function NumberInput(props: NumberInputProps) {
       revision++;
       edited = true;
       accepted = observed = input.value;
-      options.current.onChange?.(input.value, paint());
+      const result = paint();
+      options.current.onChange?.(input.value, result);
     }
     function finish() {
       touched = true;
@@ -228,6 +230,16 @@ export default function NumberInput(props: NumberInputProps) {
       if (meta.status === "valid" || meta.status === "empty")
         options.current.onCommit?.(meta.value);
       paint();
+    }
+    function stepBy(direction: 1 | -1) {
+      if (input.disabled || input.readOnly || composing) return;
+      const next = stepNumberValue(
+        paint().value ?? 0,
+        direction * (options.current.step ?? 1),
+        rules(),
+      );
+      input.value = formatNumberValue(next, options.current.precision);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
     }
     const abort = new AbortController();
     const listen = (type: string, callback: EventListener) =>
@@ -264,13 +276,7 @@ export default function NumberInput(props: NumberInputProps) {
         return;
       if (e.key === "ArrowUp" || e.key === "ArrowDown") {
         e.preventDefault();
-        const next = stepNumberValue(
-          paint().value ?? 0,
-          (e.key === "ArrowUp" ? 1 : -1) * (options.current.step ?? 1),
-          rules(),
-        );
-        input.value = formatNumberValue(next, options.current.precision);
-        input.dispatchEvent(new Event("input", { bubbles: true }));
+        stepBy(e.key === "ArrowUp" ? 1 : -1);
       } else if (e.key === "Enter") finish();
     });
     const initialValue = () =>
@@ -296,7 +302,7 @@ export default function NumberInput(props: NumberInputProps) {
       attributes: true,
       attributeFilter: ["min", "max", "required", "disabled", "readonly"],
     });
-    bindings.set(input, { set, validate: paint });
+    bindings.set(input, { set, validate: paint, step: stepBy });
     set(initialValue());
     return () => {
       abort.abort();

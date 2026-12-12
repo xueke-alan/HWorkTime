@@ -13,32 +13,36 @@ interface Item {
 export function AgendaList({
   items,
   disabled,
+  openOnly,
 }: {
   items: Item[];
   disabled: boolean;
+  openOnly: boolean;
 }) {
   useLanguage();
   const t = (key: string) => WorkTimeApp.i18n.t("agenda." + key);
   if (!items.length)
     return (
-      <div className="agenda-empty">
+      <div className="agenda-empty" role="listitem">
         <svg className="ui-icon" aria-hidden="true">
           <use href="#icon-event-note" />
         </svg>
-        <p>{t("empty")}</p>
+        <p>{t(openOnly ? "pendingEmpty" : "empty")}</p>
       </div>
     );
   return items.map((item) => (
     <div
       key={item.id}
+      role="listitem"
+      data-status={item.status}
       className={
         "agenda-item" + (item.status === "completed" ? " is-complete" : "")
       }
     >
-      <Button
+      <button
         data-ui="button"
         className="agenda-complete"
-        type="text"
+        type="button"
         data-agenda-status={item.id}
         data-status={item.status}
         aria-haspopup="menu"
@@ -57,22 +61,25 @@ export function AgendaList({
             />
           </svg>
         ) : null}
-      </Button>
-      <Button
+      </button>
+      <button
         data-ui="button"
         className="agenda-item-copy"
-        type="text"
+        type="button"
         data-agenda-edit={item.id}
         disabled={disabled}
       >
+        <small>
+          <span>{item.time}</span>
+          <span>{item.statusLabel}</span>
+        </small>
         <strong>{item.title}</strong>
-        <small>{item.time}</small>
         {item.note && <span className="agenda-note">{item.note}</span>}
-      </Button>
-      <Button
+      </button>
+      <button
         data-ui="button"
         className="agenda-item-more"
-        type="text"
+        type="button"
         data-agenda-more={item.id}
         aria-haspopup="menu"
         aria-controls="agendaItemMenu"
@@ -84,7 +91,7 @@ export function AgendaList({
         <svg className="ui-icon" aria-hidden="true">
           <use href="#icon-more-horiz" />
         </svg>
-      </Button>
+      </button>
     </div>
   ));
 }

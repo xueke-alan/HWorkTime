@@ -17,6 +17,7 @@ WorkTimeApp.ui.createAgendaLayout = function ({
   layer.className = "agenda-week-layers";
   let frame = null,
     signature = "",
+    renderedItems = null,
     disposed = false;
   const scrolls = new Map();
   const moreByRow = new WeakMap();
@@ -322,6 +323,7 @@ WorkTimeApp.ui.createAgendaLayout = function ({
       layer.remove();
       layer.replaceChildren();
       signature = "";
+      renderedItems = null;
       return;
     }
     if (state.transitioning) return;
@@ -464,7 +466,6 @@ WorkTimeApp.ui.createAgendaLayout = function ({
       textDate,
       state.weeks,
       state.maxLanes,
-      state.items,
       geometry.map(({ dates, left, top, width, height, edges }) => [
         dates,
         left,
@@ -475,7 +476,13 @@ WorkTimeApp.ui.createAgendaLayout = function ({
       ]),
       WorkTimeApp.i18n.locale,
     ]);
-    if (nextSignature === signature && layer.parentElement === calendar) {
+    // The agenda controller replaces the visible list when its source changes.
+    // Never serialize every note just to compare two layout measurements.
+    if (
+      renderedItems === state.items &&
+      nextSignature === signature &&
+      layer.parentElement === calendar
+    ) {
       if (monthKey) monthLayout = { key: monthKey, cards: monthCards };
       return;
     }
@@ -815,6 +822,7 @@ WorkTimeApp.ui.createAgendaLayout = function ({
     }
     for (const row of previousRows.values()) row.remove();
     signature = nextSignature;
+    renderedItems = state.items;
     if (monthKey) monthLayout = { key: monthKey, cards: monthCards };
     animateText = false;
     if (focused)

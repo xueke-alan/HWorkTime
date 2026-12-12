@@ -31,6 +31,9 @@ export const sidebarTheme: ThemeConfig = {
   },
 };
 
+const select = { classNames: { popup: { root: "sidebar-popup" } } };
+const dropdown = { classNames: { root: "sidebar-popup" } };
+
 /** Independent roots and portals must opt into the same sidebar theme. */
 export function SidebarTheme({ children }: PropsWithChildren) {
   const { token } = theme.useToken();
@@ -48,8 +51,8 @@ export function SidebarTheme({ children }: PropsWithChildren) {
     <ConfigProvider
       theme={tokens}
       componentSize="large"
-      select={{ classNames: { popup: { root: "sidebar-popup" } } }}
-      dropdown={{ classNames: { root: "sidebar-popup" } }}
+      select={select}
+      dropdown={dropdown}
     >
       {children}
     </ConfigProvider>

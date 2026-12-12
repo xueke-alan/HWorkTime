@@ -1,0 +1,57 @@
+/* Inherited defaults follow the current workspace palette. */
+:root {
+  --ui-stroke: 1px;
+  --ui-icon-stroke: 1.75;
+  --ui-on-accent: white;
+  --ui-notice-border: #e8d8ae;
+  --ui-notice-surface: #fff8e7;
+  --ui-notice-text: #896428;
+  --ui-badge-neutral-text: #586e60;
+  --ui-badge-neutral-surface: #edf1ed;
+  --ui-badge-success-text: #227653;
+  --ui-badge-success-surface: #e6f4ed;
+  --ui-badge-warning-text: #906014;
+  --ui-badge-warning-surface: #fff1d9;
+  --ui-badge-planned-text: #7150a3;
+  --ui-badge-planned-surface: #f0eafb;
+  --ui-badge-info-text: #52699f;
+  --ui-badge-info-surface: #edf1fb;
+  --ui-badge-danger-text: #a82f2a;
+  --ui-badge-danger-surface: #fbdeda;
+  --ui-badge-muted-text: #596963;
+  --ui-badge-muted-surface: #e8ecea;
+  --ui-weight: 500;
+  --ui-line-height: 1.4;
+  --ui-space: 0.5rem;
+  --ui-motion: 150ms;
+  --ui-surface: var(--paper, #fff);
+  --ui-text: var(--ink, #243b36);
+  --ui-border: var(--control-border, #c7d7cf);
+  --ui-accent: var(--accent, #16765e);
+  --ui-focus: var(--ui-accent);
+  --ui-highlight: var(--accent-light, #e3f3ec);
+  --ui-danger: var(--danger, #ae3340);
+}
+
+/* Native controls, portaled actions and the backup converter share a ring. */
+body
+  :is(
+    button,
+    a[href],
+    summary,
+    select,
+    textarea,
+    [tabindex="0"]:not(input),
+    [role="tab"],
+    [role="button"],
+    [role="menuitem"],
+    [contenteditable="true"]
+  ):focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: var(--ui-focus-offset, 2px);
+}
+@media (forced-colors: active) {
+  body {
+    --ui-focus: Highlight;
+  }
+}

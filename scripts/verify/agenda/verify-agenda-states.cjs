@@ -58,7 +58,7 @@ const setScheduleRange = require("../../lib/agenda-test-range.cjs");
     for (const status of statuses) {
       await page.locator("#agendaNew").click();
       assert.equal(
-        await page.locator("#agendaItemStatus").inputValue(),
+        await page.locator("#agendaItemStatus input:checked").inputValue(),
         "pending",
       );
       await page.locator("#agendaTitle").fill("State " + status);
@@ -248,7 +248,7 @@ const setScheduleRange = require("../../lib/agenda-test-range.cjs");
       .locator(`#agendaList [data-agenda-edit="${ids.cancelled}"]`)
       .click();
     assert.equal(
-      await page.locator("#agendaItemStatus").inputValue(),
+      await page.locator("#agendaItemStatus input:checked").inputValue(),
       "cancelled",
     );
     await selectAgendaStatus(page, "pending");

@@ -2875,8 +2875,13 @@ async function verifyFullBackup() {
   const dialog = {};
   const notices = [];
   const savedFiles = [];
+  let loads = 0;
   const services = {
-    ranchBackup,
+    async loadRanchBackup() {
+      if (++loads === 1) throw Error("Ranch store unavailable");
+      services.ranchBackup = ranchBackup;
+      return ranchBackup;
+    },
     gameArchive: {
       keys: {},
       storageKeys: [],
@@ -2971,7 +2976,15 @@ async function verifyFullBackup() {
   };
 
   const local = indexedFixture();
+  assert.equal(loads, 0, "Registering backup controls does not open the ranch");
+  await dialog.backup();
+  assert.equal(
+    savedFiles.length,
+    0,
+    "Never write an incomplete backup when the ranch failed to load",
+  );
   assert(await dialog.backup(), notices.at(-1));
+  assert.equal(loads, 2, "Foreground backups retry a failed store load");
   assert(!Object.hasOwn(JSON.parse(savedFiles.at(-1)), "ranch"));
   assert.equal(
     local.read(),
@@ -2999,12 +3012,19 @@ async function verifyFullBackup() {
   const changed = local.read();
   assert.equal(changed.enabled, false);
   const { ranch: _omitted, ...old } = full;
+  delete services.ranchBackup;
   await importBackup(old);
+  assert.equal(loads, 2, "Older backups do not require the ranch");
   assert.match(dialog.summary, /backup\.ranchPreserved/);
   await dialog.confirm();
   assert.deepEqual(local.read(), changed);
 
   await importBackup({ ...full, ranch: { version: full.ranch.version } });
+  assert.equal(
+    loads,
+    3,
+    "A full import initializes validation before showing confirmation",
+  );
   assert.match(notices.at(-1), /backup\.ranchInvalid/);
   await dialog.confirm();
   assert.deepEqual(local.read(), changed);

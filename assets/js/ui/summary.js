@@ -13,10 +13,7 @@ WorkTimeApp.ui.createSummary = function (options) {
   } = options;
   const bounds = monthBounds;
   const view = WorkTimeApp.ui.workspaceViews.mountSummary($("cards"));
-  function rangeValid() {
-    const [a, b] = bounds();
-    return C.validDate(a) && C.validDate(b) && a <= b;
-  }
+  let painted;
   function attendanceParts(value, standardMinutes) {
     let days = Math.floor(value),
       hours = Math.round(((value - days) * standardMinutes) / 6) / 10;
@@ -37,10 +34,29 @@ WorkTimeApp.ui.createSummary = function (options) {
   function renderStats() {
     const state = getState();
     const { today } = getView();
-    const storageFailed = isStorageFailed();
-
-    const [a, b] = bounds(),
-      valid = rangeValid(),
+    const [a, b] = bounds();
+    $("setupNotice").classList.toggle("hidden", state.settings.configured);
+    $("storageNotice").classList.toggle("hidden", !isStorageFailed());
+    // The last callback wins during a sidebar handoff, including a quick return.
+    const paint = () => {
+      const inputs = [
+        state,
+        today,
+        a,
+        b,
+        WorkTimeApp.i18n.language,
+        Math.floor(Date.now() / 60000),
+      ];
+      if (painted && inputs.every((value, i) => value === painted[i])) return;
+      paintStats(state, today, a, b);
+      painted = Object.isFrozen(state) ? inputs : null;
+    };
+    if (WorkTimeApp.ui.sidebarTransition)
+      WorkTimeApp.ui.sidebarTransition.defer("summary", paint);
+    else paint();
+  }
+  function paintStats(state, today, a, b) {
+    const valid = C.validDate(a) && C.validDate(b) && a <= b,
       ready = state.settings.configured,
       actual = valid ? C.summary(state, a, b) : C.summary(state, "", ""),
       requirement =
@@ -142,17 +158,12 @@ WorkTimeApp.ui.createSummary = function (options) {
     const props = {
       metrics,
       negative: surplusNegative,
-      target: targetDisplay(state, today),
+      target: targetDisplay(state, today, a, b),
       paint: numbers.set,
     };
-    const paint = () => view.render(props);
-    if (WorkTimeApp.ui.sidebarTransition)
-      WorkTimeApp.ui.sidebarTransition.defer("summary", paint);
-    else paint();
-    $("setupNotice").classList.toggle("hidden", ready);
-    $("storageNotice").classList.toggle("hidden", !storageFailed);
+    view.render(props);
   }
-  function targetDisplay(state, today) {
+  function targetDisplay(state, today, start, end) {
     const { t, number, plural } = WorkTimeApp.i18n;
     const display = {
       message: "",
@@ -164,7 +175,7 @@ WorkTimeApp.ui.createSummary = function (options) {
       restDays: null,
       remaining: null,
     };
-    buildTarget(display, state, today);
+    buildTarget(display, state, today, start, end);
     const { totalLabelKey, remaining } = display;
     const totalLabel = t(totalLabelKey);
     const totalTitle =
@@ -192,13 +203,12 @@ WorkTimeApp.ui.createSummary = function (options) {
       remainingCount: remaining === null ? "" : number(remaining),
     };
   }
-  function buildTarget(display, state, today) {
+  function buildTarget(display, state, today, start, end) {
     if (!state.settings.configured) {
       display.message = WorkTimeApp.i18n.t("copy.4561283ba2");
       return;
     }
-    const [start, end] = monthBounds(),
-      condition = C.selectOvertimeRequirement(state, start, end),
+    const condition = C.selectOvertimeRequirement(state, start, end),
       tierLabel =
         condition.tier === 0
           ? WorkTimeApp.i18n.t("copy.e69fe8710f")

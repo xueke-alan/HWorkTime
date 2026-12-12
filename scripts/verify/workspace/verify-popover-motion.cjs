@@ -153,12 +153,18 @@ const runTimers = () => {
     callback();
   }
 };
+const trackingBody = () =>
+  observers.some(
+    (item) => item.active && item.target === body && item.options.subtree,
+  );
+assert.equal(trackingBody(), false, "Closed popovers do not observe the body");
 fire("pointerover", a);
 const stale = [...timers.values()][0];
 fire("focusin", b);
 runTimers();
 stale();
 assert.equal(hint.textContent, "B");
+assert.equal(trackingBody(), true);
 assert.equal(hint.style.left, "80px");
 assert.equal(hint.dataset.popArrowSide, "bottom");
 assert.equal(a.getAttribute("aria-describedby"), null);
@@ -167,6 +173,11 @@ observers
   .filter((observer) => observer.active)
   .forEach((observer) => observer.callback([{ target: b }]));
 assert(hint.hidden);
+assert.equal(
+  trackingBody(),
+  false,
+  "Closing the last hint releases the observer",
+);
 assert.equal(b.getAttribute("aria-describedby"), null);
 fire("focusin", a);
 runTimers();

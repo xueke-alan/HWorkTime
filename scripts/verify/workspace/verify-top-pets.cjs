@@ -2278,7 +2278,11 @@ if (published) {
   assert(
     !startup.includes("top-pets-layer") && !startup.includes("planPatrol"),
   );
-  assert.match(startup, /worktime-zoo-ranch/);
+  const ranch = "src/workspace/top-pets/RanchOverlay.tsx";
+  assert(manifest[ranch].isDynamicEntry);
+  assert.doesNotMatch(startup, /worktime-zoo-ranch/);
+  assert.match(bundleFrom(ranch), /worktime-zoo-ranch/);
+  assert.doesNotMatch(bundleFrom(ranch), /top-pets-layer/);
   const bundle = startup + "\n" + bundleFrom(overlay);
   assert.match(bundle, /top-pets-layer/);
   assert.match(bundle, /planPatrol/);

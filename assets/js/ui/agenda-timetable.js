@@ -23,6 +23,7 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
   let nextEventKey = 0;
   let geometry = null,
     session = null,
+    renderedItems,
     signature = "",
     frame = null,
     disposed = false;
@@ -175,14 +176,11 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
   }
   const listen = (node, type, callback, options = {}) =>
     node.addEventListener(type, callback, { ...options, signal: scope.signal });
-  const enabled = () => {
-    const s = getState();
-    return s.active && s.weeks === 1;
-  };
+  const enabled = (s = getState()) => s.active && s.weeks === 1;
   const available = (existingItem = false) => {
     const s = getState();
-    if (!enabled() || s.busy || s.readOnly || s.transitioning) return false;
-    if (s.draft && !existingItem) {
+    if (!enabled(s) || s.busy || s.readOnly || s.transitioning) return false;
+    if (!existingItem && s.draft) {
       notify(t("dragDraft"));
       return false;
     }
@@ -192,11 +190,17 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
     stopPreview();
     if (!session) return;
     root.querySelectorAll(".timetable-preview").forEach((n) => n.remove());
-    session.hint?.remove();
+    if (session.hint) {
+      WorkTimeApp.ui.popover.clearPointer(session.hint);
+      session.hint.remove();
+    }
     restorePlacements();
     session = null;
     root.classList.remove("is-dragging");
-    document.body.classList.remove("agenda-timetable-resizing");
+    document.body.classList.remove(
+      "agenda-timetable-resizing",
+      "agenda-timetable-dragging",
+    );
     signature = "";
     requestRender();
   }
@@ -322,8 +326,7 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
 
     return button;
   }
-  function displayedItems(state = getState()) {
-    const fields = state.newItem;
+  function displayedItems(state, fields) {
     if (
       !fields ||
       fields.allDay ||
@@ -350,19 +353,21 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
   }
   function render() {
     if (disposed) return;
-    const on = enabled();
+    const state = getState();
+    const on = enabled(state);
     calendar.classList.toggle("agenda-dual-card-view", on);
     if (!on) {
+      if (!geometry && !root.parentElement && !session) return;
       cancel();
       stopAxisMotion();
       root.remove();
       signature = "";
+      renderedItems = null;
       calendar.style.removeProperty("--agenda-all-card-height");
       geometry = null;
       return;
     }
     if (session) return;
-    const state = getState();
     const cards = [
       ...calendar.querySelectorAll(":scope > .day[data-agenda-week]"),
     ];
@@ -396,11 +401,11 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
         dayEdge: style.getPropertyValue("--day-edge").trim(),
       };
     });
+    const { newItem, schedules } = state;
     const nextSignature = JSON.stringify([
       dates,
-      state.items,
-      state.newItem,
-      state.schedules,
+      newItem,
+      schedules,
       metrics.map(
         ({
           left,
@@ -427,19 +432,25 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
       state.selectedDate,
       WorkTimeApp.i18n.locale,
     ]);
-    if (root.parentElement === calendar && signature === nextSignature) {
-      calendar.style.setProperty(
-        "--agenda-all-card-height",
-        geometry.allHeight + "px",
-      );
+    // Agenda arrays are immutable. Avoid serializing every note on each resize.
+    if (
+      root.parentElement === calendar &&
+      renderedItems === state.items &&
+      signature === nextSignature
+    ) {
+      const height = geometry.allHeight + "px";
+      if (
+        calendar.style.getPropertyValue("--agenda-all-card-height") !== height
+      )
+        calendar.style.setProperty("--agenda-all-card-height", height);
       return;
     }
     signature = nextSignature;
+    renderedItems = state.items;
     const focusId = root.contains(document.activeElement)
       ? document.activeElement.dataset.agendaEdit
       : null;
     const previousGeometry = geometry;
-    const previousPaint = captureAxisPaint();
     if (root.parentElement !== calendar) calendar.append(root);
     // Content density must never move the split when navigating weeks.
     const allHeight = 160;
@@ -451,10 +462,10 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
         parseFloat(getComputedStyle(calendar).paddingBottom) -
         bottomTop,
     );
-    const segments = math.slice(displayedItems(state), dates);
+    const segments = math.slice(displayedItems(state, newItem), dates);
     const padding = Math.max(...metrics.map((m) => m.paddingBottom));
     const height = Math.max(360, bottomHeight - 2 * padding - 2);
-    const axis = math.axis(state.schedules, segments, height);
+    const axis = math.axis(schedules, segments, height);
     const sameDates = previousGeometry?.dates.join() === dates.join();
     const changedAxis =
       !previousGeometry ||
@@ -468,6 +479,9 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
       !state.transitioning &&
       sameDates &&
       changedAxis;
+    // Only transitions need copies of the old axis and its computed paint.
+    const previousPaint =
+      animateAxis || keepAxisMotion ? captureAxisPaint() : null;
     if (!keepAxisMotion) stopAxisMotion();
     // Read destinations with CSS column transitions disabled. Otherwise the
     // axis animation targets an intermediate width and snaps when released.
@@ -479,7 +493,7 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
       ...new Set([
         axis.start,
         axis.end,
-        ...state.schedules.flatMap((s) => [
+        ...schedules.flatMap((s) => [
           math.minute(s.workStart),
           math.minute(s.workEnd),
           ...s.breaks.flatMap((b) => [b.start, b.end]),
@@ -489,10 +503,12 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
     ]
       .filter((m) => m >= axis.start && m <= axis.end)
       .sort((a, b) => a - b);
+    const byDate = new Map(dates.map((date) => [date, []]));
+    for (const segment of segments) byDate.get(segment.date).push(segment);
     const nextKeys = new Map();
     const model = dates.map((date, index) => {
       const m = metrics[index];
-      const schedule = state.schedules[index];
+      const schedule = schedules[index];
       const marks = [];
       function interval(kind, a, b, label) {
         const start = Math.max(axis.start, a);
@@ -542,53 +558,48 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
             "–" +
             math.clock(b.end),
         );
-      const hasDraft = segments.some(
-        (segment) => segment.date === date && segment.item.draft,
-      );
-      const events = math
-        .columns(segments.filter((s) => s.date === date))
-        .map((s) => {
-          const { item } = s;
-          const identity = date + ":" + item.id;
-          const draftPosition = date + ":draft:" + s.start + ":" + s.end;
-          // The persisted item takes over its draft's painted surface.
-          const key =
-            eventKeys.get(identity) ??
-            (hasDraft ? undefined : eventKeys.get(draftPosition)) ??
-            String(++nextEventKey);
-          if (!hasDraft) eventKeys.delete(draftPosition);
-          nextKeys.set(identity, key);
-          if (item.draft) nextKeys.set(draftPosition, key);
-          const top = axis.y(s.start);
-          return {
-            key,
-            id: item.id,
-            title: item.title,
-            note: item.note || "",
-            status: item.status,
-            ...describe(item),
-            draft: !!item.draft,
-            selected: state.selectedId === item.id,
-            start: s.start,
-            end: s.end,
-            continuesBefore: s.continuesBefore,
-            continuesAfter: s.continuesAfter,
-            time:
-              (s.continuesBefore ? "↳ " : "") +
-              math.clock(s.start) +
-              (s.end === null ? "" : "–" + math.clock(s.end)) +
-              (s.continuesAfter ? " ↴" : ""),
-            style: {
-              top,
-              height: s.end === null ? 18 : Math.max(1, axis.y(s.end) - top),
-              left:
-                "calc(" +
-                (100 * (s.column || 0)) / (s.columns || 1) +
-                "% + 2px)",
-              width: "calc(" + 100 / (s.columns || 1) + "% - 4px)",
-            },
-          };
-        });
+      const daySegments = byDate.get(date);
+      const hasDraft = daySegments.some((segment) => segment.item.draft);
+      const events = math.columns(daySegments).map((s) => {
+        const { item } = s;
+        const identity = date + ":" + item.id;
+        const draftPosition = date + ":draft:" + s.start + ":" + s.end;
+        // The persisted item takes over its draft's painted surface.
+        const key =
+          eventKeys.get(identity) ??
+          (hasDraft ? undefined : eventKeys.get(draftPosition)) ??
+          String(++nextEventKey);
+        if (!hasDraft) eventKeys.delete(draftPosition);
+        nextKeys.set(identity, key);
+        if (item.draft) nextKeys.set(draftPosition, key);
+        const top = axis.y(s.start);
+        return {
+          key,
+          id: item.id,
+          title: item.title,
+          note: item.note || "",
+          status: item.status,
+          ...describe(item),
+          draft: !!item.draft,
+          selected: state.selectedId === item.id,
+          start: s.start,
+          end: s.end,
+          continuesBefore: s.continuesBefore,
+          continuesAfter: s.continuesAfter,
+          time:
+            (s.continuesBefore ? "↳ " : "") +
+            math.clock(s.start) +
+            (s.end === null ? "" : "–" + math.clock(s.end)) +
+            (s.continuesAfter ? " ↴" : ""),
+          style: {
+            top,
+            height: s.end === null ? 18 : Math.max(1, axis.y(s.end) - top),
+            left:
+              "calc(" + (100 * (s.column || 0)) / (s.columns || 1) + "% + 2px)",
+            width: "calc(" + 100 / (s.columns || 1) + "% - 4px)",
+          },
+        };
+      });
       return {
         date,
         label: WorkTimeApp.i18n.date(date),
@@ -632,7 +643,16 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
       scroll.scrollTop = timedScroll;
       return scroll.firstElementChild;
     });
-    geometry = { dates, axis, columns, scrolls, cards, metrics, allHeight };
+    geometry = {
+      dates,
+      axis,
+      columns,
+      scrolls,
+      cards,
+      metrics,
+      allHeight,
+      byDate,
+    };
     if (animateAxis) morphAxis(previousGeometry, previousPaint);
     else if (keepAxisMotion) {
       const retargets = [];
@@ -679,6 +699,12 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
     for (let index = 0; index < geometry.dates.length; index++) {
       const surface = allDay ? geometry.cards[index] : geometry.columns[index];
       const rect = surface.getBoundingClientRect();
+      const inset = allDay ? surface.clientLeft : 0;
+      if (
+        event.clientX < rect.left + inset ||
+        event.clientX >= rect.right - inset
+      )
+        continue;
       const clip = allDay
         ? rect
         : surface.parentElement.getBoundingClientRect();
@@ -686,21 +712,15 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
         ? surface.querySelector(".daytop").getBoundingClientRect()
         : null;
       const m = geometry.metrics[index];
-      const left = rect.left + (allDay ? surface.clientLeft : 0);
-      const right = rect.right - (allDay ? surface.clientLeft : 0);
       const top = allDay ? header.bottom + 3 : Math.max(rect.top, clip.top);
       const bottom = allDay
         ? rect.top + geometry.allHeight - m.paddingBottom
         : Math.min(rect.bottom, clip.bottom);
-      if (
-        event.clientX >= left &&
-        event.clientX < right &&
-        event.clientY >= top &&
-        event.clientY < bottom
-      )
+      if (event.clientY >= top && event.clientY < bottom)
         return {
           date: geometry.dates[index],
           index,
+          rect,
           minute: allDay ? 0 : geometry.axis.at(event.clientY - rect.top),
         };
     }
@@ -730,6 +750,18 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
       root.append(button);
     }
   }
+  function positionHint(hint, event) {
+    hint.style.left =
+      Math.max(8, Math.min(event.clientX + 12, innerWidth - 290)) + "px";
+    hint.style.top =
+      Math.max(8, Math.min(event.clientY + 18, innerHeight - 50)) + "px";
+    WorkTimeApp.ui.popover.point(hint, {
+      left: event.clientX,
+      right: event.clientX,
+      top: event.clientY,
+      bottom: event.clientY,
+    });
+  }
   function preview(event) {
     const current = session;
     if (!current || current.saving) return;
@@ -740,15 +772,35 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
         ? Math.hypot(event.clientX - current.x, event.clientY - current.y)
         : Math.abs(event.clientY - current.y);
       if (distance < (current.item ? 4 : 10)) return;
+      current.moved = true;
+      blockClick = true;
+      root.classList.add("is-dragging");
+      document.body.classList.add("agenda-timetable-dragging");
+      document.body.classList.toggle(
+        "agenda-timetable-resizing",
+        current.edge === "start" || current.edge === "end",
+      );
     }
-    current.moved = true;
-    blockClick = true;
-    root.classList.add("is-dragging");
-    document.body.classList.toggle(
-      "agenda-timetable-resizing",
-      current.edge === "start" || current.edge === "end",
-    );
     const target = gestureTarget(event, current);
+    // Moving an item snaps relative to the grab point. Creating and resizing
+    // use absolute quarter-hours. Keep tracking the hint inside a single step,
+    // but re-position the preview after scrolling, leaving or changing columns.
+    const offset = current.item && !current.edge ? current.origin.minute : 0;
+    const step = target && Math.round((target.minute - offset) / 15) * 15;
+    const previous = current.previewTarget;
+    if (
+      current.hint &&
+      previous?.date === target?.date &&
+      current.step === step &&
+      previous?.rect.top === target?.rect.top &&
+      previous?.rect.left === target?.rect.left &&
+      previous?.rect.width === target?.rect.width
+    ) {
+      positionHint(current.hint, event);
+      return;
+    }
+    current.previewTarget = target;
+    current.step = step;
     current.candidate = null;
     const previews = new Map(
       [...root.querySelectorAll(".timetable-preview")].map((node) => [
@@ -773,10 +825,7 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
                 );
         } else {
           const base = math.day(target.date) * 1440;
-          const snapped = Math.min(
-            1440,
-            Math.max(0, Math.round(target.minute / 15) * 15),
-          );
+          const snapped = Math.min(1440, Math.max(0, step));
           if (!current.item) {
             const origin =
               math.day(current.origin.date) * 1440 + current.startMinute;
@@ -797,7 +846,7 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
             const original = math.bounds(current.item);
             const delta =
               (math.day(target.date) - math.day(current.origin.date)) * 1440 +
-              Math.round((target.minute - current.origin.minute) / 15) * 15;
+              step;
             let start = original.start,
               end = original.end;
             if (current.edge === "start") {
@@ -840,89 +889,84 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
               ? " — " + current.candidate.endDate + " " + current.candidate.end
               : ""))
       : t("dragInvalid");
-    current.hint.style.left =
-      Math.max(8, Math.min(event.clientX + 12, innerWidth - 290)) + "px";
-    current.hint.style.top =
-      Math.max(8, Math.min(event.clientY + 18, innerHeight - 50)) + "px";
-    WorkTimeApp.ui.popover.point(current.hint, {
-      left: event.clientX,
-      right: event.clientX,
-      top: event.clientY,
-      bottom: event.clientY,
-    });
+    positionHint(current.hint, event);
     // Crossing the narrow gutters must not expose the source or discard the
     // preview. A release here still cancels because candidate remains null.
     if (!target && current.item && !current.allDay && !current.edge) return;
     if (current.candidate && !current.allDay) {
-      const items = displayedItems().filter(
-        (item) => item.id !== current.item?.id,
-      );
-      const segments = math.slice(
-        [...items, current.candidate],
-        geometry.dates,
-      );
-      const previewDates = new Set(
-        segments
-          .filter((segment) => segment.item === current.candidate)
-          .map((segment) => segment.date),
-      );
-      if (!current.placements)
-        current.placements = new Map(
-          [
-            ...root.querySelectorAll(
-              ".timetable-event:not(.timetable-preview)",
-            ),
-          ].map((node) => [
-            node,
-            {
-              left: node.style.left,
-              width: node.style.width,
-              visibility: node.style.visibility,
-            },
-          ]),
-        );
-      for (const node of current.placements.keys())
-        if (node.dataset.timetableItem === current.item?.id)
-          node.style.visibility = "hidden";
-      for (const [index, date] of geometry.dates.entries()) {
-        const nodes = new Map(
-          [
-            ...geometry.columns[index].querySelectorAll(
-              "[data-timetable-item]",
-            ),
-          ].map((node) => [node.dataset.timetableItem, node]),
-        );
-        for (const segment of math.columns(
-          segments.filter((s) => s.date === date),
-        )) {
-          if (segment.item === current.candidate) {
-            // Retain segments that stay on a date; recycle outgoing segments
-            // for new dates so crossing columns preserves the aligned text.
-            const previousDate = previews.has(date)
-              ? date
-              : [...previews.keys()].find((key) => !previewDates.has(key));
-            placeTimed(
-              segment,
-              geometry.columns[index],
-              geometry.axis,
-              true,
-              previews.get(previousDate),
-            );
-            previews.delete(previousDate);
-          } else {
-            const node = nodes.get(segment.item.id);
-            if (!node) continue;
-            node.style.left = `calc(${(100 * segment.column) / segment.columns}% + 2px)`;
-            node.style.width = `calc(${100 / segment.columns}% - 4px)`;
-          }
-        }
-      }
+      previewTimed(current, previews);
     } else if (current.candidate) previewAllDay(current.candidate);
     else restorePlacements();
     previews.forEach((node) => node.remove());
   }
+  function previewTimed(current, previews) {
+    // Geometry stays fixed until release. Only the days losing or gaining a
+    // segment need their overlap lanes recalculated, even in a very busy week.
+    const moved = math.slice([current.candidate], geometry.dates);
+    const incoming = new Map(moved.map((segment) => [segment.date, segment]));
+    if (!current.previewDates) {
+      current.previewDates = new Set();
+      if (current.item)
+        for (const [date, segments] of geometry.byDate)
+          if (segments.some(({ item }) => item.id === current.item.id))
+            current.previewDates.add(date);
+    }
+    const affected = new Set([...current.previewDates, ...incoming.keys()]);
+    current.previewDates = new Set(incoming.keys());
+    current.columns ??= new Map();
+    current.placements ??= new Map();
+    for (const date of affected) {
+      const column = geometry.columns[geometry.dates.indexOf(date)];
+      if (!current.columns.has(date)) {
+        const nodes = new Map();
+        for (const node of column.querySelectorAll(
+          "[data-timetable-item]:not(.timetable-preview)",
+        )) {
+          nodes.set(node.dataset.timetableItem, node);
+          const { left, width, visibility } = node.style;
+          current.placements.set(node, { left, width, visibility });
+        }
+        current.columns.set(date, {
+          nodes,
+          neighbours: geometry.byDate
+            .get(date)
+            .filter(({ item }) => item.id !== current.item?.id),
+        });
+      }
+      const { nodes, neighbours } = current.columns.get(date);
+      const source = nodes.get(current.item?.id);
+      if (source) source.style.visibility = "hidden";
+      const segment = incoming.get(date);
+      const layout = math.columns(
+        segment ? [...neighbours, segment] : neighbours,
+      );
+      for (const placed of layout) {
+        if (placed.item === current.candidate) {
+          // Recycle a departing preview only when it is not needed by a
+          // retained segment. Moving through a gutter keeps the same node.
+          const previousDate = previews.has(date)
+            ? date
+            : [...previews.keys()].find((key) => !incoming.has(key));
+          placeTimed(
+            placed,
+            column,
+            geometry.axis,
+            true,
+            previews.get(previousDate),
+          );
+          previews.delete(previousDate);
+        } else {
+          const node = nodes.get(placed.item.id);
+          if (!node) continue;
+          node.style.left = `calc(${(100 * placed.column) / placed.columns}% + 2px)`;
+          node.style.width = `calc(${100 / placed.columns}% - 4px)`;
+        }
+      }
+    }
+  }
   function restorePlacements() {
     if (!session?.placements) return;
+    session.previewDates = null;
     for (const [node, style] of session.placements)
       Object.assign(node.style, style);
   }
@@ -1078,13 +1122,15 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
     } finally {
       // Preview columns already show the drop layout. Releasing them must not
       // start a second CSS transition through the pre-drag column widths.
-      root.classList.add("is-settling");
-      cancel();
-      // Saving freezes pointer geometry. Paint the persisted state before
-      // exposing the completed drop, rather than leaving one stale frame.
-      render();
-      root.getBoundingClientRect();
-      root.classList.remove("is-settling");
+      // A blur or cancellation while awaiting animation may have handed
+      // control to another gesture. Only the original owner may settle it.
+      if (session === current) {
+        root.classList.add("is-settling");
+        cancel();
+        render();
+        root.getBoundingClientRect();
+        root.classList.remove("is-settling");
+      }
     }
   });
   listen(
@@ -1146,7 +1192,9 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
     },
     { capture: true },
   );
-  listen(document, "pointercancel", cancel);
+  listen(document, "pointercancel", (event) => {
+    if (session?.pointerId === event.pointerId) cancel();
+  });
   listen(window, "blur", cancel);
   listen(window, "resize", () => {
     cancel();
@@ -1156,6 +1204,7 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
   observer.observe(calendar);
   return {
     render,
+    requestRender,
     cancel,
     setContentHidden(hidden) {
       contentHidden = hidden;

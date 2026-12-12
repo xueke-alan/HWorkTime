@@ -33,7 +33,8 @@ WorkTimeApp.services.backgroundActivity = (() => {
     );
   }
   function activity(event) {
-    if (["click", "keydown"].includes(event.type)) {
+    if (event.type === "pointermove" && !pointers.size) return;
+    if (["click", "keydown", "wheel"].includes(event.type)) {
       defer();
     } else if (["beforeinput", "input"].includes(event.type)) {
       if (editing(event.target)) defer();
@@ -77,28 +78,15 @@ WorkTimeApp.services.backgroundActivity = (() => {
       pointers.clear();
     }
   }
-  function observeInteraction(records) {
-    // Ignore unrelated animation and status mutations elsewhere in the page.
-    if (
-      records &&
-      !records.some((record) =>
-        record.type === "childList"
-          ? [...record.addedNodes, ...record.removedNodes].some(
-              (node) =>
-                node instanceof Element &&
-                (node.matches("#gameShell,.workspace,.agenda-timetable") ||
-                  node.querySelector("#gameShell,.agenda-timetable")),
-            )
-          : record.target === document.body ||
-            record.target.matches(".workspace,#gameShell,.agenda-timetable"),
-      )
-    )
-      return;
+  function observeInteraction() {
+    // Both agenda drag controllers publish their state on the body. Unrelated
+    // calendar, notification and animation mutations must stay off this path.
+    const { classList } = document.body;
     const nextDrag =
-      document.body.classList.contains("agenda-is-dragging") ||
-      document.body.classList.contains("agenda-is-resizing") ||
-      document.body.classList.contains("agenda-timetable-resizing") ||
-      !!document.querySelector(".agenda-timetable.is-dragging");
+      classList.contains("agenda-is-dragging") ||
+      classList.contains("agenda-is-resizing") ||
+      classList.contains("agenda-timetable-dragging") ||
+      classList.contains("agenda-timetable-resizing");
     if (layoutDragging !== nextDrag) {
       layoutDragging = nextDrag;
       defer();
@@ -107,6 +95,7 @@ WorkTimeApp.services.backgroundActivity = (() => {
   const events = [
     "click",
     "keydown",
+    "wheel",
     "beforeinput",
     "input",
     "compositionstart",
@@ -184,10 +173,8 @@ WorkTimeApp.services.backgroundActivity = (() => {
       observeInteraction();
       interactionObserver = new MutationObserver(observeInteraction);
       interactionObserver.observe(document.body, {
-        subtree: true,
-        childList: true,
         attributes: true,
-        attributeFilter: ["class", "hidden"],
+        attributeFilter: ["class"],
       });
       for (const event of events)
         window.addEventListener(event, activity, {

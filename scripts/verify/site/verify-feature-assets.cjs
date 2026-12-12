@@ -275,10 +275,13 @@ function verifyArtifacts() {
     "src/agenda/workspace-view.ts",
     "src/analysis/view.ts",
     "src/imports/ImportConfirmations.tsx",
+    "src/components/modal-engine.ts",
+    "src/components/button-popups.ts",
     overtimeForm,
     "src/workspace/SettingsPane.tsx",
     "src/workspace/YearCalendar.tsx",
     "src/workspace/pixelpets/SummaryPet.tsx",
+    "src/workspace/top-pets/RanchOverlay.tsx",
     "src/workspace/top-pets/TopPets.tsx",
   ]) {
     assert(vite[id]?.isDynamicEntry && !workspaceModules.has(id), id);
@@ -351,6 +354,24 @@ function verifyArtifacts() {
     );
   }
   const workspaceHtml = read("index.html");
+  const settingsStyles = viteEntryCss(vite, "src/workspace/SettingsPane.tsx")
+    .filter((file) => !workspaceCss.includes(file))
+    .map((file) => "workspace/" + file);
+  assert(
+    settingsStyles.some((file) => read(file).includes(".date-input-native")),
+    "Date control loads with settings",
+  );
+  assert(
+    settingsStyles.every((file) => defaultPaths.has(file)),
+    "Settings styles work offline",
+  );
+  assert.deepEqual(
+    workspaceHtml
+      .match(/<meta name="file-style-settings" content="([^"]+)">/)?.[1]
+      .split(" "),
+    settingsStyles,
+    "Classic settings receive the Vite style dependencies",
+  );
   for (const [id, definition] of Object.entries(definitions)) {
     assert.equal(
       vite[definition.view].isDynamicEntry,
@@ -374,10 +395,12 @@ function verifyArtifacts() {
       new RegExp(`<meta name="file-style-${id}" content="([^"]+)">`),
     );
     assert.deepEqual(linkedFileStyles?.[1].split(" ") ?? [], fileStyles, id);
-    assert(
-      fileStyles.every((file) => app.files.includes(file)),
-      id + " CSS is available offline",
-    );
+    for (const file of fileStyles)
+      assert.equal(
+        Number(assets.includes(file)) + Number(app.files.includes(file)),
+        1,
+        `${id} CSS must be cached once across the core and feature package: ${file}`,
+      );
   }
   for (const app of apps)
     for (const url of app.files) {
@@ -398,6 +421,29 @@ function verifyArtifacts() {
       file.startsWith("assets/js/ui/file-chunks/"),
     ),
   );
+  const classic = { WorkTimeApp: { ui: {} } };
+  vm.runInNewContext(read("assets/js/ui/workspace-file.min.js"), classic);
+  const localStyles = classic.WorkTimeApp.ui.fileStyles;
+  for (const [view, name] of [
+    ["settings", "date-input"],
+    ["settings", "select"],
+    ["zoo-ranch", "select"],
+    ["game-session", "level-picker"],
+  ]) {
+    const file = "assets/js/ui/file-chunks/" + name + ".css";
+    assert(localStyles[view].includes(file), view + " must load " + file);
+    assert.equal(read(file), fs.readFileSync(path.join(root, file), "utf8"));
+    assert.equal(
+      local.self.WORKTIME_SHELL.assets.includes(file),
+      view !== "game-session",
+    );
+    if (view === "game-session")
+      assert(
+        local.self.WORKTIME_SHELL.apps
+          .find((pack) => pack.id === "game-2048")
+          .files.includes(file),
+      );
+  }
   for (const app of local.self.WORKTIME_SHELL.apps) {
     if (app.id === "emoji-kitchen") {
       assert.equal(app.files.length, 2);

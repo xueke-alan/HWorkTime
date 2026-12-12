@@ -1,11 +1,7 @@
 import ConfigProvider from "antd/es/config-provider";
 import theme from "antd/es/theme";
 import zhCN from "antd/es/locale/zh_CN";
-import zhHK from "antd/es/locale/zh_HK";
-import zhTW from "antd/es/locale/zh_TW";
 import en from "antd/es/locale/en_US";
-import ja from "antd/es/locale/ja_JP";
-import ko from "antd/es/locale/ko_KR";
 import {
   useLayoutEffect,
   useMemo,
@@ -24,6 +20,8 @@ import {
   WarningIcon,
 } from "./tabler-icons";
 import { showInsetWave } from "./inset-wave";
+import { observeLanguage } from "./language-store";
+export { useLanguage } from "./language-store";
 import "./styles/tokens.css";
 
 // Pixel radii for Ant Design and custom UI.
@@ -52,42 +50,6 @@ const darkDangerButton = {
   dangerColor: "#241719",
 };
 
-const locales: Record<string, typeof zhCN> = {
-  "zh-CN": zhCN,
-  "zh-TW": zhTW,
-  "zh-HK": zhHK,
-  en,
-  ja,
-  ko,
-};
-
-let catalogRevision = 0;
-const languageListeners = new Set<() => void>();
-function catalogChanged() {
-  catalogRevision++;
-  for (const listener of languageListeners) listener();
-}
-function observeLanguage(listener: () => void) {
-  if (!languageListeners.size) {
-    document.addEventListener("worktime:languagechange", catalogChanged);
-    document.addEventListener("worktime:localemodule", catalogChanged);
-  }
-  languageListeners.add(listener);
-  return () => {
-    languageListeners.delete(listener);
-    if (!languageListeners.size) {
-      document.removeEventListener("worktime:languagechange", catalogChanged);
-      document.removeEventListener("worktime:localemodule", catalogChanged);
-    }
-  };
-}
-export function useLanguage() {
-  useSyncExternalStore(
-    observeLanguage,
-    () => catalogRevision + ":" + WorkTimeApp.i18n.language,
-  );
-  return WorkTimeApp.i18n.language;
-}
 interface Palette {
   dark: boolean;
   accent: string;
@@ -95,11 +57,18 @@ interface Palette {
 let palette: Palette | undefined;
 let observer: MutationObserver | undefined;
 const paletteListeners = new Set<() => void>();
-function measurePalette() {
+function measurePalette(records?: MutationRecord[]) {
   const root = document.documentElement;
   const dark =
     root.classList.contains("dark-mode") ||
     document.body.classList.contains("dark-mode");
+  // Drag state and page transitions also toggle body classes. The accent is
+  // controlled by data-theme or inline overrides, so these need no style read.
+  if (
+    palette?.dark === dark &&
+    records?.every((record) => record.attributeName === "class")
+  )
+    return;
   const accent = getComputedStyle(document.body)
     .getPropertyValue("--ui-accent")
     .trim();
@@ -146,8 +115,47 @@ function DocumentThemeTokens() {
   return null;
 }
 
+const feedbackIcons = {
+  closeIcon: <CloseIcon size="1em" />,
+  infoIcon: <InfoIcon size="1em" />,
+  successIcon: <CheckIcon size="1em" />,
+  errorIcon: <ErrorIcon size="1em" />,
+  warningIcon: <WarningIcon size="1em" />,
+};
+const loadingIcon = <SpinnerIcon size="1em" className="tabler-spinner" />;
+// Stable across independent React roots and parent re-renders. Only the
+// language itself changes Ant's locale, not individual lazy message catalogs.
+const controls = {
+  wave: { showEffect: showInsetWave },
+  select: {
+    suffixIcon: <CaretDownIcon size="1em" />,
+    menuItemSelectedIcon: <CheckIcon size="1em" />,
+    clearIcon: <CloseIcon size="1em" />,
+    removeIcon: <CloseIcon size="1em" />,
+    loadingIcon,
+  },
+  button: { loadingIcon },
+  modal: feedbackIcons,
+  alert: feedbackIcons,
+  tabs: {
+    moreIcon: <MoreIcon size="1em" />,
+    addIcon: <PlusIcon size="1em" />,
+    removeIcon: <CloseIcon size="1em" />,
+  },
+  tag: { closable: false, closeIcon: <CloseIcon size="1em" /> },
+  spin: { indicator: loadingIcon },
+};
+// ConfigProvider already includes English. Other regional control strings
+// arrive with the matching app catalog, including a late initial download.
+function readControlLocale() {
+  const language = WorkTimeApp.i18n.language;
+  return language === "en"
+    ? en
+    : (WorkTimeApp.data?.controlLocales?.[language] ?? zhCN);
+}
+
 export function ApplicationTheme({ children }: PropsWithChildren) {
-  const language = useLanguage();
+  const locale = useSyncExternalStore(observeLanguage, readControlLocale);
   const { dark, accent } = useSyncExternalStore(observePalette, readPalette);
   const tokens = useMemo(
     () => ({
@@ -187,42 +195,9 @@ export function ApplicationTheme({ children }: PropsWithChildren) {
   );
   return (
     <ConfigProvider
-      locale={locales[language] ?? zhCN}
+      locale={locale}
       theme={tokens}
-      wave={{ showEffect: showInsetWave }}
-      select={{
-        suffixIcon: <CaretDownIcon size="1em" />,
-        menuItemSelectedIcon: <CheckIcon size="1em" />,
-        clearIcon: <CloseIcon size="1em" />,
-        removeIcon: <CloseIcon size="1em" />,
-        loadingIcon: <SpinnerIcon size="1em" className="tabler-spinner" />,
-      }}
-      button={{
-        loadingIcon: <SpinnerIcon size="1em" className="tabler-spinner" />,
-      }}
-      modal={{
-        closeIcon: <CloseIcon size="1em" />,
-        infoIcon: <InfoIcon size="1em" />,
-        successIcon: <CheckIcon size="1em" />,
-        errorIcon: <ErrorIcon size="1em" />,
-        warningIcon: <WarningIcon size="1em" />,
-      }}
-      alert={{
-        closeIcon: <CloseIcon size="1em" />,
-        infoIcon: <InfoIcon size="1em" />,
-        successIcon: <CheckIcon size="1em" />,
-        errorIcon: <ErrorIcon size="1em" />,
-        warningIcon: <WarningIcon size="1em" />,
-      }}
-      tabs={{
-        moreIcon: <MoreIcon size="1em" />,
-        addIcon: <PlusIcon size="1em" />,
-        removeIcon: <CloseIcon size="1em" />,
-      }}
-      tag={{ closable: false, closeIcon: <CloseIcon size="1em" /> }}
-      spin={{
-        indicator: <SpinnerIcon size="1em" className="tabler-spinner" />,
-      }}
+      {...controls}
       getPopupContainer={popupContainer}
     >
       <DocumentThemeTokens />

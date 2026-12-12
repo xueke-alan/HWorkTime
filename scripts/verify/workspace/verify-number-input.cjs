@@ -26,11 +26,17 @@ function load(file, imports = {}, globals = {}) {
       queueMicrotask,
       ...globals,
       require: (name) =>
-        imports[name] ?? (name.endsWith(".css") ? {} : require(name)),
+        imports[name] ??
+        (name === "./field-paint"
+          ? fieldPaint
+          : name.endsWith(".css")
+            ? {}
+            : require(name)),
     },
   );
   return entry.exports;
 }
+const fieldPaint = load("src/components/field-paint.ts");
 const model = load("src/components/number-input-model.ts");
 class Field extends EventTarget {
   constructor(props) {

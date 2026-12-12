@@ -26,7 +26,9 @@
 }
 :root {
   --ink: #233c3a;
-  --muted: #738681;
+  --muted: #566f67;
+  --theme-text-muted: var(--muted);
+  --theme-surface-subtle: #f7faf9;
   --accent: #157e68;
   --theme-chart-secondary: #8963b8;
   --accent-light: #e7f5ef;
@@ -78,7 +80,7 @@
   --theme-tab-active: #e7f2ed;
 }
 
-:where(:focus) {
+:where(:focus:not(:focus-visible)) {
   outline: none;
 }
 
@@ -131,7 +133,6 @@
   --clock-ink: var(--ink);
   --clock-placeholder: color-mix(in srgb, var(--muted) 60%, white);
   --theme-text-faint: var(--muted);
-  --theme-text-muted: var(--muted);
   --theme-text-strong: var(--ink);
 }
 

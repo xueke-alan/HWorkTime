@@ -8,9 +8,9 @@ body label[for]:not(:has(input, select, textarea, button)) {
 /* Tabs stretch to their footer row; ordinary form controls use fixed geometry. */
 /* Ant Select owns its internal input geometry; oversized native inputs can
    scroll the clipped content when focused and shift the selected text. */
-body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):where(:not(.notification-tab):not(.game-menu-entry)),
+body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):where(:not(.notification-tab):not(.game-menu-entry)),
 body
-  input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):not(:where(.ant-select *)):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(
+  input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):not(:where(.ant-select *)):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(
     [type="hidden"]
   ),
 body select {
@@ -20,11 +20,11 @@ body select {
   padding-block: 0 !important;
   line-height: 1.3;
 }
-body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):where(:not(.notification-tab):not(.game-menu-entry)) {
+body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):where(:not(.notification-tab):not(.game-menu-entry)) {
   border-radius: var(--ui-button-radius) !important;
 }
 body
-  input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):not(:where(.ant-select *)):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(
+  input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):not(:where(.ant-select *)):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(
     [type="hidden"]
   ),
 body select {
@@ -33,13 +33,13 @@ body select {
 /* The font's visible ink sits above its line-box center. Asymmetric padding
    lowers native input text and placeholders together without moving the control. */
 body
-  input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):not(:where(.ant-select *)):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(
+  input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):not(:where(.ant-select *)):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(
     [type="hidden"]
   ),
 body select {
   padding-block: 0.22em 0 !important;
 }
-body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -47,7 +47,7 @@ body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.edito
 }
 /* Leading icons keep their natural width; labels center in the remaining space.
    Match the child order so trailing icons and icon-only controls stay unchanged. */
-body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):has(> :is(.ui-icon, .oa-icon-slot) + .button-label:last-child),
+body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):has(> :is(.ui-icon, .oa-icon-slot) + .button-label:last-child),
 body #importOpen .import-main {
   display: inline-grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -55,24 +55,24 @@ body #importOpen .import-main {
   /* Shared geometry takes precedence over component-specific button padding. */
   padding-inline: var(--button-icon-inset) !important;
 }
-body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) > :is(.ui-icon, .oa-icon-slot):has(+ .button-label:last-child) {
+body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) > :is(.ui-icon, .oa-icon-slot):has(+ .button-label:last-child) {
   justify-self: start;
 }
-body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) > :is(.ui-icon, .oa-icon-slot) + .button-label:last-child,
+body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) > :is(.ui-icon, .oa-icon-slot) + .button-label:last-child,
 body #importOpen .import-main > span {
   width: 100%;
   min-width: 0;
   text-align: center;
 }
-body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).icon-only,
-body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).nextday-toggle {
+body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).icon-only,
+body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).nextday-toggle {
   width: var(--icon-button-width, var(--control-height)) !important;
   min-width: var(--icon-button-width, var(--control-height)) !important;
   max-width: var(--icon-button-width, var(--control-height)) !important;
   flex-basis: var(--icon-button-width, var(--control-height));
   padding: 0 !important;
 }
-body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) > .ui-icon,
+body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) > .ui-icon,
 body #importOpen .import-main > .ui-icon {
   display: block;
   vertical-align: initial;
@@ -80,15 +80,15 @@ body #importOpen .import-main > .ui-icon {
 /* Shared control appearance. Layout-specific dimensions stay with each component. */
 
 /* All time fields use the same text layer, typography, border and focus state. */
-body .editor #dayForm .time-fields .clock-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)),
-body .editor #batchForm input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).clock-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)),
-body #settingsForm input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).clock-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)),
-body #settingsForm #workCity:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)),
-body #personalSettingsForm :is(#employmentDate:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)), #workCity:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn))),
-body #timeTemplateForm input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).clock-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)),
-body #settingsForm input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).number-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)),
-body .editor #batchForm input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).number-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)),
-body .editor #dayForm input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).number-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+body .editor #dayForm .time-fields .clock-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)),
+body .editor #batchForm input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).clock-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)),
+body #settingsForm input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).clock-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)),
+body #settingsForm #workCity:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)),
+body #personalSettingsForm :is(#employmentDate:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)), #workCity:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn))),
+body #timeTemplateForm input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).clock-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)),
+body #settingsForm input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).number-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)),
+body .editor #batchForm input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).number-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)),
+body .editor #dayForm input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).number-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   background: var(--clock-background);
   border: var(--ui-stroke) solid var(--clock-border);
   color: var(--clock-ink);
@@ -111,47 +111,47 @@ body .editor #dayForm input:not(:where(.editor .ant-input,.editor .ant-input-num
   max-height: var(--input-height) !important;
 }
 /* deferred: settings-pane */
-body #settingsForm .settings-requirement input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).number-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+body #settingsForm .settings-requirement input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).number-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   font-size: var(--ui-font-size, 1rem);
   font-weight: 600;
 }
 /* end-deferred */
 /* deferred: settings-pane */
-body #personalSettingsForm :is(#employmentDate:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)), #workCity:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn))) {
+body #personalSettingsForm :is(#employmentDate:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)), #workCity:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn))) {
   font-size: 1rem;
 }
 /* end-deferred */
 /* City names use CJK fallback glyphs, which do not need the numeric font's
    downward optical correction. Keep the native text centered in its field. */
 /* deferred: settings-pane */
-body #personalSettingsForm #workCity:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+body #personalSettingsForm #workCity:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   padding-block: 0 !important;
 }
 /* end-deferred */
-body .editor #dayForm .time-entry .clock-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn))::placeholder,
-body #settingsForm #workCity:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn))::placeholder,
-body input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn))::placeholder,
-body input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):is([type="number"], [inputmode="numeric"])::placeholder,
-body input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).clock-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn))::placeholder {
+body .editor #dayForm .time-entry .clock-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn))::placeholder,
+body #settingsForm #workCity:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn))::placeholder,
+body input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn))::placeholder,
+body input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):is([type="number"], [inputmode="numeric"])::placeholder,
+body input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).clock-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn))::placeholder {
   font: inherit;
   letter-spacing: inherit;
   font-variant-numeric: inherit;
   color: var(--clock-placeholder);
   opacity: 1;
 }
-body .editor #dayForm .time-fields .clock-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):focus,
-body .editor #batchForm input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).clock-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):focus,
-body #settingsForm input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).clock-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):focus,
-body #personalSettingsForm :is(#employmentDate:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)), #workCity:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn))):focus,
-body #settingsForm #workCity:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):focus,
-body #timeTemplateForm input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).clock-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):focus,
-body #settingsForm input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).number-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):focus,
-body .editor #batchForm input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).number-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):focus,
-body .editor #dayForm input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).number-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):focus {
+body .editor #dayForm .time-fields .clock-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):focus,
+body .editor #batchForm input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).clock-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):focus,
+body #settingsForm input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).clock-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):focus,
+body #personalSettingsForm :is(#employmentDate:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)), #workCity:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn))):focus,
+body #settingsForm #workCity:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):focus,
+body #timeTemplateForm input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).clock-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):focus,
+body #settingsForm input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).number-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):focus,
+body .editor #batchForm input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).number-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):focus,
+body .editor #dayForm input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).number-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):focus {
   background: var(--ui-surface, white);
   border-color: var(--ui-accent,var(--accent));
 }
-body .editor #dayForm .clock-input:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn))[aria-invalid="true"] {
+body .editor #dayForm .clock-input:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn))[aria-invalid="true"] {
   border-color: var(--ui-danger-border, #c65c4e);
   background: var(--ui-danger-surface, #fff4f2);
   color: var(--ui-danger-text, #8d302d);
@@ -165,7 +165,7 @@ body #timeTemplateName {
 }
 
 /* Same button family across toolbars, editor actions and dialogs. */
-body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):not(.notification-tab):not(#importOpen):not(.game-menu-entry) {
+body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):not(.notification-tab):not(#importOpen):not(.game-menu-entry) {
   font-family: inherit;
   font-size: var(--ui-button-font-size, var(--ui-font-size, var(--button-font-size, var(--text-small)))) !important;
   font-weight: var(--ui-weight,500);
@@ -173,7 +173,7 @@ body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.edito
   gap: 0.357143rem;
 }
 body
-  button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):not(.notification-tab):not(#importOpen):not(
+  button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):not(.notification-tab):not(#importOpen):not(
     .template-fill
   ):not(.template-edit):not(.primary):not(.game-menu-entry):not([aria-pressed="true"]):not(:where(.workspace-toolbar-action)) {
   border: var(--ui-stroke,1px) solid var(--ui-border,var(--control-border));
@@ -181,7 +181,7 @@ body
   box-shadow: var(--control-shadow);
 }
 body
-  button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):not(.notification-tab):not(#importOpen):not(
+  button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):not(.notification-tab):not(#importOpen):not(
     .template-fill
   ):not(.template-edit):not(.primary):not(.game-menu-entry):not([aria-pressed="true"]):not(:where(.workspace-toolbar-action)):hover:not(
     :disabled
@@ -189,21 +189,21 @@ body
   background: var(--control-hover);
   border-color: var(--ui-hover-border, var(--theme-border, #aecdbf));
 }
-body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).primary {
+body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).primary {
   background: var(--ui-accent,var(--accent));
   border-color: var(--ui-accent,var(--accent));
   color: var(--ui-on-accent, white);
 }
-body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).primary:hover:not(:disabled) {
+body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).primary:hover:not(:disabled) {
   background: var(--theme-accent-deep, #10634f);
   border-color: var(--theme-edge, #10634f);
 }
-body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):disabled {
+body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):disabled {
   opacity: 0.45;
   cursor: default;
 }
 /* Flex/grid centers the icon and the label's line box using a shared line height. */
-body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):not(.notification-tab) .button-label,
+body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):not(.notification-tab) .button-label,
 body #importOpen .import-main > span {
   display: inline-block;
   font: inherit;
@@ -215,11 +215,11 @@ body #batchAddTimeTemplate {
   padding: 0 !important;
 }
 /* Joined button groups share one outside border and a single inner divider. */
-body :is(.settings-button-group, .calendar-view-button-group) button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+body :is(.settings-button-group, .calendar-view-button-group) button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   border: 0 !important;
   box-shadow: none !important;
 }
-body :is(.settings-button-group, .calendar-view-button-group) button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) + button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)) {
+body :is(.settings-button-group, .calendar-view-button-group) button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) + button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)) {
   border-left: var(--ui-stroke) solid var(--ui-border, var(--control-border)) !important;
 }
 /* Keep OA text and symbols on stable raster sizes at desktop scaling. */
@@ -233,7 +233,7 @@ body .sidebar-actions #importOASite .ui-icon {
 }
 @supports (font-size: round(nearest, 1rem, 1px)) {
   @media (min-width: 1921px) {
-    body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)):not(.notification-tab) {
+    body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)):not(.notification-tab) {
       --button-font-size: round(nearest, var(--text-small), 1px);
     }
   }
@@ -251,15 +251,15 @@ body .sidebar-actions #importOASite .ui-icon {
 
 
 /* Overnight toggles retain a clear selected state in editors and dialogs. */
-body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).nextday-toggle[aria-pressed="true"] {
+body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).nextday-toggle[aria-pressed="true"] {
   color: var(--ui-on-accent, white);
   background: var(--ui-accent,var(--accent));
   border-color: var(--ui-accent,var(--accent));
   box-shadow: inset 0 0 0 1px #ffffff30;
 }
-body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).nextday-toggle[aria-pressed="true"]:hover:not(:disabled),
-body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).nextday-toggle[aria-pressed="true"]:focus-visible,
-body button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .ant-input-number-input,.editor .ant-btn)).nextday-toggle[aria-pressed="true"]:active:not(:disabled) {
+body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).nextday-toggle[aria-pressed="true"]:hover:not(:disabled),
+body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).nextday-toggle[aria-pressed="true"]:focus-visible,
+body button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).ui-button:not(:where(.editor .ant-input,.editor .number-input-native,.editor .ant-btn)).nextday-toggle[aria-pressed="true"]:active:not(:disabled) {
   color: var(--ui-on-accent, white);
   background: var(--theme-accent-deep, var(--ui-accent, var(--accent)));
   border-color: var(--theme-accent-deep, var(--ui-accent, var(--accent)));

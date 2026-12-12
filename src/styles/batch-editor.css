@@ -46,15 +46,20 @@ body .editor #batchForm #batchOvertimeFields {
   align-items: end;
   gap: var(--row-spacing);
 }
-body .editor #batchForm #batchOvertimeFields .ant-input-number {
-  height: var(--input-height);
+body .editor #batchForm #batchOvertimeFields .number-input {
+  --number-height: var(--input-height);
+  --number-text-offset: 0px;
+  grid-template: minmax(0, 1fr) / 1em minmax(0, 1fr) 1em;
+  gap: 0;
+  padding-inline: 6px;
+  font: 700 16px/22px var(--font-ui);
+}
+body .editor #batchForm #batchOvertimeFields .number-input-unit {
+  color: var(--muted);
+  font-size: 14px;
 }
 body .editor #batchForm #batchOvertimeFields .time-input {
   --time-height: var(--input-height);
-}
-body .editor #batchForm #batchCalcOvertime {
-  font-size: 16px;
-  font-weight: 700;
 }
 body .editor #batchForm .batch-schedule-line {
   margin-top: 8px;

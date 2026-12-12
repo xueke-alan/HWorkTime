@@ -116,7 +116,6 @@ WorkTimeApp.services.readerAdapters = (() => {
     const doc = iframe.contentDocument,
       body = doc.querySelector("main"),
       style = doc.querySelector("style");
-    WorkTimeApp.ui.installControlKeys(doc);
     let s = settings,
       pos = clamp(location?.offset, text.length),
       at = -1,
@@ -449,7 +448,6 @@ WorkTimeApp.services.readerAdapters = (() => {
       });
       rendition.on("keydown", (event) => forwardKey(host, event));
       rendition.hooks.content.register((contents) => {
-        WorkTimeApp.ui.installControlKeys(contents.document);
         contents.document.addEventListener("pointerdown", () =>
           host.dispatchEvent(new Event("readeractivity", { bubbles: true })),
         );

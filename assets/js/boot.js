@@ -18,6 +18,7 @@
     { once: true },
   );
   async function start() {
+    WorkTimeApp.ui.theme.connect();
     const entry = document.querySelector(
       'meta[name="workspace-module"]',
     )?.content;

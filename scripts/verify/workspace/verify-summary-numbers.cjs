@@ -466,7 +466,6 @@ vm.runInNewContext(transpiled, {
         useRef: () => ({ current: new Node() }),
         useLayoutEffect: (callback) => callback(),
       };
-    if (name === "antd/es/card") return { default: "card" };
     if (name === "../mount-view")
       return { mountView: () => ({ render: (value) => (tree = value) }) };
     throw Error("Unexpected dependency: " + name);
@@ -500,12 +499,18 @@ const summaryViewProps = {
 };
 summaryView.render(summaryViewProps);
 const rowLabels = [];
+const cardKeys = [];
 const dividerRows = [];
 let hasMissingValue = false;
 function visit(node) {
   if (Array.isArray(node)) return node.forEach(visit);
   if (!node || typeof node !== "object") return;
   if (typeof node.type === "function") return visit(node.type(node.props));
+  if (node.props?.["data-ui"] === "card") {
+    assert.equal(node.props["data-left-motion-row"], "");
+    assert.equal(node.props.className, "overview-metric-card");
+    cardKeys.push(node.props["data-summary-card"]);
+  }
   if (node.type === "dt") rowLabels.push(node.props.children);
   if (node.props?.["data-summary-divider"])
     dividerRows.push([
@@ -516,6 +521,7 @@ function visit(node) {
   visit(node.props?.children);
 }
 visit(tree);
+assert.deepEqual(cardKeys, ["average", "target", "balance", "totals"]);
 assert.deepEqual(rowLabels, ["5", "7", "2", "8", "3", "4", "6"]);
 assert.deepEqual(dividerRows, [
   ["3", "before"],
@@ -1146,6 +1152,51 @@ state.settings.configured = true;
 controller.renderStats();
 assert.equal(summaryProps.metrics[8].value, null);
 assert.equal(summaryProps.metrics[2].parts.days, "00");
+// Production state snapshots are frozen. Mutable previews above must still repaint.
+Object.freeze(state);
+let minute = 1;
+domainContext.Date = class extends Date {
+  static now() {
+    return minute * 60000;
+  }
+};
+controller.renderStats();
+let previous = summaryProps;
+for (let i = 0; i < 100; i++) controller.renderStats();
+assert.equal(
+  summaryProps,
+  previous,
+  "Reuse the last painted metrics during selection changes",
+);
+minute++;
+controller.renderStats();
+assert.notEqual(
+  summaryProps,
+  previous,
+  "The workday clock invalidates metrics",
+);
+previous = summaryProps;
+domainApp.i18n.language = "ja";
+controller.renderStats();
+assert.notEqual(summaryProps, previous);
+previous = summaryProps;
+let deferred;
+domainApp.ui.sidebarTransition = {
+  defer: (_, paint) => {
+    deferred = paint;
+  },
+};
+range = ["2026-10-01", "2026-10-31"];
+controller.renderStats();
+range = ["invalid", "invalid"];
+controller.renderStats();
+deferred();
+assert.equal(summaryProps, previous, "A rapid return drops the deferred month");
+range = ["2026-10-01", "2026-10-31"];
+controller.renderStats();
+deferred();
+assert.notEqual(summaryProps, previous);
+assert.equal(summaryProps.metrics[7].value, 0);
 console.log(
   "Summary formatting, leave aggregation, day/hour conversion and numeric rolls verified.",
 );

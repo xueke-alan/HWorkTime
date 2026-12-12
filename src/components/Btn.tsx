@@ -1,7 +1,6 @@
 import Button from "antd/es/button";
 import ConfigProvider, { ConfigContext } from "antd/es/config-provider";
-import Dropdown from "antd/es/dropdown";
-import Popconfirm from "antd/es/popconfirm";
+import { Dropdown, Popconfirm } from "./btn-overlays";
 import Tooltip, { type TooltipProps } from "antd/es/tooltip";
 import theme from "antd/es/theme";
 import {
@@ -520,7 +519,6 @@ function BtnRoot(original: BtnProps) {
   );
   const waveDisabled =
     config.wave?.disabled || wave === "none" || !motion || blocked;
-  // Passing an explicit undefined showEffect restores Ant's own implementation.
   if (menu) {
     const menuProps: BtnMenu = menu;
     button = (

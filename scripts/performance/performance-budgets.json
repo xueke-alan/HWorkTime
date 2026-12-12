@@ -2,9 +2,17 @@
   "sourceJavaScriptBytes": 1500000,
   "blockingJavaScriptBytes": 120000,
   "sourceCssBytes": 325000,
+  "startupGraph": {
+    "workspace": {
+      "files": 14,
+      "bytes": 1895000,
+      "gzip": 558000,
+      "blocking": 6000
+    },
+    "converter": { "files": 7, "bytes": 445000, "gzip": 146000, "blocking": 0 }
+  },
   "startupCssCeilings": {
-    "fileWorkspace": 342000,
-    "converter": 18000
+    "converter": 12500
   },
   "cpuThrottle": 4,
   "startupMs": 2500,

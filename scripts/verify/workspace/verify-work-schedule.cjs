@@ -84,9 +84,6 @@ async function verify() {
         setTimeValue: (input, value) => {
           input.value = value;
         },
-        setNumberValue: (input, value) => {
-          input.value = value;
-        },
         setNumericValue: (input, value) => {
           input.value = value === null ? "" : value.toFixed(1);
         },

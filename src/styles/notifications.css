@@ -105,7 +105,7 @@ body
 body
   .editor
   #editorInfo
-  :is(.notification-total, .notification-list):is(:focus, :focus-visible) {
+  :is(.notification-total, .notification-list):focus:not(:focus-visible) {
   outline: none;
   box-shadow: none;
 }

@@ -77,7 +77,7 @@ async function main() {
     );
     console.log(name, stats);
   }
-  require("./prepare-assets.cjs").prepareAssets();
+  await require("./prepare-assets.cjs").prepareAssets();
 }
 /** Optional component consolidation. Only remove supported declarations shadowed by
  * a later supported value of the same property, selector, condition and priority.

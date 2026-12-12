@@ -15,6 +15,13 @@ import {
   type TimeRules,
   type TimeValidation,
 } from "./time-input-model";
+import { bindSegmentSelection } from "./segment-selection";
+import {
+  fieldFlag,
+  fieldState,
+  partText,
+  validationChanges,
+} from "./field-paint";
 import "./time-input.css";
 export type { TimeRules, TimeValidation } from "./time-input-model";
 
@@ -171,7 +178,6 @@ export default function TimeInput(props: TimeInputProps) {
     const minute = root.querySelector<HTMLElement>("[data-time-minute]")!;
     let touched = false,
       externalError = false,
-      lastValidation = "",
       accepted = input.value;
     let revision = 0;
     let composing = false,
@@ -206,47 +212,32 @@ export default function TimeInput(props: TimeInputProps) {
         if (fade === current) fade = undefined;
       });
     }
-    // Keep glyphs and selection in the same inline boxes. Native input selection
-    // can use a different baseline than a span, even with identical font rules.
-    function paintSelection() {
-      const focused =
-        rangeSelection !== null ||
-        (input.ownerDocument.activeElement === input && !input.disabled);
-      const start = rangeSelection?.[0] ?? input.selectionStart ?? 0,
-        end = rangeSelection?.[1] ?? input.selectionEnd ?? start;
-      let offset = 0;
-      for (const part of [hour, separator, minute]) {
-        const length = part.textContent?.length ?? 0;
-        const from = Math.max(0, Math.min(length, start - offset));
-        const to = Math.max(0, Math.min(length, end - offset));
-        part.dataset.selected = String(focused && to > from);
-        part.style.setProperty(
-          "--time-selection-start",
-          `${length ? (from * 100) / length : 0}%`,
-        );
-        part.style.setProperty(
-          "--time-selection-end",
-          `${length ? (to * 100) / length : 0}%`,
-        );
-        offset += length;
-      }
-    }
+    const abort = new AbortController();
+    const paintSelection = bindSegmentSelection(
+      input,
+      [hour, separator, minute],
+      "time",
+      abort.signal,
+      () => rangeSelection,
+    );
+    const notifyValidation = validationChanges<TimeValidation>();
     function paint() {
       const meta = validateTimeDraft(input.value, rules(), touched);
       const parts = input.value.split(":");
-      hour.textContent = parts[0];
-      separator.textContent = parts.length > 1 ? ":" : "";
-      minute.textContent = parts[1] ?? "";
-      placeholderDisplay.textContent = input.value
-        ? ""
-        : input.placeholder.replace(/[\r\n]/g, "");
+      partText(hour, parts[0]);
+      partText(separator, parts.length > 1 ? ":" : "");
+      partText(minute, parts[1] ?? "");
+      partText(
+        placeholderDisplay,
+        input.value ? "" : input.placeholder.replace(/[\r\n]/g, ""),
+      );
       paintSelection();
-      hour.dataset.error = String(meta.hourError || meta.rangeError);
-      minute.dataset.error = String(meta.minuteError || meta.rangeError);
-      root.dataset.empty = String(!input.value);
-      root.dataset.disabled = String(input.disabled);
-      root.dataset.readonly = String(input.readOnly);
-      root.dataset.error = String(
+      fieldFlag(hour, "error", meta.hourError || meta.rangeError);
+      fieldFlag(minute, "error", meta.minuteError || meta.rangeError);
+      fieldFlag(root, "empty", !input.value);
+      fieldState(
+        root,
+        input,
         meta.status === "invalid" ||
           externalError ||
           options.current.status === "error" ||
@@ -260,7 +251,6 @@ export default function TimeInput(props: TimeInputProps) {
           root.dataset.error === "true")
       )
         cancelFade();
-      input.setAttribute("aria-invalid", root.dataset.error);
       // A nonempty partial draft is never a valid form value, even before it is red.
       input.setCustomValidity(
         !input.disabled &&
@@ -268,11 +258,7 @@ export default function TimeInput(props: TimeInputProps) {
           ? "HH:mm"
           : "",
       );
-      const key = JSON.stringify(meta);
-      if (key !== lastValidation) {
-        lastValidation = key;
-        options.current.onValidationChange?.(meta);
-      }
+      notifyValidation(meta, options.current.onValidationChange);
       return meta;
     }
     function set(text: string, { fadeFromPlaceholder = false } = {}) {
@@ -378,22 +364,10 @@ export default function TimeInput(props: TimeInputProps) {
       )
         options.current.onCommit?.(input.value);
     }
-    const abort = new AbortController();
     const listen = <K extends keyof HTMLElementEventMap>(
       name: K,
       fn: (event: HTMLElementEventMap[K]) => void,
     ) => input.addEventListener(name, fn, { signal: abort.signal });
-    for (const name of [
-      "select",
-      "focus",
-      "blur",
-      "keyup",
-      "pointerup",
-    ] as const)
-      listen(name, paintSelection);
-    input.ownerDocument.addEventListener("selectionchange", paintSelection, {
-      signal: abort.signal,
-    });
     listen("beforeinput", (event) => {
       if (
         event.defaultPrevented ||

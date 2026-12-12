@@ -222,8 +222,18 @@ async function fixture({ withDialog = false } = {}) {
   };
   const app = {
     games: {},
+    data: {
+      locales: Object.fromEntries(
+        ["zh-CN", "zh-TW", "zh-HK", "en", "ja", "ko"].map((id) => [id, {}]),
+      ),
+    },
     i18n: {
-      t: (key) => key,
+      t(key, values = {}) {
+        return (app.data.locales[controls.language]?.[key] ?? key).replace(
+          /\{(\w+)\}/g,
+          (_, name) => String(values[name] ?? ""),
+        );
+      },
       get language() {
         return controls.language;
       },
@@ -324,6 +334,7 @@ async function fixture({ withDialog = false } = {}) {
       },
     };
     for (const path of [
+      "assets/js/locales/runtime-folder.js",
       "assets/js/services/runtime-folder-text.js",
       "assets/js/ui/runtime-folder-change.js",
     ])

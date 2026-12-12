@@ -1,4 +1,4 @@
-import Modal from "antd/es/modal";
+import Modal from "../components/DeferredModal";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useLanguage } from "../ApplicationTheme";
 import Btn from "../components/Btn";

@@ -270,14 +270,15 @@ async function verify() {
     }
     assert.deepEqual(phases, [
       timing.leave +
-        30 * (leavingRows.filter((row) => !isSwitcher(row)).length - 1),
+        timing.stagger *
+          (leavingRows.filter((row) => !isSwitcher(row)).length - 1),
     ]);
     assert(
       live().every(
         (effect, index) =>
           effect.startTime === startTime &&
           effect.options.delay ===
-            (isSwitcher(effect.element) ? 0 : index * 30),
+            (isSwitcher(effect.element) ? 0 : index * timing.stagger),
       ),
     );
     if (openingBatch || closingBatch) {
@@ -321,7 +322,7 @@ async function verify() {
       assert.equal(effect.options.duration, timing.enter);
       assert.equal(
         effect.options.delay,
-        isSwitcher(effect.element) ? 0 : index * 30,
+        isSwitcher(effect.element) ? 0 : index * timing.stagger,
       );
       assert.equal(effect.options.easing, timing.easing);
       assert.equal(effect.startTime, linkedStart);
@@ -501,7 +502,7 @@ async function verify() {
   );
   assert.deepEqual(
     live().map(({ options }) => options.delay),
-    Array.from({ length: 10 }, (_, index) => (index * 240) / 9),
+    Array.from({ length: 10 }, (_, index) => (index * timing.maxStagger) / 9),
   );
   assert(
     f.stats().geometryReads - geometryBefore < 46,

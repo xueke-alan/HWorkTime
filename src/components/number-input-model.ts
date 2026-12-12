@@ -21,11 +21,11 @@ export function normalizeNumberDraft(
   text: string,
   precision = 1,
 ): string | null {
-  return new RegExp(
-    `^-?\\d*${precision ? `(?:\\.\\d{0,${precision}})?` : ""}$`,
-  ).test(text)
-    ? text
-    : null;
+  if (!/^-?\d*(?:\.\d*)?$/.test(text)) return null;
+  const point = text.indexOf(".");
+  if (point >= 0 && (!precision || text.length - point - 1 > precision))
+    return null;
+  return text;
 }
 
 export function validateNumberDraft(

@@ -1,4 +1,81 @@
 "use strict";
+
+const isOpenAgendaItem = (item) =>
+  item.status === "pending" || item.status === "in-progress";
+
+WorkTimeApp.ui.createAgendaDayList = function ({
+  element: $,
+  labelTime,
+  statusLabel,
+}) {
+  const list = $("agendaList");
+  const filters = $("agendaDayDetails").querySelectorAll(
+    "[data-agenda-filter]",
+  );
+  let date, entries, language, disabled;
+  let openOnly = false;
+  function paint() {
+    const { i18n } = WorkTimeApp;
+    const open = entries.filter(isOpenAgendaItem);
+    const shown = openOnly ? open : entries;
+    for (const button of filters) {
+      const pending = button.dataset.agendaFilter === "open";
+      button.setAttribute("aria-pressed", String(pending === openOnly));
+      button.querySelector(".agenda-filter-count").textContent = i18n.number(
+        pending ? open.length : entries.length,
+      );
+    }
+    $("agendaListCount").textContent = i18n.plural(
+      shown.length,
+      "agenda.oneEvent",
+      "agenda.eventCount",
+    );
+    WorkTimeApp.ui.workspaceViews.AgendaList(list, {
+      items: shown.map((item) => ({
+        ...item,
+        time: labelTime(item),
+        statusLabel: statusLabel(item.status),
+      })),
+      disabled,
+      openOnly,
+    });
+  }
+  function filter(value) {
+    if (openOnly === value || !entries) return;
+    openOnly = value;
+    list.scrollTop = 0;
+    paint();
+  }
+  return {
+    filter,
+    reveal(id) {
+      if (
+        openOnly &&
+        entries.some((item) => item.id === id && !isOpenAgendaItem(item))
+      )
+        filter(false);
+    },
+    render(day, items, locked) {
+      const { i18n } = WorkTimeApp;
+      if (date !== day || language !== i18n.language) {
+        if (date !== day) {
+          openOnly = false;
+          list.scrollTop = 0;
+        }
+        $("agendaDayDetails").setAttribute(
+          "aria-label",
+          i18n.date(day) + " · " + i18n.t("agenda.agenda"),
+        );
+      } else if (entries === items && disabled === locked) return;
+      date = day;
+      entries = items;
+      disabled = locked;
+      language = i18n.language;
+      paint();
+    },
+  };
+};
+
 /** Agenda presentation and interactions, using the application's shared persistence owner. */
 WorkTimeApp.ui.createAgenda = function ({
   model,
@@ -226,14 +303,19 @@ WorkTimeApp.ui.createAgenda = function ({
     WorkTimeApp.ui.createAgendaChipMotion({ calendar, document });
   const snapshotScroll = new WeakMap();
   const renderedContents = new Map();
-  let renderedAgendaIds = new Set();
+  const noItems = [];
+  let renderedAgendaIds = new Set(),
+    renderedAgendaSource;
   let dateItemsSource = null,
     dateItemsKey = "",
     dateItems = new Map(),
     monthItems = [];
   let preparedMonth = null;
   let preparedMonthUsesLanes = false;
-  let pendingGroupsSource, pendingGroupsDate, pendingGroups;
+  let pendingGroupsSource,
+    pendingGroupsDate,
+    pendingGroups,
+    pendingGroupsLanguage;
   const observedHosts = new Set();
   const fitSizes = new WeakMap();
   let fittedHosts = new WeakSet();
@@ -947,6 +1029,12 @@ WorkTimeApp.ui.createAgenda = function ({
       syncPreview(layout.previews.get(layout.selected), false);
       syncPreview(layout.previews.get(selected), true);
     }
+    if (
+      layout.active !== active ||
+      (layout.selected !== selected &&
+        (layout.previews.has(layout.selected) || layout.previews.has(selected)))
+    )
+      WorkTimeApp.ui.calendarKeys?.syncMonth(calendar);
     layout.selected = selected;
     layout.active = active;
     return true;
@@ -1089,6 +1177,7 @@ WorkTimeApp.ui.createAgenda = function ({
       }
     }
     monthCardLayout = monthLayout;
+    WorkTimeApp.ui.calendarKeys?.syncMonth(calendar);
   }
   function finishWeekTransition() {
     const transition = weekTransition;
@@ -2217,6 +2306,11 @@ WorkTimeApp.ui.createAgenda = function ({
     capture: true,
     signal: scope.signal,
   });
+  const dayList = WorkTimeApp.ui.createAgendaDayList({
+    element: $,
+    labelTime,
+    statusLabel,
+  });
   const form = WorkTimeApp.ui.createAgendaEditor({
     pane,
     model,
@@ -2228,13 +2322,16 @@ WorkTimeApp.ui.createAgenda = function ({
     isBusy: () => busy,
     canAnimate,
     changeSidebar,
-    render: () => actions.render(),
+    render: () => actions.render({ reuseCalendarSurface: !weekView }),
     closeRowMenus,
     onOpen() {
       drawer.setOpen(false);
       overviewDialog.close();
     },
-    onDraftChange: () => timetable.render(),
+    revealEntry: dayList.reveal,
+    onDraftChange() {
+      if (active && weekView === 1 && !form.id) timetable.requestRender();
+    },
   });
   const summaryPage = document.createElement("div");
   summaryPage.className = "agenda-summary-page";
@@ -2406,6 +2503,35 @@ WorkTimeApp.ui.createAgenda = function ({
     const selected = form.isOpen && form.id === item.id;
     return `<button data-ui="button" type="button" class="agenda-chip${item.status === "completed" ? " is-complete" : ""}${selected ? " is-selected" : ""}" aria-current="${selected}" data-agenda-edit="${esc(item.id)}" data-status="${item.status}" data-hint-text="${esc((item.allDay ? item.title : labelTime(item) + " · " + item.title) + " · " + statusLabel(item.status))}"><span class="agenda-chip-title"><span class="agenda-chip-title-text">${esc(item.title)}</span><span class="agenda-chip-status" data-status="${item.status}" role="img" aria-label="${esc(statusLabel(item.status))}"></span></span>${weekView && !item.allDay ? `<span class="agenda-chip-time">${esc(labelTime(item, true))}</span>` : ""}${weekView && item.note.trim() ? `<span class="agenda-chip-note">${esc(item.note)}</span>` : ""}${item.allDay || (item.end && rules.lastDate(item) > item.date) ? `<span class="agenda-resize-handle" data-agenda-resize="end" aria-hidden="true" data-hint-text="${esc(t("resizeEnd"))}"></span>` : ""}</button>`;
   }
+  let weekLayout;
+  function layoutItems() {
+    if (!weekView) {
+      weekLayout = undefined;
+      return monthItems;
+    }
+    const source = model.state.agenda || noItems;
+    const anchor = model.agendaViewAnchor;
+    if (
+      weekLayout?.source !== source ||
+      weekLayout.anchor !== anchor ||
+      weekLayout.weeks !== weekView
+    ) {
+      const dates = weekDates();
+      const first = dates[0],
+        last = dates.at(-1);
+      weekLayout = {
+        source,
+        anchor,
+        weeks: weekView,
+        items: source.filter(
+          (item) =>
+            (weekView !== 1 || item.allDay) &&
+            rules.overlaps(item, first, last),
+        ),
+      };
+    }
+    return weekLayout.items;
+  }
   const agendaLayout = WorkTimeApp.ui.createAgendaLayout({
     calendar,
     getState: () => ({
@@ -2416,11 +2542,7 @@ WorkTimeApp.ui.createAgenda = function ({
           : model.calendarSelected,
       weeks: weekView,
       maxLanes: weekView === 1 ? 3 : null,
-      items: weekView
-        ? (model.state.agenda || []).filter(
-            (item) => weekView !== 1 || item.allDay,
-          )
-        : monthItems,
+      items: layoutItems(),
       transitioning: !!weekTransition,
       staging: !!monthMode.transition?.staging,
       busy,
@@ -2505,10 +2627,17 @@ WorkTimeApp.ui.createAgenda = function ({
     getState: () => ({
       active,
       weeks: weekView,
-      items: model.state.agenda || [],
-      schedules: visibleWeekDates().map((date) =>
-        WorkTimeApp.domain.schedule.scheduleForDate(model.state, date),
-      ),
+      items: model.state.agenda || noItems,
+      // Pointer, scroll and gesture guards only need the mode flags.
+      get schedules() {
+        return (
+          active &&
+          weekView === 1 &&
+          visibleWeekDates().map((date) =>
+            WorkTimeApp.domain.schedule.scheduleForDate(model.state, date),
+          )
+        );
+      },
       selectedId: form.isOpen ? form.id : null,
       // null explicitly clears the highlight after navigation; the working
       // date remains valid for the editor without selecting its time card.
@@ -2519,16 +2648,21 @@ WorkTimeApp.ui.createAgenda = function ({
       busy,
       readOnly: model.loadIssue === "unsupported",
       transitioning: !!weekTransition || !!weekNavigation,
-      draft: form.isOpen && form.hasDraft(),
-      newItem:
-        form.isOpen &&
-        !form.id &&
-        !(
-          pendingCreateId &&
-          (model.state.agenda || []).some((item) => item.id === pendingCreateId)
-        )
+      get draft() {
+        return form.isOpen && form.hasDraft();
+      },
+      get newItem() {
+        return form.isOpen &&
+          !form.id &&
+          !(
+            pendingCreateId &&
+            (model.state.agenda || []).some(
+              (item) => item.id === pendingCreateId,
+            )
+          )
           ? form.values()
-          : null,
+          : null;
+      },
     }),
     chip: chipMarkup,
     edit,
@@ -2773,8 +2907,13 @@ WorkTimeApp.ui.createAgenda = function ({
         : "calendarHint.thisMonth";
     $("todayButton").setAttribute("aria-label", WorkTimeApp.i18n.t(todayKey));
     $("todayButton").setAttribute("data-i18n-aria-label", todayKey);
-    if (!(retainedMonth && monthMode.transition && applyRetainedMonthCards()))
+    if (!(
+      retainedMonth &&
+      (active || monthMode.transition) &&
+      applyRetainedMonthCards()
+    ))
       applyWeekLayout();
+    // Establish single-week card geometry before measuring all-day lanes.
     timetable.render();
     updateWeekLabel();
     controls.hidden = !active;
@@ -2817,13 +2956,13 @@ WorkTimeApp.ui.createAgenda = function ({
     $("agendaBack").disabled = busy;
     if (!active) {
       agendaLayout.render();
-      timetable.render();
       syncSidebarMode(narrowOverview);
       return;
     }
-    for (const node of pane.querySelectorAll("[data-agenda-text]"))
-      node.textContent = t(node.dataset.agendaText);
-    $("agendaFormTitle").textContent = t(form.id ? "edit" : "new");
+    for (const node of pane.querySelectorAll("[data-agenda-text]")) {
+      const label = t(node.dataset.agendaText);
+      if (node.textContent !== label) node.textContent = label;
+    }
     const { i18n } = WorkTimeApp;
     const dateHeader = [
       i18n.language,
@@ -2856,53 +2995,44 @@ WorkTimeApp.ui.createAgenda = function ({
     renderAgendaContent(narrowOverview).next();
   }
   function* renderAgendaContent(narrowOverview, staged = false, cardRects) {
-    const { i18n } = WorkTimeApp;
-    const items = model.state.agenda || [];
-    const addedIds = new Set(
-      items
-        .filter((item) => !renderedAgendaIds.has(item.id))
-        .map((item) => item.id),
-    );
-    const nextAgendaIds = new Set(items.map((item) => item.id));
-    const removedSelector = [...renderedAgendaIds]
-      .filter((id) => !nextAgendaIds.has(id))
-      .map((id) => `.agenda-chip[data-agenda-edit="${CSS.escape(id)}"]`)
-      .join(",");
-    renderedAgendaIds = nextAgendaIds;
+    const items = model.state.agenda || noItems;
+    const addedIds = new Set();
+    let removedSelector = "";
+    if (items !== renderedAgendaSource) {
+      const nextAgendaIds = new Set();
+      for (const { id } of items) {
+        if (!renderedAgendaIds.has(id)) addedIds.add(id);
+        nextAgendaIds.add(id);
+      }
+      removedSelector = [...renderedAgendaIds]
+        .filter((id) => !nextAgendaIds.has(id))
+        .map((id) => `.agenda-chip[data-agenda-edit="${CSS.escape(id)}"]`)
+        .join(",");
+      renderedAgendaIds = nextAgendaIds;
+      renderedAgendaSource = items;
+    }
     const cards = [
       ...calendar.querySelectorAll(".day[data-date], .day[data-preview-date]"),
     ];
     const visibleDates = cards.map(cardDate);
-    const datesKey = [model.selected, ...visibleDates].join(",");
+    const inView = visibleDates.includes(model.selected);
+    const datesKey =
+      visibleDates.join(",") + "|" + (inView ? "" : model.selected);
     if (items !== dateItemsSource || datesKey !== dateItemsKey) {
       monthItems = visibleMonthItems(items, visibleDates);
-      dateItems = rules.forDates(
-        visibleDates.includes(model.selected) ? monthItems : items,
-        [model.selected, ...visibleDates],
-      );
+      dateItems = rules.forDates(inView ? monthItems : items, [
+        model.selected,
+        ...visibleDates,
+      ]);
       dateItemsSource = items;
       dateItemsKey = datesKey;
     }
-    const selectedItems = dateItems.get(model.selected);
-    $("agendaListCount").textContent = i18n.plural(
-      selectedItems.length,
-      "agenda.oneEvent",
-      "agenda.eventCount",
-    );
     renderDeleteFeedback();
-    $("agendaDayDetails").setAttribute(
-      "aria-label",
-      WorkTimeApp.i18n.date(model.selected) + " · " + t("agenda"),
+    dayList.render(
+      model.selected,
+      dateItems.get(model.selected),
+      model.loadIssue === "unsupported" || (busy && !completingAgenda),
     );
-    WorkTimeApp.ui.workspaceViews.AgendaList($("agendaList"), {
-      items: selectedItems.map((item) => ({
-        ...item,
-        time: labelTime(item),
-        statusLabel: statusLabel(item.status),
-      })),
-      disabled:
-        model.loadIssue === "unsupported" || (busy && !completingAgenda),
-    });
     // Decorate the existing keyed day cards; the calendar owns dates, headers,
     // selection, adjacent days, weather layers and responsive grid geometry.
     const useLanes =
@@ -3008,7 +3138,8 @@ WorkTimeApp.ui.createAgenda = function ({
     for (const chip of calendar.querySelectorAll(".agenda-chip")) {
       const selected = form.isOpen && chip.dataset.agendaEdit === form.id;
       chip.classList.toggle("is-selected", selected);
-      chip.setAttribute("aria-current", String(selected));
+      if (chip.getAttribute("aria-current") !== String(selected))
+        chip.setAttribute("aria-current", String(selected));
     }
     transferChips.clear();
     const dates = weekDates();
@@ -3025,10 +3156,18 @@ WorkTimeApp.ui.createAgenda = function ({
             rules.overlaps(item, model.month + "-01", model.month + "-31"),
           ).length,
         });
-    // Global pending groups are independent of the currently selected day.
+    renderOverview(items);
+    syncSidebarMode(narrowOverview);
+    form.update();
+    agendaDrag?.refresh();
+    preparedMonth = weekView || preparingWeekLayout ? null : monthPaintKey();
+    preparedMonthUsesLanes = useLanes;
+  }
+  // Global pending groups are independent of the currently selected day.
+  function renderOverview(items, expandedChanged = false) {
     if (pendingGroupsSource !== items || pendingGroupsDate !== model.today) {
       const otherPending = items
-        .filter((item) => ["pending", "in-progress"].includes(item.status))
+        .filter(isOpenAgendaItem)
         .sort(
           (a, b) =>
             a.date.localeCompare(b.date) ||
@@ -3051,7 +3190,12 @@ WorkTimeApp.ui.createAgenda = function ({
       ].filter(([, list]) => list.length);
       pendingGroupsSource = items;
       pendingGroupsDate = model.today;
-    }
+    } else if (
+      !expandedChanged &&
+      pendingGroupsLanguage === WorkTimeApp.i18n.language
+    )
+      return;
+    pendingGroupsLanguage = WorkTimeApp.i18n.language;
     WorkTimeApp.ui.workspaceViews.AgendaOverview($("agendaOverview"), {
       groups: pendingGroups.map(([key, list]) => ({
         key,
@@ -3069,12 +3213,6 @@ WorkTimeApp.ui.createAgenda = function ({
           })),
       })),
     });
-    syncSidebarMode(narrowOverview);
-    form.update();
-    agendaDrag?.refresh();
-    timetable.render();
-    preparedMonth = weekView || preparingWeekLayout ? null : monthPaintKey();
-    preparedMonthUsesLanes = useLanes;
   }
   function select(
     date,
@@ -3113,7 +3251,7 @@ WorkTimeApp.ui.createAgenda = function ({
       actions.retainCalendarSelection(weekView ? weekDates() : null, date);
     else model.selected = model.calendarSelected = date;
     if (!form.hasDraft() && !keepEditor) form.reset();
-    actions.render();
+    actions.render({ reuseCalendarSurface: inRange && !weekView });
   }
   function showDayAgenda(date) {
     actions.requestSettingsExit(() => select(date));
@@ -3150,7 +3288,7 @@ WorkTimeApp.ui.createAgenda = function ({
           model.selected = model.calendarSelected = date;
           if (clickedDate) agendaLayout.selectTextDate(date);
         }
-        actions.render();
+        actions.render({ reuseCalendarSurface: !weekView });
       } else select(current.date, true);
       // Keep pointer gestures on their original surface while opening the form.
       if (!focusEditor) return;
@@ -3214,6 +3352,11 @@ WorkTimeApp.ui.createAgenda = function ({
   async function click(event) {
     const button = event.target.closest("button");
     if (!button || button.disabled || busy) return;
+    if (button.dataset.agendaFilter) {
+      closeRowMenus();
+      dayList.filter(button.dataset.agendaFilter === "open");
+      return;
+    }
     if (button.id === "agendaUndoDelete" && deletedAgenda) {
       const item = deletedAgenda;
       const restored = await perform(() =>
@@ -3234,7 +3377,7 @@ WorkTimeApp.ui.createAgenda = function ({
       const key = button.dataset.agendaExpand;
       if (expandedGroups.has(key)) expandedGroups.delete(key);
       else expandedGroups.add(key);
-      actions.render();
+      renderOverview(model.state.agenda || noItems, true);
       summary
         .querySelector(`[data-agenda-expand="${key}"]`)
         ?.focus({ preventScroll: true });
@@ -3270,9 +3413,12 @@ WorkTimeApp.ui.createAgenda = function ({
         );
       } finally {
         completingAgenda = null;
-        pane
-          .querySelector(`[data-agenda-status="${CSS.escape(item.id)}"]`)
-          ?.focus({ preventScroll: true });
+        if (canFocusDayDetails())
+          (
+            pane.querySelector(
+              `[data-agenda-status="${CSS.escape(item.id)}"]`,
+            ) || pane.querySelector('[data-agenda-filter="open"]')
+          )?.focus({ preventScroll: true });
       }
       return;
     }
@@ -4082,7 +4228,7 @@ WorkTimeApp.ui.createAgenda = function ({
         return form.show((opener) => {
           form.open(opener);
           form.reset();
-          actions.render();
+          actions.render({ reuseCalendarSurface: !weekView });
           form.focusTitle();
         });
       }

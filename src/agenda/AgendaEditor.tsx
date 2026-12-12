@@ -1,7 +1,5 @@
 import Button from "antd/es/button";
 import Input from "antd/es/input";
-import Select from "antd/es/select";
-import { CaretDownIcon } from "../tabler-icons";
 import { useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useLanguage } from "../ApplicationTheme";
@@ -9,8 +7,8 @@ import type { Draft, EditorOptions, Status } from "./mount";
 
 const statuses: { value: Status; key: string }[] = [
   { value: "pending", key: "statusPending" },
-  { value: "completed", key: "statusCompleted" },
   { value: "in-progress", key: "statusInProgress" },
+  { value: "completed", key: "statusCompleted" },
   { value: "cancelled", key: "statusCancelled" },
 ];
 type Props = EditorOptions & {
@@ -50,29 +48,29 @@ export function AgendaEditor({
         />
       </div>
       <div className="agenda-properties">
-        <div className="agenda-field agenda-status-field">
-          <label id="agendaItemStatusLabel" htmlFor="agendaItemStatus">
-            {t("status")}
-          </label>
-          <div className="agenda-status-input" data-status={draft.status}>
-            <span className="agenda-status-dot" aria-hidden="true" />
-            <Select
-              virtual={false}
-              id="agendaItemStatus"
-              aria-labelledby="agendaItemStatusLabel"
-              value={draft.status}
-              options={statuses.map(({ value, key }) => ({
-                value,
-                label: t(key),
-                title: "",
-              }))}
-              disabled={view.locked}
-              onChange={(status) => change({ status })}
-              suffixIcon={<CaretDownIcon size={16} aria-hidden="true" />}
-            />
-          </div>
-        </div>
         <div ref={scheduleHost} />
+        <fieldset className="agenda-status-field" disabled={view.locked}>
+          <legend>{t("status")}</legend>
+          <div
+            id="agendaItemStatus"
+            className="agenda-status-input"
+            data-status={draft.status}
+          >
+            {statuses.map(({ value, key }) => (
+              <label key={value} data-status={value}>
+                <input
+                  type="radio"
+                  name="agendaStatus"
+                  value={value}
+                  checked={draft.status === value}
+                  onChange={() => change({ status: value })}
+                />
+                <span className="agenda-status-dot" aria-hidden="true" />
+                {t(key)}
+              </label>
+            ))}
+          </div>
+        </fieldset>
       </div>
       <div className="agenda-field agenda-note-field">
         <label htmlFor="agendaNote">{t("note")}</label>

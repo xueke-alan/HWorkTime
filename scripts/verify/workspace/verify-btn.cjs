@@ -185,8 +185,7 @@ function harness(initial, component = "button", initiallyHidden = false) {
       "antd/es/button": { default: FakeButton },
       "antd/es/config-provider": { default: FakeProvider, ConfigContext },
       "antd/es/theme": { default: { useToken: () => ({ token }) } },
-      "antd/es/popconfirm": { default: FakeConfirm },
-      "antd/es/dropdown": { default: FakeDropdown },
+      "./btn-overlays": { Popconfirm: FakeConfirm, Dropdown: FakeDropdown },
       "antd/es/tooltip": { default: FakeTooltip },
       ...(component === "button"
         ? { "./BtnGroup": { BtnGroup: () => null, BtnSplit: () => null } }

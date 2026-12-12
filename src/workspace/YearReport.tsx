@@ -1,4 +1,3 @@
-import Card from "antd/es/card";
 import { useLanguage } from "../ApplicationTheme";
 
 const groups = [
@@ -27,7 +26,7 @@ export default function YearReport() {
     <>
       <div id="yearAnalysisCards" className="year-analysis-cards">
         {groups.map((metrics) => (
-          <Card
+          <div
             key={metrics[0][0]}
             className="year-report-card overview-metric-card"
             data-sidebar-motion-group=""
@@ -52,7 +51,7 @@ export default function YearReport() {
                 </div>
               ))}
             </dl>
-          </Card>
+          </div>
         ))}
       </div>
     </>

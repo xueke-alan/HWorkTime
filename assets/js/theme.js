@@ -1,7 +1,6 @@
 "use strict";
 /** Render the shared preference owner's theme and picker; no storage writes. */
 (() => {
-  const preferences = WorkTimeApp.services.preferences.page;
   const { themes, normalize } = WorkTimeApp.domain.preferences;
   const favicon = document.querySelector('link[rel="icon"]');
   const themeColor = document.querySelector('meta[name="theme-color"]');
@@ -9,6 +8,7 @@
   let current = "green";
   let unsubscribeTheme = null;
   function connect() {
+    const preferences = WorkTimeApp.services.preferences.page;
     if (!unsubscribeTheme)
       unsubscribeTheme = preferences.subscribe((state) =>
         apply(state.pageTheme),
@@ -36,10 +36,11 @@
   }
   WorkTimeApp.ui.theme = Object.freeze({
     apply,
+    connect,
     dispose() {
       unsubscribeTheme?.();
       unsubscribeTheme = null;
     },
   });
-  connect();
+  apply(WorkTimeApp.services.preferences.readTheme());
 })();

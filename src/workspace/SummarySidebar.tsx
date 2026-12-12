@@ -310,6 +310,7 @@ export default function SummarySidebar() {
 
             <dialog
               id="sourceDialog"
+              aria-labelledby="sourceDialogTitle"
               className="sidebar-oa-pane"
               data-left-page="source"
               data-sidebar-order="30"
@@ -320,7 +321,11 @@ export default function SummarySidebar() {
               data-ui="dialog"
             >
               <div className="dialog-head" data-left-motion-row="">
-                <h2 tabIndex={-1} data-i18n-text='{"0":"copy.d82c9100ca"}'>
+                <h2
+                  id="sourceDialogTitle"
+                  tabIndex={-1}
+                  data-i18n-text='{"0":"copy.d82c9100ca"}'
+                >
                   记录来源
                 </h2>
                 <ImportSourceDeleteButton />
