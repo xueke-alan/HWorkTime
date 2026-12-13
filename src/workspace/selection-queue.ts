@@ -46,6 +46,7 @@ export function createSelectionQueue<T extends string | number>({
  * release the next request until the complete handoff has painted. */
 export function createSegmentedSelection<T extends string | number>({
   read,
+  interruptible = false,
   getHost,
   paint,
   onError,
@@ -57,6 +58,7 @@ export function createSegmentedSelection<T extends string | number>({
     disabled?: boolean;
     onChange?: (value: T) => void | Promise<unknown>;
   };
+  interruptible?: boolean;
   getHost: () => HTMLElement | null;
   paint: (pending: { value: T } | null) => void;
   onError: (error: unknown) => void;
@@ -99,9 +101,50 @@ export function createSegmentedSelection<T extends string | number>({
     },
     onError,
   });
+  // Workspace pages can take over a live transition. Only the most recent
+  // request may release the optimistic selection, even after a failed load.
+  let pending: { value: T } | undefined;
+  async function replace(value: T) {
+    if (value === (pending?.value ?? read().getValue?.() ?? read().value))
+      return;
+    const host = getHost();
+    const thumb = host?.querySelector<HTMLElement>(".ant-segmented-thumb");
+    const travel = thumb
+      ?.getAnimations?.()
+      .find(
+        (effect) =>
+          "animationName" in effect &&
+          effect.animationName === "workspace-view-slide",
+      );
+    if (host && thumb && travel) {
+      // RC keeps the same thumb while its destination changes. Restart this
+      // one CSS clock at the visible position, including unequal option widths.
+      const { transform, width } = getComputedStyle(thumb);
+      host.style.setProperty("--view-from-transform", transform);
+      host.style.setProperty("--view-from-width", width);
+      travel.currentTime = 0;
+    } else {
+      host?.style?.removeProperty("--view-from-transform");
+      host?.style?.removeProperty("--view-from-width");
+    }
+    const request = (pending = { value });
+    paint(request);
+    try {
+      await read().onChange?.(value);
+    } catch (error) {
+      if (!scope.signal.aborted && pending === request) onError(error);
+    } finally {
+      if (!scope.signal.aborted && pending === request) {
+        pending = undefined;
+        paint(null);
+      }
+    }
+  }
   return {
     request(value: T) {
-      if (allowed(value)) queue.request(value);
+      if (!allowed(value) || scope.signal.aborted) return;
+      if (interruptible) void replace(value);
+      else queue.request(value);
     },
     dispose() {
       queue.dispose();

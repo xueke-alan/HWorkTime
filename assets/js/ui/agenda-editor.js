@@ -49,6 +49,7 @@ WorkTimeApp.ui.createAgendaEditor = function ({
   changeSidebar,
   render,
   closeRowMenus,
+  categories,
   onOpen,
   onDraftChange,
   revealEntry,
@@ -62,6 +63,7 @@ WorkTimeApp.ui.createAgendaEditor = function ({
   let disposed = false;
   let isOpen = false;
   let id = null;
+  let series = false;
   let baseline = "";
   let listScroll = 0;
   let opener = null;
@@ -75,6 +77,9 @@ WorkTimeApp.ui.createAgendaEditor = function ({
         if (disposed) return false;
         controller = mount($("agendaFields"), {
           draft: fields,
+          categories,
+          series: () => series,
+          startDate: () => schedule.values().date,
           schedule: scheduleRoot,
           footer: pane.querySelector(".agenda-actions"),
           cancel: returnToList,
@@ -131,12 +136,19 @@ WorkTimeApp.ui.createAgendaEditor = function ({
   function restoreListScroll() {
     $("agendaList").scrollTop = listScroll;
   }
+  function listFocusTarget() {
+    return $("agendaCreate")?.hidden
+      ? ($("agendaQuery") ??
+          $("agendaListActions").querySelector("button") ??
+          $("agendaList"))
+      : $("agendaNew");
+  }
   function focusEntry(itemId) {
     revealEntry?.(itemId);
     const entry = $("agendaList").querySelector(
       `[data-agenda-edit="${CSS.escape(itemId)}"]`,
     );
-    (entry || $("agendaNew")).focus({ preventScroll: true });
+    (entry || listFocusTarget()).focus({ preventScroll: true });
     entry?.scrollIntoView({
       block: "nearest",
       inline: "nearest",
@@ -188,6 +200,13 @@ WorkTimeApp.ui.createAgendaEditor = function ({
     fields.title = item?.title || "";
     fields.note = item?.note || "";
     fields.status = item?.status || "pending";
+    series = !!item?.series;
+    fields.category = item?.category ?? "";
+    fields.color = item?.color ?? "#157e68";
+    fields.priority = item?.priority ?? "normal";
+    fields.scope = "one";
+    fields.repeat = item?.series?.rule ?? null;
+    fields.recolor = false;
     schedule.setValue(
       initialSchedule ?? { ...item, date: item?.date || model.selected },
     );
@@ -196,6 +215,15 @@ WorkTimeApp.ui.createAgendaEditor = function ({
       fields.title = retainedDraft.title;
       fields.note = retainedDraft.note;
       fields.status = retainedDraft.status;
+      for (const key of [
+        "category",
+        "color",
+        "priority",
+        "scope",
+        "repeat",
+        "recolor",
+      ])
+        if (key in retainedDraft) fields[key] = retainedDraft[key];
     }
     $("agendaError").textContent = "";
     $("agendaFormTitle").textContent = t(item ? "edit" : "new");
@@ -233,7 +261,7 @@ WorkTimeApp.ui.createAgendaEditor = function ({
         const focus =
           target?.isConnected && target.getClientRects().length
             ? target
-            : $("agendaNew");
+            : listFocusTarget();
         focus.focus({ preventScroll: true });
       },
       undefined,

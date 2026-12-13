@@ -39,40 +39,40 @@ function functions(file, names) {
     .join("\n");
 }
 
-const monthFunctions = functions("ui/agenda", [
-  "setActive",
-  "isMonthModeSwitch",
-  "revealModeContent",
-  "monthCardStyleProperties",
-  "captureMonthModeCards",
-  "animateMonthModeCards",
-  "stopOutgoing",
-  "captureContent",
-  "revealContent",
-  "visibleContent",
-  "stopIncoming",
-  "revealIncoming",
-  "syncAgendaEditor",
-  "monthPaintKey",
-  "stageAgendaMonth",
-  "paintMonthCalendar",
-  "monthMode",
-  "switchAgendaMode",
-]);
+const switchFunctions =
+  functions("ui/agenda", [
+    "setActive",
+    "syncWorkspaceMode",
+    "syncAgendaEditor",
+    "syncSidebarMode",
+    "selectView",
+    "startAgendaSidebars",
+    "prepareDateItems",
+    "visibleMonthItems",
+    "layoutItems",
+  ]) +
+  functions("controllers/navigation", [
+    "commitPageTransition",
+    "stopPageTransition",
+    "transitionPage",
+    "animateWorkspacePage",
+    "interruptWorkspaceView",
+    "transitionAnalysis",
+  ]);
 const entryFunctions = functions("ui/agenda-entry", [
   "restoreToolbarStyle",
   "prepareToolbarStyle",
   "paintToolbarControl",
   "finishContextToolbar",
   "renderContextToolbar",
-  "viewSelectionDelay",
   "loadAgendaScript",
   "loadAgendaStyle",
   "loadAgendaView",
   "prepareAgenda",
   "savedView",
   "load",
-  "warm",
+  "warmView",
+  "warmEditor",
   "selectWorkspaceView",
   "bind",
 ]);
@@ -85,7 +85,6 @@ function setup({
   rows = 6,
   chips = 3,
   cold = false,
-  unprepared = false,
   weeks = 0,
   lanes = false,
   saved = null,
@@ -95,7 +94,6 @@ function setup({
     f.run("assets/js/ui/agenda-feature.min.js");
   } else {
     f.run("assets/js/ui/agenda-view-rules.js");
-    f.run("assets/js/ui/agenda-month-mode.js");
   }
   let time = 0,
     development = true;
@@ -148,7 +146,13 @@ function setup({
   });
   f.run("assets/js/ui/right-sidebar-motion.js");
   f.app.ui.rightSidebarMotion = f.app.ui.createRightSidebarMotion(sidebar);
-  const calendar = add(f.workspace, { id: "calendar" });
+  const panel = add(f.workspace, { id: "panelContent" });
+  const monthPage = add(panel, { id: "monthPage" });
+  add(panel, { id: "analysisPage" });
+  add(panel, { id: "yearPage" });
+  const calendarFoot = add(f.workspace, { id: "calendarFoot" });
+  const calendar = add(monthPage, { id: "calendar" });
+  f.app.ui.motion.stopWithin = (node) => assert.equal(node, panel);
   const card = add(calendar, { class: "day" });
   const attendanceRect = card.rect;
   const agendaRect = { ...attendanceRect, top: 55, width: 224, height: 360 };
@@ -172,18 +176,6 @@ function setup({
     host.scrollTop = 17;
   }
   calendar.classList.toggle("agenda-lane-view", lanes);
-  const cardQuery = card.querySelectorAll.bind(card);
-  card.querySelectorAll = (selector) =>
-    selector === ":scope > .agenda-card-items:not(.agenda-content-outgoing)"
-      ? lanes
-        ? []
-        : agenda
-      : cardQuery(selector);
-  calendar.querySelectorAll = (selector) => {
-    if (selector.includes(":has(")) return agenda;
-    if (selector.includes(".agenda-week-layers")) return lanes ? agenda : [];
-    return [card];
-  };
   const toolbarRegion = add(f.workspace);
   const toolbarSlot = add(toolbarRegion);
   const toolbarDivider = add(toolbarRegion);
@@ -213,10 +205,6 @@ function setup({
   };
   f.app.ui.motion.calendar = vm.runInContext(
     "{ " + functions("motion", ["calendar"]) + " calendar; }",
-    f.context,
-  );
-  f.app.ui.motion.animateCalendar = vm.runInContext(
-    functions("motion", ["animateCalendar"]) + "animateCalendar;",
     f.context,
   );
   f.app.domain = {
@@ -257,6 +245,16 @@ function setup({
     selected: "2026-12-01",
     state: { days: {}, agenda: chips ? [{}] : [] },
   };
+  const toggle = f.workspace.classList.toggle;
+  f.workspace.classList.toggle = (name, active) => {
+    if (name === "agenda-mode") {
+      for (const field of attendanceContent) field.hidden = active;
+      card.rect = active ? agendaRect : attendanceRect;
+      card.style.opacity = active ? "1" : "0.4";
+      for (const host of agenda) host.hidden = !active;
+    }
+    return toggle(name, active);
+  };
   let renderCalendar;
   const readMode = () => vm.runInContext("active", f.context);
   const triggerHost = add(f.workspace);
@@ -289,62 +287,58 @@ function setup({
     toolbarSlot,
     toolbarDivider,
     toolbarControls: { attendance, agenda: agendaTool },
+    workspace: f.workspace,
     summaryPage: {},
     agendaDrag: null,
     animationCompat: f.app.ui.animationCompat,
     motion: f.app.ui.motion,
     calendarMotion: f.app.ui.motion.calendar,
-    changeSidebar: (page, commit) =>
-      f.app.ui.rightSidebarMotion.run(page, commit),
-    captureWeekLayout: () => ({}),
-    finishWeekNavigation() {},
-    finishWeekTransition() {},
-    contentSelector: ".daytime, .dayhours, .day-footer",
-    animateWeekLayout(_layout, { revealTimetable }) {
-      assert.equal(revealTimetable, false);
-      assert.equal(calendar.dataset.agendaContentPending, "true");
-      log("week cards start");
-      return delay(520).then(() => true);
-    },
     isDevelopmentEnabled: () => development,
-    canAnimate: () => !f.document.hidden,
     form: {
+      isOpen: false,
       canLeave: () => mayLeave,
       discard() {
+        this.isOpen = false;
         discarded++;
       },
     },
-    hasPreparedAgendaMonth: () => !unprepared,
-    *renderAgendaContent(_narrow, staged, cardRects) {
-      if (staged) assert.equal(cardRects.get(card), agendaRect);
-      log("first week prepared");
-      if (staged) yield;
-      log("second week prepared");
+    finishTransitions() {},
+    stopAttendanceTransition() {},
+    stopMonthTransition() {},
+    discardAttendanceRequests() {},
+    cancelYearNavigation() {},
+    stopTodayAttention() {},
+    canAnimate: () => !f.document.hidden,
+    weekDates: () => ["2026-12-01"],
+    rules: {
+      forDates: () => {
+        log("date index");
+        return new Map();
+      },
+      overlaps: () => true,
     },
+    noItems: [],
     clock: { today: () => "2026-12-01" },
     actions: {
       finishCalendarNavigation() {},
       finishSidebarNavigation() {
         log("finish left");
       },
-      showAgendaSidebar(destination, { handoff }) {
+      closeImport() {},
+      prepareAnalysis() {},
+      showAgendaSidebar(destination, { handoff } = {}) {
         log("left starts");
-        return handoff.then((committed) =>
+        return Promise.resolve(handoff).then((committed) =>
           log(committed ? "left enters" : "left cancelled"),
         );
       },
       render(options) {
-        if (weeks) assert.equal(options.deferEditor, true);
-        else {
-          assert.equal(options.reuseCalendarSurface, true);
-          assert.equal(options.animateCalendarContent, false);
-        }
+        assert.equal(options.workspaceSwitch, true);
+        assert.equal(options.animateCalendarContent, false);
+        assert.equal(options.reuseCalendarSurface, weeks <= 1);
         const active = readMode();
         log(active ? "agenda committed" : "attendance committed");
-        for (const field of attendanceContent) field.hidden = active;
-        card.rect = active ? agendaRect : attendanceRect;
-        card.style.opacity = active ? "1" : "0.4";
-        for (const host of agenda) host.hidden = !active;
+        vm.runInContext("syncWorkspaceMode()", f.context);
         renderCalendar(options);
       },
       renderEditor() {},
@@ -356,7 +350,15 @@ function setup({
       },
       refresh() {},
       animateExit: () => drawerExit?.promise,
-      cancelExit() {},
+      cancelExit() {
+        assert.equal(
+          readMode(),
+          true,
+          "Drawer reversal sees the restored agenda mode",
+        );
+        drawerExit?.resolve();
+        drawerExit = null;
+      },
       finishExit() {
         drawerExit?.resolve();
         drawerExit = null;
@@ -368,27 +370,30 @@ function setup({
     },
   });
   vm.runInContext(
-    `let weekView = ${weeks};` +
-      "let active = false, disposed = false, busy = false, switchingMode = false, auxiliaryOpen = false;" +
-      "let workdaysOnly = false, showAllForMode = false, preparingWeekLayout = false;" +
-      "let deferredAgendaSidebar = null, pendingWeekModeContent = null;" +
-      "let toolbarShown, toolbarWanted, toolbarHandoff, toolbarTask, toolbarAnimation, toolbarDividerAnimation, toolbarStarted, toolbarSequence = 0;" +
-      "const toolbarStyles = new WeakMap(), incoming = new Map(), outgoing = new Map(), snapshotScroll = new WeakMap(), scope = new AbortController();" +
-      "let controller, loading, requested, attendanceAnalysis, yearModeWanted, selection = Promise.resolve();",
+    `let weekView = ${weeks}, active = false, disposed = false, busy = false;
+    let requestedView = null, sidebarMode = false, weekLayout, monthItems = [];
+    let dateItemsKey = "", dateItemsSource, dateItems;
+    let pageTransition = null, workspaceRecovery = null, resettingBatch = false;
+    let analysisRequest = 0, pendingAnalysis, pendingYearStyle, pendingBatchStyle, bound = true;
+    let toolbarShown, toolbarWanted, toolbarHandoff, toolbarTask, toolbarAnimation;
+    let toolbarDividerAnimation, toolbarStarted, toolbarSequence = 0;
+    const toolbarStyles = new WeakMap(), scope = new AbortController();
+    let controller, loading, requested, renderers, attendanceAnalysis, yearModeWanted;` +
+      entryFunctions +
+      switchFunctions +
+      "Object.assign(actions,{transitionPage,transitionAnalysis,interruptWorkspaceView});const agendaController={bind:mountAgenda,selectView};renderContextToolbar(toolbarControls.attendance);",
     f.context,
   );
-  vm.runInContext(
-    entryFunctions +
-      monthFunctions +
-      'const agendaController = { bind: mountAgenda, isMonthModeSwitch, selectView(view) { return weekView ? switchAgendaMode() : monthMode.request(view === "agenda"); } };' +
-      "renderContextToolbar(toolbarControls.attendance);",
-    f.context,
-  );
-  renderCalendar = () =>
+  renderCalendar = ({ renderSidebar = (fn) => fn() }) => {
     vm.runInContext(
-      "syncAgendaEditor(); renderContextToolbar(toolbarControls[active ? 'agenda' : 'attendance'])",
+      "renderContextToolbar(toolbarControls[active ? 'agenda' : 'attendance'])",
       f.context,
     );
+    renderSidebar(() => {
+      if (!readMode() && f.context.form.isOpen) f.context.form.discard();
+      vm.runInContext("syncAgendaEditor()", f.context);
+    });
+  };
   if (!cold) vm.runInContext("controller = agendaController", f.context);
   async function advance(target) {
     await flush();
@@ -414,30 +419,36 @@ function setup({
     advance,
     dayRows,
     agenda,
-    agendaTool,
+    monthPage,
+    panel,
+    calendarFoot,
     calendar,
     card,
-    hours,
     attendanceContent,
     menu,
     trigger,
     currentTrigger: () => agendaTrigger,
     listRow,
-    day,
     list,
     visible: readMode,
     bind: () => vm.runInContext("bind()", f.context),
     warm: () =>
-      vm.runInContext("warm(new AbortController().signal)", f.context),
+      vm.runInContext(
+        "Promise.resolve(warmView(scope.signal)).then(() => warmEditor(scope.signal))",
+        f.context,
+      ),
     request: (view) =>
       vm.runInContext(
         `selectWorkspaceView(${JSON.stringify(view)})`,
         f.context,
       ),
     toggle: (target) =>
-      vm.runInContext(`monthMode.request(${target})`, f.context),
+      vm.runInContext(
+        `selectWorkspaceView("${target ? "agenda" : "calendar"}")`,
+        f.context,
+      ),
     finish: (cancel) =>
-      vm.runInContext(`monthMode.finish(${cancel})`, f.context),
+      vm.runInContext(`stopPageTransition(${!cancel})`, f.context),
     holdDrawerExit: () => {
       drawerExit = Promise.withResolvers();
     },
@@ -445,10 +456,6 @@ function setup({
       mayLeave = value;
     },
     draftsDiscarded: () => discarded,
-    holdSidebar: (milliseconds) =>
-      f.app.ui.rightSidebarMotion.run("dayEditor", () => {}, {
-        ready: delay(milliseconds),
-      }),
     styles: (factory) => {
       styles = factory;
     },
@@ -462,198 +469,11 @@ function setup({
 async function verify() {
   verifyBootWarmup();
   verifyMonthLayout();
+  verifyAgendaGridReuse();
   verifyRetainedMonthCards();
-  await verifyMonthExit();
-  await verifyRequestCancellation();
+  await verifySharedPage();
+  await verifyFilteredWeekTransitions();
   await verifyDraftAndDrawerReversal();
-  const warm = setup();
-  warm.hours.focus();
-  const task = warm.request("agenda");
-  await warm.advance(0);
-  assert(
-    warm.document.activeElement === warm.menu,
-    "Focus returns to the menu",
-  );
-  assert.equal(warm.calendar.inert, true);
-  assert.deepEqual(
-    warm.events.map(({ event }) => event),
-    ["style", "left starts", "agenda committed", "left enters"],
-  );
-  assert.equal(warm.visible(), true);
-  assert.equal(warm.day.hidden, false);
-  assert.equal(warm.list.hidden, true);
-  const monthTrack = warm.tracks.find(({ node }) => node === warm.card);
-  assert.equal(monthTrack.at, 0);
-  assert.equal(monthTrack.frames[0].opacity, "0.4");
-  assert.equal(monthTrack.frames[1].opacity, "1");
-  assert.match(
-    monthTrack.frames[0].transform,
-    /^translate\(0px, 20px\) scale\(1.25, /,
-  );
-  assert.equal(monthTrack.frames[1].transform, "none");
-  assert.equal(warm.calendar.dataset.agendaContentPending, "true");
-  assert(!warm.tracks.some(({ node }) => warm.agenda.includes(node)));
-  assert.deepEqual(
-    warm.tracks
-      .filter(({ node }) => warm.dayRows.includes(node))
-      .map(({ at, options }) => [at, options.duration, options.delay]),
-    warm.dayRows.map((_, index) => [0, 180, index * 20]),
-  );
-  const morphEnd = monthTrack.options.duration;
-  const sidebarHandoff = 180 + (warm.dayRows.length - 1) * 20;
-  await warm.advance(sidebarHandoff - 1);
-  assert.equal(warm.day.hidden, false);
-  assert.equal(warm.list.hidden, true);
-  await warm.advance(sidebarHandoff);
-  assert.equal(warm.day.hidden, true);
-  assert.equal(warm.list.hidden, false);
-  await warm.advance(morphEnd - 1);
-  assert(!warm.tracks.some(({ node }) => warm.agenda.includes(node)));
-  await warm.advance(morphEnd);
-  assert.equal(warm.calendar.dataset.agendaContentPending, undefined);
-  assert.deepEqual(
-    warm.tracks
-      .filter(({ node }) => warm.agenda.includes(node))
-      .map(({ at, frames }) => [
-        at,
-        ...Array.from(frames, (frame) => frame.opacity),
-      ]),
-    warm.agenda.map(() => [morphEnd, 0, 1]),
-  );
-  assert.equal(warm.calendar.inert, true);
-  const switchBackAt = Math.max(
-    morphEnd + warm.app.ui.motion.calendar.contentDuration,
-    sidebarHandoff + 260,
-  );
-  await warm.advance(switchBackAt);
-  assert.equal(warm.calendar.inert, false);
-
-  const queued = setup();
-  const earlierSidebar = queued.holdSidebar(850);
-  const queuedSwitch = queued.request("agenda");
-  await queued.advance(0);
-  assert(
-    queued.tracks.some(({ node, at }) => node === queued.card && at === 0),
-  );
-  await queued.advance(morphEnd);
-  assert(
-    queued.tracks.some(
-      ({ node, at }) => node === queued.agenda[0] && at === morphEnd,
-    ),
-  );
-  assert.equal(await earlierSidebar, false);
-  await queued.advance(1800);
-  await Promise.all([earlierSidebar, queuedSwitch]);
-  assert.equal(queued.list.hidden, false);
-
-  const weekly = setup({ weeks: 1 });
-  const earlierWeekSidebar = weekly.holdSidebar(850);
-  const weekEntry = weekly.request("agenda");
-  await weekly.advance(0);
-  assert(
-    weekly.events.some(
-      ({ event, at }) => event === "week cards start" && at === 0,
-    ),
-  );
-  assert.equal(weekly.calendar.dataset.agendaContentPending, "true");
-  await weekly.advance(519);
-  assert(!weekly.tracks.some(({ node }) => weekly.agenda.includes(node)));
-  await weekly.advance(520);
-  assert(
-    weekly.tracks.some(
-      ({ node, at }) => node === weekly.agenda[0] && at === 520,
-    ),
-  );
-  await weekly.advance(1700);
-  await Promise.all([earlierWeekSidebar, weekEntry]);
-  assert.equal(weekly.list.hidden, false);
-
-  const gridFirst = setup({ unprepared: true });
-  const staged = gridFirst.request("agenda");
-  await gridFirst.advance(0);
-  assert.equal(gridFirst.visible(), true);
-  assert.equal(gridFirst.calendar.getAttribute("aria-busy"), "true");
-  assert(
-    gridFirst.tracks.some(
-      ({ node, at }) => node === gridFirst.card && at === 0,
-    ),
-  );
-  assert(
-    gridFirst.tracks.some(
-      ({ node, at }) => node === gridFirst.dayRows[0] && at === 0,
-    ),
-  );
-  assert(!gridFirst.events.some(({ event }) => event.endsWith("prepared")));
-  await gridFirst.advance(16);
-  gridFirst.frame();
-  assert(!gridFirst.events.some(({ event }) => event.endsWith("prepared")));
-  await gridFirst.advance(32);
-  gridFirst.frame();
-  assert(
-    gridFirst.events.some(
-      ({ event, at }) => event === "first week prepared" && at === 32,
-    ),
-  );
-  assert(
-    !gridFirst.events.some(({ event }) => event === "second week prepared"),
-  );
-  await gridFirst.advance(48);
-  gridFirst.frame();
-  await flush();
-  assert.equal(gridFirst.calendar.getAttribute("aria-busy"), null);
-  assert.equal(gridFirst.calendar.dataset.agendaContentPending, "true");
-  assert(!gridFirst.tracks.some(({ node }) => gridFirst.agenda.includes(node)));
-  await gridFirst.advance(morphEnd);
-  assert(
-    gridFirst.tracks.some(
-      ({ node, at }) => node === gridFirst.agenda[0] && at === morphEnd,
-    ),
-  );
-  assert.equal(gridFirst.calendar.getAttribute("aria-busy"), null);
-  await gridFirst.advance(800);
-  await staged;
-  assert.equal(gridFirst.calendar.inert, false);
-
-  const stopped = setup({ unprepared: true });
-  const stopping = stopped.request("agenda");
-  await stopped.advance(0);
-  stopped.finish(false);
-  await stopping;
-  assert.equal(stopped.frames.size, 0);
-  assert.equal(stopped.calendar.getAttribute("aria-busy"), null);
-  assert.equal(stopped.calendar.dataset.agendaContentPending, undefined);
-  assert.equal(stopped.calendar.inert, false);
-  assert.equal(
-    warm.tracks.find(({ node }) => node === warm.listRow).at,
-    sidebarHandoff,
-  );
-  assert.equal(warm.stats().cloned, 0);
-  warm.toggle(false);
-  warm.toggle(true);
-  warm.toggle(false);
-  await warm.advance(1500);
-  await task;
-  assert.deepEqual(
-    warm.events.filter(({ event }) => event.endsWith("committed")),
-    [
-      { event: "agenda committed", at: 0 },
-      { event: "attendance committed", at: switchBackAt },
-    ],
-  );
-  assert.deepEqual(
-    warm.tracks
-      .filter(({ node }) => node === warm.calendar || node === warm.card)
-      .map(({ at }) => at),
-    [0],
-  );
-  assert(
-    warm.tracks.some(
-      ({ node, at }) => node === warm.hours && at === switchBackAt,
-    ),
-  );
-  assert.equal(warm.visible(), false);
-  assert.equal(warm.calendar.inert, false);
-
   const startup = setup({ cold: true, narrow: true, chips: 0 });
   const initialStyle = startup.delay(180);
   startup.styles(() => initialStyle);
@@ -694,14 +514,29 @@ async function verify() {
     startup.events.some(({ event, at }) => event === "style" && at === 180),
   );
   assert(
-    startup.tracks.some(({ node, at }) => node === startup.card && at === 180),
+    startup.tracks.some(
+      ({ node, at }) => node === startup.monthPage && at === 180,
+    ),
   );
   await startup.advance(1200);
   await firstReadyClick;
   assert(
-    startup.viewLoads() > 0,
-    "Opening agenda waits for its React renderers",
+    startup.viewLoads() === 1,
+    "Opening agenda reuses the preloaded React renderers",
   );
+
+  const retryView = setup({ cold: true });
+  const loadView = retryView.app.ui.loadAgendaView;
+  retryView.app.ui.loadAgendaView = async () => {
+    throw Error("idle import failed");
+  };
+  await assert.rejects(retryView.warm(), /idle import failed/);
+  retryView.app.ui.loadAgendaView = loadView;
+  const retryOpening = retryView.request("agenda");
+  await retryView.advance(1200);
+  await retryOpening;
+  assert.equal(retryView.viewLoads(), 1);
+  assert.equal(retryView.visible(), true);
 
   const publicStartup = setup({ cold: true });
   publicStartup.disable();
@@ -749,7 +584,7 @@ async function verify() {
   );
   assert(
     cold.events.some(
-      ({ event, at }) => event === "agenda committed" && at === 180,
+      ({ event, at }) => event === "agenda committed" && at === 360,
     ),
   );
   assert(!cold.events.some(({ event }) => event.startsWith("left")));
@@ -758,6 +593,7 @@ async function verify() {
   const opening = interrupted.request("agenda");
   await interrupted.advance(25);
   interrupted.finish(false);
+  await interrupted.advance(1000);
   await opening;
   assert.equal(interrupted.visible(), true);
   assert.equal(interrupted.calendar.inert, false);
@@ -789,8 +625,455 @@ async function verify() {
   await retried;
   assert.equal(retry.visible(), true);
   console.log(
-    "Startup preloading, immediate first-click morph, preparation during morph and sidebar-independent fade verified in Node.",
+    "Shared calendar transitions, single-stage filtered weeks, startup preloading, reversals and sidebar handoff verified in Node.",
   );
+}
+
+function verifyAgendaGridReuse() {
+  const f = fixture();
+  const C = vm.runInContext(
+    functions("domain/time", ["localDate"]) + "localDate;",
+    f.context,
+  );
+  const state = {};
+  const view = {
+    month: "2026-12",
+    today: "2026-12-01",
+    selected: "2026-12-01",
+    agendaViewWeeks: 0,
+  };
+  const renderedMonth = {
+    ...view,
+    state,
+    revision: 1,
+    language: f.app.i18n.language,
+    last: "2026-12-31",
+    gridEnd: C("2027-01-03").getTime(),
+    refreshAt: null,
+  };
+  Object.assign(f.context, {
+    C: { localDate: C },
+    getState: () => state,
+    getView: () => view,
+    getRevision: () => 1,
+    now: () => new Date(1000),
+    renderedMonth,
+    batchCalendarStage: null,
+  });
+  const reuse = vm.runInContext(
+    functions("ui/calendar", [
+      "monthGridEnd",
+      "monthReady",
+      "canReuseAgendaGrid",
+    ]) + "canReuseAgendaGrid;",
+    f.context,
+  );
+  for (const weeks of [0, 1, 2, 3]) {
+    view.agendaViewWeeks = weeks;
+    assert(reuse(), "Mode changes inside the month reuse the grid");
+  }
+  view.selected = renderedMonth.selected = "2026-12-31";
+  assert(!reuse(), "A three-week range needs two extra rows");
+  renderedMonth.gridEnd = C("2027-01-17").getTime();
+  assert(reuse());
+  view.agendaViewWeeks = 2;
+  assert(!reuse(), "Remove the surplus row when shortening the range");
+  renderedMonth.gridEnd = C("2027-01-10").getTime();
+  assert(reuse());
+  view.agendaViewWeeks = 0;
+  assert(!reuse(), "Never expose multiweek overflow in month mode");
+  renderedMonth.gridEnd = C("2027-01-03").getTime();
+  assert(reuse());
+  for (const [key, value] of Object.entries({
+    month: "2027-01",
+    selected: "2026-12-30",
+    revision: 2,
+    refreshAt: 999,
+    state: {},
+    language: "other",
+  })) {
+    const original = renderedMonth[key];
+    renderedMonth[key] = value;
+    assert(!reuse(), "Stale grid: " + key);
+    renderedMonth[key] = original;
+  }
+}
+
+async function verifyFilteredWeekTransitions() {
+  const code = functions("ui/agenda", [
+    "cloneTimetableColumn",
+    "weekdayShift",
+    "switchWeek",
+    "captureWeekLayout",
+    "captureWeekdayHeaders",
+    "captureWeekChips",
+    "animateWeekLayout",
+    "planWeekdayHeaders",
+    "playWeekTransition",
+    "finishWeekTransition",
+  ]);
+  const timing = functions("motion", ["calendar"]);
+  for (const visible of [
+    [0, 1, 2, 3, 4],
+    [1, 3, 6],
+    [],
+    [0, 1, 2, 3, 4, 5, 6],
+  ]) {
+    const f = fixture();
+    const weekdays = new f.Node(),
+      calendar = new f.Node("div", {}, 50, 600);
+    const weekdayLabels = Array.from({ length: 7 }, () => new f.Node("span"));
+    weekdays.append(...weekdayLabels);
+    const cards = Array.from({ length: 28 }, (_, i) => {
+      const node = new f.Node("div", { class: "day" });
+      node.dataset.date = String(i);
+      return node;
+    });
+    calendar.append(...cards);
+    const batches = [],
+      renders = [];
+    const model = {
+      selected: "2026-12-01",
+      agendaViewWeeks: 1,
+      state: { agenda: [] },
+    };
+    const fullRenders = [];
+    const settledLayouts = [];
+    f.window.getComputedStyle = (node) => {
+      assert(!node.hidden, "Do not measure dates outside the displayed week");
+      return { display: "flex", opacity: "1" };
+    };
+    function paint() {
+      const weeks = model.agendaViewWeeks;
+      const filtered = weeks === 1;
+      const width = filtered ? 700 / Math.max(1, visible.length) : 100;
+      for (const node of calendar.querySelectorAll(".timetable-bottom-card"))
+        node.remove();
+      weekdayLabels.forEach((label, i) => {
+        label.hidden = filtered && !visible.includes(i);
+        label.rect = {
+          left: (filtered ? visible.indexOf(i) : i) * width,
+          top: 0,
+          width: label.hidden ? 0 : width,
+        };
+      });
+      cards.forEach((card, i) => {
+        const index = filtered ? visible.indexOf(i) : i % 7;
+        card.hidden = index < 0 || (!!weeks && i >= 7 * weeks);
+        if (weeks && !card.hidden) card.setAttribute("data-agenda-week", "");
+        else card.removeAttribute("data-agenda-week");
+        card.rect = {
+          left: index * width,
+          top: 50 + Math.floor(i / 7) * 150,
+          width,
+          height: 600 / (weeks || 4),
+        };
+        if (filtered && !card.hidden) {
+          const lower = new f.Node(
+            "div",
+            { class: "timetable-bottom-card" },
+            210,
+            440,
+          );
+          lower.dataset.timetableDate = card.dataset.date;
+          lower.rect.left = card.rect.left;
+          lower.rect.width = width;
+          const scroll = new f.Node("div", { class: "timetable-scroll" });
+          scroll.scrollTop = 32;
+          const grid = new f.Node("div", { class: "timetable-grid" });
+          const event = new f.Node("button", { class: "timetable-event" });
+          if (model.agendaViewWeeks === 1) {
+            const clone = event.cloneNode.bind(event);
+            event.cloneNode = (deep) => {
+              assert.notEqual(
+                f.context.nextWeeks,
+                2,
+                "The fortnight has its own event trajectories",
+              );
+              return clone(deep);
+            };
+          }
+          grid.append(new f.Node("div", { class: "timetable-rule" }), event);
+          scroll.append(grid);
+          lower.append(scroll);
+          calendar.append(lower);
+        }
+      });
+    }
+    paint();
+    Object.assign(f.context, {
+      model,
+      weekdays,
+      weekdayLabels,
+      calendar,
+      active: true,
+      busy: false,
+      workdaysOnly: true,
+      weekView: 1,
+      weekTransition: null,
+      switchingMode: false,
+      preparingWeekLayout: false,
+      calendarMotion: vm.runInContext("{" + timing + "calendar;}", f.context),
+      dayCards: () => cards,
+      cardDate: (node) => node.dataset.date,
+      weekDates: () =>
+        cards
+          .slice(0, (model.agendaViewWeeks || 1) * 7)
+          .map((n) => n.dataset.date),
+      canAnimate: () => true,
+      renderedAgendaSource: model.state.agenda,
+      rememberView() {},
+      renderToolbar() {},
+      renderAgendaGrid() {
+        renders.push(model.agendaViewWeeks);
+        paint();
+      },
+      syncAgendaCommands() {},
+      updateAgendaCount() {},
+      renderAgendaContent(options) {
+        assert(options.gridOnly);
+      },
+      actions: {
+        canReuseAgendaGrid: () => true,
+        finishCalendarNavigation() {},
+        render() {
+          fullRenders.push(model.agendaViewWeeks);
+          renders.push(model.agendaViewWeeks);
+          paint();
+        },
+      },
+      changeWeekdayColumns() {
+        assert.fail("Do not expand the old week before moving");
+      },
+      finishTransitions(event, replacing) {
+        f.context.finishWeekTransition(replacing);
+      },
+      agendaLayout: {
+        render() {},
+        settleText() {},
+        capture: () => [],
+        planAnimation: () => [],
+      },
+      weekToFortnightChipPlans: () => [],
+      fitMonthCards() {},
+      timetable: {
+        setContentHidden() {},
+        render() {
+          settledLayouts.push(model.agendaViewWeeks);
+        },
+      },
+      motion: {
+        stop() {},
+        animateCalendar(plans) {
+          batches.push(plans);
+          return plans.map((p) =>
+            f.app.ui.animationCompat.animate(p.element, p.frames, p.options),
+          );
+        },
+      },
+    });
+    vm.runInContext(code, f.context);
+    for (const target of [0, 1, 2, 1, 3, 1]) {
+      f.context.nextWeeks = target;
+      const switching = vm.runInContext(`switchWeek(${target})`, f.context);
+      assert.deepEqual(
+        renders.splice(0),
+        [target],
+        "Render the final layout once",
+      );
+      assert.equal(batches.length, 1, "All surfaces start together");
+      const plans = batches.pop();
+      const duration = f.context.calendarMotion.duration;
+      assert(
+        plans.every((p) => !p.options.delay && p.options.duration <= duration),
+      );
+      assert.equal(plans.filter((p) => weekdays.contains(p.element)).length, 7);
+      const days = plans.filter((p) => cards.includes(p.element));
+      assert.equal(
+        new Set(days.map((p) => p.element)).size,
+        days.length,
+        "One effect per date",
+      );
+      for (const { frames, options } of days) {
+        const fade = frames.find((frame) => frame.opacity !== undefined);
+        if (!fade) continue;
+        const move = frames.find((frame) => frame.transform !== undefined);
+        assert.equal(options.easing, "linear");
+        assert.equal(move.offset, 0);
+        assert.equal(fade.offset, 0);
+        assert.equal(
+          move.easing,
+          options.duration === duration
+            ? f.context.calendarMotion.easing
+            : "ease-in",
+        );
+        assert.equal(fade.easing, "ease-out");
+        assert.equal(frames.at(-1).offset, 1);
+      }
+      if (target !== 1) {
+        const fades = plans.filter((p) => p.retireColumn);
+        assert.equal(fades.length, visible.length);
+        for (const { element, retireColumn, options } of fades) {
+          assert.equal(element.scrollTop, 32);
+          assert(retireColumn.querySelector(".timetable-rule"));
+          assert.equal(
+            !!retireColumn.querySelector(".timetable-event"),
+            target !== 2,
+          );
+          assert.equal(options.duration, duration * 0.3);
+          f.effects
+            .find((effect) => !effect.done && effect.element === element)
+            .finish();
+        }
+        await flush();
+        assert(fades.every((p) => !p.retireColumn.parentElement));
+        assert(
+          f.context.weekTransition,
+          "Date motion continues after the time grid has faded",
+        );
+      }
+      for (const i of visible) {
+        const position = plans.find(
+          (p) => p.element === cards[i] && p.frames[0].transform,
+        );
+        assert.equal(
+          position.frames.filter((frame) => frame.transform !== undefined)
+            .length,
+          2,
+          "No intermediate seven-column pose",
+        );
+        assert.equal(position.options.duration, duration);
+        assert.equal(
+          position.frames.at(-1).height,
+          cards[i].rect.height + "px",
+        );
+      }
+      for (const effect of f.effects) if (!effect.done) effect.finish();
+      assert.equal(await switching, true);
+      assert.equal(weekdays.children.length, 7);
+      assert.equal(calendar.querySelector(".agenda-week-return-exits"), null);
+      assert.equal(f.context.workdaysOnly, true);
+      assert.equal(
+        weekdayLabels.filter((n) => !n.hidden).length,
+        target === 1 ? visible.length : 7,
+      );
+    }
+    settledLayouts.length = 0;
+    const interrupted = vm.runInContext("switchWeek(3)", f.context);
+    const reversed = vm.runInContext("switchWeek(1)", f.context);
+    assert.deepEqual(renders, [3, 1]);
+    assert.equal(batches.length, 2);
+    assert.deepEqual(
+      settledLayouts,
+      [],
+      "Skip layout of the interrupted destination",
+    );
+    for (const effect of f.effects) if (!effect.done) effect.finish();
+    assert.equal(await interrupted, false);
+    assert.equal(await reversed, true);
+    assert.deepEqual(settledLayouts, [1]);
+    assert.deepEqual(
+      fullRenders,
+      [],
+      "No workspace render for a warm mode change",
+    );
+    assert.equal(weekdays.children.length, 7);
+    assert.equal(f.context.weekTransition, null);
+    assert(cards.every((card) => !card.inert));
+    if (visible.length === 7) {
+      f.context.workdaysOnly = false;
+      f.context.actions.canReuseAgendaGrid = () => false;
+      for (const target of [0, 1]) {
+        const switching = f.context.switchWeek(target);
+        assert(batches.at(-1).every((p) => !p.options.delay));
+        for (const effect of f.effects) if (!effect.done) effect.finish();
+        assert.equal(await switching, true);
+      }
+      assert.deepEqual(fullRenders, [0, 1]);
+    }
+  }
+}
+
+async function verifySharedPage() {
+  for (const weeks of [0, 1, 2, 3]) {
+    for (const narrow of [false, true]) {
+      const f = setup({ weeks, narrow, lanes: weeks > 0 });
+      for (const entering of [true, false]) {
+        const at = entering ? 0 : 1000;
+        const originalRect = f.card.rect;
+        const originalOpacity = f.card.style.opacity;
+        const request = f.toggle(entering);
+        await f.advance(at);
+        assert.equal(f.panel.inert, true);
+        assert.equal(f.calendarFoot.inert, true);
+        const pageTracks = () =>
+          f.tracks.filter((t) => t.node === f.monthPage && t.at >= at);
+        const [exit] = pageTracks();
+        assert.equal(exit.at, at);
+        assert.equal(exit.options.duration, 180);
+        assert.equal(exit.frames.at(-1).opacity, 0);
+        assert.equal(
+          exit.frames.at(-1).transform,
+          entering ? "translateX(-24px)" : "translateX(24px)",
+        );
+        if (!narrow)
+          assert(
+            f.events.some((e) => e.event === "left starts" && e.at === at),
+          );
+        if (entering && weeks <= 1)
+          assert(f.events.some((e) => e.event === "date index" && e.at === at));
+        const firstRow = entering ? f.dayRows[0] : f.listRow;
+        assert(f.tracks.some((t) => t.node === firstRow && t.at === at));
+        await f.advance(at + 179);
+        assert.equal(f.card.rect, originalRect);
+        assert.equal(f.card.style.opacity, originalOpacity);
+        assert.equal(f.visible(), !entering);
+        assert(f.attendanceContent.every((n) => n.hidden === !entering));
+        await f.advance(at + 180);
+        assert.equal(f.visible(), entering);
+        assert(f.attendanceContent.every((n) => n.hidden === entering));
+        assert(!f.monthPage.classList.contains("is-workspace-leaving"));
+        const [, entry] = pageTracks();
+        assert.equal(entry.at, at + 180);
+        assert.equal(entry.options.duration, 260);
+        assert.equal(entry.frames[0].opacity, 0);
+        assert.equal(
+          entry.frames[0].transform,
+          entering ? "translateX(24px)" : "translateX(-24px)",
+        );
+        assert.equal(entry.frames.at(-1).opacity, 1);
+        await f.advance(at + 1000);
+        await request;
+        assert.equal(pageTracks().length, 2);
+        assert(!f.tracks.some((t) => f.calendar.contains(t.node)));
+        assert.equal(f.panel.inert, false);
+        assert.equal(f.calendarFoot.inert, false);
+        assert.equal(f.list.hidden, !entering);
+        assert(
+          f.agenda.every(
+            (node) => node.hidden === !entering && node.scrollTop === 17,
+          ),
+        );
+      }
+    }
+  }
+  const f = setup({ weeks: 1 });
+  const open = f.toggle(true);
+  await f.advance(45);
+  const back = f.toggle(false);
+  await f.advance(1000);
+  await Promise.all([open, back]);
+  assert(!f.visible() && !f.panel.inert);
+  assert(!f.events.some((e) => e.event === "agenda committed"));
+  assert(
+    f.tracks.some(
+      (t) =>
+        t.node === f.monthPage && t.at === 45 && t.frames.at(-1).opacity === 1,
+    ),
+  );
+  f.document.hidden = true;
+  await f.toggle(true);
+  assert(f.visible() && !f.panel.inert);
 }
 
 async function verifyDraftAndDrawerReversal() {
@@ -798,6 +1081,7 @@ async function verifyDraftAndDrawerReversal() {
   const first = f.toggle(true);
   await f.advance(1000);
   await first;
+  f.context.form.isOpen = true;
   f.allowLeaving(false);
   f.listRow.focus();
   await f.toggle(false);
@@ -812,7 +1096,7 @@ async function verifyDraftAndDrawerReversal() {
   f.allowLeaving(true);
   f.holdDrawerExit();
   const closing = f.toggle(false);
-  await f.advance(1000);
+  await f.advance(1180);
   assert.equal(f.visible(), false);
   assert.equal(
     f.draftsDiscarded(),
@@ -820,141 +1104,17 @@ async function verifyDraftAndDrawerReversal() {
     "The form waits for the sidebar handoff",
   );
   const reopening = f.toggle(true);
-  await f.advance(1000);
+  await f.advance(1360);
   assert(
     f.visible(),
     "Reversal must release the drawer's pending exit promptly",
   );
   await f.advance(2000);
   await Promise.all([closing, reopening]);
+  assert.equal(f.draftsDiscarded(), 0);
+  assert(f.context.form.isOpen);
   assert.equal(f.calendar.inert, false);
   assert.equal(f.calendar.getAttribute("aria-busy"), null);
-}
-
-async function verifyRequestCancellation() {
-  const f = setup({ unprepared: true });
-  const staleStyle = Promise.withResolvers();
-  const latestStyle = Promise.withResolvers();
-  f.styles(() => staleStyle.promise);
-  const first = f.toggle(true);
-  assert.equal(
-    f.toggle(true),
-    first,
-    "Identical requests share the running task",
-  );
-  await f.advance(0);
-  assert.equal(f.events.filter(({ event }) => event === "style").length, 1);
-
-  f.finish(true);
-  await f.advance(0);
-  assert.equal(vm.runInContext("monthMode.task", f.context), null);
-  await first;
-  assert.equal(f.visible(), false);
-
-  f.styles(() => latestStyle.promise);
-  f.hours.focus();
-  const reopened = f.toggle(true);
-  await f.advance(16);
-  staleStyle.reject(Error("stale style request"));
-  await f.advance(32);
-  assert(!f.events.some(({ event }) => event === "stale style request"));
-  assert.equal(f.visible(), false);
-  latestStyle.resolve();
-  await f.advance(48);
-  assert.equal(f.document.activeElement, f.menu);
-  assert.equal(f.calendar.getAttribute("aria-busy"), "true");
-  assert.equal(f.calendar.dataset.agendaMonthSwitch, "true");
-
-  const closing = f.toggle(false);
-  await f.advance(48);
-  await f.advance(1000);
-  await Promise.all([reopened, closing]);
-  assert.equal(f.visible(), false);
-  assert.equal(f.document.activeElement, f.menu);
-  assert.equal(f.frames.size, 0);
-  assert.equal(f.calendar.getAttribute("aria-busy"), null);
-  assert.equal(f.calendar.dataset.agendaContentPending, undefined);
-  assert.equal(f.calendar.dataset.agendaMonthSwitch, undefined);
-  assert.equal(f.calendar.inert, false);
-  assert(f.effects.every(({ done }) => done));
-  assert.equal(vm.runInContext("monthMode.transition", f.context), null);
-  assert.equal(vm.runInContext("monthMode.task", f.context), null);
-}
-
-async function verifyMonthExit() {
-  for (const lanes of [false, true]) {
-    for (const narrow of [false, true]) {
-      const f = setup({ lanes, narrow });
-      const opening = f.request("agenda");
-      await f.advance(1000);
-      await opening;
-      const closing = f.request("calendar");
-      await f.advance(1000);
-      assert.equal(f.visible(), false);
-      assert(f.agenda.every((node) => node.hidden));
-      const entries = f.tracks.filter(
-        ({ node, at }) => at === 1000 && f.attendanceContent.includes(node),
-      );
-      assert.equal(entries.length, f.attendanceContent.length);
-      for (const { frames, options } of entries) {
-        assert.deepEqual(
-          Array.from(frames, ({ opacity }) => opacity),
-          [0, 1],
-        );
-        assert(frames.every((frame) => frame.transform === undefined));
-        assert.equal(options.delay, 0);
-        assert.equal(options.duration, 300);
-        assert.equal(options.fill, "both");
-      }
-      assert(!f.tracks.some(({ node }) => node === f.calendar));
-      const exits = f.tracks.filter(({ node }) =>
-        node.classList.contains("agenda-content-outgoing"),
-      );
-      assert.equal(exits.length, f.agenda.length);
-      for (const { node, at, frames, options } of exits) {
-        assert.equal(at, 1000, "Agenda exit starts with the mode switch");
-        assert.deepEqual(
-          Array.from(frames, ({ opacity, transform }) => [opacity, transform]),
-          [
-            [1, "none"],
-            [0, "none"],
-          ],
-        );
-        assert.equal(options.duration, 200);
-        assert.equal(node.style.display, "flex");
-        assert.equal(node.scrollTop, 17);
-        assert.equal(node.inert, true);
-        assert.equal(node.getAttribute("aria-hidden"), "true");
-        assert.equal(f.calendar.contains(node), true);
-      }
-      await f.advance(1199);
-      assert(exits.every(({ node }) => f.calendar.contains(node)));
-      await f.advance(1200);
-      assert(exits.every(({ node }) => !f.calendar.contains(node)));
-      await f.advance(2000);
-      await closing;
-      assert.equal(f.calendar.inert, false);
-
-      const reopening = f.request("agenda");
-      await f.advance(3000);
-      await reopening;
-      const interrupted = f.request("calendar");
-      await f.advance(3025);
-      const interruptedExits = f.tracks.filter(
-        ({ node, at }) =>
-          at === 3000 && node.classList.contains("agenda-content-outgoing"),
-      );
-      assert.equal(interruptedExits.length, f.agenda.length);
-      const reversal = f.request("agenda");
-      await f.advance(3025);
-      assert(interruptedExits.every(({ node }) => !f.calendar.contains(node)));
-      await f.advance(4500);
-      await Promise.all([interrupted, reversal]);
-      assert.equal(f.visible(), true);
-      assert.equal(f.calendar.inert, false);
-      assert(f.effects.every(({ done }) => done));
-    }
-  }
 }
 
 function verifyBootWarmup() {
@@ -1040,7 +1200,6 @@ function verifyRetainedMonthCards() {
     showWorkdaySwitch() {},
     workdaySwitch: new f.Node("button"),
     workdaysOnly: false,
-    showAllForMode: false,
     weekDates: () => dates,
     dayCards() {
       scans++;
@@ -1175,15 +1334,12 @@ function verifyMonthLayout() {
     "Retained weekly lanes skip geometry on return",
   );
   layout.invalidateMonth();
-  const cardRects = new Map(
-    cards.map((card) => [card, card.getBoundingClientRect()]),
-  );
-  for (const card of cards)
-    card.getBoundingClientRect = () =>
-      assert.fail("Use the captured target ribbon bounds");
-  assert(Array.from(layout.renderRows({ cardRects, staged: true })).length > 0);
-  assert(styleReads > reads, "Layout invalidation remeasures the frame");
-
+  layout.render();
+  assert(styleReads > reads);
+  state.active = false;
+  state.weeks = 1;
+  layout.render();
+  assert.equal(calendar.querySelector(".agenda-week-layers"), null);
   let heightReads = 0;
   const more = new f.Node("button");
   more.hidden = true;

@@ -41,13 +41,32 @@ WorkTimeApp.ui.createAgendaDrag = function ({
       (node) => getComputedStyle(node).display !== "none",
     );
   const dateOf = (card) => card.dataset.date || card.dataset.previewDate;
-  const segmentsFor = (items, dates) =>
-    rules.segments(
-      items.filter((item) =>
-        dates.some((date) => rules.overlaps(item, date, date)),
-      ),
-      dates,
-    );
+  // Lane numbers for the original events stay fixed throughout a resize.
+  // Index only actual visible dates, including weeks with hidden weekdays.
+  function resizeRows(current, rows) {
+    const { items, dateItems } = getState();
+    const weeks = rows.map((row) => row.map(dateOf));
+    const key = weeks.map((dates) => dates.join(",")).join("|");
+    const cached = current.rowIndex;
+    if (
+      cached?.items === items &&
+      cached.dateItems === dateItems &&
+      cached.count === items.length &&
+      cached.key === key
+    )
+      return cached.entries;
+    const dates = weeks.flat();
+    const byDate =
+      dateItems && dates.every((date) => dateItems.has(date))
+        ? dateItems
+        : rules.forDates(items, dates);
+    const entries = weeks.map((dates) => {
+      const unique = new Set(dates.flatMap((date) => byDate.get(date)));
+      return rules.segments([...unique], dates);
+    });
+    current.rowIndex = { items, dateItems, count: items.length, key, entries };
+    return entries;
+  }
   const visibleRows = (visible) => {
     if (calendar.classList.contains("agenda-week-view")) {
       const groups = new Map();
@@ -69,8 +88,8 @@ WorkTimeApp.ui.createAgendaDrag = function ({
         x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
       );
     });
-  function gridAt(x, y) {
-    const cells = cards().map((node) => ({
+  function gridAt(x, y, visible) {
+    const cells = visible.map((node) => ({
       node,
       rect: node.getBoundingClientRect(),
     }));
@@ -189,7 +208,12 @@ WorkTimeApp.ui.createAgendaDrag = function ({
     retiring.clear();
   }
   function fresh(current) {
-    const latest = getState().items.find((item) => item.id === current.item.id);
+    const items = getState().items;
+    if (items[current.itemIndex]?.id !== current.item.id)
+      current.itemIndex = items.findIndex(
+        (item) => item.id === current.item.id,
+      );
+    const latest = items[current.itemIndex];
     return latest && signature(latest) === current.signature;
   }
   function refresh() {
@@ -242,6 +266,10 @@ WorkTimeApp.ui.createAgendaDrag = function ({
     ghost.setAttribute("aria-hidden", "true");
     ghost.removeAttribute("hidden");
     ghost.style.cssText = "";
+    ghost.style.setProperty(
+      "--agenda-chip-tone",
+      current.source.style.getPropertyValue("--agenda-chip-tone"),
+    );
     Object.assign(ghost.style, {
       position: "fixed",
       width: current.origin.width + "px",
@@ -594,7 +622,8 @@ WorkTimeApp.ui.createAgendaDrag = function ({
   }
   function arrangePreviewRows(current, visible, candidate, startTime) {
     const groups = [];
-    const items = getState().items;
+    const rows = visibleRows(visible);
+    const indexed = resizeRows(current, rows);
     current.previewPeers ||= new Map();
     current.previewHeights ||= new Map();
     current.previewSlots ||= new Map();
@@ -604,10 +633,10 @@ WorkTimeApp.ui.createAgendaDrag = function ({
         lane,
       ]),
     );
-    for (const row of visibleRows(visible)) {
+    for (const [index, row] of rows.entries()) {
       const dates = row.map(dateOf);
       const lane = lanes.get(dates[0]);
-      const entries = segmentsFor(items, dates);
+      let entries = indexed[index];
       const nodes = lane
         ? [...lane.querySelectorAll(".agenda-chip")]
         : row.flatMap((card) =>
@@ -634,8 +663,10 @@ WorkTimeApp.ui.createAgendaDrag = function ({
               tops.indexOf(parseFloat(node.style.top) || 0),
             ]),
         );
-        for (const entry of entries)
-          entry.lane = painted.get(entry.item.id) ?? tops.length + entry.lane;
+        entries = entries.map((entry) => ({
+          ...entry,
+          lane: painted.get(entry.item.id) ?? tops.length + entry.lane,
+        }));
       }
       const source = entries.find((entry) => entry.item.id === current.item.id);
       const remaining = entries.filter(
@@ -882,8 +913,7 @@ WorkTimeApp.ui.createAgendaDrag = function ({
     }
     return results;
   }
-  function previewResize(current, snap = false) {
-    const visible = cards();
+  function previewResize(current, snap = false, visible = cards()) {
     const geometry = [];
     const candidate = current.candidate || current.previewCandidate;
     const startTime = document.timeline.currentTime;
@@ -1160,21 +1190,25 @@ WorkTimeApp.ui.createAgendaDrag = function ({
     return Promise.all(animations);
   }
   function resizeReorders(current) {
-    const items = getState().items;
-    const next = items.map((item) =>
-      item.id === current.item.id ? current.candidate : item,
-    );
-    const visible = cards();
-    for (const row of visibleRows(visible)) {
+    const rows = visibleRows(cards());
+    const indexed = resizeRows(current, rows);
+    for (const [index, row] of rows.entries()) {
       const dates = row.map(dateOf);
       const previous = new Map(
-        segmentsFor(items, dates).map(({ item, lane }) => [item.id, lane]),
+        indexed[index].map(({ item, lane }) => [item.id, lane]),
       );
+      const next = indexed[index]
+        .map(({ item }) => item)
+        .filter((item) => item.id !== current.item.id);
+      if (dates.some((date) => rules.overlaps(current.candidate, date, date)))
+        next.push(current.candidate);
       if (
-        segmentsFor(next, dates).some(
-          ({ item, lane }) =>
-            previous.has(item.id) && previous.get(item.id) !== lane,
-        )
+        rules
+          .segments(next, dates)
+          .some(
+            ({ item, lane }) =>
+              previous.has(item.id) && previous.get(item.id) !== lane,
+          )
       )
         return true;
     }
@@ -1306,12 +1340,13 @@ WorkTimeApp.ui.createAgendaDrag = function ({
     refresh();
     if (session !== current) return;
     current.pointerX = event.clientX;
+    const visible = cards();
+    const card = gridAt(event.clientX, event.clientY, visible);
     if (current.operation !== "resizeEnd")
       Object.assign(current.ghost.style, {
         left: event.clientX - current.offsetX + "px",
         top: event.clientY - current.offsetY + "px",
       });
-    const card = gridAt(event.clientX, event.clientY);
     if (current.operation !== "resizeEnd") clearDropMarks();
     current.target = card ? dateOf(card) : null;
     // Keep a saturated one-day preview at the left limit rather than toggling
@@ -1341,7 +1376,7 @@ WorkTimeApp.ui.createAgendaDrag = function ({
       current.previewCandidate = current.candidate;
       if (current.operation !== "resizeEnd") {
         card.classList.add("agenda-drop-target");
-        for (const node of cards())
+        for (const node of visible)
           if (rules.overlaps(current.candidate, dateOf(node), dateOf(node)))
             node.classList.add("agenda-drop-range");
       }
@@ -1352,7 +1387,8 @@ WorkTimeApp.ui.createAgendaDrag = function ({
           ? " — " + WorkTimeApp.i18n.date(current.candidate.endDate)
           : "");
     } else current.hint.textContent = message("dragInvalid");
-    if (current.operation === "resizeEnd") previewResize(current);
+    if (current.operation === "resizeEnd")
+      previewResize(current, false, visible);
     current.ghost.classList.toggle("is-invalid", !current.candidate);
     const hintWidth = current.hint.getBoundingClientRect().width;
     Object.assign(current.hint.style, {
@@ -1389,9 +1425,10 @@ WorkTimeApp.ui.createAgendaDrag = function ({
       const source = event.target.closest(".agenda-chip[data-agenda-edit]");
       const state = getState();
       if (!source || !state.active || state.busy || state.readOnly) return;
-      const item = state.items.find(
+      const itemIndex = state.items.findIndex(
         (entry) => entry.id === source.dataset.agendaEdit,
       );
+      const item = state.items[itemIndex];
       if (!item) return;
       const resizing = !!event.target.closest('[data-agenda-resize="end"]');
       if (
@@ -1436,6 +1473,7 @@ WorkTimeApp.ui.createAgendaDrag = function ({
         operation: resizing ? "resizeEnd" : "move",
         source,
         item,
+        itemIndex,
         signature: signature(item),
         anchor: resizing ? rules.lastDate(item) : dateOf(card),
         pointer: event.pointerId,
@@ -1622,7 +1660,11 @@ WorkTimeApp.ui.createAgendaDrag = function ({
   });
   return {
     cancel,
-    refresh,
+    refresh() {
+      // The calendar can reconcile edits into the same array.
+      if (session) session.rowIndex = null;
+      refresh();
+    },
     get active() {
       return !!session?.started;
     },

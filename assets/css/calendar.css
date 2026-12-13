@@ -3408,6 +3408,17 @@ body #monthTitle[aria-disabled="true"] {
   contain: layout paint;
   pointer-events: none;
 }
+.calendar-month-column > .calendar-navigation-copy > .day {
+  position: absolute;
+  right: auto;
+  bottom: auto;
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  box-sizing: border-box;
+}
 .calendar-navigation-columns > #calendar {
   will-change: opacity;
 }

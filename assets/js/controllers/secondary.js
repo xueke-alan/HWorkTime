@@ -8,12 +8,17 @@ WorkTimeApp.ui.secondaryControllers = (() => {
     closed = false;
   let sequence = 0;
   let pending = null,
+    noticeTimer = null,
     notice = null,
     origin = null;
   let completedAt = null,
     startedAt = null;
   const loaded = (names) => names.every((name) => records.get(name)?.value);
   function clearNotice() {
+    if (noticeTimer !== null) {
+      window.clearTimeout(noticeTimer);
+      noticeTimer = null;
+    }
     origin?.removeAttribute("aria-busy");
     origin = null;
     notice?.remove();
@@ -130,7 +135,11 @@ WorkTimeApp.ui.secondaryControllers = (() => {
       return;
     }
     pending = entry;
-    showNotice(entry);
+    if (names.includes("settings")) {
+      origin = entry.origin;
+      origin?.setAttribute("aria-busy", "true");
+      noticeTimer = window.setTimeout(() => showNotice(entry), 300);
+    } else showNotice(entry);
     void fulfill(entry);
   }
   async function warm(name, signal) {

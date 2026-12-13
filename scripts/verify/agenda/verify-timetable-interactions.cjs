@@ -194,10 +194,11 @@ async function gestures() {
     },
     dispose() {},
   });
+  let active = true;
   const api = app.ui.createAgendaTimetable({
     calendar,
     getState: () => ({
-      active: true,
+      active,
       weeks: 1,
       items,
       get schedules() {
@@ -393,6 +394,19 @@ async function gestures() {
     null,
   );
   assert(!document.body.classList.contains("agenda-timetable-resizing"));
+  active = false;
+  api.render();
+  assert.equal(calendar.querySelector(".agenda-timetable"), null);
+  active = true;
+  api.render({ animate: false });
+  api.render();
+  assert(!calendar.querySelector(".agenda-timetable.has-divider-motion"));
+  assert(calendar.querySelector(".timetable-scroll"));
+  active = false;
+  api.render();
+  active = true;
+  api.render();
+  assert(calendar.querySelector(".agenda-timetable.has-divider-motion"));
   api.dispose();
   assert.equal(frames.size, 0);
 }

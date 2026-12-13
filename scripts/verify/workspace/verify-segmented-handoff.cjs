@@ -141,6 +141,13 @@ const travel = declarations(
   ".toolbar-segmented.ant-segmented .ant-segmented-thumb-motion-appear-active",
 );
 assert.equal(travel.transition, "none", "No independent transition end events");
+assert.equal(
+  declarations(
+    ".toolbar-segmented--interruptible.toolbar-segmented.ant-segmented .ant-segmented-thumb-motion-appear-active",
+  )["animation-name"],
+  "workspace-view-slide",
+  "Interruptible controls resume at the visible thumb position",
+);
 assert.match(
   travel.animation,
   /^toolbar-segmented-slide (?:300ms|\.3s) var\(--motion-ease\) both$/,

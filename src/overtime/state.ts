@@ -28,9 +28,7 @@ function syncCalendar(context: ApplicationContext | null) {
     toolbarLocks.clear();
   }
   const calendar = document.getElementById("calendar");
-  if (calendar)
-    calendar.inert =
-      !!context || calendar.dataset?.agendaMonthSwitch === "true";
+  if (calendar) calendar.inert = !!context;
   calendar?.classList.toggle("is-overtime-applying", !!context);
   const sourceDate = context?.defaults.averageSourceDate;
   const sourceCard = sourceDate

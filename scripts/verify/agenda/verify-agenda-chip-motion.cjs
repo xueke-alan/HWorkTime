@@ -153,6 +153,7 @@ const finish = factory.body.body.find(
   (node) => node.id?.name === "finishWeekTransition",
 );
 Object.assign(f.context, {
+  calendar,
   weekTransition: transition,
   timetable: { render() {}, setContentHidden() {} },
   agendaLayout: { settleText() {}, render() {} },

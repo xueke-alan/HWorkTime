@@ -270,7 +270,13 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
       );
     });
     // The average's separator belongs to its departing drawing as well.
-    for (const pseudo of batchMarker ? [] : ["::before", "::after"]) {
+    // Of the batch fields only the average draws a pseudo-element.
+    const pseudos = !batch
+      ? ["::before", "::after"]
+      : field.matches(".day-average")
+        ? ["::before"]
+        : [];
+    for (const pseudo of pseudos) {
       const computed = getComputedStyle(field, pseudo);
       if (["none", "normal", undefined].includes(computed.content)) continue;
       const layer = document.createElement("span");
@@ -330,9 +336,12 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
       const card = date && calendarNodes.get("DIV:" + date)?.element;
       if (!card) continue;
       let cardBounds;
+      const parentOpacity = new Map();
       for (const selector of selectors) {
         const field = card.querySelector(selector);
-        const old = (oldCards.get(date) || card).querySelector(selector);
+        const old = oldCards.has(date)
+          ? oldCards.get(date).querySelector(selector)
+          : field;
         const next = candidate.querySelector(selector);
         if (old?.innerHTML === next?.innerHTML) continue;
         let outgoing;
@@ -343,8 +352,11 @@ WorkTimeApp.ui.createCalendarRenderer = function ({
             let part = field.parentElement;
             part !== card;
             part = part.parentElement
-          )
-            opacity *= Number(getComputedStyle(part).opacity);
+          ) {
+            if (!parentOpacity.has(part))
+              parentOpacity.set(part, Number(getComputedStyle(part).opacity));
+            opacity *= parentOpacity.get(part);
+          }
           if (opacity > 0) {
             cardBounds ??= card.getBoundingClientRect();
             outgoing = dataSnapshot(card, field, {

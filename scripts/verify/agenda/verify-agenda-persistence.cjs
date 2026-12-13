@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const acorn = require("acorn");
+const postcss = require("postcss");
 const { JSDOM } = require("jsdom");
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
@@ -77,13 +78,23 @@ function verifyDayList() {
         if (name === "react" || name === "react/jsx-runtime")
           return require(name);
         if (name === "react-dom") return { createPortal: () => null };
-        if (name === "antd/es/button")
-          return {
-            default: ({ children, id }) =>
-              React.createElement("button", { id }, children),
-          };
-        if (name === "antd/es/input")
-          return { default: { TextArea: "textarea" } };
+        if (name.startsWith("antd/es/"))
+          return require(name.replace("antd/es/", "antd/lib/"));
+        if (name === "../components/Select")
+          return component("components/Select.tsx");
+        if (name === "../components/NumberInput")
+          return component("components/NumberInput.tsx");
+        if (name === "../tabler-icons") return component("tabler-icons.tsx");
+        if (name === "../workspace/ToolbarSegmented")
+          return component("workspace/ToolbarSegmented.tsx");
+        if (
+          name === "./select-model" ||
+          name === "./number-input-model" ||
+          name === "./field-paint"
+        )
+          return component("components/" + name.slice(2) + ".ts");
+        if (name === "./AgendaProperties")
+          return component("agenda/AgendaProperties.tsx");
         if (name === "../SidebarLayout") return { SidebarHeader: "header" };
         if (name === "../ApplicationTheme") return { useLanguage() {} };
         return {};
@@ -92,11 +103,37 @@ function verifyDayList() {
     return exports;
   }
   const frame = component("workspace/views/AgendaDayFrame.tsx").default;
-  const { AgendaList } = component("agenda/AgendaLists.tsx");
+  const { AgendaList, AgendaToolbar } = component("agenda/AgendaLists.tsx");
   const { AgendaEditor } = component("agenda/AgendaEditor.tsx");
   document.body.innerHTML = renderToStaticMarkup(React.createElement(frame));
+  // The 20px heading and the 36px back button must share a center line,
+  // including when the draft notice appears. Check the shipped CSS too.
+  document.body.className = "agenda-editor";
+  const bar = $("agendaBack").parentElement;
+  assert.equal($("agendaFormTitle").parentElement, bar);
+  assert.equal($("agendaDraft").parentElement, bar);
+  const styles = postcss.parse(
+    read((published ? "_site/" : "") + "assets/css/agenda-view.css"),
+  );
+  const layout = {};
+  styles.walkRules((rule) => {
+    if (
+      rule.selector.includes(".agenda-day-toolbar") &&
+      bar.matches(rule.selector)
+    )
+      rule.walkDecls((decl) => {
+        layout[decl.prop] = decl.value;
+      });
+  });
+  assert.equal(layout.display, "flex");
+  assert.equal(layout["align-items"], "center");
   let paints = 0;
   app.ui.workspaceViews = {
+    AgendaToolbar(host, props) {
+      host.innerHTML = renderToStaticMarkup(
+        React.createElement(AgendaToolbar, props),
+      );
+    },
     AgendaList(host, props) {
       paints++;
       host.innerHTML = renderToStaticMarkup(
@@ -158,6 +195,8 @@ function verifyDayList() {
   const closed = entries.slice(2);
   list.render(day, closed, false);
   assert.match($("agendaList").textContent, /pendingEmpty/);
+  assert($("agendaList").querySelector('[data-agenda-filter="all"]'));
+  assert(!$("agendaList").querySelector("[data-agenda-start]"));
   list.reveal("2");
   assert.deepEqual(
     ids(),
@@ -166,19 +205,92 @@ function verifyDayList() {
   );
   list.filter(true);
   list.render("2026-12-13", entries, false);
-  assert.equal(
-    document.querySelector('[data-agenda-filter][aria-pressed="true"]').dataset
-      .agendaFilter,
-    "all",
+  const modes = $("agendaListActions").querySelectorAll(
+    '.toolbar-segmented input[type="radio"]',
   );
+  assert.equal(modes.length, 2);
+  assert(modes[0].checked);
   assert.equal(ids().length, 4);
+  const multi = document.querySelector('[data-agenda-tool="multi"]');
+  assert(!multi.disabled);
+  assert.equal(multi.getAttribute("aria-label"), "agenda.multi");
+  list.render("2026-12-03", [], false);
+  assert(!document.querySelector('[data-agenda-tool="multi"]'));
+  assert($("agendaList").querySelector(".notification-empty-icon"));
+  assert($("agendaCreate").contains($("agendaNew")));
+  assert(!$("agendaCreate").hidden);
+  const noMatches = renderToStaticMarkup(
+    React.createElement(AgendaList, { items: [], searching: true }),
+  );
+  assert.match(noMatches, /agenda.noMatches/);
+  assert.doesNotMatch(noMatches, /data-agenda-start/);
   $("agendaFields").innerHTML = renderToStaticMarkup(
     React.createElement(AgendaEditor, {
-      draft: entries[1],
+      draft: {
+        ...entries[1],
+        category: "Team",
+        color: "#4080aa",
+        priority: "high",
+        scope: "all",
+        repeat: {
+          mode: "weekly",
+          days: [1, 3],
+          interval: 2,
+          count: 8,
+          until: "",
+        },
+      },
+      categories: () => [["Team", "#4080aa"]],
+      series: () => true,
+      startDate: () => day,
       view: {},
       change() {},
     }),
   );
+  assert.equal(
+    $("agendaFields").querySelector('input[type="color"]').value,
+    "#4080aa",
+  );
+  assert.equal(
+    $("agendaFields").querySelectorAll(
+      '.agenda-repeat-days [aria-pressed="true"]',
+    ).length,
+    2,
+  );
+  assert.equal($("agendaFields").querySelectorAll(".hw-combobox").length, 4);
+  assert(
+    $("agendaFields")
+      .querySelector('[aria-label="agenda.scope"]')
+      .textContent.includes("agenda.seriesAll"),
+  );
+  assert(!$("agendaFields").querySelector("select"));
+  const { AgendaTools } = component("agenda/AgendaTools.tsx");
+  $("agendaTools").innerHTML = renderToStaticMarkup(
+    React.createElement(AgendaTools, {
+      search: {
+        text: "review",
+        from: "",
+        to: "",
+        category: "Team",
+        priority: "high",
+        status: "pending",
+      },
+      action: { kind: "move", date: day },
+      categories: [["Team", "#4080aa"]],
+      matches: 20,
+      selected: 2,
+    }),
+  );
+  assert.equal($("agendaQuery").value, "review");
+  const filters = $("agendaTools").querySelector("details");
+  assert(!filters.open);
+  assert.equal(
+    filters.querySelector("summary .agenda-filter-count").textContent,
+    "3",
+  );
+  assert.equal(filters.querySelectorAll('[role="combobox"], input').length, 5);
+  assert.equal($("agendaTools").querySelector("fieldset input").value, day);
+  assert.equal($("agendaTools").querySelector(".agenda-apply").disabled, false);
   const status = $("agendaItemStatus");
   assert.equal(status.querySelectorAll('input[type="radio"]').length, 4);
   assert.equal(status.querySelector(":checked").value, "in-progress");
@@ -231,7 +343,8 @@ async function verifyEditor() {
     <button id="menu">Menu</button>
     <section id="pane">
       <button id="agendaNew">New</button><button id="agendaBack">Back</button>
-      <div id="agendaList"><button id="opener" data-agenda-edit="item">Edit</button></div>
+      <div id="agendaList"><button id="opener" data-agenda-edit="item">Edit</button>
+      </div>
       <h2 id="agendaFormTitle"></h2><p id="agendaDraft"></p>
       <div class="agenda-editor-body"><form id="agendaForm"><fieldset id="agendaFields"></fieldset></form></div>
       <div class="agenda-actions"></div><p id="agendaError"></p><p id="agendaStatus"></p>
@@ -310,6 +423,7 @@ async function verifyEditor() {
     calendar: $("calendar"),
     render,
     actions: { render },
+    weekView: 0,
     application: {
       saveAgenda(item) {
         const write = Promise.withResolvers();
@@ -336,6 +450,7 @@ async function verifyEditor() {
         .filter(({ id }) =>
           [
             "changeSidebar",
+            "click",
             "perform",
             "submitAgendaForm",
             "waitForAgendaWrite",
@@ -348,7 +463,7 @@ async function verifyEditor() {
           node.declarations?.some(({ id }) => id.name === "memo"),
         )
         .map(({ start, end }) => agendaSource.slice(start, end)),
-      "({ changeSidebar, submitAgendaForm, prepareAgendaArchive, memo, isBusy: () => busy });",
+      "({ changeSidebar, click, submitAgendaForm, prepareAgendaArchive, memo, isBusy: () => busy });",
     ].join("\n"),
     context,
   );
@@ -479,7 +594,9 @@ async function verifyEditor() {
   await flush();
   assert.equal(document.activeElement, $("agendaNew"));
 
-  await open();
+  await controller.click({ target: $("agendaNew") });
+  assert(form.values().allDay);
+  assert.equal(form.values().start, "");
   updateDraft({ title: "Saved draft" });
   $("agendaForm").dispatchEvent(
     new window.Event("submit", { cancelable: true }),

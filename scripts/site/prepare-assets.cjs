@@ -480,7 +480,6 @@ async function prepareAssets({ check = false } = {}) {
       "agenda-chip-motion",
       "agenda-view-rules",
       "agenda-drawer",
-      "agenda-month-mode",
       "agenda-editor",
       "agenda-memo",
       "agenda",

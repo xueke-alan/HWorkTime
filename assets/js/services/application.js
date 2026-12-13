@@ -473,6 +473,27 @@ const WorkTimeServiceApplication = (() => {
           timeTemplates: state.timeTemplates.filter((item) => item.id !== id),
         });
       },
+      // All occurrences and bulk actions share one atomic persistence operation.
+      changeAgenda({ upsert = [], remove = [], restore = false }) {
+        const items = state.agenda || [];
+        const changes = new Map(
+          WorkTimeApp.domain.agenda
+            .validateItems(upsert)
+            .map((item) => [item.id, item]),
+        );
+        const deleted = new Set(remove);
+        const agenda = [];
+        for (const item of items) {
+          const next = changes.get(item.id);
+          if (next) {
+            if (restore) throw Error("Agenda identity already exists");
+            agenda.push(next);
+            changes.delete(item.id);
+          } else if (!deleted.has(item.id)) agenda.push(item);
+        }
+        agenda.push(...changes.values());
+        return commit({ ...state, agenda }, { atomic: true });
+      },
       saveAgenda(item, { ifMissing = false } = {}) {
         const clean = WorkTimeApp.domain.agenda.validate(item);
         const items = state.agenda || [];

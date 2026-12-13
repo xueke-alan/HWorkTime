@@ -808,9 +808,24 @@ for (const count of [28, 29, 30, 31]) {
   );
   const started = now;
   renderer.runMotion();
+  let markWrites = 0;
+  for (const mark of marks) {
+    const set = mark.setAttribute;
+    mark.setAttribute = function (name, value) {
+      markWrites++;
+      return set.call(this, name, value);
+    };
+  }
   for (const elapsed of [110, 220, 400, 450, 700, 701, 1099, 1100]) {
     now = started + elapsed;
+    markWrites = 0;
     frame(now);
+    if (elapsed >= 450 && elapsed < 1100)
+      assert.equal(
+        markWrites,
+        0,
+        "Fading in must not rewrite connector geometry",
+      );
     if (elapsed === 110)
       assert.equal(
         marks[0].style.opacity,

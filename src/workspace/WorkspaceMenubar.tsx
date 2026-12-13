@@ -231,6 +231,7 @@ export default function WorkspaceMenubar() {
           <ToolbarSegmented<WorkspaceView | "">
             controlRef={viewControl}
             className="workspace-views"
+            interruptible
             aria-label={t("workspace.views")}
             value={current}
             getValue={currentWorkspaceView}

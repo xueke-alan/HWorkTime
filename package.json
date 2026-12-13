@@ -1,10 +1,11 @@
 {
   "name": "hworktime",
-  "version": "4.69.0",
+  "version": "4.70.0",
   "private": true,
   "description": "HWorkTime on GitHub Pages",
   "scripts": {
     "start": "pnpm run prepare:site && pnpm run preview:site",
+    "check:agenda:planning": "node scripts/verify/agenda/verify-agenda-planning.cjs && node scripts/verify/agenda/verify-agenda-persistence.cjs",
     "check:app-bridge": "node scripts/verify/workspace/verify-app-bridge.cjs",
     "check:summary-pet": "node scripts/verify/workspace/verify-summary-pet.cjs",
     "check:top-pets": "node scripts/verify/workspace/verify-top-pets.cjs",
@@ -69,7 +70,7 @@
     "check:selection": "node scripts/verify/workspace/verify-view-selection.cjs && node scripts/verify/workspace/verify-segmented-handoff.cjs",
     "check:imports": "node scripts/verify/workspace/verify-oa-clipboard-entry.cjs && node scripts/verify/workspace/verify-import-month-merge.cjs && node scripts/verify/workspace/verify-history-first-load.cjs && node scripts/verify/workspace/verify-sidebar-row-motion.cjs && node scripts/verify/workspace/verify-sidebar-scrollbars.cjs",
     "check:overtime": "node scripts/verify/workspace/verify-overtime-application.cjs && node scripts/verify/startup/verify-ocr-prefetch.cjs",
-    "check:month": "node scripts/verify/calendar/verify-month-content-motion.cjs && node scripts/verify/calendar/verify-attendance-data-reveal.cjs && node scripts/verify/agenda/verify-agenda-view-rules.cjs && node scripts/verify/agenda/verify-agenda-month-mode.cjs && node scripts/verify/agenda/verify-agenda-persistence.cjs",
+    "check:month": "node scripts/verify/calendar/verify-month-content-motion.cjs && node scripts/verify/calendar/verify-attendance-data-reveal.cjs && node scripts/verify/agenda/verify-agenda-view-rules.cjs && node scripts/verify/agenda/verify-agenda-month-mode.cjs && node scripts/verify/agenda/verify-agenda-chip-motion.cjs && node scripts/verify/agenda/verify-agenda-drag-index.cjs && pnpm run check:agenda:planning",
     "check:markers": "node scripts/verify/calendar/verify-calendar-events.cjs && node scripts/verify/calendar/verify-calendar-marker-hints.cjs",
     "check:year": "node scripts/verify/performance/verify-year-switch.cjs && node scripts/verify/performance/verify-year-transition.cjs && node scripts/verify/performance/verify-year-page.cjs",
     "check:year:browser": "node scripts/verify/performance/verify-attendance-browser.cjs _site",

@@ -354,6 +354,20 @@ function verifyArtifacts() {
     );
   }
   const workspaceHtml = read("index.html");
+  for (const [view, entry] of [
+    ["agenda", "src/agenda/workspace-view.ts"],
+    ["agenda-editor", "src/agenda/mount.ts"],
+  ]) {
+    const styles = viteEntryCss(vite, entry)
+      .filter((file) => !workspaceCss.includes(file))
+      .map((file) => "workspace/" + file);
+    assert(styles.some((file) => read(file).includes(".hw-combobox-trigger")));
+    assert(styles.every((file) => defaultPaths.has(file)));
+    const meta = workspaceHtml.match(
+      new RegExp(`<meta name="file-style-${view}" content="([^"]+)">`),
+    );
+    assert.deepEqual(meta?.[1].split(" "), styles, view + " offline controls");
+  }
   const settingsStyles = viteEntryCss(vite, "src/workspace/SettingsPane.tsx")
     .filter((file) => !workspaceCss.includes(file))
     .map((file) => "workspace/" + file);
@@ -427,6 +441,8 @@ function verifyArtifacts() {
   for (const [view, name] of [
     ["settings", "date-input"],
     ["settings", "select"],
+    ["agenda", "select"],
+    ["agenda-editor", "select"],
     ["zoo-ranch", "select"],
     ["game-session", "level-picker"],
   ]) {

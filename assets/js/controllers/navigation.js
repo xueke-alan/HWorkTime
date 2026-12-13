@@ -11,6 +11,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
   let todayAttention = null,
     todayAttentionTimer = null,
     pageTransition = null,
+    workspaceRecovery = null,
     attendanceTransition = null,
     attendanceRequest = null,
     attendanceQueueTask = null,
@@ -91,11 +92,22 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     todayAttention = null;
   }
 
-  function commitPageTransition(transition) {
+  function commitPageTransition(transition, renderSidebar) {
     if (transition.committed) return;
     transition.committed = true;
     transition.update();
-    actions.render();
+    actions.render(
+      transition.workspaceMode
+        ? {
+            renderSidebar,
+            workspaceSwitch: true,
+            animateCalendarContent: false,
+            reuseCalendarSurface: transition.reuseCalendarSurface,
+          }
+        : renderSidebar
+          ? { renderSidebar }
+          : undefined,
+    );
     if (transition.sidebarTransition) actions.closeImport();
     transition.afterRender?.();
     // Page transitions own the entire content surface; suppress nested reveals.
@@ -117,8 +129,12 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     if (!transition) return;
     pageTransition = null;
     for (const animation of transition.animations) animation.cancel();
+    transition.arrive?.(settle || transition.committed);
     try {
-      if (settle) commitPageTransition(transition);
+      if (settle) {
+        commitPageTransition(transition);
+        transition.paintSidebar?.();
+      }
     } finally {
       for (const [element, inert] of transition.elements) element.inert = inert;
       if (settle) transition.onComplete?.();
@@ -470,6 +486,9 @@ WorkTimeApp.ui.createNavigationController = function (options) {
 
   async function transitionPage({
     direction,
+    workspaceMode,
+    reuseCalendarSurface = false,
+    startSidebars,
     update,
     afterRender,
     onComplete,
@@ -488,8 +507,24 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     discardAttendanceRequests();
     stopAttendanceTransition();
     const painted = new Map();
+    if (workspaceRecovery) {
+      for (const [element, effect] of workspaceRecovery) {
+        const { opacity, transform } = window.getComputedStyle(element);
+        painted.set(element, { opacity, transform });
+        effect.cancel();
+      }
+      workspaceRecovery = null;
+    }
+    const destination =
+      workspaceMode &&
+      (rightPage === "agendaDayDetails"
+        ? "agenda"
+        : rightPage === "dayEditor"
+          ? "calendar"
+          : "analysis");
     if (pageTransition) {
-      for (const element of pageTransition.elements.keys()) {
+      for (const element of pageTransition.surfaces ??
+        pageTransition.elements.keys()) {
         const { opacity, transform } = window.getComputedStyle(element);
         painted.set(element, { opacity, transform });
       }
@@ -507,9 +542,15 @@ WorkTimeApp.ui.createNavigationController = function (options) {
       committed: false,
       animations: [],
       elements: new Map(),
+      workspaceMode,
+      reuseCalendarSurface,
+      startSidebars,
+      destination,
       sidebarTransition: sidebarTransition || model.yearMode,
     };
     pageTransition = transition;
+    if (workspaceMode && !document.hidden)
+      return animateWorkspacePage(transition, painted, rightPage);
     const play = (entering, startTime = document.timeline?.currentTime) => {
       if (entering)
         for (const animation of transition.animations) animation.cancel();
@@ -587,13 +628,174 @@ WorkTimeApp.ui.createNavigationController = function (options) {
         stopPageTransition(transition.committed);
     }
   }
+  async function animateWorkspacePage(transition, painted, rightPage) {
+    const timing = calendarMotion.workspace;
+    const { direction, workspaceMode } = transition;
+    const toAnalysis = rightPage === "analysisSidebar";
+    const month = $("monthPage"),
+      analysis = $("analysisPage");
+    const from =
+      workspaceMode === "analysis"
+        ? analysis
+        : workspaceMode === "year"
+          ? $("yearPage")
+          : month;
+    const to = toAnalysis ? analysis : month;
+    const footer = $("calendarFoot");
+    const rest = { opacity: 1, transform: "none" };
+    const hidden = (sign) => ({
+      opacity: 0,
+      transform: `translateX(${sign * direction * timing.distance}px)`,
+    });
+    const outgoingFooter =
+      workspaceMode === "year" ? [footer, $("yearLegend")] : [footer];
+    transition.surfaces = [from, ...outgoingFooter];
+    if ($("panelContent").contains?.(document.activeElement))
+      WorkTimeApp.ui.workspaceViews.focusMenu();
+    for (const node of [$("panelContent"), footer]) {
+      transition.elements.set(node, node.inert);
+      node.inert = true;
+    }
+    const startTime = document.timeline?.currentTime;
+    const play = (node, frames, duration, easing, at) => {
+      const effect = animationCompat.animateHeld(
+        node,
+        frames,
+        { duration, easing, fill: "both" },
+        at,
+      );
+      transition.animations.push(effect);
+      return effect;
+    };
+    const valid = () => pageTransition === transition;
+    try {
+      const leaving = play(
+        from,
+        [painted.get(from) ?? rest, hidden(-1)],
+        timing.leave,
+        timing.exitEase,
+        startTime,
+      );
+      const fading = outgoingFooter.map((node) =>
+        play(
+          node,
+          [{ opacity: painted.get(node)?.opacity ?? 1 }, { opacity: 0 }],
+          timing.leave,
+          timing.exitEase,
+          startTime,
+        ),
+      );
+      let drawerReady;
+      if (transition.startSidebars) {
+        const handoff = new Promise((resolve) => {
+          transition.arrive = resolve;
+        });
+        drawerReady = transition.startSidebars(startTime, handoff);
+      }
+      if (toAnalysis) actions.hideWorkspaceTools?.();
+      let entering;
+      // Sidebar rows finish their own exit before replacing the editor.
+      const sidebar = WorkTimeApp.ui.rightSidebarMotion;
+      const pending = [];
+      transition.paintSidebar = () => {
+        for (const paint of pending.splice(0)) paint();
+      };
+      // All routes swap only after the page and footer have faded out,
+      // including routes that reuse monthPage for both views.
+      const exits = [leaving, ...fading];
+      const mainReady = Promise.all(
+        exits.map((effect) => effect.finished),
+      ).then(() => {
+        if (!valid()) return;
+        transition.surfaces = [to, footer];
+        commitPageTransition(
+          transition,
+          sidebar ? (paint) => pending.push(paint) : undefined,
+        );
+        transition.arrive?.(true);
+        if (!valid()) return;
+        for (const effect of exits) effect.cancel();
+        // Let both effects start on the next paint. Reusing the previous
+        // frame's timestamp would count synchronous rendering as entry time.
+        entering = Promise.all([
+          play(to, [hidden(1), rest], timing.enter, timing.enterEase).finished,
+          play(
+            footer,
+            [{ opacity: 0 }, { opacity: 1 }],
+            timing.enter,
+            timing.enterEase,
+          ).finished,
+        ]);
+      });
+      const handoff = sidebar?.run(rightPage, transition.paintSidebar, {
+        startTime,
+        ready: Promise.all([mainReady, drawerReady]),
+        valid,
+        refresh: true,
+      });
+      await Promise.all([mainReady, handoff]);
+      await entering;
+    } finally {
+      if (valid()) {
+        if (!transition.committed) actions.renderYearToolbar?.();
+        stopPageTransition(transition.committed);
+      }
+    }
+  }
+
+  function interruptWorkspaceView(view) {
+    analysisRequest++;
+    pendingAnalysis = null;
+    const task = pageTransition;
+    if (!task?.surfaces || task.destination === view) return;
+    // An immediate switch through analysis samples the visible page in
+    // transitionPage. A calendar layout change may need to load first.
+    if (task.committed && (model.analysisMode || view === "analysis")) return;
+    const sampled = task.surfaces.map((element) => {
+      const { opacity, transform } = window.getComputedStyle(element);
+      return { opacity, transform };
+    });
+    stopPageTransition(false);
+    actions.renderYearToolbar?.();
+    WorkTimeApp.ui.rightSidebarMotion?.run(
+      (task.committed ? task.destination : task.workspaceMode) === "agenda"
+        ? "agendaDayDetails"
+        : model.analysisMode
+          ? "analysisSidebar"
+          : "dayEditor",
+      () => {},
+      { refresh: true },
+    );
+    const timing = calendarMotion.workspace;
+    const recovery = task.surfaces.map((element, i) =>
+      animationCompat.animate(
+        element,
+        [sampled[i], { opacity: 1, transform: "none" }],
+        { duration: timing.enter, easing: timing.enterEase, fill: "both" },
+      ),
+    );
+    const tracked = new Map(
+      task.surfaces.map((node, i) => [node, recovery[i]]),
+    );
+    workspaceRecovery = tracked;
+    return Promise.all(recovery.map((effect) => effect.finished)).finally(
+      () => {
+        if (workspaceRecovery === tracked) workspaceRecovery = null;
+      },
+    );
+  }
   let analysisRequest = 0,
     pendingAnalysis = null;
   async function transitionAnalysis(
     target,
     beforeRender = null,
     afterRender = null,
-    { focusAttendance = false, rightPage } = {},
+    {
+      focusAttendance = false,
+      rightPage,
+      fromAgenda = false,
+      startSidebars,
+    } = {},
   ) {
     pendingYearStyle = null;
     pendingBatchStyle = null;
@@ -622,7 +824,17 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     }
     try {
       return await transitionPage({
-        direction: target ? 1 : -1,
+        direction:
+          (target ? 1 : -1) *
+          (fromAgenda || rightPage === "agendaDayDetails" ? -1 : 1),
+        startSidebars,
+        workspaceMode: model.yearMode
+          ? "year"
+          : fromAgenda
+            ? "agenda"
+            : target
+              ? "calendar"
+              : "analysis",
         rightPage: rightPage ?? (target ? "analysisSidebar" : "dayEditor"),
         update() {
           if (model.yearMode) {
@@ -764,12 +976,45 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     return copy;
   }
 
+  // Keep sibling order (grid selectors and snapshot paths depend on it), but
+  // leave display:none cells and overflow ribbons as empty shells. Use native
+  // deep cloning everywhere except the branches leading to those shells.
+  function calendarSnapshot(element, hidden) {
+    if (!hidden.size) return element.cloneNode(true);
+    const branches = new Set();
+    for (const node of hidden) {
+      for (
+        let parent = node.parentElement;
+        parent;
+        parent = parent.parentElement
+      ) {
+        if (branches.has(parent)) break;
+        branches.add(parent);
+        if (parent === element) break;
+      }
+    }
+    function clone(node) {
+      if (hidden.has(node)) return node.cloneNode(false);
+      if (!branches.has(node)) return node.cloneNode(true);
+      const copy = node.cloneNode(false);
+      for (const child of node.childNodes || node.children)
+        copy.append(clone(child));
+      return copy;
+    }
+    return clone(element);
+  }
+
   const monthHeadingSelectors = [".daynum", ".daykind", ".day-lunar"];
-  function monthPageSnapshot(element, fromBottom) {
+  function monthPageSnapshot(element, fromBottom, previous) {
     const bounds = element.getBoundingClientRect();
     const originals = [...element.querySelectorAll(":scope > .day")];
     const rects = originals.map((card) => card.getBoundingClientRect());
-    const copy = element.cloneNode(true);
+    const hidden = new Set(
+      originals.filter(
+        (_, index) => !rects[index].width || !rects[index].height,
+      ),
+    );
+    const copy = calendarSnapshot(element, hidden);
     const copies = [...copy.querySelectorAll(":scope > .day")];
     // Freeze only running effects (digit strips, marker cycles, hover colors).
     // Static descendants retain their normal CSS and their month's own sizing.
@@ -810,29 +1055,29 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     copy.classList.add("calendar-navigation-copy");
     copy.inert = true;
     copy.setAttribute("aria-hidden", "true");
-    const cards = originals.map((card, index) => ({
-      card,
-      date: card.dataset.date || card.dataset.previewDate,
-      copy: copies[index],
-      rect: rects[index],
-      column: index % 7,
-    }));
+    const columns = Array.from({ length: 7 }, () => []);
+    originals.forEach((card, index) => {
+      if (hidden.has(card)) return;
+      columns[index % 7].push({
+        card,
+        date: card.dataset.date || card.dataset.previewDate,
+        copy: copies[index],
+        rect: rects[index],
+      });
+    });
     // Only the visible boundary card of each weekday can be shared. Read its
     // live label positions before the renderer reuses the date's DOM.
-    const boundary = new Map();
-    for (const entry of cards) {
-      if (
-        entry.rect.width &&
-        entry.rect.height &&
-        (fromBottom || !boundary.has(entry.column))
-      )
-        boundary.set(entry.column, entry);
-    }
-    for (const entry of boundary.values())
+    const boundary = columns.map((column) =>
+      fromBottom ? column.at(-1) : column[0],
+    );
+    for (const [index, entry] of boundary.entries()) {
+      if (!entry || (previous && previous.boundary[index]?.date !== entry.date))
+        continue;
       entry.heading = monthHeadingSelectors.map((selector) =>
         entry.card.querySelector(selector)?.getBoundingClientRect(),
       );
-    return { bounds, copy, cards };
+    }
+    return { bounds, copy, columns, boundary };
   }
 
   function monthColumnLayer(page, cards, left, top, width) {
@@ -856,19 +1101,10 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     });
     for (const { copy, rect } of cards) {
       Object.assign(copy.style, {
-        position: "absolute",
         top: rect.top - page.bounds.top + "px",
         left: rect.left - left + "px",
-        right: "auto",
-        bottom: "auto",
         width: rect.width + "px",
         height: rect.height + "px",
-        minWidth: "0",
-        minHeight: "0",
-        maxWidth: "none",
-        maxHeight: "none",
-        margin: "0",
-        boxSizing: "border-box",
       });
       layer.append(copy);
     }
@@ -994,7 +1230,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     try {
       update();
       WorkTimeApp.ui.motion.stopWithin(element);
-      after = monthPageSnapshot(element, direction < 0);
+      after = monthPageSnapshot(element, direction < 0, before);
     } catch (error) {
       host.classList.remove("calendar-navigation-columns");
       throw error;
@@ -1028,16 +1264,10 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     const columns = [],
       plans = [];
     for (let column = 0; column < 7; column++) {
-      const oldCards = before.cards.filter(
-        (entry) =>
-          entry.column === column && entry.rect.width && entry.rect.height,
-      );
-      const newCards = after.cards.filter(
-        (entry) =>
-          entry.column === column && entry.rect.width && entry.rect.height,
-      );
-      const old = direction > 0 ? oldCards.at(-1) : oldCards[0];
-      const next = direction > 0 ? newCards[0] : newCards.at(-1);
+      const oldCards = before.columns[column];
+      const newCards = after.columns[column];
+      const old = before.boundary[column];
+      const next = after.boundary[column];
       const shared =
         old?.date && old.date === next?.date ? { old, next } : null;
       const cards = [...oldCards, ...newCards];
@@ -1202,18 +1432,29 @@ WorkTimeApp.ui.createNavigationController = function (options) {
               bottom: rect.bottom - previousBounds.top,
             });
         }
-      copy = element.cloneNode(true);
+      const hidden = new Set();
+      if (!attendance) {
+        if (element.classList.contains("agenda-week-view"))
+          for (const card of element.querySelectorAll(":scope > .day"))
+            if (card.dataset.agendaWeek === undefined) hidden.add(card);
+        for (const chip of element.querySelectorAll(
+          ".agenda-week-lane .agenda-chip[hidden]",
+        ))
+          hidden.add(chip);
+      }
+      copy = calendarSnapshot(element, hidden);
       if (element.scrollTop || element.scrollLeft)
         scrolls.push([copy, element.scrollTop, element.scrollLeft]);
       if (!attendance) {
         const selector =
           ".agenda-card-items, .agenda-week-lane, .timetable-scroll";
-        const sources = element.querySelectorAll(selector),
-          copies = copy.querySelectorAll(selector);
-        sources.forEach((source, index) => {
-          if (source.scrollTop || source.scrollLeft)
-            scrolls.push([copies[index], source.scrollTop, source.scrollLeft]);
-        });
+        const nodes = new Map([[element, copy]]);
+        for (const source of element.querySelectorAll(selector)) {
+          const { scrollTop, scrollLeft } = source;
+          if (!scrollTop && !scrollLeft) continue;
+          const target = monthSnapshotNode(source, nodes);
+          if (target) scrolls.push([target, scrollTop, scrollLeft]);
+        }
         if (element.querySelector(".agenda-chip.is-selected")) {
           const source = element.querySelector(".day.selected"),
             node = copy.querySelector(".day.selected");
@@ -2226,6 +2467,8 @@ WorkTimeApp.ui.createNavigationController = function (options) {
 
   function dispose() {
     stopBatchSweep();
+    for (const effect of workspaceRecovery?.values() ?? []) effect.cancel();
+    workspaceRecovery = null;
     analysisRequest++;
     cancelYearNavigation();
     stopPageTransition(false);
@@ -2243,6 +2486,7 @@ WorkTimeApp.ui.createNavigationController = function (options) {
     updateBatchNextToggle,
     refreshBatchPreview,
     transitionAnalysis,
+    interruptWorkspaceView,
     transitionYearView,
     showAttendanceMonth,
     transitionPage,

@@ -822,6 +822,10 @@ async function main() {
   assert.equal(outgoing.length, selectedDays);
   assert(outgoing.every((group) => group.children.length === 5));
   assert.equal(cancel.stats().fullStyleScans, 0);
+  assert.ok(
+    cancel.stats().styleReads <= selectedDays * 17,
+    "Batch snapshots avoid querying unused pseudo-elements",
+  );
   assert(
     outgoing
       .flatMap((group) =>

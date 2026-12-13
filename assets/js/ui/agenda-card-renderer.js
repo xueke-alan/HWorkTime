@@ -96,6 +96,10 @@ WorkTimeApp.ui.createAgendaCardRenderer = function ({
       "aria-current",
       candidate.getAttribute("aria-current"),
     );
+    previous.style.setProperty(
+      "--agenda-chip-tone",
+      candidate.style.getPropertyValue("--agenda-chip-tone"),
+    );
     previous.dataset.status = candidate.dataset.status;
     previous.dataset.hintText = candidate.dataset.hintText ?? "";
     status.dataset.status = nextStatus.dataset.status;

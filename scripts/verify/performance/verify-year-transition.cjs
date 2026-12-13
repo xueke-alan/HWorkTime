@@ -1195,6 +1195,7 @@ async function verifyYearToolbar() {
   assert.equal(monthControl.inert, true);
   const agendaToolbarRealm = {
     model,
+    disposed: false,
     active: false,
     monthMode: { transition: null },
     weekView: 0,
@@ -1214,7 +1215,7 @@ async function verifyYearToolbar() {
     },
   };
   const agendaToolbar = agendaSource.match(
-    /^  function renderToolbar\(\) \{[\s\S]*?^  \}/m,
+    /^  function syncWorkspaceMode\(\) \{[\s\S]*?^  function renderToolbar\(\) \{[\s\S]*?^  \}/m,
   );
   assert.ok(agendaToolbar, "Optional agenda exposes its toolbar renderer");
   vm.runInNewContext(agendaToolbar[0], agendaToolbarRealm);
@@ -1768,6 +1769,7 @@ async function verifyNavigation() {
   let footerHeld = false,
     footerPaint;
   let analysisReady;
+  const sidebarPaints = [];
   element("calendarFoot").textContent = "month";
   const navigation = app.ui.createNavigationController({
     model,
@@ -1777,7 +1779,8 @@ async function verifyNavigation() {
     actions: {
       prepareAnalysis: () => analysisReady,
       prepareYearView: () => yearView.promise,
-      render() {
+      render({ renderSidebar } = {}) {
+        renderSidebar?.(() => sidebarPaints.push(model.analysisMode));
         if (model.yearMode) fullYearRenders++;
         renders++;
       },
@@ -2493,6 +2496,205 @@ async function verifyNavigation() {
   assert.equal(model.analysisMode, true, "a ready analysis view can open");
   await navigation.transitionAnalysis(false);
   assert.equal(model.analysisMode, false);
+
+  // All six workspace routes finish the same exit before starting entry.
+  document.hidden = false;
+  autoFinish = false;
+  const clockApp = { ui: {} };
+  vm.runInNewContext(read("assets/js/motion.js"), {
+    WorkTimeApp: clockApp,
+    document: {
+      hidden: false,
+      querySelector: () => null,
+      addEventListener() {},
+      removeEventListener() {},
+    },
+  });
+  app.ui.motion.calendar.workspace = clockApp.ui.motion.calendar.workspace;
+  app.ui.animationCompat.animateHeld = app.ui.animationCompat.animate;
+  const tick = () => new Promise(setImmediate);
+  const timing = app.ui.motion.calendar.workspace;
+  for (const [from, to, sign] of [
+    ["calendar", "agenda", 1],
+    ["agenda", "calendar", -1],
+    ["calendar", "analysis", 1],
+    ["analysis", "agenda", 1],
+    ["agenda", "analysis", -1],
+    ["analysis", "calendar", -1],
+  ]) {
+    const target = to === "analysis";
+    const rightPage = target
+      ? "analysisSidebar"
+      : to === "agenda"
+        ? "agendaDayDetails"
+        : "dayEditor";
+    handles.length = 0;
+    sidebarPaints.length = 0;
+    const exit = Promise.withResolvers();
+    app.ui.rightSidebarMotion = {
+      async run(page, commit, options) {
+        assert.equal(page, rightPage);
+        assert(!("modeDirection" in options));
+        await Promise.all([options.ready, exit.promise]);
+        if (options.valid()) commit();
+      },
+    };
+    const switching =
+      from === "analysis" || target
+        ? navigation.transitionAnalysis(target, null, null, {
+            fromAgenda: from === "agenda",
+            rightPage,
+          })
+        : navigation.transitionPage({
+            workspaceMode: from,
+            rightPage,
+            direction: sign,
+            update() {},
+          });
+    await tick();
+    const [outgoing, fade] = handles;
+    assert.equal(
+      outgoing.node,
+      element(from === "analysis" ? "analysisPage" : "monthPage"),
+    );
+    assert.equal(outgoing.frames[1].transform, `translateX(${-24 * sign}px)`);
+    assert.equal(outgoing.options.duration, timing.leave);
+    assert.equal(outgoing.options.easing, timing.exitEase);
+    assert.equal(fade.node, element("calendarFoot"));
+    assert.deepEqual(fade.options, outgoing.options);
+    assert.equal(fade.startTime, outgoing.startTime);
+    fade.finish();
+    await tick();
+    assert.equal(handles.length, 2, "Footer alone cannot trigger entry");
+    assert.equal(model.analysisMode, from === "analysis");
+    outgoing.finish();
+    await tick();
+    assert.equal(model.analysisMode, target);
+    assert.equal(outgoing.cancelled, true);
+    assert.equal(
+      handles[2].node,
+      element(target ? "analysisPage" : "monthPage"),
+    );
+    assert.equal(handles[2].frames[0].transform, `translateX(${24 * sign}px)`);
+    assert.equal(handles[2].options.duration, timing.enter);
+    assert.equal(handles[2].options.easing, timing.enterEase);
+    assert.equal(
+      handles[2].startTime,
+      undefined,
+      "Entry must not be backdated",
+    );
+    assert.equal(handles[3].node, element("calendarFoot"));
+    assert.deepEqual(handles[3].options, handles[2].options);
+    assert.equal(handles[3].startTime, handles[2].startTime);
+    assert.deepEqual(
+      sidebarPaints,
+      [],
+      "The old editor stays mounted during its exit",
+    );
+    exit.resolve();
+    await tick();
+    assert.deepEqual(sidebarPaints, [target]);
+    handles[2].finish();
+    handles[3].finish();
+    await switching;
+    assert.deepEqual(
+      sidebarPaints,
+      [target],
+      "Editor handoff happens only once",
+    );
+    delete app.ui.rightSidebarMotion;
+    assert.equal(element("panelContent").inert, false);
+  }
+  handles.length = 0;
+  model.yearMode = true;
+  const fromYear = navigation.transitionAnalysis(true);
+  await tick();
+  assert.equal(handles[0].node, element("yearPage"));
+  assert.equal(handles[2].node, element("yearLegend"));
+  for (const handle of handles) {
+    assert.equal(handle.options.duration, timing.leave);
+    handle.finish();
+  }
+  await tick();
+  assert.equal(handles[3].node, element("analysisPage"));
+  assert.equal(handles[3].options.duration, timing.enter);
+  handles[3].finish();
+  handles[4].finish();
+  await fromYear;
+  assert.equal(model.yearMode, false);
+  document.hidden = true;
+  await navigation.transitionAnalysis(false);
+  document.hidden = false;
+  handles.length = 0;
+  window.getComputedStyle = () => ({
+    opacity: "0.65",
+    transform: "translateX(-7px)",
+  });
+  const cancelled = navigation.transitionAnalysis(true);
+  await tick();
+  const recovery = navigation.interruptWorkspaceView("calendar");
+  assert.equal(handles[2].frames[0].transform, "translateX(-7px)");
+  assert.equal(handles[2].frames[0].opacity, "0.65");
+  handles.forEach((handle) => handle.finish());
+  await Promise.all([cancelled, recovery]);
+  assert.equal(model.analysisMode, false);
+  assert.equal(element("panelContent").inert, false);
+  handles.length = 0;
+
+  const toAgenda = navigation.transitionPage({
+    workspaceMode: "calendar",
+    rightPage: "agendaDayDetails",
+    direction: 1,
+    update() {},
+  });
+  handles[0].finish();
+  handles[1].finish();
+  await tick();
+  assert.equal(handles[2].node, element("monthPage"));
+  const toAnalysis = navigation.transitionAnalysis(true, null, null, {
+    fromAgenda: true,
+  });
+  await tick();
+  assert.equal(handles[4].node, element("monthPage"));
+  assert.equal(handles[4].frames[0].opacity, "0.65");
+  assert.equal(handles[4].frames[0].transform, "translateX(-7px)");
+  handles[4].finish();
+  handles[5].finish();
+  await tick();
+  handles.forEach((handle) => handle.finish());
+  await Promise.all([toAgenda, toAnalysis]);
+  assert.equal(model.analysisMode, true);
+  assert.equal(element("panelContent").inert, false);
+  document.hidden = true;
+  await navigation.transitionAnalysis(false);
+  document.hidden = false;
+  handles.length = 0;
+
+  const interruptedEntry = navigation.transitionAnalysis(true);
+  await tick();
+  handles[0].finish();
+  handles[1].finish();
+  await tick();
+  assert.equal(model.analysisMode, true);
+  const resumed = navigation.transitionAnalysis(false);
+  await tick();
+  assert.equal(handles[4].node, element("analysisPage"));
+  assert.equal(handles[4].frames[0].opacity, "0.65");
+  assert.equal(handles[4].frames[0].transform, "translateX(-7px)");
+  handles[4].finish();
+  handles[5].finish();
+  await tick();
+  assert.equal(handles[6].node, element("monthPage"));
+  assert.equal(handles[6].frames[0].opacity, 0);
+  handles.forEach((handle) => handle.finish());
+  await Promise.all([interruptedEntry, resumed]);
+  assert.equal(model.analysisMode, false);
+  for (const name of ["monthPage", "analysisPage"])
+    assert.equal(
+      element(name).classList.contains("is-workspace-leaving"),
+      false,
+    );
+  assert.equal(element("panelContent").inert, false);
 
   // Exercise the real sidebar queue with the calendar controller, including a
   // reverse request arriving before the first sidebar entry has completed.

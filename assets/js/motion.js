@@ -20,6 +20,13 @@
   });
   // Date surfaces share one rhythm across navigation, layout and content changes.
   const calendar = Object.freeze({
+    workspace: Object.freeze({
+      leave: 180,
+      enter: 260,
+      distance: 24,
+      exitEase: "cubic-bezier(0.4, 0, 0.8, 1)",
+      enterEase: "cubic-bezier(0.2, 0.65, 0.3, 1)",
+    }),
     duration: 520,
     leaveDuration: 400,
     navigationDuration: 320,
@@ -39,10 +46,6 @@
     analysisEnterDuration: 280,
     analysisLeaveDuration: 180,
     viewOverlapDuration: 0,
-    filteredPageDuration: 360,
-    filteredPageEasing: "cubic-bezier(0.3, 0.12, 0.24, 1)",
-    weekReturnDuration: 460,
-    weekReturnEasing: "cubic-bezier(0.32, 0, 0.22, 1)",
     easing: "cubic-bezier(0.22, 1, 0.36, 1)",
   });
   function animateCalendar(plans, { hold = false } = {}) {

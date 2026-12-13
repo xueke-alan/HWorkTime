@@ -215,10 +215,15 @@ WorkTimeApp.ui.createAgendaChipMotion = function ({ calendar, document }) {
     }
     return plans;
   }
-  function weekToFortnightChipPlans(before, dayMotions, timing, transition) {
+  function weekToFortnightChipPlans(
+    before,
+    dayMotions,
+    timing,
+    transition,
+    bounds = calendar.getBoundingClientRect(),
+  ) {
     const plans = [];
     const sources = byEventId(before);
-    const bounds = calendar.getBoundingClientRect();
     const rows = [...calendar.querySelectorAll(".agenda-week-lane")];
     const destinations = rows.flatMap((row) => {
       const content = row.querySelector(".agenda-lane-content");
@@ -266,6 +271,7 @@ WorkTimeApp.ui.createAgendaChipMotion = function ({ calendar, document }) {
       };
       const dx = source.left - rect.left;
       const dy = source.top - rect.top;
+      const targetStyle = getComputedStyle(node);
       const paint = Object.fromEntries(
         [
           "paddingTop",
@@ -273,7 +279,7 @@ WorkTimeApp.ui.createAgendaChipMotion = function ({ calendar, document }) {
           "paddingLeft",
           "paddingRight",
           "borderLeftWidth",
-        ].map((key) => [key, getComputedStyle(node)[key]]),
+        ].map((key) => [key, targetStyle[key]]),
       );
       transition.styles.set(node, node.getAttribute("style"));
       node.style.clipPath = "inset(0)";

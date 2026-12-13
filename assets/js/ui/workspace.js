@@ -105,7 +105,8 @@ WorkTimeApp.ui.createWorkspace = function ({
     animateEditorUpdate = false,
     animateCalendarContent = true,
     reuseCalendarSurface = false,
-    deferEditor = false,
+    workspaceSwitch = false,
+    renderSidebar = (paint) => paint(),
     revealAttendanceDeletion = false,
     deferYearPreparation = false,
     revealImportedDates,
@@ -133,6 +134,7 @@ WorkTimeApp.ui.createWorkspace = function ({
     }
     startPhase?.("calendarRefresh");
     const retainedMonth = renderCalendar(false, {
+      renderSidebar,
       surfaceOnly: reuseCalendarSurface,
       retainMonthSelection: reuseCalendarSurface,
       animateContent: animateCalendarContent,
@@ -142,8 +144,10 @@ WorkTimeApp.ui.createWorkspace = function ({
       startTiming: startCalendarTiming,
     });
     startPhase?.("workspaceRefresh");
-    if (!deferEditor) renderEditor({ animateUpdate: animateEditorUpdate });
+    renderSidebar(() => renderEditor({ animateUpdate: animateEditorUpdate }));
     renderAgenda({
+      workspaceSwitch,
+      renderSidebar,
       retainedMonth: reuseCalendarSurface && retainedMonth === true,
     });
     notifications.updateNotificationEmptyState();

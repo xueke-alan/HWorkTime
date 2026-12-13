@@ -136,9 +136,14 @@ WorkTimeApp.ui.createRightSidebarMotion = function (content) {
       region !== content && region !== regionOf(other)
         ? region.querySelector("[data-sidebar-region-chrome]")
         : null;
-    const pageChrome = Array.from(page.parentElement?.children ?? []).find(
-      (element) => element.hasAttribute("data-sidebar-page-chrome"),
-    );
+    // Sibling pages share the switcher. A reversed group exit can still
+    // restore its interrupted pose through track() below.
+    const pageChrome =
+      recovering || page.parentElement !== other?.parentElement
+        ? Array.from(page.parentElement?.children ?? []).find((element) =>
+            element.hasAttribute("data-sidebar-page-chrome"),
+          )
+        : null;
     const tracks = [];
     const track = (row, { delay = 0, distance } = {}) => {
       const departure = task.poses.get(row.element);

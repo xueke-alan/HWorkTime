@@ -7,33 +7,167 @@ WorkTimeApp.ui.createAgendaDayList = function ({
   element: $,
   labelTime,
   statusLabel,
+  categories,
+  apply,
 }) {
   const list = $("agendaList");
-  const filters = $("agendaDayDetails").querySelectorAll(
-    "[data-agenda-filter]",
-  );
+  const toolbar = $("agendaListActions");
   let date, entries, language, disabled;
   let openOnly = false;
+  let search = null,
+    action = null,
+    source,
+    shown = [],
+    limit = 80;
+  const selected = new Set();
+  const tools = $("agendaTools");
+  const create = $("agendaCreate");
+  function restoreToolFocus(name) {
+    (
+      toolbar.querySelector(`[data-agenda-tool="${name}"]`) ??
+      toolbar.querySelector("input:checked, button")
+    )?.focus({ preventScroll: true });
+  }
+  function resetSelection() {
+    selected.clear();
+    list.scrollTop = 0;
+    limit = 80;
+  }
+  function toggle(id) {
+    if (selected.has(id)) selected.delete(id);
+    else selected.add(id);
+    paint();
+  }
+  function begin(kind = "statusCompleted", item = null) {
+    // Keep expanded search results in view when acting on a later row.
+    selected.clear();
+    action = {
+      kind,
+      date,
+      priority: item?.priority ?? "normal",
+      color: item?.color ?? "#157e68",
+      category: item?.category ?? "",
+    };
+    if (item) selected.add(item.id);
+    paint();
+    tools
+      .querySelector(
+        kind === "setCategory"
+          ? 'fieldset input[type="text"]'
+          : 'fieldset [role="combobox"]',
+      )
+      ?.focus();
+  }
+  function tool(name) {
+    if (name === "multi" && !action) return begin();
+    action = null;
+    resetSelection();
+    if (name === "search") {
+      search = search
+        ? null
+        : {
+            text: "",
+            from: "",
+            to: "",
+            category: "",
+            priority: "",
+            status: "",
+          };
+    }
+    paint();
+    if (name === "search" && search) $("agendaQuery")?.focus();
+    else restoreToolFocus(name);
+  }
+  function paintTools() {
+    tools.hidden = !search && !action;
+    if (tools.hidden) {
+      if (tools.hasChildNodes()) WorkTimeApp.ui.workspaceViews.dispose(tools);
+      return;
+    }
+    WorkTimeApp.ui.workspaceViews.AgendaTools(tools, {
+      search: action ? null : search,
+      action,
+      categories: categories(),
+      matches: shown.length,
+      selected: selected.size,
+      disabled,
+      update(values) {
+        Object.assign(search, values);
+        resetSelection();
+        paint();
+      },
+      choose(values) {
+        Object.assign(action, values);
+        paint();
+      },
+      selectAll() {
+        if (selected.size === shown.length) selected.clear();
+        else for (const item of shown) selected.add(item.id);
+        paint();
+      },
+      async apply() {
+        const request = action;
+        const items = shown.filter((item) => selected.has(item.id));
+        if (
+          items.length &&
+          (await apply(items, request)) &&
+          request === action
+        ) {
+          action = null;
+          resetSelection();
+          paint();
+          if (request.kind !== "delete") restoreToolFocus("multi");
+        }
+      },
+    });
+  }
   function paint() {
     const { i18n } = WorkTimeApp;
     const open = entries.filter(isOpenAgendaItem);
-    const shown = openOnly ? open : entries;
-    for (const button of filters) {
-      const pending = button.dataset.agendaFilter === "open";
-      button.setAttribute("aria-pressed", String(pending === openOnly));
-      button.querySelector(".agenda-filter-count").textContent = i18n.number(
-        pending ? open.length : entries.length,
-      );
+    shown = search
+      ? WorkTimeApp.domain.agenda.search(source, search)
+      : openOnly
+        ? open
+        : entries;
+    if (selected.size) {
+      const matching = new Set(shown.map((item) => item.id));
+      for (const id of selected) if (!matching.has(id)) selected.delete(id);
     }
+    paintTools();
+    create.hidden = !!(action || search);
+    WorkTimeApp.ui.workspaceViews.AgendaToolbar(toolbar, {
+      all: i18n.number(entries.length),
+      pending: i18n.number(open.length),
+      openOnly,
+      searching: !!search,
+      selecting: !!action,
+      showMulti: search ? shown.length > 0 : entries.length > 0,
+      canSelect: !disabled && shown.length > 0,
+      filter,
+    });
     $("agendaListCount").textContent = i18n.plural(
       shown.length,
       "agenda.oneEvent",
       "agenda.eventCount",
     );
     WorkTimeApp.ui.workspaceViews.AgendaList(list, {
-      items: shown.map((item) => ({
+      hasEntries: entries.length > 0,
+      searching: !!search,
+      selection: action ? new Set(selected) : null,
+      toggle,
+      more:
+        search && shown.length > limit
+          ? () => {
+              limit += 80;
+              paint();
+            }
+          : null,
+      items: (search ? shown.slice(0, limit) : shown).map((item) => ({
         ...item,
-        time: labelTime(item),
+        time:
+          search && !(item.endDate > item.date)
+            ? item.date + " · " + labelTime(item)
+            : labelTime(item),
         statusLabel: statusLabel(item.status),
       })),
       disabled,
@@ -41,24 +175,44 @@ WorkTimeApp.ui.createAgendaDayList = function ({
     });
   }
   function filter(value) {
-    if (openOnly === value || !entries) return;
+    if ((!search && !action && openOnly === value) || !entries) return;
+    search = action = null;
+    resetSelection();
     openOnly = value;
     list.scrollTop = 0;
     paint();
   }
   return {
     filter,
+    tool,
+    begin,
+    escape(event) {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        (!action && !search)
+      )
+        return;
+      event.preventDefault();
+      tool(action ? "multi" : "search");
+    },
     reveal(id) {
+      if (search || action) return;
       if (
         openOnly &&
         entries.some((item) => item.id === id && !isOpenAgendaItem(item))
       )
         filter(false);
     },
-    render(day, items, locked) {
+    render(day, items, locked, all = items) {
       const { i18n } = WorkTimeApp;
       if (date !== day || language !== i18n.language) {
         if (date !== day) {
+          if (!search) {
+            action = null;
+            resetSelection();
+          }
           openOnly = false;
           list.scrollTop = 0;
         }
@@ -66,7 +220,9 @@ WorkTimeApp.ui.createAgendaDayList = function ({
           "aria-label",
           i18n.date(day) + " · " + i18n.t("agenda.agenda"),
         );
-      } else if (entries === items && disabled === locked) return;
+      } else if (entries === items && disabled === locked && source === all)
+        return;
+      source = all;
       date = day;
       entries = items;
       disabled = locked;
@@ -143,12 +299,7 @@ WorkTimeApp.ui.createAgenda = function ({
   const viewStorageKey = "worktime.calendarView";
   const dayKindLabels = new WeakMap();
   let workdaysOnly = false;
-  let showAllForMode = false;
-  let modeSequence = null;
-  let deferredAgendaSidebar = null;
-  let pendingWeekModeContent = null;
-  let changeAgendaMode;
-  let weekSequence = null;
+  let requestedView = null;
   let lastSavedView = null;
   try {
     const raw = window.localStorage.getItem(viewStorageKey);
@@ -220,7 +371,7 @@ WorkTimeApp.ui.createAgenda = function ({
   viewToggle.hidden = true;
   let renderedAgendaDisplay;
   function renderAgendaDisplay() {
-    const value = weekSequence?.weeks ?? weekView;
+    const value = weekView;
     const key = `${value}:${busy}:${WorkTimeApp.i18n.language}`;
     if (key === renderedAgendaDisplay) return;
     WorkTimeApp.ui.workspaceViews.AgendaDisplay(viewToggle, {
@@ -271,8 +422,7 @@ WorkTimeApp.ui.createAgenda = function ({
     button.addEventListener(
       "click",
       () => {
-        if (!active || weekView !== 1 || busy || weekSequence || modeSequence)
-          return;
+        if (!active || weekView !== 1 || busy || requestedView) return;
         void changeWeekdayColumns(() => {
           workdaysOnly = !workdaysOnly;
         });
@@ -301,7 +451,6 @@ WorkTimeApp.ui.createAgenda = function ({
     });
   const { captureAgendaEdge, weekendChipPlans, weekToFortnightChipPlans } =
     WorkTimeApp.ui.createAgendaChipMotion({ calendar, document });
-  const snapshotScroll = new WeakMap();
   const renderedContents = new Map();
   const noItems = [];
   let renderedAgendaIds = new Set(),
@@ -327,7 +476,7 @@ WorkTimeApp.ui.createAgenda = function ({
       fitFrame = null;
       const hosts = [...dirtyFitHosts];
       dirtyFitHosts.clear();
-      if (!monthMode.transition?.staging) fitMonthCards(hosts);
+      fitMonthCards(hosts);
     });
   }
   const contentObserver = new window.ResizeObserver((entries) => {
@@ -365,8 +514,6 @@ WorkTimeApp.ui.createAgenda = function ({
   let preparingWeekLayout = false;
   let movingAgenda = false;
   let completingAgenda = null;
-  const contentSelector =
-    ":scope > :is(.daytime, .dayhours, .day-footer, .agenda-card-items):not(.agenda-content-outgoing)";
   const canAnimate = () =>
     !disposed && !document.hidden && !WorkTimeApp.i18n.changing;
   function stopOutgoing(card) {
@@ -376,20 +523,11 @@ WorkTimeApp.ui.createAgenda = function ({
     }
     outgoing.delete(card);
   }
-  function finishTransitions(event, preserveModeSequence = false) {
+  function finishTransitions(event, replacingWeek = false) {
     if (event?.type === "resize") {
       invalidateMonthFit();
       agendaLayout?.invalidateMonth();
     }
-    if (!preserveModeSequence) {
-      monthMode.finish(!event || disposed);
-      pendingWeekModeContent = null;
-      delete calendar.dataset.agendaContentPending;
-    }
-    const pendingMode = !preserveModeSequence && modeSequence;
-    const pendingWeek = !preserveModeSequence && weekSequence;
-    if (pendingWeek) weekSequence = null;
-    if (pendingMode) modeSequence = null;
     if (disposed || !canAnimate() || event?.type === "resize") {
       finishWorkdaySwitchMotion();
       stopModesMotion();
@@ -405,22 +543,10 @@ WorkTimeApp.ui.createAgenda = function ({
     weekLabelReveal = null;
     finishWeekNavigation();
     for (const card of outgoing.keys()) stopOutgoing(card);
-    finishWeekTransition();
+    finishWeekTransition(replacingWeek);
     drawer.settle();
     motion?.stop(weekLabelNode?.querySelector(".summary-number"));
     if (weekLabelNode) WorkTimeApp.ui.numbers.settle(weekLabelNode);
-    if (pendingWeek) {
-      showAllForMode = false;
-      weekView = pendingWeek.weeks;
-      model.agendaViewWeeks = active ? weekView : 0;
-    }
-    if (pendingMode || pendingWeek) {
-      // Settle the current layout before changing its date set; timetable
-      // cleanup still reads the schedules belonging to that layout.
-      showAllForMode = false;
-      setActive(pendingMode ? pendingMode.target : active);
-      if (!disposed) actions.render();
-    }
   }
   function finishWeekNavigation() {
     if (!weekNavigation) return;
@@ -466,102 +592,92 @@ WorkTimeApp.ui.createAgenda = function ({
       { axis: weekView === 1 ? "x" : "y" },
     );
   }
-  function captureContent(card, selector = contentSelector) {
+  function captureContent(card, removedIds) {
+    let bounds;
     stopOutgoing(card);
     if (!canAnimate()) return [];
-    const bounds = card.getBoundingClientRect();
-    return [...card.querySelectorAll(selector)].flatMap((element) => {
-      const style = window.getComputedStyle(element);
-      if (style.display === "none" || !element.textContent.trim()) return [];
-      const rect = element.getBoundingClientRect();
-      if (!rect.width || !rect.height) return [];
-      const node = element.cloneNode(true);
-      // Outgoing content is a short-lived visual snapshot, never an interactive copy.
-      for (const child of [node, ...node.querySelectorAll("*")]) {
-        child.removeAttribute("id");
-        for (const attribute of [...child.attributes])
-          if (attribute.name.startsWith("data-"))
-            child.removeAttribute(attribute.name);
-      }
-      node.classList.add("agenda-content-outgoing");
-      node.inert = true;
-      node.setAttribute("aria-hidden", "true");
-      // The outgoing layer outlives its source mode. Preserve the layout that
-      // mode supplied so a flex column cannot become a row during its exit.
-      for (const property of [
-        "box-sizing",
-        "flex-direction",
-        "flex-wrap",
-        "align-items",
-        "align-content",
-        "justify-content",
-        "gap",
-        "padding",
-        "border",
-        "font",
-        "color",
-        "line-height",
-        "white-space",
-        "overflow",
-        "text-overflow",
-      ])
-        node.style.setProperty(property, style.getPropertyValue(property));
-      Object.assign(node.style, {
-        position: "absolute",
-        display: style.display,
-        margin: "0",
-        left: rect.left - bounds.left - card.clientLeft + "px",
-        top: rect.top - bounds.top - card.clientTop + "px",
-        width: rect.width + "px",
-        height: rect.height + "px",
-        minWidth: "0",
-        maxWidth: "none",
-        minHeight: "0",
-        maxHeight: "none",
-        flex: "none",
-        opacity: style.opacity,
-        transform: "none",
-        pointerEvents: "none",
-        zIndex: "4",
-      });
-      snapshotScroll.set(node, {
-        top: element.scrollTop,
-        left: element.scrollLeft,
-      });
-      // Week lanes live outside day cards and have independent scroll positions.
-      const lanes = element.querySelectorAll(".agenda-week-lane");
-      node.querySelectorAll(".agenda-week-lane").forEach((lane, index) => {
-        snapshotScroll.set(lane, {
-          top: lanes[index].scrollTop,
-          left: lanes[index].scrollLeft,
+    return [...card.querySelectorAll(".agenda-chip[data-agenda-edit]")].flatMap(
+      (element) => {
+        if (!removedIds.has(element.dataset.agendaEdit)) return [];
+        if (!element.textContent.trim()) return [];
+        const style = window.getComputedStyle(element);
+        if (style.display === "none") return [];
+        bounds ??= card.getBoundingClientRect();
+        const rect = element.getBoundingClientRect();
+        if (!rect.width || !rect.height) return [];
+        const node = element.cloneNode(true);
+        // Outgoing content is a short-lived visual snapshot, never an interactive copy.
+        for (const child of [node, ...node.querySelectorAll("*")]) {
+          child.removeAttribute("id");
+          for (const attribute of [...child.attributes])
+            if (attribute.name.startsWith("data-"))
+              child.removeAttribute(attribute.name);
+        }
+        node.classList.add("agenda-content-outgoing");
+        node.inert = true;
+        node.setAttribute("aria-hidden", "true");
+        // The outgoing layer outlives its source mode. Preserve the layout that
+        // mode supplied so a flex column cannot become a row during its exit.
+        for (const property of [
+          "box-sizing",
+          "flex-direction",
+          "flex-wrap",
+          "align-items",
+          "align-content",
+          "justify-content",
+          "gap",
+          "padding",
+          "border",
+          "font",
+          "color",
+          "line-height",
+          "white-space",
+          "overflow",
+          "text-overflow",
+        ])
+          node.style.setProperty(property, style.getPropertyValue(property));
+        if (style.display === "grid") {
+          node.style.gridTemplateColumns = style.gridTemplateColumns;
+          node.style.gridTemplateRows = style.gridTemplateRows;
+        }
+        Object.assign(node.style, {
+          position: "absolute",
+          display: style.display,
+          margin: "0",
+          left: rect.left - bounds.left - card.clientLeft + "px",
+          top: rect.top - bounds.top - card.clientTop + "px",
+          width: rect.width + "px",
+          height: rect.height + "px",
+          minWidth: "0",
+          maxWidth: "none",
+          minHeight: "0",
+          maxHeight: "none",
+          flex: "none",
+          opacity: style.opacity,
+          transform: "none",
+          pointerEvents: "none",
+          zIndex: "4",
         });
-      });
-      return [node];
-    });
+        return [node];
+      },
+    );
   }
   function stopIncoming() {
     for (const animation of incoming.values()) animation.cancel();
     incoming.clear();
   }
-  function revealIncoming(
-    element,
-    delay = 0,
-    slide = true,
-    duration = calendarMotion.contentDuration,
-    opacity = 0,
-  ) {
+  function revealIncoming(element) {
     if (!element || !canAnimate()) return;
     incoming.get(element)?.cancel();
     motion?.stop(element);
     const animation = animationCompat.animate(
       element,
       [
-        { opacity, ...(slide ? { transform: "translateX(-6px)" } : {}) },
-        { opacity: 1, ...(slide ? { transform: "none" } : {}) },
+        { opacity: 0, transform: "translateX(-6px)" },
+        { opacity: 1, transform: "none" },
       ],
       {
-        duration,
-        delay,
+        duration: calendarMotion.contentDuration,
         easing: calendarMotion.easing,
         fill: "both",
       },
@@ -574,80 +690,23 @@ WorkTimeApp.ui.createAgenda = function ({
     });
     return animation.finished;
   }
-  function visibleContent(card) {
-    return [...card.querySelectorAll(contentSelector)].filter(
-      (element) =>
-        element.textContent.trim() &&
-        window.getComputedStyle(element).display !== "none",
-    );
-  }
-  function revealAgendaCards(delay = 120, slide = true) {
-    if (!active || !canAnimate()) return;
-    for (const host of calendar.querySelectorAll(
-      ".agenda-card-items, :scope > .agenda-week-layers:not(.agenda-content-outgoing)",
-    ))
-      if (host.querySelector(".agenda-chip"))
-        revealIncoming(host, delay, slide);
-  }
-  function revealAgendaPage() {
-    revealAgendaCards();
-    revealTimeContent();
-  }
-  function revealTimeContent() {
-    timetable.setContentHidden(false);
-    for (const content of calendar.querySelectorAll(".timetable-scroll"))
-      revealIncoming(content, 0, false);
-  }
-  function revealContent(
-    card,
-    snapshots,
-    delay = snapshots.length ? 120 : 0,
-    elements = visibleContent(card),
-    timing = null,
-  ) {
+  function revealContent(card, snapshots) {
     if (!canAnimate()) return;
     stopOutgoing(card);
-    for (const element of elements)
-      // Fade date labels within their fixed CSS line boxes.
-      revealIncoming(
-        element,
-        delay,
-        !timing && !element.matches(".daykind"),
-        timing?.enterDuration,
-      );
     const entries = snapshots.map((node) => {
-      // A full week can be taller than the destination month. Clip the visual
-      // copy in a stationary viewport so neither its old size nor its horizontal
-      // exit transform contributes to the calendar's scrollable overflow.
-      const exitRoot = card === calendar ? document.createElement("div") : node;
-      if (exitRoot !== node) {
-        exitRoot.className = "agenda-mode-exit-clip";
-        exitRoot.inert = true;
-        exitRoot.setAttribute("aria-hidden", "true");
-        exitRoot.append(node);
-      }
-      card.append(exitRoot);
-      for (const element of [
-        node,
-        ...node.querySelectorAll(".agenda-week-lane"),
-      ]) {
-        const scroll = snapshotScroll.get(element);
-        element.scrollTop = scroll.top;
-        element.scrollLeft = scroll.left;
-      }
+      card.append(node);
       const opacity = Number(node.style.opacity);
       node.style.opacity = "0";
       return {
-        node: exitRoot,
+        node,
         animation: animationCompat.animate(
           node,
           [
             { opacity, transform: "none" },
-            { opacity: 0, transform: timing ? "none" : "translateX(6px)" },
+            { opacity: 0, transform: "translateX(6px)" },
           ],
           {
-            duration:
-              timing?.leaveDuration ?? calendarMotion.contentLeaveDuration,
+            duration: calendarMotion.contentLeaveDuration,
             easing: "ease-out",
             fill: "both",
           },
@@ -738,8 +797,8 @@ WorkTimeApp.ui.createAgenda = function ({
       });
     });
   }
-  function weekDates(weeks = weekView || 1) {
-    const start = WorkTimeApp.domain.time.localDate(model.agendaViewAnchor);
+  function weekDates(weeks = weekView || 1, anchor = model.agendaViewAnchor) {
+    const start = WorkTimeApp.domain.time.localDate(anchor);
     start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
     return Array.from({ length: weeks * 7 }, (_, index) => {
       const date = new Date(start);
@@ -747,24 +806,24 @@ WorkTimeApp.ui.createAgenda = function ({
       return WorkTimeApp.domain.time.dateKey(date);
     });
   }
-  function visibleWeekDates(weeks = 1) {
-    return weekDates(weeks).filter((date) => {
-      if (weeks !== 1 || !workdaysOnly || showAllForMode) return true;
-      const day = model.state.days[date] || {};
-      if (
-        WorkTimeApp.domain.calendar.calendarInfo(date, day).work ||
-        (day.plannedOvertime && date >= model.today)
-      )
-        return true;
-      const schedule = WorkTimeApp.domain.schedule.scheduleForDate(
-        model.state,
-        date,
-      );
-      return (
-        WorkTimeApp.domain.records.calculate(date, day, schedule, true)
-          .minutes > 0
-      );
-    });
+  function isWorkday(date) {
+    const day = model.state.days[date] || {};
+    if (
+      WorkTimeApp.domain.calendar.calendarInfo(date, day).work ||
+      (day.plannedOvertime && date >= model.today)
+    )
+      return true;
+    const schedule = WorkTimeApp.domain.schedule.scheduleForDate(
+      model.state,
+      date,
+    );
+    return (
+      WorkTimeApp.domain.records.calculate(date, day, schedule, true).minutes >
+      0
+    );
+  }
+  function visibleWeekDates(weeks = 1, dates = weekDates(weeks)) {
+    return weeks === 1 && workdaysOnly ? dates.filter(isWorkday) : dates;
   }
   function finishWeekLabelExit() {
     if (!weekLabelExit) return;
@@ -926,10 +985,10 @@ WorkTimeApp.ui.createAgenda = function ({
       "aria-hidden": String(!workdaySwitchVisible),
     });
   }
-  function showWorkdaySwitch(visible) {
+  function showWorkdaySwitch(visible, instant) {
     if (workdaySwitchVisible === visible) return;
     const hidden = workdaySwitch.hidden;
-    const style = getComputedStyle(workdaySwitch);
+    const style = workdaySwitchMotion && getComputedStyle(workdaySwitch);
     const start = workdaySwitchMotion
       ? { opacity: style.opacity, transform: style.transform }
       : {
@@ -944,7 +1003,7 @@ WorkTimeApp.ui.createAgenda = function ({
     workdaySwitchHost.inert = !visible;
     workdaySwitch.inert = !visible;
     workdaySwitch.setAttribute("aria-hidden", String(!visible));
-    if (!canAnimate() || (!visible && hidden)) {
+    if (instant || !canAnimate() || (!visible && hidden)) {
       paintWorkdaySwitchHidden(!visible);
       return;
     }
@@ -1039,7 +1098,7 @@ WorkTimeApp.ui.createAgenda = function ({
     layout.active = active;
     return true;
   }
-  function applyWeekLayout() {
+  function applyWeekLayout(instant = false) {
     const enabled = active && !model.batchMode && weekView;
     const selected =
       model.calendarSelected === undefined
@@ -1053,16 +1112,17 @@ WorkTimeApp.ui.createAgenda = function ({
       previews: new Map(),
       hasPreviewButtons: true,
     };
-    const dates = new Set(enabled ? visibleWeekDates(weekView) : []);
-    const single = !!enabled;
     const allViewDates = weekDates(weekView || 1);
+    const dates = new Set(
+      enabled ? visibleWeekDates(weekView, allViewDates) : [],
+    );
+    const single = !!enabled;
     const weekdayIndices = new Set(
       allViewDates.flatMap((date, index) =>
         dates.has(date) ? [index % 7] : [],
       ),
     );
     const columns = single ? weekdayIndices.size : 7;
-    calendar.removeAttribute("data-agenda-filtered");
     calendar.style.setProperty(
       "--agenda-columns",
       String(Math.max(1, columns)),
@@ -1072,14 +1132,6 @@ WorkTimeApp.ui.createAgenda = function ({
       String(Math.max(1, columns)),
     );
     weekdays.classList.toggle("agenda-single-weekdays", single);
-    // Attendance does not use the lane gap. Reading it after mounting the page
-    // forces an otherwise unnecessary synchronous first layout.
-    if (enabled)
-      calendar.style.setProperty(
-        "--agenda-column-gap",
-        getComputedStyle(calendar).columnGap,
-      );
-    else calendar.style.removeProperty("--agenda-column-gap");
     weekdayLabels.forEach((label, index) => {
       label.hidden = single && !weekdayIndices.has(index);
       label.classList.toggle(
@@ -1087,12 +1139,12 @@ WorkTimeApp.ui.createAgenda = function ({
         enabled === 1 && index === Math.max(...weekdayIndices),
       );
     });
-    showWorkdaySwitch(enabled === 1);
+    showWorkdaySwitch(enabled === 1, instant);
     workdaySwitch.setAttribute("aria-label", t("workdaysOnly"));
     workdaySwitch.dataset.hintText = t("workdaysOnly");
     workdaySwitch.setAttribute(
       "aria-checked",
-      String(enabled === 1 && workdaysOnly && !showAllForMode),
+      String(enabled === 1 && workdaysOnly),
     );
     calendar.classList.toggle("agenda-week-view", !!enabled);
     if (enabled) calendar.dataset.agendaRows = String(weekView);
@@ -1113,30 +1165,9 @@ WorkTimeApp.ui.createAgenda = function ({
         setAgendaDayKind(kind, Boolean(active && planned));
       }
       const position = allViewDates.indexOf(date);
-      if (enabled && position >= 0) {
-        const row = Math.floor(position / 7);
-        const rowDates = allViewDates
-          .slice(row * 7, row * 7 + 7)
-          .filter((date) => dates.has(date));
-        card.dataset.agendaRow = String(row + 1);
-        card.style.setProperty("--agenda-row", String(row + 1));
-        card.style.setProperty(
-          "--agenda-row-count",
-          String(Math.max(1, rowDates.length)),
-        );
-        card.style.setProperty(
-          "--agenda-row-column",
-          String(Math.max(0, rowDates.indexOf(cardDate(card)))),
-        );
-      } else {
-        delete card.dataset.agendaRow;
-        for (const key of [
-          "--agenda-row",
-          "--agenda-row-count",
-          "--agenda-row-column",
-        ])
-          card.style.removeProperty(key);
-      }
+      if (enabled && position >= 0)
+        card.dataset.agendaRow = String(Math.floor(position / 7) + 1);
+      else delete card.dataset.agendaRow;
       const selectable = active && (!weekView || visible);
       card.toggleAttribute("data-agenda-week", visible);
       let button = card.querySelector(".agenda-week-select");
@@ -1179,7 +1210,7 @@ WorkTimeApp.ui.createAgenda = function ({
     monthCardLayout = monthLayout;
     WorkTimeApp.ui.calendarKeys?.syncMonth(calendar);
   }
-  function finishWeekTransition() {
+  function finishWeekTransition(replacingWeek = false) {
     const transition = weekTransition;
     if (!transition) return;
     weekTransition = null;
@@ -1193,10 +1224,13 @@ WorkTimeApp.ui.createAgenda = function ({
     for (const element of transition.exits || []) element.remove();
     timetable.setContentHidden(false);
     agendaLayout.settleText();
+    // A replacement already captured the live pose and will lay out its own grid.
+    if (replacingWeek) return;
     timetable.render();
     fitMonthCards();
     agendaLayout.render();
   }
+  const weekdayShift = 30;
   function captureWeekendColumns() {
     const lanes = [
       ...calendar.querySelectorAll(
@@ -1204,14 +1238,7 @@ WorkTimeApp.ui.createAgenda = function ({
       ),
     ];
     return {
-      headers: weekdayLabels
-        .map((node, index) => ({
-          node,
-          date: weekDates(1)[index],
-          rect: node.getBoundingClientRect(),
-          clone: node.cloneNode(true),
-        }))
-        .filter((part) => part.rect.width > 0),
+      headers: captureWeekdayHeaders(),
       chips: captureWeekChips(),
       columns: dayCards()
         .filter((card) => card.hasAttribute("data-agenda-week"))
@@ -1256,13 +1283,16 @@ WorkTimeApp.ui.createAgenda = function ({
         }),
     };
   }
-  function changeWeekdayColumns(update, preserveModeSequence = false) {
+  function changeWeekdayColumns(update) {
     const layout = canAnimate() ? captureWeekendColumns() : null;
-    finishTransitions(undefined, preserveModeSequence);
+    finishTransitions();
     actions.finishCalendarNavigation();
     timetable.cancel();
     update();
-    actions.render();
+    actions.render({
+      reuseCalendarSurface: weekView === 1,
+      animateCalendarContent: weekView !== 1,
+    });
     return layout ? animateWeekendColumns(layout) : Promise.resolve(true);
   }
   function animateWeekendColumns(layout) {
@@ -1330,7 +1360,7 @@ WorkTimeApp.ui.createAgenda = function ({
               }
             : {
                 opacity: 0,
-                transform: `translateX(${Math.max(30, rowDates.indexOf(date) * (oldWidth + gap) + startLeft - rect.left)}px)`,
+                transform: `translateX(${Math.max(weekdayShift, rowDates.indexOf(date) * (oldWidth + gap) + startLeft - rect.left)}px)`,
                 width: oldWidth + "px",
                 height: rect.height + "px",
               },
@@ -1344,11 +1374,11 @@ WorkTimeApp.ui.createAgenda = function ({
         options: timing,
       });
       if (node.classList.contains("day"))
-        motions.set(date, {
+        motions.set(fullDates.indexOf(date), {
           dx: previous
             ? previous.left - rect.left
             : Math.max(
-                30,
+                weekdayShift,
                 rowDates.indexOf(date) * (oldWidth + gap) +
                   startLeft -
                   rect.left,
@@ -1371,7 +1401,7 @@ WorkTimeApp.ui.createAgenda = function ({
       const index = departing.get(row) || 0;
       departing.set(row, index + 1);
       const dx = Math.max(
-        30,
+        weekdayShift,
         startLeft +
           (rowDates.length + index) * (targetWidth + gap) -
           old.upper.left,
@@ -1398,39 +1428,52 @@ WorkTimeApp.ui.createAgenda = function ({
         ],
         options: timing,
       });
-      motions.set(old.date, {
+      motions.set(fullDates.indexOf(old.date), {
         dx,
         width: old.upper.width,
         finalWidth: targetWidth,
         leaving: true,
       });
     }
-    const headerBounds = weekdays.getBoundingClientRect();
+    planWeekdayHeaders(layout.headers, timing, transition, plans, motions);
+    plans.push(...weekendChipPlans(layout.chips, timing, transition));
+    return playWeekTransition(transition, plans);
+  }
+
+  function captureWeekdayHeaders() {
+    return weekdayLabels.map((node) => {
+      if (node.hidden) return null;
+      const rect = node.getBoundingClientRect();
+      return rect.width ? { rect } : null;
+    });
+  }
+  function planWeekdayHeaders(headers, timing, transition, plans, motions) {
+    const headerBounds = weekdayLabels.some(
+      (node, index) => node.hidden && headers[index],
+    )
+      ? weekdays.getBoundingClientRect()
+      : null;
     for (const [index, node] of weekdayLabels.entries()) {
-      const date = weekDates(1)[index],
-        old = layout.headers.find((part) => part.date === date),
-        movement =
-          motions.get(date) ||
-          [...motions].find(
-            ([day]) => fullDates.indexOf(day) % 7 === index,
-          )?.[1];
-      if (!movement) continue;
+      const old = headers[index];
+      const movement = motions?.get(index);
+      const dx = movement?.dx ?? weekdayShift;
       if (!node.hidden) {
         const rect = node.getBoundingClientRect();
         plans.push({
           element: node,
           frames: [
             {
-              translate: `${old ? old.rect.left - rect.left : movement.dx}px ${old ? old.rect.top - rect.top : 0}px`,
+              translate: `${old ? old.rect.left - rect.left : dx}px ${old ? old.rect.top - rect.top : 0}px`,
               opacity: old ? 1 : 0,
-              width: (old?.rect.width || movement.width) + "px",
+              width: (old?.rect.width ?? movement?.width ?? rect.width) + "px",
             },
             { translate: "0px 0px", opacity: 1, width: rect.width + "px" },
           ],
           options: timing,
         });
       } else if (old) {
-        const ghost = old.clone;
+        const ghost = node.cloneNode(true);
+        ghost.hidden = false;
         ghost.removeAttribute("data-i18n-text");
         ghost.className = "agenda-weekday-exit";
         ghost.setAttribute("aria-hidden", "true");
@@ -1450,20 +1493,29 @@ WorkTimeApp.ui.createAgenda = function ({
             { opacity: 1, translate: "0px 0px", width: old.rect.width + "px" },
             {
               opacity: 0,
-              translate: `${movement.dx}px 0px`,
+              translate: `${dx}px 0px`,
               width:
-                (old.rect.width * movement.finalWidth) / movement.width + "px",
+                (movement
+                  ? (old.rect.width * movement.finalWidth) / movement.width
+                  : old.rect.width) + "px",
             },
           ],
           options: timing,
         });
       }
     }
-    plans.push(...weekendChipPlans(layout.chips, timing, transition));
+  }
+  function playWeekTransition(transition, plans) {
     weekTransition = transition;
     transition.animations = motion.animateCalendar(plans);
     return Promise.all(
-      transition.animations.map((animation) => animation.finished),
+      transition.animations.map((animation, index) => {
+        const column = plans[index].retireColumn;
+        if (!column) return animation.finished;
+        // The transparent time column only paints its scroll area. Stop
+        // resizing this detached copy once its last visible pixel has faded.
+        return animation.finished.then(() => column.remove());
+      }),
     ).then(() => {
       if (weekTransition !== transition) return false;
       finishWeekTransition();
@@ -1471,9 +1523,26 @@ WorkTimeApp.ui.createAgenda = function ({
     });
   }
 
-  function captureWeekLayout({ captureLower = false, nextWeeks = 0 } = {}) {
-    const laneBefore = agendaLayout.capture();
-    const expandNotes = !active || !weekView;
+  function cloneTimetableColumn(node, gridOnly) {
+    if (!gridOnly) return node.cloneNode(true);
+    // Week -> fortnight moves events separately. Copy only the axis and
+    // its scroll containers, without constructing another copy of each event.
+    const copy = node.cloneNode(false);
+    for (const child of node.children) {
+      if (child.classList.contains("timetable-event")) continue;
+      const container =
+        child.classList.contains("timetable-scroll") ||
+        child.classList.contains("timetable-grid");
+      copy.append(
+        container ? cloneTimetableColumn(child, true) : child.cloneNode(true),
+      );
+    }
+    return copy;
+  }
+  function captureWeekLayout({ nextWeeks = 0 } = {}) {
+    const toFortnight = weekView === 1 && nextWeeks === 2;
+    const laneBefore = toFortnight ? [] : agendaLayout.capture();
+    const expandNotes = !weekView;
     const chipHeights = new Map(
       (expandNotes
         ? [...calendar.querySelectorAll(".agenda-chip[data-agenda-edit]")]
@@ -1483,72 +1552,33 @@ WorkTimeApp.ui.createAgenda = function ({
         chip.getBoundingClientRect().height,
       ]),
     );
-    const before = new Map(
-      dayCards()
-        .filter((card) => window.getComputedStyle(card).display !== "none")
-        .map((card) => [
-          cardDate(card),
-          {
-            rect: card.getBoundingClientRect(),
-            opacity: window.getComputedStyle(card).opacity,
-          },
-        ]),
-    );
     const previousDates = new Set(weekDates());
-    let expandedWeek = null;
-    if (
-      active &&
-      weekView &&
-      workdaysOnly &&
-      !modeSequence &&
-      before.size < weekView * 7
-    ) {
-      const bounds = calendar.getBoundingClientRect(),
-        style = getComputedStyle(calendar);
-      const padding = parseFloat(style.paddingLeft),
-        gap = parseFloat(style.columnGap) || 7;
-      const width =
-        (calendar.clientWidth -
-          padding -
-          parseFloat(style.paddingRight) -
-          gap * 6) /
-        7;
-      const fullDates = weekDates(weekView);
-      const rowHeight =
-        (calendar.clientHeight -
-          parseFloat(style.paddingBottom) -
-          (weekView - 1) * gap) /
-        weekView;
-      expandedWeek = new Map(
-        fullDates.map((date, index) => {
-          const row = Math.floor(index / 7);
-          const first = fullDates
-            .slice(row * 7, row * 7 + 7)
-            .map((day) => before.get(day)?.rect)
-            .find(Boolean);
-          return [
-            date,
-            {
-              left:
-                bounds.left +
-                calendar.clientLeft +
-                padding +
-                (index % 7) * (width + gap),
-              top: first?.top ?? bounds.top + row * (rowHeight + gap),
-              width,
-              height: first?.height ?? (weekView === 1 ? 160 : rowHeight),
-            },
-          ];
-        }),
-      );
+    const before = new Map();
+    for (const card of dayCards()) {
+      if (
+        weekView &&
+        !card.hasAttribute("data-agenda-week") &&
+        !card.classList.contains("agenda-week-leaving")
+      )
+        continue;
+      const style = window.getComputedStyle(card);
+      if (style.display === "none") continue;
+      before.set(cardDate(card), {
+        rect: card.getBoundingClientRect(),
+        opacity: style.opacity,
+      });
     }
+    const headers =
+      workdaysOnly && (weekView === 1 || nextWeeks === 1)
+        ? captureWeekdayHeaders()
+        : null;
     const lowerBefore =
-      captureLower && active && weekView === 1
+      weekView === 1
         ? [...calendar.querySelectorAll(".timetable-bottom-card")].map(
             (node) => ({
               date: node.dataset.timetableDate,
               rect: node.getBoundingClientRect(),
-              clone: node.cloneNode(true),
+              clone: cloneTimetableColumn(node, toFortnight),
               scrolls: [...node.querySelectorAll(".timetable-scroll")].map(
                 (scroll) => ({
                   top: scroll.scrollTop,
@@ -1559,100 +1589,95 @@ WorkTimeApp.ui.createAgenda = function ({
             }),
           )
         : [];
-    const chipBefore =
-      weekView === 1 && nextWeeks === 2
-        ? captureWeekChips()
-        : weekView === 2 && nextWeeks === 3
-          ? captureWeekChips(false)
-          : [];
+    const chipBefore = toFortnight
+      ? captureWeekChips("fortnight")
+      : weekView === 2 && nextWeeks === 3
+        ? captureWeekChips("overflow")
+        : [];
     return {
       laneBefore,
       expandNotes,
       chipHeights,
       before,
       previousDates,
-      expandedWeek,
+      headers,
       lowerBefore,
       chipBefore,
       fromWeeks: active ? weekView : 0,
     };
   }
-  function captureWeekChips(includeParts = true) {
+  function captureWeekChips(target = "columns") {
+    const includeParts = target !== "overflow";
+    const columns = target === "columns";
     return [...calendar.querySelectorAll(".agenda-chip[data-agenda-edit]")]
       .filter((node) => !node.hidden && node.getClientRects().length)
-      .map((node) => ({
-        id: node.dataset.agendaEdit,
-        date:
-          node.dataset.agendaSegmentStart ||
-          node.dataset.timetableDate ||
-          cardDate(node.closest(".day")),
-        end:
-          node.dataset.agendaSegmentEnd ||
-          node.dataset.timetableDate ||
-          cardDate(node.closest(".day")),
-        rect: node.getBoundingClientRect(),
-        exit: node.cloneNode(true),
-        ...(includeParts && {
-          edge: captureAgendaEdge(node),
-          paint: Object.fromEntries(
-            [
-              "paddingTop",
-              "paddingBottom",
-              "paddingLeft",
-              "paddingRight",
-              "borderLeftWidth",
-            ].map((key) => [key, getComputedStyle(node)[key]]),
-          ),
-          parentRect: node.parentElement.getBoundingClientRect(),
-          parts: [
-            ...node.querySelectorAll(
-              ".agenda-chip-title-text, .agenda-chip-time, .agenda-chip-note, .agenda-chip-status, .agenda-chip-continuation",
-            ),
-          ]
-            .filter(
-              (part) =>
-                part.getClientRects().length &&
-                !part.classList.contains("agenda-arrow-exit"),
-            )
-            .map((part) => ({
-              key: part.classList.contains("agenda-chip-continuation")
-                ? "arrow:" + part.querySelector("use")?.getAttribute("href")
-                : part.classList[0],
-              rect: part.getBoundingClientRect(),
-              clone: part.cloneNode(true),
-            })),
-        }),
-      }));
+      .map((node) => {
+        const style = target === "fortnight" ? getComputedStyle(node) : null;
+        return {
+          id: node.dataset.agendaEdit,
+          date:
+            node.dataset.agendaSegmentStart ||
+            node.dataset.timetableDate ||
+            cardDate(node.closest(".day")),
+          end:
+            node.dataset.agendaSegmentEnd ||
+            node.dataset.timetableDate ||
+            cardDate(node.closest(".day")),
+          rect: node.getBoundingClientRect(),
+          exit: columns ? null : node.cloneNode(true),
+          ...(includeParts && {
+            edge: captureAgendaEdge(node),
+            paint:
+              style &&
+              Object.fromEntries(
+                [
+                  "paddingTop",
+                  "paddingBottom",
+                  "paddingLeft",
+                  "paddingRight",
+                  "borderLeftWidth",
+                ].map((key) => [key, style[key]]),
+              ),
+            parentRect:
+              columns && node.classList.contains("timetable-event")
+                ? node.parentElement.getBoundingClientRect()
+                : null,
+            parts: [
+              ...node.querySelectorAll(
+                columns
+                  ? ".agenda-chip-title-text, .agenda-chip-time, .agenda-chip-note, .agenda-chip-continuation"
+                  : ".agenda-chip-title-text, .agenda-chip-time, .agenda-chip-note",
+              ),
+            ]
+              .filter(
+                (part) =>
+                  part.getClientRects().length &&
+                  !part.classList.contains("agenda-arrow-exit"),
+              )
+              .map((part) => ({
+                key: part.classList.contains("agenda-chip-continuation")
+                  ? "arrow:" + part.querySelector("use")?.getAttribute("href")
+                  : part.classList[0],
+                rect: part.getBoundingClientRect(),
+                clone:
+                  columns && part.classList.contains("agenda-chip-continuation")
+                    ? part.cloneNode(true)
+                    : null,
+              })),
+          }),
+        };
+      });
   }
-  async function switchWeek(enabled) {
-    if (busy || (enabled === weekView && !weekSequence) || !active) return;
-    const request = { weeks: enabled };
-    weekSequence = request;
-    if (
-      weekView === 1 &&
-      workdaysOnly &&
-      !showAllForMode &&
-      visibleWeekDates(1).length < 7 &&
-      canAnimate()
-    ) {
-      renderAgendaDisplay();
-      const restored = await changeWeekdayColumns(() => {
-        showAllForMode = true;
-      }, true);
-      if (weekSequence !== request) return;
-      if (!restored) {
-        finishTransitions();
-        return;
-      }
-    }
+  function switchWeek(enabled) {
+    if (busy || enabled === weekView || !active) return;
+    const previousWeeks = weekView;
     // Capture the painted state before cancellation restores the resting grid.
     const layout = canAnimate()
-      ? captureWeekLayout({ captureLower: true, nextWeeks: enabled })
+      ? captureWeekLayout({ nextWeeks: enabled })
       : null;
-    finishTransitions(undefined, true);
+    finishTransitions(null, true);
     actions.finishCalendarNavigation();
     weekView = enabled;
-    showAllForMode = false;
     if (enabled === 1) timetable.setContentHidden(true);
     model.agendaViewWeeks = enabled;
     model.agendaViewAnchor = model.selected;
@@ -1660,16 +1685,27 @@ WorkTimeApp.ui.createAgenda = function ({
     switchingMode = true;
     preparingWeekLayout = true;
     try {
-      actions.render();
+      if (
+        actions.canReuseAgendaGrid() &&
+        renderedAgendaSource === (model.state.agenda || noItems)
+      ) {
+        rememberView();
+        renderToolbar();
+        renderAgendaGrid();
+        syncAgendaCommands();
+        // Week layouts share the same date cells. Their events are drawn by
+        // the timetable and lane renderer after the final grid is locked.
+        if (previousWeeks && weekView) updateAgendaCount(renderedAgendaSource);
+        else renderAgendaContent({ gridOnly: true });
+      } else actions.render();
     } finally {
       switchingMode = false;
       preparingWeekLayout = false;
     }
-    if (weekSequence === request) weekSequence = null;
     return animateWeekLayout(layout);
   }
 
-  function animateWeekLayout(layout, { revealTimetable = true } = {}) {
+  function animateWeekLayout(layout) {
     if (!layout || !canAnimate()) {
       timetable.setContentHidden(false);
       agendaLayout.render();
@@ -1684,23 +1720,17 @@ WorkTimeApp.ui.createAgenda = function ({
       previousDates,
       chipBefore,
       fromWeeks,
-      expandedWeek,
+      headers,
       lowerBefore,
     } = layout;
-    const enabled = active ? weekView : 0;
-    const pageMode = !!modeSequence;
-    const returningWeek = !active && fromWeeks === 1;
-    const duration = returningWeek
-      ? calendarMotion.weekReturnDuration
-      : pageMode
-        ? calendarMotion.filteredPageDuration
-        : calendarMotion.duration;
-    const easing = returningWeek
-      ? calendarMotion.weekReturnEasing
-      : pageMode
-        ? calendarMotion.filteredPageEasing
-        : calendarMotion.easing;
-    const transition = { animations: [], styles: new Map(), inert: new Map() };
+    const enabled = weekView;
+    const { duration, easing } = calendarMotion;
+    const transition = {
+      animations: [],
+      styles: new Map(),
+      inert: new Map(),
+      exits: [],
+    };
     const saveStyle = (element) => {
       if (!transition.styles.has(element))
         transition.styles.set(element, element.getAttribute("style"));
@@ -1719,19 +1749,25 @@ WorkTimeApp.ui.createAgenda = function ({
     // Recalculate the overlay against the locked final grid before either
     // surface starts moving. Auto-height narrow layouts must not reflow mid-flight.
     agendaLayout.render({ animate: false });
-    weekTransition = transition;
     // Read every resting surface before changing any card or starting effects.
-    const cards = dayCards().map((card) => {
-      const style = window.getComputedStyle(card);
-      const visible = style.display !== "none";
-      return {
+    const cards = [];
+    for (const card of dayCards()) {
+      const date = cardDate(card);
+      // The week grid hides every cell without data-agenda-week. Keep
+      // former cells only if we need to animate them out of the viewport.
+      const inGrid = !enabled || card.hasAttribute("data-agenda-week");
+      if (!inGrid && !before.has(date)) continue;
+      const style = inGrid ? window.getComputedStyle(card) : null;
+      const visible = style && style.display !== "none";
+      if (!visible && !before.has(date)) continue;
+      cards.push({
         card,
-        date: cardDate(card),
+        date,
         visible,
-        opacity: Number(style.opacity),
+        opacity: visible ? Number(style.opacity) : 0,
         rect: visible ? card.getBoundingClientRect() : null,
-      };
-    });
+      });
+    }
     const bounds = calendar.getBoundingClientRect();
     const borderLeft = calendar.clientLeft;
     const borderTop = calendar.clientTop;
@@ -1739,19 +1775,13 @@ WorkTimeApp.ui.createAgenda = function ({
     const distance = bounds.height;
     const dates = weekDates();
     const plans = [];
-    const returnAnchor = returningWeek
-      ? cards.find(
-          ({ date, visible }) =>
-            visible && before.has(date) && previousDates.has(date),
-        )
-      : null;
     if (fromWeeks === 1 && enabled !== 1 && lowerBefore.length) {
       const exits = document.createElement("div");
       exits.className = "agenda-timetable agenda-week-return-exits";
       exits.inert = true;
       exits.setAttribute("aria-hidden", "true");
-      calendar.append(exits);
-      transition.exits = [exits];
+      const restoreScroll = [];
+      transition.exits.push(exits);
       for (const old of lowerBefore) {
         const date = old.date;
         const target = cards.find(
@@ -1769,6 +1799,7 @@ WorkTimeApp.ui.createAgenda = function ({
           node.removeAttribute("data-timetable-item");
         }
         Object.assign(ghost.style, {
+          contain: "layout",
           left: old.rect.left - bounds.left - borderLeft + "px",
           top: old.rect.top - bounds.top - borderTop + scrollTop + "px",
           width: old.rect.width + "px",
@@ -1778,18 +1809,14 @@ WorkTimeApp.ui.createAgenda = function ({
           margin: "0",
         });
         exits.append(ghost);
-        // Events travel individually into packed rows; only the old grid fades.
-        if (enabled === 2)
-          ghost
-            .querySelectorAll(".timetable-event")
-            .forEach((node) => node.remove());
         [...ghost.querySelectorAll(".timetable-scroll")].forEach(
           (scroll, index) => {
-            scroll.scrollTop = old.scrolls[index].top;
-            scroll.scrollLeft = old.scrolls[index].left;
-            scroll.style.height = old.scrolls[index].height;
+            const { top, left, height } = old.scrolls[index];
+            scroll.style.height = height;
+            if (top || left) restoreScroll.push({ scroll, top, left });
             plans.push({
               element: scroll,
+              retireColumn: old.scrolls.length === 1 ? ghost : null,
               frames: [{ opacity: 1 }, { opacity: 0 }],
               options: {
                 duration: duration * 0.3,
@@ -1809,127 +1836,100 @@ WorkTimeApp.ui.createAgenda = function ({
               height: Math.max(0, owner.height - 160),
             }
           : { ...old.rect.toJSON(), top: bounds.bottom, height: 0 };
-        const frames = [
-          {
-            transform: "none",
-            width: old.rect.width + "px",
-            height: old.rect.height + "px",
-          },
-          {
-            transform: `translate(${destination.left - old.rect.left}px, ${destination.top - old.rect.top}px)`,
-            width: destination.width + "px",
-            height: destination.height + "px",
-          },
-        ];
-        plans.push(
-          {
-            element: ghost,
-            frames,
-            options: { duration, easing, fill: "both" },
-          },
-          {
-            element: ghost,
-            frames: [
-              { opacity: 1, offset: 0 },
-              { opacity: 1, offset: 0.6 },
-              { opacity: 0, offset: 1 },
-            ],
-            options: { duration, easing: "linear", fill: "both" },
-          },
-        );
+        const resize = destination.width !== old.rect.width;
+        plans.push({
+          element: ghost,
+          frames: [
+            {
+              offset: 0,
+              easing,
+              transform: "none",
+              ...(resize && { width: old.rect.width + "px" }),
+              height: old.rect.height + "px",
+            },
+            { offset: 0, opacity: 1 },
+            { offset: 0.6, opacity: 1 },
+            {
+              offset: 1,
+              opacity: 0,
+              transform: `translate(${destination.left - old.rect.left}px, ${destination.top - old.rect.top}px)`,
+              ...(resize && { width: destination.width + "px" }),
+              height: destination.height + "px",
+            },
+          ],
+          options: { duration, easing: "linear", fill: "both" },
+        });
+      }
+      // Mount all columns together. Scroll setters can flush layout, so run
+      // them only after the last size write, without interleaving inserts.
+      calendar.append(exits);
+      for (const { scroll, top, left } of restoreScroll) {
+        if (top) scroll.scrollTop = top;
+        if (left) scroll.scrollLeft = left;
       }
     }
-    if (enabled === 1 && revealTimetable) {
+    if (enabled === 1) {
       timetable.setContentHidden(false);
       for (const content of calendar.querySelectorAll(".timetable-scroll"))
         plans.push({
           element: content,
           frames: [{ opacity: 0 }, { opacity: 1 }],
           options: {
-            duration: duration * 0.75,
-            delay: duration * 0.25,
+            duration,
             easing: easing,
             fill: "both",
           },
         });
     }
     const dayMotions = new Map();
-    const surroundingRows = [];
-    const rowGap = parseFloat(getComputedStyle(calendar).rowGap) || 0;
-    const animateDay = (card, frames, options) => {
-      dayMotions.set(cardDate(card), { frames, options });
-      if (frames.some((frame) => frame.opacity !== undefined)) {
-        // Fade independently so outgoing cards become transparent before they
-        // leave the clipped viewport, while retaining their movement timing.
-        plans.push({
-          element: card,
-          frames: frames.map(({ opacity, offset, easing }) => ({
-            opacity,
-            ...(offset === undefined ? {} : { offset }),
-            ...(easing === undefined ? {} : { easing }),
-          })),
-          options: {
-            ...options,
-            easing: "ease-out",
-          },
-        });
-        frames = frames.map(({ opacity: _opacity, ...frame }) => frame);
+    const animateDay = (entry, frames, options) => {
+      const { card, date, rect } = entry;
+      // Lanes and time columns consume the original two geometry poses.
+      dayMotions.set(date, { frames, options, rect, card });
+      if (frames[0].opacity === undefined) {
+        plans.push({ element: card, frames, options });
+        return;
       }
-      plans.push({ element: card, frames, options });
+      // At offset zero each property starts its own interpolation. Keeping
+      // the effect linear preserves the separate motion and fade curves.
+      const [{ opacity, ...start }, end] = frames;
+      plans.push({
+        element: card,
+        frames: [
+          { ...start, offset: 0, easing: options.easing },
+          { opacity, offset: 0, easing: "ease-out" },
+          { ...end, offset: 1 },
+        ],
+        options: { ...options, easing: "linear" },
+      });
     };
-    for (const { card, date, visible, opacity, rect: next } of cards) {
-      const previous = before.get(date);
-      const inWeek =
-        card.hasAttribute("data-agenda-week") ||
-        (!enabled && previousDates.has(date));
+    // A filtered week goes straight to the new grid. Missing dates join
+    // the moving row without laying out a seven-column week in between.
+    const filteredRow =
+      fromWeeks === 1 && headers && before.values().next().value?.rect;
+    for (const entry of cards) {
+      const { card, date, visible, opacity, rect: next } = entry;
+      let previous = before.get(date);
+      if (!previous && visible && filteredRow && previousDates.has(date))
+        previous = {
+          opacity: 0,
+          rect: {
+            left: next.left + weekdayShift,
+            top: filteredRow.top,
+            width: next.width,
+            height: filteredRow.height,
+          },
+        };
       saveStyle(card);
       motion?.stop(card);
-      if (pageMode || returningWeek) card.style.contain = "layout";
-      if (!enabled && expandedWeek?.has(date) && visible) {
-        const expanded = expandedWeek.get(date);
-        const start = previous?.rect || {
-          ...expanded,
-          left: expanded.left + Math.max(30, expanded.width * 0.6),
-        };
-        // The restored seven-column position already advances toward the
-        // attendance card, so restoration and the page morph overlap in time.
-        const middle = Object.fromEntries(
-          ["left", "top", "width", "height"].map((key) => [
-            key,
-            expanded[key] + (next[key] - expanded[key]) * 0.22,
-          ]),
-        );
-        const paint = (rect, offset, alpha) => ({
-          offset,
-          opacity: alpha,
-          transform: `translate(${rect.left - next.left}px, ${rect.top - next.top}px)`,
-          width: rect.width + "px",
-          height: rect.height + "px",
-        });
-        card.style.zIndex = "2";
-        animateDay(
-          card,
-          [
-            paint(start, 0, previous ? Number(previous.opacity) : 0),
-            paint(
-              previous ? expanded : { ...expanded, left: expanded.left + 8 },
-              0.6,
-              1,
-            ),
-            paint(middle, 0.74, 1),
-            paint(next, 1, opacity),
-          ],
-          {
-            duration: calendarMotion.duration + 160,
-            easing: calendarMotion.easing,
-            fill: "both",
-          },
-        );
-      } else if (inWeek && previous && visible) {
+      if (previous && visible) {
         card.style.zIndex = "2";
         const widthChanged = previous.rect.width !== next.width;
+        // Bound layout invalidation without scaling text or clipping shadows.
+        if (widthChanged || previous.rect.height !== next.height)
+          card.style.contain = "layout";
         animateDay(
-          card,
+          entry,
           [
             {
               ...(Number(previous.opacity) !== opacity
@@ -1966,26 +1966,29 @@ WorkTimeApp.ui.createAgenda = function ({
           margin: "0",
           zIndex: "1",
         });
-        const offset = (date < dates[0] ? -1 : 1) * (pageMode ? 20 : distance);
+        const folding = headers && enabled === 1 && dates.includes(date);
+        const offset = (date < dates[0] ? -1 : 1) * distance;
         animateDay(
-          card,
+          entry,
           [
             { opacity: Number(previous.opacity), transform: "none" },
-            { opacity: 0, transform: `translateY(${offset}px)` },
+            {
+              opacity: 0,
+              transform: folding
+                ? `translateX(${weekdayShift}px)`
+                : `translateY(${offset}px)`,
+            },
           ],
           {
-            duration: pageMode ? duration * 0.65 : calendarMotion.leaveDuration,
-            easing: pageMode ? calendarMotion.filteredPageEasing : "ease-in",
+            duration: folding ? duration : calendarMotion.leaveDuration,
+            easing: folding ? easing : "ease-in",
             fill: "both",
           },
         );
-      } else if (returnAnchor && visible && !previous && !inWeek) {
-        surroundingRows.push({ card, next });
-      } else if (visible && (!previous || (!enabled && !inWeek))) {
-        const offset =
-          (date < dates[0] ? -1 : 1) * (pageMode ? 18 : distance * 0.6);
+      } else if (visible) {
+        const offset = (date < dates[0] ? -1 : 1) * distance * 0.6;
         animateDay(
-          card,
+          entry,
           [
             { opacity: 0, transform: `translateY(${offset}px)` },
             {
@@ -1996,35 +1999,11 @@ WorkTimeApp.ui.createAgenda = function ({
           {
             delay: 0,
             duration: duration,
-            easing: pageMode ? calendarMotion.filteredPageEasing : easing,
+            easing,
             fill: "both",
           },
         );
       }
-    }
-    // Rows above and below belong to the same shrinking grid as the returning week.
-    // Build these tracks after the anchor tracks, without reading live geometry.
-    for (const { card, next } of surroundingRows) {
-      const index = cards.findIndex((entry) => entry.card === card);
-      const anchor = cards.find(
-        (entry, anchorIndex) =>
-          anchorIndex % 7 === index % 7 &&
-          previousDates.has(entry.date) &&
-          dayMotions.has(entry.date),
-      );
-      if (!anchor) continue;
-      const rows = (cards.indexOf(anchor) - index) / 7;
-      const owner = dayMotions.get(anchor.date);
-      animateDay(
-        card,
-        owner.frames.map(({ opacity: _opacity, ...frame }) => ({
-          ...frame,
-          transform:
-            `translate(${anchor.rect.left - next.left}px, ${anchor.rect.top - next.top - rows * (parseFloat(frame.height) + rowGap)}px)` +
-            (frame.transform === "none" ? "" : ` ${frame.transform}`),
-        })),
-        owner.options,
-      );
     }
     if (enabled === 1) {
       for (const surface of calendar.querySelectorAll(
@@ -2051,6 +2030,7 @@ WorkTimeApp.ui.createAgenda = function ({
           dayMotions,
           { duration, easing, fill: "both" },
           transition,
+          bounds,
         ),
       );
     } else {
@@ -2119,7 +2099,7 @@ WorkTimeApp.ui.createAgenda = function ({
           zIndex: "3",
         });
         calendar.append(exits);
-        transition.exits = [exits];
+        transition.exits.push(exits);
         for (const old of hidden) {
           const ghost = old.exit;
           if (!ghost) continue;
@@ -2172,14 +2152,14 @@ WorkTimeApp.ui.createAgenda = function ({
         }
       }
     }
-    transition.animations = motion.animateCalendar(plans);
-    return Promise.all(
-      transition.animations.map((animation) => animation.finished),
-    ).then(() => {
-      if (weekTransition !== transition) return false;
-      finishWeekTransition();
-      return true;
-    });
+    if (headers)
+      planWeekdayHeaders(
+        headers,
+        { duration, easing, fill: "both" },
+        transition,
+        plans,
+      );
+    return playWeekTransition(transition, plans);
   }
   window.addEventListener("resize", finishTransitions, {
     signal: scope.signal,
@@ -2292,26 +2272,167 @@ WorkTimeApp.ui.createAgenda = function ({
   }
   function openItemMenu(button) {
     const id = esc(button.dataset.agendaMore);
+    const item = model.state.agenda.find(
+      (entry) => entry.id === button.dataset.agendaMore,
+    );
+    const commands = [
+      "duplicate",
+      "moveToday",
+      "tomorrow",
+      "nextWorkday",
+      "setCategory",
+      "setPriority",
+    ];
+    const scopes = item?.series ? ["one", "future", "all"] : ["one"];
     itemMenu.open(
       button,
       t("moreActions"),
       `<button data-ui="button" type="button" role="menuitem" data-agenda-edit="${id}">${esc(t("edit"))}</button>` +
-        `<button data-ui="button" type="button" role="menuitem" data-agenda-delete="${id}">${esc(t("delete"))}</button>`,
+        commands
+          .map(
+            (command) =>
+              `<button data-ui="button" type="button" role="menuitem" data-quick="${command}" data-item="${id}">${esc(t(command))}</button>`,
+          )
+          .join("") +
+        scopes
+          .map(
+            (value) =>
+              `<button data-ui="button" type="button" role="menuitem" data-agenda-delete="${id}" data-scope="${value}">${esc(t("delete") + (item?.series ? " · " + t(value === "all" ? "seriesAll" : value) : ""))}</button>`,
+          )
+          .join(""),
     );
   }
   window.addEventListener("resize", closeRowMenus, {
     signal: scope.signal,
   });
-  pane.addEventListener("scroll", closeRowMenus, {
-    capture: true,
-    signal: scope.signal,
-  });
+  pane.addEventListener(
+    "scroll",
+    (event) => {
+      if (
+        event.target !== itemMenu.element &&
+        event.target !== statusMenu.element
+      )
+        closeRowMenus();
+    },
+    {
+      capture: true,
+      signal: scope.signal,
+    },
+  );
+  let cachedCategories;
+  function categories() {
+    const { agenda } = model.state;
+    const { language } = WorkTimeApp.i18n;
+    if (
+      cachedCategories &&
+      cachedCategories.agenda === agenda &&
+      cachedCategories.language === language
+    )
+      return cachedCategories.palette;
+    const palette = new Map(
+      [
+        ["catWork", "#3977c8"],
+        ["catMeeting", "#8552b4"],
+        ["catStudy", "#288260"],
+        ["catLife", "#d17526"],
+        ["catImportant", "#c64444"],
+        ["catOther", "#748194"],
+      ].map(([key, color]) => [t(key), color]),
+    );
+    for (const item of model.state.agenda || [])
+      if (item.category) palette.set(item.category, item.color ?? "#157e68");
+    cachedCategories = { agenda, language, palette: [...palette] };
+    return cachedCategories.palette;
+  }
+  async function removeItems(items) {
+    if (
+      items.length > 1 &&
+      !window.confirm(t("deleteMany", { count: items.length }))
+    )
+      return false;
+    const removed = await perform(
+      () => application.changeAgenda({ remove: items.map((item) => item.id) }),
+      { success: null },
+    );
+    if (!removed || disposed) return false;
+    deletedAgenda = items;
+    renderDeleteFeedback();
+    if (canFocusDayDetails())
+      $("agendaUndoDelete").focus({ preventScroll: true });
+    return true;
+  }
+  async function applyAction(items, action) {
+    if (busy || model.loadIssue === "unsupported" || !items.length)
+      return false;
+    if (action.kind === "delete") return removeItems(items);
+    const now = new Date().toISOString();
+    const saved = await perform(() => {
+      const upsert = items.map((item) => {
+        const next = { ...item, updatedAt: now };
+        switch (action.kind) {
+          case "duplicate":
+            delete next.series;
+            return {
+              ...next,
+              id: WorkTimeApp.services.archive.uuid(),
+              createdAt: now,
+              status: "pending",
+              completed: false,
+            };
+          case "statusCompleted":
+            return { ...next, status: "completed", completed: true };
+          case "setCategory":
+            return {
+              ...next,
+              category: action.category.trim(),
+              color: action.color,
+            };
+          case "setPriority":
+            return { ...next, priority: action.priority };
+          case "move":
+            return rules.moveTo(next, action.date);
+          default:
+            throw Error("Unknown agenda command");
+        }
+      });
+      return application.changeAgenda({ upsert });
+    });
+    if (saved && action.kind === "move") select(action.date);
+    return saved;
+  }
+  async function quickAction(id, kind) {
+    const item = model.state.agenda.find((entry) => entry.id === id);
+    itemMenu.close(true);
+    if (!item) return;
+    if (kind === "setCategory" || kind === "setPriority")
+      return dayList.begin(kind, item);
+    if (kind === "duplicate") return applyAction([item], { kind });
+    const { dateKey, localDate } = WorkTimeApp.domain.time;
+    let date = model.today;
+    if (kind === "tomorrow" || kind === "nextWorkday") {
+      const cursor = localDate(
+        kind === "nextWorkday" && item.date > date ? item.date : date,
+      );
+      do {
+        cursor.setDate(cursor.getDate() + 1);
+        date = dateKey(cursor);
+        if (!WorkTimeApp.domain.time.validDate(date)) {
+          $("agendaError").textContent = t("invalid");
+          return;
+        }
+      } while (kind === "nextWorkday" && !isWorkday(date));
+    }
+    return applyAction([item], { kind: "move", date });
+  }
   const dayList = WorkTimeApp.ui.createAgendaDayList({
+    categories,
+    apply: applyAction,
     element: $,
     labelTime,
     statusLabel,
   });
   const form = WorkTimeApp.ui.createAgendaEditor({
+    categories,
     pane,
     model,
     element: $,
@@ -2401,30 +2522,6 @@ WorkTimeApp.ui.createAgenda = function ({
     canAnimate,
     onExit: syncAgendaEditor,
   });
-  const monthMode = WorkTimeApp.ui.createAgendaMonthMode({
-    model,
-    actions,
-    calendar,
-    document,
-    window,
-    summaryPage,
-    toolbarControls,
-    canAnimate,
-    canLeaveForm: form.canLeave,
-    isMonthModeSwitch,
-    loadAgendaStyle,
-    discardForm: form.discard,
-    isActive: () => active,
-    isBusy: () => busy,
-    isDisposed: () => disposed,
-    drawer,
-    syncEditor: syncAgendaEditor,
-    renderContextToolbar,
-    finishContextToolbar,
-    stopIncoming,
-    stopOutgoing,
-    paintCalendar: paintMonthCalendar,
-  });
   function syncOverviewHost() {
     const narrow = window.matchMedia("(max-width: 1150px)").matches;
     if (!active || !narrow) overviewDialog.close();
@@ -2443,14 +2540,9 @@ WorkTimeApp.ui.createAgenda = function ({
     const initial = sidebarMode === null;
     sidebarMode = active;
     if (initial && !active) return;
-    if (
-      !narrow &&
-      monthMode.transition?.left &&
-      monthMode.transition.target === active
-    )
-      return;
     actions.showAgendaSidebar(active ? summaryPage : null, {
       instant: initial || narrow || !canAnimate(),
+      startTime: document.timeline?.currentTime,
     });
   }
   function syncCritical() {
@@ -2499,24 +2591,33 @@ WorkTimeApp.ui.createAgenda = function ({
       ? t("allDay")
       : item.start + (item.end ? "–" + item.end : "");
   }
+  function itemDetails(item) {
+    return [
+      statusLabel(item.status),
+      item.category,
+      item.priority && item.priority !== "normal" ? t(item.priority) : "",
+      item.series ? t("repeat") : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
   function chipMarkup(item) {
     const selected = form.isOpen && form.id === item.id;
-    return `<button data-ui="button" type="button" class="agenda-chip${item.status === "completed" ? " is-complete" : ""}${selected ? " is-selected" : ""}" aria-current="${selected}" data-agenda-edit="${esc(item.id)}" data-status="${item.status}" data-hint-text="${esc((item.allDay ? item.title : labelTime(item) + " · " + item.title) + " · " + statusLabel(item.status))}"><span class="agenda-chip-title"><span class="agenda-chip-title-text">${esc(item.title)}</span><span class="agenda-chip-status" data-status="${item.status}" role="img" aria-label="${esc(statusLabel(item.status))}"></span></span>${weekView && !item.allDay ? `<span class="agenda-chip-time">${esc(labelTime(item, true))}</span>` : ""}${weekView && item.note.trim() ? `<span class="agenda-chip-note">${esc(item.note)}</span>` : ""}${item.allDay || (item.end && rules.lastDate(item) > item.date) ? `<span class="agenda-resize-handle" data-agenda-resize="end" aria-hidden="true" data-hint-text="${esc(t("resizeEnd"))}"></span>` : ""}</button>`;
+    return `<button data-ui="button" type="button" class="agenda-chip${item.status === "completed" ? " is-complete" : ""}${selected ? " is-selected" : ""}" aria-current="${selected}" ${item.category && item.color ? `style="--agenda-chip-tone:${esc(item.color)}"` : ""} data-agenda-edit="${esc(item.id)}" data-status="${item.status}" data-hint-text="${esc((item.allDay ? item.title : labelTime(item) + " · " + item.title) + " · " + itemDetails(item))}"><span class="agenda-chip-title"><span class="agenda-chip-title-text">${esc(item.title)}</span><span class="agenda-chip-status" data-status="${item.status}" role="img" aria-label="${esc(statusLabel(item.status))}"></span></span>${weekView && !item.allDay ? `<span class="agenda-chip-time">${esc(labelTime(item, true))}</span>` : ""}${weekView && item.note.trim() ? `<span class="agenda-chip-note">${esc(item.note)}</span>` : ""}${item.allDay || (item.end && rules.lastDate(item) > item.date) ? `<span class="agenda-resize-handle" data-agenda-resize="end" aria-hidden="true" data-hint-text="${esc(t("resizeEnd"))}"></span>` : ""}</button>`;
   }
   let weekLayout;
-  function layoutItems() {
+  function layoutItems(anchor = model.agendaViewAnchor) {
     if (!weekView) {
       weekLayout = undefined;
       return monthItems;
     }
     const source = model.state.agenda || noItems;
-    const anchor = model.agendaViewAnchor;
     if (
       weekLayout?.source !== source ||
       weekLayout.anchor !== anchor ||
       weekLayout.weeks !== weekView
     ) {
-      const dates = weekDates();
+      const dates = weekDates(weekView, anchor);
       const first = dates[0],
         last = dates.at(-1);
       weekLayout = {
@@ -2544,7 +2645,6 @@ WorkTimeApp.ui.createAgenda = function ({
       maxLanes: weekView === 1 ? 3 : null,
       items: layoutItems(),
       transitioning: !!weekTransition,
-      staging: !!monthMode.transition?.staging,
       busy,
       switching: switchingMode,
       moving: movingAgenda,
@@ -2566,7 +2666,8 @@ WorkTimeApp.ui.createAgenda = function ({
       readOnly: model.loadIssue === "unsupported",
       transitioning: !!weekTransition,
       draft: form.hasDraft(),
-      items: model.state.agenda || [],
+      items: model.state.agenda || noItems,
+      dateItems: dateItemsSource === model.state.agenda ? dateItems : null,
     }),
     settle() {
       stopIncoming();
@@ -2617,11 +2718,7 @@ WorkTimeApp.ui.createAgenda = function ({
       return {
         statusLabel: statusLabel(item.status),
         tooltip:
-          labelTime(item) +
-          " · " +
-          item.title +
-          " · " +
-          statusLabel(item.status),
+          labelTime(item) + " · " + item.title + " · " + itemDetails(item),
       };
     },
     getState: () => ({
@@ -2810,6 +2907,9 @@ WorkTimeApp.ui.createAgenda = function ({
       stopModesMotion();
     });
   }
+  function syncWorkspaceMode() {
+    workspace.classList.toggle("agenda-mode", active && !disposed);
+  }
   function renderToolbar() {
     renderModes();
     const key = model.analysisMode
@@ -2820,7 +2920,7 @@ WorkTimeApp.ui.createAgenda = function ({
           ? "agenda"
           : "attendance";
     const incoming = toolbarControls[key];
-    workspace.classList.toggle("agenda-mode", active);
+    syncWorkspaceMode();
     if (incoming) incoming.dataset.toolbarSource = key;
     viewToggle.dataset.view = ["month", "week", "fortnight", "threeweek"][
       weekView
@@ -2828,12 +2928,9 @@ WorkTimeApp.ui.createAgenda = function ({
     viewToggle.dataset.agendaView = String(weekView);
     if (key === "agenda") renderAgendaDisplay();
     if (key === "year") renderYearDisplay(busy);
-    if (monthMode.transition?.toolbar && !monthMode.transition.committed)
-      return monthMode.transition.toolbar;
     return renderContextToolbar(incoming);
   }
-  function syncAgendaEditor(instant = monthMode.transition?.instant) {
-    if (monthMode.transition?.sidebarPending || deferredAgendaSidebar) return;
+  function syncAgendaEditor(instant) {
     drawer.syncEditor(instant);
   }
   function monthPaintKey() {
@@ -2883,19 +2980,7 @@ WorkTimeApp.ui.createAgenda = function ({
     $("analysisToggle").disabled = busy;
     $("batchToggle").disabled = true;
   }
-  function render({ retainedMonth = false } = {}) {
-    if (disposed) return;
-    rememberView();
-    renderToolbar();
-    if (!active || busy) closeRowMenus();
-    form.renderSchedule(!active || busy);
-    memo.render();
-    modes.setAttribute(
-      "aria-label",
-      t("agenda") + " / " + WorkTimeApp.i18n.t("analysis.toggle"),
-    );
-    finishWeekTransition();
-    syncAgendaEditor();
+  function renderAgendaGrid(workspaceSwitch = false, retainedMonth = false) {
     const focusesToday =
       !model.yearMode &&
       !model.analysisMode &&
@@ -2907,15 +2992,41 @@ WorkTimeApp.ui.createAgenda = function ({
         : "calendarHint.thisMonth";
     $("todayButton").setAttribute("aria-label", WorkTimeApp.i18n.t(todayKey));
     $("todayButton").setAttribute("data-i18n-aria-label", todayKey);
+    if (model.analysisMode) {
+      updateWeekLabel();
+      return;
+    }
     if (!(
       retainedMonth &&
-      (active || monthMode.transition) &&
+      (active || workspaceSwitch) &&
       applyRetainedMonthCards()
     ))
-      applyWeekLayout();
+      applyWeekLayout(workspaceSwitch);
     // Establish single-week card geometry before measuring all-day lanes.
-    timetable.render();
+    timetable.render({ animate: !workspaceSwitch });
     updateWeekLabel();
+  }
+  function render({
+    retainedMonth = false,
+    workspaceSwitch = false,
+    renderSidebar = (paint) => paint(),
+  } = {}) {
+    if (disposed) return;
+    rememberView();
+    renderToolbar();
+    if (!active || busy) closeRowMenus();
+    form.renderSchedule(!active || busy);
+    memo.render();
+    modes.setAttribute(
+      "aria-label",
+      t("agenda") + " / " + WorkTimeApp.i18n.t("analysis.toggle"),
+    );
+    finishWeekTransition();
+    renderSidebar(() => {
+      if (workspaceSwitch && !active && form.isOpen) form.discard();
+      syncAgendaEditor();
+    });
+    renderAgendaGrid(workspaceSwitch, retainedMonth);
     controls.hidden = !active;
     for (const node of controls.querySelectorAll("[data-agenda-text]")) {
       const label = t(node.dataset.agendaText);
@@ -2931,13 +3042,14 @@ WorkTimeApp.ui.createAgenda = function ({
       WorkTimeApp.ui.native.updateButton(overviewClose, {
         children: closeLabel,
       });
-    if (!monthMode.transition?.sidebarPending && !deferredAgendaSidebar)
+    renderSidebar(() => {
       drawer.refresh();
-    pane.querySelector(".agenda-editor-body").hidden = !form.isOpen;
-    $("agendaDayDetails").hidden = form.isOpen;
-    pane.querySelector(".agenda-day-toolbar").hidden = !form.isOpen;
-    pane.querySelector(".agenda-editor-footer").hidden = !form.isOpen;
-    $("agendaBack").hidden = !form.isOpen;
+      pane.querySelector(".agenda-editor-body").hidden = !form.isOpen;
+      $("agendaDayDetails").hidden = form.isOpen;
+      pane.querySelector(".agenda-day-toolbar").hidden = !form.isOpen;
+      pane.querySelector(".agenda-editor-footer").hidden = !form.isOpen;
+      $("agendaBack").hidden = !form.isOpen;
+    });
     $("agendaBack").dataset.hintText = t("backToList");
     $("agendaBack").setAttribute("aria-label", t("backToList"));
     $("agendaFormTitle").textContent = t(form.id ? "edit" : "new");
@@ -2955,7 +3067,7 @@ WorkTimeApp.ui.createAgenda = function ({
     $("agendaNew").disabled = busy || model.loadIssue === "unsupported";
     $("agendaBack").disabled = busy;
     if (!active) {
-      agendaLayout.render();
+      if (!model.analysisMode) agendaLayout.render();
       syncSidebarMode(narrowOverview);
       return;
     }
@@ -2983,38 +3095,20 @@ WorkTimeApp.ui.createAgenda = function ({
     }
     $("agendaFields").disabled = busy || model.loadIssue === "unsupported";
     syncAgendaCommands();
-    if (monthMode.transition?.staging) {
-      monthMode.transition.narrowOverview = narrowOverview;
-      return;
-    }
-    if (monthMode.transition?.reuseContent && hasPreparedAgendaMonth()) {
+    if (
+      workspaceSwitch &&
+      !weekView &&
+      retainedMonth &&
+      hasPreparedAgendaMonth()
+    ) {
       agendaLayout.restoreMonth();
       syncSidebarMode(narrowOverview);
+      updateAgendaCount(model.state.agenda || noItems);
       return;
     }
-    renderAgendaContent(narrowOverview).next();
+    renderAgendaContent({ narrowOverview, workspaceSwitch });
   }
-  function* renderAgendaContent(narrowOverview, staged = false, cardRects) {
-    const items = model.state.agenda || noItems;
-    const addedIds = new Set();
-    let removedSelector = "";
-    if (items !== renderedAgendaSource) {
-      const nextAgendaIds = new Set();
-      for (const { id } of items) {
-        if (!renderedAgendaIds.has(id)) addedIds.add(id);
-        nextAgendaIds.add(id);
-      }
-      removedSelector = [...renderedAgendaIds]
-        .filter((id) => !nextAgendaIds.has(id))
-        .map((id) => `.agenda-chip[data-agenda-edit="${CSS.escape(id)}"]`)
-        .join(",");
-      renderedAgendaIds = nextAgendaIds;
-      renderedAgendaSource = items;
-    }
-    const cards = [
-      ...calendar.querySelectorAll(".day[data-date], .day[data-preview-date]"),
-    ];
-    const visibleDates = cards.map(cardDate);
+  function prepareDateItems(items, visibleDates) {
     const inView = visibleDates.includes(model.selected);
     const datesKey =
       visibleDates.join(",") + "|" + (inView ? "" : model.selected);
@@ -3027,12 +3121,42 @@ WorkTimeApp.ui.createAgenda = function ({
       dateItemsSource = items;
       dateItemsKey = datesKey;
     }
-    renderDeleteFeedback();
-    dayList.render(
-      model.selected,
-      dateItems.get(model.selected),
-      model.loadIssue === "unsupported" || (busy && !completingAgenda),
-    );
+  }
+  function renderAgendaContent({
+    narrowOverview,
+    workspaceSwitch,
+    gridOnly = false,
+  }) {
+    const items = model.state.agenda || noItems;
+    const addedIds = new Set();
+    const removedIds = new Set();
+    if (items !== renderedAgendaSource) {
+      const nextAgendaIds = new Set();
+      for (const { id } of items) {
+        if (!renderedAgendaIds.has(id)) addedIds.add(id);
+        nextAgendaIds.add(id);
+      }
+      for (const id of renderedAgendaIds)
+        if (!nextAgendaIds.has(id)) removedIds.add(id);
+      renderedAgendaIds = nextAgendaIds;
+      renderedAgendaSource = items;
+    }
+    const cards = [
+      ...calendar.querySelectorAll(".day[data-date], .day[data-preview-date]"),
+    ];
+    const visibleDates = cards.map(cardDate);
+    prepareDateItems(items, visibleDates);
+    if (!gridOnly) {
+      renderDeleteFeedback();
+      dayList.render(
+        model.selected,
+        dateItems.get(model.selected),
+        model.loadIssue === "unsupported" || (busy && !completingAgenda),
+        items,
+      );
+      renderOverview(items);
+      syncSidebarMode(narrowOverview);
+    }
     // Decorate the existing keyed day cards; the calendar owns dates, headers,
     // selection, adjacent days, weather layers and responsive grid geometry.
     const useLanes =
@@ -3057,7 +3181,6 @@ WorkTimeApp.ui.createAgenda = function ({
     const visibleDateSet = new Set(visibleDates);
     for (const date of renderedContents.keys())
       if (!visibleDateSet.has(date)) renderedContents.delete(date);
-    let chunk = [];
     for (const card of cards) {
       const date = cardDate(card);
       const entries = dateItems.get(date);
@@ -3082,13 +3205,13 @@ WorkTimeApp.ui.createAgenda = function ({
         previous !== undefined &&
         previous !== html &&
         addedIds.size > 0 &&
-        !staged &&
+        !workspaceSwitch &&
         !switchingMode &&
         !movingAgenda &&
         !completingAgenda;
       const removed =
-        removedSelector && !staged && !switchingMode && !movingAgenda
-          ? captureContent(card, removedSelector)
+        removedIds.size && !workspaceSwitch && !switchingMode && !movingAgenda
+          ? captureContent(card, removedIds)
           : [];
       if (previous !== html || (!host.childElementCount && html)) {
         fittedHosts.delete(host);
@@ -3108,15 +3231,7 @@ WorkTimeApp.ui.createAgenda = function ({
       if (changed)
         for (const chip of host.querySelectorAll(".agenda-chip"))
           if (addedIds.has(chip.dataset.agendaEdit)) revealIncoming(chip);
-      if (removed.length) revealContent(card, removed, 0, []);
-      if (staged && !useLanes) {
-        chunk.push(host);
-        if (chunk.length === 7) {
-          fitMonthCards(chunk);
-          chunk = [];
-          yield;
-        }
-      }
+      if (removed.length) revealContent(card, removed);
     }
     for (const host of observedHosts) {
       if (!calendar.contains(host)) {
@@ -3126,13 +3241,8 @@ WorkTimeApp.ui.createAgenda = function ({
       }
     }
     if (!preparingWeekLayout) {
-      if (staged) {
-        if (!useLanes && chunk.length) fitMonthCards(chunk);
-        yield* agendaLayout.renderRows({ staged: true, cardRects });
-      } else {
-        agendaLayout.render();
-        if (!useLanes) fitMonthCards();
-      }
+      agendaLayout.render({ animate: !workspaceSwitch });
+      if (!useLanes) fitMonthCards();
     }
     // Lane geometry is cached, so selection must also update retained segments.
     for (const chip of calendar.querySelectorAll(".agenda-chip")) {
@@ -3142,6 +3252,13 @@ WorkTimeApp.ui.createAgenda = function ({
         chip.setAttribute("aria-current", String(selected));
     }
     transferChips.clear();
+    updateAgendaCount(items);
+    if (!gridOnly) form.update();
+    agendaDrag?.refresh();
+    preparedMonth = weekView || preparingWeekLayout ? null : monthPaintKey();
+    preparedMonthUsesLanes = useLanes;
+  }
+  function updateAgendaCount(items) {
     const dates = weekDates();
     $("calendarFoot").textContent = weekView
       ? t("weekCount", {
@@ -3156,12 +3273,6 @@ WorkTimeApp.ui.createAgenda = function ({
             rules.overlaps(item, model.month + "-01", model.month + "-31"),
           ).length,
         });
-    renderOverview(items);
-    syncSidebarMode(narrowOverview);
-    form.update();
-    agendaDrag?.refresh();
-    preparedMonth = weekView || preparingWeekLayout ? null : monthPaintKey();
-    preparedMonthUsesLanes = useLanes;
   }
   // Global pending groups are independent of the currently selected day.
   function renderOverview(items, expandedChanged = false) {
@@ -3278,6 +3389,14 @@ WorkTimeApp.ui.createAgenda = function ({
       if (!current) return;
       form.open(opener);
       if (!retainDraft) form.reset(current);
+      if (
+        !keepView &&
+        weekView === 1 &&
+        workdaysOnly &&
+        !isWorkday(current.date) &&
+        !rules.overlaps(current, model.selected, model.selected)
+      )
+        workdaysOnly = false;
       if (keepView || rules.overlaps(current, model.selected, model.selected)) {
         // A list item can span several days. Keep the chosen date if it overlaps.
         if (keepView) {
@@ -3336,7 +3455,9 @@ WorkTimeApp.ui.createAgenda = function ({
     $("agendaUndoDelete").disabled = busy || model.loadIssue === "unsupported";
     const status = $("agendaDeleteStatus");
     const message = deletedAgenda
-      ? t("deletedEvent", { title: deletedAgenda.title })
+      ? deletedAgenda.length > 1
+        ? t("deletedMany", { count: deletedAgenda.length })
+        : t("deletedEvent", { title: deletedAgenda[0].title })
       : "";
     if (status.textContent !== message) status.textContent = message;
   }
@@ -3352,22 +3473,42 @@ WorkTimeApp.ui.createAgenda = function ({
   async function click(event) {
     const button = event.target.closest("button");
     if (!button || button.disabled || busy) return;
+    if (button.id === "agendaNew") {
+      if (
+        model.loadIssue === "unsupported" ||
+        (form.hasDraft() && !window.confirm(t("discard")))
+      )
+        return;
+      return form.show((opener) => {
+        form.open(opener);
+        form.reset();
+        actions.render({ reuseCalendarSurface: !weekView });
+        form.focusTitle();
+      });
+    }
+    if (button.dataset.agendaTool) {
+      closeRowMenus();
+      dayList.tool(button.dataset.agendaTool);
+      return;
+    }
     if (button.dataset.agendaFilter) {
       closeRowMenus();
       dayList.filter(button.dataset.agendaFilter === "open");
+      if (!button.isConnected)
+        $("agendaListActions").querySelector("input:checked")?.focus();
       return;
     }
     if (button.id === "agendaUndoDelete" && deletedAgenda) {
-      const item = deletedAgenda;
+      const items = deletedAgenda;
       const restored = await perform(() =>
-        application.saveAgenda(item, { ifMissing: true }),
+        application.changeAgenda({ upsert: items, restore: true }),
       );
       if (disposed) return;
       if (restored) {
         const returnFocus = canFocusDayDetails();
         deletedAgenda = null;
         renderDeleteFeedback();
-        if (returnFocus) form.focusEntry(item.id);
+        if (returnFocus) form.focusEntry(items[0].id);
       } else if (canFocusDayDetails()) {
         $("agendaUndoDelete").focus({ preventScroll: true });
       }
@@ -3396,6 +3537,8 @@ WorkTimeApp.ui.createAgenda = function ({
       openStatusMenu(button);
       return;
     }
+    if (button.dataset.quick)
+      return quickAction(button.dataset.item, button.dataset.quick);
     if (button.dataset.agendaStatusChoice) {
       const id = statusMenu.element.dataset.agendaId;
       const item = (model.state.agenda || []).find((entry) => entry.id === id);
@@ -3417,7 +3560,9 @@ WorkTimeApp.ui.createAgenda = function ({
           (
             pane.querySelector(
               `[data-agenda-status="${CSS.escape(item.id)}"]`,
-            ) || pane.querySelector('[data-agenda-filter="open"]')
+            ) ||
+            $("agendaQuery") ||
+            $("agendaListActions").querySelector("input:checked")
           )?.focus({ preventScroll: true });
       }
       return;
@@ -3427,290 +3572,145 @@ WorkTimeApp.ui.createAgenda = function ({
     itemMenu.close(true);
     const item = (model.state.agenda || []).find((entry) => entry.id === id);
     if (!item) return;
-    const removed = await perform(() => application.removeAgenda(item.id), {
-      success: null,
-    });
-    if (disposed) return;
-    if (removed) {
-      deletedAgenda = item;
-      renderDeleteFeedback();
-      if (canFocusDayDetails())
-        $("agendaUndoDelete").focus({ preventScroll: true });
-    } else if (canFocusDayDetails()) {
-      $("agendaList")
-        .querySelector(`[data-agenda-more="${CSS.escape(item.id)}"]`)
-        ?.focus({ preventScroll: true });
-    }
+    const targets = rules.members(
+      model.state.agenda,
+      item,
+      button.dataset.scope || "one",
+    );
+    if (!(await removeItems(targets)) && canFocusDayDetails())
+      form.focusEntry(id);
   }
   function setActive(value) {
     agendaDrag?.cancel();
-    if (value && !active) drawer.cancelExit();
+    const wasActive = active;
     active = value && isDevelopmentEnabled();
+    if (active && !wasActive) drawer.cancelExit();
     if (active) {
       model.agendaViewAnchor = model.selected;
       model.month = model.selected.slice(0, 7);
     }
     model.agendaViewWeeks = active ? weekView : 0;
   }
-  function isMonthModeSwitch(view) {
-    return WorkTimeApp.ui.agendaViewRules.canUseMonthTransition(view, {
-      active,
-      monthModePending: Boolean(monthMode.task),
-      weekView,
-      yearMode: model.yearMode,
-      analysisMode: model.analysisMode,
-      batchMode: model.batchMode,
-      schedulePreview: model.schedulePreview,
-      selected: model.selected,
-      month: model.month,
-    });
-  }
-  function revealModeContent(animate) {
-    pendingWeekModeContent = null;
-    delete calendar.dataset.agendaContentPending;
-    if (!animate || !active || !canAnimate()) return;
-    const selector = calendar.classList.contains("agenda-lane-view")
-      ? ":scope > .agenda-week-layers:has(.agenda-chip), .agenda-day-more, .timetable-scroll"
-      : ":scope > .day > .agenda-card-items:has(.agenda-chip)";
-    return Promise.all(
-      [...calendar.querySelectorAll(selector)]
-        .filter((node) => node.getClientRects().length)
-        .map((node) => revealIncoming(node, 0, false)),
-    );
-  }
-  const monthCardStyleProperties = [
-    "backgroundColor",
-    "borderColor",
-    "borderRadius",
-    "boxShadow",
-    "opacity",
-  ];
-  function captureMonthModeCards() {
-    return new Map(
-      dayCards().map((card) => {
-        const style = window.getComputedStyle(card);
-        return [
-          cardDate(card),
-          {
-            rect: card.getBoundingClientRect(),
-            paint: Object.fromEntries(
-              monthCardStyleProperties.map((property) => [
-                property,
-                style[property],
-              ]),
-            ),
-          },
-        ];
-      }),
-    );
-  }
-  function animateMonthModeCards(before, cardRects) {
-    const plans = dayCards().flatMap((element) => {
-      const previous = before.get(cardDate(element));
-      const rect = element.getBoundingClientRect();
-      cardRects?.set(element, rect);
-      if (!previous || !rect.width || !rect.height) return [];
-      const old = previous.rect;
-      if (!old.width || !old.height) return [];
-      const start = {},
-        end = {};
-      const style = window.getComputedStyle(element);
-      for (const property of monthCardStyleProperties) {
-        if (previous.paint[property] === style[property]) continue;
-        start[property] = previous.paint[property];
-        end[property] = style[property];
-      }
-      if (
-        Math.abs(old.left - rect.left) > 0.5 ||
-        Math.abs(old.top - rect.top) > 0.5 ||
-        Math.abs(old.width - rect.width) > 0.5 ||
-        Math.abs(old.height - rect.height) > 0.5
-      ) {
-        start.transform = `translate(${old.left - rect.left}px, ${old.top - rect.top}px) scale(${old.width / rect.width}, ${old.height / rect.height})`;
-        end.transform = "none";
-        start.transformOrigin = end.transformOrigin = "0 0";
-      }
-      if (!Object.keys(start).length) return [];
-      return [
-        {
-          element,
-          frames: [start, end],
-          options: {
-            duration: calendarMotion.navigationDuration,
-            easing: calendarMotion.easing,
-            fill: "both",
-          },
-        },
-      ];
-    });
-    return motion.animateCalendar(plans);
-  }
-  function stageAgendaMonth(transition, cardRects) {
-    return new Promise((resolve, reject) => {
-      let frame, content, key;
-      function clear() {
-        if (frame !== undefined) window.cancelAnimationFrame(frame);
-        content?.return();
-        transition.finishContent = null;
-        transition.staging = false;
-        calendar.removeAttribute("aria-busy");
-      }
-      function finish(ready) {
-        clear();
-        transition.arriveContent(ready);
-        resolve();
-      }
-      function step() {
-        if (disposed || !active || !isDevelopmentEnabled())
-          return finish(false);
-        const next = monthPaintKey();
-        if (!key || key.some((value, index) => value !== next[index])) {
-          content?.return();
-          content = renderAgendaContent(
-            transition.narrowOverview,
-            true,
-            cardRects,
-          );
-          key = next;
-        }
-        const previous = switchingMode;
-        switchingMode = true;
-        try {
-          if (content.next().done) finish(true);
-          else frame = window.requestAnimationFrame(step);
-        } catch (error) {
-          clear();
-          transition.arriveContent(false);
-          reject(error);
-        } finally {
-          switchingMode = previous;
-        }
-      }
-      transition.finishContent = (ready) => {
-        if (ready) {
-          content?.return();
-          transition.staging = false;
-          renderAgendaContent(transition.narrowOverview).next();
-        }
-        finish(ready);
-      };
-      // Give the card motion a paint before building hidden agenda rows.
-      frame = window.requestAnimationFrame(() => {
-        frame = window.requestAnimationFrame(step);
-      });
-    });
-  }
-  function paintMonthCalendar(transition, month) {
-    const { target } = transition;
-    const before = target && !transition.instant && captureMonthModeCards();
-    const snapshots = new Map(
-      !target && !transition.instant
-        ? [calendar, ...dayCards()].map((card) => [
-            card,
-            captureContent(
-              card,
-              card === calendar
-                ? ":scope > .agenda-week-layers:not(.agenda-content-outgoing)"
-                : ":scope > .agenda-card-items:not(.agenda-content-outgoing)",
-            ),
-          ])
-        : [],
-    );
-    setActive(target);
-    if (!target)
-      model.selected = model.calendarSelected =
-        WorkTimeApp.domain.calendar.attendanceFocusDate(
-          month,
-          clock.today(),
-          model.state.days,
+  function startAgendaSidebars(startTime, handoff) {
+    const entering = !active;
+    if (
+      !model.analysisMode &&
+      !model.yearMode &&
+      requestedView?.view !== "analysis"
+    )
+      renderContextToolbar(
+        entering ? toolbarControls.agenda : toolbarControls.attendance,
+        handoff,
+      );
+    if (entering) {
+      // Build the date index while the outgoing page is still visible. The
+      // render rechecks both the data reference and the final set of dates.
+      if (weekView) layoutItems(model.selected);
+      if (weekView <= 1 && model.selected.startsWith(model.month))
+        prepareDateItems(
+          model.state.agenda || noItems,
+          dayCards().map(cardDate),
         );
-    transition.reuseContent = target && hasPreparedAgendaMonth();
-    transition.staging =
-      target &&
-      !transition.instant &&
-      !transition.reuseContent &&
-      !!model.state.agenda?.length;
-    if (before) calendar.dataset.agendaContentPending = "true";
-    if (transition.staging) calendar.setAttribute("aria-busy", "true");
-    switchingMode = true;
-    try {
-      actions.render({
-        reuseCalendarSurface: true,
-        animateCalendarContent: false,
-        deferEditor: transition.sidebarPending,
-      });
-      // Keep the outgoing agenda visible after attendance hides its source.
-      transition.outgoingCards = [...snapshots.keys()];
-      for (const [card, content] of snapshots)
-        revealContent(card, content, 0, [], {
-          leaveDuration: calendarMotion.contentLeaveDuration,
-        });
-      if (before) {
-        const cardRects = transition.staging ? new Map() : undefined;
-        const effects = (transition.cardEffects = animateMonthModeCards(
-          before,
-          cardRects,
-        ));
-        const morphed = effects.length
-          ? Promise.all(effects.map((effect) => effect.finished))
-          : null;
-        if (transition.staging)
-          transition.contentWork = stageAgendaMonth(transition, cardRects);
-        transition.enter = Promise.all([morphed, transition.contentHandoff])
-          .then(([, ready]) => {
-            if (monthMode.transition === transition)
-              return revealModeContent(
-                ready && transition.valid() && !transition.instant,
-              );
-          })
-          .finally(transition.releaseLock);
-      } else if (!transition.instant) {
-        transition.enter = Promise.all(
-          dayCards().flatMap((card) =>
-            visibleContent(card).map((element) =>
-              revealIncoming(element, 0, false),
-            ),
-          ),
-        );
-      }
-    } finally {
-      switchingMode = false;
     }
-  }
-  function openAnalysisFromAgenda() {
-    if (busy || !form.canLeave()) return;
-    finishTransitions();
-    return actions.transitionAnalysis(true, () => {
-      form.discard();
-      setActive(false);
+    if (!window.matchMedia("(max-width: 1150px)").matches) {
+      sidebarMode = entering;
+      actions.showAgendaSidebar(entering ? summaryPage : null, {
+        startTime,
+        handoff,
+      });
+    }
+    const ready = entering ? undefined : drawer.animateExit(startTime);
+    handoff.then((committed) => {
+      if (committed || disposed) return;
+      if (!entering) drawer.cancelExit();
+      syncSidebarMode(window.matchMedia("(max-width: 1150px)").matches);
     });
+    return ready;
   }
-  let viewRevision = 0;
   async function selectView(view) {
-    if (view === "agenda" && !isDevelopmentEnabled()) return;
-    if (model.batchMode || busy) return;
-    const revision = ++viewRevision;
-    if (view === "analysis" && monthMode.task) {
-      await monthMode.task;
-      if (revision !== viewRevision || disposed || model.batchMode || busy)
-        return;
+    if (
+      disposed ||
+      model.batchMode ||
+      busy ||
+      (view === "agenda" && !isDevelopmentEnabled())
+    )
+      return;
+    const request = (requestedView = { view });
+    try {
+      const current = active
+        ? "agenda"
+        : model.analysisMode
+          ? "analysis"
+          : model.yearMode
+            ? "year"
+            : "calendar";
+      if (view === current) return;
+      if (active && !form.canLeave()) return;
+      if (view === "agenda") {
+        try {
+          await loadAgendaStyle();
+        } catch (error) {
+          if (!disposed && requestedView === request)
+            window.alert(error.message);
+          return;
+        }
+        if (
+          disposed ||
+          requestedView !== request ||
+          busy ||
+          model.batchMode ||
+          !isDevelopmentEnabled()
+        )
+          return;
+      }
+      if (active || view === "agenda") finishTransitions();
+      if (view === "analysis" || current === "analysis") {
+        const update = active
+          ? () => {
+              form.discard();
+              setActive(false);
+            }
+          : view === "agenda"
+            ? () => setActive(true)
+            : null;
+        return await actions.transitionAnalysis(
+          view === "analysis",
+          update,
+          null,
+          {
+            focusAttendance: view === "calendar",
+            fromAgenda: active,
+            rightPage: view === "agenda" ? "agendaDayDetails" : undefined,
+            startSidebars: update ? startAgendaSidebars : undefined,
+          },
+        );
+      }
+      const entering = view === "agenda";
+      return await actions.transitionPage({
+        workspaceMode: current,
+        direction: entering ? 1 : -1,
+        rightPage: entering ? "agendaDayDetails" : "dayEditor",
+        startSidebars: startAgendaSidebars,
+        // Multi-week grids can extend past the final row of the month.
+        reuseCalendarSurface: !model.yearMode && weekView <= 1,
+        update() {
+          actions.closeSettings?.({ animate: false });
+          WorkTimeApp.ui.overtimeApplication?.close();
+          model.yearMode = model.analysisMode = false;
+          model.month = model.selected.slice(0, 7);
+          setActive(entering);
+          if (!entering)
+            model.selected = model.calendarSelected =
+              WorkTimeApp.domain.calendar.attendanceFocusDate(
+                model.month,
+                clock.today(),
+                model.state.days,
+              );
+        },
+      });
+    } finally {
+      if (requestedView === request) requestedView = null;
     }
-    if (monthMode.task && isMonthModeSwitch(view))
-      return changeAgendaMode(view === "agenda");
-    actions.finishCalendarNavigation({ settle: false });
-    const current = active
-      ? "agenda"
-      : model.analysisMode
-        ? "analysis"
-        : model.yearMode
-          ? "year"
-          : "calendar";
-    if (view === current) return;
-    if (active && view === "analysis") return openAnalysisFromAgenda();
-    if (active || view === "agenda") return changeAgendaMode(view === "agenda");
-    return actions.transitionAnalysis(view === "analysis", null, null, {
-      focusAttendance: view === "calendar",
-    });
   }
   async function submitAgendaForm(event) {
     event.preventDefault();
@@ -3719,9 +3719,11 @@ WorkTimeApp.ui.createAgenda = function ({
     const old = (model.state.agenda || []).find((item) => item.id === form.id);
     const now = new Date().toISOString();
     const fields = form.values();
-    const candidate = {
+    const { repeat, scope: editScope, recolor, ...values } = fields;
+    let candidate = {
       ...old,
-      ...fields,
+      ...values,
+      category: values.category.trim(),
       id: form.id || WorkTimeApp.services.archive.uuid(),
       start: fields.allDay ? "" : fields.start,
       end: fields.allDay ? "" : fields.end,
@@ -3737,11 +3739,52 @@ WorkTimeApp.ui.createAgenda = function ({
     }
     const statusOnly =
       old &&
-      Object.entries(fields).every(
+      Object.entries(values).every(
         ([key, value]) => key === "status" || old[key] === value,
       );
+    let changes;
+    if (repeat || recolor) {
+      try {
+        changes = rules.plan(
+          model.state.agenda,
+          old,
+          candidate,
+          editScope,
+          repeat,
+          isWorkday,
+          WorkTimeApp.services.archive.uuid,
+        );
+      } catch {
+        $("agendaError").textContent = t("invalidRepeat");
+        return;
+      }
+      if (
+        changes.remove.length &&
+        !window.confirm(t("replaceRepeat", { count: changes.remove.length }))
+      )
+        return;
+      candidate = changes.focus;
+      if (recolor && candidate.category) {
+        const skip = new Set([
+          ...changes.remove,
+          ...changes.upsert.map((item) => item.id),
+        ]);
+        for (const entry of model.state.agenda) {
+          if (!skip.has(entry.id) && entry.category === candidate.category)
+            changes.upsert.push({
+              ...entry,
+              color: candidate.color,
+              updatedAt: now,
+            });
+        }
+      }
+    }
     pendingCreateId = old ? null : candidate.id;
-    const saved = await perform(() => application.saveAgenda(candidate));
+    const saved = await perform(() =>
+      changes
+        ? application.changeAgenda(changes)
+        : application.saveAgenda(candidate),
+    );
     pendingCreateId = null;
     if (!saved) return;
     const canClose = () => form.acceptSave(candidate.id, fields, revision);
@@ -3786,324 +3829,29 @@ WorkTimeApp.ui.createAgenda = function ({
     memo.bind(listen);
     listen(window, "hashchange", () => {
       agendaMode.hidden = !isDevelopmentEnabled();
-      const switchingMonth = Boolean(monthMode.transition);
-      if (agendaMode.hidden) monthMode.finish(true);
-      if (!agendaMode.hidden || (!active && !modeSequence?.target)) return;
-      modeSequence = null;
-      if (!active) return;
+      if (!agendaMode.hidden || (!active && requestedView?.view !== "agenda"))
+        return;
+      requestedView = null;
+      actions.finishCalendarNavigation({ settle: false });
       finishTransitions();
-      showAllForMode = false;
-      setActive(false);
-      model.selected = model.calendarSelected =
-        WorkTimeApp.domain.calendar.attendanceFocusDate(
-          model.month,
-          clock.today(),
-          model.state.days,
-        );
-      if (switchingMonth) {
-        sidebarMode = false;
-        actions.showAgendaSidebar(null, { instant: true });
-        finishContextToolbar(toolbarControls.attendance);
-      }
-      actions.render();
-    });
-    const switchAgendaMode = async (atHandoff = false) => {
-      if (model.batchMode || busy) return;
-      // Read painted surfaces before cancelling an interrupted mode animation.
-      const surfaces = new Map(
-        (canAnimate() ? dayCards() : []).map((card) => {
-          const style = getComputedStyle(card);
-          return [
-            cardDate(card),
-            // CSS owns colors; avoid freezing an in-flight transition.
-            { opacity: style.opacity },
-          ];
-        }),
-      );
-      const weekLayout =
-        weekView && !model.yearMode && !model.analysisMode
-          ? captureWeekLayout({ captureLower: canAnimate() })
-          : null;
-      stopIncoming();
-      finishWeekNavigation();
-      finishWeekTransition();
-      actions.finishCalendarNavigation();
-      if (model.yearMode) {
-        finishTransitions();
-        return actions.transitionPage({
-          direction: -1,
-          rightPage: "agendaDayDetails",
-          update() {
-            actions.closeSettings?.({ animate: false });
-            setActive(true);
-            model.yearMode = model.analysisMode = false;
-            model.month = model.selected.slice(0, 7);
-          },
-          afterRender: revealAgendaCards,
-        });
-      }
-      if (model.analysisMode) {
-        finishTransitions();
-        return actions.transitionAnalysis(
-          false,
-          () => setActive(true),
-          revealAgendaPage,
-          { rightPage: "agendaDayDetails" },
-        );
-      }
-      if (!atHandoff) {
-        if (!active) {
-          const request = (deferredAgendaSidebar = {});
-          const showSidebar = () => {
-            if (deferredAgendaSidebar !== request) return;
-            deferredAgendaSidebar = null;
-            if (disposed) return;
-            actions.closeSettings?.({ animate: false });
-            WorkTimeApp.ui.overtimeApplication?.close();
-            syncAgendaEditor();
-            drawer.refresh();
-          };
-          const pageMotion = switchAgendaMode(true);
-          void Promise.resolve(
-            changeSidebar("agendaDayDetails", showSidebar),
-          ).then(showSidebar, (error) => {
-            showSidebar();
-            if (!disposed) window.alert(error.message);
-          });
-          return pageMotion;
-        }
-        let pageMotion;
-        await changeSidebar(
-          "dayEditor",
-          () => {
-            if (!disposed) pageMotion = switchAgendaMode(true);
-          },
-          drawer.animateExit,
-        );
-        return pageMotion;
-      }
-      const entering = !active && canAnimate();
-      const before = entering && !weekLayout && captureMonthModeCards();
-      if (active) form.discard();
-      if (!deferredAgendaSidebar) {
-        actions.closeSettings?.({ animate: false });
-        WorkTimeApp.ui.overtimeApplication?.close();
-      }
-      const staged = !!weekLayout && workdaysOnly;
-      const movingDates = staged ? new Set(weekDates()) : null;
-      const snapshots = new Map(
-        dayCards()
-          .filter(
-            (card) =>
-              !staged ||
-              (movingDates.has(cardDate(card)) && card.getClientRects().length),
-          )
-          .map((card) => [
-            cardDate(card),
-            captureContent(card, contentSelector + ", .daytop .daykind"),
-          ]),
-      );
-      const laneSnapshots = captureContent(
-        calendar,
-        ":scope > .agenda-week-layers:not(.agenda-content-outgoing)",
-      );
-      const contentRequest = entering ? (pendingWeekModeContent = {}) : null;
-      if (contentRequest) calendar.dataset.agendaContentPending = "true";
-      setActive(!active);
-      model.yearMode = model.analysisMode = false;
-      model.month = model.selected.slice(0, 7);
-      if (!active)
+      if (active) {
+        setActive(false);
         model.selected = model.calendarSelected =
           WorkTimeApp.domain.calendar.attendanceFocusDate(
             model.month,
             clock.today(),
             model.state.days,
           );
-      switchingMode = true;
-      preparingWeekLayout = !!weekLayout;
-      try {
-        actions.render({ deferEditor: !!deferredAgendaSidebar });
-      } catch (error) {
-        if (contentRequest) revealModeContent(false);
-        throw error;
-      } finally {
-        switchingMode = false;
-        preparingWeekLayout = false;
       }
-      const reveals = dayCards()
-        .filter(
-          (card) =>
-            !staged ||
-            (movingDates.has(cardDate(card)) && card.getClientRects().length),
-        )
-        .map((card) => {
-          const captured = snapshots.get(cardDate(card)) || [];
-          const oldKind = captured.find((node) => node.matches(".daykind"));
-          const kind = card.querySelector(".daytop .daykind");
-          const changed = oldKind && oldKind.textContent !== kind?.textContent;
-          if (oldKind && !changed)
-            snapshots.set(
-              cardDate(card),
-              captured.filter((node) => node !== oldKind),
-            );
-          return {
-            card,
-            elements: [
-              ...visibleContent(card).filter(
-                (node) => !entering || !node.matches(".agenda-card-items"),
-              ),
-              ...(changed && kind ? [kind] : []),
-            ],
-          };
-        });
-
-      // Week layout owns card opacity while it moves the shared dates.
-      const surfacePlans = (before ? [] : dayCards()).flatMap((card) => {
-        const previous = surfaces.get(cardDate(card));
-        if (!previous || !card.getClientRects().length) return [];
-        const style = getComputedStyle(card);
-        const properties = Object.keys(previous).filter(
-          (property) =>
-            !(weekLayout && property === "opacity") &&
-            previous[property] !== style[property],
-        );
-        if (!properties.length) return [];
-        return [
-          {
-            element: card,
-            frames: [
-              Object.fromEntries(
-                properties.map((property) => [property, previous[property]]),
-              ),
-              Object.fromEntries(
-                properties.map((property) => [property, style[property]]),
-              ),
-            ],
-            options: {
-              duration: calendarMotion.duration,
-              easing: calendarMotion.easing,
-              fill: "both",
-            },
-          },
-        ];
-      });
-      const contentTiming = staged
-        ? { enterDuration: 180, leaveDuration: 100 }
-        : null;
-      const contentDelay = staged
-        ? calendarMotion.filteredPageDuration * 0.4
-        : undefined;
-      for (const { card, elements } of reveals)
-        revealContent(
-          card,
-          snapshots.get(cardDate(card)) || [],
-          contentDelay ?? (active || laneSnapshots.length ? 120 : undefined),
-          elements,
-          contentTiming,
-        );
-      revealContent(calendar, laneSnapshots, 0, [], contentTiming);
-      const pageMotion = weekLayout
-        ? animateWeekLayout(weekLayout, { revealTimetable: !entering })
-        : before
-          ? Promise.all(
-              animateMonthModeCards(before).map(({ finished }) => finished),
-            )
-          : null;
-      const surfaceAnimations = motion.animateCalendar(surfacePlans);
-      surfaceAnimations.forEach((animation, index) => {
-        const card = surfacePlans[index].element;
-        incoming.set(card, animation);
-        animation.finished.then(() => {
-          if (incoming.get(card) !== animation) return;
-          incoming.delete(card);
-          animation.cancel();
-        });
-      });
-      if (entering) {
-        const moved = await pageMotion;
-        if (!showAllForMode && pendingWeekModeContent === contentRequest)
-          await revealModeContent(moved !== false);
-        return moved;
-      }
-      return pageMotion;
-    };
-    changeAgendaMode = async (target) => {
-      if (target && !isDevelopmentEnabled()) return;
-      if (model.batchMode || busy) return;
-      if (isMonthModeSwitch(target ? "agenda" : "calendar"))
-        return monthMode.request(target);
-      if (active && !form.canLeave()) return;
-      if (!target && pendingWeekModeContent) revealModeContent(false);
-      weekSequence = null;
-      const request = { target };
-      modeSequence = request;
-      if (request.target) {
-        try {
-          await loadAgendaStyle();
-        } catch (error) {
-          if (!disposed && request === modeSequence) {
-            modeSequence = null;
-            window.alert(error.message);
-          }
-          return;
-        }
-        if (disposed || request !== modeSequence || !isDevelopmentEnabled())
-          return;
-      }
-      if (
-        !workdaysOnly ||
-        weekView !== 1 ||
-        model.yearMode ||
-        model.analysisMode ||
-        !canAnimate()
-      ) {
-        modeSequence = null;
-        showAllForMode = false;
-        if (request.target !== active) return switchAgendaMode();
-        return;
-      }
-      if (request.target === active) {
-        const filtered = await changeWeekdayColumns(() => {
-          showAllForMode = false;
-        }, true);
-        if (modeSequence === request && pendingWeekModeContent)
-          await revealModeContent(filtered);
-      } else if (active) {
-        // Restore the actual seven-column agenda with exactly the same path
-        // used by the weekday-row switch. Only then capture the page transition.
-        const restored = await changeWeekdayColumns(() => {
-          showAllForMode = true;
-        }, true);
-        if (modeSequence !== request) return;
-        if (!restored) {
-          finishTransitions();
-          return;
-        }
-        await switchAgendaMode();
-      } else {
-        // Enter a real seven-column agenda before applying the user's filter.
-        showAllForMode = true;
-        const entered = await switchAgendaMode();
-        if (modeSequence !== request) return;
-        if (!entered) {
-          finishTransitions();
-          return;
-        }
-        const filtered = await changeWeekdayColumns(() => {
-          showAllForMode = false;
-        }, true);
-        if (modeSequence === request && pendingWeekModeContent)
-          await revealModeContent(filtered);
-      }
-      if (modeSequence === request) {
-        modeSequence = null;
-        showAllForMode = false;
-      }
-    };
-    listen(agendaMode, "click", () =>
-      changeAgendaMode(!(monthMode.target ?? modeSequence?.target ?? active)),
-    );
-    listen(window, "blur", () => monthMode.finish(false));
+      finishContextToolbar(
+        toolbarControls[model.analysisMode ? "analysis" : "attendance"],
+      );
+      actions.render();
+    });
+    listen(agendaMode, "click", () => {
+      const agenda = requestedView ? requestedView.view === "agenda" : active;
+      void WorkTimeApp.ui.selectWorkspaceView(agenda ? "calendar" : "agenda");
+    });
     listen(
       document.querySelector(".panel-head"),
       "click",
@@ -4121,22 +3869,13 @@ WorkTimeApp.ui.createAgenda = function ({
           ].includes(id)
         )
           return;
-        if (monthMode.transition && id === "analysisToggle") {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          void selectView("analysis");
-          return;
-        }
-        if (
-          monthMode.transition?.sidebarPending ||
-          (monthMode.transition && !monthMode.transition.committed)
-        )
-          monthMode.finish(true);
+        if (requestedView && id !== "analysisToggle")
+          actions.finishCalendarNavigation();
         if (!active) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         if (id === "analysisToggle") {
-          openAnalysisFromAgenda();
+          void WorkTimeApp.ui.selectWorkspaceView("analysis");
           return;
         }
         if (
@@ -4197,10 +3936,13 @@ WorkTimeApp.ui.createAgenda = function ({
       { capture: true },
     );
     for (const node of [pane, summary]) listen(node, "click", click);
+    listen($("agendaDayDetails"), "keydown", (event) => {
+      if (!busy && !WorkTimeApp.ui.popover.anyOpen()) dayList.escape(event);
+    });
     // Keep direct command activation available to existing scripted callers.
     listen(viewToggle, "click", (event) => {
       if (event.target === viewToggle && !event.isTrusted)
-        switchWeek(((weekSequence?.weeks ?? weekView) + 1) % 4);
+        switchWeek((weekView + 1) % 4);
     });
     listen(window, "resize", () => {
       syncOverviewHost();
@@ -4222,17 +3964,6 @@ WorkTimeApp.ui.createAgenda = function ({
       if (active && window.innerWidth <= 1150 && !form.isOpen)
         $("agendaOverviewOpen").focus({ preventScroll: true });
     });
-    listen($("agendaNew"), "click", () => {
-      if (busy) return;
-      if (!form.hasDraft() || window.confirm(t("discard"))) {
-        return form.show((opener) => {
-          form.open(opener);
-          form.reset();
-          actions.render({ reuseCalendarSurface: !weekView });
-          form.focusTitle();
-        });
-      }
-    });
     form.bind(listen, submitAgendaForm);
     if (isDevelopmentEnabled()) renderAgendaDisplay();
     render();
@@ -4242,7 +3973,6 @@ WorkTimeApp.ui.createAgenda = function ({
     render,
     renderToolbar,
     selectView,
-    isMonthModeSwitch,
     leaveForSchedule() {
       if (!active) return true;
       if (busy || !form.leave()) return false;
@@ -4255,7 +3985,7 @@ WorkTimeApp.ui.createAgenda = function ({
     prepareAgendaArchive,
     dispose() {
       disposed = true;
-      monthMode.finish(true);
+      requestedView = null;
       if (sidebarMode) actions.showAgendaSidebar(null, { instant: true });
       actions.finishSidebarNavigation();
       WorkTimeApp.ui.workspaceViews.dispose(viewToggle);
@@ -4266,6 +3996,8 @@ WorkTimeApp.ui.createAgenda = function ({
       memo.dispose();
       WorkTimeApp.ui.workspaceViews.dispose($("agendaOverview"));
       WorkTimeApp.ui.workspaceViews.dispose($("agendaList"));
+      WorkTimeApp.ui.workspaceViews.dispose($("agendaTools"));
+      WorkTimeApp.ui.workspaceViews.dispose($("agendaListActions"));
       WorkTimeApp.ui.workspaceViews.dispose(pane);
       statusMenu.destroy();
       itemMenu.destroy();

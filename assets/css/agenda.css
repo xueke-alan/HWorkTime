@@ -75,7 +75,6 @@ body .panel-head :is(#analysisToggle.is-active, #agendaMode[aria-pressed="true"]
 .agenda-overview-dialog .dialog-head button {
   flex: none;
 }
-.agenda-day-toolbar { display: flex; justify-content: space-between; gap: 8px; padding: 1rem 1.428571rem; flex: none; }
 body .editor.agenda-sidebar {
   --agenda-drawer-grip-height: 27px;
   position: relative;
@@ -184,23 +183,13 @@ body .editor.agenda-sidebar.agenda-auxiliary-closing .date-info-area > :not(.age
 /* end-deferred */
 .agenda-editor[hidden],
 .agenda-times[hidden],
-.workspace:not(.agenda-mode) :is(.agenda-card-items, .agenda-week-layers, .agenda-day-more),
-.workspace:not(.agenda-mode) .day > .agenda-week-select {
+.workspace:not(.agenda-mode) .month-page :is(.agenda-card-items, .agenda-week-layers, .agenda-day-more),
+.workspace:not(.agenda-mode) .month-page .day > .agenda-week-select {
   display: none;
 }
 /* deferred: agenda-view */
-.calendar[data-agenda-content-pending] :is(.agenda-card-items, .agenda-week-layers, .agenda-day-more, .timetable-scroll) {
-  visibility: hidden;
-}
-.calendar[data-agenda-content-pending]:not(.agenda-week-view) > .day {
-  transition: none;
-}
-.agenda-mode .calendar .day > :is(
-    .daytime,
-    .dayhours,
-    .day-footer,
-    .overtime-application-trigger
-  ) {
+.agenda-mode #calendar:not(.agenda-week-view) { overflow-x: hidden; }
+.agenda-mode .calendar .day > :is(.daytime, .dayhours, .day-footer, .overtime-application-trigger) {
   display: none;
 }
 .agenda-mode .calendar {
@@ -230,11 +219,6 @@ body .editor.agenda-sidebar.agenda-auxiliary-closing .date-info-area > :not(.age
 .weekdays.agenda-single-weekdays,
 body .workspace .calendar.agenda-week-view {
   grid-template-columns: repeat(var(--agenda-columns, 7), minmax(0, 1fr));
-}
-body .calendar.agenda-week-view[data-agenda-filtered] > .day[data-agenda-week] {
-  grid-column: 1 / -1; grid-row: var(--agenda-row); justify-self: start;
-  width: calc((100% - (var(--agenda-row-count) - 1) * var(--agenda-column-gap, 7px)) / var(--agenda-row-count));
-  left: calc(var(--agenda-row-column) * (100% + var(--agenda-column-gap, 7px)) / var(--agenda-row-count));
 }
 .weekdays.agenda-single-weekdays { position: relative; align-items: center; padding-top: 12px; padding-bottom: 7px; min-height: 41px; }
 .weekdays:has(> .agenda-workday-control) { position: relative; }
@@ -352,7 +336,7 @@ body .calendar.agenda-dual-card-view > .day > .day-select {
   z-index: 1;
   transform-origin: left center;
 }
-:where(html) .timetable-divider {
+:where(.agenda-timetable.has-divider-motion) .timetable-divider {
     animation: timetable-divider-reveal 520ms var(--motion-ease);
   }
 .timetable-divider.is-content-hidden { visibility: hidden; animation: none; }

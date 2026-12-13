@@ -25,30 +25,4 @@ WorkTimeApp.ui.agendaViewRules = {
           : "cubic-bezier(0.4, 0, 0.2, 1)",
     };
   },
-
-  canUseMonthTransition(
-    view,
-    {
-      active,
-      monthModePending,
-      weekView,
-      yearMode,
-      analysisMode,
-      batchMode,
-      schedulePreview,
-      selected,
-      month,
-    },
-  ) {
-    return (
-      (view === "agenda" ||
-        (view === "calendar" && (active || monthModePending))) &&
-      !weekView &&
-      !yearMode &&
-      !analysisMode &&
-      !batchMode &&
-      !schedulePreview &&
-      selected.slice(0, 7) === month
-    );
-  },
 };

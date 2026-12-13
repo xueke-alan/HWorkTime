@@ -23,6 +23,7 @@ export default function AgendaDisplay(props: {
   return (
     <ToolbarSegmented<number>
       {...props}
+      interruptible
       compactOnNarrow
       aria-label={t("agenda.view")}
       aria-controls="calendar"

@@ -479,6 +479,7 @@ export default function TopPets({
     new Map<string, DropItem & { element: HTMLButtonElement }>(),
   );
   const frozenDrops = useRef<DropItem[]>([]);
+  const wakeOverlay = useRef<(() => void) | undefined>(undefined);
   const restoredDrops = useRef(new Set<string>());
   const pendingDropFades = useRef(new Set<string>());
   const fades = useRef(new Map<HTMLElement, Fade>());
@@ -616,6 +617,12 @@ export default function TopPets({
     ]);
   }, [enabled, pets, phase, scene, wanted]);
 
+  // Ref callbacks have finished synchronizing the drop and pet nodes.
+  // Wake a drops-only overlay when React adds a pet or changes the rewards.
+  useLayoutEffect(() => {
+    wakeOverlay.current?.();
+  });
+
   useLayoutEffect(() => {
     const root = workspace.current;
     if (!active || !root || (phase !== "home" && phase !== "returning")) return;
@@ -627,9 +634,17 @@ export default function TopPets({
     const rightPanel = rightHeader?.closest(".editor");
     const renderLayer = layer.current;
     let geometryDirty = true;
+    let dropsDirty = true;
+    let frame: number | undefined;
+    const invalidateDrops = () => {
+      dropsDirty = true;
+      if (phase === "home" && frame === undefined)
+        frame = requestAnimationFrame(paint);
+    };
     let panelLeft = 0;
     const invalidateGeometry = () => {
       geometryDirty = true;
+      invalidateDrops();
     };
     const measureGeometry = () => {
       geometryDirty = false;
@@ -707,7 +722,6 @@ export default function TopPets({
     window.visualViewport?.addEventListener("resize", invalidateGeometry);
     window.visualViewport?.addEventListener("scroll", invalidateGeometry);
     document.fonts?.addEventListener("loadingdone", invalidateGeometry);
-    let frame: number | undefined;
     let lastTime = performance.now();
     let savedAt = lastTime;
     const save = () => {
@@ -727,6 +741,8 @@ export default function TopPets({
         fades.current.delete(element);
         fade.cancel();
         element.style.opacity = "";
+        if (element.classList.contains("zoo-ranch-coin"))
+          element.removeAttribute("inert");
       });
       return { element, fade };
     }
@@ -988,22 +1004,25 @@ export default function TopPets({
       }
       if (canPlay) activity.observe(performance.timeOrigin + now, points);
       else activity.pause();
-      const occupied: { x: number; y: number }[] = [];
-      for (const { key, drop, element } of dropNodes.current.values()) {
-        const position = placeDrop(drop, rails.current, occupied);
-        if (element.hidden === !!position) element.hidden = !position;
-        if (!position) continue;
-        occupied.push(position);
-        const left = `${position.x}px`;
-        const top = `${position.y}px`;
-        if (element.style.left !== left) element.style.left = left;
-        if (element.style.top !== top) element.style.top = top;
-        if (element.style.clipPath !== position.clipPath)
-          element.style.clipPath = position.clipPath;
-        if (pendingDropFades.current.delete(key) && !restoring) {
-          lateFades.push(prepareLateFade(element));
+      if (dropsDirty) {
+        dropsDirty = false;
+        const occupied: { x: number; y: number }[] = [];
+        for (const { key, drop, element } of dropNodes.current.values()) {
+          const position = placeDrop(drop, rails.current, occupied);
+          if (element.hidden === !!position) element.hidden = !position;
+          if (!position) continue;
+          occupied.push(position);
+          const left = `${position.x}px`;
+          const top = `${position.y}px`;
+          if (element.style.left !== left) element.style.left = left;
+          if (element.style.top !== top) element.style.top = top;
+          if (element.style.clipPath !== position.clipPath)
+            element.style.clipPath = position.clipPath;
+          if (pendingDropFades.current.delete(key) && !restoring) {
+            lateFades.push(prepareLateFade(element));
+          }
+          element.toggleAttribute("inert", fades.current.has(element));
         }
-        element.toggleAttribute("inert", fades.current.has(element));
       }
       const shot = scene.ballFrame(rails.current);
       if (ball.current) {
@@ -1023,8 +1042,9 @@ export default function TopPets({
         save();
         savedAt = now;
       }
-      frame = requestAnimationFrame(paint);
+      if (nodes.current.size || shot) frame = requestAnimationFrame(paint);
     }
+    wakeOverlay.current = invalidateDrops;
     if (phase === "returning") {
       paint(lastTime, true);
     } else frame = requestAnimationFrame(paint);
@@ -1036,6 +1056,7 @@ export default function TopPets({
     window.addEventListener("pagehide", pauseActivity);
     document.addEventListener("visibilitychange", pauseActivity);
     return () => {
+      wakeOverlay.current = undefined;
       if (frame !== undefined) cancelAnimationFrame(frame);
       resize.disconnect();
       mutations.disconnect();

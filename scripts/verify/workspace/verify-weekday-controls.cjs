@@ -154,10 +154,8 @@ const context = vm.createContext({
   active: false,
   weekView: 0,
   busy: false,
-  weekSequence: null,
-  modeSequence: null,
+  requestedView: null,
   workdaysOnly: false,
-  showAllForMode: false,
   model: { batchMode: false },
   t: (key) => key,
   canAnimate: () => animated,
@@ -277,6 +275,18 @@ async function verify() {
   layout(false, 0);
   hidden(true);
   animated = true;
+  context.workdaysOnly = true;
+  context.active = true;
+  context.weekView = 1;
+  vm.runInContext("applyWeekLayout(true)", context);
+  hidden(false);
+  assert.equal(labels.filter((label) => !label.hidden).length, 5);
+  assert.equal(button.attrs.get("aria-checked"), "true");
+  context.active = false;
+  vm.runInContext("applyWeekLayout(true)", context);
+  hidden(true);
+  assert.equal(effects.length, 0, "Page switches skip nested control motion");
+  context.workdaysOnly = false;
   layout(true, 1);
   context.document.activeElement = button;
   layout(false, 0);

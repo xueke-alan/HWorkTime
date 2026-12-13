@@ -630,7 +630,12 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
           (name) => snapshot?.[name] ?? style.getPropertyValue(name),
         ),
         before = element.cloneNode(false);
+      // Geometry and paint change only at the handoff. Keep this state local
+      // to the job so interrupted updates start from the current drawing.
+      let appliedSource;
       const applyAttributes = (source) => {
+        if (appliedSource === source) return false;
+        appliedSource = source;
         for (const attribute of [...element.attributes])
           if (
             attribute.name !== "style" &&
@@ -638,8 +643,12 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
           )
             element.removeAttribute(attribute.name);
         for (const attribute of source.attributes)
-          if (attribute.name !== "style")
+          if (
+            attribute.name !== "style" &&
+            element.getAttribute(attribute.name) !== attribute.value
+          )
             element.setAttribute(attribute.name, attribute.value);
+        return true;
       };
       const transition = element.style.transition;
       element.style.transition = "none";
@@ -664,14 +673,13 @@ WorkTimeApp.ui.createAnalysisRenderer = function ({
                 : Math.max(0, 1 - elapsed / phases.exitEnd),
             easedVisibility = smooth(visibility),
             values = incoming ? afterStyle : beforeStyle;
-          applyAttributes(incoming ? target : before);
-          properties.forEach((name, index) =>
-            element.style.setProperty(
-              name,
-              name === "opacity"
-                ? String(Number(values[index]) * easedVisibility)
-                : values[index],
-            ),
+          if (applyAttributes(incoming ? target : before)) {
+            element.style.setProperty("stroke", values[1]);
+            element.style.setProperty("fill", values[2]);
+          }
+          element.style.setProperty(
+            "opacity",
+            String(Number(values[0]) * easedVisibility),
           );
         },
         0,

@@ -722,6 +722,23 @@ WorkTimeApp.ui.createCalendar = function (options) {
     stopImportContentMotion();
     return startImportContentMotion(visible, true);
   }
+  // The grid ends on Sunday. Only a multiweek range extending past that
+  // Sunday needs additional adjacent-day cards.
+  function monthGridEnd(view, last) {
+    const end = C.localDate(last);
+    end.setDate(end.getDate() + ((7 - end.getDay()) % 7));
+    if (view.agendaViewWeeks > 1) {
+      const range = C.localDate(view.agendaViewAnchor || view.selected);
+      range.setDate(
+        range.getDate() -
+          ((range.getDay() + 6) % 7) +
+          view.agendaViewWeeks * 7 -
+          1,
+      );
+      if (range > end) return range.getTime();
+    }
+    return end.getTime();
+  }
   function buildMonthCards(state, view) {
     const {
       today,
@@ -732,8 +749,6 @@ WorkTimeApp.ui.createCalendar = function (options) {
       batchDays,
       batchInput,
       batchCutoff,
-      agendaViewWeeks,
-      agendaViewAnchor,
     } = view;
     const averageBatch = batchMode && batchInput?.mode === "overtime";
     const originalState = batchMode ? getOriginalState() : state;
@@ -1147,31 +1162,27 @@ WorkTimeApp.ui.createCalendar = function (options) {
           : "") +
         "</div>";
     }
-    for (let i = 1; i <= weeks * 7 - offset - total; i++) {
-      const preview = C.localDate(last);
-      preview.setDate(preview.getDate() + i);
+    const gridEnd = monthGridEnd(view, last);
+    const preview = C.localDate(last);
+    while (preview.getTime() < gridEnd) {
+      preview.setDate(preview.getDate() + 1);
       appendAdjacent(C.dateKey(preview));
-    }
-    // Multiweek views may extend beyond the month's final calendar row.
-    // Generate those dates with the same adjacent-day component and keyed renderer.
-    if (agendaViewWeeks > 1) {
-      const end = C.localDate(agendaViewAnchor || selected);
-      end.setDate(
-        end.getDate() - ((end.getDay() + 6) % 7) + agendaViewWeeks * 7 - 1,
-      );
-      const next = C.localDate(last);
-      next.setDate(next.getDate() + weeks * 7 - offset - total + 1);
-      while (next <= end) {
-        appendAdjacent(C.dateKey(next));
-        next.setDate(next.getDate() + 1);
-      }
     }
     const unselectedHtml = html;
     if (selectedMarkup) {
       const { offset, length, html: selected } = selectedMarkup;
       html = html.slice(0, offset) + selected + html.slice(offset + length);
     }
-    return { html, unselectedHtml, weeks, counts, refreshAt, first, last };
+    return {
+      html,
+      unselectedHtml,
+      weeks,
+      counts,
+      refreshAt,
+      first,
+      last,
+      gridEnd,
+    };
   }
 
   function monthDataKey(state, view) {
@@ -1325,6 +1336,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
   function renderCalendar(
     keepLeavePanel = false,
     {
+      renderSidebar = (paint) => paint(),
       surfaceOnly = false,
       retainMonthSelection = false,
       animateContent = true,
@@ -1456,24 +1468,22 @@ WorkTimeApp.ui.createCalendar = function (options) {
       ? "agenda.monthView"
       : "";
     $("calendar").classList.toggle("hidden", !!analysisMode);
-    calendar.inert =
-      !!batchCalendarStage ||
-      yearMode ||
-      !!analysisMode ||
-      calendar.dataset.agendaMonthSwitch === "true";
+    calendar.inert = !!batchCalendarStage || yearMode || !!analysisMode;
     $("monthTitle").setAttribute(
       "aria-controls",
       showYear ? "yearCalendar" : "calendar",
     );
     $("analysisPage").hidden = !analysisMode;
-    $("analysisSidebar").hidden = !analysisMode;
-    $("yearAnalysisSidebar").hidden = !yearMode || !!analysisMode;
-    document
-      .querySelector(".workspace > .editor")
-      .classList.toggle("is-analysis-mode", !!analysisMode);
-    document
-      .querySelector(".workspace > .editor")
-      .classList.toggle("is-year-view", !!yearMode && !analysisMode);
+    renderSidebar(() => {
+      $("analysisSidebar").hidden = !analysisMode;
+      $("yearAnalysisSidebar").hidden = !yearMode || !!analysisMode;
+      document
+        .querySelector(".workspace > .editor")
+        .classList.toggle("is-analysis-mode", !!analysisMode);
+      document
+        .querySelector(".workspace > .editor")
+        .classList.toggle("is-year-view", !!yearMode && !analysisMode);
+    });
     if (analysisMode) {
       document.querySelector("#monthPage>.weekdays").classList.add("hidden");
       updateFooter(() => $("yearLegend").classList.add("hidden"));
@@ -1674,6 +1684,8 @@ WorkTimeApp.ui.createCalendar = function (options) {
             state,
             revision: getRevision(),
             month,
+            last,
+            gridEnd: monthCards.gridEnd,
             today,
             selected: calendarSelected,
             language: WorkTimeApp.i18n.language,
@@ -1699,6 +1711,18 @@ WorkTimeApp.ui.createCalendar = function (options) {
         now().getTime() < renderedMonth.refreshAt)
     );
   }
+  function canReuseAgendaGrid() {
+    const view = getView();
+    return (
+      !view.yearMode &&
+      !view.analysisMode &&
+      !view.batchMode &&
+      !view.schedulePreview &&
+      !batchCalendarStage &&
+      monthReady(view) &&
+      renderedMonth.gridEnd === monthGridEnd(view, renderedMonth.last)
+    );
+  }
   function renderAttendanceView() {
     const view = getView();
     if (view.batchMode || view.analysisMode) return false;
@@ -1719,6 +1743,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
     monthWorkdayNumber,
     adjacentDayCard: (date) => adjacentDayCard(date),
     renderCalendar,
+    canReuseAgendaGrid,
     startBatchCalendarMotion,
     renderSchedulePreview,
     fadeAttendanceDeletion,

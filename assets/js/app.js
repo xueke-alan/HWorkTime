@@ -445,6 +445,7 @@ WorkTimeApp.services.bootstrap.run(
       ...Object.fromEntries(
         [
           "saveAgenda",
+          "changeAgenda",
           "saveMemo",
           "removeAgenda",
           "saveDay",
@@ -549,6 +550,7 @@ WorkTimeApp.services.bootstrap.run(
       formDay,
       renderStats,
       renderCalendar,
+      canReuseAgendaGrid: calendarUI.canReuseAgendaGrid,
       startBatchCalendarMotion: calendarUI.startBatchCalendarMotion,
       fadeAttendanceDeletion: calendarUI.fadeAttendanceDeletion,
       renderSchedulePreview: calendarUI.renderSchedulePreview,
@@ -571,6 +573,7 @@ WorkTimeApp.services.bootstrap.run(
         return true;
       },
       renderYearToolbar: () => agenda?.renderToolbar(),
+      hideWorkspaceTools: () => agenda?.hideWorkspaceTools(),
       renderAttendanceView: persistYearView(calendarUI.renderAttendanceView),
       holdAttendanceFooter: calendarUI.holdAttendanceFooter,
       prepareYearEntry: calendarUI.prepareYearEntry,
@@ -937,11 +940,19 @@ WorkTimeApp.services.bootstrap.run(
           return;
         const whenEnabled = (task) => () =>
           WorkTimeApp.isDevelopmentEnabled() ? task() : undefined;
-        development = common
+        // Queue the view alongside the first idle tasks. The agenda editor
+        // and other optional features can wait for the common warmup.
+        development = Promise.all([
+          common,
+          assets.warmSequentially(
+            [whenEnabled(() => agenda.warmView(signal))],
+            signal,
+          ),
+        ])
           .then(() =>
             assets.warmSequentially(
               [
-                whenEnabled(() => agenda.warm(signal)),
+                whenEnabled(() => agenda.warmEditor(signal)),
                 whenEnabled(() =>
                   feature(
                     "reader",

@@ -132,6 +132,14 @@ class Element {
       return this.children.filter((node) => node.classList.contains("day"));
     if (selector === ".day[data-agenda-week]")
       return this.all().filter((node) => node.dataset.agendaWeek);
+    if (selector === ".agenda-card-items, .agenda-week-lane, .timetable-scroll")
+      return this.all().filter((node) =>
+        node.classList.contains("agenda-week-lane"),
+      );
+    if (selector === ".agenda-week-lane .agenda-chip[hidden]")
+      return this.all().filter(
+        (node) => node.hidden && node.classList.contains("agenda-chip"),
+      );
     if (selector === ".day[data-date], .day[data-preview-date]")
       return this.all().filter(
         (node) =>
@@ -453,16 +461,14 @@ function verifyMonthEditorDate() {
 }
 
 function verifyStyles() {
+  // Batch editing rules are shipped separately from the startup styles.
+  const styles = process.argv.includes("--published")
+    ? ["_site/assets/css/site.css", "_site/assets/css/batch-view.css"]
+    : ["assets/css/calendar.css"];
   const css = postcss.parse(
-    fs.readFileSync(
-      path.join(
-        root,
-        process.argv.includes("--published")
-          ? "_site/assets/css/site.css"
-          : "assets/css/calendar.css",
-      ),
-      "utf8",
-    ),
+    styles
+      .map((file) => fs.readFileSync(path.join(root, file), "utf8"))
+      .join("\n"),
   );
   const values = new Map();
   css.walkRules((rule) => {
@@ -1231,6 +1237,11 @@ function verifyPartiallyVisibleSharedWeek() {
     const boundary =
       direction > 0 ? before.cards.slice(-7) : before.cards.slice(0, 7);
     boundary[0].rect.width = 0;
+    const clone = boundary[0].cloneNode.bind(boundary[0]);
+    boundary[0].cloneNode = (deep) => {
+      assert.equal(deep, false, "Zero-sized cards omit their contents");
+      return clone(deep);
+    };
     setPage(f, before);
     f.controller.animateCalendarNavigation(direction, () => setPage(f, after));
     const columns = f.host.querySelectorAll(".calendar-month-column");
@@ -1598,13 +1609,30 @@ async function verifyOtherViews() {
         card.dataset.agendaWeek = date;
         return card;
       });
-    f.render(rows(direction > 0 ? 0 : 1));
+    const hidden = day("2026-11-30", true, 0);
+    f.render([hidden, ...rows(direction > 0 ? 0 : 1)]);
+    const lane = new Element("agenda-week-lane");
+    const overflow = new Element("agenda-chip");
+    overflow.hidden = true;
+    overflow.append(new Element("agenda-chip-title"));
+    lane.append(overflow);
+    lane.scrollTop = 39;
+    lane.scrollLeft = 3;
+    f.calendar.append(lane);
     f.controller.animateCalendarNavigation(direction, () =>
       f.render(rows(direction > 0 ? 1 : 0)),
     );
     const { plans } = f.batches[0];
     assert.equal(plans.length, 2);
     assert.ok(plans[0].element.style.clipPath.startsWith("inset("));
+    const snapshot = plans[0].element;
+    assert.equal(snapshot.children[0].children.length, 0);
+    assert.ok(snapshot.children[1].querySelector(".daynum"));
+    const copiedLane = snapshot.querySelector(".agenda-week-lane");
+    assert.equal(copiedLane.scrollTop, 39);
+    assert.equal(copiedLane.scrollLeft, 3);
+    assert.equal(copiedLane.querySelector(".agenda-chip").children.length, 0);
+    assert.ok(hidden.querySelector(".daynum"), "The live grid remains intact");
     assert.equal(
       plans[1].frames[0].transform,
       `translateY(${direction * 300}px)`,

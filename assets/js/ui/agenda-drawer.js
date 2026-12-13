@@ -163,28 +163,34 @@ WorkTimeApp.ui.createAgendaDrawer = function ({
     const opacity = headerEntry
       ? Number(window.getComputedStyle(grip).opacity)
       : 1;
-    const duration =
-      target === "closed" ? setOpen(true, true, startTime) : undefined;
+    const restoreClosed = target === "closed";
+    const duration = restoreClosed ? setOpen(true, true, startTime) : undefined;
     headerEntry?.cancel();
     headerEntry = null;
     const animation = animateHeader(opacity, 0, duration ?? 200, startTime);
-    const leaving = (exit = { done: false, animation, finished: null });
+    const leaving = (exit = {
+      done: false,
+      animation,
+      restoreClosed,
+      finished: null,
+    });
     grip.inert = true;
     leaving.finished = Promise.all([motion?.finished, animation.finished]).then(
       () => {
         if (exit !== leaving) return;
         leaving.done = true;
-        if (!isActive()) onExit();
+        if (leaving.syncRequested && !isActive()) onExit();
       },
     );
     return leaving.finished;
   }
   function cancelExit() {
     if (!exit) return;
-    const { animation } = exit;
+    const { animation, restoreClosed } = exit;
     exit = null;
     grip.inert = false;
     animation.cancel();
+    if (restoreClosed && isActive()) setOpen(false);
   }
   function finishExit() {
     if (!exit) return;
@@ -201,8 +207,11 @@ WorkTimeApp.ui.createAgendaDrawer = function ({
     const active = isActive();
     const wasDrawer = editor.classList.contains("agenda-sidebar");
     const leaving = !active && wasDrawer;
-    if (leaving && !instant && !exit?.done && canAnimate() && animateExit())
+    if (leaving && !instant && !exit?.done && canAnimate() && animateExit()) {
+      // An explicit exit belongs to its caller until the editor requests a swap.
+      exit.syncRequested = true;
       return;
+    }
     const entering = active && !wasDrawer && !instant && canAnimate();
     const from = entering ? entryTop() : undefined;
     editor.classList.toggle("agenda-sidebar", active);

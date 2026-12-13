@@ -3740,6 +3740,7 @@ async function verifyControls() {
       ".zoo-ranch-coin:not([data-restored])",
     );
     assert(newDrop && !newDrop.hidden, "new drops keep their normal entrance");
+    assert.equal(queued, undefined, "Stationary drops need no idle frames");
     await setExpanded(true);
     assertFades([...returnedDrops, newDrop], 1, 0);
     await finishFades();
@@ -3775,6 +3776,7 @@ async function verifyControls() {
     await finishFades();
     await act(() => frames());
     assert(waitingDrops.every((drop) => !drop.hasAttribute("inert")));
+    assert.equal(queued, undefined, "Late drops settle without a polling loop");
   } finally {
     await act(() => rootView.unmount());
     window.close();

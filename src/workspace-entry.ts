@@ -17,7 +17,7 @@ import { records, holdImportRecords } from "./imports/records";
 import { renderWorkspaceTabs } from "./workspace/tabs";
 import { workspaceViews } from "./workspace/views";
 import { overtimeApplication } from "./overtime/state";
-import { loadFeature } from "./features/load";
+import { fileViewStyles, loadFeature } from "./features/load";
 export async function mountWorkspace(signal?: AbortSignal) {
   WorkTimeApp.services.appBridge = createAppBridge();
   WorkTimeApp.services.loadRanchBackup = loadRanchBackup;
@@ -30,8 +30,12 @@ export async function mountWorkspace(signal?: AbortSignal) {
   WorkTimeApp.ui.loadSummaryPet = loadSummaryPet;
   WorkTimeApp.ui.loadTopPets = loadTopPets;
   WorkTimeApp.ui.loadAgendaView = async () => {
-    const { agendaViews, mountTimetable } =
-      await import("./agenda/workspace-view");
+    const [{ agendaViews, mountTimetable }] = await Promise.all([
+      import("./agenda/workspace-view"),
+      ...fileViewStyles("agenda").map((file) =>
+        WorkTimeApp.services.assets.style(file),
+      ),
+    ]);
     Object.assign(workspaceViews, agendaViews);
     WorkTimeApp.ui.mountTimetable = mountTimetable;
   };

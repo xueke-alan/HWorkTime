@@ -2083,6 +2083,7 @@ async function verifyNavigationExits(f, panels) {
     resettingBatch: false,
     bound: true,
     pageTransition: null,
+    workspaceRecovery: null,
     pendingAnalysis: null,
     analysisRequest: 0,
     pendingYearStyle: null,

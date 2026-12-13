@@ -1,5 +1,5 @@
 /* Residual shared-file rules restored to their component owner. */
-#editorInfo .notification-empty {
+:is(#editorInfo, #agendaList) .notification-empty {
   flex: 1;
   min-height: min-content;
   width: 100%;
@@ -10,7 +10,7 @@
   padding: 1rem 0;
   text-align: center;
 }
-#editorInfo .notification-empty-icon {
+:is(#editorInfo, #agendaList) .notification-empty-icon {
   display: block;
   flex: none;
   width: 4.571429rem;
@@ -24,7 +24,7 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-#editorInfo .notification-empty-title {
+:is(#editorInfo, #agendaList) .notification-empty-title {
   margin: 0;
   color: var(--accent);
   font-size: 1.714286rem;
@@ -32,7 +32,7 @@
   line-height: 1.4;
   text-wrap: balance;
 }
-#editorInfo .notification-empty-description {
+:is(#editorInfo, #agendaList) .notification-empty-description {
   margin: 0.8rem 0 0;
   color: var(--muted);
   font-size: var(--text-small);

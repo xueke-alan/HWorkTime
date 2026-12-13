@@ -117,6 +117,18 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
   function renderContextToolbar(control, handoff) {
     if (scope.signal.aborted) return Promise.resolve();
     control = control?.closest("[data-workspace-function]") || null;
+    const mode =
+      control !== yearViewToggle &&
+      toolbarShown !== yearViewToggle &&
+      WorkTimeApp.ui.motion.calendar.workspace;
+    let departure;
+    if (mode && toolbarTask && control !== toolbarWanted) {
+      if (toolbarShown) {
+        const { opacity, transform } = window.getComputedStyle(toolbarShown);
+        departure = { opacity, transform };
+      }
+      finishContextToolbar(toolbarShown);
+    }
     if (control !== toolbarWanted || handoff) toolbarHandoff = handoff;
     toolbarWanted = control;
     if (!toolbarStarted) {
@@ -128,6 +140,14 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
     if (toolbarTask) return toolbarTask;
     if (toolbarShown === control) {
       paintToolbarControl(control);
+      if (departure && control && !document.hidden) {
+        toolbarAnimation = WorkTimeApp.ui.animationCompat.animate(
+          control,
+          [departure, { opacity: 1, transform: "none" }],
+          { duration: mode.enter, easing: mode.enterEase, fill: "both" },
+        );
+        return toolbarAnimation.finished;
+      }
       return Promise.resolve();
     }
     if (document.hidden) {
@@ -150,7 +170,22 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
             WorkTimeApp.ui.workspaceViews.focusMenu();
           outgoing.inert = true;
         }
-        if (animated && !arrival && WorkTimeApp.ui.motion.afterCalendarPaint)
+        const direction =
+          incoming?.getAttribute("data-workspace-function") === "agenda" ||
+          (!incoming &&
+            outgoing?.getAttribute("data-workspace-function") === "month")
+            ? 1
+            : -1;
+        const leave = mode ? mode.leave : timing.analysisLeaveDuration;
+        const enter = mode ? mode.enter : timing.analysisEnterDuration;
+        const exitEase = mode ? mode.exitEase : "cubic-bezier(0.4, 0, 1, 1)";
+        const enterEase = mode ? mode.enterEase : timing.easing;
+        if (
+          !mode &&
+          animated &&
+          !arrival &&
+          WorkTimeApp.ui.motion.afterCalendarPaint
+        )
           await WorkTimeApp.ui.motion.afterCalendarPaint();
         if (!valid()) return;
         if (animated && outgoing) {
@@ -158,12 +193,17 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
           toolbarAnimation = WorkTimeApp.ui.animationCompat.animate(
             outgoing,
             [
-              { opacity: 1, transform: "translateX(0px)" },
-              { opacity: 0, transform: "translateX(12px)" },
+              departure ?? { opacity: 1, transform: "translateX(0px)" },
+              {
+                opacity: 0,
+                transform: mode
+                  ? `translateX(${-12 * direction}px)`
+                  : "translateX(12px)",
+              },
             ],
             {
-              duration: timing.analysisLeaveDuration,
-              easing: "cubic-bezier(0.4, 0, 1, 1)",
+              duration: leave,
+              easing: exitEase,
               fill: "both",
             },
           );
@@ -172,11 +212,7 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
           await Promise.all([
             toolbarAnimation.finished,
             !incoming
-              ? animateToolbarDivider(
-                  false,
-                  timing.analysisLeaveDuration,
-                  "cubic-bezier(0.4, 0, 1, 1)",
-                )
+              ? animateToolbarDivider(false, leave, exitEase)
               : Promise.resolve(),
           ]);
         }
@@ -199,12 +235,17 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
           toolbarAnimation = WorkTimeApp.ui.animationCompat.animate(
             incoming,
             [
-              { opacity: 0, transform: "translateX(12px)" },
+              {
+                opacity: 0,
+                transform: mode
+                  ? `translateX(${12 * direction}px)`
+                  : "translateX(12px)",
+              },
               { opacity: 1, transform: "translateX(0px)" },
             ],
             {
-              duration: timing.analysisEnterDuration,
-              easing: timing.easing,
+              duration: enter,
+              easing: enterEase,
               fill: "both",
             },
           );
@@ -215,11 +256,7 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
           await Promise.all([
             toolbarAnimation.finished,
             !outgoing
-              ? animateToolbarDivider(
-                  true,
-                  timing.analysisEnterDuration,
-                  timing.easing,
-                )
+              ? animateToolbarDivider(true, enter, enterEase)
               : Promise.resolve(),
           ]);
         }
@@ -421,9 +458,8 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
       onChange: selectYearMode,
     });
   }
-  let controller, loading, requested;
+  let controller, loading, requested, renderers;
   let attendanceAnalysis;
-  const viewSelectionDelay = 150;
   const loadAgendaScript = (fetchPriority = "high") =>
     WorkTimeApp.services.assets.script("assets/js/ui/agenda-feature.min.js", {
       fetchPriority,
@@ -466,21 +502,27 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
     }
   }
   const loadAgendaView = (priority) =>
-    Promise.all([loadAgendaScript(priority), WorkTimeApp.ui.loadAgendaView()]);
+    Promise.all([
+      loadAgendaScript(priority),
+      (renderers ??= WorkTimeApp.ui.loadAgendaView().catch((error) => {
+        renderers = null;
+        throw error;
+      })),
+    ]);
   const prepareAgenda = (priority) =>
     Promise.all([loadAgendaView(priority), loadAgendaStyle(priority)]);
-  function selectWorkspaceView(view, { immediate = false } = {}) {
+  function selectWorkspaceView(view) {
     if (view === "agenda" && !isDevelopmentEnabled()) return Promise.resolve();
     if (model.schedulePreview) {
       if (view === "calendar") return Promise.resolve();
       let transition;
       actions.requestSettingsExit(() => {
-        transition = selectWorkspaceView(view, { immediate });
+        transition = selectWorkspaceView(view);
       });
       return transition ?? Promise.resolve();
     }
     const request = (requested = {});
-    const startsAt = window.performance.now() + viewSelectionDelay;
+    const recovery = actions.interruptWorkspaceView?.(view);
     const isCurrent = () =>
       requested === request &&
       !scope.signal.aborted &&
@@ -492,28 +534,17 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
           return actions.transitionYearView(false);
         if (view === "agenda" && !controller) await prepareAgenda();
         if (!isCurrent()) return;
-        if (
-          !immediate &&
-          view !== "agenda" &&
-          !controller?.isMonthModeSwitch(view)
-        ) {
-          const remaining = startsAt - window.performance.now();
-          if (remaining > 0)
-            await new Promise((resolve) =>
-              window.setTimeout(resolve, remaining),
-            );
-        }
-        if (!isCurrent()) return;
         if (!controller && view !== "agenda") {
           if (model.batchMode) return;
-          actions.finishCalendarNavigation({ settle: false });
-          if ((view === "analysis") === Boolean(model.analysisMode)) return;
+          if ((view === "analysis") === Boolean(model.analysisMode))
+            return recovery;
           return actions.transitionAnalysis(view === "analysis", null, null, {
             focusAttendance: view === "calendar",
           });
         }
         if (!controller) await load();
-        if (isCurrent()) await controller.selectView(view);
+        if (isCurrent())
+          await Promise.all([controller.selectView(view), recovery]);
       })
       .catch((error) => {
         if (isCurrent()) window.alert(error.message);
@@ -623,7 +654,7 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
         if (!isDevelopmentEnabled()) return;
         event.preventDefault();
         event.stopImmediatePropagation();
-        void selectWorkspaceView("agenda", { immediate: true });
+        void selectWorkspaceView("agenda");
       },
       { capture: true, signal: scope.signal },
     );
@@ -632,17 +663,21 @@ WorkTimeApp.ui.createAgendaEntry = function (options) {
   }
   return {
     bind,
-    async warm(signal) {
+    warmView(signal) {
+      if (!signal.aborted && !scope.signal.aborted && isDevelopmentEnabled())
+        return prepareAgenda("low");
+    },
+    async warmEditor(signal) {
       const valid = () =>
         !signal.aborted && !scope.signal.aborted && isDevelopmentEnabled();
-      if (!valid()) return;
-      await prepareAgenda("low");
+      if (!valid() || !WorkTimeApp.ui.agendaEditorAssets) return;
       await WorkTimeApp.services.backgroundActivity.whenIdle({ signal });
       if (valid())
         await WorkTimeApp.ui.agendaEditorAssets.warm(document, valid);
     },
     render,
     renderToolbar,
+    hideWorkspaceTools: () => renderContextToolbar(null),
     leaveForSchedule() {
       requested = null;
       return controller?.leaveForSchedule() ?? true;

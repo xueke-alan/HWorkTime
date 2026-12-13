@@ -6,6 +6,8 @@ const path = require("node:path");
 const fileViewEntries = Object.entries({
   ...require("../../src/features/manifest.json"),
   settings: { view: "src/workspace/SettingsPane.tsx" },
+  agenda: { view: "src/agenda/workspace-view.ts" },
+  "agenda-editor": { view: "src/agenda/mount.ts" },
 }).map(([id, { view }]) => [id, view]);
 
 // Preserve Vite's dependency-first CSS order. Dynamic imports have their own

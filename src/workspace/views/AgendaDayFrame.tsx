@@ -19,7 +19,8 @@ export default function AgendaDayFrame() {
           id="agendaBack"
           htmlType="button"
           hidden
-          className="hw-button ui-button icon-only"
+          className="icon-only"
+          type="text"
         >
           <svg className="ui-icon" aria-hidden="true">
             <use href="#icon-chevron-left" />
@@ -45,40 +46,13 @@ export default function AgendaDayFrame() {
         data-sidebar-page=""
         className="agenda-day-details"
       >
-        <div className="agenda-list-actions" data-sidebar-motion-group="">
-          <div className="agenda-filters">
-            {["all", "open"].map((filter) => (
-              <button
-                type="button"
-                key={filter}
-                data-agenda-filter={filter}
-                aria-pressed={filter === "all"}
-                aria-controls="agendaList"
-              >
-                <span
-                  data-agenda-text={
-                    filter === "all" ? "filterAll" : "filterOpen"
-                  }
-                />
-                <span className="agenda-filter-count" />
-              </button>
-            ))}
-          </div>
-          <p id="agendaListCount" role="status" />
-          <Button
-            data-ui="button"
-            id="agendaNew"
-            htmlType="button"
-            type="primary"
-            icon={
-              <svg className="ui-icon" aria-hidden="true">
-                <use href="#icon-add" />
-              </svg>
-            }
-          >
-            <span data-agenda-text="addShort" />
-          </Button>
-        </div>
+        <div
+          id="agendaListActions"
+          className="agenda-list-actions"
+          data-sidebar-motion-group=""
+        />
+        <p id="agendaListCount" role="status" />
+        <div id="agendaTools" hidden data-sidebar-motion-group="" />
         <div
           id="agendaList"
           role="list"
@@ -101,6 +75,21 @@ export default function AgendaDayFrame() {
             aria-describedby="agendaDeleteStatus"
           >
             <span data-agenda-text="undoDelete" />
+          </Button>
+        </div>
+        <div id="agendaCreate" data-sidebar-motion-group="">
+          <Button
+            id="agendaNew"
+            htmlType="button"
+            type="primary"
+            block
+            icon={
+              <svg className="ui-icon" aria-hidden="true">
+                <use href="#icon-add" />
+              </svg>
+            }
+          >
+            <span data-agenda-text="new" />
           </Button>
         </div>
       </section>

@@ -45,7 +45,9 @@ function loadView(id: Feature) {
 
 /** A source checkout gets its styles from the classic module graph.
  * The published build uses Vite's manifest for both script loaders. */
-export function fileViewStyles(id: Feature | "settings") {
+export function fileViewStyles(
+  id: Feature | "settings" | "agenda" | "agenda-editor",
+) {
   const local = WorkTimeApp.ui.fileStyles?.[id];
   if (local && !document.querySelector('meta[name="workspace-module"]'))
     return local;

@@ -17,8 +17,7 @@ vm.runInNewContext(
   { filename: file },
 );
 if (published) assert.equal(typeof app.ui.createAgenda, "function");
-const { drawerTravelMode, drawerMotion, canUseMonthTransition } =
-  app.ui.agendaViewRules;
+const { drawerTravelMode, drawerMotion } = app.ui.agendaViewRules;
 
 for (const [next, fullHeight, revealGrip, hasSidebarView, expected] of [
   ["sidebar", false, false, false, "sidebar"],
@@ -61,42 +60,6 @@ for (const [next, from, to, surfaceTop, offsets, duration, easing] of [
   );
 }
 
-const monthState = {
-  active: false,
-  monthModePending: false,
-  weekView: 0,
-  yearMode: false,
-  analysisMode: false,
-  batchMode: false,
-  schedulePreview: false,
-  selected: "2026-12-01",
-  month: "2026-12",
-};
-for (const [view, changes, expected] of [
-  ["agenda", {}, true],
-  ["calendar", {}, false],
-  ["calendar", { active: true }, true],
-  ["calendar", { monthModePending: true }, true],
-  ["analysis", { active: true }, false],
-  ["year", { active: true }, false],
-  ["agenda", { weekView: 1 }, false],
-  ["agenda", { weekView: 2 }, false],
-  ["agenda", { weekView: 3 }, false],
-  ["agenda", { yearMode: true }, false],
-  ["agenda", { analysisMode: true }, false],
-  ["agenda", { batchMode: true }, false],
-  ["agenda", { schedulePreview: true }, false],
-  ["agenda", { selected: "2027-01-01" }, false],
-  ["calendar", { monthModePending: true, weekView: 1 }, false],
-  ["calendar", { active: true, selected: "2026-11-30" }, false],
-]) {
-  assert.equal(
-    canUseMonthTransition(view, { ...monthState, ...changes }),
-    expected,
-    JSON.stringify({ view, changes }),
-  );
-}
-
 console.log(
-  `Agenda drawer geometry and month transition rules verified in ${published ? "the published bundle" : "source"}.`,
+  `Agenda drawer geometry and transition rules verified in ${published ? "the published bundle" : "source"}.`,
 );

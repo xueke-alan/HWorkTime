@@ -334,6 +334,10 @@ function verifyPointerRequests() {
   };
   const group = Toolbar(props);
   assert.ok(group);
+  assert.match(
+    Toolbar({ ...props, interruptible: true }).props.className,
+    /toolbar-segmented--interruptible/,
+  );
   const click = (index) => {
     let prevented = false;
     group.props.onClickCapture({
@@ -424,7 +428,6 @@ async function verifySharedSelection() {
   for (const [from, to] of [
     ["calendar", "analysis"],
     ["heatmap", "calendar"],
-    [1, 0],
     ["ordered", "random"],
   ]) {
     const ui = surface(),
@@ -596,6 +599,60 @@ async function verifySharedSelection() {
   assert.deepEqual(requested, ["heatmap"]);
   assert.equal(external.frames.size + external.listeners.size, 0);
 }
+async function verifyAgendaSelection() {
+  const AgendaDisplay = load(
+    "src/workspace/views/AgendaDisplay.tsx",
+    {
+      "../../ApplicationTheme": { useLanguage() {} },
+      "../../tabler-icons": {
+        CalendarDotsIcon: "svg",
+        CalendarGridIcon: "svg",
+        ColumnsIcon: "svg",
+      },
+      "../ToolbarSegmented": { default: "segmented" },
+    },
+    { WorkTimeApp: { i18n: { t: String } } },
+  ).default;
+  const starts = [],
+    changes = [],
+    tasks = [];
+  const { props } = AgendaDisplay({
+    value: 0,
+    disabled: false,
+    onChange(value) {
+      starts.push(value);
+      const task = deferred();
+      tasks.push(task);
+      return task.promise;
+    },
+  });
+  const ui = surface();
+  const selection = createSegmentedSelection({
+    interruptible: props.interruptible,
+    getHost: () => ui.host,
+    read: () => props,
+    paint: (next) => changes.push(next?.value),
+    onError: assert.fail,
+  });
+  ui.host.thumb = {};
+  for (const value of [1, 2, 3, 3, 0]) selection.request(value);
+  assert.deepEqual(
+    starts,
+    [1, 2, 3, 0],
+    "Switch immediately while the thumb is moving",
+  );
+  for (const task of tasks.slice(0, -1)) task.resolve();
+  await flush();
+  assert.deepEqual(
+    changes,
+    starts,
+    "Stale completions cannot clear the current selection",
+  );
+  tasks.at(-1).resolve();
+  await flush();
+  assert.equal(changes.at(-1), undefined);
+  selection.dispose();
+}
 function verifySharedCallSites() {
   const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
   for (const file of [
@@ -647,11 +704,42 @@ process.on("beforeExit", () => {
   await verifyQueue();
   await verifyMotionLifecycle();
   await verifySharedSelection();
+  await verifyAgendaSelection();
+  const runs = [],
+    changes = [];
+  const live = createSegmentedSelection({
+    interruptible: true,
+    getHost: () => null,
+    read: () => ({
+      value: "calendar",
+      options: ["calendar", "analysis", "agenda"],
+      onChange(value) {
+        const task = deferred();
+        runs.push({ value, task });
+        return task.promise;
+      },
+    }),
+    paint: (next) => changes.push(next?.value),
+    onError: assert.fail,
+  });
+  for (const value of ["analysis", "agenda", "calendar"]) live.request(value);
+  assert.deepEqual(
+    runs.map(({ value }) => value),
+    ["analysis", "agenda", "calendar"],
+  );
+  runs[1].task.resolve();
+  runs[0].task.resolve();
+  await flush();
+  assert.deepEqual(changes, ["analysis", "agenda", "calendar"]);
+  runs[2].task.resolve();
+  await flush();
+  assert.equal(changes.at(-1), undefined);
+  live.dispose();
   verifyPointerRequests();
   verifySharedCallSites();
   completed = true;
   console.log(
-    "Shared Segmented: identical calendar/analysis, heatmap/calendar, numeric agenda and vocabulary queues; 100 rapid clicks, animated reversal, pointer/keyboard routing, business completion, failure recovery and single public component verified without a browser.",
+    "Shared Segmented: interruptible workspace and agenda views, queued heatmap/calendar and vocabulary, 100 rapid clicks, reversal, pointer/keyboard routing and failure recovery verified without a browser.",
   );
 })().catch((error) => {
   console.error(error);

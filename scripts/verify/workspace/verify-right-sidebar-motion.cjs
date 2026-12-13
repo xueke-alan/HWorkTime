@@ -8,7 +8,61 @@ const vm = require("node:vm");
 const postcss = require("postcss");
 const { fixture } = require("../../lib/sidebar-motion-test-helpers.cjs");
 
+async function verifySettingsNotice() {
+  const f = fixture();
+  const button = new f.Node("button", { id: "pageSettingsOpen" });
+  f.workspace.append(button);
+  f.document.body = f.workspace;
+  Object.assign(f.context, {
+    HTMLElement: f.Node,
+    innerWidth: f.window.innerWidth,
+    innerHeight: f.window.innerHeight,
+  });
+  f.run("assets/js/controllers/secondary.js");
+  const manager = f.app.ui.secondaryControllers;
+  const load = Promise.withResolvers();
+  f.app.services = { assets: { script: () => load.promise } };
+  f.app.ui.native = { createElement: f.document.createElement };
+  f.app.ui.secondary = {};
+  for (const name of ["settings", "personal"]) {
+    manager.register(name, {});
+    f.app.ui.secondary[name] = () => ({ bind() {} });
+  }
+  const status = () =>
+    f.workspace.querySelector(".notice")?.dataset.secondaryStatus;
+  let opened = 0;
+  const open = () => manager.deferSettings(() => opened++);
+  open();
+  assert.equal(button.getAttribute("aria-busy"), "true");
+  f.advance(299);
+  assert.equal(status(), undefined);
+  assert.equal(manager.cancelSettings(), true);
+  f.advance(300);
+  assert.equal(status(), undefined);
+  assert.equal(button.hasAttribute("aria-busy"), false);
+  open();
+  f.advance(300);
+  assert.equal(status(), "loading");
+  manager.cancelSettings();
+  assert.equal(status(), undefined);
+  open();
+  load.reject(Error("Offline"));
+  await new Promise(setImmediate);
+  assert.equal(status(), "failed");
+  f.advance(300);
+  assert.equal(status(), "failed");
+  f.app.services.assets.script = () => Promise.resolve();
+  f.workspace.querySelector(".notice button").onclick();
+  assert.equal(status(), undefined);
+  await new Promise(setImmediate);
+  assert.equal(opened, 1);
+  f.advance(300);
+  assert.equal(status(), undefined);
+  assert.equal(button.hasAttribute("aria-busy"), false);
+}
+
 async function verify() {
+  await verifySettingsNotice();
   const f = fixture();
   const { timing } = f.app.ui.sidebarRowMotion;
   const add = (parent, id, className, top = 100, height = 24) => {
@@ -381,28 +435,25 @@ async function verify() {
     [personalRow],
     [moreGeneralRow, moreSwitcher],
   );
-  await switchPage(
-    moreGeneral,
-    morePet,
-    [moreGeneralRow, moreSwitcher],
-    [morePetRow, moreSwitcher],
-  );
-  await switchPage(
-    morePet,
-    moreOnline,
-    [morePetRow, moreSwitcher],
-    [...moreOnlineRows, moreSwitcher],
-  );
-  await switchPage(
-    moreOnline,
-    moreGeneral,
-    [...moreOnlineRows, moreSwitcher],
-    [moreGeneralRow, moreSwitcher],
-  );
-  const leavingMore = motion.run(morePet.id, () =>
+  await switchPage(moreGeneral, morePet, [moreGeneralRow], [morePetRow]);
+  await switchPage(morePet, moreOnline, [morePetRow], moreOnlineRows);
+  await switchPage(moreOnline, moreGeneral, moreOnlineRows, [moreGeneralRow]);
+  const leavingGeneral = motion.run(morePet.id, () =>
     assert.fail("Superseded subpage"),
   );
   assert.equal(moreSwitcher.inert, false);
+  assert(!live().some(({ element }) => element === moreSwitcher));
+  const returnToGeneral = motion.run(moreGeneral.id, () => show(moreGeneral));
+  assert.equal(await leavingGeneral, false);
+  assert.equal(await returnToGeneral, true);
+  assert.deepEqual(
+    live().map(({ element }) => element),
+    [moreGeneralRow],
+  );
+  await finishEffects();
+  const leavingMore = motion.run(personal.id, () =>
+    assert.fail("Superseded settings tab"),
+  );
   moreSwitcher.style.translate = "3px 0px";
   const returnToMore = motion.run(moreGeneral.id, () => show(moreGeneral));
   assert.equal(await leavingMore, false);

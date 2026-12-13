@@ -291,19 +291,15 @@ WorkTimeApp.ui.createAgendaLayout = function ({
         : undefined,
     };
   }
-  function render(options) {
-    renderRows(options).next();
-  }
   function restoreMonth() {
     calendar.classList.toggle(
       "agenda-lane-view",
       layer.parentElement === calendar,
     );
   }
-  function* renderRows({ animate = true, staged = false, cardRects } = {}) {
+  function render({ animate = true } = {}) {
     if (disposed) return;
     const state = getState();
-    if (state.staging && !staged) return;
     if (!state.active) textInitialized = false;
     else if (!textInitialized) {
       textDate = state.selectedDate || null;
@@ -373,7 +369,7 @@ WorkTimeApp.ui.createAgendaLayout = function ({
     for (const cards of groups) {
       const metrics = cards.map((card) => {
         const style = getComputedStyle(card);
-        const rect = cardRects?.get(card) ?? card.getBoundingClientRect();
+        const rect = card.getBoundingClientRect();
         return {
           left:
             card.offsetLeft +
@@ -445,7 +441,6 @@ WorkTimeApp.ui.createAgendaLayout = function ({
         width: right - left,
         height: Math.max(0, bottom - top),
       });
-      if (staged) yield;
     }
     const current = new Set(
       groups.flatMap((cards) =>
@@ -552,7 +547,6 @@ WorkTimeApp.ui.createAgendaLayout = function ({
         contentSignatures.has(row) &&
         contentSignatures.get(row) !== contentSignature;
       if (row.parentElement !== layer) layer.append(row);
-      if (staged) yield;
       if (rowSignatures.get(row) === rowSignature) continue;
       rowSignatures.set(row, rowSignature);
       row.classList.toggle(
@@ -1142,7 +1136,8 @@ WorkTimeApp.ui.createAgendaLayout = function ({
   }
   const observer = new ResizeObserver((entries) => {
     const state = getState();
-    if (!state.active || state.staging) return;
+    // The transition settles the final geometry itself.
+    if (!state.active || state.transitioning) return;
     if (state.weeks) return schedule();
     let changed = false;
     for (const {
@@ -1216,7 +1211,6 @@ WorkTimeApp.ui.createAgendaLayout = function ({
         row.classList.remove("agenda-text-shifting");
     },
     render,
-    renderRows,
     restoreMonth,
     canRestoreMonth: () => !!monthLayout && layer.parentElement === calendar,
     invalidateMonth() {
@@ -1235,28 +1229,30 @@ WorkTimeApp.ui.createAgendaLayout = function ({
       const plan = (element, frames, options) => ({ element, frames, options });
       const timing = WorkTimeApp.ui.motion.calendar;
       if (document.hidden) return [];
+      const singleWeek = fromWeeks === 1 || getState().weeks === 1;
+      const positions = new Map();
+      const x = (frame) => {
+        if (!frame.transform || frame.transform === "none") return 0;
+        if (!positions.has(frame.transform))
+          positions.set(frame.transform, new DOMMatrix(frame.transform).m41);
+        return positions.get(frame.transform);
+      };
       for (const row of layer.children) {
+        const dates = row.dataset.dates.split(",");
         const old = before.find((entry) =>
-          entry.dates.some((day) => row.dataset.dates.split(",").includes(day)),
+          entry.dates.some((day) => dates.includes(day)),
         );
         const rect = row.getBoundingClientRect();
-        // Overlay lanes live outside the day nodes. Reuse the owning day's
-        // exact trajectory and clock, including compact-month -> new week lanes.
-        const source = row.dataset.dates
-          .split(",")
-          .map((day) => dayMotions.get(day))
-          .find(Boolean);
-        const owner = [...calendar.querySelectorAll(":scope > .day")].find(
-          (card) => dayMotions.get(date(card)) === source,
-        );
+        // The owning day's final rectangle was measured before any motion.
+        const source = dates.map((day) => dayMotions.get(day)).find(Boolean);
         const sourceHeight = parseFloat(source?.frames[0].height);
         const sourceRoom =
-          owner && Number.isFinite(sourceHeight)
+          singleWeek && source?.rect && Number.isFinite(sourceHeight)
             ? Math.max(
                 0,
                 sourceHeight -
-                  (rect.top - owner.getBoundingClientRect().top) -
-                  owner.clientTop,
+                  (rect.top - source.rect.top) -
+                  source.card.clientTop,
               )
             : Infinity;
         let frames = source
@@ -1264,7 +1260,7 @@ WorkTimeApp.ui.createAgendaLayout = function ({
               const value = { ...frame };
               const final = source.frames[source.frames.length - 1];
               if (frame.height && final.height) {
-                if (getState().weeks === 1 || fromWeeks === 1) {
+                if (singleWeek) {
                   // The all-day viewport has its own height inside a full date
                   // surface. A growing outer card must not stretch this region.
                   const progress =
@@ -1295,18 +1291,15 @@ WorkTimeApp.ui.createAgendaLayout = function ({
               },
               { opacity: 1, transform: "none" },
             ];
-        if (frames.some((frame) => frame.opacity !== undefined)) {
+        // Only the fallback lacks a date motion with a shared opacity curve.
+        if (!source) {
           plans.push(
             plan(
               row,
-              frames.map(({ opacity, offset, easing }) => ({
-                opacity,
-                offset,
-                easing,
-              })),
+              frames.map(({ opacity }) => ({ opacity })),
               {
-                duration: source?.options.duration || timing.duration,
-                easing: source?.options.easing || "ease-out",
+                duration: timing.duration,
+                easing: "ease-out",
                 fill: "both",
               },
             ),
@@ -1325,13 +1318,9 @@ WorkTimeApp.ui.createAgendaLayout = function ({
           ),
         );
         if (source) {
-          const x = (frame) =>
-            new DOMMatrix(
-              frame.transform === "none" ? undefined : frame.transform,
-            ).m41;
           for (const button of row.querySelectorAll(".agenda-chip")) {
             const owner = dayMotions.get(button.dataset.agendaSegmentStart);
-            if (!owner) continue;
+            if (!owner || owner === source) continue;
             const offsets = source.frames.map(
               (frame, index) =>
                 x(owner.frames[Math.min(index, owner.frames.length - 1)]) -

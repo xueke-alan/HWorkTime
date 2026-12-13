@@ -351,7 +351,7 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
       return state.items;
     return [...state.items, item];
   }
-  function render() {
+  function render({ animate = true } = {}) {
     if (disposed) return;
     const state = getState();
     const on = enabled(state);
@@ -368,6 +368,9 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
       return;
     }
     if (session) return;
+    // Keep the mount's divider policy through resize and scroll refreshes.
+    if (!root.parentElement)
+      root.classList.toggle("has-divider-motion", animate);
     const cards = [
       ...calendar.querySelectorAll(":scope > .day[data-agenda-week]"),
     ];
@@ -388,6 +391,7 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
       return {
         card,
         left: card.offsetLeft,
+        border: card.clientLeft,
         top: card.offsetTop,
         width: card.offsetWidth,
         headerHeight:
@@ -401,6 +405,7 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
         dayEdge: style.getPropertyValue("--day-edge").trim(),
       };
     });
+    const calendarHeight = calendar.clientHeight;
     const { newItem, schedules } = state;
     const nextSignature = JSON.stringify([
       dates,
@@ -427,7 +432,7 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
           dayEdge,
         ],
       ),
-      calendar.clientHeight,
+      calendarHeight,
       state.selectedId,
       state.selectedDate,
       WorkTimeApp.i18n.locale,
@@ -451,14 +456,12 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
       ? document.activeElement.dataset.agendaEdit
       : null;
     const previousGeometry = geometry;
-    if (root.parentElement !== calendar) calendar.append(root);
-    // Content density must never move the split when navigating weeks.
+    // Read the container and column metrics before attaching any surfaces.
     const allHeight = 160;
-    calendar.style.setProperty("--agenda-all-card-height", allHeight + "px");
     const bottomTop = metrics[0].top + allHeight;
     const bottomHeight = Math.max(
       80,
-      calendar.clientHeight -
+      calendarHeight -
         parseFloat(getComputedStyle(calendar).paddingBottom) -
         bottomTop,
     );
@@ -482,13 +485,19 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
     // Only transitions need copies of the old axis and its computed paint.
     const previousPaint =
       animateAxis || keepAxisMotion ? captureAxisPaint() : null;
+    if (root.parentElement !== calendar) calendar.append(root);
+    if (
+      calendar.style.getPropertyValue("--agenda-all-card-height") !==
+      allHeight + "px"
+    )
+      calendar.style.setProperty("--agenda-all-card-height", allHeight + "px");
     if (!keepAxisMotion) stopAxisMotion();
     // Read destinations with CSS column transitions disabled. Otherwise the
     // axis animation targets an intermediate width and snaps when released.
     if (animateAxis) root.classList.add("is-axis-morphing");
     const first = metrics[0];
     const last = metrics[metrics.length - 1];
-    const dividerLeft = first.left + first.card.clientLeft;
+    const dividerLeft = first.left + first.border;
     const ticks = [
       ...new Set([
         axis.start,
@@ -592,6 +601,7 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
             (s.end === null ? "" : "–" + math.clock(s.end)) +
             (s.continuesAfter ? " ↴" : ""),
           style: {
+            "--agenda-chip-tone": item.category ? item.color : undefined,
             top,
             height: s.end === null ? 18 : Math.max(1, axis.y(s.end) - top),
             left:
@@ -635,12 +645,12 @@ WorkTimeApp.ui.createAgendaTimetable = function ({
       divider: {
         left: dividerLeft,
         top: bottomTop,
-        width: last.left + last.width - last.card.clientLeft - dividerLeft,
+        width: last.left + last.width - last.border - dividerLeft,
       },
     });
     const scrolls = [...root.querySelectorAll(".timetable-scroll")];
     const columns = scrolls.map((scroll) => {
-      scroll.scrollTop = timedScroll;
+      if (timedScroll || previousGeometry) scroll.scrollTop = timedScroll;
       return scroll.firstElementChild;
     });
     geometry = {

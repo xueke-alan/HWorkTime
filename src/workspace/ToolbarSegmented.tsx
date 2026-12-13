@@ -24,6 +24,7 @@ type ToolbarProps<T extends string | number> = Pick<
   className?: string;
   compactOnNarrow?: boolean;
   instantSelection?: boolean;
+  interruptible?: boolean;
   selectBoundaryOnHomeEnd?: boolean;
   size?: "small" | "middle";
   "data-hint-text"?: string;
@@ -44,6 +45,7 @@ export default function ToolbarSegmented<T extends string | number>({
   className = "",
   compactOnNarrow = false,
   instantSelection = false,
+  interruptible = false,
   selectBoundaryOnHomeEnd = false,
   size = "middle",
   ...props
@@ -60,6 +62,7 @@ export default function ToolbarSegmented<T extends string | number>({
   useLayoutEffect(() => {
     const queue = createSegmentedSelection<T>({
       read: () => latest.current,
+      interruptible,
       getHost: () => host.current,
       paint: setPending,
       onError: (error) => console.error(error),
@@ -69,7 +72,7 @@ export default function ToolbarSegmented<T extends string | number>({
       queue.dispose();
       if (selection.current === queue) selection.current = null;
     };
-  }, []);
+  }, [interruptible]);
   const ref = useCallback(
     (node: HTMLDivElement | null) => {
       host.current = node;
@@ -79,6 +82,7 @@ export default function ToolbarSegmented<T extends string | number>({
   );
   const classes = [
     "toolbar-segmented",
+    interruptible && "toolbar-segmented--interruptible",
     size === "small" && "toolbar-segmented--small",
     compactOnNarrow && "toolbar-segmented--compact-on-narrow",
     className,

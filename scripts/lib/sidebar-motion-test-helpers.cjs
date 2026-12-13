@@ -374,6 +374,7 @@ function fixture() {
         "sidebar-transition.js": "createSidebarTransition",
         "sidebar-scrollbars.js": "createSidebarScrollbars",
         "right-sidebar-motion.js": "createRightSidebarMotion",
+        "secondary.js": "secondaryControllers",
         "sidebar-panels.js": "createSidebarPanels",
         "reader.js": "reader",
         "vocabulary.js": "vocabulary",

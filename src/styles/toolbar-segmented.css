@@ -112,6 +112,24 @@
     width: var(--thumb-active-width);
   }
 }
+.toolbar-segmented--interruptible.toolbar-segmented.ant-segmented
+  .ant-segmented-thumb-motion-appear-active {
+  animation-name: workspace-view-slide;
+}
+.workspace-views.toolbar-segmented.ant-segmented
+  .ant-segmented-thumb-motion-appear-active {
+  animation: workspace-view-slide 240ms cubic-bezier(0.3, 0, 0.2, 1) both;
+}
+@keyframes workspace-view-slide {
+  from {
+    transform: var(--view-from-transform, translateX(var(--thumb-start-left)));
+    width: var(--view-from-width, var(--thumb-start-width));
+  }
+  to {
+    transform: translateX(var(--thumb-active-left));
+    width: var(--thumb-active-width);
+  }
+}
 /* CSSMotion clears its inline pose before a passive effect removes the thumb
    and restores the selected item. Hold the destination through that handoff. */
 .toolbar-segmented.ant-segmented
