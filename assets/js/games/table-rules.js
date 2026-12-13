@@ -96,64 +96,6 @@ WorkTimeApp.games.tableRules = function (id) {
       bot: (s) => G.rummikubAi.fallback(R.view(s)),
     };
   }
-  if (id === "mahjong") {
-    const M = G.hongzhongEngine();
-    // Resolve simultaneous claims in the engine only after all decisions.
-    function hydrate(s) {
-      return Object.setPrototypeOf(s, M.Table.prototype);
-    }
-    return {
-      max: 4,
-      fixed: true,
-      bots: true,
-      create: () => new M.Table(seed(), seed()),
-      view(s, i) {
-        const turn = s.options.findIndex((o) => o.length);
-        const players = s.players.map((p, seat) => ({
-          river: p.river,
-          melds: p.melds.map((m) => ({
-            type: m.type,
-            tile: m.type === "ankan" && seat !== i ? null : m.tile,
-          })),
-        }));
-        return {
-          turn,
-          players,
-          hand: M.tiles(s.players[i].hand),
-          counts: s.players.map((p) => M.tiles(p.hand).length),
-          actions: turn === i ? s.options[i] : [],
-          drawn: s.actor === i ? s.drawn : null,
-          remaining: s.wall.length,
-          offered: s.offered,
-          scores: s.scores,
-          winners: s.result
-            ? s.result.type === "draw"
-              ? []
-              : [s.result.seat]
-            : null,
-        };
-      },
-      play(s, code) {
-        const seat = s.options.findIndex((o) => o.length);
-        if (seat < 0 || !s.options[seat].some((a) => a.code === code))
-          return null;
-        s.decisions ??= [-1, -1, -1, -1];
-        s.decisions[seat] = code;
-        s.claims ??= s.options.slice();
-        s.options[seat] = [];
-        if (s.options.every((o) => !o.length)) {
-          const { claims, decisions } = s;
-          delete s.claims;
-          delete s.decisions;
-          s.options = claims;
-          hydrate(s).step(decisions);
-        }
-        return s;
-      },
-      bot: (s) =>
-        M.choose(hydrate(s).decision(s.options.findIndex((o) => o.length))),
-    };
-  }
   if (id === "memory") {
     const R = G.memoryRules;
     return {

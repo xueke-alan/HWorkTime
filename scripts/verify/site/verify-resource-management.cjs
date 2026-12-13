@@ -144,11 +144,13 @@ async function verifyManifest() {
   assert(
     features["game-pocket-pet"].prefetch.some((id) => resources[id].tier === 3),
   );
-  const mahjongPrefetch = features["game-mahjong"].prefetch.map(
-    (id) => resources[id],
-  );
-  assert(mahjongPrefetch.length > 0);
-  assert(mahjongPrefetch.every(({ gameModel }) => !gameModel));
+  for (const id of ["game-go", "game-doudizhu"]) {
+    const files = features[id].files.filter((file) =>
+      file.startsWith("assets/vendor/onnxruntime/"),
+    );
+    assert.equal(files.length, 3);
+    assert(files.every((file) => resources[file].tier === 3));
+  }
   const queued = new Set(
     Object.values(features).flatMap((group) => group.prefetch),
   );

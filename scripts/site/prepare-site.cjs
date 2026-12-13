@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { version } = require("../../package.json");
 const { bundleSite } = require("./bundle-site.cjs");
+const { fileOnlyEngines } = require("./game-engines.cjs");
 const {
   fileViewEntries,
   viteEntryAssets,
@@ -39,6 +40,7 @@ prepareSite(site).catch((error) => {
 
 async function prepareSite(site) {
   const includeMedia = pocketMediaFilter(root);
+  const full = process.argv.includes("--full");
   for (const entry of [
     "index.html",
     "manifest.webmanifest",
@@ -56,6 +58,7 @@ async function prepareSite(site) {
       filter: (file) => {
         const relative = path.relative(root, file);
         const webPath = relative.split(path.sep).join("/");
+        if (!full && fileOnlyEngines.has(webPath)) return false;
         if (strips.has(webPath)) return false;
         if (relative === path.join("assets", "vendor", "top-pets"))
           return false;
@@ -141,6 +144,21 @@ async function prepareSite(site) {
   const shell = offlineShellData(site, { published: true, version });
   const resources =
     await require("../lib/resource-manifest.cjs").resourceManifest(site, shell);
+  let fileBytes = 0;
+  for (const file of fileOnlyEngines) {
+    if (Object.hasOwn(resources.resources, file))
+      throw Error("Local engine referenced by an online package: " + file);
+    const bytes = fs.statSync(path.join(root, file)).size;
+    const output = fs.statSync(path.join(site, file), {
+      throwIfNoEntry: false,
+    });
+    if (!bytes || (full ? output?.size !== bytes : output))
+      throw Error("Unexpected local engine output: " + file);
+    fileBytes += bytes;
+  }
+  console.log(
+    `Local game engines: ${fileOnlyEngines.size} files, ${fileBytes} bytes ${full ? "included" : "excluded"}.`,
+  );
   fs.writeFileSync(
     path.join(site, "offline-shell.js"),
     serializeOfflineShell(shell),
@@ -161,5 +179,7 @@ async function prepareSite(site) {
   fs.writeFileSync(path.join(site, ".nojekyll"), "");
   checkMotionPolicy(site);
   publishSite(root, site);
-  console.log("Prepared _site for GitHub Pages.");
+  console.log(
+    full ? "Prepared _site for local use." : "Prepared _site for GitHub Pages.",
+  );
 }

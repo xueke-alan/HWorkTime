@@ -691,6 +691,13 @@ async function unit() {
   assert.throws(() => S.validate({ ...packed, version: 2 }), {
     code: "version",
   });
+  const legacyGames = S.validate(
+    archive({ ...saves, "game-mahjong": { version: 1, tables: {} } }),
+  );
+  assert.deepEqual(
+    copy(legacyGames.games),
+    copy(S.validate(archive(saves)).games),
+  );
   assert.throws(() => S.validate(archive({ "unknown-game": {} })), {
     code: "invalid",
   });

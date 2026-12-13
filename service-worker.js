@@ -557,8 +557,6 @@ function modelResponse(file, body) {
 const MODEL_LOADING = new Map();
 function loadModel(file, request, options = {}) {
   // Foreground OCR and idle warming may request the same model together.
-  // Streaming callers retain their own response/progress lifecycle.
-  if (options.stream) return readModel(file, request, options);
   const cacheOnly = request.cache === "only-if-cached";
   const key = file + (options.pack ? ":pack" : cacheOnly ? ":local" : "");
   let task = MODEL_LOADING.get(key);
@@ -570,7 +568,7 @@ function loadModel(file, request, options = {}) {
   }
   return task.then((response) => response.clone());
 }
-async function readModel(file, request, { pack, stream } = {}) {
+async function readModel(file, request, { pack } = {}) {
   const { hash } = SHELL.resources[file];
   const url = absoluteUrl(file);
   const key = new URL(url);
@@ -589,25 +587,8 @@ async function readModel(file, request, { pack, stream } = {}) {
     // Reuse an installed pack or a valid copy from previous loaders before fetching.
     response = await applicationResponse(url).catch(() => null);
     if (!response) response = await caches.match(url).catch(() => null);
-    if (!response && file.startsWith("assets/vendor/mahjong/"))
-      response = await caches
-        .match(cacheKey, { cacheName: "worktime-mahjong-resources-v1" })
-        .catch(() => null);
     if (!(await verified(response))) {
       response = await fetch(request);
-      if (stream && response.ok && response.body) {
-        // Mahjong reports bytes as they arrive and verifies its own input.
-        // Persist a copy after verifying it without delaying that progress.
-        const copy = response.clone();
-        stream(
-          (async () => {
-            if (await verified(copy)) await persist(await copy.blob());
-          })(),
-        );
-        const headers = new Headers(response.headers);
-        headers.set("X-WorkTime-Model-Resource", "1");
-        return new Response(response.body, { headers });
-      }
       if (!(await verified(response))) return Response.error();
     }
   }
@@ -1140,14 +1121,9 @@ self.addEventListener("fetch", (event) => {
     if (model.startsWith("assets/vendor/aeroplane/"))
       url.searchParams.delete("retry");
     if (!url.search || url.search === expected.search) {
-      const writes = [];
-      const response = loadModel(model, event.request, {
-        stream: model.startsWith("assets/vendor/mahjong/")
-          ? (write) => writes.push(write.catch(() => {}))
-          : null,
-      }).catch(() => Response.error());
-      event.respondWith(response);
-      event.waitUntil(response.then(() => Promise.all(writes)));
+      event.respondWith(
+        loadModel(model, event.request).catch(() => Response.error()),
+      );
       return;
     }
   }
@@ -1169,7 +1145,7 @@ self.addEventListener("fetch", (event) => {
     }
   }
   const engineAsset =
-    /\/assets\/vendor\/(pikafish|utttai|rapfi|misty-jungle|mahjong)\//.test(
+    /\/assets\/vendor\/(pikafish|utttai|rapfi|misty-jungle)\//.test(
       url.pathname,
     ) && !/\/(manifest|worker|worker-source)\.js$/.test(url.pathname);
   if (engineAsset) {

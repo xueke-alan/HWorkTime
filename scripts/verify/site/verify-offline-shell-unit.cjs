@@ -1185,7 +1185,6 @@ async function unit() {
     groups.set(group, (groups.get(group) || 0) + 1);
   }
   assert.deepEqual(Object.fromEntries(groups), {
-    mahjong: 12,
     pikafish: 1,
     stockfish: 1,
     rapfi: 4,
@@ -1256,36 +1255,6 @@ async function unit() {
   assert.equal(
     disk.get(diskPath(recognition)).size,
     resources[recognition].size,
-  );
-
-  const mahjong = models.find((file) => file.endsWith("r2600.onnx.06"));
-  const legacyMahjong = cacheFor("worktime-mahjong-resources-v1");
-  await legacyMahjong.put(
-    modelKey(mahjong),
-    new Response(fs.readFileSync(path.join(root, mahjong))),
-  );
-  failure = true;
-  const beforeMahjong = requests;
-  assert.equal(
-    (await fetchAsset(mahjong)).headers.get("X-WorkTime-Model-Resource"),
-    "1",
-  );
-  assert.equal(
-    disk.get("game/mahjong/hangzhou/r2600.onnx.06").size,
-    resources[mahjong].size,
-  );
-  assert.equal(requests, beforeMahjong);
-  const newShard = models.find((file) => file.endsWith("kdens0.onnx"));
-  failure = false;
-  const streamed = await fetchAsset(newShard);
-  assert.equal(streamed.headers.get("X-WorkTime-Model-Resource"), "1");
-  assert.equal(
-    (await streamed.arrayBuffer()).byteLength,
-    resources[newShard].size,
-  );
-  assert.equal(
-    disk.get("game/mahjong/kdens0.onnx").size,
-    resources[newShard].size,
   );
 
   const aeroplane = apps.find(({ id }) => id === "game-aeroplane");

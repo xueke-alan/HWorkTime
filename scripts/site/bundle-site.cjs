@@ -66,7 +66,7 @@ function bundleSite(root) {
       "assets/vendor/utttai",
       "assets/vendor/aeroplane",
       "assets/vendor/rummikub",
-      "assets/vendor/mahjong",
+      "assets/vendor/onnxruntime",
       "assets/vendor/katago",
       "assets/vendor/rapfi",
       "assets/vendor/vocabulary",

@@ -34,7 +34,6 @@ WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
   function configText(c) {
     const description = [count(c.players)];
     if (c.seats > c.players) description.push("+ " + bot(c.seats - c.players));
-    if (id === "mahjong") description.push(tr("mahjong.hongzhong"));
     if (rules.bots) description.push(text("single"));
     return description.join(" · ");
   }
@@ -62,11 +61,7 @@ WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
     sideName: (i) => "#" + (i + 1),
     labels: {
       onlineHelp: () =>
-        [
-          id === "mahjong" ? tr("mahjong.hongzhong") : null,
-          rules.bots ? text("single") : null,
-          text("help"),
-        ]
+        [rules.bots ? text("single") : null, text("help")]
           .filter(Boolean)
           .join(" · "),
       onlineStatusRoomFull: () => tr("aeroplane.roomFull"),
@@ -234,7 +229,6 @@ WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
       return;
     }
     if (id === "uno") uno(play, p, can);
-    else if (id === "mahjong") mahjong(play, p, can);
     else if (id === "rummikub") rummikub(play, p, can);
     else if (id === "memory") memory(play, p, can);
     else if (id === "twenty-four") race(play, p, can);
@@ -397,56 +391,6 @@ WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
       });
   }
 
-  function mahjong(parent, p, can) {
-    const tile = (v) =>
-      v === null
-        ? "▧"
-        : v === 27
-          ? tr("mahjong.tileC")
-          : (v % 9) + 1 + tr("mahjong.tile" + "mps"[Math.floor(v / 9)]);
-    const color = (v) =>
-      v === 27
-        ? "heart"
-        : (["ink", "blue", "green"][Math.floor(v / 9)] ?? "ink");
-    note(
-      parent,
-      [
-        tr("mahjong.hongzhong"),
-        tr("mahjong.leftTiles") + " " + p.remaining,
-        p.offered ? name(p.offered.seat) + " · " + tile(p.offered.tile) : "",
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    );
-    const rivers = node(parent, "div", "table-rivers");
-    p.players.forEach(({ river, melds }, i) => {
-      const line = node(rivers, "div", "table-river");
-      node(line, "strong", "", name(i));
-      for (const m of melds)
-        node(
-          line,
-          "span",
-          "table-meld",
-          tr("mahjong." + m.type) + " " + tile(m.tile),
-        );
-      const pile = row(line);
-      for (const v of river) card(pile, tile(v), color(v));
-    });
-    const hand = rack(parent);
-    for (const v of p.hand) {
-      const discard = p.actions.find((a) => a.type === "dahai" && a.tile === v);
-      card(hand, tile(v), color(v), () => send(discard.code), can && !!discard);
-    }
-    const actions = row(parent);
-    if (p.drawn != null) note(actions, tr("uno.draw") + " · " + tile(p.drawn));
-    for (const a of p.actions.filter((a) => a.type !== "dahai"))
-      button(
-        actions,
-        tr("mahjong." + a.type) + (a.tile == null ? "" : " · " + tile(a.tile)),
-        () => send(a.code),
-        can,
-      );
-  }
   function rummikub(parent, p, can) {
     const R = G.rummikubRules;
     note(parent, text("rearrange") + " " + text("passes"));

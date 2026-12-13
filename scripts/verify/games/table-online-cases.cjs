@@ -35,12 +35,6 @@ function playFromTable(id, p, move) {
       click(byTitle(op));
       click(p.select('[data-slot="' + b + '"]'));
     }
-  } else if (id === "mahjong") {
-    click(
-      p.select(".table-rack button:enabled") ??
-        byTitle("hora") ??
-        byTitle("none"),
-    );
   } else if (id === "uno") {
     click(byTitle("draw") ?? p.select(".table-board button:enabled"));
   } else if (id === "rummikub") click(byTitle("draw"));
@@ -103,7 +97,6 @@ module.exports = async function ({ player, directory, until, copy }) {
     uno: 8,
     paodekuai: 2,
     doudizhu: 3,
-    mahjong: 4,
     rummikub: 2,
   })) {
     const peers = Array.from({ length: count }, (_, i) =>

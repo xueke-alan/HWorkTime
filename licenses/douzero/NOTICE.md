@@ -5,7 +5,7 @@ The landlord, landlord_up and landlord_down ONNX files implement the winning-per
 - [DouZero project, reference environment and pretrained baselines](https://github.com/kwai/DouZero)
 - [Model and checkpoint mirror, pinned revision](https://huggingface.co/palemoky/douzero-baselines/tree/57b3914046c2a0877016b8b8830fd07cf5b0ba08)
 - Source directories in the mirror are `models_onnx/douzero_WP` and `checkpoints/douzero_WP`. Both the upstream project and the mirror declare Apache-2.0. The license is included in LICENSE.txt. The ONNX files are distributed unmodified.
-- The inference runtime is shared with the site's mahjong package.
+- The inference runtime is shared with the site's Go engine.
 
 | Role | ONNX SHA-256 | Reference checkpoint SHA-256 |
 | --- | --- | --- |

@@ -13,7 +13,7 @@ const levelNames =
     " ",
   );
 const setupNames =
-  "battleship chess chinese-checkers connect-four dots-and-boxes go jungle junqi mahjong quoridor reversi ultimate-ttt".split(
+  "battleship chess chinese-checkers connect-four dots-and-boxes go jungle junqi quoridor reversi ultimate-ttt".split(
     " ",
   );
 for (const name of [...levelNames, ...setupNames]) {

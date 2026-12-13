@@ -654,13 +654,6 @@ for (const [language, label] of Object.entries({
       "同じ数字を合体\n2048のタイルを目指す",
       "같은 숫자를 밀어 합치기\n2048 타일 만들기",
     ],
-    mahjong: [
-      "摸牌、出牌，组合手牌\n按所选规则完成和牌",
-      "摸牌、出牌，組合手牌\n按所選規則完成和牌",
-      "Draw and discard tiles\nComplete a winning hand",
-      "引いて捨てて手牌を作る\nルールに合わせて和了",
-      "패를 뽑고 버려 조합\n규칙에 맞춰 화료",
-    ],
     "twenty-four": [
       "用四张牌进行四则运算\n算出结果为 24 的算式",
       "用四張牌進行四則運算\n算出結果為 24 的算式",

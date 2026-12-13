@@ -29,6 +29,8 @@ pnpm run preview:site
 
 构建产物在 `_site/`，本地预览地址为 `http://127.0.0.1:4173/HWorkTime/`。
 
+默认构建用于 GitHub Pages 和 HTTP 预览，保留网页离线包所需的模型和引擎。若要直接双击 `index.html` 使用完整的游戏 AI，请运行 `pnpm run prepare:site:full`，再复制整个 `_site/` 目录。两种构建共用输出目录，重新运行 `pnpm run prepare:site` 即可切回网页版。
+
 ## 交互与性能回归
 
 月历和年历支持方向键移动日期焦点，Home 和 End 移到本周首尾可见日期，Enter 或空格确认，Tab 继续访问其他控件。

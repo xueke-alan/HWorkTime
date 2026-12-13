@@ -402,7 +402,7 @@ for (const name of names) {
   );
 }
 const settings =
-  "mahjong chess go chinese-checkers junqi reversi connect-four battleship jungle ultimate-ttt dots-and-boxes quoridor".split(
+  "chess go chinese-checkers junqi reversi connect-four battleship jungle ultimate-ttt dots-and-boxes quoridor".split(
     " ",
   );
 for (const name of settings) {

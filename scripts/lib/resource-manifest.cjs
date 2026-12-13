@@ -17,7 +17,7 @@ const hash = (buffer) => createHash("sha256").update(buffer).digest("hex");
 const localeOf = (id) =>
   /^assets\/js\/locales\/runtime\/[^/]+\/([^/]+)\.js$/.exec(id)?.[1];
 const isHeavy = (file) =>
-  (/^assets\/vendor\/(?:rive-trophy|mahjong|pikafish|stockfish|rapfi|katago|scan|utttai|douzero|rummikub|pocket-companion|overtime-ocr)\//.test(
+  (/^assets\/vendor\/(?:rive-trophy|onnxruntime|pikafish|stockfish|rapfi|katago|scan|utttai|douzero|rummikub|pocket-companion|overtime-ocr)\//.test(
     file,
   ) &&
     file !== "assets/vendor/douzero/worker.mjs") ||

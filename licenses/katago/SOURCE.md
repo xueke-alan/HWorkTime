@@ -4,7 +4,7 @@ HWorkTime ships the final six-block network from David J. Wu's g170 training run
 
 The input is [kata1-b6c96-s175395328-d26788732.txt.gz](https://media.katagotraining.org/uploaded/networks/models/kata1/kata1-b6c96-s175395328-d26788732.txt.gz), SHA-256 `48d6754de3c4754f95bf6a5ca40957a49e5e915aaaeede133a17b9ccf8fa5fcb`.
 
-Use the ONNX build of [KataGo v1.18.1](https://github.com/lightvector/KataGo/releases/tag/v1.18.1) to reproduce the shipped FP32 graph. The mask permits all three board sizes. ONNX Runtime is shared with the mahjong game.
+Use the ONNX build of [KataGo v1.18.1](https://github.com/lightvector/KataGo/releases/tag/v1.18.1) to reproduce the shipped FP32 graph. The mask permits all three board sizes. ONNX Runtime is shared with DouZero.
 
 ```sh
 katago dumponnx -model kata1-b6c96-s175395328-d26788732.txt.gz -out b6c96.onnx -skip-scale8

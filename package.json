@@ -1,6 +1,6 @@
 {
   "name": "hworktime",
-  "version": "4.70.0",
+  "version": "4.70.1",
   "private": true,
   "description": "HWorkTime on GitHub Pages",
   "scripts": {
@@ -33,9 +33,9 @@
     "check:gomoku:online": "node scripts/verify/games/verify-gomoku-online.cjs",
     "check:chess": "node scripts/verify/games/check-declared-game.cjs game-chess",
     "check:poker": "node scripts/verify/games/verify-poker.cjs",
-    "check:mahjong": "node scripts/verify/games/check-declared-game.cjs game-mahjong",
     "prepare": "node scripts/hooks/install-hooks.cjs",
     "prepare:site": "pnpm run prepare:assets && vite build && node scripts/site/prepare-site.cjs",
+    "prepare:site:full": "pnpm run prepare:site --full",
     "preview:site": "vite preview --outDir _site --base /HWorkTime/ --host 127.0.0.1 --port 4173 --strictPort",
     "check:css-budget": "node scripts/site/check-startup-css.cjs _site && node scripts/site/check-startup-css.cjs .",
     "check:startup-budget": "node scripts/site/check-startup-assets.cjs _site",

@@ -108,18 +108,21 @@ assert.equal(r.restoreMatch({ ...config, path: ["resign"] }).winner, 2);
 assert.equal(r.undoLength({ ...config, mode: "ai", path: [40, 41] }), 0);
 assert.equal(r.undoLength({ ...config, mode: "ai", human: 2, path: [40] }), -1);
 load("assets/vendor/katago/manifest.js");
-load("assets/vendor/katago/file-engine.js");
 const resources = app.games.goAssets;
-for (const [key, file] of Object.entries(resources)) {
-  const bytes = read(file);
-  assert(
-    gunzipSync(Buffer.from(app.games.goFileResources[key], "base64")).equals(
-      /\.m?js$/.test(file)
-        ? Buffer.from(bytes.toString().replace(/\r\n/g, "\n"))
-        : bytes,
-    ),
-    file,
-  );
+const fileEngine = "assets/vendor/katago/file-engine.js";
+if (!published || fs.existsSync(url(fileEngine))) {
+  load(fileEngine);
+  for (const [key, file] of Object.entries(resources)) {
+    const bytes = read(file);
+    assert(
+      gunzipSync(Buffer.from(app.games.goFileResources[key], "base64")).equals(
+        /\.m?js$/.test(file)
+          ? Buffer.from(bytes.toString().replace(/\r\n/g, "\n"))
+          : bytes,
+      ),
+      file,
+    );
+  }
 }
 assert.equal(
   createHash("sha256").update(read(resources.model)).digest("hex"),

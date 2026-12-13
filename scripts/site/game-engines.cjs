@@ -5,6 +5,19 @@ const path = require("node:path");
 const { gzip } = require("pako");
 const { games } = require("../lib/game-manifest.cjs");
 
+// These classic scripts embed engine binaries for file://. HTTP and the
+// service worker load the individual assets declared in the game packs.
+const fileOnlyEngines = new Set([
+  "assets/vendor/pikafish/engine.js",
+  "assets/vendor/rapfi/offline.js",
+  "assets/vendor/utttai/offline.js",
+  "assets/vendor/misty-jungle/engine.js",
+]);
+for (const [, { engine }] of games) {
+  if (engine?.bundle) fileOnlyEngines.add(engine.bundle.file);
+  if (engine?.worker) fileOnlyEngines.add(engine.worker.file);
+}
+
 function prepareGameEngines(root, write) {
   const read = (file) => fs.readFileSync(path.join(root, file));
   const normalizedScript = (file) =>
@@ -44,4 +57,4 @@ function prepareGameEngines(root, write) {
   }
 }
 
-module.exports = { prepareGameEngines };
+module.exports = { prepareGameEngines, fileOnlyEngines };

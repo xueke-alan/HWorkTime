@@ -39,13 +39,6 @@ const fixtures = {
     },
   }),
   "game-mine-survey": () => ({ version: 1, best: 1580, checkpoint: null }),
-  "game-mahjong": () => ({
-    version: 1,
-    mode: "riichi",
-    tables: {
-      riichi: { version: 1, mode: "riichi", seed: 33, salt: 18, moves: [] },
-    },
-  }),
   "game-2048": () => ({
     ...state({
       board: [2, 4, ...Array(14).fill(0)],

@@ -150,63 +150,6 @@
     },
     "test": "scripts/verify/games/verify-mine-survey.cjs"
   },
-  "game-mahjong": {
-    "nameKey": "games.mahjong.name",
-    "descriptionKey": "games.mahjong.description",
-    "icon": "games/mahjong",
-    "search": {
-      "names": ["麻将", "麻將"],
-      "readings": ["ma jiang"],
-      "categories": ["puzzle"]
-    },
-    "source": "assets/js/games/mahjong.js",
-    "rules": [
-      "assets/vendor/mahjong/manifest.js",
-      "assets/js/games/mahjong-hongzhong.js",
-      "assets/js/games/mahjong-sichuan.js",
-      "assets/js/games/mahjong-rules.js",
-      "assets/js/services/shared-folder-transport.js",
-      "assets/js/services/game-online-session.js",
-      "assets/js/games/online-lobby.js",
-      "assets/js/games/board-online.js",
-      "assets/js/games/table-rules.js",
-      "assets/js/games/table-online.js",
-      "assets/js/games/table-room.js"
-    ],
-    "style": "assets/css/mahjong.css",
-    "localeSource": "mahjong",
-    "offline": [
-      "assets/vendor/mahjong/hangzhou/numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
-      "assets/vendor/mahjong/hangzhou/pyodide-lock.json",
-      "assets/vendor/mahjong/hangzhou/pyodide.asm.js",
-      "assets/vendor/mahjong/hangzhou/pyodide.asm.wasm",
-      "assets/vendor/mahjong/hangzhou/pyodide.mjs",
-      "assets/vendor/mahjong/hangzhou/python_stdlib.zip",
-      "assets/vendor/mahjong/hangzhou/r2600.onnx.00",
-      "assets/vendor/mahjong/hangzhou/r2600.onnx.01",
-      "assets/vendor/mahjong/hangzhou/r2600.onnx.02",
-      "assets/vendor/mahjong/hangzhou/r2600.onnx.03",
-      "assets/vendor/mahjong/hangzhou/r2600.onnx.04",
-      "assets/vendor/mahjong/hangzhou/r2600.onnx.05",
-      "assets/vendor/mahjong/hangzhou/r2600.onnx.06",
-      "assets/vendor/mahjong/hangzhou/table.zip",
-      "assets/vendor/mahjong/fan.wasm",
-      "assets/vendor/mahjong/kdens0.onnx",
-      "assets/vendor/mahjong/kdens1.onnx",
-      "assets/vendor/mahjong/kdens2.onnx",
-      "assets/vendor/mahjong/mortal.onnx",
-      "assets/vendor/mahjong/ort-wasm-simd-threaded.mjs",
-      "assets/vendor/mahjong/ort-wasm-simd-threaded.wasm",
-      "assets/vendor/mahjong/ort.wasm.min.mjs",
-      "assets/vendor/mahjong/riichi.wasm",
-      "assets/vendor/mahjong/tanyao.onnx",
-      "assets/vendor/mahjong/worker.mjs"
-    ],
-    "archive": {
-      "storageKey": "worktime.games.mahjong.v1"
-    },
-    "test": "scripts/verify/games/verify-mahjong.mjs"
-  },
   "game-2048": {
     "nameKey": "games.puzzleName",
     "descriptionKey": "games.puzzleDescription",
@@ -905,9 +848,9 @@
         "model": "assets/vendor/katago/b6c96.onnx",
         "rules": "assets/js/games/go-rules.js",
         "ai": "assets/js/games/go-ai.js",
-        "runtime": "assets/vendor/mahjong/ort.wasm.min.mjs",
-        "glue": "assets/vendor/mahjong/ort-wasm-simd-threaded.mjs",
-        "wasm": "assets/vendor/mahjong/ort-wasm-simd-threaded.wasm"
+        "runtime": "assets/vendor/onnxruntime/ort.wasm.min.mjs",
+        "glue": "assets/vendor/onnxruntime/ort-wasm-simd-threaded.mjs",
+        "wasm": "assets/vendor/onnxruntime/ort-wasm-simd-threaded.wasm"
       },
       "manifest": {
         "file": "assets/vendor/katago/manifest.js",
@@ -1454,9 +1397,9 @@
         "landlord.onnx": "assets/vendor/douzero/landlord.onnx",
         "landlord_down.onnx": "assets/vendor/douzero/landlord_down.onnx",
         "landlord_up.onnx": "assets/vendor/douzero/landlord_up.onnx",
-        "ort-wasm-simd-threaded.mjs": "assets/vendor/mahjong/ort-wasm-simd-threaded.mjs",
-        "ort-wasm-simd-threaded.wasm": "assets/vendor/mahjong/ort-wasm-simd-threaded.wasm",
-        "ort.wasm.min.mjs": "assets/vendor/mahjong/ort.wasm.min.mjs"
+        "ort-wasm-simd-threaded.mjs": "assets/vendor/onnxruntime/ort-wasm-simd-threaded.mjs",
+        "ort-wasm-simd-threaded.wasm": "assets/vendor/onnxruntime/ort-wasm-simd-threaded.wasm",
+        "ort.wasm.min.mjs": "assets/vendor/onnxruntime/ort.wasm.min.mjs"
       },
       "bundle": {
         "file": "assets/vendor/douzero/file-models.js",

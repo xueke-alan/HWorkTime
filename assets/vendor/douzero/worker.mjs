@@ -6,13 +6,13 @@ async function resource(name) {
     const compressed = Uint8Array.from(atob(localModels[name]), (c) => c.charCodeAt(0));
     return new Response(new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip")));
   }
-  const folder = name.endsWith(".onnx") ? "./" : "../mahjong/";
+  const folder = name.endsWith(".onnx") ? "./" : "../onnxruntime/";
   const response = await fetch(new URL(folder + name, import.meta.url));
   if (!response.ok) throw Error(name + ": HTTP " + response.status);
   return response;
 }
 async function moduleUrl(name) {
-  if (!localModels) return new URL("../mahjong/" + name, import.meta.url).href;
+  if (!localModels) return new URL("../onnxruntime/" + name, import.meta.url).href;
   const script = await (await resource(name)).blob();
   return URL.createObjectURL(new Blob([script], { type: "text/javascript" }));
 }

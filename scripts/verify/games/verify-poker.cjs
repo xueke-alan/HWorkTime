@@ -214,7 +214,7 @@ function matches() {
   }
 }
 async function model() {
-  const ortDir = "assets/vendor/mahjong/";
+  const ortDir = "assets/vendor/onnxruntime/";
   const url = (file) => pathToFileURL(path.join(root, file)).href;
   const ort = await import(url(ortDir + "ort.wasm.min.mjs"));
   ort.env.wasm.numThreads = 1;
@@ -296,7 +296,11 @@ async function main() {
   catalog();
   await workerGames();
   await model();
-  await fileWorker();
+  if (
+    !process.argv.includes("--published") ||
+    fs.existsSync(path.join(root, "assets/vendor/douzero/file-worker.js"))
+  )
+    await fileWorker();
   await require("./verify-poker-session.cjs")(app, context, load);
   console.log(
     "Verified 128 seeded games, ranked scoring and archives, mode selection, resume and forfeits, adaptive layout, seat animations, offline packs and DouZero opponents.",
@@ -384,7 +388,7 @@ async function fileWorker() {
   const checks = [];
   const modules = ["ort.wasm.min.mjs", "ort-wasm-simd-threaded.mjs"];
   URL.createObjectURL = (blob) => {
-    const file = "assets/vendor/mahjong/" + modules.shift();
+    const file = "assets/vendor/onnxruntime/" + modules.shift();
     checks.push(
       blob
         .text()

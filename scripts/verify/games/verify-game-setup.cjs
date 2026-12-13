@@ -20,7 +20,6 @@ const names = [
   "go",
   "jungle",
   "junqi",
-  "mahjong",
   "quoridor",
   "reversi",
   "ultimate-ttt",
@@ -90,53 +89,43 @@ for (const name of names) {
     /game-level-picker-card|games.levelStatus.choose/,
     name,
   );
-  if (name === "mahjong") {
-    assert.doesNotMatch(ai, /<nav/, name + " one column");
-    assert.equal(picker.data.sections[0].actions.length, 5, name);
-    assert.equal(picker.data.sections[1].details.length, 3, name);
-    assert.match(ai, /<details/, name);
-  } else {
-    assert.match(ai, /<nav/, name + " mode navigation");
-    assert.match(ai, /data-picker-field="difficulty"/, name);
-    const [section] = picker.data.sections;
-    const difficulty = section.fields.find(
-      (field) => field.id === "difficulty",
-    );
-    const next = difficulty.options.find(
-      (option) => option.value !== difficulty.value,
-    );
-    difficulty.onChange(next.value);
+  assert.match(ai, /<nav/, name + " mode navigation");
+  assert.match(ai, /data-picker-field="difficulty"/, name);
+  const [section] = picker.data.sections;
+  const difficulty = section.fields.find((field) => field.id === "difficulty");
+  const next = difficulty.options.find(
+    (option) => option.value !== difficulty.value,
+  );
+  difficulty.onChange(next.value);
+  assert.equal(
+    picker.data.sections[0].fields.find((field) => field.id === "difficulty")
+      .value,
+    next.value,
+    name + " updates difficulty",
+  );
+  if (picker.data.onCategoryChange) {
+    picker.data.onCategoryChange("local");
+    assert.equal(picker.data.selectedCategoryId, "local", name);
+    assert.doesNotMatch(markup(), /data-picker-field="difficulty"/, name);
+    picker.data.onCategoryChange("ai");
     assert.equal(
       picker.data.sections[0].fields.find((field) => field.id === "difficulty")
         .value,
       next.value,
-      name + " updates difficulty",
+      name + " preserves difficulty across modes",
     );
-    if (picker.data.onCategoryChange) {
-      picker.data.onCategoryChange("local");
-      assert.equal(picker.data.selectedCategoryId, "local", name);
-      assert.doesNotMatch(markup(), /data-picker-field="difficulty"/, name);
-      picker.data.onCategoryChange("ai");
-      assert.equal(
-        picker.data.sections[0].fields.find(
-          (field) => field.id === "difficulty",
-        ).value,
-        next.value,
-        name + " preserves difficulty across modes",
-      );
-    }
-    if (name === "ultimate-ttt") {
-      const chain = picker.data.sections[0].fields.find(
-        (field) => field.id === "chain",
-      );
-      assert.match(ai, /type="checkbox"/);
-      chain.onChange(!chain.value);
-      assert.equal(
-        picker.data.sections[0].fields.find((field) => field.id === "chain")
-          .value,
-        !chain.value,
-      );
-    }
+  }
+  if (name === "ultimate-ttt") {
+    const chain = picker.data.sections[0].fields.find(
+      (field) => field.id === "chain",
+    );
+    assert.match(ai, /type="checkbox"/);
+    chain.onChange(!chain.value);
+    assert.equal(
+      picker.data.sections[0].fields.find((field) => field.id === "chain")
+        .value,
+      !chain.value,
+    );
   }
   lifetime.abort();
   game.dispose();
