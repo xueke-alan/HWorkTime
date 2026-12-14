@@ -14,7 +14,7 @@
   --queens-gap: 14px;
   --queens-rail: clamp(10rem, 31cqw, 18rem);
   --queens-board-width: min(
-    36rem,
+    max(36rem, calc(3rem * var(--queens-n))),
     calc(100cqw - var(--queens-rail) - var(--queens-gap) - 4px),
     calc(100cqh - 4px)
   );
@@ -51,6 +51,11 @@
 }
 .queens-cell {
   --queen-region: #b7ddd2;
+  color: var(--queens-ink);
+  cursor: pointer;
+}
+/* Keep the native button hover and press styles off the region borders. */
+.game-queens .queens-board .queens-cell {
   position: relative;
   display: grid;
   place-items: center;
@@ -60,17 +65,18 @@
   border-block-start-width: 1px;
   border-inline-start-width: 1px;
   border-radius: 0;
-  background: var(--queen-region);
-  color: var(--queens-ink);
+  background: var(--queen-fill, var(--queen-region));
   font: inherit;
-  cursor: pointer;
+  transition:
+    background-color 100ms ease-out,
+    box-shadow 100ms ease-out;
   touch-action: manipulation;
   user-select: none;
 }
-.queens-cell.queens-edge-top {
+.queens-board .queens-cell.queens-edge-top {
   border-block-start: 2px solid var(--queens-lines);
 }
-.queens-cell.queens-edge-left {
+.queens-board .queens-cell.queens-edge-left {
   border-inline-start: 2px solid var(--queens-lines);
 }
 .queens-cell[data-region="1"] {
@@ -100,11 +106,33 @@
 .queens-cell[data-region="9"] {
   --queen-region: #c6c9d9;
 }
-.queens-cell:hover {
-  background: color-mix(in srgb, var(--queen-region), white 23%);
+.queens-cell[data-region="10"] {
+  --queen-region: #f2abc9;
 }
-.queens-cell:focus-visible {
-  z-index: 1;
+.queens-cell[data-region="11"] {
+  --queen-region: #98cba0;
+}
+.queens-cell[data-region="12"] {
+  --queen-region: #b6ace6;
+}
+.queens-cell[data-region="13"] {
+  --queen-region: #ffdda9;
+}
+.queens-cell[data-region="14"] {
+  --queen-region: #89c9c5;
+}
+@media (hover: hover) {
+  .queens-cell:not(.is-fixed):hover {
+    --queen-fill: color-mix(in srgb, var(--queen-region), white 30%);
+  }
+  .queens-cell:not(.is-fixed, .is-conflicting, :focus-visible):hover {
+    box-shadow: inset 0 0 0 2px rgb(23 40 47 / 38%);
+  }
+}
+.queens-cell:not(.is-fixed):active {
+  --queen-fill: color-mix(in srgb, var(--queen-region), var(--queens-ink) 10%);
+}
+.queens-board .queens-cell:focus-visible {
   outline: 2px solid var(--queens-ink);
   outline-offset: -4px;
 }
@@ -136,19 +164,20 @@
   color: #8c1430;
   box-shadow: inset 0 0 0 3px currentColor;
 }
-.queens-mark,
-.queens-crown {
+.queens-mark {
+  position: absolute;
+  inset: 14%;
   display: grid;
-  width: 72%;
-  height: 72%;
   place-items: center;
   pointer-events: none;
 }
+/* Keep the SVG's intrinsic size out of the cell's grid sizing. */
 .queens-crown {
-  width: 100%;
-  height: 100%;
+  position: absolute;
+  inset: 0;
 }
 .queens-crown .ui-icon {
+  display: block;
   width: 100%;
   height: 100%;
 }
@@ -174,6 +203,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
   padding: 2px;
@@ -184,28 +214,36 @@
 .queens-controls .game-title {
   margin: 0;
   font-size: clamp(1.1rem, 2.4cqw, 1.4rem);
+  line-height: 1.2;
   letter-spacing: normal;
+  text-wrap: balance;
 }
 .queens-actions,
 .queens-toolbar,
 .queens-meters,
 .queens-result-actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.4rem;
 }
-.queens-actions > *,
-.queens-result-actions > * {
-  flex: 1 1 4.6rem;
+.queens-meters .game-stat {
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 0.45rem 0.2rem;
 }
-.queens-toolbar > * {
-  flex: 1 1 40%;
+.queens-meters .game-stat > strong {
+  font-size: clamp(1rem, 2.2cqw, 1.3rem);
+  line-height: 1.3;
+  white-space: nowrap;
 }
-.queens-controls .game-button {
+.game-queens .queens-controls .game-button {
+  width: 100%;
   height: auto;
   min-height: 40px;
   min-width: 0;
-  padding: 0.35rem 0.55rem;
+  padding: 0.35rem;
+  font-size: var(--text-small);
   line-height: 1.25;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -233,9 +271,9 @@
   display: grid;
   gap: 0.5rem;
 }
-@container (max-width: 410px) {
+@container (max-width: 525px) {
   .queens-play {
-    --queens-board-width: min(calc(100cqw - 4px), 22rem);
+    --queens-board-width: min(calc(100cqw - 4px), 32rem);
     grid-template-columns: var(--queens-board-width);
     grid-auto-rows: max-content;
     align-content: start;
@@ -248,13 +286,13 @@
   }
 }
 @media (forced-colors: active) {
-  .queens-cell {
+  .game-queens .queens-board .queens-cell {
     border-color: GrayText;
   }
-  .queens-cell:is(.queens-edge-top, .queens-edge-left) {
+  .queens-board .queens-cell:is(.queens-edge-top, .queens-edge-left) {
     border-color: CanvasText;
   }
-  .queens-cell.is-conflicting {
+  .queens-board .queens-cell.is-conflicting {
     outline: 2px solid Highlight;
     outline-offset: -3px;
   }

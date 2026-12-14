@@ -13,15 +13,6 @@ WorkTimeApp.games.register({
     const common = (name, values) =>
       WorkTimeApp.i18n.t("games.sudoku." + name, values);
     const sizeLabel = ({ size }) => `${size}×${size}`;
-    const categories = rules.groups.map((group) => ({
-      group,
-      levels: rules.levels.filter((entry) => entry.group === group),
-    }));
-    const numbers = new Map(
-      categories.flatMap(({ levels }) =>
-        levels.map(({ id }, i) => [id, i + 1]),
-      ),
-    );
     let save = rules.fresh();
     let saveFailed = false;
     try {
@@ -31,6 +22,23 @@ WorkTimeApp.games.register({
       saveFailed = true;
     }
 
+    const savedLegacy = rules.savedLegacy(save);
+    const categories = rules.groups.map((group) => ({
+      group,
+      levels: rules.levels.filter((entry) => entry.group === group),
+    }));
+    if (savedLegacy.length)
+      categories.push({ group: "legacy", levels: savedLegacy });
+    const numbers = new Map(
+      categories.flatMap(({ levels }) =>
+        levels.map(({ id }, i) => [id, i + 1]),
+      ),
+    );
+
+    const difficulty = (entry) =>
+      entry.id.startsWith("tutorial-")
+        ? t("tutorial")
+        : common(["easy", "medium", "hard", "expert"][entry.tier - 1]);
     let level, puzzle, cells, state;
     let selected = 0;
     let tool = rules.BULB;
@@ -142,26 +150,22 @@ WorkTimeApp.games.register({
         onReturn: level ? () => open(level) : null,
         canInteract: () => !suspended && !disposed,
         notice: saveFailed ? common("saveFailed") : "",
-        categoryGroups: [
-          { id: "tutorial", separatorAfter: true },
-          { id: "rated" },
-        ],
         categories: categories.map(({ group, levels }, order) => ({
           id: group,
-          label: group === "tutorial" ? t("tutorial") : common(group),
-          groupId: group === "tutorial" ? group : "rated",
+          label: group === "legacy" ? t("legacy") : sizeLabel(levels[0]),
           order,
           progress: {
             completed: levels.filter(({ id }) => save.completed[id]).length,
             total: levels.length,
           },
         })),
-        levels: rules.levels.map((entry) => ({
+        levels: [...rules.levels, ...savedLegacy].map((entry) => ({
           id: entry.id,
           categoryId: entry.group,
           number: numbers.get(entry.id),
-          description: sizeLabel(entry),
-          label: `${common("level", { n: numbers.get(entry.id) })} · ${sizeLabel(entry)}`,
+          description:
+            entry.group === "legacy" ? sizeLabel(entry) : difficulty(entry),
+          label: `${common("level", { n: numbers.get(entry.id) })} · ${sizeLabel(entry)} · ${difficulty(entry)}`,
           completed: !!save.completed[entry.id],
           hasDraft:
             !!save.drafts[entry.id]?.some(Boolean) &&
@@ -243,8 +247,9 @@ WorkTimeApp.games.register({
       cover.hidden = !covered;
       board.inert = covered || state.solved || help.isOpen();
       board.setAttribute("aria-label", t("board"));
-      guide.textContent =
-        level.group === "tutorial" ? t("lesson" + n) : t("controls");
+      guide.textContent = level.id.startsWith("tutorial-")
+        ? t("lesson" + level.id.slice("tutorial-".length))
+        : t("controls");
       guide.hidden =
         tools.hidden =
         actions.hidden =
@@ -302,7 +307,8 @@ WorkTimeApp.games.register({
       help.refresh();
       resultHost.hidden = !state.solved;
       if (state.solved) {
-        const next = rules.levels[rules.levels.indexOf(level) + 1];
+        const sequence = level.group === "legacy" ? savedLegacy : rules.levels;
+        const next = sequence[sequence.indexOf(level) + 1];
         result.update({
           game: "akari",
           title: t("solved"),

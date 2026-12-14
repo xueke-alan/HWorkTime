@@ -59,6 +59,8 @@ for (const locale of languages) {
   load(`assets/js/locales/runtime/${locale}.js`);
   load(`assets/js/locales/runtime/games/${locale}.js`);
   assert.equal(app.data.locales[locale]["games.akari.hint"], undefined);
+  assert.match(app.data.locales[locale][entry.descriptionKey], /155/);
+  assert.ok(app.data.locales[locale]["games.akari.legacy"]);
   for (const key of [
     entry.nameKey,
     entry.descriptionKey,
@@ -104,6 +106,8 @@ async function verifyLegacyBackup() {
     exportedAt: "2026-11-01T00:00:00.000Z",
     games: { [id]: oldSave },
   };
+  const migratedSave = { ...oldSave, group: "legacy" };
+  const migratedArchive = { ...oldArchive, games: { [id]: migratedSave } };
   const storage = window.localStorage;
   const requests = [];
   const loaded = new Set();
@@ -155,7 +159,7 @@ async function verifyLegacyBackup() {
   });
   const exported = JSON.parse(await cache.capture());
   cache.dispose();
-  assert.deepEqual(exported.games.games, oldArchive.games);
+  assert.deepEqual(exported.games.games, migratedArchive.games);
   assert.deepEqual(
     requests,
     Array.from(entry.rules),
@@ -170,10 +174,10 @@ async function verifyLegacyBackup() {
       return archive.validate(backup.games);
     },
   );
-  assert.deepEqual(copy(imported), oldArchive);
+  assert.deepEqual(copy(imported), migratedArchive);
   await archive.replace(imported, async () => ({ persisted: true }));
-  assert.deepEqual(JSON.parse(storage.getItem(oldKey)), oldSave);
-  assert.deepEqual(copy(archive.snapshot().games), oldArchive.games);
+  assert.deepEqual(JSON.parse(storage.getItem(oldKey)), migratedSave);
+  assert.deepEqual(copy(archive.snapshot().games), migratedArchive.games);
   assert.ok(app.games.get(id).lazy, "import/export leaves the game entry lazy");
 
   await app.games.load(id);
@@ -192,30 +196,43 @@ async function verifyLegacyBackup() {
 function verifyRulesAndSession() {
   const rules = app.games.akariRules;
   const { EMPTY, BULB, MARK } = rules;
-  const counts = [4, 15, 25, 35, 50];
-  const sizes = [
-    [3, 4, 5],
-    [5, 6],
-    [6, 8],
-    [8, 10],
-    [8, 10],
-  ];
+  const sizes = [5, 6, 7, 8, 10, 12, 15];
+  const counts = [10, 10, 15, 15, 35, 35, 35];
   const answers = new Map();
-  assert.equal(rules.byId.size, 129);
+  assert.deepEqual(
+    copy(rules.groups),
+    sizes.map((n) => n + "x" + n),
+  );
+  assert.equal(rules.levels.length, 155);
   const distinct = new Set();
-  for (const [tier, group] of rules.groups.entries()) {
+  const placements = new Set();
+  for (const [category, group] of rules.groups.entries()) {
     const levels = rules.levels.filter((level) => level.group === group);
-    assert.equal(levels.length, counts[tier]);
-    assert.deepEqual([...new Set(levels.map(({ size }) => size))], sizes[tier]);
-    for (const [i, level] of levels.entries()) {
-      assert.equal(level.id, `${group}-${i + 1}`);
+    assert.equal(levels.length, counts[category]);
+    let previous;
+    for (const level of levels) {
+      assert.equal(level.size, sizes[category]);
       assert.equal(level.layout.length, level.size ** 2);
       assert.match(level.layout, /^[.#0-4]+$/);
       const puzzle = rules.problem(level);
       const { count, answer } = rules.solve(puzzle);
       assert.equal(count, 1, level.id + " unique solution");
-      assert.equal(rules.rate(puzzle), tier || 1, level.id + " difficulty");
-      assert.equal(level.tier, tier || 1);
+      const rating = rules.difficulty(puzzle);
+      assert.equal(rating.tier, level.tier, level.id + " difficulty");
+      assert.ok(level.tier >= (level.size >= 8 ? 4 : level.size === 7 ? 3 : 2));
+      if (level.size >= 12)
+        assert.ok(rating.unresolved >= puzzle.open.length / 2);
+      if (previous)
+        assert.ok(
+          rating.tier > previous.tier ||
+            (rating.tier === previous.tier &&
+              rating.unresolved >= previous.unresolved),
+          level.id + " out of order",
+        );
+      previous = rating;
+      const bulbs = Array.from(answer, (v) => Number(v === BULB)).join("");
+      assert.ok(!placements.has(bulbs), level.id + " repeated bulbs");
+      placements.add(bulbs);
       assert.equal(
         rules.inspect(puzzle, answer).solved,
         true,
@@ -329,8 +346,55 @@ function verifyRulesAndSession() {
     Array.from(pickerState.categories, ({ progress }) => progress.total),
     counts,
   );
-  picker.onCategoryChange("expert");
-  assert.equal(saved().group, "expert");
+  assert.deepEqual(
+    Array.from(pickerState.categories, (c) => c.label),
+    sizes.map((n) => n + "×" + n),
+  );
+  assert.equal(pickerState.selectedCategoryId, "5x5");
+  picker.onCategoryChange("15x15");
+  assert.equal(saved().group, "15x15");
+  const last = pickerState.levels.find(
+    (l) => l.categoryId === "15x15" && l.number === 35,
+  );
+  picker.onSelectLevel(last.id);
+  assert.equal(host.querySelectorAll(".akari-cell").length, 225);
+  assert.match(host.querySelector(".game-title").textContent, /35.*15×15/);
+  press(209, "ArrowDown");
+  assert.equal(document.activeElement, cell(224));
+  press(224, "ArrowRight");
+  assert.equal(document.activeElement, cell(224));
+  const bulbs = Array.from(answers.get(last.id).entries())
+    .filter(([, value]) => value === BULB)
+    .map(([i]) => i);
+  cell(bulbs[0]).click();
+  game.close();
+  game = mount();
+  assert.equal(saved().drafts[last.id][bulbs[0]], BULB);
+  for (const i of bulbs.slice(1)) cell(i).click();
+  assert.equal(saved().completed[last.id], true);
+  result.actions.find(({ id }) => id === "continue").run();
+  assert.ok(pickerVisible);
+  assert.equal(pickerState.selectedCategoryId, "15x15");
+  assert.equal(pickerState.categories.at(-1).progress.completed, 1);
+  game.close();
+
+  // Saved tutorial boards still support the original moves and lesson order.
+  celebrations = 0;
+  const old = {
+    ...rules.fresh(),
+    group: "tutorial",
+    current: "tutorial-1",
+    drafts: { "tutorial-2": [MARK, ...Array(15).fill(EMPTY)] },
+  };
+  window.localStorage.setItem(archive.keys[id], JSON.stringify(old));
+  game = mount();
+  click("games.sudoku.choose");
+  assert.equal(pickerState.categories.at(-1).label, "旧版关卡");
+  assert.equal(pickerState.categories.at(-1).progress.total, 2);
+  answers.set(
+    "tutorial-1",
+    rules.solve(rules.problem(rules.byId.get("tutorial-1"))).answer,
+  );
   picker.onSelectLevel("tutorial-1");
   assert.equal(pickerVisible, false);
   assert.equal(cell(4).textContent, "4");
@@ -382,6 +446,7 @@ function verifyRulesAndSession() {
   pickerState.onReturn();
   result.actions.find(({ id }) => id === "continue").run();
   assert.equal(saved().current, "tutorial-2");
+  assert.equal(saved().drafts["tutorial-2"][0], MARK);
   restart();
   assert.equal(saved().drafts["tutorial-2"], undefined);
   const save = saved();
@@ -395,7 +460,7 @@ verifyLegacyBackup()
   .then(verifyRulesAndSession)
   .then(() =>
     console.log(
-      "Akari menu order, lazy loading, offline assets, legacy backup round trip, and 129 puzzles passed",
+      "Akari menu order, lazy loading, offline assets, legacy backup round trip, and 155 puzzles passed",
     ),
   )
   .catch((error) => {

@@ -1,6 +1,13 @@
 "use strict";
 /** Personal agenda rules. Independent of attendance and working schedules. */
 const WorkTimeDomainAgenda = (() => {
+  /** @param {string} anchor @param {number} weeks */
+  function weekStart(anchor, weeks) {
+    const start = WorkTimeApp.domain.time.localDate(anchor);
+    const weekday = (start.getDay() + 6) % 7;
+    start.setDate(start.getDate() - weekday - (weeks === 3 ? 7 : 0));
+    return start;
+  }
   const validTime = (value) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
   /** @param {*} item @returns {WorkAgendaItem} */
   function validate(item) {
@@ -401,6 +408,7 @@ const WorkTimeDomainAgenda = (() => {
       .sort((a, b) => a.date.localeCompare(b.date) || compareDayItems(a, b));
   }
   return {
+    weekStart,
     datesFor,
     moveTo,
     members,

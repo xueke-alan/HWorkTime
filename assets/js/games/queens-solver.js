@@ -7,7 +7,9 @@ WorkTimeApp.games.queensSolver = (() => {
   function model(level) {
     if (models.has(level)) return models.get(level);
     const size = level.rows.length;
-    const regions = Array.from(level.rows.join(""), Number);
+    const regions = Array.from(level.rows.join(""), (value) =>
+      parseInt(value, 16),
+    );
     const groups = groupKinds.flatMap((kind) =>
       Array.from({ length: size }, (_, index) => ({ kind, index, cells: [] })),
     );
@@ -58,7 +60,9 @@ WorkTimeApp.games.queensSolver = (() => {
   // Uniqueness is checked independently of the human-style deductions.
   function solutions(level, placed = [], limit = 2) {
     const size = level.rows.length;
-    const regions = Array.from(level.rows.join(""), Number);
+    const regions = Array.from(level.rows.join(""), (value) =>
+      parseInt(value, 16),
+    );
     const fixed = new Map();
     for (const index of [...level.givens, ...placed]) {
       const row = Math.floor(index / size);
@@ -66,28 +70,56 @@ WorkTimeApp.games.queensSolver = (() => {
       if (fixed.has(row) && fixed.get(row) !== column) return [];
       fixed.set(row, column);
     }
+    // Branch on the most constrained remaining region. A row-by-row
+    // search can explore millions of prefixes before reaching a tiny region.
+    const options = Array.from({ length: size }, () => []);
+    for (const [index, region] of regions.entries()) {
+      const row = Math.floor(index / size),
+        column = index % size;
+      if (!fixed.has(row) || fixed.get(row) === column)
+        options[region].push({ row, column });
+    }
+    options.sort((a, b) => a.length - b.length);
     const answer = [];
-    const columns = [];
-    function search(row, usedColumns, usedRegions) {
-      if (row === size) {
+    const columns = Array(size).fill(-1);
+    function allowed({ row, column }, used) {
+      return (
+        columns[row] === -1 &&
+        !(used & (1 << column)) &&
+        !(columns[row - 1] >= 0 && Math.abs(column - columns[row - 1]) === 1) &&
+        !(columns[row + 1] >= 0 && Math.abs(column - columns[row + 1]) === 1)
+      );
+    }
+    function search(depth, used) {
+      if (depth === size) {
         answer.push(columns.map((column, r) => r * size + column));
         return;
       }
-      for (let column = 0; column < size && answer.length < limit; column++) {
-        if (fixed.has(row) && fixed.get(row) !== column) continue;
-        const bit = 1 << column;
-        const region = 1 << regions[row * size + column];
-        if (
-          usedColumns & bit ||
-          usedRegions & region ||
-          Math.abs(column - columns[row - 1]) === 1
-        )
-          continue;
-        columns[row] = column;
-        search(row + 1, usedColumns | bit, usedRegions | region);
+      let best = depth,
+        minimum = Infinity;
+      for (let i = depth; i < size; i++) {
+        let count = 0;
+        for (const cell of options[i]) {
+          if (allowed(cell, used) && ++count >= minimum) break;
+        }
+        if (!count) return;
+        if (count < minimum) {
+          minimum = count;
+          best = i;
+          if (count === 1) break;
+        }
       }
+      [options[depth], options[best]] = [options[best], options[depth]];
+      for (const cell of options[depth]) {
+        if (!allowed(cell, used)) continue;
+        columns[cell.row] = cell.column;
+        search(depth + 1, used | (1 << cell.column));
+        columns[cell.row] = -1;
+        if (answer.length >= limit) break;
+      }
+      [options[depth], options[best]] = [options[best], options[depth]];
     }
-    search(0, 0, 0);
+    search(0, 0);
     return answer;
   }
 

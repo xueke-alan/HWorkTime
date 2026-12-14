@@ -564,10 +564,8 @@ WorkTimeApp.ui.createAgenda = function ({
     }
     if (!form.leave()) return;
     const previous = weekView ? weekDates()[0] : model.month;
-    const next = WorkTimeApp.domain.time.localDate(date);
-    next.setDate(next.getDate() - ((next.getDay() + 6) % 7));
     const start = weekView
-      ? WorkTimeApp.domain.time.dateKey(next)
+      ? WorkTimeApp.domain.time.dateKey(rules.weekStart(date, weekView))
       : date.slice(0, 7);
     finishTransitions();
     actions.finishCalendarNavigation();
@@ -798,8 +796,7 @@ WorkTimeApp.ui.createAgenda = function ({
     });
   }
   function weekDates(weeks = weekView || 1, anchor = model.agendaViewAnchor) {
-    const start = WorkTimeApp.domain.time.localDate(anchor);
-    start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+    const start = rules.weekStart(anchor, weeks);
     return Array.from({ length: weeks * 7 }, (_, index) => {
       const date = new Date(start);
       date.setDate(date.getDate() + index);
@@ -833,6 +830,26 @@ WorkTimeApp.ui.createAgenda = function ({
     weekLabelNode.hidden = true;
     $("monthTitle").classList.remove("has-week-label");
     $("monthTitle").style.removeProperty("--week-label-width");
+  }
+  function weekNumber(date) {
+    const first = WorkTimeApp.domain.time.localDate(date.slice(0, 7) + "-01");
+    const offset = (first.getDay() + 6) % 7;
+    return Math.floor((offset + Number(date.slice(8)) - 1) / 7) + 1;
+  }
+  function weekLabelRange(anchor, weeks) {
+    const number = weekNumber(anchor);
+    if (weeks === 1)
+      return { value: "w" + number, previousMonth: false, nextMonth: false };
+    const dates = weekDates(weeks, anchor);
+    const previousMonth = weeks === 3 && number === 1;
+    const start = previousMonth
+      ? weekNumber(dates[0])
+      : number - (weeks === 3 ? 1 : 0);
+    return {
+      value: "w" + start + "-" + (number + 1),
+      previousMonth,
+      nextMonth: dates.at(-7).slice(0, 7) > anchor.slice(0, 7),
+    };
   }
   function updateWeekLabel() {
     const title = $("monthTitle");
@@ -880,17 +897,14 @@ WorkTimeApp.ui.createAgenda = function ({
       weekLabelNode.append(label);
       title.append(weekLabelNode);
     }
-    const first = WorkTimeApp.domain.time.localDate(model.month + "-01");
-    const offset = (first.getDay() + 6) % 7;
-    const anchor = model.agendaViewAnchor;
-    const number = Math.floor((offset + Number(anchor.slice(8)) - 1) / 7) + 1;
-    const value =
-      "w" + number + (weekView > 1 ? "-" + (number + weekView - 1) : "");
+    const { value, previousMonth, nextMonth } = weekLabelRange(
+      model.agendaViewAnchor,
+      weekView,
+    );
     const appearing = !weekLabelText;
     const extending = !!weekLabelText && value.startsWith(weekLabelText + "-");
     const label = weekLabelNode.lastElementChild;
-    const nextMonth =
-      weekView > 1 && weekDates()[(weekView - 1) * 7].slice(0, 7) > model.month;
+    label.dataset.previousMonth = String(previousMonth);
     const previousNextMonth = label.dataset.nextMonth === "true";
     if (value !== weekLabelText) {
       weekLabelReveal?.cancel();
@@ -954,7 +968,7 @@ WorkTimeApp.ui.createAgenda = function ({
     weekLabelNode.hidden = false;
     title.style.setProperty(
       "--week-label-width",
-      weekView > 1 ? "4.5ch" : "2.8ch",
+      previousMonth ? "5.2ch" : weekView > 1 ? "4.5ch" : "2.8ch",
     );
     weekLabelText = value;
 
@@ -1774,6 +1788,7 @@ WorkTimeApp.ui.createAgenda = function ({
     const scrollTop = calendar.scrollTop;
     const distance = bounds.height;
     const dates = weekDates();
+    const previousStart = previousDates.values().next().value;
     const plans = [];
     if (fromWeeks === 1 && enabled !== 1 && lowerBefore.length) {
       const exits = document.createElement("div");
@@ -1986,7 +2001,7 @@ WorkTimeApp.ui.createAgenda = function ({
           },
         );
       } else if (visible) {
-        const offset = (date < dates[0] ? -1 : 1) * distance * 0.6;
+        const offset = (date < previousStart ? -1 : 1) * distance * 0.6;
         animateDay(
           entry,
           [
@@ -3691,7 +3706,7 @@ WorkTimeApp.ui.createAgenda = function ({
         direction: entering ? 1 : -1,
         rightPage: entering ? "agendaDayDetails" : "dayEditor",
         startSidebars: startAgendaSidebars,
-        // Multi-week grids can extend past the final row of the month.
+        // Multi-week grids can extend beyond either edge of the month.
         reuseCalendarSurface: !model.yearMode && weekView <= 1,
         update() {
           actions.closeSettings?.({ animate: false });
@@ -3893,7 +3908,9 @@ WorkTimeApp.ui.createAgenda = function ({
           model.today = clock.today();
           finishTransitions();
           actions.finishCalendarNavigation();
-          select(model.today);
+          if (weekView === 3 && !weekDates(1).includes(model.today))
+            navigateAgenda(model.today, false);
+          else select(model.today);
           motion?.stop(calendar.querySelector(".selected"));
           actions.highlightToday();
         } else if (weekView) {

@@ -722,22 +722,22 @@ WorkTimeApp.ui.createCalendar = function (options) {
     stopImportContentMotion();
     return startImportContentMotion(visible, true);
   }
-  // The grid ends on Sunday. Only a multiweek range extending past that
-  // Sunday needs additional adjacent-day cards.
-  function monthGridEnd(view, last) {
+  // Keep complete Monday–Sunday rows on both sides of the anchor month.
+  function monthGridBounds(view, last) {
+    const start = C.localDate(view.month + "-01");
+    start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
     const end = C.localDate(last);
     end.setDate(end.getDate() + ((7 - end.getDay()) % 7));
     if (view.agendaViewWeeks > 1) {
-      const range = C.localDate(view.agendaViewAnchor || view.selected);
-      range.setDate(
-        range.getDate() -
-          ((range.getDay() + 6) % 7) +
-          view.agendaViewWeeks * 7 -
-          1,
+      const range = C.agendaWeekStart(
+        view.agendaViewAnchor || view.selected,
+        view.agendaViewWeeks,
       );
-      if (range > end) return range.getTime();
+      if (range < start) start.setTime(range.getTime());
+      range.setDate(range.getDate() + view.agendaViewWeeks * 7 - 1);
+      if (range > end) end.setTime(range.getTime());
     }
-    return end.getTime();
+    return { gridStart: start.getTime(), gridEnd: end.getTime() };
   }
   function buildMonthCards(state, view) {
     const {
@@ -802,10 +802,11 @@ WorkTimeApp.ui.createCalendar = function (options) {
         html += adjacentDayCard(date, state, view);
       }
     }
-    for (let i = offset; i > 0; i--) {
-      const preview = C.localDate(first);
-      preview.setDate(preview.getDate() - i);
-      appendAdjacent(C.dateKey(preview));
+    const { gridStart, gridEnd } = monthGridBounds(view, last);
+    const leading = new Date(gridStart);
+    while (leading < d) {
+      appendAdjacent(C.dateKey(leading));
+      leading.setDate(leading.getDate() + 1);
     }
     const plannedAverages = new Map();
     for (let i = 1; i <= total; i++) {
@@ -1162,7 +1163,6 @@ WorkTimeApp.ui.createCalendar = function (options) {
           : "") +
         "</div>";
     }
-    const gridEnd = monthGridEnd(view, last);
     const preview = C.localDate(last);
     while (preview.getTime() < gridEnd) {
       preview.setDate(preview.getDate() + 1);
@@ -1181,6 +1181,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
       refreshAt,
       first,
       last,
+      gridStart,
       gridEnd,
     };
   }
@@ -1685,6 +1686,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
             revision: getRevision(),
             month,
             last,
+            gridStart: monthCards.gridStart,
             gridEnd: monthCards.gridEnd,
             today,
             selected: calendarSelected,
@@ -1713,14 +1715,18 @@ WorkTimeApp.ui.createCalendar = function (options) {
   }
   function canReuseAgendaGrid() {
     const view = getView();
+    if (
+      view.yearMode ||
+      view.analysisMode ||
+      view.batchMode ||
+      view.schedulePreview ||
+      batchCalendarStage ||
+      !monthReady(view)
+    )
+      return false;
+    const { gridStart, gridEnd } = monthGridBounds(view, renderedMonth.last);
     return (
-      !view.yearMode &&
-      !view.analysisMode &&
-      !view.batchMode &&
-      !view.schedulePreview &&
-      !batchCalendarStage &&
-      monthReady(view) &&
-      renderedMonth.gridEnd === monthGridEnd(view, renderedMonth.last)
+      renderedMonth.gridStart === gridStart && renderedMonth.gridEnd === gridEnd
     );
   }
   function renderAttendanceView() {

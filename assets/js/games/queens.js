@@ -4,19 +4,12 @@ WorkTimeApp.games.register({
   create({ container, signal }) {
     const games = WorkTimeApp.games;
     const { queensRules: rules, queensSolver: solver } = games;
-    const levels = WorkTimeApp.data.queens;
     const archive = WorkTimeApp.services.gameArchive;
     const storage = archive.session();
     const key = archive.keys["game-queens"];
     const t = (name, args) => WorkTimeApp.i18n.t("games.queens." + name, args);
     const common = (name, args) =>
       WorkTimeApp.i18n.t("games.sudoku." + name, args);
-    const grouped = new Map(
-      rules.groups.map((group) => [
-        group,
-        levels.filter((level) => level.group === group),
-      ]),
-    );
     let save = rules.fresh();
     let saveFailed = false;
     try {
@@ -27,6 +20,17 @@ WorkTimeApp.games.register({
       saveFailed = true;
     }
 
+    const savedLegacy = rules.legacy.filter(
+      ({ id }) => save.drafts[id] || save.completed[id],
+    );
+    const levels = [...WorkTimeApp.data.queens, ...savedLegacy];
+    const grouped = new Map(
+      rules.groups.map((group) => [
+        group,
+        levels.filter((level) => level.group === group),
+      ]),
+    );
+    if (savedLegacy.length) grouped.set("legacy", savedLegacy);
     let level = rules.byId.get(save.current);
     let draft;
     let choosing = !level;
@@ -88,8 +92,12 @@ WorkTimeApp.games.register({
     const controls = node(rail, "div", "queens-controls");
     const title = node(controls, "h3", "game-title");
     const meters = node(controls, "div", "queens-meters");
-    const progress = node(meters, "span", "game-stat");
-    const clock = node(meters, "span", "game-stat");
+    function stat() {
+      const box = node(meters, "div", "game-stat");
+      return { label: node(box, "span"), value: node(box, "strong") };
+    }
+    const progress = stat();
+    const clock = stat();
     const actions = node(controls, "div", "queens-actions");
     const pause = button(actions, "pause", () => {
       paused = !paused;
@@ -163,7 +171,7 @@ WorkTimeApp.games.register({
       );
     }
     function paintTime() {
-      clock.textContent = common("time") + " " + format(elapsed());
+      clock.value.textContent = format(elapsed());
     }
     function stopClock() {
       if (started !== null) draft.elapsed = elapsed();
@@ -212,17 +220,19 @@ WorkTimeApp.games.register({
 
     const number = (entry) => grouped.get(entry.group).indexOf(entry) + 1;
     const sizeOf = (entry) => entry.rows.length + "×" + entry.rows.length;
-    const groupName = (group) =>
-      group === "tutorial" ? t(group) : common(group);
+    const difficulty = (entry) =>
+      entry.lesson
+        ? t("tutorial")
+        : common(["easy", "medium", "hard", "expert"][entry.grade - 1]);
     function renderCatalog() {
       catalog.update({
         selectedCategoryId: save.group,
         currentLevelId: level?.id,
         notice: saveFailed ? common("saveFailed") : "",
-        categories: rules.groups.map((id, order) => ({
+        categories: [...grouped.keys()].map((id, order) => ({
           id,
           order,
-          label: groupName(id),
+          label: id === "legacy" ? t("legacy") : sizeOf(grouped.get(id)[0]),
           progress: {
             completed: grouped
               .get(id)
@@ -239,8 +249,9 @@ WorkTimeApp.games.register({
             id: entry.id,
             categoryId: entry.group,
             number: n,
-            description: size,
-            label: common("level", { n }) + " · " + size,
+            description: entry.group === "legacy" ? size : difficulty(entry),
+            label:
+              common("level", { n }) + " · " + size + " · " + difficulty(entry),
             completed: Boolean(best),
             hasDraft: Boolean(
               unfinished &&
@@ -295,16 +306,20 @@ WorkTimeApp.games.register({
     function buildBoard() {
       const { size, cells: coordinates, groups } = solver.model(level);
       const fragment = document.createDocumentFragment();
-      board.style.setProperty("--queens-n", size);
+      play.style.setProperty("--queens-n", size);
+      // Show regions in reading order. Seed IDs encode the solution row.
+      const labels = new Map();
       cells = coordinates.map(({ row, column, region }, index) => {
+        if (!labels.has(region)) labels.set(region, labels.size);
+        const label = labels.get(region);
         const cell = node(fragment, "button", "queens-cell");
         cell.type = "button";
-        cell.dataset.region = region;
+        cell.dataset.region = label;
         cell.dataset.queensCell = index;
         const fixed = level.givens.includes(index);
         if (groups[2 * size + region].cells[0] === index) {
           const letter = node(cell, "span", "queens-region-letter");
-          letter.textContent = String.fromCharCode(65 + region);
+          letter.textContent = String.fromCharCode(65 + label);
           letter.setAttribute("aria-hidden", "true");
         }
         const mark = node(cell, "span", "queens-mark");
@@ -334,7 +349,7 @@ WorkTimeApp.games.register({
           edit(index, 2);
         });
         on(cell, "keydown", (event) => handleKey(event, index, size));
-        return { cell, crown, x, fixed, row, column, region };
+        return { cell, crown, x, fixed, row, column, region: label };
       });
       board.replaceChildren(fragment);
     }
@@ -463,16 +478,16 @@ WorkTimeApp.games.register({
         return;
       }
       title.textContent =
-        groupName(level.group) +
+        difficulty(level) +
         " · " +
         common("level", { n: number(level) }) +
         " · " +
         sizeOf(level);
-      progress.textContent = t("progress", {
-        placed:
-          level.givens.length + draft.cells.filter((cell) => cell === 1).length,
-        total: level.rows.length,
-      });
+      const placed =
+        level.givens.length + draft.cells.filter((cell) => cell === 1).length;
+      progress.label.textContent = t("queen");
+      progress.value.textContent = placed + " / " + level.rows.length;
+      clock.label.textContent = common("time");
       paintTime();
       choose.textContent = common("choose");
       restart.textContent = common("restart");

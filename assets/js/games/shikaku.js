@@ -9,18 +9,7 @@ WorkTimeApp.games.register({
     const key = archive.keys["game-shikaku"];
     const t = (id, args) => WorkTimeApp.i18n.t("games.shikaku." + id, args);
     const common = (id, args) => WorkTimeApp.i18n.t("games.sudoku." + id, args);
-    const sizeLabel = ({ size }) => `${size}×${size}`;
-    const categories = new Map(
-      rules.groups.map((group) => [
-        group,
-        rules.levels.filter((level) => level.group === group),
-      ]),
-    );
-    const numbers = new Map(
-      [...categories.values()].flatMap((levels) =>
-        levels.map(({ id }, i) => [id, i + 1]),
-      ),
-    );
+    const sizeLabel = ({ rows, cols }) => `${rows}×${cols}`;
     let saveFailed = false;
     let save = rules.fresh();
     try {
@@ -30,6 +19,23 @@ WorkTimeApp.games.register({
     } catch {
       saveFailed = true;
     }
+
+    const savedLegacy = rules.legacy.filter(
+      ({ id }) => save.drafts[id] || save.completed[id],
+    );
+    const levels = [...rules.levels, ...savedLegacy];
+    const categories = new Map(
+      rules.groups.map((group) => [
+        group,
+        levels.filter((level) => level.group === group),
+      ]),
+    );
+    if (savedLegacy.length) categories.set("legacy", savedLegacy);
+    const numbers = new Map(
+      [...categories.values()].flatMap((levels) =>
+        levels.map(({ id }, i) => [id, i + 1]),
+      ),
+    );
 
     let level, regions, digits, colors, owners, occupied, complete;
     let regionLayer;
@@ -158,7 +164,12 @@ WorkTimeApp.games.register({
         ],
         categories: [...categories].map(([group, levels], order) => ({
           id: group,
-          label: group === "tutorial" ? t("tutorial") : common(group),
+          label:
+            group === "tutorial" || group === "legacy"
+              ? t(group)
+              : group.includes("x")
+                ? sizeLabel(levels[0])
+                : common(group),
           groupId: group === "tutorial" ? group : "rated",
           order,
           progress: {
@@ -166,7 +177,7 @@ WorkTimeApp.games.register({
             total: levels.length,
           },
         })),
-        levels: rules.levels.map((entry) => ({
+        levels: levels.map((entry) => ({
           id: entry.id,
           categoryId: entry.group,
           number: numbers.get(entry.id),
@@ -204,10 +215,11 @@ WorkTimeApp.games.register({
       message = null;
       history.length = 0;
       paintPause.reset();
-      board.style.setProperty("--size", entry.size);
+      play.style.setProperty("--rows", entry.rows);
+      play.style.setProperty("--cols", entry.cols);
       const fragment = document.createDocumentFragment();
       cells.length = 0;
-      for (let i = 0; i < entry.size ** 2; i++) {
+      for (let i = 0; i < entry.rows * entry.cols; i++) {
         const cell = node(fragment, "button", "shikaku-cell");
         cell.type = "button";
         cell.dataset.cell = String(i);
@@ -234,7 +246,7 @@ WorkTimeApp.games.register({
       occupied = 0n;
       regionLayer.replaceChildren();
       for (const [i, [a, b]] of regions.entries()) {
-        const rect = rules.rectangle(level.size, a, b);
+        const rect = rules.rectangle(level.cols, a, b);
         for (const cell of rect.cells) owners[cell] = i;
         occupied |= rect.mask;
         const clue = rect.cells.find((cell) => digits.has(cell));
@@ -247,7 +259,7 @@ WorkTimeApp.games.register({
     }
 
     function coordinates(i) {
-      return { row: Math.floor(i / level.size) + 1, col: (i % level.size) + 1 };
+      return { row: Math.floor(i / level.cols) + 1, col: (i % level.cols) + 1 };
     }
     function paintLabels() {
       for (const [i, cell] of cells.entries()) {
@@ -265,7 +277,7 @@ WorkTimeApp.games.register({
     function paintSelection(end = anchor) {
       const preview =
         anchor >= 0 && end >= 0
-          ? rules.rectangle(level.size, anchor, end)
+          ? rules.rectangle(level.cols, anchor, end)
           : null;
       const marked = new Set(preview?.cells);
       const blocked = Boolean(
@@ -308,7 +320,8 @@ WorkTimeApp.games.register({
       resultHost.hidden = !complete;
       help.refresh();
       if (complete) {
-        const next = rules.levels[rules.levels.indexOf(level) + 1];
+        const sequence = level.group === "legacy" ? savedLegacy : rules.levels;
+        const next = sequence[sequence.indexOf(level) + 1];
         result.update({
           game: "shikaku",
           title: t("solved"),
@@ -345,7 +358,7 @@ WorkTimeApp.games.register({
       paintSelection();
     }
     function place(a, b) {
-      const rect = rules.rectangle(level.size, a, b);
+      const rect = rules.rectangle(level.cols, a, b);
       const error = rules.assess(level, rect, occupied);
       anchor = -1;
       if (error) {
@@ -437,12 +450,12 @@ WorkTimeApp.games.register({
       const i = cellAt(event.target);
       if (i < 0 || !playable() || gesture) return;
       const { row, col } = coordinates(i);
-      const { size } = level;
+      const { rows, cols } = level;
       const moves = {
-        ArrowUp: i - size * Number(row > 1),
-        ArrowDown: i + size * Number(row < size),
+        ArrowUp: i - cols * Number(row > 1),
+        ArrowDown: i + cols * Number(row < rows),
         ArrowLeft: i - Number(col > 1),
-        ArrowRight: i + Number(col < size),
+        ArrowRight: i + Number(col < cols),
       };
       if (Object.hasOwn(moves, event.key)) {
         const target = moves[event.key];

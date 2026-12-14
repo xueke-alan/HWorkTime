@@ -8,23 +8,26 @@
   display: none;
 }
 .akari-play {
-  --rail: clamp(10rem, 27cqw, 16rem);
+  --rail: clamp(10rem, 19cqw, 16rem);
   --gap: clamp(8px, 2cqw, 20px);
   --board: min(
-    32rem,
-    calc(100cqw - var(--rail) - var(--gap) - 4px),
+    42rem,
+    calc(100cqw - 2 * (var(--rail) + var(--gap)) - 4px),
     calc(100cqh - 4px)
   );
   display: grid;
-  grid-template-columns: var(--board) var(--rail);
+  grid-template-columns: var(--rail) var(--board) var(--rail);
+  grid-template-rows: minmax(0, 1fr);
   gap: var(--gap);
-  align-items: start;
+  align-items: center;
   justify-content: center;
   height: 100%;
   padding: 2px;
   box-sizing: border-box;
 }
 .akari-stage {
+  grid-column: 2;
+  width: 100%;
   position: relative;
   aspect-ratio: 1;
   border: 2px solid #49586b;
@@ -43,7 +46,7 @@
   user-select: none;
   touch-action: manipulation;
 }
-.game-akari .akari-cell {
+.game-akari .akari-board .akari-cell {
   position: relative;
   display: grid;
   place-items: center;
@@ -57,9 +60,9 @@
   background: #e9edf1;
   box-shadow: none;
   color: #3d4f64;
+  cursor: pointer;
   font: 700 clamp(0.8rem, calc(var(--board) / var(--size) * 0.46), 2rem) / 1
     var(--font-numeric, system-ui);
-  cursor: pointer;
 }
 .game-akari .akari-cell.is-wall {
   background: #303c4d;
@@ -83,6 +86,9 @@
   color: #fff;
 }
 .akari-cell .ui-icon {
+  position: absolute;
+  inset: 0;
+  margin: auto;
   width: 65%;
   height: 65%;
 }
@@ -149,6 +155,9 @@
 .akari-actions [data-game-help]::after {
   content: attr(aria-label);
 }
+.akari-actions [data-game-help] {
+  grid-column: 1 / -1;
+}
 .akari-rail :is(p, .akari-result h3) {
   margin: 0;
   line-height: 1.5;
@@ -165,15 +174,19 @@
   justify-content: safe center;
   padding: 0.65rem;
 }
-@container (max-width: 525px) {
+@container (max-width: 660px) {
   .akari-play {
-    --board: min(100%, 28rem, max(14rem, calc(100cqh - 11rem)));
+    --board: min(calc(100cqw - 4px), 32rem);
     grid-template-columns: minmax(0, var(--board));
     grid-template-rows: auto auto;
-    align-content: start;
+    align-content: safe center;
     overflow: auto;
   }
-  .game-akari .akari-cell {
-    font-size: clamp(0.8rem, calc(40cqw / var(--size)), 1.5rem);
+  .akari-stage {
+    grid-column: 1;
+  }
+  .akari-rail {
+    max-height: none;
+    overflow: visible;
   }
 }

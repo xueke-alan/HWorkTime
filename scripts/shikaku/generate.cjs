@@ -19,26 +19,26 @@ function random() {
 }
 const choose = (options) => options[Math.floor(random() * options.length)];
 
-function sample(size) {
-  const occupied = Array(size ** 2).fill(false);
+function sample(rows, cols = rows) {
+  const occupied = Array(rows * cols).fill(false);
   const clues = [];
   for (let start = 0; start < occupied.length; start++) {
     if (occupied[start]) continue;
     const options = [];
     for (
       let height = 1;
-      height <= Math.min(5, size - Math.floor(start / size));
+      height <= Math.min(5, rows - Math.floor(start / cols));
       height++
     ) {
       for (
         let width = 1;
-        width <= Math.min(5, size - (start % size));
+        width <= Math.min(5, cols - (start % cols));
         width++
       ) {
         if (width * height > 16) continue;
         const cells = [];
         for (let r = 0; r < height; r++) {
-          for (let c = 0; c < width; c++) cells.push(start + r * size + c);
+          for (let c = 0; c < width; c++) cells.push(start + r * cols + c);
         }
         if (cells.every((cell) => !occupied[cell])) options.push(cells);
       }
@@ -48,32 +48,33 @@ function sample(size) {
     for (const cell of cells) occupied[cell] = true;
     clues.push([choose(cells), cells.length]);
   }
-  return { size, clues: clues.sort(([a], [b]) => a - b) };
+  return { rows, cols, clues: clues.sort(([a], [b]) => a - b) };
 }
 
-function signature({ size, clues }) {
+function signature({ rows, cols, clues }) {
   const symmetries = [];
-  for (const transpose of [false, true]) {
+  for (const transpose of rows === cols ? [false, true] : [false]) {
     for (const flipRows of [false, true]) {
       for (const flipCols of [false, true]) {
         const transformed = clues.map(([cell, area]) => {
-          let r = Math.floor(cell / size);
-          let c = cell % size;
+          let r = Math.floor(cell / cols);
+          let c = cell % cols;
           if (transpose) [r, c] = [c, r];
-          if (flipRows) r = size - 1 - r;
-          if (flipCols) c = size - 1 - c;
-          return [r * size + c, area];
+          if (flipRows) r = rows - 1 - r;
+          if (flipCols) c = cols - 1 - c;
+          return [r * cols + c, area];
         });
         symmetries.push(transformed.sort(([a], [b]) => a - b).join(";"));
       }
     }
   }
-  return size + ":" + symmetries.sort()[0];
+  return rows + "x" + cols + ":" + symmetries.sort()[0];
 }
 
 const tutorials = [
   {
-    size: 4,
+    rows: 4,
+    cols: 4,
     clues: [
       [0, 1],
       [1, 2],
@@ -83,7 +84,8 @@ const tutorials = [
     ],
   },
   {
-    size: 4,
+    rows: 4,
+    cols: 4,
     clues: [
       [0, 4],
       [4, 2],
@@ -93,7 +95,8 @@ const tutorials = [
     ],
   },
   {
-    size: 4,
+    rows: 4,
+    cols: 4,
     clues: [
       [0, 3],
       [1, 4],
@@ -115,7 +118,7 @@ const targets = {
   8: { 2: 15, 3: 15, 4: 20 },
   10: { 3: 20, 4: 30 },
 };
-const graded = rules.groups.map(() => []);
+const graded = Array.from({ length: 5 }, () => []);
 const techniques = ["", "single", "coverage", "overlap", "contradiction"];
 for (const [dimension, counts] of Object.entries(targets)) {
   const size = Number(dimension);
@@ -164,22 +167,95 @@ const groups = [
         .sort(
           (a, b) =>
             a.hardestMoves - b.hardestMoves ||
-            a.level.size - b.level.size ||
+            a.level.rows - b.level.rows ||
             a.totalMoves - b.totalMoves,
         )
         .map(({ level }) => level),
     ),
 ];
-const lines = groups.flatMap((levels, index) => {
-  const group = rules.groups[index];
-  return levels.map(
-    (level, i) =>
-      "  " + JSON.stringify({ id: `${group}-${i + 1}`, group, ...level }) + ",",
-  );
+
+const original = groups.flatMap((levels, index) => {
+  const group = ["tutorial", "easy", "medium", "hard", "expert"][index];
+  return levels.map((level, i) => ({
+    id: group + "-" + (i + 1),
+    group,
+    ...level,
+  }));
 });
+const active = original.filter((level) => level.rows < 8);
+const legacy = [];
+for (const rows of [8, 10]) {
+  const all = original.filter((level) => level.rows === rows);
+  // Keep the most demanding published boards and their original save IDs.
+  for (const [i, level] of all.entries()) {
+    const retired = i < all.length - 35;
+    (retired ? legacy : active).push({
+      ...level,
+      group: retired ? "legacy" : rows + "x" + rows,
+    });
+  }
+}
+function challenge(rows, cols, minimumDeductions) {
+  const group = rows + "x" + cols;
+  const pool = [];
+  for (let attempt = 1; attempt <= 50000; attempt++) {
+    const board = sample(rows, cols);
+    if (
+      board.clues.length < Math.ceil((rows * cols) / 6) ||
+      board.clues.filter(([, area]) => area === 1).length > Math.floor(rows / 2)
+    )
+      continue;
+    const puzzle = rules.problem(board);
+    const rating = rules.rate(puzzle);
+    if (rating?.tier !== 4) continue;
+    const count = (kind) =>
+      rating.steps.filter((step) => step.kind === kind).length;
+    const contradictions = count("contradiction"),
+      overlaps = count("overlap"),
+      coverage = count("coverage");
+    if (contradictions + overlaps < minimumDeductions) continue;
+    const key = signature(board);
+    if (seen.has(key) || rules.countSolutions(puzzle) !== 1) continue;
+    seen.add(key);
+    pool.push({ board, contradictions, overlaps, coverage });
+    if (pool.length === 35) {
+      console.log(group, attempt, "layouts sampled");
+      return pool
+        .sort(
+          (a, b) =>
+            a.contradictions - b.contradictions ||
+            a.overlaps - b.overlaps ||
+            a.coverage - b.coverage,
+        )
+        .map(({ board }, i) => ({
+          id: group + "-" + (i + 1),
+          group,
+          ...board,
+        }));
+    }
+  }
+  throw Error(
+    "Insufficient challenge boards for " + group + ": " + pool.length,
+  );
+}
+active.push(...challenge(12, 12, 4));
+// Keep the rectangular puzzles under their original IDs for existing saves.
+legacy.push(
+  ...challenge(11, 15, 6).map((level) => ({ ...level, group: "legacy" })),
+);
+active.push(...challenge(15, 15, 6));
+function serialize(name, levels) {
+  return (
+    "WorkTimeApp.data." +
+    name +
+    " = [\n" +
+    levels.map((level) => "  " + JSON.stringify(level) + ",").join("\n") +
+    "\n];\n"
+  );
+}
 fs.writeFileSync(
   path.join(root, "assets/data/shikaku.js"),
-  '"use strict";\n// Original puzzles generated by scripts/shikaku/generate.cjs. Keep published IDs stable.\nWorkTimeApp.data.shikaku = [\n' +
-    lines.join("\n") +
-    "\n];\n",
+  '"use strict";\n// Original puzzles generated by scripts/shikaku/generate.cjs. Keep published IDs stable.\n' +
+    serialize("shikaku", active) +
+    serialize("shikakuLegacy", legacy),
 );

@@ -58,12 +58,16 @@ const oldSaves = {
 };
 const normalized = {
   ...oldSaves,
+  "game-queens": { ...oldSaves["game-queens"], group: "5x5" },
   "game-nonogram": {
     ...oldSaves["game-nonogram"],
     current: null,
     drafts: { heart: oldSaves["game-nonogram"].drafts.heart },
     completed: { heart: 2000 },
     completionStats: { heart: { count: 1, totalElapsed: 2000 } },
+    trophyRevision: 2,
+    achievements: [],
+    achievementDates: {},
   },
 };
 const ids = Object.keys(oldSaves);
@@ -127,6 +131,10 @@ function runtime() {
 
 async function verify() {
   const source = runtime();
+  // The menu has already loaded the catalog when it asks for summaries.
+  // Nonogram counts only IDs present in that catalog.
+  const menu = runtime();
+  menu.load(catalog);
   const { app, storage, requests } = source;
   const { gameArchive: archive, backup, backupCache } = app.services;
   const manifest = published
@@ -137,14 +145,20 @@ async function verify() {
   for (const [id, save] of Object.entries(oldSaves)) {
     const key = storageKey(id);
     assert.equal(archive.keys[id], key);
-    storage.setItem(key, JSON.stringify({ ...save, completed: {} }));
-    assert.deepEqual(copy(archive.progressSummary(id)), { kind: "saved" }, id);
-    storage.setItem(key, JSON.stringify(save));
+    menu.storage.setItem(key, JSON.stringify({ ...save, completed: {} }));
+    const menuArchive = menu.app.services.gameArchive;
     assert.deepEqual(
-      copy(archive.progressSummary(id)),
+      copy(menuArchive.progressSummary(id)),
+      { kind: "saved" },
+      id,
+    );
+    storage.setItem(key, JSON.stringify(save));
+    menu.storage.setItem(key, JSON.stringify(save));
+    assert.deepEqual(
+      copy(menuArchive.progressSummary(id)),
       {
         kind: "completed",
-        value: Object.keys(save.completed).length,
+        value: Object.keys(normalized[id].completed).length,
       },
       id,
     );
@@ -154,7 +168,7 @@ async function verify() {
         `${id}: adapter bundled into the site`,
       );
   }
-  assert.deepEqual(requests, [], "menu summaries need no game assets");
+  assert.deepEqual(menu.requests, [], "menu summaries need no game assets");
   const cache = backupCache.create({
     source: { snapshot: () => ({}), export: () => ({ modules: [] }) },
   });

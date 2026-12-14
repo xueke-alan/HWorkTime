@@ -305,6 +305,7 @@ WorkTimeApp.services.bootstrap.run(
       getState: getPreviewState,
       getOriginalState: getState,
       core: {
+        agendaWeekStart: D.agenda.weekStart,
         canBatchEditDate: D.schedule.canBatchEditDate,
         canSelectAverageCutoff: D.batch.canSelectAverageCutoff,
         resolveAverageCutoff: D.batch.resolveAverageCutoff,

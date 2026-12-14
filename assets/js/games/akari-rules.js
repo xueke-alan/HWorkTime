@@ -1,8 +1,18 @@
 "use strict";
 WorkTimeApp.games.akariRules = (() => {
-  const groups = ["tutorial", "easy", "medium", "hard", "expert"];
   const levels = WorkTimeApp.data.akari;
-  const byId = new Map(levels.map((level) => [level.id, level]));
+  const groups = [...new Set(levels.map((level) => level.group))];
+  const legacy = WorkTimeApp.data.akariLegacy ?? [];
+  const byId = new Map(
+    [...levels, ...legacy].map((level) => [level.id, level]),
+  );
+  const previousGroups = {
+    tutorial: "5x5",
+    easy: "5x5",
+    medium: "6x6",
+    hard: "8x8",
+    expert: "10x10",
+  };
   const EMPTY = 0,
     BULB = 1,
     MARK = 2;
@@ -174,13 +184,15 @@ WorkTimeApp.games.akariRules = (() => {
     return { count, answer };
   }
 
-  function rate(puzzle) {
+  function difficulty(puzzle) {
     const state = new Uint8Array(puzzle.walls.length);
     const remaining = () => puzzle.open.filter((i) => state[i] === EMPTY);
-    for (const tier of [1, 2]) {
-      if (!propagate(puzzle, state, tier === 2)) return null;
-      if (!remaining().length) return tier;
-    }
+    if (!propagate(puzzle, state)) return null;
+    const basic = remaining().length;
+    if (!basic) return { tier: 1, unresolved: 0 };
+    if (!propagate(puzzle, state, true)) return null;
+    const unresolved = remaining().length;
+    if (!unresolved) return { tier: 2, unresolved: basic };
     // Hard boards resolve after one or two contradiction deductions with
     // basic propagation. Expert boards need a longer chain or stronger trials.
     for (let trialCount = 0; trialCount < 2; trialCount++) {
@@ -198,30 +210,45 @@ WorkTimeApp.games.akariRules = (() => {
         }
         if (forced) break;
       }
-      if (!remaining().length) return 3;
+      if (!remaining().length) return { tier: 3, unresolved };
       if (!forced) break;
     }
-    return 4;
+    return { tier: 4, unresolved };
   }
+  const rate = (puzzle) => difficulty(puzzle)?.tier ?? null;
 
+  const savedLegacy = (save) =>
+    legacy.filter(
+      ({ id }) => save.current === id || save.drafts[id] || save.completed[id],
+    );
   const fresh = () => ({
     version: 1,
-    group: "tutorial",
+    group: groups[0],
     current: null,
     completed: {},
     drafts: {},
   });
   function restore(input) {
-    if (!input || input.version !== 1 || !groups.includes(input.group))
+    if (
+      !input ||
+      input.version !== 1 ||
+      !(
+        groups.includes(input.group) ||
+        input.group === "legacy" ||
+        Object.hasOwn(previousGroups, input.group)
+      )
+    )
       return null;
     const save = fresh();
-    save.group = input.group;
+    save.group = Object.hasOwn(previousGroups, input.group)
+      ? previousGroups[input.group]
+      : input.group;
     const current = byId.get(input.current);
     if (current) {
       save.group = current.group;
       save.current = current.id;
     }
-    for (const { id, size, layout } of levels) {
+    for (const { id, size, layout } of byId.values()) {
       if (input.completed?.[id] === true) save.completed[id] = true;
       const cells = input.drafts?.[id];
       if (
@@ -235,6 +262,8 @@ WorkTimeApp.games.akariRules = (() => {
       )
         save.drafts[id] = cells.slice();
     }
+    if (save.group === "legacy" && !savedLegacy(save).length)
+      save.group = groups[0];
     return save;
   }
 
@@ -249,6 +278,8 @@ WorkTimeApp.games.akariRules = (() => {
     inspect,
     solve,
     rate,
+    difficulty,
+    savedLegacy,
     fresh,
     restore,
   };

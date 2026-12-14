@@ -1,21 +1,33 @@
 "use strict";
 WorkTimeApp.games.shikakuRules = (() => {
-  const groups = ["tutorial", "easy", "medium", "hard", "expert"];
+  const groups = [
+    "tutorial",
+    "easy",
+    "medium",
+    "8x8",
+    "10x10",
+    "12x12",
+    "15x15",
+  ];
+  const previousGroups = { hard: "8x8", expert: "8x8", "11x15": "15x15" };
   const levels = WorkTimeApp.data.shikaku;
-  const byId = new Map(levels.map((level) => [level.id, level]));
+  const legacy = WorkTimeApp.data.shikakuLegacy ?? [];
+  const byId = new Map(
+    [...levels, ...legacy].map((level) => [level.id, level]),
+  );
   const bit = (cell) => 1n << BigInt(cell);
-  const row = (size, cell) => Math.floor(cell / size);
+  const row = (cols, cell) => Math.floor(cell / cols);
 
-  function rectangle(size, a, b) {
-    const top = Math.min(row(size, a), row(size, b));
-    const bottom = Math.max(row(size, a), row(size, b));
-    const left = Math.min(a % size, b % size);
-    const right = Math.max(a % size, b % size);
+  function rectangle(cols, a, b) {
+    const top = Math.min(row(cols, a), row(cols, b));
+    const bottom = Math.max(row(cols, a), row(cols, b));
+    const left = Math.min(a % cols, b % cols);
+    const right = Math.max(a % cols, b % cols);
     const cells = [];
     let mask = 0n;
     for (let r = top; r <= bottom; r++) {
       for (let c = left; c <= right; c++) {
-        const cell = r * size + c;
+        const cell = r * cols + c;
         cells.push(cell);
         mask |= bit(cell);
       }
@@ -24,28 +36,28 @@ WorkTimeApp.games.shikakuRules = (() => {
   }
 
   function problem(level) {
-    const { size, clues } = level;
+    const { rows, cols, clues } = level;
     const digits = new Map(clues);
     const candidates = clues.map(([cell, area], clue) => {
       const options = [];
-      const r = row(size, cell);
-      const c = cell % size;
-      for (let height = 1; height <= size; height++) {
+      const r = row(cols, cell);
+      const c = cell % cols;
+      for (let height = 1; height <= rows; height++) {
         const width = area / height;
-        if (!Number.isInteger(width) || width > size) continue;
+        if (!Number.isInteger(width) || width > cols) continue;
         for (
           let top = Math.max(0, r - height + 1);
-          top <= Math.min(r, size - height);
+          top <= Math.min(r, rows - height);
           top++
         ) {
           for (
             let left = Math.max(0, c - width + 1);
-            left <= Math.min(c, size - width);
+            left <= Math.min(c, cols - width);
             left++
           ) {
-            const a = top * size + left;
-            const b = (top + height - 1) * size + left + width - 1;
-            const rect = rectangle(size, a, b);
+            const a = top * cols + left;
+            const b = (top + height - 1) * cols + left + width - 1;
+            const rect = rectangle(cols, a, b);
             if (rect.cells.some((i) => i !== cell && digits.has(i))) continue;
             options.push({ ...rect, a, b, clue });
           }
@@ -54,9 +66,10 @@ WorkTimeApp.games.shikakuRules = (() => {
       return options;
     });
     const all = candidates.flat();
-    const cover = Array.from({ length: size ** 2 }, (_, i) =>
-      all.filter((option) => Boolean(option.mask & bit(i))),
-    );
+    const cover = Array.from({ length: rows * cols }, () => []);
+    for (const rect of all) {
+      for (const cell of rect.cells) cover[cell].push(rect);
+    }
     return { candidates, cover };
   }
 
@@ -193,7 +206,7 @@ WorkTimeApp.games.shikakuRules = (() => {
   }
 
   function rate(puzzle) {
-    for (let tier = 1; tier < groups.length; tier++) {
+    for (let tier = 1; tier <= 4; tier++) {
       const { end, steps } = deduce(start(puzzle), puzzle.cover, tier);
       if (end.kind === "solved") return { tier, steps };
       if (end.kind === "conflict") return null;
@@ -223,13 +236,19 @@ WorkTimeApp.games.shikakuRules = (() => {
     if (
       !record(input) ||
       input.version !== 1 ||
-      !groups.includes(input.group) ||
+      !(
+        groups.includes(input.group) ||
+        input.group === "legacy" ||
+        Object.hasOwn(previousGroups, input.group)
+      ) ||
       !record(input.drafts) ||
       !record(input.completed)
     )
       return null;
     const save = fresh();
-    save.group = input.group;
+    save.group = Object.hasOwn(previousGroups, input.group)
+      ? previousGroups[input.group]
+      : input.group;
     for (const [id, regions] of Object.entries(input.drafts)) {
       const level = byId.get(id);
       if (
@@ -245,11 +264,11 @@ WorkTimeApp.games.shikakuRules = (() => {
           !Array.isArray(pair) ||
           pair.length !== 2 ||
           !Array.from(pair).every(
-            (i) => Number.isInteger(i) && i >= 0 && i < level.size ** 2,
+            (i) => Number.isInteger(i) && i >= 0 && i < level.rows * level.cols,
           )
         )
           return null;
-        const rect = rectangle(level.size, ...pair);
+        const rect = rectangle(level.cols, ...pair);
         if (assess(level, rect, occupied)) return null;
         occupied |= rect.mask;
         cleaned.push([rect.cells[0], rect.cells.at(-1)]);
@@ -266,12 +285,19 @@ WorkTimeApp.games.shikakuRules = (() => {
     )
       return null;
     save.current = input.current;
+    if (save.current) save.group = byId.get(save.current).group;
+    if (
+      save.group === "legacy" &&
+      !legacy.some(({ id }) => save.drafts[id] || save.completed[id])
+    )
+      save.group = "8x8";
     return save;
   }
 
   return {
     groups,
     levels,
+    legacy,
     byId,
     rectangle,
     problem,

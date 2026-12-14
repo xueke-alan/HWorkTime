@@ -4,6 +4,7 @@
     "name",
     "description",
     "tutorial",
+    "legacy",
     "controls",
     "help",
     "lesson1",
@@ -25,8 +26,9 @@
   ];
   const traditional = [
     "點燈",
-    "用燈泡照亮棋盤，挑戰 129 道經典唯一解關卡",
+    "用燈泡照亮棋盤，挑戰 155 道經典唯一解關卡",
     "教學",
+    "舊版關卡",
     "選擇燈泡或叉號，再點選白格。右鍵可直接標叉。",
     "在白格放置燈泡，照亮所有白格。燈光沿橫直線傳播，遇黑格即停止。兩盞燈不能互相照到。黑格內的數字表示上下左右相鄰的燈泡數。叉號用來標記不放燈的格子。鍵盤可用方向鍵移動，按 Enter 或空白鍵套用工具，按 X 標叉，按 Delete 清除。",
     "中心的 4 要求上下左右都有燈泡。燈光沿橫直線照亮白格，遇到黑格便停止。",
@@ -49,8 +51,9 @@
   const translations = {
     "zh-CN": [
       "点灯",
-      "用灯泡照亮棋盘，挑战 129 道经典唯一解关卡",
+      "用灯泡照亮棋盘，挑战 155 道经典唯一解关卡",
       "教学",
+      "旧版关卡",
       "选择灯泡或叉号，再点击白格。右键可以直接标叉。",
       "在白格放置灯泡，照亮所有白格。灯光沿横竖传播，遇黑格就停。两盏灯不能互相照到。黑格里的数字表示上下左右相邻的灯泡数。叉号用来标记不放灯的格子。键盘可用方向键移动，按 Enter 或空格应用工具，按 X 标叉，按 Delete 清除。",
       "中心的 4 要求上下左右都有灯泡。灯光沿横竖照亮白格，遇到黑格就停。",
@@ -74,8 +77,9 @@
     "zh-HK": traditional,
     en: [
       "Akari",
-      "Light up the board in 129 classic puzzles with unique solutions",
+      "Light up the board in 155 classic puzzles with unique solutions",
       "Tutorial",
+      "Previous levels",
       "Choose the bulb or cross tool and select an open square. Right-click to mark a cross.",
       "Place bulbs in open squares to light them all. Light travels along rows and columns until it hits a wall. Bulbs cannot shine on each other. A numbered wall requires that many bulbs directly above, below, left or right. Mark squares where no bulb belongs with a cross. Use the arrow keys to move, Enter or Space to apply the tool, X to mark and Delete to clear.",
       "The 4 in the center needs a bulb on each side. Each bulb lights its row and column until the light hits a wall.",
@@ -97,8 +101,9 @@
     ],
     ja: [
       "美術館",
-      "マスを照らす、解が一つのクラシックパズル129問",
+      "マスを照らす、解が一つのクラシックパズル155問",
       "チュートリアル",
+      "旧版の問題",
       "電球かバツ印を選び、白マスを押します。右クリックでもバツ印を付けられます。",
       "白マスに電球を置いて、すべての白マスを照らします。光は縦横に進み、黒マスで止まります。電球同士を照らしてはいけません。黒マスの数字は上下左右に隣接する電球の数です。電球を置かないマスにはバツ印を付けられます。矢印キーで移動し、Enter またはスペースで適用、X で印を付け、Delete で消せます。",
       "中央の4の上下左右にはすべて電球が入ります。光は縦横に進み、黒マスで止まります。",
@@ -120,8 +125,9 @@
     ],
     ko: [
       "아카리",
-      "전구로 칸을 밝히는 유일해 클래식 퍼즐 129개",
+      "전구로 칸을 밝히는 유일해 클래식 퍼즐 155개",
       "튜토리얼",
+      "이전 레벨",
       "전구나 가위표를 선택한 뒤 흰 칸을 누르세요. 오른쪽 클릭으로 바로 표시할 수도 있습니다.",
       "흰 칸에 전구를 놓아 모든 흰 칸을 밝히세요. 빛은 가로와 세로로 뻗다가 검은 칸에서 멈춥니다. 전구끼리 서로 비추면 안 됩니다. 검은 칸의 숫자는 상하좌우에 붙은 전구의 수입니다. 전구를 놓지 않을 칸에는 가위표를 표시하세요. 화살표로 이동하고 Enter 또는 스페이스바로 도구를 적용하며 X로 표시하고 Delete로 지웁니다.",
       "가운데 4의 상하좌우에는 모두 전구가 필요합니다. 빛은 가로와 세로로 뻗다가 검은 칸에서 멈춥니다.",

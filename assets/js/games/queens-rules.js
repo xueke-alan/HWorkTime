@@ -1,8 +1,18 @@
 "use strict";
 WorkTimeApp.games.queensRules = (() => {
   const levels = WorkTimeApp.data.queens;
-  const groups = ["tutorial", "easy", "medium", "hard", "expert"];
-  const byId = new Map(levels.map((level) => [level.id, level]));
+  const groups = [...new Set(levels.map((level) => level.group))];
+  const legacy = WorkTimeApp.data.queensLegacy;
+  const previousGroups = {
+    tutorial: "4x4",
+    easy: "5x5",
+    medium: "6x6",
+    hard: "7x7",
+    expert: "10x10",
+  };
+  const byId = new Map(
+    [...levels, ...legacy].map((level) => [level.id, level]),
+  );
   const solver = WorkTimeApp.games.queensSolver;
 
   function conflicts(level, cells) {
@@ -52,13 +62,18 @@ WorkTimeApp.games.queensRules = (() => {
     if (
       !record(input) ||
       input.version !== 1 ||
-      !groups.includes(input.group) ||
+      !(
+        groups.includes(input.group) ||
+        input.group === "legacy" ||
+        Object.hasOwn(previousGroups, input.group)
+      ) ||
       !record(input.drafts) ||
       !record(input.completed)
     )
       return null;
     const save = fresh();
-    save.group = input.group;
+    const previous = Object.hasOwn(previousGroups, input.group);
+    save.group = previous ? previousGroups[input.group] : input.group;
     for (const [id, draft] of Object.entries(input.drafts)) {
       const level = byId.get(id);
       if (
@@ -93,15 +108,33 @@ WorkTimeApp.games.queensRules = (() => {
         save.completed[id].unaided = best.unaided;
       }
     }
+    if (input.current !== null) {
+      const entry = byId.get(input.current);
+      if (!entry || !Object.hasOwn(save.drafts, input.current)) return null;
+      if (previous) {
+        const prefix = input.group === "tutorial" ? "lesson" : input.group;
+        if (!entry.id.startsWith(prefix + "-")) return null;
+        save.group = entry.group;
+      } else if (entry.group !== save.group) return null;
+      save.current = input.current;
+    }
     if (
-      input.current !== null &&
-      (!Object.hasOwn(save.drafts, input.current) ||
-        byId.get(input.current)?.group !== save.group)
+      save.group === "legacy" &&
+      !legacy.some(({ id }) => save.drafts[id] || save.completed[id])
     )
-      return null;
-    save.current = input.current;
+      save.group = groups[0];
     return save;
   }
 
-  return { groups, byId, conflicts, won, fresh, newDraft, complete, restore };
+  return {
+    groups,
+    legacy,
+    byId,
+    conflicts,
+    won,
+    fresh,
+    newDraft,
+    complete,
+    restore,
+  };
 })();

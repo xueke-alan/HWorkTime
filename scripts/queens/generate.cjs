@@ -6,6 +6,17 @@ const vm = require("node:vm");
 const root = path.join(__dirname, "../..");
 const asset = "assets/data/queens.js";
 const distribution = {
+  4: 5,
+  5: 10,
+  6: 10,
+  7: 20,
+  8: 20,
+  10: 35,
+  12: 35,
+  15: 35,
+};
+// Reproduce published IDs before selecting by dimension.
+const originalDistribution = {
   easy: { 5: 6, 6: 10 },
   medium: { 6: 6, 7: 10, 8: 8 },
   hard: { 7: 5, 8: 8, 9: 7 },
@@ -46,7 +57,7 @@ function canonical(rows) {
       return cells
         .map((region) => {
           if (!labels.has(region)) labels.set(region, labels.size);
-          return labels.get(region);
+          return labels.get(region).toString(16);
         })
         .join("");
     })
@@ -169,16 +180,22 @@ function generate() {
       );
     }
     const rows = Array.from({ length: n }, (_, row) =>
-      owner.slice(row * n, (row + 1) * n).join(""),
+      owner
+        .slice(row * n, (row + 1) * n)
+        .map((value) => value.toString(16))
+        .join(""),
     );
     return { rows, givens: [], queens };
   }
 
-  function revise(board) {
+  function revise(board, alternative) {
     const n = board.rows.length;
-    const owner = Array.from(board.rows.join(""), Number);
+    const owner = Array.from(board.rows.join(""), (value) =>
+      parseInt(value, 16),
+    );
     const anchors = new Set(board.queens);
     const boundary = owner.flatMap((region, index) =>
+      (!alternative || alternative.includes(index)) &&
       !anchors.has(index) &&
       neighbors(index, n).some((cell) => owner[cell] !== region)
         ? [index]
@@ -198,9 +215,26 @@ function generate() {
     if (connected.size !== owner.filter((region) => region === previous).length)
       return board;
     const rows = Array.from({ length: n }, (_, row) =>
-      owner.slice(row * n, (row + 1) * n).join(""),
+      owner
+        .slice(row * n, (row + 1) * n)
+        .map((value) => value.toString(16))
+        .join(""),
     );
     return { ...board, rows };
+  }
+
+  // Remove competing solutions by moving a boundary through one of their
+  // non-seed queens. The original solution and connectivity stay intact.
+  function refine(board) {
+    for (let i = 0; i < 35; i++) {
+      const answers = solver.solutions(board);
+      if (answers.length === 1) return board;
+      const other = answers.find((answer) =>
+        answer.some((cell, row) => cell !== board.queens[row]),
+      );
+      board = revise(board, other);
+    }
+    return null;
   }
 
   function accept(level, predicate) {
@@ -252,7 +286,7 @@ function generate() {
   }
 
   for (const [index, [group, sizes]] of Object.entries(
-    distribution,
+    originalDistribution,
   ).entries()) {
     const grade = index + 1;
     const groupLevels = [];
@@ -296,15 +330,92 @@ function generate() {
       bank.push({ id: `${group}-${i + 1}`, group, grade, ...level });
     });
   }
+  const active = [];
+  const legacy = [];
+  for (const [key, count] of Object.entries(distribution)) {
+    const n = Number(key);
+    const group = key + "x" + key;
+    const batch = [];
+    const solutions = new Set();
+    // Prefer the hardest published puzzle for each placement, keeping lessons.
+    const previous = bank
+      .filter(
+        (level) => level.rows.length === n && (level.lesson || level.grade > 1),
+      )
+      .reverse()
+      .sort((a, b) => (a.lesson || 5) - (b.lesson || 5));
+    for (const level of previous) {
+      const answer = solver.solutions(level)[0].join();
+      if (solutions.has(answer)) continue;
+      solutions.add(answer);
+      batch.push({ level, rating: solver.rate(level) });
+    }
+    const minimum = n <= 6 ? 2 : n <= 8 ? 3 : 4;
+    const firstAnswer = n === 4 ? [...solutions][0] : null;
+    let attempts = 0;
+    while (batch.length < count && attempts++ < 50000) {
+      let board = candidate(n);
+      const answer = board.queens.join();
+      if (
+        n === 4
+          ? (answer === firstAnswer) !== (batch.length % 2 === 0)
+          : solutions.has(answer)
+      )
+        continue;
+      if (n >= 7) board = refine(board);
+      if (!board || solver.solutions(board).length !== 1) continue;
+      let rating = solver.rate(board);
+      if (n >= 7 && rating?.grade >= 2 && rating.grade < minimum) {
+        for (let edit = 0; edit < 8; edit++) {
+          const mutation = revise(board);
+          if (mutation === board || solver.solutions(mutation).length !== 1)
+            continue;
+          const next = solver.rate(mutation);
+          if (!next || next.grade < rating.grade) continue;
+          board = mutation;
+          rating = next;
+          if (rating.grade >= minimum) break;
+        }
+      }
+      if (!rating || rating.grade < minimum) continue;
+      const { rows, givens } = board;
+      const code = canonical(rows);
+      if (
+        seen.has(code) ||
+        !diverse(rows, [...bank, ...batch.map((x) => x.level)])
+      )
+        continue;
+      seen.add(code);
+      solutions.add(answer);
+      const id = group + "-" + (batch.length + 1);
+      batch.push({ level: { id, grade: rating.grade, rows, givens }, rating });
+      if (batch.length % 5 === 0) console.log(group, batch.length, attempts);
+    }
+    if (batch.length !== count) throw Error("Not enough boards: " + group);
+    if (n !== 4)
+      batch.sort(
+        (a, b) =>
+          (a.level.lesson || 5) - (b.level.lesson || 5) ||
+          a.rating.grade - b.rating.grade ||
+          compare(a, b),
+      );
+    active.push(...batch.map(({ level }) => ({ ...level, group })));
+  }
+  for (const level of bank) {
+    if (!active.some((entry) => entry.id === level.id))
+      legacy.push({ ...level, group: "legacy" });
+  }
   const header =
     '"use strict";\n// Original boards generated by scripts/queens/generate.cjs.\n';
   const source =
     header +
     "WorkTimeApp.data.queens = [\n" +
-    bank.map((level) => "  " + JSON.stringify(level) + ",\n").join("") +
+    active.map((level) => "  " + JSON.stringify(level) + ",\n").join("") +
+    "];\nWorkTimeApp.data.queensLegacy = [\n" +
+    legacy.map((level) => "  " + JSON.stringify(level) + ",\n").join("") +
     "];\n";
   fs.writeFileSync(path.join(root, asset), source);
-  console.log(`${bank.length} original boards written to ${asset}`);
+  console.log(`${active.length} original boards written to ${asset}`);
 }
 
 if (require.main === module) generate();

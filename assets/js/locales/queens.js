@@ -4,6 +4,7 @@
     "name",
     "description",
     "tutorial",
+    "legacy",
     "progress",
     "place",
     "cross",
@@ -23,8 +24,9 @@
   ];
   const traditional = [
     "皇后解謎",
-    "在彩色區域中擺放皇后，挑戰 80 道原創邏輯題。",
+    "在彩色區域中擺放皇后，挑戰 170 道原創邏輯題。",
     "教學",
+    "舊版關卡",
     "皇后 {placed} / {total}",
     "放皇后",
     "標記 ×",
@@ -45,8 +47,9 @@
   const translations = {
     "zh-CN": [
       "皇后解谜",
-      "在彩色区域中摆放皇后，挑战 80 道原创逻辑题。",
+      "在彩色区域中摆放皇后，挑战 170 道原创逻辑题。",
       "教学",
+      "旧版关卡",
       "皇后 {placed} / {total}",
       "放皇后",
       "标记 ×",
@@ -68,8 +71,9 @@
     "zh-HK": traditional,
     en: [
       "Queens",
-      "Place queens in colored regions across 80 original logic puzzles.",
+      "Place queens in colored regions across 170 original logic puzzles.",
       "Tutorial",
+      "Previous levels",
       "Queens {placed} / {total}",
       "Place queen",
       "Mark ×",
@@ -89,8 +93,9 @@
     ],
     ja: [
       "クイーンズ",
-      "色分けされた領域にクイーンを置く、全80問のオリジナルパズル。",
+      "色分けされた領域にクイーンを置く、全170問のオリジナルパズル。",
       "チュートリアル",
+      "旧版の問題",
       "クイーン {placed} / {total}",
       "置く",
       "× を付ける",
@@ -110,8 +115,9 @@
     ],
     ko: [
       "퀸 퍼즐",
-      "색 영역에 퀸을 배치하는 80가지 오리지널 논리 퍼즐입니다.",
+      "색 영역에 퀸을 배치하는 170가지 오리지널 논리 퍼즐입니다.",
       "튜토리얼",
+      "이전 레벨",
       "퀸 {placed} / {total}",
       "퀸 놓기",
       "× 표시",

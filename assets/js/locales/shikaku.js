@@ -4,6 +4,7 @@
     "name",
     "description",
     "tutorial",
+    "legacy",
     "controls",
     "help",
     "lesson1",
@@ -21,8 +22,9 @@
   ];
   const traditional = [
     "數方",
-    "把方格切成矩形，挑戰 129 道唯一解關卡",
+    "把方格切成矩形，挑戰 169 道唯一解關卡",
     "教學",
+    "舊版關卡",
     "拖曳或依次點選兩個角落。點按已畫好的矩形可移除它。",
     "用不重疊的矩形蓋滿棋盤。每塊恰好包含一個數字，數字等於它的格數。拖曳或依次點選兩個角落。鍵盤可用方向鍵移動，按 Enter 或空白鍵選角，按 Delete 移除，按 Esc 取消選取。",
     "先點左上角的 1，再框出上邊的 2。每個數字都表示它所在矩形的格數。",
@@ -41,8 +43,9 @@
   const translations = {
     "zh-CN": [
       "数方",
-      "把方格切成矩形，挑战 129 道唯一解关卡",
+      "把方格切成矩形，挑战 169 道唯一解关卡",
       "教学",
+      "旧版关卡",
       "拖动或依次点选两个角。点击已画好的矩形可移除它。",
       "用不重叠的矩形盖满棋盘。每块恰好包含一个数字，数字等于它的格数。拖动或依次点选两个角。键盘可用方向键移动，按 Enter 或空格键选角，按 Delete 移除，按 Esc 取消选择。",
       "先点左上角的 1，再框出上边的 2。每个数字都表示它所在矩形的格数。",
@@ -62,8 +65,9 @@
     "zh-HK": traditional,
     en: [
       "Shikaku",
-      "Divide the grid into rectangles in 129 puzzles with unique solutions",
+      "Divide the grid into rectangles in 169 puzzles with unique solutions",
       "Tutorial",
+      "Previous levels",
       "Drag or select two corners. Select a placed rectangle to remove it.",
       "Cover the grid with rectangles that never overlap. Each rectangle contains one number, which gives its area in cells. Drag or select two opposite corners. Use arrow keys to move, Enter or Space to select a corner, Delete to remove, and Escape to cancel a selection.",
       "Select the 1 in the top left, then enclose the 2 along the top. Each number tells you how many cells its rectangle covers.",
@@ -81,8 +85,9 @@
     ],
     ja: [
       "四角に切れ",
-      "マスを長方形に分ける、解がひとつの全129問",
+      "マスを長方形に分ける、解がひとつの全169問",
       "チュートリアル",
+      "旧版の問題",
       "ドラッグするか、2つの角を順に選びます。作った長方形を選ぶと消せます。",
       "盤面を重ならない長方形で埋めます。各長方形には数字が1つだけ入り、その数字はマスの数を表します。ドラッグするか、対角の2マスを選びます。矢印キーで移動し、EnterまたはSpaceで角を選択、Deleteで削除、Escで選択を取り消します。",
       "左上の1を選び、上辺の2を囲みましょう。数字は長方形に含まれるマスの数です。",
@@ -100,8 +105,9 @@
     ],
     ko: [
       "사각형 나누기",
-      "격자를 직사각형으로 나누는 유일해 퍼즐 129개",
+      "격자를 직사각형으로 나누는 유일해 퍼즐 169개",
       "튜토리얼",
+      "이전 레벨",
       "드래그하거나 두 모서리를 차례로 선택하세요. 만든 직사각형을 선택하면 지울 수 있습니다.",
       "겹치지 않는 직사각형으로 격자를 채우세요. 각 직사각형에는 숫자가 하나만 들어가며, 그 숫자는 칸의 수입니다. 드래그하거나 마주 보는 모서리 두 칸을 선택하세요. 방향키로 이동하고 Enter 또는 Space로 선택, Delete로 삭제, Esc로 선택을 취소합니다.",
       "왼쪽 위 1을 선택한 다음 위쪽의 2를 둘러싸세요. 숫자는 직사각형에 들어가는 칸의 수입니다.",

@@ -631,15 +631,53 @@ async function verify() {
 
 function verifyAgendaGridReuse() {
   const f = fixture();
-  const C = vm.runInContext(
-    functions("domain/time", ["localDate"]) + "localDate;",
+  f.app.domain = {};
+  for (const file of ["time", "agenda"])
+    vm.runInContext(
+      fs.readFileSync(
+        path.join(root, "assets/js/domain", file + ".js"),
+        "utf8",
+      ),
+      f.context,
+    );
+  const { time, agenda } = f.app.domain;
+  f.context.rules = agenda;
+  const { weekDates, weekLabelRange } = vm.runInContext(
+    functions("ui/agenda", ["weekDates", "weekNumber", "weekLabelRange"]) +
+      "({ weekDates, weekLabelRange });",
     f.context,
   );
+  for (const [weeks, anchor, first, last, label] of [
+    [1, "2026-12-14", "2026-12-14", "2026-12-20", "w3"],
+    [2, "2026-12-14", "2026-12-14", "2026-12-27", "w3-4"],
+    [3, "2026-12-14", "2026-12-07", "2026-12-27", "w2-4"],
+    [3, "2026-12-20", "2026-12-07", "2026-12-27", "w2-4"],
+    [3, "2026-12-01", "2026-11-23", "2026-12-13", "w5-2"],
+    [3, "2026-12-31", "2026-12-21", "2027-01-10", "w4-6"],
+    [3, "2027-01-01", "2026-12-21", "2027-01-10", "w4-2"],
+  ]) {
+    const dates = weekDates(weeks, anchor);
+    assert.equal(dates.length, weeks * 7);
+    assert.equal(dates[0], first);
+    assert.equal(dates.at(-1), last);
+    if (weeks === 3) assert(dates.slice(7, 14).includes(anchor));
+    const range = weekLabelRange(anchor, weeks);
+    assert.equal(range.value, label);
+    assert.equal(
+      range.previousMonth,
+      dates[6].slice(0, 7) < anchor.slice(0, 7),
+    );
+    assert.equal(
+      range.nextMonth,
+      dates.at(-7).slice(0, 7) > anchor.slice(0, 7),
+    );
+  }
+  const C = time.localDate;
   const state = {};
   const view = {
     month: "2026-12",
     today: "2026-12-01",
-    selected: "2026-12-01",
+    selected: "2026-12-14",
     agendaViewWeeks: 0,
   };
   const renderedMonth = {
@@ -648,11 +686,12 @@ function verifyAgendaGridReuse() {
     revision: 1,
     language: f.app.i18n.language,
     last: "2026-12-31",
+    gridStart: C("2026-11-30").getTime(),
     gridEnd: C("2027-01-03").getTime(),
     refreshAt: null,
   };
   Object.assign(f.context, {
-    C: { localDate: C },
+    C: { localDate: C, agendaWeekStart: agenda.weekStart },
     getState: () => state,
     getView: () => view,
     getRevision: () => 1,
@@ -662,7 +701,7 @@ function verifyAgendaGridReuse() {
   });
   const reuse = vm.runInContext(
     functions("ui/calendar", [
-      "monthGridEnd",
+      "monthGridBounds",
       "monthReady",
       "canReuseAgendaGrid",
     ]) + "canReuseAgendaGrid;",
@@ -672,14 +711,21 @@ function verifyAgendaGridReuse() {
     view.agendaViewWeeks = weeks;
     assert(reuse(), "Mode changes inside the month reuse the grid");
   }
-  view.selected = renderedMonth.selected = "2026-12-31";
-  assert(!reuse(), "A three-week range needs two extra rows");
-  renderedMonth.gridEnd = C("2027-01-17").getTime();
+  view.agendaViewAnchor = "2026-12-01";
+  assert(!reuse(), "The first week needs a preceding row");
+  renderedMonth.gridStart = C("2026-11-23").getTime();
   assert(reuse());
   view.agendaViewWeeks = 2;
-  assert(!reuse(), "Remove the surplus row when shortening the range");
+  assert(!reuse(), "Remove the preceding row when leaving three-week mode");
+  renderedMonth.gridStart = C("2026-11-30").getTime();
+  assert(reuse());
+  view.agendaViewAnchor = "2026-12-31";
+  view.agendaViewWeeks = 3;
+  assert(!reuse(), "The last week needs a following row");
   renderedMonth.gridEnd = C("2027-01-10").getTime();
   assert(reuse());
+  view.agendaViewWeeks = 2;
+  assert(reuse(), "Both ranges end on the same Sunday");
   view.agendaViewWeeks = 0;
   assert(!reuse(), "Never expose multiweek overflow in month mode");
   renderedMonth.gridEnd = C("2027-01-03").getTime();

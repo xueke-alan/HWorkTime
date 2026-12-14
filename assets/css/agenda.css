@@ -456,6 +456,13 @@ body .month-controls .month-title.has-week-label {
   display: inline-flex;
   align-items: center;
 }
+.month-title-week-label[data-previous-month="true"]
+  .month-title-week-range::before {
+  content: "−1";
+  align-self: flex-start;
+  margin-top: 0.1em;
+  font-size: 0.38em;
+}
 .month-title-week-end.summary-number-column {
   overflow: visible;
   clip-path: inset(0 -1em 0 0);
