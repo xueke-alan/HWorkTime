@@ -160,17 +160,28 @@ function Collection({ save, language }: { save: RanchSave; language: string }) {
   >(undefined);
   const expanded = detail?.open ?? false;
   const owned = new Map<PetKind, { type: PetKind; color: string }>();
+  function considerCover(type: PetKind, color: string) {
+    const current = owned.get(type);
+    if (
+      !current ||
+      gradeOrder[appearanceGrade(type, color)] >
+        gradeOrder[appearanceGrade(type, current.color)]
+    ) {
+      owned.set(type, { type, color });
+    }
+  }
+
+  // Keep the first currently raised animal when grades tie.
+  for (const { type, color } of save.animals) considerCover(type, color);
   let totalCoats = 0;
   let collectedCoats = 0;
   for (const { type } of ranchSpecies) {
-    const color =
-      save.animals.find((pet) => pet.type === type)?.color ??
-      save.collectedCoats[type]?.[0];
-    if (color) owned.set(type, { type, color });
     const colors = catalog[type].colors;
     totalCoats += colors.length;
     for (const coat of colors) {
-      if (hasCollectedAppearance(save, type, coat)) collectedCoats++;
+      if (!hasCollectedAppearance(save, type, coat)) continue;
+      collectedCoats++;
+      considerCover(type, coat);
     }
   }
   const animal = detail && owned.get(detail.type);

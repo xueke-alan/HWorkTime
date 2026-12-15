@@ -5244,13 +5244,27 @@ async function verifyViews() {
         tile.getAttribute("aria-label").split(" · ")[0],
         catalogCaption(tile),
       );
+    const coverPosition = (tile) =>
+      tile.querySelector(".zoo-ranch-catalog-cover").style.backgroundPosition;
+    const assertFoxCover = (tile) => {
+      const hero = mini.querySelector(".zoo-ranch-catalog-hero");
+      for (const cover of [source, hero]) {
+        assert.equal(
+          cover.dataset.appearanceGrade,
+          tile.dataset.appearanceGrade,
+        );
+        assert.equal(coverPosition(cover), coverPosition(tile));
+      }
+    };
+    assertFoxCover(unlockedCoats()[0]);
     await seed((save) => {
-      save.collectedCoats.fox = [
-        save.animals.find(({ type }) => type === "fox").color,
-        alternate,
-        goldFox,
-      ];
+      save.collectedCoats.fox.push(alternate);
     });
+    assertFoxCover(creativeTile);
+    await seed((save) => {
+      save.collectedCoats.fox.push(goldFox);
+    });
+    assertFoxCover(goldTile);
     assert.equal(unlockedCoats().length, 3);
     assert.deepEqual(progressValues(), [
       ["catalogSpeciesProgress", 2, catalogSize],
@@ -5282,7 +5296,7 @@ async function verifyViews() {
       `translate(50px, 120px) scale(${54 / 68})`,
     );
     const closing = movement;
-    await click("Fox · viewAppearances");
+    await click("Fox · goldAppearance · viewAppearances");
     assert(!closing.active);
     assert.equal(
       movement.frames[0].transform,
@@ -6418,6 +6432,10 @@ async function verifyViews() {
     assert(!local.read().animals.some(({ type }) => type === "fox"));
     await click("catalog");
     assert(button("Fox · viewAppearances"));
+    await seed((save) => {
+      save.collectedCoats.fox.push(goldFox, alternate);
+    });
+    assert(button("Fox · goldAppearance · viewAppearances"));
     const progressBeforePurchase = progressValues();
     await seed((save) => {
       save.starterOffer = { ...bunnyOffer, sex: "female" };
