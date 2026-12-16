@@ -898,6 +898,11 @@ function attendanceCard(date, days, today = "2026-11-30", time = "09:00") {
     /day-break-countdown/,
   );
   assert.doesNotMatch(attendanceCard(start, {}, today), /day-break-countdown/);
+  const preview = lastMonthMarkup
+    .split('data-preview-date="2027-01-01"')[1]
+    .split("data-preview-date=")[0];
+  assert.match(preview, /day-break-countdown"[^>]*>10<\/span>/);
+  assert.equal(lastMonthMarkup.match(/class="day-break-countdown"/g).length, 1);
   assert.match(
     attendanceCard("2027-01-01", {}, today),
     /day-break-countdown"[^>]*>10<\/span>/,

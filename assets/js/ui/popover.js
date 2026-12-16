@@ -651,7 +651,7 @@ WorkTimeApp.ui.popover = (() => {
   }
   function positionHint() {
     const anchor = target.matches(".day-break-countdown")
-        ? target.closest(".day[data-date]") || target
+        ? target.closest(".day") || target
         : target,
       rect = anchor.getBoundingClientRect(),
       box = hint.getBoundingClientRect();

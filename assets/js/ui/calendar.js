@@ -524,7 +524,30 @@ WorkTimeApp.ui.createCalendar = function (options) {
       };
     }, animateContent);
   }
-  function adjacentDayCard(k, state = getState(), view = getView()) {
+  function holidayCountdown(state, view, through) {
+    if (view.batchMode) return null;
+    const next = C.nextHolidayCountdown(
+      view.today,
+      through,
+      state.days,
+      isFullLeave,
+    );
+    if (!next) return null;
+    const days = WorkTimeApp.i18n.number(next.workdays);
+    const hint = esc(WorkTimeApp.i18n.t("calendar.holidayCountdown", { days }));
+    return {
+      date: next.date,
+      label: " · " + hint,
+      html: `<span class="day-break-countdown" aria-hidden="true" data-count="${esc(days)}" data-hint="detail" data-hint-text="${hint}">${esc(days)}</span>`,
+    };
+  }
+  function adjacentDayCard(
+    k,
+    state = getState(),
+    view = getView(),
+    countdown = holidayCountdown(state, view, k),
+  ) {
+    const badge = countdown?.date === k ? countdown : null;
     const highlighted =
       view.calendarSelected === undefined
         ? view.selected
@@ -555,6 +578,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
       k +
       " " +
       esc(kind) +
+      (badge?.label ?? "") +
       (scheduleChanged ? WorkTimeApp.i18n.t("copy.591a8a36f9") : "") +
       '">' +
       dayHeading(
@@ -565,6 +589,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
       '<div class="daytime">' +
       dayLunar(k) +
       "</div>" +
+      (badge ? '<div class="dayhours">' + badge.html + "</div>" : "") +
       (scheduleChanged
         ? '<div class="day-footer"><div class="daystatus"><div class="day-status-tags">' +
           scheduleChangeTag() +
@@ -756,9 +781,8 @@ WorkTimeApp.ui.createCalendar = function (options) {
       ? C.resolveAverageCutoff(originalState, month, today, batchCutoff)
       : null;
     const [first, last] = monthBounds(),
-      countdown = batchMode
-        ? null
-        : C.nextHolidayCountdown(today, last, state.days, isFullLeave),
+      { gridStart, gridEnd } = monthGridBounds(view, last),
+      countdown = holidayCountdown(state, view, C.dateKey(new Date(gridEnd))),
       d = C.localDate(first),
       offset = (d.getDay() + 6) % 7,
       total = Number(last.slice(8)),
@@ -791,21 +815,25 @@ WorkTimeApp.ui.createCalendar = function (options) {
         (!payday.calendarKnown ? WorkTimeApp.i18n.t("copy.2c2643b936") : "");
     function appendAdjacent(date) {
       if (!batchMode && date === calendarSelected) {
-        const unselected = adjacentDayCard(date, state, {
-          ...view,
-          calendarSelected: null,
-        });
+        const unselected = adjacentDayCard(
+          date,
+          state,
+          {
+            ...view,
+            calendarSelected: null,
+          },
+          countdown,
+        );
         selectedMarkup = {
           offset: html.length,
           length: unselected.length,
-          html: adjacentDayCard(date, state, view),
+          html: adjacentDayCard(date, state, view, countdown),
         };
         html += unselected;
       } else {
-        html += adjacentDayCard(date, state, view);
+        html += adjacentDayCard(date, state, view, countdown);
       }
     }
-    const { gridStart, gridEnd } = monthGridBounds(view, last);
     const leading = new Date(gridStart);
     while (leading < d) {
       appendAdjacent(C.dateKey(leading));
@@ -878,13 +906,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
             })
           : "",
         restOvertime = !info.work && calc.minutes > 0,
-        remaining =
-          countdown?.date === k
-            ? WorkTimeApp.i18n.number(countdown.workdays)
-            : "",
-        countdownHint = remaining
-          ? WorkTimeApp.i18n.t("calendar.holidayCountdown", { days: remaining })
-          : "",
+        badge = countdown?.date === k ? countdown : null,
         label = stateLabel(day, r, k),
         markers = dateMarkers(
           k,
@@ -1056,7 +1078,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
               C.hours(day.leaveMinutes) +
               "h"
             : "") +
-        (countdownHint ? " · " + esc(countdownHint) : "") +
+        (badge?.label ?? "") +
         markers.label +
         '" data-attendance-status="' +
         esc(label) +
@@ -1093,15 +1115,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
                   "</span>"
                 : "")
             : "") +
-        (countdownHint
-          ? '<span class="day-break-countdown" aria-hidden="true" data-count="' +
-            esc(remaining) +
-            '" data-hint="detail" data-hint-text="' +
-            esc(countdownHint) +
-            '">' +
-            esc(remaining) +
-            "</span>"
-          : "") +
+        (badge?.html ?? "") +
         '</div><div class="day-footer"><div class="day-average' +
         (averageAffected && averageText ? " batch-average-affected" : "") +
         '" data-hint-text="' +

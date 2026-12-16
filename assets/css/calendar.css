@@ -3019,8 +3019,11 @@ body .calendar.is-batch-editing > .day[aria-disabled="true"] > .day-select {
 }
 .calendar .day-break-countdown:only-child {
   font-size: clamp(20px, min(33cqw, 36cqh), 58px);
-  opacity: 0.75;
+  opacity: 0.65;
   translate: 0 9px;
+}
+.calendar .adjacent .day-break-countdown {
+  cursor: default;
 }
 /* Date markers need to receive pointer input above the full-card button. */
 .calendar .day > .daytop {
