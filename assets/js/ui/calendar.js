@@ -756,6 +756,9 @@ WorkTimeApp.ui.createCalendar = function (options) {
       ? C.resolveAverageCutoff(originalState, month, today, batchCutoff)
       : null;
     const [first, last] = monthBounds(),
+      countdown = batchMode
+        ? null
+        : C.nextHolidayCountdown(today, last, state.days, isFullLeave),
       d = C.localDate(first),
       offset = (d.getDay() + 6) % 7,
       total = Number(last.slice(8)),
@@ -875,6 +878,13 @@ WorkTimeApp.ui.createCalendar = function (options) {
             })
           : "",
         restOvertime = !info.work && calc.minutes > 0,
+        remaining =
+          countdown?.date === k
+            ? WorkTimeApp.i18n.number(countdown.workdays)
+            : "",
+        countdownHint = remaining
+          ? WorkTimeApp.i18n.t("calendar.holidayCountdown", { days: remaining })
+          : "",
         label = stateLabel(day, r, k),
         markers = dateMarkers(
           k,
@@ -1046,6 +1056,7 @@ WorkTimeApp.ui.createCalendar = function (options) {
               C.hours(day.leaveMinutes) +
               "h"
             : "") +
+        (countdownHint ? " · " + esc(countdownHint) : "") +
         markers.label +
         '" data-attendance-status="' +
         esc(label) +
@@ -1082,6 +1093,15 @@ WorkTimeApp.ui.createCalendar = function (options) {
                   "</span>"
                 : "")
             : "") +
+        (countdownHint
+          ? '<span class="day-break-countdown" aria-hidden="true" data-count="' +
+            esc(remaining) +
+            '" data-hint="detail" data-hint-text="' +
+            esc(countdownHint) +
+            '">' +
+            esc(remaining) +
+            "</span>"
+          : "") +
         '</div><div class="day-footer"><div class="day-average' +
         (averageAffected && averageText ? " batch-average-affected" : "") +
         '" data-hint-text="' +

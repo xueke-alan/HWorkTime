@@ -179,6 +179,24 @@ assert.equal(
   "Closing the last hint releases the observer",
 );
 assert.equal(b.getAttribute("aria-describedby"), null);
+const day = new f.Node("div", { class: "day", "data-date": "2026-12-30" });
+Object.assign(day.rect, {
+  left: 30,
+  right: 150,
+  width: 120,
+  top: 70,
+  bottom: 170,
+  height: 100,
+});
+body.append(day);
+const countdown = anchor("9 workdays", 80, 110);
+countdown.classList.add("day-break-countdown");
+day.append(countdown);
+fire("pointerover", countdown);
+runTimers();
+assert.equal(hint.style.top, "37px", "8px above the entire date card");
+assert.equal(hint.style.left, "45px");
+assert.equal(hint.dataset.popArrowSide, "bottom");
 fire("focusin", a);
 runTimers();
 assert.equal(hint.style.left, "10px");

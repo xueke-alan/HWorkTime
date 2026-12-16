@@ -832,7 +832,11 @@ const catalogs = published
 for (const catalog of catalogs)
   vm.runInContext(read(`assets/js/locales/${catalog}.js`), realm);
 app.i18n.language = "zh-CN";
-app.i18n.t = (key) => app.data.locales[app.i18n.language][key] ?? key;
+app.i18n.t = (key, values = {}) =>
+  (app.data.locales[app.i18n.language][key] ?? key).replace(
+    /\{(\w+)\}/g,
+    (token, name) => values[name] ?? token,
+  );
 app.ui.native = {
   createBadge: ({ text, className, textClass }) => ({
     outerHTML: `<span class="${className}"><span class="${textClass}">${text}</span></span>`,
@@ -861,6 +865,63 @@ function attendanceCard(date, days, today = "2026-11-30", time = "09:00") {
     .find((markup) => markup.includes(` data-date="${date}"`));
   assert.ok(card, date);
   return card;
+}
+{
+  const start = "2026-12-30",
+    today = "2026-12-17",
+    leave = {
+      [start]: { leaveMinutes: 480 },
+      "2026-12-31": { leaveMinutes: 480 },
+    };
+  const card = attendanceCard(start, leave, today);
+  assert.match(card, /aria-label="[^"]*距离放假还有 8 个工作日/);
+  assert.match(
+    card,
+    /data-hint="detail" data-hint-text="距离放假还有 8 个工作日">8<\/span>/,
+  );
+  assert.match(card, /全天请假/);
+  assert.equal(lastMonthMarkup.match(/class="day-break-countdown"/g).length, 1);
+  assert.match(
+    attendanceCard(
+      start,
+      { ...leave, "2026-12-26": { plannedOvertime: true } },
+      today,
+    ),
+    /day-break-countdown"[^>]*>9<\/span>/,
+  );
+  assert.match(
+    attendanceCard(start, leave, "2026-12-29"),
+    /day-break-countdown"[^>]*>0<\/span>/,
+  );
+  assert.doesNotMatch(
+    attendanceCard(start, leave, start),
+    /day-break-countdown/,
+  );
+  assert.doesNotMatch(attendanceCard(start, {}, today), /day-break-countdown/);
+  assert.match(
+    attendanceCard("2027-01-01", {}, today),
+    /day-break-countdown"[^>]*>10<\/span>/,
+  );
+  const earlier = { ...leave, "2026-12-25": { leaveMinutes: 480 } };
+  assert.doesNotMatch(
+    attendanceCard(start, earlier, today),
+    /day-break-countdown/,
+  );
+  assert.match(
+    attendanceCard("2026-12-25", earlier, today),
+    /day-break-countdown"[^>]*>5<\/span>/,
+  );
+  assert.match(
+    attendanceCard(start, earlier, "2026-12-25"),
+    /day-break-countdown"[^>]*>2<\/span>/,
+  );
+  for (const language of languages) {
+    app.i18n.language = language;
+    const hint = app.i18n.t("calendar.holidayCountdown", { days: 8 });
+    assert.ok(hint.includes("8") && !hint.includes("{"), language);
+    assert.ok(attendanceCard(start, leave, today).includes(hint), language);
+  }
+  app.i18n.language = "zh-CN";
 }
 function checkAttendance(card, label, color) {
   const badge = card.match(

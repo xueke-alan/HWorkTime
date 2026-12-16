@@ -650,7 +650,10 @@ WorkTimeApp.ui.popover = (() => {
       );
   }
   function positionHint() {
-    const rect = target.getBoundingClientRect(),
+    const anchor = target.matches(".day-break-countdown")
+        ? target.closest(".day[data-date]") || target
+        : target,
+      rect = anchor.getBoundingClientRect(),
       box = hint.getBoundingClientRect();
     const inset = 10,
       gap = 8,
@@ -674,7 +677,7 @@ WorkTimeApp.ui.popover = (() => {
               window.innerHeight - box.height - inset,
             ),
       ) + "px";
-    WorkTimeApp.ui.popover.point(hint, target);
+    WorkTimeApp.ui.popover.point(hint, anchor);
   }
   function hintLabel(
     element,

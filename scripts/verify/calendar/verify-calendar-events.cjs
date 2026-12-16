@@ -150,6 +150,32 @@ const yearEndLeave = Object.fromEntries(
 );
 checkBreak("2027-12-28", yearEndLeave, 3, 3, false);
 assert.equal(breakAt("2027-12-30", yearEndLeave), null);
+const countdown = (today, through, days = {}) =>
+  calendar.nextHolidayCountdown(today, through, days, realm.isFullLeave);
+assert.equal(countdown("2027-12-31", "2028-01-31"), null);
+assert.equal(countdown("2025-04-04", "2025-04-06"), null);
+assert.equal(countdown("2025-04-03", "2025-04-30").date, "2025-04-04");
+assert.equal(
+  countdown("2025-04-02", "2025-04-30", {
+    "2025-04-03": { leaveMinutes: 240 },
+  }).workdays,
+  1,
+);
+// Overtime splits the five-day break into one day off and a new three-day break.
+const split = { ...twoDaysLeave, "2025-04-05": { plannedOvertime: true } };
+assert.equal(breakAt("2025-04-03", split), null);
+checkBreak("2025-04-05", split, 3, 2);
+const afterSplit = countdown("2025-04-03", "2025-04-30", split);
+assert.equal(afterSplit.date, "2025-04-06");
+assert.equal(afterSplit.workdays, 1);
+assert.equal(countdown("2025-04-05", "2025-04-30", split).workdays, 0);
+assert.equal(
+  countdown("2025-04-03", "2025-04-30", {
+    ...twoDaysLeave,
+    "2025-04-06": { plannedOvertime: true },
+  }),
+  null,
+);
 assert.equal(time.employmentDay("2024-02-29", "2024-06-07").days, 100);
 assert.equal(time.employmentDay("2026-01-01", "2026-01-01").days, 1);
 assert.equal(time.employmentDay("2026-01-01", "2025-12-31").started, false);
@@ -217,6 +243,11 @@ assert.ok(
   calendarCore.includes("longHolidayBreak: D.calendar.longHolidayBreak"),
 );
 assert.ok(calendarCore.includes("employmentDay: D.time.employmentDay"));
+assert.ok(
+  calendarCore.includes(
+    "nextHolidayCountdown: D.calendar.nextHolidayCountdown",
+  ),
+);
 if (process.argv[2]) {
   // Verify the active published bundles and their cache versions, not just copies
   // of the editable source files included in the site directory.
@@ -247,6 +278,15 @@ if (process.argv[2]) {
   );
   assert.ok(
     read("assets/js/ui/view-runtime.min.js").includes("date-marker-track"),
+  );
+  assert.ok(
+    read("assets/js/ui/core-runtime.min.js").includes("nextHolidayCountdown"),
+  );
+  assert.ok(
+    read("assets/js/ui/view-runtime.min.js").includes("day-break-countdown"),
+  );
+  assert.ok(
+    read("assets/css/site-runtime.css").includes(".day-break-countdown"),
   );
   for (let count = 2; count <= 6; count++)
     assert.ok(

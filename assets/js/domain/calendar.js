@@ -89,6 +89,12 @@ const WorkTimeDomainCalendar = (() => {
     }
     return 0;
   }
+  function breakDay(date, days, isFullLeave) {
+    const day = days[date] || {};
+    if (!calendarInfo(date, day).work)
+      return day.plannedOvertime ? "work" : "rest";
+    return isFullLeave(day, date) ? "leave" : "work";
+  }
   /** Consecutive days off after a workday, including full-day leave.
    * @param {string} date @param {Object<string, WorkDay>} [days]
    * @param {(day:WorkDay,date:string)=>boolean} [isFullLeave]
@@ -97,10 +103,12 @@ const WorkTimeDomainCalendar = (() => {
     if (
       !validDate(date) ||
       !calendarKnown(date) ||
-      !calendarInfo(date, days[date] || {}).work ||
-      isFullLeave(days[date] || {}, date)
+      breakDay(date, days, isFullLeave) !== "work"
     )
       return null;
+    return breakAfter(date, days, isFullLeave);
+  }
+  function breakAfter(date, days, isFullLeave) {
     const cursor = localDate(date);
     let count = 0,
       leaveDays = 0,
@@ -112,15 +120,33 @@ const WorkTimeDomainCalendar = (() => {
         complete = false;
         break;
       }
-      const day = days[next] || {},
-        work = calendarInfo(next, day).work;
-      if (work) {
-        if (!isFullLeave(day, next)) break;
-        leaveDays++;
-      }
+      const kind = breakDay(next, days, isFullLeave);
+      if (kind === "work") break;
+      if (kind === "leave") leaveDays++;
       count++;
     }
     return count >= 3 ? { days: count, leaveDays, complete } : null;
+  }
+  /** Search from today even when viewing a later month. Only the first
+   * upcoming break qualifies, and its full length can extend past the grid.
+   * @param {string} today @param {string} through
+   * @param {Object<string, WorkDay>} days
+   * @param {(day:WorkDay,date:string)=>boolean} isFullLeave
+   */
+  function nextHolidayCountdown(today, through, days, isFullLeave) {
+    if (!validDate(today) || !validDate(through) || today >= through)
+      return null;
+    const cursor = localDate(today);
+    let workdays = 0;
+    for (let date = today; date < through; date = dateKey(cursor)) {
+      if (!calendarKnown(date)) return null;
+      cursor.setDate(cursor.getDate() + 1);
+      if (breakDay(date, days, isFullLeave) !== "work") continue;
+      if (date !== today) workdays++;
+      if (breakAfter(date, days, isFullLeave))
+        return { date: dateKey(cursor), workdays };
+    }
+    return null;
   }
   /** @param {string} date @param {Object<string, WorkDay>} [days] */
   function isLongHolidayEve(date, days = {}) {
@@ -161,6 +187,7 @@ const WorkTimeDomainCalendar = (() => {
     overtimeCacheUntil,
     isLongHolidayEve,
     longHolidayBreak,
+    nextHolidayCountdown,
     attendanceFocusDate,
     festivalName: (date) => formatFestivals(festivalNames(date)),
   };

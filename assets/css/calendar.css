@@ -2987,6 +2987,41 @@ body .calendar.is-batch-editing > .day[aria-disabled="true"] > .day-select {
   position: relative;
   z-index: 1;
 }
+/* Keep the existing hours row when a record also occupies the first day off. */
+.calendar .day > .dayhours:has(> .day-break-countdown) {
+  z-index: 3;
+}
+.calendar .day-break-countdown {
+  position: relative;
+  margin-inline: auto;
+  color: var(--accent);
+  font-weight: 900;
+  -webkit-text-stroke: 0.16em color-mix(in srgb, currentColor 18%, white);
+  paint-order: stroke fill;
+  line-height: 1;
+  pointer-events: auto;
+  cursor: pointer;
+}
+/* Thicken the numeral independently of its pale outline, even at weight 900. */
+.calendar .day-break-countdown::after {
+  content: attr(data-count);
+  position: absolute;
+  inset: 0;
+  -webkit-text-stroke: 0.035em currentColor;
+  pointer-events: none;
+}
+.calendar .day > .daytime + .dayhours:has(> .day-break-countdown:only-child) {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  container-type: size;
+  align-items: center;
+}
+.calendar .day-break-countdown:only-child {
+  font-size: clamp(20px, min(33cqw, 36cqh), 58px);
+  opacity: 0.75;
+  translate: 0 9px;
+}
 /* Date markers need to receive pointer input above the full-card button. */
 .calendar .day > .daytop {
   position: relative;

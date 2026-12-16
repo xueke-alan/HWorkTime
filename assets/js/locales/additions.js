@@ -2305,6 +2305,18 @@ for (const [language, label] of Object.entries({
     WorkTimeApp.data.locales[language]["vocabulary.autoRead"] = label;
 })();
 (() => {
+  const labels = {
+    "zh-CN": "距离放假还有 {days} 个工作日",
+    "zh-TW": "距離放假還有 {days} 個工作日",
+    "zh-HK": "距離放假還有 {days} 個工作天",
+    en: "Workdays until the break: {days}",
+    ja: "休みまでの出勤日数はあと {days} 日",
+    ko: "휴가까지 남은 근무일 {days}일",
+  };
+  for (const [locale, label] of Object.entries(labels))
+    WorkTimeApp.data.locales[locale]["calendar.holidayCountdown"] = label;
+})();
+(() => {
   const catalogs = {
     "zh-CN": ["申报加班时长", "参考 {date} 的日均加班工时"],
     "zh-TW": ["申報加班時長", "參考 {date} 的日均加班工時"],

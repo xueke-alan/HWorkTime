@@ -335,6 +335,14 @@ for (const [count, title] of [
   const event = markerData("2026-11-02", salary).find(
     (item) => item.kind === "holiday-eve",
   );
+  const countdown = realm.C.nextHolidayCountdown(
+    "2026-11-02",
+    "2026-11-03",
+    days,
+    realm.isFullLeave,
+  );
+  assert.equal(countdown?.date, title ? "2026-11-03" : undefined);
+  if (title) assert.equal(countdown.workdays, 0);
   if (title === null) assert.equal(event, undefined);
   else {
     assert.equal(event.label, title, String(count));

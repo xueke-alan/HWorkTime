@@ -314,6 +314,7 @@ WorkTimeApp.services.bootstrap.run(
         calendarInfo: D.calendar.calendarInfo,
         calendarKnown: D.calendar.calendarKnown,
         longHolidayBreak: D.calendar.longHolidayBreak,
+        nextHolidayCountdown: D.calendar.nextHolidayCountdown,
         employmentDay: D.time.employmentDay,
         complete: D.records.complete,
         cumulativeAverageOvertime: queries.cumulativeAverageOvertime,
