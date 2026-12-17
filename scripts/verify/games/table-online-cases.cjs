@@ -37,7 +37,7 @@ function playFromTable(id, p, move) {
     }
   } else if (id === "uno") {
     click(byTitle("draw") ?? p.select(".table-board button:enabled"));
-  } else if (id === "rummikub") click(byTitle("draw"));
+  } else if (id === "rummikub") click(p.select('[data-tm="draw"]'));
   else if (id === "doudizhu")
     click(p.all(".table-board button:enabled").at(-1));
   else {
@@ -90,7 +90,154 @@ async function exerciseRules(id, G) {
   assert(rules.view(deal, 0).winners, id + " did not settle");
 }
 
-module.exports = async function ({ player, directory, until, copy }) {
+async function openRoom(peers, until, seats = peers.length) {
+  const host = peers[0];
+  await Promise.all(peers.map((p) => p.lobby()));
+  const fields = () => host.picker.data.sections[0].fields;
+  fields()[0].onChange(peers.length);
+  if (seats > peers.length) fields()[1].onChange(seats);
+  host.control("create").click();
+  await until(() => host.status()?.startsWith("waitingPlayers"), "create room");
+  if (host.protocol.hostStart) {
+    assert.equal(host.status(), "waitingPlayers 1 " + peers.length);
+    assert(host.control("start").disabled);
+  }
+  await Promise.all(
+    peers.slice(1).map(async (p) => {
+      p.select(".sea-room-join input").value = host.room.code;
+      p.control("join").click();
+      await until(
+        () => p.control("join").textContent === "onlineConfirmJoin",
+        "preview",
+      );
+      p.control("join").click();
+      await until(() => p.snapshot()?.status === "Connected", "joined");
+    }),
+  );
+}
+
+// The second seat opens with two runs and splits one to go out on the next turn.
+function fixedDeal(G, { seats }) {
+  const R = G.rummikubRules;
+  const s = R.create(seats, "normal", 123, false);
+  const run = (color, from) =>
+    Array.from({ length: 14 - from }, (_, i) => R.tileId(color, from + i));
+  const hand = [...run(0, 6), ...run(1, 8)];
+  s.deck = R.tiles.map((t) => t.id).filter((id) => !hand.includes(id));
+  s.hands = s.hands.map((_, i) => (i === 1 ? hand : s.deck.splice(-14)));
+  s.turn = 1;
+  return s;
+}
+
+async function verifyRummikub(
+  { player, directory, until, controls },
+  count,
+  seats,
+) {
+  const peers = Array.from({ length: count }, (_, i) =>
+    player("rummikub", "Player" + i, directory, fixedDeal),
+  );
+  const host = peers[0];
+  try {
+    await openRoom(peers, until, seats);
+    await until(() => !host.control("start").disabled, "room ready");
+    host.control("start").click();
+    await until(
+      () => peers.every((p) => p.select(".tm-table")),
+      "all seats entered",
+    );
+    for (const p of peers) {
+      assert.equal(p.all(".tm-seat").length, seats);
+      assert.equal(p.all(".tm-seat[data-mine=true]").length, 1);
+      assert.equal(p.all(".tm-seat-opening").length, seats);
+    }
+    const guest = peers.find((p) => p.snapshot().local.seat === 1);
+    if (count !== 3) {
+      guest.select('[data-tm="draw"]').click();
+      const nextHuman = 2 % count;
+      await until(
+        () => peers.every((p) => p.state().position.turn === nextHuman),
+        "draw and computer turns",
+      );
+      return;
+    }
+    const { hand } = guest.state().position;
+    const click = (action) => {
+      const el = guest.select('[data-tm="' + action + '"]');
+      assert(el && !el.disabled, action);
+      el.click();
+    };
+    function place(ids, row, col) {
+      for (const id of ids)
+        guest.select('[data-tm="select"][data-tile-id="' + id + '"]').click();
+      const slot = guest.G.rummikubGrid.slotForCell(row, col);
+      guest.select('[data-tm="cell"][data-slot="' + slot + '"]').click();
+    }
+    click("hint");
+    assert(guest.select("[data-staged=true]"));
+    click("reset");
+    place(hand.slice(1, 8), 0, 1);
+    controls.permission = false;
+    try {
+      await guest.sync();
+      assert.equal(guest.snapshot().status, "Permission");
+      assert(guest.select('[data-tm="draw"]').disabled);
+    } finally {
+      controls.permission = true;
+    }
+    guest.instance.pause();
+    guest.instance.resume();
+    await guest.sync();
+    assert.equal(guest.all("[data-staged=true]").length, 7);
+    assert(!host.select("[data-staged=true]"));
+    place(hand.slice(8), 1, 0);
+    click("play");
+    await until(
+      () => peers.every((p) => p.state().position.turn === 2),
+      "open",
+    );
+    for (const seat of [2, 0]) {
+      const current = peers.find((p) => p.snapshot().local.seat === seat);
+      current.select('[data-tm="draw"]').click();
+      await until(
+        () => peers.every((p) => p.state().position.turn === (seat + 1) % 3),
+        "advance turn",
+      );
+    }
+    place(hand.slice(5, 8), 2, 0);
+    place([hand[0]], 0, 0);
+    click("play");
+    await until(
+      () => peers.every((p) => p.state().winner === "finished"),
+      "settle",
+    );
+    for (const p of peers) {
+      assert.equal(p.state().position.board.length, 3);
+      assert.equal(p.state().position.winners[0], 1);
+      assert.equal(p.all(".tm-seat-score").length, 3);
+      assert(!p.select(".tm-seat-tiles, [data-tm=next-game]"));
+      assert.deepEqual(p.saves, []);
+    }
+  } finally {
+    peers.forEach((p) => p.dispose());
+  }
+}
+
+module.exports = async function ({ player, directory, until, copy, controls }) {
+  for (const [count, seats] of [
+    [3, 3],
+    [4, 4],
+    [2, 4],
+  ]) {
+    await verifyRummikub({ player, directory, until, controls }, count, seats);
+    console.log(
+      "rummikub host start verified",
+      count,
+      "players",
+      seats,
+      "seats",
+    );
+  }
   for (const [id, count] of Object.entries({
     memory: 2,
     "twenty-four": 3,
@@ -118,25 +265,44 @@ module.exports = async function ({ player, directory, until, copy }) {
     };
     try {
       await exerciseRules(id, host.G);
-      await Promise.all(peers.map((p) => p.lobby()));
-      host.picker.data.sections[0].fields[0].onChange(count);
-      host.control("create").click();
-      await until(() => host.status() === "waitingPlayers", id + " create");
-      await Promise.all(
-        peers.slice(1).map(async (p) => {
-          p.select(".sea-room-join input").value = host.room.code;
-          p.control("join").click();
-          await until(
-            () => p.control("join").textContent === "onlineConfirmJoin",
-            id + " preview",
-          );
-          p.control("join").click();
-          await until(
-            () => p.snapshot()?.status === "Connected",
-            id + " joined",
-          );
-        }),
-      );
+      await openRoom(peers, until);
+      if (id === "rummikub") {
+        const guest = peers[1];
+        await until(
+          () =>
+            !host.control("start").disabled &&
+            guest.status()?.startsWith("waitingHost"),
+          "host ready",
+        );
+        assert(!host.control("start").hidden);
+        assert(guest.control("start").hidden);
+        assert(!host.state().frame && !guest.state().frame);
+        assert.equal(
+          await guest.protocol.command(
+            guest.room,
+            guest.snapshot().view,
+            guest.snapshot().local,
+            { type: "start" },
+          ),
+          null,
+        );
+        host.control("start").click();
+        host.control("start").click();
+        await until(
+          () => peers.every((p) => p.select(".tm-table")),
+          "automatic entry after deal",
+        );
+        assert.equal(host.state().path.length, 1);
+        assert.equal(
+          await host.protocol.command(
+            host.room,
+            host.snapshot().view,
+            host.snapshot().local,
+            { type: "start" },
+          ),
+          null,
+        );
+      }
       for (let n = 0; n < 8 && !peers.every((p) => p.state()?.position); n++)
         await sync();
       peers.sort((a, b) => a.snapshot().local.seat - b.snapshot().local.seat);
@@ -163,6 +329,23 @@ module.exports = async function ({ player, directory, until, copy }) {
         assert(p.state().position, id + " keys exchanged");
         assert.equal(p.snapshot().local.privateState.key.extractable, false);
         if (seat > 0) assert(!p.snapshot().local.privateState.deal);
+        if (id === "rummikub") {
+          assert(p.picker.page.hidden);
+          assert.equal(p.all(".tm-seat").length, host.room.config.seats);
+          assert.equal(p.all(".tm-rack [data-tile-id]").length, 14);
+          assert(p.select(".tm-board-grid"));
+          assert(!p.select('[data-tm="restart"], [data-tm="pause"]'));
+          assert.equal(
+            p.select('[data-tm="draw"]').disabled,
+            seat !== p.state().position.turn,
+          );
+          p.select('[data-tm="sort"][data-value="sets"]').click();
+          assert.equal(
+            p.select('[data-tm="sort"][aria-pressed="true"]').dataset.value,
+            "sets",
+          );
+          continue;
+        }
         p.control("enter").click();
         assert(p.picker.page.hidden);
         assert(!p.select(".table-game").hidden);
@@ -255,10 +438,24 @@ module.exports = async function ({ player, directory, until, copy }) {
       last.instance.resume();
       await last.sync();
       assert.equal(last.snapshot().local.seat, count - 1);
-      last.select(".table-head > button").click();
+      const back =
+        id === "rummikub" ? '[data-tm="room"]' : ".table-head > button";
+      last.select(back).click();
       assert(!last.picker.page.hidden);
+      if (id === "rummikub") {
+        await last.sync();
+        assert(!last.picker.page.hidden && !last.select(".tm-table"));
+        last.control("enter").click();
+        assert(last.select(".tm-table"));
+        last.select(back).click();
+      }
       last.control("leave").click();
       await until(() => !last.control("resume").hidden, id + " previous");
+      if (id === "rummikub") {
+        last.control("resume").click();
+        await until(() => last.select(".tm-table"), "resume dealt hand");
+        inspect();
+      }
       if (id === "uno") {
         last.control("resume").click();
         await until(

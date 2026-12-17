@@ -228,8 +228,17 @@ WorkTimeApp.games.createTableProtocol = function (id, rules) {
     if (!next && !state.requests.length) return null;
     return publish(room, view, local, next || deal);
   }
+  function readyToDeal(view) {
+    return (
+      view?.locked &&
+      !view.state.frame &&
+      view.state.keys.length === view.actors.length &&
+      view.state.keys.every(Boolean)
+    );
+  }
   return {
     id,
+    hostStart: rules.hostStart ? readyToDeal : undefined,
     rules: 1,
     sides: range(rules.max),
     capacity: (c) => c.players,
@@ -290,11 +299,22 @@ WorkTimeApp.games.createTableProtocol = function (id, rules) {
       }
       if (local.seat !== 0 || !state.keys.every(Boolean)) return null;
       if (!state.frame)
-        return publish(room, view, local, rules.create(room.config));
+        return rules.hostStart
+          ? null
+          : publish(room, view, local, rules.create(room.config));
       return dealer(room, view, local);
     },
     async command(room, view, local, action) {
       const { state } = view;
+      if (rules.hostStart && action.type === "start") {
+        if (
+          local.seat !== 0 ||
+          view.actors[0] !== local.actorId ||
+          !readyToDeal(view)
+        )
+          return null;
+        return publish(room, view, local, rules.create(room.config));
+      }
       if (
         !view.locked ||
         !state.frame ||

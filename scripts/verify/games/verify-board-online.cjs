@@ -106,7 +106,7 @@ async function until(check, description) {
 }
 
 // Isolated JS contexts with a DOM double, separate local journals and one disk folder.
-function player(id, nickname, directory) {
+function player(id, nickname, directory, deal) {
   const { window } = new JSDOM("<main></main>", { pretendToBeVisual: true });
   const { document } = window;
   const abort = new window.AbortController();
@@ -125,6 +125,8 @@ function player(id, nickname, directory) {
         }
       },
       native: { createElement: node, setGroup() {} },
+      createGameHelp: () => ({ refresh() {} }),
+      createRestartPrompt: () => ({ open() {} }),
       mountGameResult: () => ({ update() {}, focus() {} }),
       mountBrushResult: () => ({ paint() {} }),
       animationCompat: {
@@ -167,6 +169,36 @@ function player(id, nickname, directory) {
     AbortController,
     URL,
   });
+  if (id === "rummikub") {
+    // The rack and board wait for measured tracks before laying out tiles.
+    Object.defineProperties(window.HTMLElement.prototype, {
+      clientWidth: {
+        get() {
+          return this.matches(".tm-rack-row, .tm-groups") ? 720 : 0;
+        },
+      },
+      clientHeight: {
+        get() {
+          return this.matches(".tm-groups") ? 360 : 0;
+        },
+      },
+    });
+    context.getComputedStyle = () => ({
+      paddingLeft: "0",
+      paddingRight: "0",
+      columnGap: "6",
+      width: "48",
+      height: "56",
+    });
+    window.HTMLElement.prototype.getBoundingClientRect = () => ({
+      width: 48,
+      height: 56,
+      top: 0,
+      left: 0,
+      right: 48,
+      bottom: 56,
+    });
+  }
   const load = (file) =>
     vm.runInContext(read(file), context, { filename: file });
   load("assets/js/games/registry.js");
@@ -232,6 +264,27 @@ function player(id, nickname, directory) {
     return session;
   };
   const options = { container, signal: abort.signal };
+  if (deal) {
+    const rules = G.tableRules(id);
+    G.tableRules = () => ({ ...rules, create: (config) => deal(G, config) });
+  }
+  if (id === "rummikub" && nickname === "Seat0") {
+    const controller = new window.AbortController();
+    let opened = false;
+    const local = G.get(entry.id).create({
+      container,
+      signal: controller.signal,
+      openOnline: () => {
+        opened = true;
+      },
+    });
+    const form = container.querySelector(".tm-setup-form");
+    assert(form.querySelector('[data-tm="start"]'));
+    form.querySelector('[data-tm="online"]').click();
+    assert(opened);
+    controller.abort();
+    local.dispose();
+  }
   const table = entry.rules.includes("assets/js/games/table-room.js");
   const instance = table
     ? G.createTableRoom(id, options)

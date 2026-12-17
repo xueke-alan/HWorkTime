@@ -38,6 +38,7 @@ function checkI18n() {
     "offline-applications",
     "typing",
     "vocabulary",
+    "table",
     ...gameLocaleSources,
   ]))
     run("assets/js/locales/" + locale + ".js");

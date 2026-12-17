@@ -21,6 +21,13 @@ WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
   });
   const table = node(root, "section", "table-game");
   table.dataset.table = id;
+  let board, boardAbort, size;
+  function disposeBoard() {
+    boardAbort?.abort();
+    board?.dispose();
+    board = boardAbort = null;
+    root.hidden = false;
+  }
   let players = 2,
     seats = rules.fixed ? rules.max : 2,
     paused = false,
@@ -33,7 +40,13 @@ WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
   const name = (i) => online.names[i] ?? bot(i - online.names.length + 1);
   function configText(c) {
     const description = [count(c.players)];
-    if (c.seats > c.players) description.push("+ " + bot(c.seats - c.players));
+    if (c.seats > c.players)
+      description.push(
+        "+ " +
+          (id === "rummikub"
+            ? tr("rummikub.bots", { count: c.seats - c.players })
+            : bot(c.seats - c.players)),
+      );
     if (rules.bots) description.push(text("single"));
     return description.join(" · ");
   }
@@ -58,7 +71,8 @@ WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
     signal,
     render,
     active: () => !paused,
-    sideName: (i) => "#" + (i + 1),
+    sideName: (i) =>
+      id === "rummikub" && !i ? tr("rummikub.host") : "#" + (i + 1),
     labels: {
       onlineHelp: () =>
         [rules.bots ? text("single") : null, text("help")]
@@ -68,6 +82,15 @@ WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
       onlineStatusWaitingForReturn: () => tr("aeroplane.waitingReturn"),
       onlineStatusBothPresent: () => tr("aeroplane.allPresent"),
       onlineStatusWaitingPlayer: () => tr("aeroplane.waitingPlayers"),
+      ...(id === "rummikub" && {
+        onlineStatusWaitingPlayer: (args) =>
+          tr("rummikub.waitingPlayers", args),
+        onlineStatusPreparing: () => tr("rummikub.preparing"),
+        onlineStatusDealing: () => tr("rummikub.dealing"),
+        onlineStatusHostReady: () => tr("rummikub.hostReady"),
+        onlineStatusWaitingHost: () => tr("rummikub.waitingHost"),
+        onlineEnterGame: () => tr("rummikub.continueGame"),
+      }),
       onlineStatusYourTurn: () =>
         id === "twenty-four"
           ? tr("twentyFour.choose")
@@ -89,6 +112,18 @@ WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
     getConfig: () => ({ players, seats }),
     ruleName: configText,
     mount({ position: next }) {
+      if (id === "rummikub") {
+        catalog.setVisible(false);
+        root.hidden = true;
+        boardAbort = new window.AbortController();
+        board = G.get("game-rummikub").create({
+          container,
+          signal: boardAbort.signal,
+          room: { online, name, position: next },
+        });
+        if (size) board.resize(size);
+        return disposeBoard;
+      }
       update(next);
       return () => {
         clearTimeout(timer);
@@ -96,15 +131,14 @@ WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
       };
     },
     onMove(_, next) {
-      update(next);
+      if (board) board.receive(next);
+      else update(next);
     },
   });
   function reset() {
     draft = {
       chosen: [],
       moves: [],
-      groups: position.board?.map((group) => group.slice()),
-      hand: position.hand?.slice(),
     };
   }
   function update(next) {
@@ -165,6 +199,7 @@ WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
   }
   function render() {
     if (signal.aborted) return;
+    if (board) return board.refresh();
     catalog.setVisible(!position);
     table.hidden = !position;
     if (!position) {
@@ -229,7 +264,6 @@ WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
       return;
     }
     if (id === "uno") uno(play, p, can);
-    else if (id === "rummikub") rummikub(play, p, can);
     else if (id === "memory") memory(play, p, can);
     else if (id === "twenty-four") race(play, p, can);
     else poker(play, p, can);
@@ -391,98 +425,6 @@ WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
       });
   }
 
-  function rummikub(parent, p, can) {
-    const R = G.rummikubRules;
-    note(parent, text("rearrange") + " " + text("passes"));
-    note(
-      parent,
-      tr("rummikub." + (p.opened ? "opened" : "unopened")) +
-        " · " +
-        tr("rummikub.stock") +
-        " " +
-        p.deckCount,
-    );
-    const area = row(parent, "table-groups");
-    const { groups, chosen, hand } = draft;
-    function draw(parent, id, enabled) {
-      const tile = R.tiles[id],
-        face = tile.joker ? p.faces[id] : tile.face;
-      const color = face === undefined ? "wild" : R.colors[R.colorOf(face)];
-      const label =
-        (tile.joker ? "★" : "") + (face === undefined ? "" : R.rankOf(face));
-      const el = choice(parent, id, label, color, enabled);
-      el.setAttribute(
-        "aria-label",
-        tr("rummikub.tile", {
-          color: color === "wild" ? tr("uno.wild") : tr("rummikub." + color),
-          rank: label,
-        }),
-      );
-    }
-    for (const group of groups) {
-      const line = row(area, "table-group");
-      for (const v of group)
-        draw(line, v, can && (p.opened || p.hand.includes(v)));
-    }
-    const own = rack(parent);
-    for (const v of hand) draw(own, v, can);
-    if (!can) return;
-    const controls = row(parent);
-    button(
-      controls,
-      text("group"),
-      () => {
-        draft.groups = groups
-          .map((g) => g.filter((n) => !chosen.includes(n)))
-          .filter((g) => g.length);
-        draft.groups.push(chosen);
-        draft.hand = hand.filter((n) => !chosen.includes(n));
-        draft.chosen = [];
-        render();
-      },
-      chosen.length >= 3 && R.meldOptions(chosen).length > 0,
-    );
-    const options = R.playOptions(p, groups);
-    if (!options.length) button(controls, tr("rummikub.play"), () => {}, false);
-    for (const opt of options) {
-      const faces = Object.values(opt.faces).map((f) =>
-        tr("rummikub.tile", {
-          color: tr("rummikub." + R.colors[R.colorOf(f)]),
-          rank: R.rankOf(f),
-        }),
-      );
-      const label = [tr("rummikub.play"), ...faces].join(" · ");
-      button(
-        controls,
-        label,
-        () => send({ type: "play", board: groups, faces: opt.faces }),
-        !chosen.length,
-        "table-primary",
-      );
-    }
-    button(controls, tr("rummikub.reset"), () => {
-      reset();
-      render();
-    });
-    button(
-      controls,
-      tr(p.deckCount ? "rummikub.draw" : "rummikub.pass", { count: 1 }),
-      () => send(R.drawAction(p)),
-    );
-    button(controls, text("hint"), () => {
-      const suggestion = G.rummikubAi.fallback(p);
-      reset();
-      if (suggestion.type === "play") {
-        draft.groups = suggestion.board;
-        draft.hand = p.hand.filter((id) => !draft.groups.flat().includes(id));
-      } else
-        draft.notice = tr(p.deckCount ? "rummikub.draw" : "rummikub.pass", {
-          count: 1,
-        });
-      render();
-    });
-    if (draft.notice) note(parent, draft.notice);
-  }
   function memory(parent, p, can) {
     note(parent, text("pairs"));
     const grid = node(parent, "div", "table-memory");
@@ -642,16 +584,23 @@ WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
   document.addEventListener("worktime:languagechange", render, { signal });
   online.open();
   return {
+    resize(next) {
+      size = next;
+      board?.resize(next);
+    },
     pause() {
       paused = true;
       online.stop();
+      board?.pause();
     },
     resume() {
       paused = false;
+      board?.resume();
       online.refresh();
     },
     dispose() {
       clearTimeout(timer);
+      disposeBoard();
       online.dispose();
       catalog.dispose();
       root.remove();

@@ -672,17 +672,16 @@ WorkTimeApp.ui.createGamesController = function ({
       try {
         if (!entry) throw failure || Error("Game unavailable");
         abort = new window.AbortController();
-        if (entry.rules?.includes("assets/js/games/table-room.js")) {
-          toolbarView.show(nameKey, {
-            table,
-            async toggle() {
-              if (!current() || state !== "open") return;
-              const mount = await prepareGame(id, nameKey, !table);
-              mount?.();
-            },
-          });
-        }
         const options = { container: content, signal: abort.signal };
+        if (entry.rules?.includes("assets/js/games/table-room.js")) {
+          const toggle = async () => {
+            if (!current() || state !== "open") return;
+            const mount = await prepareGame(id, nameKey, !table);
+            mount?.();
+          };
+          toolbarView.show(nameKey, { table, toggle });
+          if (!table) options.openOnline = toggle;
+        }
         instance = table
           ? WorkTimeApp.games.createTableRoom(id.slice(5), options)
           : entry.create(options);

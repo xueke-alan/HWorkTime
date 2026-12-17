@@ -1220,6 +1220,7 @@ test("worker timeout uses a legal fallback and ignores late replies", async () =
 });
 
 function loadControllerFunctions(game, names, events = []) {
+  game.room ??= null;
   const source = read("assets/js/games/rummikub.js");
   const registration = acorn
     .parse(source, { ecmaVersion: "latest" })

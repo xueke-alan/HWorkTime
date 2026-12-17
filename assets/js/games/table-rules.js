@@ -76,11 +76,13 @@ WorkTimeApp.games.tableRules = function (id) {
     return {
       max: 4,
       bots: true,
+      hostStart: true,
       create: ({ seats }) => R.create(seats, "normal", seed(), false),
       view(s, i) {
         const result = R.result(s);
         return {
           ...R.view(s, i),
+          openedSeats: s.opened,
           turn: s.turn,
           winners: result?.winners ?? null,
           scores: result?.scores,

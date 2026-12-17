@@ -2,14 +2,14 @@
 
 WorkTimeApp.games.register({
   id: "game-rummikub",
-  create({ container, signal }) {
+  create({ container, signal, openOnline, room }) {
     const { games, i18n, services, ui } = WorkTimeApp;
     const rules = games.rummikubRules;
     const grid = games.rummikubGrid;
     const ai = games.rummikubAi;
     const archive = services.gameArchive;
-    const storage = archive.session();
-    const key = archive.keys["game-rummikub"];
+    const storage = room ? null : archive.session();
+    const key = room ? null : archive.keys["game-rummikub"];
     const t = (name, params) => i18n.t("games.rummikub." + name, params);
     const scrollRegions = [
       ".tm-rack-row:first-child",
@@ -17,15 +17,16 @@ WorkTimeApp.games.register({
     ];
     const flights = new Map();
 
-    let state = null;
-    let committedCells = new Map();
+    // Online state is the private seat view, never the dealer's complete game.
+    let state = room?.position ?? null;
+    let committedCells = room ? grid.arrange(state.board) : new Map();
     let savedDraft;
     let savedChoice;
     let rackLayout = null;
     let clock;
     let saveWarning = false;
     try {
-      const raw = storage.getItem(key);
+      const raw = room ? null : storage.getItem(key);
       if (raw !== null) {
         const restored = archive.normalize("game-rummikub", JSON.parse(raw));
         state = restored.state;
@@ -39,7 +40,7 @@ WorkTimeApp.games.register({
       saveWarning = true;
     }
 
-    let count = state?.hands.length ?? 4;
+    let count = state?.hands?.length ?? 4;
     let difficulty = state?.difficulty ?? "normal";
     let timed = state?.timed ?? true;
     let rounds = state?.rounds ?? 1;
@@ -119,7 +120,17 @@ WorkTimeApp.games.register({
       root,
       controls: headerActions,
       signal,
-      text: () => t("rules"),
+      text: () =>
+        room
+          ? [
+              t("online"),
+              i18n.t("games.table.single"),
+              t("untimed"),
+              i18n.t("games.table.passes"),
+            ].join(" · ") +
+            "\n\n" +
+            t("rules")
+          : t("rules"),
       onChange(open) {
         helpOpen = open;
         if (open) suspend();
@@ -129,31 +140,33 @@ WorkTimeApp.games.register({
         }
       },
     });
-    const restart = ui.createRestartPrompt({
-      host: root,
-      signal,
-      labels: () => ({
-        title: t("restartTitle"),
-        cancel: t("cancel"),
-        accept: t("newGame"),
-      }),
-      onOpen() {
-        confirming = true;
-        suspend();
-      },
-      onConfirm() {
-        confirming = false;
-        setup = true;
-        paused = false;
-        render();
-        root.querySelector('[data-tm="count"]:checked').focus();
-      },
-      onCancel() {
-        confirming = false;
-        render();
-        schedule();
-      },
-    });
+    const restart =
+      !room &&
+      ui.createRestartPrompt({
+        host: root,
+        signal,
+        labels: () => ({
+          title: t("restartTitle"),
+          cancel: t("cancel"),
+          accept: t("newGame"),
+        }),
+        onOpen() {
+          confirming = true;
+          suspend();
+        },
+        onConfirm() {
+          confirming = false;
+          setup = true;
+          paused = false;
+          render();
+          root.querySelector('[data-tm="count"]:checked').focus();
+        },
+        onCancel() {
+          confirming = false;
+          render();
+          schedule();
+        },
+      });
 
     function makeDraft(cells = new Map(committedCells), choice = null) {
       selected.clear();
@@ -161,8 +174,10 @@ WorkTimeApp.games.register({
       draft = {
         cells,
         choice,
-        hand: state.hands[0].filter((id) => !placed.has(id)),
-        locked: new Set(state.opened[0] ? [] : state.board.flat()),
+        hand: (state.hand ?? state.hands[0]).filter((id) => !placed.has(id)),
+        locked: new Set(
+          (room ? state.opened : state.opened[0]) ? [] : state.board.flat(),
+        ),
         changed:
           cells.size !== committedCells.size ||
           [...cells].some(([slot, id]) => committedCells.get(slot) !== id),
@@ -180,10 +195,16 @@ WorkTimeApp.games.register({
       state &&
       !blocked() &&
       !computerPlay &&
-      state.turn === 0 &&
-      !rules.finished(state) &&
-      !rules.checking(state);
-    const player = (seat) => (seat ? t("opponent", { count: seat }) : t("you"));
+      (room
+        ? room.online.canPlay()
+        : state.turn === 0 && !rules.finished(state) && !rules.checking(state));
+    const player = (seat) => {
+      if (!room) return seat ? t("opponent", { count: seat }) : t("you");
+      const labels = [room.name(seat)];
+      if (seat === 0) labels.push(t("host"));
+      if (seat === room.online.seat) labels.push(t("you"));
+      return labels.join(" · ");
+    };
     const seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
     const newClock = () =>
       state.timed && !rules.finished(state) && !rules.checking(state)
@@ -194,7 +215,8 @@ WorkTimeApp.games.register({
         ? clock.remaining
         : Math.max(0, Math.min(clock.remaining, clock.deadline - Date.now()));
     const boardDraft = () => grid.groups(draft.cells);
-    const plays = () => rules.playOptions(rules.view(state), boardDraft());
+    const plays = () =>
+      rules.playOptions(room ? state : rules.view(state), boardDraft());
 
     function stop() {
       clearTimeout(timer);
@@ -216,6 +238,7 @@ WorkTimeApp.games.register({
     }
 
     function save() {
+      if (room) return;
       try {
         storage.setItem(
           key,
@@ -246,6 +269,11 @@ WorkTimeApp.games.register({
     }
 
     function commit(action) {
+      if (room) {
+        if (!editable()) return false;
+        void room.online.submit(action);
+        return true;
+      }
       if (action?.type !== "timeout" && clock && remaining() === 0)
         return expire();
       const next = rules.apply(state, action);
@@ -376,7 +404,7 @@ WorkTimeApp.games.register({
     }
 
     function schedule() {
-      if (blocked() || busy || !state) return;
+      if (room || blocked() || busy || !state) return;
       if (computerPlay) {
         if (timer === null) timer = setTimeout(playComputerStep, 0);
         return;
@@ -783,6 +811,7 @@ WorkTimeApp.games.register({
       );
       const controls = node("div", "tm-controls", form);
       if (state) button(controls, "back", t("cancel"));
+      if (openOnline) button(controls, "online", t("online"));
       withIcon(
         button(controls, "start", t("start")),
         "arrow-forward",
@@ -809,7 +838,7 @@ WorkTimeApp.games.register({
           .filter((group) => !rules.groupKind(group))
           .flat(),
       );
-      const hand = new Set(state.hands[0]);
+      const hand = new Set(state.hand ?? state.hands[0]);
       const active = !!editable();
       const placing = active && selected.size > 0;
       let tabStop;
@@ -1007,7 +1036,8 @@ WorkTimeApp.games.register({
           order,
           "sort",
           "",
-          Boolean(computerPlay) || rules.finished(state),
+          Boolean(computerPlay) ||
+            (room ? !!state.winners : rules.finished(state)),
           mode,
         );
         sort.setAttribute("aria-label", label);
@@ -1046,7 +1076,7 @@ WorkTimeApp.games.register({
       const { tracks, active } = rack;
       const visible = new Set(draft.hand);
       if (!rackLayout || rackSortPending) {
-        const prior = rackLayout?.rows.flat(2) ?? state.hands[0];
+        const prior = rackLayout?.rows.flat(2) ?? state.hand ?? state.hands[0];
         if (
           !sortRack(
             draft.hand,
@@ -1084,26 +1114,32 @@ WorkTimeApp.games.register({
         : null;
       const layout = node("div", "tm-table", body);
       const seats = node("ul", "tm-seats", layout);
-      state.hands.forEach((hand, index) => {
+      const counts = state.counts ?? state.hands.map((hand) => hand.length);
+      counts.forEach((n, index) => {
         const seat = node("li", "tm-seat", seats);
         seat.dataset.seat = index;
+        seat.dataset.mine = String(index === (room?.online.seat ?? 0));
         const playing = computerPlay?.seat === index;
         if (!result && (computerPlay?.seat ?? state.turn) === index)
           seat.setAttribute("aria-current", "true");
         withIcon(
           node("span", "tm-seat-icon", seat),
-          index ? "robot-2" : "user",
+          (room ? index >= room.online.names.length : index > 0)
+            ? "robot-2"
+            : "user",
         );
         const details = node("div", "tm-seat-details", seat);
         node("b", "", details, player(index));
         const tileCount = t("tileCount", {
-          count: playing ? computerPlay.handCount : hand.length,
+          count: playing ? computerPlay.handCount : n,
         });
-        if (result && hand.length) {
+        if (result && !room && n) {
           const remaining = node("div", "tm-tiles tm-seat-tiles", details);
           remaining.setAttribute("role", "group");
           remaining.setAttribute("aria-label", tileCount);
-          hand.forEach((id) => tile(remaining, id, null, false, true));
+          state.hands[index].forEach((id) =>
+            tile(remaining, id, null, false, true),
+          );
         } else node("span", "", details, tileCount);
         if (result) {
           node(
@@ -1114,16 +1150,23 @@ WorkTimeApp.games.register({
               score: scoreFormat.format(result.scores[index]),
             }),
           );
-          node(
-            "span",
-            "tm-seat-score",
-            details,
-            t(matchEnded ? "totalScore" : "cumulativeScore", {
-              score: scoreFormat.format(standings.scores[index]),
-            }),
-          );
+          if (!room)
+            node(
+              "span",
+              "tm-seat-score",
+              details,
+              t(matchEnded ? "totalScore" : "cumulativeScore", {
+                score: scoreFormat.format(standings.scores[index]),
+              }),
+            );
         } else {
-          const opened = playing ? computerPlay.opened : state.opened[index];
+          const opened = playing
+            ? computerPlay.opened
+            : room
+              ? (state.openedSeats?.[index] ??
+                (index === room.online.seat ? state.opened : undefined))
+              : state.opened[index];
+          if (opened === undefined) return;
           const opening = node(
             "span",
             "tm-seat-opening",
@@ -1158,7 +1201,7 @@ WorkTimeApp.games.register({
       rail.append(header);
       const stockPanel = node("section", "tm-panel tm-draw-panel", rail);
       stockPanel.setAttribute("aria-label", t("stock"));
-      const stockCount = state.deck.length;
+      const stockCount = state.deckCount ?? state.deck.length;
       const stock = button(stockPanel, "draw", "", !stockCount || !active);
       stock.classList.add("tm-stock");
       stock.setAttribute("aria-label", t("draw", { count: stockCount }));
@@ -1171,7 +1214,7 @@ WorkTimeApp.games.register({
         button(stockPanel, "pass", t("pass"), !active);
 
       renderRack(layout, active);
-      if (matchEnded) return;
+      if (matchEnded || (room && result)) return;
       const controls = node("div", "tm-turn-actions", stockPanel);
       if (result) {
         button(controls, "next-game", t("nextGame")).classList.add(
@@ -1181,6 +1224,7 @@ WorkTimeApp.games.register({
       }
       if (active && canReturnSelection())
         button(controls, "return", t("returnTile"));
+      if (room) button(controls, "hint", i18n.t("games.table.hint"), !active);
       if (options.length > 1) {
         const label = node("label", "tm-joker-choice", controls);
         node("span", "game-sr-only", label, t("chooseJoker"));
@@ -1230,9 +1274,15 @@ WorkTimeApp.games.register({
         const region = body.querySelector(selector);
         return [region?.scrollLeft ?? 0, region?.scrollTop ?? 0];
       });
-      const result = state && !computerPlay ? rules.result(state) : null;
-      const standings = result ? rules.standings(state) : null;
-      const matchEnded = Boolean(result && rules.matchFinished(state));
+      const result = room
+        ? state.winners
+          ? state
+          : null
+        : state && !computerPlay
+          ? rules.result(state)
+          : null;
+      const standings = result && !room ? rules.standings(state) : null;
+      const matchEnded = Boolean(standings && rules.matchFinished(state));
       const match = matchEnded ? standings : null;
       root.dataset.view = setup ? "setup" : paused ? "paused" : "table";
       const announcement = setup
@@ -1256,26 +1306,38 @@ WorkTimeApp.games.register({
                       .join(t("listSeparator")),
                   },
                 )
-              : rules.checking(state)
-                ? t("checking")
-                : state.turn
-                  ? t("thinking", { name: player(state.turn) })
-                  : !state.opened[0]
-                    ? t("opening", {
-                        points: rules.openingProgress(
-                          boardDraft(),
-                          state.hands[0],
-                        ),
-                        required: rules.openingPoints,
-                      })
-                    : draft.changed
-                      ? t("editing")
-                      : t("yourTurn");
+              : room && !room.online.canPlay()
+                ? [
+                    i18n.t("games.uno.turn", { name: player(state.turn) }),
+                    room.online.status,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : !room && rules.checking(state)
+                  ? t("checking")
+                  : !room && state.turn
+                    ? t("thinking", { name: player(state.turn) })
+                    : !(room ? state.opened : state.opened[0])
+                      ? t("opening", {
+                          points: rules.openingProgress(
+                            boardDraft(),
+                            state.hand ?? state.hands[0],
+                          ),
+                          required: rules.openingPoints,
+                        })
+                      : draft.changed
+                        ? t("editing")
+                        : t("yourTurn");
       if (status.textContent !== announcement)
         status.textContent = announcement;
       status.hidden = setup;
       progress.hidden = setup;
-      if (!setup) {
+      if (room) {
+        roundNumber.hidden = true;
+        gameNumber.textContent = draft.notice
+          ? t(draft.notice, { count: 1 })
+          : t("online");
+      } else if (!setup) {
         roundNumber.hidden = state.rounds === 1;
         roundNumber.textContent = t("roundNumber", {
           round: Math.floor(state.results.length / state.hands.length) + 1,
@@ -1310,9 +1372,12 @@ WorkTimeApp.games.register({
       boardView = null;
       if (setup) renderSetup();
       else {
-        if (!result && !paused)
-          withIcon(button(switches, "pause", t("pause")), "pause");
-        withIcon(button(switches, "restart", t("newGame")), "restart-alt");
+        if (room) button(switches, "room", t("backRoom"));
+        else {
+          if (!result && !paused)
+            withIcon(button(switches, "pause", t("pause")), "pause");
+          withIcon(button(switches, "restart", t("newGame")), "restart-alt");
+        }
         if (paused) {
           const cover = node("div", "tm-pause-surface", body);
           withIcon(
@@ -1357,7 +1422,7 @@ WorkTimeApp.games.register({
         selected.size > 0 &&
         [...selected].every(
           (id) =>
-            state.hands[0].includes(id) &&
+            (state.hand ?? state.hands[0]).includes(id) &&
             grid.slotFor(draft.cells, id) !== undefined,
         )
       );
@@ -1389,6 +1454,7 @@ WorkTimeApp.games.register({
           ([slot, tile]) => committedCells.get(slot) !== tile,
         );
       draft.choice = null;
+      draft.notice = null;
       const focusTile = selected.values().next().value;
       selected.clear();
       save();
@@ -1679,6 +1745,8 @@ WorkTimeApp.games.register({
           return;
         const action = el.dataset.tm;
         const value = Number(el.dataset.value);
+        if (action === "online" && setup) return openOnline?.();
+        if (action === "room" && room) return room.online.back();
         if (action === "start" && setup) {
           state = rules.create(count, difficulty, seed(), timed, rounds);
           setup = false;
@@ -1725,6 +1793,20 @@ WorkTimeApp.games.register({
           return;
         }
         if (!editable()) return;
+        if (action === "hint" && room) {
+          const hint = ai.fallback(state);
+          if (hint.type === "play") {
+            makeDraft(grid.arrange(hint.board, committedCells));
+            draft.choice = plays().findIndex(({ faces }) =>
+              Object.entries(hint.faces).every(
+                ([id, face]) => faces[id] === face,
+              ),
+            );
+            if (draft.choice < 0) draft.choice = null;
+          } else draft.notice = hint.type;
+          render(undefined, { type: "position" });
+          return;
+        }
         if (action === "play") {
           const options = plays();
           const choice =
@@ -1792,7 +1874,28 @@ WorkTimeApp.games.register({
     );
     render();
     schedule();
+    if (room) status.focus({ preventScroll: true });
     return {
+      ...(room && {
+        refresh: () => render(),
+        receive(next) {
+          const seat = state.turn;
+          const drawn = next.deckCount < state.deckCount;
+          const played = !grid.matches(next.board, committedCells);
+          if (played) {
+            committedCells = grid.matches(next.board, draft.cells)
+              ? new Map(draft.cells)
+              : grid.arrange(next.board, committedCells);
+          }
+          if (next.hand.length !== state.hand.length) rackLayout = null;
+          state = next;
+          makeDraft();
+          render(undefined, {
+            type: drawn ? "draw" : played ? "play" : "pass",
+            seat,
+          });
+        },
+      }),
       resize({ height }) {
         clearBoardInteraction();
         if (height > 0)

@@ -196,6 +196,22 @@ WorkTimeApp.games.createBoardOnline = function ({
           : next.view.state.turn === next.local.seat
             ? "YourTurn"
             : "TheirTurn";
+    if (
+      game.hostStart &&
+      next.status === "Connected" &&
+      !stage &&
+      next.view.actors.length === game.capacity(next.room.config)
+    ) {
+      lobby.message = !game.hostStart(next.view)
+        ? "Preparing"
+        : !next.peerActive
+          ? "WaitingForReturn"
+          : next.local.seat === 0
+            ? "HostReady"
+            : "WaitingHost";
+    }
+    if (game.hostStart && next.status === "Busy" && !next.view?.state.frame)
+      lobby.message = "Dealing";
     if (!displayed) return;
     if (stage && displayed.head !== next.view.state.head) {
       const before = displayed;
@@ -312,7 +328,13 @@ WorkTimeApp.games.createBoardOnline = function ({
       if (!["Busy", "Connected"].includes(snapshot.status))
         return text("onlineStatus" + snapshot.status);
       if (phase() === "finished") return "";
-      return text("onlineStatus" + (sending ? "SendingMove" : lobby.message));
+      const pending =
+        game.project &&
+        snapshot.view?.state.position?.turn === human &&
+        snapshot.view.state.turn === -1;
+      return text(
+        "onlineStatus" + (sending || pending ? "SendingMove" : lobby.message),
+      );
     },
     setup(data) {
       const categories = data.categories.map((category) =>

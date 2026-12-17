@@ -221,9 +221,11 @@ WorkTimeApp.games.createOnlineLobby = function ({
     const actions = node(roomPanel, "div", "sea-actions");
     const authorize = button(actions, "online-authorize");
     const create = button(actions, "online-create");
+    const start = game.hostStart && button(actions, "online-start");
     const sync = button(actions, "online-sync");
     const leave = button(actions, "online-leave");
     const enter = button(actions, "online-enter");
+    start?.classList.add("sea-room-primary");
     create.classList.add("sea-room-primary");
     enter.classList.add("sea-room-primary");
     const joinRow = node(roomPanel, "div", "sea-actions sea-room-join");
@@ -294,6 +296,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
       sync,
       leave,
       enter,
+      start,
       entered: false,
       joinRow,
       joinLabel,
@@ -488,6 +491,12 @@ WorkTimeApp.games.createOnlineLobby = function ({
     online.sync.hidden = !inRoom;
     online.leave.hidden = !inRoom;
     online.enter.hidden = !phase() || online.entered;
+    if (online.start) {
+      online.start.hidden =
+        !inRoom || snapshot?.local?.seat !== 0 || !!snapshot?.view?.state.frame;
+      online.start.disabled = !canStart();
+      online.start.textContent = t("onlineStartGame");
+    }
     online.joinRow.hidden = online.diagnostics.hidden =
       inRoom || !onlineDirectory;
     if (inRoom) online.diagnostics.open = false;
@@ -576,20 +585,50 @@ WorkTimeApp.games.createOnlineLobby = function ({
       online.rejoining &&
       !online.entered &&
       phase() !== "finished" &&
+      (!game.hostStart || phase()) &&
       snapshot?.status === "Connected"
     )
       message = snapshot.peerActive ? "BothPresent" : "WaitingForReturn";
     const status = t(
       "onlineStatus" +
         (onlineBusy && online.probeMessage !== "Busy" ? "Busy" : message),
+      game.hostStart && message === "WaitingPlayer" && snapshot?.room
+        ? {
+            count: snapshot.view?.actors.length ?? 0,
+            total: snapshot.room.config.players,
+          }
+        : undefined,
     );
     if (online.status.textContent !== status)
       online.status.textContent = status;
   }
 
+  function canStart() {
+    return (
+      !onlineBusy &&
+      active() &&
+      onlineSnapshot?.status === "Connected" &&
+      onlineSnapshot.local.seat === 0 &&
+      !onlineSnapshot.local.pending &&
+      game.hostStart?.(onlineSnapshot.view) &&
+      onlineSnapshot.peerActive &&
+      onlineSession.isPeerActive()
+    );
+  }
+
+  function enterWhenReady() {
+    if (
+      online.autoEnter &&
+      phase() &&
+      (!online.rejoining || phase() === "finished" || onlineSnapshot.peerActive)
+    )
+      enterOnlineGame();
+  }
+
   function enterOnlineGame() {
     if (
       disposed ||
+      (game.hostStart && online.entered) ||
       !active() ||
       !phase() ||
       onlineBusy ||
@@ -605,11 +644,17 @@ WorkTimeApp.games.createOnlineLobby = function ({
       return;
     }
     online.entered = true;
+    online.autoEnter = false;
     online.rejoining = false;
     onEnter(phase() === "finished");
   }
 
   async function onlineAction(action) {
+    if (action === "online-start") {
+      if (!canStart()) return;
+      await onlineSession.submit({ type: "start" });
+      return;
+    }
     if (action === "online-enter") {
       enterOnlineGame();
       return;
@@ -617,6 +662,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
     if (action === "online-leave") {
       if (!onlineSession) return;
       onlineSession.dispose();
+      online.autoEnter = false;
       online.entered = false;
       online.rejoining = false;
       onlineSession = onlineSnapshot = onlineCode = null;
@@ -767,6 +813,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
         online.joinPreview = null;
         stopProbeWatch();
         online.rejoining = mode === "resume";
+        online.autoEnter = !!game.hostStart;
         onlineSession = sessions.open({
           transport,
           store: onlineStore,
@@ -781,7 +828,10 @@ WorkTimeApp.games.createOnlineLobby = function ({
             onlineSnapshot = snapshot;
             online.message = snapshot.status;
             onSnapshot(snapshot);
-            if (online === lobby) updateOnline();
+            if (online === lobby) {
+              updateOnline();
+              enterWhenReady();
+            }
           },
         });
         if (isLobbyVisible()) onLobbyChange();
@@ -807,6 +857,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
       if (online === lobby) {
         onlineBusy = false;
         if (!syncOnlineFolderSelection()) updateOnline();
+        enterWhenReady();
         if (
           (action === "online-resume" || action === "online-join") &&
           phase() === "finished" &&
