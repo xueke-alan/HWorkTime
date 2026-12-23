@@ -78,10 +78,18 @@ WorkTimeApp.services.backupCache = (() => {
       const ranchCapture = withText
         ? Promise.resolve().then(captureRanch)
         : Promise.resolve();
-      const run = async ([, capturedRanch]) => {
+      const historyCapture =
+        withText && typeof indexedDB !== "undefined"
+          ? Promise.resolve().then(() =>
+              WorkTimeApp.services.rummikubHistory?.capture(),
+            )
+          : Promise.resolve();
+      const run = async ([, capturedRanch, capturedHistory]) => {
         if (disposed) throw Error("Backup cache disposed");
         if (capturedRanch.status === "rejected") throw capturedRanch.reason;
         const ranch = capturedRanch.value;
+        if (capturedHistory.status === "rejected") throw capturedHistory.reason;
+        const history = capturedHistory.value;
         // Empty games need no rules or puzzle data. Warm only saved games so
         // preparing work backups does not defeat lazy game loading at startup.
         await prepareGames(
@@ -190,16 +198,26 @@ WorkTimeApp.services.backupCache = (() => {
             games: Object.fromEntries(gameParts),
           },
           ...(ranch && { ranch }),
+          ...(history && { rummikubHistory: history }),
         };
         const text = JSON.stringify(result);
         if (
           new TextEncoder().encode(text).length >
           WorkTimeApp.services.backup.MAX_BYTES
         )
-          throw Error(WorkTimeApp.i18n.t("backup.tooLarge", { size: 100 }));
+          throw Error(
+            WorkTimeApp.i18n.t("backup.tooLarge", { size: 100 }) +
+              (history?.matches.length
+                ? " " + WorkTimeApp.i18n.t("backup.rummikubHistoryTooLarge")
+                : ""),
+          );
         return text;
       };
-      const result = Promise.allSettled([queue, ranchCapture]).then(run);
+      const result = Promise.allSettled([
+        queue,
+        ranchCapture,
+        historyCapture,
+      ]).then(run);
       queue = result.catch(() => {
         needsFull = true;
       });

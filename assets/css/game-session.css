@@ -493,8 +493,8 @@ span.poker-card,
 .sea-room-panel,
 .sea-resume-card {
   display: grid;
-  justify-items: start;
-  gap: 0.65rem;
+  justify-items: stretch;
+  gap: 0.85rem;
   min-width: 0;
   padding: clamp(0.75rem, 2.3cqw, 1rem);
   border: 1px solid var(--line);
@@ -554,7 +554,7 @@ span.poker-card,
 }
 .sea-folder-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   gap: 8px;
 }
 .sea-online .sea-folder-card {
@@ -563,7 +563,7 @@ span.poker-card,
   grid-template-columns: minmax(0, 1fr) fit-content(46%);
   align-items: start;
   gap: 5px 10px;
-  padding: 12px 14px;
+  padding: 10px 12px;
   color: var(--ink);
   cursor: pointer;
   overflow-wrap: anywhere;
@@ -655,6 +655,78 @@ span.poker-card,
 .sea-online-players {
   overflow-wrap: anywhere;
 }
+.sea-room-summary {
+  display: grid;
+  gap: 4px;
+  padding-block: 4px;
+}
+.sea-room-meta {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.sea-room-browser,
+.sea-online-players {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.sea-list-heading,
+.sea-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.sea-list-heading h3,
+.sea-online-players h3 {
+  font-size: 13px;
+  font-weight: 650;
+}
+.sea-room-list {
+  display: grid;
+  gap: 6px;
+  max-height: 15rem;
+  overflow-y: auto;
+}
+.sea-list-row {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.sea-list-body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sea-list-body strong {
+  font-size: 13px;
+}
+.sea-list-body span,
+.sea-room-empty {
+  color: var(--muted);
+  font-size: 12px;
+}
+.sea-list-row .game-button,
+.sea-list-heading .game-button {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  min-height: 30px;
+  font-size: 12px;
+}
+.sea-lobby-actions {
+  justify-content: flex-end;
+}
+.sea-lobby-actions .sea-room-primary {
+  margin-inline-start: auto;
+}
+.sea-room-join {
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--line);
+}
+
 .sea-online-diagnostics summary {
   cursor: pointer;
 }

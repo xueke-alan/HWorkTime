@@ -7,7 +7,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
   active,
   isLobbyVisible,
   getConfig,
-  phase,
+  phase: gamePhase,
   onLobbyChange,
   onSnapshot,
   onEnter,
@@ -28,6 +28,21 @@ WorkTimeApp.games.createOnlineLobby = function ({
     probeWatch,
     probeId;
   let disposed = false;
+  const phase = () => {
+    const { view, local } = onlineSnapshot ?? {};
+    return view?.locked === false ||
+      (view && !view.actors.includes(local?.actorId))
+      ? null
+      : gamePhase();
+  };
+  const label = (key, values) =>
+    WorkTimeApp.i18n.t("games.onlineLobby." + key, values);
+  function waitingRoster() {
+    return (
+      onlineSnapshot?.room?.managedLobby &&
+      onlineSnapshot.view?.locked === false
+    );
+  }
   function node(parent, tag, className) {
     const element = WorkTimeApp.ui.native.createElement(tag);
     if (className) element.className = className;
@@ -86,6 +101,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
     const { entry, own, status } = card;
     const settingsText = WorkTimeApp.i18n.t;
     const statusLabel = own && status === "Paused" ? "GuestsPaused" : status;
+    card.address.hidden = !entry.address;
     card.radio.checked = entry === onlineDirectory;
     card.radio.disabled = !canChooseOnlineFolder(card);
     card.badge.dataset.serverStatus = status;
@@ -115,6 +131,9 @@ WorkTimeApp.games.createOnlineLobby = function ({
     stopProbeWatch();
     onlineDirectory = entry;
     online.joinPreview = null;
+    online.discovered = [];
+    online.roomScan = null;
+    void refreshRooms();
     probeId = null;
     online.probeMessage = "";
     online.probeInput.value = "";
@@ -188,6 +207,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
     if (isLobbyVisible() && active()) {
       for (const card of lobby.folderCards) void check(card);
     }
+    if (isLobbyVisible() && active() && !onlineSession) void refreshRooms();
     lobby.folderTimer = setTimeout(() => refreshOnlineFolders(lobby), 5000);
   }
 
@@ -218,16 +238,25 @@ WorkTimeApp.games.createOnlineLobby = function ({
       },
       { signal },
     );
-    const actions = node(roomPanel, "div", "sea-actions");
+    const roomSummary = node(roomPanel, "div", "sea-room-summary");
+    const code = node(roomSummary, "output", "sea-room-code");
+    const roomDetails = node(roomSummary, "p", "sea-room-meta");
+    const roomPlayers = node(roomPanel, "div", "sea-online-players");
+    const actions = node(roomPanel, "div", "sea-actions sea-lobby-actions");
     const authorize = button(actions, "online-authorize");
     const create = button(actions, "online-create");
-    const start = game.hostStart && button(actions, "online-start");
     const sync = button(actions, "online-sync");
     const leave = button(actions, "online-leave");
     const enter = button(actions, "online-enter");
+    const start = button(actions, "online-start");
     start?.classList.add("sea-room-primary");
     create.classList.add("sea-room-primary");
     enter.classList.add("sea-room-primary");
+    const roomBrowser = node(roomPanel, "section", "sea-room-browser");
+    const browserHeader = node(roomBrowser, "div", "sea-list-heading");
+    const browserTitle = node(browserHeader, "h3");
+    const refreshRoomsButton = button(browserHeader, "online-refresh-rooms");
+    const roomList = node(roomBrowser, "div", "sea-room-list");
     const joinRow = node(roomPanel, "div", "sea-actions sea-room-join");
     const label = node(joinRow, "label");
     const joinLabel = node(label, "span");
@@ -246,9 +275,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
     );
     const join = button(joinRow, "online-join");
     const joinDetails = node(roomPanel, "p");
-    const code = node(roomPanel, "output", "sea-room-code");
-    const roomDetails = node(roomPanel, "p");
-    const roomPlayers = node(roomPanel, "p", "sea-online-players");
+
     const status = node(roomPanel, "p", "sea-notice sea-room-status");
     status.setAttribute("role", "status");
     const resumeCard = node(panel, "section", "sea-resume-card");
@@ -317,6 +344,12 @@ WorkTimeApp.games.createOnlineLobby = function ({
       code,
       roomDetails,
       roomPlayers,
+      roomSummary,
+      roomBrowser,
+      browserTitle,
+      refreshRoomsButton,
+      roomList,
+      discovered: [],
       status,
       message: transfer.supported() ? "ConfigureDirectory" : "Unsupported",
     };
@@ -333,7 +366,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
           return;
         const button = event.target.closest("button[data-action]");
         if (button && !button.disabled)
-          void onlineAction(button.dataset.action);
+          void onlineAction(button.dataset.action, button.dataset.value);
       },
       { signal },
     );
@@ -452,6 +485,144 @@ WorkTimeApp.games.createOnlineLobby = function ({
     updateOnline();
   }
 
+  async function refreshRooms() {
+    if (
+      !online ||
+      onlineSession ||
+      !onlineDirectory ||
+      online.roomScan ||
+      disposed ||
+      signal.aborted
+    )
+      return;
+    const lobby = online,
+      entry = onlineDirectory,
+      token = {};
+    lobby.roomScan = token;
+    const current = () =>
+      online === lobby &&
+      onlineDirectory === entry &&
+      !onlineSession &&
+      !disposed &&
+      !signal.aborted &&
+      lobby.roomScan === token;
+    try {
+      const transport = WorkTimeApp.services.sharedFolderTransport.open(
+        entry.directory,
+        { guest: !!entry.address },
+      );
+      if (!(await transport.checkPermission())) return;
+      const rooms = await WorkTimeApp.services.gameOnlineSession.listRooms(
+        transport,
+        game,
+        current,
+      );
+      if (current()) lobby.discovered = rooms;
+    } catch {
+      if (current()) lobby.discovered = [];
+    } finally {
+      if (current()) {
+        lobby.roomScan = null;
+        updateOnline();
+      }
+    }
+  }
+
+  function updateRoomList() {
+    online.browserTitle.textContent = label("rooms");
+    online.refreshRoomsButton.textContent = label("refresh");
+    online.refreshRoomsButton.disabled = !!onlineBusy || !!online.roomScan;
+    const rooms = online.discovered;
+    const key = JSON.stringify([
+      rooms,
+      !!onlineBusy,
+      online.nickname,
+      online.joinPreview?.code,
+      label("rooms"),
+    ]);
+    if (key === online.roomListKey) return;
+    online.roomListKey = key;
+    online.roomList.replaceChildren();
+    if (!rooms.length) {
+      node(online.roomList, "p", "sea-room-empty").textContent = label("empty");
+      return;
+    }
+    for (const room of rooms) {
+      const row = node(online.roomList, "div", "sea-list-row");
+      const body = node(row, "div", "sea-list-body");
+      node(body, "strong").textContent = t("onlineCode", { code: room.code });
+      node(body, "span").textContent = label("roomHost", {
+        host: room.host,
+        count: room.count,
+        total: room.total,
+      });
+      const join = button(row, "online-select-room");
+      join.dataset.value = room.code;
+      join.textContent = room.available
+        ? t(
+            online.joinPreview?.code === room.code
+              ? "onlineConfirmJoin"
+              : "onlineJoin",
+          )
+        : label("unavailable");
+      join.disabled =
+        !room.available ||
+        !!onlineBusy ||
+        !online.nickname ||
+        room.host?.toLowerCase() === online.nickname?.toLowerCase();
+    }
+  }
+
+  function updatePlayers(snapshot) {
+    const names = snapshot?.view?.names ?? [];
+    const actors = snapshot?.view?.actors ?? [];
+    const total = snapshot?.room
+      ? (game.capacity?.(snapshot.room.config) ?? 2)
+      : 0;
+    const canKick =
+      waitingRoster() &&
+      snapshot.local?.seat === 0 &&
+      snapshot.status === "Connected" &&
+      !onlineBusy;
+    online.roomPlayers.hidden = !total;
+    const key = JSON.stringify([
+      names,
+      actors,
+      total,
+      canKick,
+      snapshot?.local?.actorId,
+      label("players"),
+    ]);
+    if (key === online.playerListKey) return;
+    online.playerListKey = key;
+    online.roomPlayers.replaceChildren();
+    if (!total) return;
+    const heading = node(online.roomPlayers, "h3");
+    heading.textContent = label("players", {
+      count: actors.filter(Boolean).length,
+      total,
+    });
+    for (let seat = 0; seat < total; seat++) {
+      const row = node(online.roomPlayers, "div", "sea-list-row");
+      const body = node(row, "div", "sea-list-body");
+      node(body, "strong").textContent = actors[seat]
+        ? playerText(seat, names[seat] || t("onlinePreviousUnnamed"))
+        : label("emptySeat");
+      if (actors[seat])
+        node(body, "span").textContent =
+          seat === 0 ? label("host") : label("guest");
+      if (canKick && seat !== 0 && actors[seat]) {
+        const kick = button(row, "online-kick");
+        kick.dataset.value = actors[seat];
+        kick.textContent = label("kick");
+        kick.setAttribute(
+          "aria-label",
+          label("kickPlayer", { name: names[seat] }),
+        );
+      }
+    }
+  }
+
   function updateOnline() {
     const snapshot = onlineSnapshot;
     const inRoom = !!onlineSession;
@@ -468,7 +639,11 @@ WorkTimeApp.games.createOnlineLobby = function ({
       !onlineDirectory ||
       (inRoom
         ? snapshot?.status !== "Permission"
-        : previous?.status !== "Permission");
+        : previous?.status !== "Permission" &&
+          !online.folderCards.some(
+            (card) =>
+              card.entry === onlineDirectory && card.status === "Permission",
+          ));
     online.create.hidden = inRoom || !onlineDirectory;
     online.resumeCard.hidden = inRoom || previous?.status !== "Ready";
     online.resume.hidden = online.resumeCard.hidden;
@@ -495,12 +670,20 @@ WorkTimeApp.games.createOnlineLobby = function ({
     online.enter.hidden = !phase() || online.entered;
     if (online.start) {
       online.start.hidden =
-        !inRoom || snapshot?.local?.seat !== 0 || !!snapshot?.view?.state.frame;
+        !inRoom ||
+        snapshot?.local?.seat !== 0 ||
+        (!waitingRoster() &&
+          (!game.hostStart || !!snapshot?.view?.state.frame));
       online.start.disabled = !canStart();
-      online.start.textContent = t("onlineStartGame");
+      online.start.textContent = waitingRoster()
+        ? label("start")
+        : t("onlineStartGame");
     }
     online.joinRow.hidden = online.diagnostics.hidden =
       inRoom || !onlineDirectory;
+    online.roomBrowser.hidden = inRoom || !onlineDirectory;
+    if (!online.roomBrowser.hidden) updateRoomList();
+    online.roomSummary.hidden = !inRoom;
     if (inRoom) online.diagnostics.open = false;
     online.diagnosticTitle.textContent = t("onlineDiagnostics");
     online.joinLabel.textContent = t("onlineRoomCode") + " ";
@@ -541,6 +724,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
           ["writeProbe", "readProbe", "sendProbe"].includes(name)) ||
         (name === "enter" &&
           online.rejoining &&
+          !game.continuous &&
           phase() !== "finished" &&
           !snapshot?.peerActive) ||
         (!online.nickname && (name === "create" || name === "join"));
@@ -564,11 +748,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
     online.roomDetails.hidden = !snapshot?.room || !snapshot.local;
     if (!online.roomDetails.hidden)
       online.roomDetails.textContent = roomText(snapshot);
-    const names = snapshot?.view?.names ?? [];
-    online.roomPlayers.hidden = !names.some(Boolean);
-    online.roomPlayers.textContent = names
-      .flatMap((name, seat) => (name ? [playerText(seat, name)] : []))
-      .join(" · ");
+    updatePlayers(snapshot);
     let message =
       !inRoom &&
       onlineDirectory &&
@@ -591,16 +771,29 @@ WorkTimeApp.games.createOnlineLobby = function ({
       snapshot?.status === "Connected"
     )
       message = snapshot.peerActive ? "BothPresent" : "WaitingForReturn";
-    const status = t(
-      "onlineStatus" +
-        (onlineBusy && online.probeMessage !== "Busy" ? "Busy" : message),
-      game.hostStart && message === "WaitingPlayer" && snapshot?.room
-        ? {
-            count: snapshot.view?.actors.length ?? 0,
-            total: snapshot.room.config.players,
-          }
-        : undefined,
-    );
+    const status =
+      message === "Kicked"
+        ? label("kicked")
+        : waitingRoster() &&
+            snapshot?.status === "Connected" &&
+            !onlineBusy &&
+            snapshot.view.actors.length ===
+              (game.capacity?.(snapshot.room.config) ?? 2)
+          ? label(
+              snapshot.local.seat === 0 ? "waitingHostAction" : "waitingHost",
+            )
+          : t(
+              "onlineStatus" +
+                (onlineBusy && online.probeMessage !== "Busy"
+                  ? "Busy"
+                  : message),
+              game.hostStart && message === "WaitingPlayer" && snapshot?.room
+                ? {
+                    count: snapshot.view?.actors.length ?? 0,
+                    total: snapshot.room.config.players,
+                  }
+                : undefined,
+            );
     if (online.status.textContent !== status)
       online.status.textContent = status;
   }
@@ -612,7 +805,10 @@ WorkTimeApp.games.createOnlineLobby = function ({
       onlineSnapshot?.status === "Connected" &&
       onlineSnapshot.local.seat === 0 &&
       !onlineSnapshot.local.pending &&
-      game.hostStart?.(onlineSnapshot.view) &&
+      (waitingRoster()
+        ? onlineSnapshot.view.actors.length ===
+          (game.capacity?.(onlineSnapshot.room.config) ?? 2)
+        : game.hostStart?.(onlineSnapshot.view)) &&
       onlineSnapshot.peerActive &&
       onlineSession.isPeerActive()
     );
@@ -622,7 +818,10 @@ WorkTimeApp.games.createOnlineLobby = function ({
     if (
       online.autoEnter &&
       phase() &&
-      (!online.rejoining || phase() === "finished" || onlineSnapshot.peerActive)
+      (!online.rejoining ||
+        game.continuous ||
+        phase() === "finished" ||
+        onlineSnapshot.peerActive)
     )
       enterOnlineGame();
   }
@@ -639,6 +838,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
       return;
     if (
       online.rejoining &&
+      !game.continuous &&
       phase() !== "finished" &&
       (!onlineSnapshot?.peerActive || !onlineSession.isPeerActive())
     ) {
@@ -651,10 +851,56 @@ WorkTimeApp.games.createOnlineLobby = function ({
     onEnter(phase() === "finished");
   }
 
-  async function onlineAction(action) {
+  function leaveRoom(message = "DirectoryReady") {
+    if (!onlineSession) return;
+    onlineSession.dispose();
+    online.autoEnter = false;
+    online.entered = false;
+    online.rejoining = false;
+    onlineSession = onlineSnapshot = onlineCode = null;
+    online.message = message;
+    online.joinPreview = null;
+    online.roomScan = null;
+    void refreshRooms();
+    onLeave();
+    if (!syncOnlineFolderSelection()) {
+      void refreshOnlineResume();
+      scheduleCleanup();
+    }
+    online.folderRow.querySelector(".sea-folder-radio:checked")?.focus();
+  }
+
+  async function onlineAction(action, value) {
+    if (action === "online-refresh-rooms") {
+      await refreshRooms();
+      return;
+    }
+    if (action === "online-kick") {
+      if (
+        !waitingRoster() ||
+        onlineSnapshot?.local?.seat !== 0 ||
+        onlineSnapshot.status !== "Connected"
+      )
+        return;
+      await onlineSession.submit({ type: "kick", actorId: value });
+      return;
+    }
+    if (action === "online-select-room") {
+      online.input.value = value;
+      if (online.joinPreview?.code !== value) online.joinPreview = null;
+      action = "online-join";
+    }
     if (action === "online-start") {
       if (!canStart()) return;
-      await onlineSession.submit({ type: "start" });
+      if (waitingRoster()) {
+        await onlineSession.submit({ type: "lobby-start" });
+        if (
+          game.hostStart &&
+          onlineSnapshot?.status === "Connected" &&
+          game.hostStart(onlineSnapshot.view)
+        )
+          await onlineSession.submit({ type: "start" });
+      } else await onlineSession.submit({ type: "start" });
       return;
     }
     if (action === "online-enter") {
@@ -662,20 +908,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
       return;
     }
     if (action === "online-leave") {
-      if (!onlineSession) return;
-      onlineSession.dispose();
-      online.autoEnter = false;
-      online.entered = false;
-      online.rejoining = false;
-      onlineSession = onlineSnapshot = onlineCode = null;
-      online.message = "DirectoryReady";
-      online.joinPreview = null;
-      onLeave();
-      if (!syncOnlineFolderSelection()) {
-        void refreshOnlineResume();
-        scheduleCleanup();
-      }
-      online.folderRow.querySelector(".sea-folder-radio:checked")?.focus();
+      leaveRoom();
       return;
     }
     if (onlineBusy || !onlineDirectory) return;
@@ -711,6 +944,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
           else {
             online.message = "DirectoryReady";
             await refreshOnlineResume();
+            void refreshRooms();
             scheduleCleanup();
           }
         }
@@ -815,6 +1049,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
         stopProbeWatch();
         online.rejoining = mode === "resume";
         online.autoEnter = !!game.hostStart;
+        online.roomScan = null;
         onlineSession = sessions.open({
           transport,
           store: onlineStore,
@@ -822,12 +1057,17 @@ WorkTimeApp.games.createOnlineLobby = function ({
           roomId,
           roomCode: code,
           mode,
+          managedLobby: true,
           config,
           nickname: online.nickname,
           onChange(snapshot) {
             if (online !== lobby) return;
             onlineSnapshot = snapshot;
             online.message = snapshot.status;
+            if (snapshot.status === "Kicked") {
+              leaveRoom("Kicked");
+              return;
+            }
             onSnapshot(snapshot);
             if (online === lobby) {
               updateOnline();
@@ -890,7 +1130,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
     async refresh() {
       if (disposed || !active()) return;
       if (onlineSession) await onlineSession.start();
-      else await refreshOnlineResume();
+      else await Promise.all([refreshOnlineResume(), refreshRooms()]);
     },
     stop() {
       stopProbeWatch();

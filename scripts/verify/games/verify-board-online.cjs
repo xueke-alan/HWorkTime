@@ -6,6 +6,9 @@ const vm = require("node:vm");
 const os = require("node:os");
 const { setTimeout: delay } = require("node:timers/promises");
 const { JSDOM } = require("jsdom");
+const {
+  historyDatabase,
+} = require("../../lib/rummikub-history-test-store.cjs");
 const { setupDouble } = require("../../lib/level-picker-view-double.cjs");
 const {
   diskDirectory,
@@ -146,7 +149,10 @@ function player(id, nickname, directory, deal) {
     queueMicrotask(() => a.onfinish?.());
     return a;
   };
+  const history = historyDatabase();
   const context = vm.createContext({
+    indexedDB: history.indexedDB,
+    IDBKeyRange: history.IDBKeyRange,
     WorkTimeApp: app,
     window,
     document,
@@ -164,6 +170,8 @@ function player(id, nickname, directory, deal) {
     structuredClone,
     setTimeout,
     clearTimeout,
+    setInterval,
+    clearInterval,
     queueMicrotask,
     performance,
     AbortController,
@@ -302,6 +310,7 @@ function player(id, nickname, directory, deal) {
           : container.querySelectorAll(games[id].cell)[p];
   return {
     G,
+    history: app.services.rummikubHistory,
     picker,
     instance,
     select,
@@ -365,7 +374,21 @@ function verifyProtocol(host, first) {
     parentId: null,
     payload: "Peer",
   };
+  if (room.managedLobby) join.slot = "join:" + join.actorId;
   const entries = [{ value: join }];
+  if (room.managedLobby)
+    entries.push({
+      value: {
+        roomId: room.roomId,
+        seat: 0,
+        type: "roster",
+        slot: "roster",
+        eventId: "d".repeat(32),
+        actorId: room.creator,
+        parentId: null,
+        payload: [join.actorId],
+      },
+    });
   const start = host.replay(entries);
   const action = { type: "move", move: first, head: null };
   assert.equal(protocol.command(room, start, { seat: 1 }, action), null);
@@ -461,7 +484,10 @@ async function verify(id, spec, directory, controls) {
     if (spec.field) host.picker.data.sections[0].fields[0].onChange(spec.field);
     host.control("create").click();
     await until(
-      () => host.status() === "onlineStatusWaitingPlayer",
+      () =>
+        host.snapshot()?.status === "Connected" &&
+        (host.room.managedLobby ||
+          host.status() === "onlineStatusWaitingPlayer"),
       id + " creation",
     );
     assert.equal(host.room.game, id);
@@ -473,6 +499,13 @@ async function verify(id, spec, directory, controls) {
       "join preview",
     );
     guest.control("join").click();
+    if (host.room.managedLobby) {
+      await until(
+        () => !host.control("start").disabled,
+        id + " host can lock roster",
+      );
+      host.control("start").click();
+    }
     await until(
       () => !guest.control("enter").hidden && !guest.control("enter").disabled,
       "join confirmed",
@@ -639,12 +672,25 @@ async function verifyPlanes(count, directory) {
     await Promise.all([...players, late].map((p) => p.lobby()));
     host.picker.data.sections[0].fields[0].onChange(count);
     host.control("create").click();
-    await until(() => host.status() === "waitingPlayers", "plane creation");
+    await until(
+      () =>
+        host.snapshot()?.status === "Connected" &&
+        (host.room.managedLobby || host.status() === "waitingPlayers"),
+      "plane creation",
+    );
     await Promise.all(guests.map(join));
     await until(
       () => guests.every((p) => p.snapshot()?.status === "Connected"),
       "plane claims",
     );
+    if (host.room.managedLobby) {
+      await until(
+        () => !host.control("start").disabled,
+        "host can lock plane roster",
+      );
+      host.control("start").click();
+      await until(() => host.snapshot()?.view?.locked, "plane roster locked");
+    }
     await host.sync();
     assert(host.snapshot().view.locked);
     await Promise.all(guests.map((p) => p.sync()));

@@ -24,13 +24,16 @@ WorkTimeApp.services.gameOnlineSession = (() => {
     if (!room || room.roomId !== roomId || !id(room.creator))
       throw error("Damaged");
     if (
-      ![1, 2, 3, protocol].includes(room.protocol) ||
+      ![1, 2, 3, protocol, 5].includes(room.protocol) ||
       room.game !== game.id ||
-      room.rules !== game.rules ||
+      (room.rules !== game.rules &&
+        !game.compatibleRules?.includes(room.rules)) ||
       !game.validConfig(room.config)
     )
       throw error("Version");
     if (room.protocol >= 2 && !validName(room.hostName)) throw error("Damaged");
+    if (room.protocol === 5 && room.managedLobby !== true)
+      throw error("Damaged");
     if (
       room.protocol >= 3 &&
       (!WorkTimeApp.services.sharedFolderTransport.roomCode(room.code) ||
@@ -39,6 +42,9 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       throw error("Damaged");
     return room;
   }
+
+  const managed = (room) => room.protocol === 5 && room.managedLobby === true;
+  const rosterMode = (room, game) => !!game.capacity || managed(room);
 
   function replay(room, entries, game, previous, modifiedAt) {
     const capacity = game.capacity?.(room.config) ?? 2;
@@ -55,8 +61,11 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         event.seat < 0 ||
         event.seat >= capacity ||
         typeof event.slot !== "string" ||
-        !(game.capacity
+        !(rosterMode(room, game)
           ? event.slot === "roster" ||
+            (managed(room) &&
+              event.slot === "kick:" + event.payload &&
+              id(event.payload)) ||
             event.slot === "join:" + event.actorId ||
             (event.slot !== "join" && game.validSlot(event.slot))
           : game.validSlot(event.slot)) ||
@@ -67,7 +76,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       }
       if (!slots.has(event.slot)) {
         slots.set(event.slot, []);
-        if (game.capacity && event.slot.startsWith("join:"))
+        if (rosterMode(room, game) && event.slot.startsWith("join:"))
           joins.push(event.slot);
       }
       slots.get(event.slot).push(event);
@@ -95,16 +104,35 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       (room.protocol === 1
         ? event.payload === null
         : validName(event.payload) && !sameName(room.hostName, event.payload));
-    let actors, names, locked;
+    let actors, names, locked, rejected;
     if (previous) {
-      ({ actors, names, locked } = previous);
-    } else if (game.capacity) {
+      ({ actors, names, locked, rejected } = previous);
+    } else if (rosterMode(room, game)) {
       // Concurrent guests write independent claims. Only the host commits the
       // final seating order, so later arrivals cannot renumber a running game.
       const claims = new Map();
       for (const slot of joins.sort()) {
         const event = take(slot, (e) => validJoin(e) && validName(e.payload));
         if (event) claims.set(event.actorId, event.payload);
+      }
+      const kicked = new Set();
+      if (managed(room)) {
+        for (const slot of [...slots.keys()]
+          .filter((slot) => slot.startsWith("kick:"))
+          .sort()) {
+          const actor = slot.slice(5);
+          if (!claims.has(actor)) continue;
+          const record = take(
+            slot,
+            (e) =>
+              e.seat === 0 &&
+              e.actorId === room.creator &&
+              e.type === "kick" &&
+              e.parentId === null &&
+              e.payload === actor,
+          );
+          if (record) kicked.add(actor);
+        }
       }
       const pending = slots.get("roster")?.[0]?.payload;
       // Files may be replicated in any order. Wait for missing claims.
@@ -131,10 +159,13 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         );
       locked = !!roster;
       const guests = roster ? roster.payload : [];
+      // The committed roster wins if a removal races with the host starting.
+      if (locked) for (const actor of guests) kicked.delete(actor);
+      rejected = [...kicked];
       if (!locked) {
         const seen = new Set();
         for (const [actor, name] of claims) {
-          if (seen.has(name.toLowerCase())) continue;
+          if (kicked.has(actor) || seen.has(name.toLowerCase())) continue;
           seen.add(name.toLowerCase());
           guests.push(actor);
           if (guests.length === capacity - 1) break;
@@ -153,11 +184,14 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       take,
       (event) => times?.get(event) ?? modifiedAt?.(event.eventId) ?? 0,
       previous?.state,
+      room,
     );
     return {
       actors,
       names,
-      ...(game.capacity ? { locked } : {}),
+      ...(rosterMode(room, game)
+        ? { locked, ...(managed(room) ? { rejected } : {}) }
+        : {}),
       state,
       accepted,
       conflict,
@@ -199,14 +233,22 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       if (
         view.conflict ||
         view.waiting ||
-        (game.capacity
+        (rosterMode(room, game)
           ? !view.actors.includes(local.actorId)
           : view.actors[local.seat] !== local.actorId) ||
         incomplete.some((eventId) => eventId !== local.pending?.eventId)
       )
         return "Unavailable";
+      await game.validateView?.(room, view);
       const finished = view.state.winner !== null;
-      if (finished && !includeFinished) return "Finished";
+      if (finished && !includeFinished) {
+        if (
+          game.recoverFinished &&
+          (await game.canResume(room, view.state, local))
+        )
+          await game.project(room, view, local);
+        return "Finished";
+      }
       if (local.pending) {
         const recorded = view.accepted.find(
           ({ eventId }) => eventId === local.pending.eventId,
@@ -228,6 +270,8 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         !(await game.canResume(room, view.state, local))
       )
         return "Unavailable";
+      if (finished && game.recoverFinished)
+        await game.project(room, view, local);
       return onReady(view, local);
     } catch (failure) {
       if (failure?.code === "Paused") return "Paused";
@@ -257,6 +301,53 @@ WorkTimeApp.services.gameOnlineSession = (() => {
     return typeof result === "string" ? { status: result } : result;
   }
 
+  async function listRooms(transport, game, current = () => true) {
+    const rooms = [];
+    for await (const roomId of transport.roomIds()) {
+      if (!current()) break;
+      try {
+        const room = await transport.readRoom(roomId);
+        if (room.game !== game.id || !room.code) continue;
+        validateRoom(roomId, room, game);
+        if ((await transport.resolveRoomCode(room.code)) !== roomId) continue;
+        const total = game.capacity?.(room.config) ?? 2;
+        const lifecycle = await transport.readLifecycle(roomId);
+        if (lifecycle === "finished") continue;
+        let count = total;
+        let available = false;
+        if (lifecycle !== "active") {
+          const { records, incomplete } = await transport.listRecords(roomId);
+          const view = replay(room, records, game);
+          if (
+            incomplete.length ||
+            view.conflict ||
+            view.waiting ||
+            view.state.winner !== null
+          )
+            continue;
+          count = view.actors.filter(Boolean).length;
+          available = !view.locked && count < total;
+        }
+        rooms.push({
+          roomId,
+          code: room.code,
+          host: room.hostName,
+          config: room.config,
+          count,
+          total,
+          available,
+        });
+      } catch (failure) {
+        if (failure.code === "Paused") throw failure;
+      }
+    }
+    return rooms.sort(
+      (a, b) =>
+        Number(b.available) - Number(a.available) ||
+        a.code.localeCompare(b.code),
+    );
+  }
+
   function cleanupRooms(transport, game, now, keepGoing) {
     return transport.cleanupRooms(
       (room, records) => {
@@ -269,6 +360,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       now,
       game.id,
       keepGoing,
+      game.obsoleteRules,
     );
   }
 
@@ -280,11 +372,54 @@ WorkTimeApp.services.gameOnlineSession = (() => {
     mode,
     config,
     roomCode,
+    managedLobby = false,
     nickname,
     onChange,
   }) {
     const name = normalizeNickname(nickname);
     const key = "room:" + roomId;
+    const queueKey = key + ":operations";
+    let queueCheck = true;
+    let queuedWork = false;
+    let queueLock = Promise.resolve();
+    function withQueueLock(callback) {
+      const operation = globalThis.navigator?.locks
+        ? navigator.locks.request(
+            "hworktime-operation-queue:" + roomId,
+            callback,
+          )
+        : queueLock.then(callback);
+      queueLock = operation.catch(() => {});
+      return operation;
+    }
+    async function stageOperation(move) {
+      ensureOpen();
+      try {
+        await withQueueLock(async () => {
+          const saved = await store.read(queueKey);
+          const queue = saved?.items?.length
+            ? saved
+            : { head: view.state.head, items: [] };
+          queue.items.push({ id: newId(), move });
+          await store.save(queueKey, queue);
+          queuedWork = true;
+        });
+      } catch {
+        lastError = "Storage";
+        publish(lastError);
+        return;
+      }
+      return run({ action: { type: "queued" } });
+    }
+    async function consumeOperation(intent, head) {
+      await withQueueLock(async () => {
+        const queue = await store.read(queueKey);
+        if (queue?.items?.[0]?.id !== intent.id) throw error("Conflict");
+        const items = queue.items.slice(1);
+        await store.save(queueKey, { head, items });
+        queuedWork = items.length > 0;
+      });
+    }
     let room;
     let local;
     let view;
@@ -316,6 +451,9 @@ WorkTimeApp.services.gameOnlineSession = (() => {
     let localRevision;
     let lastPublished;
     let observedPresence;
+    let lastEventAt = -Infinity;
+    let lastNoticeAt = -Infinity;
+    let chaseEvents = false;
     const metrics = {
       syncs: 0,
       listingScans: 0,
@@ -327,7 +465,10 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       longestSyncMs: 0,
     };
     const isPeerActive = () =>
-      running && !disposed && now() - peerSeenAt < 5000;
+      running &&
+      !disposed &&
+      now() - peerSeenAt <
+        (game.continuous && view?.state.frame ? 30000 : 5000);
 
     function publish(status) {
       if (running && !disposed) {
@@ -366,8 +507,9 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         return;
       }
       const timestamp = now();
-      const checkPeers = force || timestamp - lastPresenceCheckAt >= idlePollMs;
-      const pulseDue = recentDirty || timestamp - lastPulseAt >= idlePollMs;
+      const interval = game.continuous && view.state.frame ? 10000 : idlePollMs;
+      const checkPeers = force || timestamp - lastPresenceCheckAt >= interval;
+      const pulseDue = recentDirty || timestamp - lastPulseAt >= interval;
       if (!checkPeers && !pulseDue) return;
       try {
         if (pulseDue) {
@@ -462,11 +604,17 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       light,
       targets,
       verifyRoom,
+      foreground,
+      polling,
     } = {}) {
+      chaseEvents = false;
       const audit = forceAudit || !view;
       const namesOnly = light && !audit;
       const startAudit =
-        !audit && !auditQueue.length && now() - lastAudit >= auditMs;
+        !audit &&
+        !foreground &&
+        !auditQueue.length &&
+        now() - lastAudit >= (game.continuous ? 120000 : auditMs);
       if (!namesOnly || startAudit || verifyRoom) {
         const nextRoom = validateRoom(
           roomId,
@@ -482,17 +630,23 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         auditOffset = 0;
         lastAudit = now();
       }
+      const expected = view && game.expectedEvent?.(room, view.state);
       const direct =
         namesOnly &&
         Array.isArray(targets) &&
         !incomplete.length &&
-        now() - lastListing < discoveryMs;
+        (game.continuous || now() - lastListing < discoveryMs);
+      const directTargets =
+        direct && game.continuous && expected && targets.length
+          ? [expected]
+          : targets;
       const found = await transport.listRecords(
         roomId,
         recordsCache,
         audit || direct,
         namesOnly && !direct,
-        direct ? targets : null,
+        direct ? directTargets : null,
+        { optionalTargets: expected ? [expected] : [] },
       );
       if (!direct) {
         lastListing = now();
@@ -506,7 +660,13 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       incomplete = found.incomplete;
       let changed = found.changed;
       let replaced = found.replaced;
-      if (auditQueue.length && !incomplete.length && !verifyRoom) {
+      if (
+        auditQueue.length &&
+        !incomplete.length &&
+        !verifyRoom &&
+        !foreground &&
+        !found.changed
+      ) {
         // A small independent audit batch keeps historical file reads out of the
         // foreground path. Explicit sync and final results still audit all files.
         const size = Math.min(
@@ -541,6 +701,18 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         repairPending,
         replaced,
       );
+      if (game.continuous) {
+        chaseEvents =
+          !issue && direct && found.changed && !foreground && polling;
+        if (found.changed) {
+          lastEventAt = now();
+          if (!foreground && direct && targets.length > 1) {
+            for (const id of targets)
+              if (!recordsCache.has(id)) noticedIds.add(id);
+            pendingNotice ||= noticedIds.size > 0;
+          }
+        }
+      }
       if (
         !issue &&
         !audit &&
@@ -603,7 +775,8 @@ WorkTimeApp.services.gameOnlineSession = (() => {
             ({ value }) =>
               !acceptedSlots.has(value.slot) &&
               value.type !== "join" &&
-              value.type !== "roster",
+              value.type !== "roster" &&
+              value.type !== "kick",
           )
         ) {
           next = replay(
@@ -624,7 +797,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       const conflict =
         next.conflict ||
         changed.size ||
-        (!game.capacity &&
+        (!rosterMode(room, game) &&
           local.seat === 1 &&
           next.actors[1] &&
           next.actors[1] !== local.actorId);
@@ -645,8 +818,9 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         }
         return "Sync";
       }
+      await game.validateView?.(room, next);
       view = next;
-      const seat = game.capacity
+      const seat = rosterMode(room, game)
         ? next.actors.indexOf(local.actorId)
         : local.seat;
       const settled =
@@ -694,10 +868,15 @@ WorkTimeApp.services.gameOnlineSession = (() => {
 
     async function write(command, privateState = local.privateState) {
       ensureOpen();
+      if (
+        game.continuous &&
+        recordsCache.size >= (room.protocol >= 4 ? 65536 : 2048)
+      )
+        throw error("Damaged");
       const event = {
         ...command,
         roomId,
-        eventId: newId(),
+        eventId: game.eventId?.(room, command) ?? newId(),
         actorId: local.actorId,
         seat: local.seat,
       };
@@ -718,9 +897,15 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         view.accepted.find((event) => event.eventId === pending.eventId);
       if (!find()) {
         const previousWinner = view.state.winner;
-        const record = await transport.writeRecord(roomId, pending, fresh);
+        const quiet = game.quietEvent?.(pending) === true;
+        const record = await transport.writeRecord(
+          roomId,
+          pending,
+          fresh && !quiet,
+          !quiet,
+        );
         recordsCache.set(pending.eventId, record);
-        recentDirty = true;
+        if (!quiet) recentDirty = true;
         incomplete = incomplete.filter(
           (eventId) => eventId !== pending.eventId,
         );
@@ -750,9 +935,16 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         await transport.createRoom(roomId, {
           roomId,
           creator: local.actorId,
-          protocol: local.hostName ? (local.roomCode ? protocol : 2) : 1,
+          protocol: local.hostName
+            ? local.roomCode
+              ? local.managedLobby
+                ? 5
+                : protocol
+              : 2
+            : 1,
           ...(local.hostName ? { hostName: local.hostName } : {}),
           ...(local.roomCode ? { code: local.roomCode } : {}),
+          ...(local.managedLobby ? { managedLobby: true } : {}),
           game: game.id,
           rules: game.rules,
           config: local.createConfig,
@@ -762,6 +954,8 @@ WorkTimeApp.services.gameOnlineSession = (() => {
     }
 
     async function peerTargets() {
+      const expected = view && game.expectedEvent?.(room, view.state);
+      if (expected) return [expected];
       if (
         !view ||
         room.protocol < 3 ||
@@ -791,7 +985,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       observedPresence = undefined;
       if (!(await transport.checkPermission())) throw error("Permission");
       await transport.checkAvailable?.();
-      if (room?.protocol === 4 && local && store.readCurrent) {
+      if (room?.protocol >= 4 && local && store.readCurrent) {
         const result = await store.readCurrent(key, localRevision);
         localRevision = result.revision;
         if (Object.hasOwn(result, "record")) local = result.record;
@@ -812,6 +1006,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
           pending: null,
           privateState: null,
           createConfig: seat === 0 ? config : null,
+          ...(seat === 0 && managedLobby ? { managedLobby: true } : {}),
           hostName: seat === 0 ? name : null,
           roomCode: seat === 0 ? roomCode : null,
         });
@@ -822,27 +1017,95 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         hasConfirmedBaseline() &&
         local.roomSource === JSON.stringify(room);
       const targets =
-        light && warm && !action
-          ? notice !== undefined
-            ? notice
-            : await peerTargets()
+        warm && (light || (action && game.expectedEvent?.(room, view.state)))
+          ? notice !== undefined && !action
+            ? game.continuous && Array.isArray(notice)
+              ? notice.filter((id) => !recordsCache.has(id))
+              : notice
+            : game.continuous && !action && view.state.turn === local.seat
+              ? []
+              : await peerTargets()
           : null;
       const issue = await scan({
         repairPending: true,
         forceAudit: audit,
         light: (light || !!action) && warm,
         targets,
-        verifyRoom: !!action,
+        verifyRoom: !!action && !(game.continuous && warm && view.state.frame),
+        foreground: game.continuous && !!action,
+        polling: notice === undefined && !action,
       });
       if (issue) throw error(issue);
       if (local.pending) {
         await flush();
       }
+      let intent;
+      if (
+        game.continuous &&
+        view.state.frame &&
+        (queueCheck || queuedWork || action?.type === "queued")
+      ) {
+        const queue = await store.read(queueKey);
+        queueCheck = false;
+        queuedWork = !!queue?.items?.length;
+        intent = queue?.items?.[0];
+        if (intent) {
+          const recorded = view.accepted.find(
+            (event) =>
+              event.intentId === intent.id && event.actorId === local.actorId,
+          );
+          if (recorded) {
+            if (
+              !game.deferredOperation?.(recorded) ||
+              view.state.head !== recorded.parentId
+            ) {
+              await consumeOperation(
+                intent,
+                game.deferredOperation?.(recorded)
+                  ? view.state.head
+                  : recorded.eventId,
+              );
+            }
+            intent = undefined;
+          } else {
+            if (
+              queue.head !== view.state.head ||
+              view.state.turn !== local.seat
+            )
+              throw error("Conflict");
+            action = { type: "move", head: queue.head, move: intent.move };
+          }
+        }
+        if (action?.type === "queued") action = undefined;
+      }
       ensureOpen();
       let command;
       const full =
-        game.capacity && view.actors.length === game.capacity(room.config);
-      if (full && !view.locked && local.seat === 0) {
+        rosterMode(room, game) &&
+        view.actors.length === (game.capacity?.(room.config) ?? 2);
+      if (managed(room) && view.rejected?.includes(local.actorId))
+        throw error("Kicked");
+      if (
+        managed(room) &&
+        !view.locked &&
+        local.seat === 0 &&
+        action?.type === "kick" &&
+        view.actors.slice(1).includes(action.actorId)
+      ) {
+        command = {
+          event: {
+            slot: "kick:" + action.actorId,
+            type: "kick",
+            parentId: null,
+            payload: action.actorId,
+          },
+        };
+      } else if (
+        full &&
+        !view.locked &&
+        local.seat === 0 &&
+        (!managed(room) || action?.type === "lobby-start")
+      ) {
         command = {
           event: {
             slot: "roster",
@@ -852,14 +1115,17 @@ WorkTimeApp.services.gameOnlineSession = (() => {
           },
         };
       } else if (view.actors[local.seat] !== local.actorId) {
-        if (full) throw error("RoomFull");
-        if (game.capacity && view.names.some((other) => sameName(other, name)))
+        if (full || view.locked) throw error("RoomFull");
+        if (
+          rosterMode(room, game) &&
+          view.names.some((other) => sameName(other, name))
+        )
           throw error("NicknameTaken");
         if (local.seat !== 1) throw error("Conflict");
         if (room.protocol >= 2) checkJoinNickname(room, name);
         command = {
           event: {
-            slot: game.capacity ? "join:" + local.actorId : "join",
+            slot: rosterMode(room, game) ? "join:" + local.actorId : "join",
             type: "join",
             parentId: null,
             payload: room.protocol >= 2 ? name : null,
@@ -872,9 +1138,12 @@ WorkTimeApp.services.gameOnlineSession = (() => {
           : await game.automatic(room, view, local);
       }
       if (command) {
+        if (intent) command.event.intentId = intent.id;
         await write(command.event, command.privateState);
         if (view.locked) await game.project?.(room, view, local);
       }
+      if (intent && !game.deferredOperation?.(command?.event ?? {}))
+        await consumeOperation(intent, view.state.head);
       if (room.protocol >= 3) {
         const phase =
           view.state.winner !== null
@@ -906,15 +1175,35 @@ WorkTimeApp.services.gameOnlineSession = (() => {
     function wake(ids) {
       if (!running || disposed || (lastError && lastError !== "Sync")) return;
       if (ids === null || ids === undefined) fullNotice = true;
-      else for (const eventId of ids) noticedIds.add(eventId);
+      else {
+        for (const eventId of ids) {
+          const event =
+            local?.pending?.eventId === eventId
+              ? local.pending
+              : recordsCache.get(eventId)?.value;
+          if (event?.actorId === local?.actorId && game.quietEvent?.(event))
+            continue;
+          noticedIds.add(eventId);
+        }
+        if (!fullNotice && !noticedIds.size) return;
+        if (game.continuous) lastNoticeAt = now();
+      }
       pendingNotice = true;
       if (!busy) void run({ light: true });
     }
 
     function nextPoll() {
-      const interval = game.waitingForPeer?.(view, local?.seat)
-        ? waitingPollMs
-        : idlePollMs;
+      const waiting = game.waitingForPeer?.(view, local?.seat);
+      const interval =
+        game.continuous && view?.state.frame
+          ? waiting
+            ? now() - lastNoticeAt < 10000 || now() - lastEventAt > 5000
+              ? 500
+              : waitingPollMs
+            : 10000
+          : waiting
+            ? waitingPollMs
+            : idlePollMs;
       if (lastError === "Paused") return idlePollMs;
       if (!failures) return interval;
       // A creation notice can precede the writer closing the event file.
@@ -984,6 +1273,15 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         .finally(() => {
           busy = null;
           if (
+            game.continuous &&
+            view?.state.winner != null &&
+            !lastError &&
+            !queuedWork
+          ) {
+            stopNotifications();
+            return;
+          }
+          if (
             running &&
             !disposed &&
             ![
@@ -991,6 +1289,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
               "Version",
               "RoomMissing",
               "RoomFull",
+              "Kicked",
               "RoomRetired",
               "MissingLocal",
               "Storage",
@@ -1004,7 +1303,15 @@ WorkTimeApp.services.gameOnlineSession = (() => {
               pendingNotice = false;
               noticedIds.clear();
               fullNotice = false;
-              timer = setTimeout(() => run({ light: true }), nextPoll());
+              timer = setTimeout(
+                () => run({ light: true }),
+                !lastError &&
+                  ((queuedWork && view.state.turn === local.seat) ||
+                    chaseEvents ||
+                    game.automaticReady?.(room, view, local))
+                  ? 0
+                  : nextPoll(),
+              );
             }
           } else stopNotifications();
         });
@@ -1019,9 +1326,10 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         auditRemaining: auditQueue.length - auditOffset,
       }),
       start(audit = false) {
+        if (!running) queueCheck = true;
         if (!running && view) {
           transport.invalidateRoom?.(roomId);
-          audit ||= now() - lastAudit >= auditMs;
+          audit ||= now() - lastAudit >= (game.continuous ? 120000 : auditMs);
         }
         running = true;
         return run({ audit });
@@ -1037,6 +1345,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       },
       syncNow: () => run({ audit: true }),
       submit: (action) => run({ action }),
+      enqueue: stageOperation,
       dispose() {
         disposed = true;
         running = false;
@@ -1054,5 +1363,6 @@ WorkTimeApp.services.gameOnlineSession = (() => {
     checkResume,
     previousMatch,
     cleanupRooms,
+    listRooms,
   };
 })();

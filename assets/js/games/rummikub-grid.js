@@ -256,15 +256,28 @@ WorkTimeApp.games.rummikubGrid = (() => {
     return [fittedStart, fittedStart + size - 1];
   }
 
-  function geometry(width, height, slots, zoom = 1, rackTile) {
-    const baseWidth = Math.min(
-      Math.max(28, width / columns),
-      (rackTile?.width ?? Infinity) + boardTileGap,
-    );
-    const baseHeight = Math.min(
-      Math.ceil(baseWidth * 1.18),
-      (rackTile?.height ?? Infinity) + boardTileGap,
-    );
+  function geometry(
+    width,
+    height,
+    slots,
+    zoom = 1,
+    rackTile,
+    previous,
+    viewport,
+  ) {
+    // Keep the cell size chosen when this board was first opened.
+    const baseWidth =
+      previous?.baseWidth ??
+      Math.min(
+        Math.max(28, width / columns),
+        (rackTile?.width ?? Infinity) + boardTileGap,
+      );
+    const baseHeight =
+      previous?.baseHeight ??
+      Math.min(
+        Math.ceil(baseWidth * 1.18),
+        (rackTile?.height ?? Infinity) + boardTileGap,
+      );
     const cellWidth = baseWidth * zoom;
     const cellHeight = baseHeight * zoom;
     let firstColumn = Infinity;
@@ -279,7 +292,25 @@ WorkTimeApp.games.rummikubGrid = (() => {
       firstRow = Math.min(firstRow, row);
       lastRow = Math.max(lastRow, row);
     }
-    if (firstColumn === Infinity) {
+    // Expand the playable area without recentering or removing previously available cells.
+    if (previous) {
+      firstColumn = Math.min(
+        previous.firstColumn,
+        Math.max(minColumn, firstColumn - playablePadding),
+      );
+      lastColumn = Math.max(
+        previous.lastColumn,
+        Math.min(maxColumn, lastColumn + playablePadding),
+      );
+      firstRow = Math.min(
+        previous.firstRow,
+        Math.max(minRow, firstRow - playablePadding),
+      );
+      lastRow = Math.max(
+        previous.lastRow,
+        Math.min(maxRow, lastRow + playablePadding),
+      );
+    } else if (firstColumn === Infinity) {
       const starterRows = Math.max(
         minBoardRows,
         Math.ceil(height / baseHeight),
@@ -306,18 +337,27 @@ WorkTimeApp.games.rummikubGrid = (() => {
       );
     }
     const columnStart = firstColumn - horizontalPanPadding;
-    const columnEnd = lastColumn + horizontalPanPadding;
+    // Leave enough scrollable space to restore the viewport even after a resize.
+    const columnEnd = Math.max(
+      lastColumn + horizontalPanPadding,
+      previous?.columnEnd ?? -Infinity,
+      viewport ? Math.ceil(viewport.column + width / cellWidth) - 1 : -Infinity,
+    );
     const rowStart = firstRow - verticalPanPadding;
-    const rowEnd = lastRow + verticalPanPadding;
-    const offsetX = Math.max(
-      0,
-      (width - (columnEnd - columnStart + 1) * cellWidth) / 2,
+    const rowEnd = Math.max(
+      lastRow + verticalPanPadding,
+      previous?.rowEnd ?? -Infinity,
+      viewport ? Math.ceil(viewport.row + height / cellHeight) - 1 : -Infinity,
     );
-    const offsetY = Math.max(
-      0,
-      (height - (rowEnd - rowStart + 1) * cellHeight) / 2,
-    );
+    const offsetX =
+      previous?.offsetX ??
+      Math.max(0, (width - (columnEnd - columnStart + 1) * cellWidth) / 2);
+    const offsetY =
+      previous?.offsetY ??
+      Math.max(0, (height - (rowEnd - rowStart + 1) * cellHeight) / 2);
     return {
+      baseWidth,
+      baseHeight,
       cellWidth,
       cellHeight,
       tileWidth: cellWidth - boardTileGap,

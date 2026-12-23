@@ -353,10 +353,12 @@ async function verifyInterface(folder) {
     await directory.getDirectoryHandle(group, { create: true });
   const host = await player("Host", directory);
   const guest = await player("Guest", directory);
+  const removed = await player("Removed", directory);
   try {
     verifyRules(host.app);
     const hostGame = host.begin();
     guest.begin();
+    removed.begin();
     const seaId = "4".repeat(32);
     const transport = host.transfer.open(directory);
     const seaCode = await transport.reserveRoomCode(seaId);
@@ -389,6 +391,49 @@ async function verifyInterface(folder) {
     assert.equal(host.action("online-enter").hidden, true);
     const { room } = host.snapshot;
     assert.equal(room.config.forbidden, true);
+    removed.category("online");
+    await until(
+      () => removed.status() === "onlineStatusDirectoryReady",
+      "Third player selects host",
+    );
+    removed.action("online-refresh-rooms").click();
+    await until(
+      () =>
+        removed.select(
+          '[data-action="online-select-room"][data-value="' + room.code + '"]',
+        ),
+      "Host room discovered",
+    );
+    const roomButton = () =>
+      removed.select(
+        '[data-action="online-select-room"][data-value="' + room.code + '"]',
+      );
+    roomButton().click();
+    await until(
+      () => removed.action("online-join").textContent === "onlineConfirmJoin",
+      "Discovered room preview",
+    );
+    roomButton().click();
+    await until(
+      () => removed.snapshot?.status === "Connected",
+      "Third player joined",
+    );
+    await until(
+      () => host.select('[data-action="online-kick"]'),
+      "Host sees kick control",
+    );
+    assert.equal(removed.select('[data-action="online-kick"]'), null);
+    host.select('[data-action="online-kick"]').click();
+    await until(
+      () => removed.snapshot?.status === "Kicked",
+      "Removed player notified",
+    );
+    await until(() => !host.snapshot.view.actors[1], "Seat freed");
+    assert.equal(removed.action("online-enter").hidden, true);
+    assert.equal(removed.action("online-leave").hidden, true);
+    assert.equal(removed.select(".sea-room-browser").hidden, false);
+    assert.equal(removed.status(), "kicked");
+
     const aiDraft = {
       forbidden: false,
       difficulty: "normal",
@@ -439,6 +484,12 @@ async function verifyInterface(folder) {
       "Guest should claim white",
     );
     await host.sync();
+    await until(() => !host.action("online-start").disabled, "Host can start");
+    host.action("online-start").click();
+    await until(
+      () => host.snapshot.view.locked && guest.snapshot.view.locked,
+      "Roster locked",
+    );
     await until(
       () =>
         !host.action("online-enter").disabled &&
@@ -593,6 +644,7 @@ async function verifyInterface(folder) {
       assert.equal(p.local().matchHistory.length, 1);
     }
   } finally {
+    removed.dispose();
     host.dispose();
     guest.dispose();
   }

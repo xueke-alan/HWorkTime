@@ -493,6 +493,7 @@ async function prepareAssets({ check = false } = {}) {
       "date-picker",
       "agenda-entry",
       "editor",
+      "../services/rummikub-history",
       "../services/backup-cache",
       "../services/runtime-folder-text",
       "../services/runtime-folder",

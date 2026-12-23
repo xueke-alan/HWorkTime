@@ -154,6 +154,8 @@ WorkTimeApp.games.createBoardOnline = function ({
     restore,
     displayed,
     sending = false;
+  let queued = 0,
+    ending = false;
   const ready = () => !signal.aborted && !document.hidden && active();
   function phase() {
     if (snapshot?.status !== "Connected") return null;
@@ -168,6 +170,14 @@ WorkTimeApp.games.createBoardOnline = function ({
     return view.state.winner === null ? "battle" : "finished";
   }
   function canPlay() {
+    if (game.continuous && queued)
+      return (
+        ready() &&
+        !ending &&
+        displayed?.winner === null &&
+        displayed.turn === snapshot.local.seat &&
+        ["Busy", "Connected"].includes(snapshot.status)
+      );
     return (
       !!displayed &&
       ready() &&
@@ -221,8 +231,15 @@ WorkTimeApp.games.createBoardOnline = function ({
       const before = displayed;
       displayed = next.view.state;
       if (
-        displayed.path.length === before.path.length + 1 &&
-        next.view.accepted.at(-1).parentId === before.head
+        game.continuous &&
+        queued > 1 &&
+        displayed.turn === snapshot.local.seat
+      )
+        return;
+      if (
+        game.continuous ||
+        (displayed.path.length === before.path.length + 1 &&
+          next.view.accepted.at(-1).parentId === before.head)
       ) {
         onMove(displayed.path.at(-1), displayed.position);
       } else {
@@ -340,7 +357,7 @@ WorkTimeApp.games.createBoardOnline = function ({
         "onlineStatus" + (sending || pending ? "SendingMove" : lobby.message),
       );
     },
-    setup(data) {
+    setup(data, footerActions = []) {
       const categories = data.categories.map((category) =>
         !lobby || !category.run
           ? category
@@ -377,6 +394,15 @@ WorkTimeApp.games.createBoardOnline = function ({
                   fields: lobby.session ? [] : fields(),
                   content: lobby.panel,
                 },
+                ...(footerActions.length
+                  ? [
+                      {
+                        id: "online-footer",
+                        kind: "settings",
+                        actions: footerActions,
+                      },
+                    ]
+                  : []),
               ],
             }
           : {}),
@@ -393,6 +419,18 @@ WorkTimeApp.games.createBoardOnline = function ({
     async submit(move) {
       if (!canPlay()) return;
       const session = lobby.session;
+      if (game.continuous) {
+        queued++;
+        ending = ["play", "draw", "pass"].includes(move.type);
+        return session.enqueue(move).finally(() => {
+          queued--;
+          if (!queued) {
+            ending = false;
+            if (session === lobby?.session && displayed)
+              onMove(displayed.head, displayed.position);
+          }
+        });
+      }
       sending = true;
       render();
       try {

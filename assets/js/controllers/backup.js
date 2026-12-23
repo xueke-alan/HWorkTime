@@ -70,7 +70,15 @@ WorkTimeApp.ui.createBackupController = function (options) {
         Object.keys(value.games?.games || {}),
       );
       const games = WorkTimeApp.services.gameArchive.validate(value.games);
-      return { work, games, ranch };
+      if (value.rummikubHistory?.matches?.length)
+        await WorkTimeApp.games.prepareArchive(["game-rummikub"]);
+      const rummikubHistory =
+        value.rummikubHistory === undefined
+          ? undefined
+          : WorkTimeApp.services.rummikubHistory.validate(
+              value.rummikubHistory,
+            );
+      return { work, games, ranch, rummikubHistory };
     });
   function updateRecovery() {
     dialog.corrupt = model.loadCorrupt;
@@ -250,7 +258,7 @@ WorkTimeApp.ui.createBackupController = function (options) {
   function previewRestore(candidate, source) {
     if (disposed) return;
     restoreCandidate = candidate;
-    const { work: data, games, ranch } = candidate;
+    const { work: data, games, ranch, rummikubHistory } = candidate;
     pendingTheme = null;
     dialog.error = "";
     dialog.busy = false;
@@ -285,6 +293,14 @@ WorkTimeApp.ui.createBackupController = function (options) {
       " " +
       WorkTimeApp.i18n.t(
         ranch ? "backup.ranchIncluded" : "backup.ranchPreserved",
+      );
+    dialog.summary +=
+      " " +
+      WorkTimeApp.i18n.t(
+        rummikubHistory
+          ? "backup.rummikubHistoryIncluded"
+          : "backup.rummikubHistoryPreserved",
+        { count: rummikubHistory?.matches.length ?? 0 },
       );
     dialog.summary +=
       " " +
@@ -466,12 +482,24 @@ WorkTimeApp.ui.createBackupController = function (options) {
       if (!restoreCandidate || dialog.busy) return;
       const lifetime = generation,
         request = restoreRequest;
-      const { work: candidate, games, ranch } = restoreCandidate;
+      const {
+        work: candidate,
+        games,
+        ranch,
+        rummikubHistory,
+      } = restoreCandidate;
       const applyWork = () => application.restore(candidate);
+      const applyWithHistory = () =>
+        rummikubHistory
+          ? WorkTimeApp.services.rummikubHistory.merge(
+              rummikubHistory,
+              applyWork,
+            )
+          : applyWork();
       const apply = () =>
         ranch
-          ? WorkTimeApp.services.ranchBackup.replace(ranch, applyWork)
-          : applyWork();
+          ? WorkTimeApp.services.ranchBackup.replace(ranch, applyWithHistory)
+          : applyWithHistory();
       dialog.busy = true;
       let result;
       try {

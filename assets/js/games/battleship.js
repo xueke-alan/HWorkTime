@@ -269,7 +269,8 @@ WorkTimeApp.games.register({
         sendingShot === undefined &&
         online?.snapshot?.status === "Connected" &&
         match?.winner === null &&
-        match.ready.every(Boolean) &&
+        match.revealed.length === 2 &&
+        match.revealed.every(Boolean) &&
         !match.pending &&
         match.turn === online.snapshot.local.seat
       );
@@ -439,7 +440,9 @@ WorkTimeApp.games.register({
             ? "WaitingPlayer"
             : !match.ready[seat]
               ? "Place"
-              : !match.ready[1 - seat]
+              : !match.ready[1 - seat] ||
+                  !match.revealed[seat] ||
+                  !match.revealed[1 - seat]
                 ? "WaitingReady"
                 : match.winner !== null
                   ? verifyOnlineResult(snapshot.room, match)

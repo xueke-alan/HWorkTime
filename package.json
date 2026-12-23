@@ -1,6 +1,6 @@
 {
   "name": "hworktime",
-  "version": "5.0.1",
+  "version": "6.1.2",
   "private": true,
   "description": "HWorkTime on GitHub Pages",
   "scripts": {
@@ -106,6 +106,8 @@
     "uno:evaluate": "node scripts/uno/cli.cjs evaluate",
     "uno:export": "node scripts/uno/cli.cjs export",
     "check:rummikub": "node scripts/verify/games/check-declared-game.cjs game-rummikub",
+    "check:rummikub:online": "node scripts/verify/games/verify-rummikub-online.cjs",
+    "check:rummikub:history": "node scripts/verify/games/verify-rummikub-history.cjs",
     "check:level-picker:unit": "node scripts/verify/games/verify-level-picker-unit.cjs",
     "check:level-picker:integration": "node scripts/verify/games/verify-level-picker-integration.cjs && node scripts/verify/games/verify-game-setup.cjs",
     "check:level-picker:styles": "node scripts/verify/games/verify-level-picker-styles.cjs",

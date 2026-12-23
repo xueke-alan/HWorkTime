@@ -97,9 +97,18 @@ async function openRoom(peers, until, seats = peers.length) {
   fields()[0].onChange(peers.length);
   if (seats > peers.length) fields()[1].onChange(seats);
   host.control("create").click();
-  await until(() => host.status()?.startsWith("waitingPlayers"), "create room");
+  await until(
+    () =>
+      host.snapshot()?.status === "Connected" &&
+      (host.room.managedLobby || host.status()?.startsWith("waitingPlayers")),
+    "create room",
+  );
   if (host.protocol.hostStart) {
-    assert.equal(host.status(), "waitingPlayers 1 " + peers.length);
+    assert(
+      ["waitingHostAction", "waitingPlayers 1 " + peers.length].includes(
+        host.status(),
+      ),
+    );
     assert(host.control("start").disabled);
   }
   await Promise.all(
@@ -114,6 +123,14 @@ async function openRoom(peers, until, seats = peers.length) {
       await until(() => p.snapshot()?.status === "Connected", "joined");
     }),
   );
+  if (host.room.managedLobby && !host.protocol.hostStart) {
+    await until(() => !host.control("start").disabled, "host can lock roster");
+    host.control("start").click();
+    await until(
+      () => peers.every((p) => p.snapshot()?.view?.locked),
+      "locked roster",
+    );
+  }
 }
 
 // The second seat opens with two runs and splits one to go out on the next turn.
@@ -139,6 +156,20 @@ async function verifyRummikub(
   );
   const host = peers[0];
   try {
+    for (const p of peers)
+      assert(
+        p.picker.historyHost.querySelector('[data-action="rummikub-history"]'),
+      );
+    host.picker.historyHost
+      .querySelector('[data-action="rummikub-history"]')
+      .click();
+    await until(
+      () => host.select(".tm-history"),
+      "open match history from left column",
+    );
+    assert(host.picker.page.hidden);
+    host.select(".tm-history-header button").click();
+    assert(!host.picker.page.hidden);
     await openRoom(peers, until, seats);
     await until(() => !host.control("start").disabled, "room ready");
     host.control("start").click();
@@ -150,9 +181,48 @@ async function verifyRummikub(
       assert.equal(p.all(".tm-seat").length, seats);
       assert.equal(p.all(".tm-seat[data-mine=true]").length, 1);
       assert.equal(p.all(".tm-seat-opening").length, seats);
+      assert.equal((await p.history.list()).length, 0);
+      assert(!p.state().position.replayKey);
+      if (p.snapshot().local.seat > 0) {
+        assert(!p.snapshot().local.privateState.replayKey);
+        assert(!p.snapshot().local.privateState.deal);
+      }
+      assert(!p.state().deal);
     }
     const guest = peers.find((p) => p.snapshot().local.seat === 1);
+    if (count >= 3) {
+      const snapshot = guest.snapshot();
+      const foreign = structuredClone(snapshot.view);
+      delete foreign.state.position;
+      foreign.state.frame.payload.boxes[0] =
+        foreign.state.frame.payload.boxes[1];
+      await assert.rejects(
+        guest.protocol.project(guest.room, foreign, snapshot.local),
+      );
+      const premature = structuredClone(snapshot.view);
+      delete premature.state.position;
+      premature.state.frame.payload.ended = true;
+      await assert.rejects(
+        guest.protocol.project(guest.room, premature, snapshot.local),
+      );
+    }
     if (count !== 3) {
+      const tile = guest.state().position.hand[0];
+      const position = guest.G.rummikubGrid.slotForCell(0, 1);
+      controls.eventReads = controls.eventWrites = controls.eventScans = 0;
+      await guest.submit({ type: "edit", layout: [[position, tile]] });
+      await until(
+        () => peers.every((p) => p.state().position.draft.length === 1),
+        "shared placement",
+      );
+      assert.equal(controls.eventWrites, 2);
+      for (const peer of peers) {
+        assert.equal(
+          JSON.stringify(peer.state().position.draft),
+          JSON.stringify([[position, tile]]),
+        );
+        assert(peer.select("[data-staged=true]"));
+      }
       guest.select('[data-tm="draw"]').click();
       const nextHuman = 2 % count;
       await until(
@@ -173,10 +243,46 @@ async function verifyRummikub(
       const slot = guest.G.rummikubGrid.slotForCell(row, col);
       guest.select('[data-tm="cell"][data-slot="' + slot + '"]').click();
     }
-    click("hint");
+    place(hand.slice(1, 8), 0, 1);
     assert(guest.select("[data-staged=true]"));
+    await until(
+      () => peers.every((p) => p.select("[data-staged=true]")),
+      "shared hint",
+    );
+    click("reset");
+    await until(
+      () => peers.every((p) => !p.select("[data-staged=true]")),
+      "shared reset",
+    );
+    controls.eventReads = controls.eventWrites = controls.eventScans = 0;
+    place(hand.slice(1, 8), 0, 1);
+    await until(
+      () => peers.every((p) => p.all("[data-staged=true]").length === 7),
+      "shared placement",
+    );
+    assert.equal(
+      controls.eventWrites,
+      2,
+      "encrypted request and confirmed frame",
+    );
+    for (const p of peers)
+      assert.equal(
+        JSON.stringify(p.state().position.draft),
+        JSON.stringify(guest.state().position.draft),
+      );
+    const beforeRetry = guest.state().path.length;
+    controls.failNext = true;
     click("reset");
     place(hand.slice(1, 8), 0, 1);
+    await until(
+      () =>
+        peers.every(
+          (p) =>
+            p.state().path.length === beforeRetry + 2 &&
+            p.all("[data-staged=true]").length === 7,
+        ),
+      "ordered queued operations recover after an interrupted write",
+    );
     controls.permission = false;
     try {
       await guest.sync();
@@ -189,7 +295,7 @@ async function verifyRummikub(
     guest.instance.resume();
     await guest.sync();
     assert.equal(guest.all("[data-staged=true]").length, 7);
-    assert(!host.select("[data-staged=true]"));
+    assert.equal(host.all("[data-staged=true]").length, 7);
     place(hand.slice(8), 1, 0);
     click("play");
     await until(
@@ -206,7 +312,18 @@ async function verifyRummikub(
     }
     place(hand.slice(5, 8), 2, 0);
     place([hand[0]], 0, 0);
+    const disconnected = peers.find((p) => p.snapshot().local.seat === 2);
+    disconnected.instance.pause();
     click("play");
+    await until(
+      () =>
+        host.state().winner === "finished" &&
+        guest.state().winner === "finished",
+      "connected players settled",
+    );
+    assert.equal((await disconnected.history.list()).length, 0);
+    disconnected.instance.resume();
+    await disconnected.sync();
     await until(
       () => peers.every((p) => p.state().winner === "finished"),
       "settle",
@@ -217,6 +334,28 @@ async function verifyRummikub(
       assert.equal(p.all(".tm-seat-score").length, 3);
       assert(!p.select(".tm-seat-tiles, [data-tm=next-game]"));
       assert.deepEqual(p.saves, []);
+      const match = await p.history.get(p.room.roomId);
+      assert(match, "every player archives the completed match");
+      assert.equal(match.steps.length, 5);
+      assert.equal(match.steps[0].deal.hands.length, 3);
+      assert.equal(match.result.winners[0], 1);
+      if (p === guest) {
+        const snapshot = p.snapshot();
+        const damaged = structuredClone(snapshot.view);
+        delete damaged.state.historyStatus;
+        delete damaged.state.position;
+        const frame = damaged.accepted.find((event) => event.type === "frame");
+        const sealed = frame.payload.history;
+        frame.payload.history =
+          (sealed[0] === "A" ? "B" : "A") + sealed.slice(1);
+        await p.protocol.project(p.room, damaged, snapshot.local);
+        assert.equal(damaged.state.historyStatus, "waiting");
+      }
+      await p.sync();
+      assert.equal((await p.history.list()).length, 1);
+      await p.history.remove(p.room.roomId);
+      await p.sync();
+      assert.equal((await p.history.list()).length, 0);
     }
   } finally {
     peers.forEach((p) => p.dispose());
@@ -315,14 +454,19 @@ module.exports = async function ({ player, directory, until, copy, controls }) {
           pending,
         });
       assert.equal(resumable(local.privateState), true);
-      assert.equal(resumable({ ...local.privateState, publicKey: "" }), false);
-      assert.equal(resumable({ ...local.privateState, deal: null }), false);
-      const ahead = { ...local.privateState, index: view.state.path.length };
-      assert.equal(resumable(ahead), false);
-      assert.equal(
-        resumable(ahead, { type: "frame", parentId: view.state.head }),
-        true,
-      );
+      {
+        assert.equal(
+          resumable({ ...local.privateState, publicKey: "" }),
+          false,
+        );
+        assert.equal(resumable({ ...local.privateState, deal: null }), false);
+        const ahead = { ...local.privateState, index: view.state.path.length };
+        assert.equal(resumable(ahead), false);
+        assert.equal(
+          resumable(ahead, { type: "frame", parentId: view.state.head }),
+          true,
+        );
+      }
       assert.equal(host.replay([{ value: null }]).conflict, true);
       for (const [seat, p] of peers.entries()) {
         assert.equal(p.snapshot().local.seat, seat);
@@ -361,12 +505,24 @@ module.exports = async function ({ player, directory, until, copy, controls }) {
           await sync();
         assert(peers.every((p) => p.state().position.round === 0));
       }
-      const deal = () => host.snapshot().local.privateState.deal;
+      const deal = () =>
+        id === "rummikub"
+          ? host.snapshot().local.privateState.deal.deal
+          : host.snapshot().local.privateState.deal;
       const inspect = () => {
         for (const [seat, p] of peers.entries()) {
           assert.equal(p.state().head, host.state().head);
           assert.deepEqual(
-            copy(p.state().position),
+            copy(
+              id === "rummikub"
+                ? Object.fromEntries(
+                    Object.keys(rules.view(deal(), seat)).map((key) => [
+                      key,
+                      p.state().position[key],
+                    ]),
+                  )
+                : p.state().position,
+            ),
             copy(rules.view(deal(), seat)),
           );
           assert.deepEqual(p.saves, []);
@@ -376,7 +532,10 @@ module.exports = async function ({ player, directory, until, copy, controls }) {
             assert.deepEqual(Object.keys(event.payload).sort(), [
               "boxes",
               "ended",
+              ...(id === "rummikub" ? ["history"] : []),
             ]);
+            if (id === "rummikub")
+              assert.match(event.payload.history, /^[A-Za-z0-9+/]+=*$/);
             assert.equal(event.payload.boxes.length, count - 1);
             for (const value of event.payload.boxes)
               assert.match(value, /^[A-Za-z0-9+/]+=*$/);
@@ -405,7 +564,10 @@ module.exports = async function ({ player, directory, until, copy, controls }) {
           } else if (n === 1) playFromTable(id, actor, answer);
           else await actor.submit(answer);
         } else if (actor) {
-          const move = rules.bot(structuredClone(deal()));
+          const move =
+            id === "rummikub"
+              ? actor.G.rummikubRules.drawAction(pos)
+              : rules.bot(structuredClone(deal()));
           if (n === 0) playFromTable(id, actor, move);
           else await actor.submit(move);
         }

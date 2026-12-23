@@ -290,7 +290,7 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
       parent,
       name,
       value,
-      { replace = false, fresh = false } = {},
+      { replace = false, fresh = false, confirm = true } = {},
     ) {
       const body = JSON.stringify(value);
       const checksum = await digest(body);
@@ -317,6 +317,13 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
         await stream.abort().catch(() => {});
         throw failure;
       }
+      if (!confirm)
+        return {
+          value,
+          checksum,
+          size: new TextEncoder().encode(text).length,
+          modified: Date.now(),
+        };
       const written = await read(parent, name);
       if (written.checksum !== checksum) throw error("Conflict");
       return written;
@@ -407,7 +414,7 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
       }
       return {
         events: await parent.getDirectoryHandle("events"),
-        sharded: roomProtocols.get(roomId) === 4,
+        sharded: roomProtocols.get(roomId) >= 4,
       };
     }
 
@@ -484,7 +491,11 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
       audit = false,
       namesOnly = false,
       targets = null,
-      { maxDuration = Infinity, keepGoing = () => true } = {},
+      {
+        maxDuration = Infinity,
+        keepGoing = () => true,
+        optionalTargets = [],
+      } = {},
     ) {
       const parent = await roomDirectory(roomId);
       await ensureRoomOpen(parent);
@@ -539,7 +550,12 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
             throw failure;
           if (previous) changed = replaced = true;
           cache?.delete(eventId);
-          incomplete.push(eventId);
+          if (
+            failure.name !== "NotFoundError" ||
+            previous ||
+            !optionalTargets.includes(eventId)
+          )
+            incomplete.push(eventId);
         }
       }
       if (targets) {
@@ -552,8 +568,10 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
             );
           } catch (failure) {
             if (failure.name !== "NotFoundError") throw failure;
-            if (cache.delete(eventId)) changed = replaced = true;
-            incomplete.push(eventId);
+            const removed = cache.delete(eventId);
+            if (removed) changed = replaced = true;
+            if (removed || !optionalTargets.includes(eventId))
+              incomplete.push(eventId);
           }
         }
         const pending = [...new Set(targets)].filter(id);
@@ -683,8 +701,46 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
       return claims;
     }
 
-    async function cleanRoom(rooms, roomId, inspect, now, gameId, keepGoing) {
+    async function cleanRoom(
+      rooms,
+      roomId,
+      inspect,
+      now,
+      gameId,
+      keepGoing,
+      obsoleteRules,
+    ) {
       const parent = await rooms.getDirectoryHandle(roomId);
+      if (obsoleteRules?.length) {
+        const room = (await optionalRecord(parent, "room.json"))?.value;
+        if (
+          room?.roomId === roomId &&
+          room.game === gameId &&
+          obsoleteRules.includes(room.rules)
+        ) {
+          if (!keepGoing()) return;
+          await checkAvailable();
+          if (roomCode(room.code)) {
+            await write(
+              parent,
+              "retired.json",
+              { roomId, code: room.code, activity: now },
+              { replace: true },
+            );
+            try {
+              await releaseCode(roomId, room.code);
+            } catch (failure) {
+              if (failure.name !== "NotFoundError") throw failure;
+            }
+          }
+          if (!keepGoing()) return;
+          await checkAvailable();
+          await rooms.removeEntry(roomId, { recursive: true });
+          roomHandles.delete(roomId);
+          roomProtocols.delete(roomId);
+          return;
+        }
+      }
       const lifecycle = await optionalRecord(parent, "lifecycle.json");
       if (!lifecycle) return;
       const { code, phase } = lifecycle.value;
@@ -700,7 +756,7 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
         const room = (await read(parent, "room.json")).value;
         if (
           (gameId && room.game !== gameId) ||
-          ![3, 4].includes(room.protocol) ||
+          ![3, 4, 5].includes(room.protocol) ||
           room.roomId !== roomId ||
           room.code !== code
         )
@@ -750,7 +806,7 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
             const folder = await parent.getDirectoryHandle(group);
             for await (const name of folder.keys()) {
               if (!keepGoing()) return;
-              if (group === "events" && room.protocol === 4) {
+              if (group === "events" && room.protocol >= 4) {
                 if (!eventShard.test(name)) return;
                 const shard = await folder.getDirectoryHandle(name);
                 for await (const entry of shard.keys()) {
@@ -793,7 +849,7 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
       const room = (await read(parent, "room.json")).value;
       if (
         (gameId && room.game !== gameId) ||
-        ![3, 4].includes(room.protocol) ||
+        ![3, 4, 5].includes(room.protocol) ||
         room.roomId !== roomId ||
         room.code !== code
       )
@@ -869,6 +925,7 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
       now = Date.now(),
       gameId,
       keepGoing = () => true,
+      obsoleteRules,
     ) {
       await checkAvailable();
       let cursors = cleanupCursors.get(directory);
@@ -909,6 +966,7 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
                 now,
                 gameId,
                 keepGoing,
+                obsoleteRules,
               );
             } catch (failure) {
               if (failure.code === "Paused") throw failure;
@@ -929,6 +987,11 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
         roomHandles.delete(roomId);
         roomProtocols.delete(roomId);
       },
+      async *roomIds() {
+        await checkAvailable();
+        const rooms = await directory.getDirectoryHandle("rooms");
+        for await (const name of rooms.keys()) if (id(name)) yield name;
+      },
       reserveRoomCode,
       resolveRoomCode,
       setLifecycle,
@@ -939,7 +1002,7 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
         await write(parent, "room.json", room);
         roomProtocols.set(roomId, room.protocol);
         if (
-          [3, 4].includes(room.protocol) &&
+          [3, 4, 5].includes(room.protocol) &&
           roomCode(room.code) &&
           !(await optionalFile(parent, "lifecycle.json"))
         )
@@ -956,10 +1019,17 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
         roomProtocols.set(roomId, room.protocol);
         return room;
       },
+      async readLifecycle(roomId) {
+        const parent = await roomDirectory(roomId);
+        const lifecycle = await optionalRecord(parent, "lifecycle.json");
+        return lifecycle?.value.roomId === roomId
+          ? lifecycle.value.phase
+          : null;
+      },
       listRecords,
       watchRecords,
       watchProbe,
-      async writeRecord(roomId, record, fresh = false) {
+      async writeRecord(roomId, record, fresh = false, confirm = true) {
         if (!id(record.eventId)) throw error("Damaged");
         const parent = await roomDirectory(roomId);
         await ensureRoomOpen(parent);
@@ -973,7 +1043,10 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
           await checkAvailable();
           events = await eventDirectory(layout, record.eventId, true);
         }
-        return write(events, record.eventId + ".json", record, { fresh });
+        return write(events, record.eventId + ".json", record, {
+          fresh,
+          confirm,
+        });
       },
       async writePresence(roomId, actorId, recent = []) {
         if (!id(actorId)) throw error("Damaged");

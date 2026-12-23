@@ -1438,6 +1438,9 @@
       "assets/js/games/board-online.js",
       "assets/js/games/table-rules.js",
       "assets/js/games/table-online.js",
+      "assets/js/services/rummikub-history.js",
+      "assets/js/games/rummikub-online.js",
+      "assets/js/games/rummikub-history-view.js",
       "assets/js/games/table-room.js"
     ],
     "style": "assets/css/rummikub.css",

@@ -659,6 +659,8 @@ test("the rack keeps staged positions and re-sorts on confirmed plays and draws"
         "previewPlacement",
         "clearBoardPan",
         "commit",
+        "invalidBoardTiles",
+        "positionBoardTile",
         "renderBoard",
         "fitRack",
         "sortRack",
@@ -940,6 +942,67 @@ test("board tiles fit the viewport and never outgrow the rack tiles", () => {
     assert.ok(narrow.tileWidth < rack.width);
     assert.ok(narrow.tileHeight < rack.height);
   }
+});
+
+test("the live board expands around a stationary viewport at the chosen zoom", () => {
+  const initial = grid.geometry(650, 480, []);
+  const viewport = { column: 2.25, row: 3.5 };
+  const edge = grid.slotForCell(initial.firstRow - 1, initial.firstColumn - 1);
+  const right = grid.slotForCell(initial.lastRow + 1, initial.lastColumn + 1);
+  const expanded = grid.geometry(
+    650,
+    480,
+    [edge, right],
+    1,
+    null,
+    initial,
+    viewport,
+  );
+  assert.ok(expanded.firstColumn < initial.firstColumn);
+  assert.ok(expanded.firstRow < initial.firstRow);
+  assert.ok(expanded.lastColumn > initial.lastColumn);
+  assert.ok(expanded.lastRow > initial.lastRow);
+  const screenPosition = (board, row, column) => {
+    const scrollLeft =
+      board.offsetX + (viewport.column - board.columnStart) * board.cellWidth;
+    const scrollTop =
+      board.offsetY + (viewport.row - board.rowStart) * board.cellHeight;
+    assert.ok(scrollLeft >= 0 && scrollTop >= 0);
+    return [
+      board.offsetX +
+        (column - board.columnStart) * board.cellWidth -
+        scrollLeft,
+      board.offsetY + (row - board.rowStart) * board.cellHeight - scrollTop,
+    ];
+  };
+  assert.deepEqual(
+    screenPosition(expanded, 4, 5),
+    screenPosition(initial, 4, 5),
+  );
+  const resized = grid.geometry(
+    900,
+    640,
+    [],
+    1,
+    { width: 40, height: 50 },
+    expanded,
+    viewport,
+  );
+  assert.equal(resized.cellWidth, initial.cellWidth);
+  assert.equal(resized.cellHeight, initial.cellHeight);
+  assert.equal(resized.firstColumn, expanded.firstColumn);
+  assert.equal(resized.lastRow, expanded.lastRow);
+  assert.deepEqual(
+    screenPosition(resized, 4, 5),
+    screenPosition(initial, 4, 5),
+  );
+  assert.ok(resized.columnEnd + 1 >= viewport.column + 900 / resized.cellWidth);
+  assert.ok(resized.rowEnd + 1 >= viewport.row + 640 / resized.cellHeight);
+  const zoomed = grid.geometry(900, 640, [], 0.8, null, resized, viewport);
+  assert.equal(zoomed.cellWidth, initial.cellWidth * 0.8);
+  const next = grid.geometry(900, 640, [right], 0.8, null, zoomed, viewport);
+  assert.equal(next.cellWidth, zoomed.cellWidth);
+  assert.equal(next.cellHeight, zoomed.cellHeight);
 });
 
 test("wheel zoom clamps both ends and keeps the same slot under the pointer", () => {
@@ -1744,7 +1807,82 @@ test("computer plays move one board tile at a time before starting the next turn
   assert.deepEqual(rendered.at(-1).cells, new Map(game.committedCells));
 });
 
+test("computer placement preserves the viewport and stationary tile elements", () => {
+  const stationaryId = blue(1);
+  const movingId = blue(2);
+  const cards = new Map();
+  const createCard = (id) => {
+    const card = {
+      dataset: { tileId: String(id) },
+      style: {},
+      remove: () => cards.delete(id),
+    };
+    cards.set(id, card);
+    return card;
+  };
+  const stationary = createCard(stationaryId);
+  const moving = createCard(movingId);
+  const hint = {};
+  const count = {};
+  const canvas = {
+    querySelector: () => moving,
+    querySelectorAll: () => [...cards.values()],
+  };
+  const rows = { querySelector: () => hint };
+  const game = vm.createContext({
+    rules,
+    grid,
+    computerPlay: {
+      seat: 1,
+      handCount: 1,
+      faces: {},
+      cells: new Map([
+        [0, stationaryId],
+        [1, movingId],
+      ]),
+      steps: [{ id: movingId, from: 1, to: 2 }],
+      index: 0,
+    },
+    timer: null,
+    boardView: { canvas, rows, geometry: grid.geometry(650, 240, [0, 1, 2]) },
+    body: { querySelector: () => count },
+    flightLayer: {},
+    blocked: () => false,
+    revealSlot() {
+      assert.fail("Computer placement moved the viewport");
+    },
+    captureTiles() {},
+    clearFlights() {},
+    render() {
+      assert.fail("Computer placement rebuilt the table");
+    },
+    tile: (_, id) => createCard(id),
+    t: (_, { count }) => String(count),
+    setTimeout() {},
+  });
+  loadControllerFunctions(game, [
+    "playComputerStep",
+    "positionBoardTile",
+    "invalidBoardTiles",
+  ]);
+  game.playComputerStep();
+  assert.equal(cards.get(stationaryId), stationary);
+  assert.equal(cards.get(movingId).dataset.boardSlot, 2);
+  assert.equal(game.boardView.rows, rows);
+  assert.equal(hint.hidden, true);
+  assert.equal(count.textContent, "1");
+});
+
 test("tile flights keep rack styling and animate only the current computer placement", () => {
+  const css = read("assets/css/rummikub.css");
+  assert.doesNotMatch(
+    css,
+    /\.tm-in-flight:focus-visible\s*\{[^}]*opacity:\s*1/,
+  );
+  assert.match(
+    css,
+    /button\.tm-tile\.tm-flying-tile\s*\{[^}]*transition:\s*none/,
+  );
   const old = red(8);
   const left = run(red, 9, 10, 11);
   const right = run(blue, 1, 2, 3);
@@ -1758,6 +1896,9 @@ test("tile flights keep rack styling and animate only the current computer place
   const hidden = new Set();
   const tiles = grid.ordered(committedCells).map(([slot, id]) => ({
     dataset: { tileId: String(id) },
+    getAttribute(name) {
+      return this[name] ?? null;
+    },
     rect: rect(slot * 50),
     classList: {
       add: () => hidden.add(id),
@@ -1771,8 +1912,19 @@ test("tile flights keep rack styling and animate only the current computer place
         style: {},
         remove() {},
         animate(keyframes, options) {
-          const animation = {};
-          played.push({ id, options, animation, classes, style: this.style });
+          const animation = {
+            cancel() {
+              this.cancelled = true;
+            },
+          };
+          played.push({
+            id,
+            options,
+            animation,
+            classes,
+            style: this.style,
+            keyframes,
+          });
           return animation;
         },
       };
@@ -1785,7 +1937,7 @@ test("tile flights keep rack styling and animate only the current computer place
     flightLayer: { append() {} },
     visibleRect: (tile) => tile.rect,
   });
-  loadControllerFunctions(game, ["flyTiles"]);
+  loadControllerFunctions(game, ["flyTiles", "removeFlight"]);
   game.flyTiles(
     {
       tiles: new Map([[String(old), { rect: rect(100) }]]),
@@ -1800,6 +1952,74 @@ test("tile flights keep rack styling and animate only the current computer place
   assert.deepEqual(hidden, new Set([old]));
   played[0].animation.onfinish();
   assert.equal(hidden.size, 0);
+
+  // A changed viewport rectangle is not a move for a stationary board tile.
+  played.length = 0;
+  const stationary = tiles.find((tile) => tile.dataset.tileId === String(old));
+  stationary.dataset.boardSlot = "0";
+  game.flyTiles(
+    {
+      tiles: new Map([
+        [String(old), { rect: rect(100), slot: "0", pressed: false }],
+      ]),
+    },
+    { type: "position" },
+  );
+  assert.equal(played.length, 0);
+  stationary["aria-pressed"] = "true";
+  game.flyTiles(
+    {
+      tiles: new Map([
+        [String(old), { rect: rect(100), slot: "0", pressed: false }],
+      ]),
+    },
+    { type: "select" },
+  );
+  assert.equal(played.length, 1);
+  // Re-rendering an unchanged destination keeps the running animation.
+  const originalFlight = game.flights.get(String(old));
+  const replacement = { ...stationary };
+  tiles[tiles.indexOf(stationary)] = replacement;
+  game.flyTiles(
+    {
+      tiles: new Map([
+        [
+          String(old),
+          { rect: rect(65), slot: "0", pressed: true, flying: true },
+        ],
+      ]),
+    },
+    { type: "position" },
+  );
+  assert.equal(game.flights.get(String(old)), originalFlight);
+  assert.equal(originalFlight.destination, replacement);
+  assert.equal(played.length, 1);
+  // A fast second move starts from the currently visible position.
+  replacement.rect = rect(200);
+  replacement.dataset.boardSlot = "4";
+  game.flyTiles(
+    {
+      tiles: new Map([
+        [
+          String(old),
+          { rect: rect(65), slot: "0", pressed: true, flying: true },
+        ],
+      ]),
+    },
+    { type: "position" },
+  );
+  assert.equal(originalFlight.animation.cancelled, true);
+  assert.equal(
+    played[1].keyframes[0].transform,
+    "translate(-135px, 0px) scale(1, 1)",
+  );
+  originalFlight.animation.onfinish();
+  assert.equal(hidden.has(old), true);
+  played[1].animation.onfinish();
+  assert.equal(hidden.has(old), false);
+  replacement.rect = rect(0);
+  delete replacement["aria-pressed"];
+  delete replacement.dataset.boardSlot;
 
   played.length = 0;
   game.flyTiles(

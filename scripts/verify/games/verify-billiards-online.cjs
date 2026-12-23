@@ -416,6 +416,12 @@ async function verifyMatch(folder) {
     guest.action("online-join").click();
     await until(() => guest.snapshot?.status === "Connected", "Guest joins");
     await host.sync();
+    await until(() => !host.action("online-start").disabled, "Host can start");
+    host.action("online-start").click();
+    await until(
+      () => host.snapshot.view.locked && guest.snapshot.view.locked,
+      "Roster locked",
+    );
     await until(
       () => [host, guest].every((p) => !p.action("online-enter").disabled),
       "Both sessions can enter",

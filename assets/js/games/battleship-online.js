@@ -5,7 +5,7 @@ WorkTimeApp.games.battleshipOnline = (() => {
   const { digest, newId, id, error } =
     WorkTimeApp.services.sharedFolderTransport;
   const config = { size: 10, rule: "single" };
-  const rules = 1;
+  const rules = 2;
   const game = "battleship";
 
   function event(slot, type, payload, parentId = null) {
@@ -52,6 +52,17 @@ WorkTimeApp.games.battleshipOnline = (() => {
           : null,
       );
     if (!match.ready.every(Boolean)) return match;
+    if (!previous)
+      match.revealed = [0, 1].map((seat) =>
+        take(
+          "fleet:" + seat,
+          (record) =>
+            accepts(record, seat, "fleet") &&
+            id(record.payload?.salt) &&
+            R.validFleet(record.payload.fleet, size),
+        ),
+      );
+    if (!match.revealed.every(Boolean)) return match;
     for (
       let number = match.history.length + 1;
       number <= 2 * size * size;
@@ -59,45 +70,32 @@ WorkTimeApp.games.battleshipOnline = (() => {
     ) {
       const shooter = match.turn;
       const chart = match.charts[shooter];
-      const shot =
-        match.pending ??
-        take(
-          "shot:" + number,
-          (record) =>
-            accepts(record, shooter, "shot", match.head) &&
-            Number.isInteger(record.payload) &&
-            chart.marks[record.payload] === "water",
-        );
+      if (match.winner !== null) break;
+      const shot = take(
+        "shot:" + number,
+        (record) =>
+          accepts(record, shooter, "shot", match.head) &&
+          record.eventId === shotId(record, number) &&
+          Number.isInteger(record.payload) &&
+          chart.marks[record.payload] === "water",
+      );
       if (!shot) break;
       const cell = shot.payload;
-      match.pending = shot;
-      const result = take(
-        "result:" + number,
-        (record) =>
-          accepts(record, 1 - shooter, "shot-result", shot.eventId) &&
-          R.validShotResult(chart, size, cell, record.payload),
+      const result = R.resolveShot(
+        chart,
+        match.revealed[1 - shooter].payload.fleet,
+        cell,
       );
-      if (!result) break;
-      R.applyShot(chart, size, cell, result.payload);
-      if (result.payload.result === "sunk")
-        match.sunk[shooter][result.payload.index] = result.payload.cells;
-      match.pending = null;
-      match.head = result.eventId;
-      match.history.push({ shooter, cell, result: result.payload });
+      R.applyShot(chart, size, cell, result);
+      if (result.result === "sunk")
+        match.sunk[shooter][result.index] = result.cells;
+      match.head = shot.eventId;
+      match.history.push({ shooter, cell, result });
       if (chart.sunk.every(Boolean)) {
         match.winner = shooter;
-        match.revealed = [0, 1].map((seat) =>
-          take(
-            "reveal:" + seat,
-            (record) =>
-              accepts(record, seat, "reveal", match.head) &&
-              id(record.payload?.salt) &&
-              R.validFleet(record.payload.fleet, size),
-          ),
-        );
         break;
       }
-      if (rule === "single" || result.payload.result === "miss")
+      if (rule === "single" || result.result === "miss")
         match.turn = 1 - shooter;
     }
     return match;
@@ -169,7 +167,8 @@ WorkTimeApp.games.battleshipOnline = (() => {
     if (
       action.type === "shot" &&
       action.head === state.head &&
-      state.ready.every(Boolean) &&
+      state.revealed.length === 2 &&
+      state.revealed.every(Boolean) &&
       state.turn === seat &&
       state.winner === null &&
       !state.pending &&
@@ -201,40 +200,53 @@ WorkTimeApp.games.battleshipOnline = (() => {
     );
   }
 
+  async function validateView(room, view) {
+    for (const [seat, record] of view.state.revealed.entries()) {
+      if (
+        record &&
+        (await commitment(room, seat, record.payload)) !==
+          view.state.ready[seat]?.payload
+      )
+        throw error("Conflict");
+    }
+  }
+
   async function automatic(room, { state }, local) {
     const { seat, privateState } = local;
-    const hasFleet = await hasMatchingFleet(room, state, local);
-    if (state.winner !== null) {
-      if (hasFleet && !state.revealed[seat])
-        return {
-          event: event("reveal:" + seat, "reveal", privateState, state.head),
-        };
-      return null;
-    }
-    if (state.ready[seat] && !hasFleet) throw error("MissingLocal");
-    if (state.pending && state.pending.seat !== seat) {
-      const result = R.resolveShot(
-        state.charts[1 - seat],
-        privateState.fleet,
-        state.pending.payload,
-      );
-      return {
-        event: event(
-          "result:" + (state.history.length + 1),
-          "shot-result",
-          result,
-          state.pending.eventId,
-        ),
-      };
-    }
+    if (state.ready[seat] && !(await hasMatchingFleet(room, state, local)))
+      throw error("MissingLocal");
+    if (state.ready.every(Boolean) && !state.revealed[seat])
+      return { event: event("fleet:" + seat, "fleet", privateState) };
     return null;
   }
+  const shotId = (room, number) =>
+    room.roomId.slice(0, 28) + number.toString(16).padStart(4, "0");
 
   return {
     id: game,
     config,
     rules,
-    incremental: (state) => state.ready.every(Boolean) && state.winner === null,
+    obsoleteRules: [1],
+    incremental: (state) =>
+      state.revealed.length === 2 &&
+      state.revealed.every(Boolean) &&
+      state.winner === null,
+    validateView,
+    eventId: (room, command) =>
+      command.type === "shot"
+        ? shotId(room, Number(command.slot.slice(5)))
+        : newId(),
+    expectedEvent: (room, state) =>
+      state.revealed.length === 2 &&
+      state.revealed.every(Boolean) &&
+      state.winner === null
+        ? shotId(room, state.history.length + 1)
+        : null,
+    quietEvent: (event) => event.type === "shot",
+    previousProgress: (state) => ({
+      shots: state.history.length,
+      started: state.revealed.length === 2 && state.revealed.every(Boolean),
+    }),
     replay,
     command,
     automatic,
@@ -243,16 +255,15 @@ WorkTimeApp.games.battleshipOnline = (() => {
     verify,
     waitingForPeer(view, seat) {
       if (!view?.actors[1]) return false;
-      const { winner, ready, revealed, pending, turn } = view.state;
-      if (winner !== null) return !revealed[1 - seat];
+      const { winner, ready, revealed, turn } = view.state;
+      if (winner !== null) return false;
       if (!ready.every(Boolean)) return !!ready[seat] && !ready[1 - seat];
-      return pending ? pending.seat === seat : turn !== seat;
+      if (!revealed[seat] || !revealed[1 - seat]) return true;
+      return turn !== seat;
     },
     validConfig: (value) =>
       R.boards.has(value?.size) && ["single", "streak"].includes(value.rule),
     validSlot: (slot) =>
-      /^(?:join|(?:ready|reveal):[01]|(?:shot|result):[1-9]\d{0,2})$/.test(
-        slot,
-      ),
+      /^(?:join|(?:ready|fleet):[01]|shot:[1-9]\d{0,2})$/.test(slot),
   };
 })();

@@ -59,11 +59,11 @@
       "대상 호스트: {name}",
     ],
     onlineHelp: [
-      "两位玩家选择同一共享目录。对局结束时会公开双方布阵，用于验证胜负。",
-      "兩位玩家選擇同一共享目錄。對局結束時會公開雙方布陣以驗證勝負。",
-      "Both players select the same shared folder. Fleets are revealed at the end to verify the result.",
-      "両者が同じ共有フォルダーを選択します。対戦後に配置を公開し、結果を検証します。",
-      "두 플레이어가 같은 공유 폴더를 선택합니다. 경기 종료 후 함대 배치를 공개해 결과를 검증합니다.",
+      "两位玩家选择同一共享目录。确认布阵后，双方舰队布局将保存在共享目录中；游戏界面隐藏敌方未发现的舰船。",
+      "兩位玩家選擇同一共享目錄。確認布陣後，雙方艦隊佈局將儲存在共享目錄中；遊戲介面隱藏敵方未發現的艦船。",
+      "Both players select the same shared folder. Confirmed fleets are stored in it; undiscovered enemy ships are hidden in the game interface.",
+      "両者が同じ共有フォルダーを選択します。確定した艦隊配置は共有フォルダーに保存され、未発見の敵艦は画面に表示されません。",
+      "두 플레이어가 같은 공유 폴더를 선택합니다. 확정한 함대 배치는 공유 폴더에 저장되며 발견하지 못한 적 함대는 화면에 표시되지 않습니다.",
     ],
     onlineAuthorize: [
       "重新授权",

@@ -19,7 +19,7 @@ WorkTimeApp.games.register({
 
     // Online state is the private seat view, never the dealer's complete game.
     let state = room?.position ?? null;
-    let committedCells = room ? grid.arrange(state.board) : new Map();
+    let committedCells = room ? new Map(state.layout) : new Map();
     let savedDraft;
     let savedChoice;
     let rackLayout = null;
@@ -60,6 +60,7 @@ WorkTimeApp.games.register({
     let boardColumn = 0;
     let boardRow = 0;
     let boardZoom = 1;
+    let boardGeometry = null;
     let boardView = null;
     const selected = new Set();
     let handSort = rackLayout?.mode ?? "runs";
@@ -268,6 +269,15 @@ WorkTimeApp.games.register({
       }
     }
 
+    function submitDraft(type = "edit") {
+      const faces = plays()[draft.choice]?.faces ?? null;
+      void room.online.submit({
+        type,
+        layout: grid.ordered(draft.cells),
+        faces,
+      });
+    }
+
     function commit(action) {
       if (room) {
         if (!editable()) return false;
@@ -397,9 +407,25 @@ WorkTimeApp.games.register({
         faces[id] = state.faces[id];
       computerPlay.index++;
 
-      if (boardView?.geometry) revealSlot(to);
       const duration = steps.length > 10 ? 250 : 400;
-      render(undefined, { type: "computer-step", seat, id, duration });
+      const move = { type: "computer-step", seat, id, duration };
+      if (boardView?.geometry) {
+        const before = captureTiles(move);
+        const { canvas, rows } = boardView;
+        canvas.querySelector(`[data-tile-id="${id}"]`)?.remove();
+        const card = tile(canvas, id, null);
+        positionBoardTile(card, to);
+        const invalid = invalidBoardTiles(cells);
+        for (const card of canvas.querySelectorAll("[data-tile-id]"))
+          card.dataset.invalid = String(
+            invalid.has(Number(card.dataset.tileId)),
+          );
+        rows.querySelector(".tm-board-hint").hidden = cells.size > 0;
+        body.querySelector(
+          `[data-seat="${seat}"] .tm-seat-details > span`,
+        ).textContent = t("tileCount", { count: computerPlay.handCount });
+        if (typeof flightLayer.animate === "function") flyTiles(before, move);
+      } else render(undefined, move);
       timer = setTimeout(playComputerStep, duration + 70);
     }
 
@@ -595,13 +621,17 @@ WorkTimeApp.games.register({
       });
     }
 
+    function removeFlight(id) {
+      const flight = flights.get(id);
+      if (!flight) return;
+      flights.delete(id);
+      flight.animation.cancel();
+      flight.ghost.remove();
+      flight.destination?.classList.remove("tm-in-flight");
+    }
+
     function clearFlights() {
-      for (const animation of flights.values()) animation.cancel();
-      if (flights.size)
-        for (const tile of body.querySelectorAll(".tm-in-flight"))
-          tile.classList.remove("tm-in-flight");
-      flights.clear();
-      flightLayer.replaceChildren();
+      for (const id of flights.keys()) removeFlight(id);
     }
 
     function visibleRect(tile, allowBoardEdge = false) {
@@ -636,11 +666,16 @@ WorkTimeApp.games.register({
       for (const tile of body.querySelectorAll("[data-tile-id]")) {
         const id = tile.dataset.tileId;
         if (move?.type === "computer-step" && Number(id) !== move.id) continue;
-        const flying = flights.get(id)?.effect?.target;
+        const flying = flights.get(id)?.ghost;
         const rect =
           flying?.getBoundingClientRect() ??
           visibleRect(tile, move?.type === "computer-step");
-        tiles.set(id, { rect });
+        tiles.set(id, {
+          rect,
+          slot: tile.dataset.boardSlot,
+          pressed: tile.getAttribute("aria-pressed") === "true",
+          flying: Boolean(flying),
+        });
       }
       const stock = body.querySelector(".tm-stock-back");
       return {
@@ -664,17 +699,40 @@ WorkTimeApp.games.register({
           height: tile.height * 0.55,
         };
 
+      const sameRect = (a, b) =>
+        a &&
+        b &&
+        Math.max(
+          Math.abs(a.left - b.left),
+          Math.abs(a.top - b.top),
+          Math.abs(a.width - b.width),
+          Math.abs(a.height - b.height),
+        ) < 0.5;
+
       function fly(id, face, destination, from, to) {
+        const previousFlight = flights.get(id);
+        const appearance = [
+          face.tagName,
+          face.getAttribute("aria-pressed"),
+          face.getAttribute("aria-label"),
+          face.dataset.staged,
+          face.dataset.invalid,
+        ].join("|");
         if (
-          !from ||
-          !to ||
-          Math.max(
-            Math.abs(from.left - to.left),
-            Math.abs(from.top - to.top),
-            Math.abs(from.width - to.width),
-          ) < 2
-        )
+          previousFlight &&
+          destination &&
+          previousFlight.surface.left === surface.left &&
+          previousFlight.surface.top === surface.top &&
+          sameRect(previousFlight.to, to) &&
+          previousFlight.appearance === appearance
+        ) {
+          previousFlight.destination?.classList.remove("tm-in-flight");
+          previousFlight.destination = destination;
+          destination.classList.add("tm-in-flight");
           return;
+        }
+        removeFlight(id);
+        if (!from || !to || sameRect(from, to)) return;
         const ghost = face.cloneNode(true);
         ghost.disabled = false;
         ghost.classList.remove("tm-in-flight");
@@ -709,21 +767,39 @@ WorkTimeApp.games.register({
             fill: "both",
           },
         );
-        flights.set(id, animation);
+        const flight = {
+          animation,
+          ghost,
+          destination,
+          to,
+          surface,
+          appearance,
+        };
+        flights.set(id, flight);
         animation.onfinish = () => {
-          if (flights.get(id) !== animation) return;
-          flights.delete(id);
-          ghost.remove();
-          destination?.classList.remove("tm-in-flight");
+          if (flights.get(id) === flight) removeFlight(id);
         };
       }
 
+      const rendered = new Set();
       for (const tile of body.querySelectorAll("[data-tile-id]")) {
         const id = tile.dataset.tileId;
         if (move?.type === "computer-step" && Number(id) !== move.id) continue;
+        rendered.add(id);
         const to = visibleRect(tile);
-        if (!to) continue;
+        if (!to) {
+          removeFlight(id);
+          continue;
+        }
         const previous = before.tiles.get(id);
+        if (move?.type === "resize" && !previous?.flying) continue;
+        if (
+          tile.dataset.boardSlot !== undefined &&
+          previous?.slot === tile.dataset.boardSlot &&
+          previous.pressed === (tile.getAttribute("aria-pressed") === "true") &&
+          !previous.flying
+        )
+          continue;
         const from = previous
           ? previous.rect
           : move?.type === "play" || move?.type === "computer-step"
@@ -733,6 +809,9 @@ WorkTimeApp.games.register({
               : null;
         fly(id, tile, tile, from, to);
       }
+      if (move?.type !== "computer-step")
+        for (const id of flights.keys())
+          if (id !== "stock" && !rendered.has(id)) removeFlight(id);
       if (move?.type === "draw" && move.seat > 0 && before.stockRect) {
         fly(
           "stock",
@@ -818,6 +897,21 @@ WorkTimeApp.games.register({
       ).classList.add("tm-primary");
     }
 
+    function invalidBoardTiles(cells) {
+      return new Set(
+        grid
+          .groups(cells)
+          .filter((group) => !rules.groupKind(group))
+          .flat(),
+      );
+    }
+
+    function positionBoardTile(card, slot) {
+      const { rowStart, columnStart } = boardView.geometry;
+      card.dataset.boardSlot = slot;
+      card.style.gridArea = `${grid.rowOf(slot) - rowStart + 1} / ${grid.columnOf(slot) - columnStart + 1}`;
+    }
+
     function renderBoard() {
       const { rows, geometry } = boardView;
       const cells = computerPlay?.cells ?? draft.cells;
@@ -832,13 +926,10 @@ WorkTimeApp.games.register({
       const canvas = node("div", "tm-board-grid", rows);
       boardView.canvas = canvas;
       sizeBoard();
-      const invalid = new Set(
-        grid
-          .groups(cells)
-          .filter((group) => !rules.groupKind(group))
-          .flat(),
+      const invalid = invalidBoardTiles(cells);
+      const hand = new Set(
+        room ? state.staged.concat(state.hand) : state.hands[0],
       );
-      const hand = new Set(state.hand ?? state.hands[0]);
       const active = !!editable();
       const placing = active && selected.size > 0;
       let tabStop;
@@ -882,7 +973,7 @@ WorkTimeApp.games.register({
               id,
               active && !draft.locked.has(id) ? "select" : null,
             );
-            card.style.gridArea = cell.style.gridArea;
+            positionBoardTile(card, slot);
             card.dataset.invalid = String(invalid.has(id));
             if (hand.has(id)) {
               card.dataset.staged = "true";
@@ -980,7 +1071,7 @@ WorkTimeApp.games.register({
       );
     }
 
-    function fitBoard(focusTile) {
+    function fitBoard() {
       if (!boardView) return;
       fitRack();
       const { rows } = boardView;
@@ -996,14 +1087,15 @@ WorkTimeApp.games.register({
       if (!card) sample.remove();
       boardView.referenceTileWidth =
         body.querySelector(".tm-stock-back").offsetWidth || 60;
-      rememberBoard();
       clearPlacementPreview();
-      boardView.geometry = grid.geometry(
+      boardGeometry = boardView.geometry = grid.geometry(
         rows.clientWidth,
         rows.clientHeight,
         computerPlay?.slots ?? draft.cells.keys(),
         boardZoom,
         boardView.rackTile,
+        boardGeometry,
+        { column: boardColumn, row: boardRow },
       );
       const { cellWidth, cellHeight, columnStart, rowStart, offsetX, offsetY } =
         boardView.geometry;
@@ -1011,11 +1103,6 @@ WorkTimeApp.games.register({
       renderBoard();
       rows.scrollLeft = offsetX + (boardColumn - columnStart) * cellWidth;
       rows.scrollTop = offsetY + (boardRow - rowStart) * cellHeight;
-      const focusedSlot =
-        focusTile === undefined
-          ? undefined
-          : grid.slotFor(draft.cells, Number(focusTile));
-      if (focusedSlot !== undefined) revealSlot(focusedSlot);
     }
 
     function renderRack(layout, active) {
@@ -1194,7 +1281,9 @@ WorkTimeApp.games.register({
           computerPlay?.faces ??
           (options.length === 1
             ? options[0].faces
-            : (options[draft.choice]?.faces ?? state.faces)),
+            : (options[draft.choice]?.faces ??
+              (room ? state.draftFaces : null) ??
+              state.faces)),
       };
 
       const rail = node("aside", "tm-rail", layout);
@@ -1224,7 +1313,6 @@ WorkTimeApp.games.register({
       }
       if (active && canReturnSelection())
         button(controls, "return", t("returnTile"));
-      if (room) button(controls, "hint", i18n.t("games.table.hint"), !active);
       if (options.length > 1) {
         const label = node("label", "tm-joker-choice", controls);
         node("span", "game-sr-only", label, t("chooseJoker"));
@@ -1255,7 +1343,7 @@ WorkTimeApp.games.register({
       if (signal.aborted) return;
       rememberBoard();
       const before =
-        (move || (!computerPlay && flights.size)) &&
+        (move || flights.size) &&
         root.dataset.view === "table" &&
         !setup &&
         !paused &&
@@ -1263,7 +1351,7 @@ WorkTimeApp.games.register({
         typeof flightLayer.animate === "function"
           ? captureTiles(move)
           : null;
-      clearFlights();
+      if (!before) clearFlights();
       clearBoardInteraction();
       const focused = root.contains(document.activeElement)
         ? document.activeElement
@@ -1334,9 +1422,7 @@ WorkTimeApp.games.register({
       progress.hidden = setup;
       if (room) {
         roundNumber.hidden = true;
-        gameNumber.textContent = draft.notice
-          ? t(draft.notice, { count: 1 })
-          : t("online");
+        gameNumber.textContent = t("online");
       } else if (!setup) {
         roundNumber.hidden = state.rounds === 1;
         roundNumber.textContent = t("roundNumber", {
@@ -1349,13 +1435,20 @@ WorkTimeApp.games.register({
         });
       }
       renderClock();
-      const warning = saveWarning
-        ? t("saveWarning")
-        : timeoutDraw !== null && !setup
-          ? t("timedOut", { count: timeoutDraw })
-          : degraded && !setup
-            ? t("degraded")
-            : "";
+      const warning =
+        state?.historyStatus === "capacity"
+          ? t("historyError")
+          : state?.historyStatus === "waiting"
+            ? t("historyWaiting")
+            : state?.historyStatus === "legacy"
+              ? t("historyLegacy")
+              : saveWarning
+                ? t("saveWarning")
+                : timeoutDraw !== null && !setup
+                  ? t("timedOut", { count: timeoutDraw })
+                  : degraded && !setup
+                    ? t("degraded")
+                    : "";
       if (message.textContent !== warning) message.textContent = warning;
       message.hidden = !warning;
       switches.replaceChildren();
@@ -1386,7 +1479,7 @@ WorkTimeApp.games.register({
           ).classList.add("tm-primary");
         } else renderTable(result, standings, matchEnded);
       }
-      fitBoard(focusTile ?? (focus === "select" ? value : undefined));
+      fitBoard();
       scrollRegions.forEach((selector, index) => {
         const region = body.querySelector(selector);
         if (region && move?.type !== "sort" && !move?.sortRack)
@@ -1395,7 +1488,7 @@ WorkTimeApp.games.register({
       if (focusTile !== undefined) {
         body
           .querySelector(`[data-tm="select"][data-value="${focusTile}"]`)
-          ?.focus();
+          ?.focus({ preventScroll: true });
       } else if (focus) {
         const controls = [...root.querySelectorAll("[data-tm]")].filter(
           (el) => !el.disabled && !el.closest("[hidden]"),
@@ -1454,11 +1547,11 @@ WorkTimeApp.games.register({
           ([slot, tile]) => committedCells.get(slot) !== tile,
         );
       draft.choice = null;
-      draft.notice = null;
       const focusTile = selected.values().next().value;
       selected.clear();
       save();
       render(focusTile, { type: "position" });
+      if (room) submitDraft();
       return true;
     }
 
@@ -1530,12 +1623,19 @@ WorkTimeApp.games.register({
         const rect = rows.getBoundingClientRect();
         const x = event.clientX - rect.left;
         const y = Math.max(0, event.clientY - rect.top);
+        rememberBoard();
         const updated = grid.geometry(
           rows.clientWidth,
           rows.clientHeight,
           draft.cells.keys(),
           next,
           boardView.rackTile,
+          boardGeometry,
+          {
+            column:
+              boardColumn + (x / geometry.cellWidth) * (1 - boardZoom / next),
+            row: boardRow + (y / geometry.cellHeight) * (1 - boardZoom / next),
+          },
         );
         const left =
           updated.offsetX +
@@ -1554,7 +1654,7 @@ WorkTimeApp.games.register({
             updated.cellHeight,
           );
         boardZoom = next;
-        boardView.geometry = updated;
+        boardGeometry = boardView.geometry = updated;
         sizeBoard();
         rows.scrollLeft = left;
         rows.scrollTop = top;
@@ -1716,6 +1816,7 @@ WorkTimeApp.games.register({
       ({ target }) => {
         if (target.dataset.tm === "joker-choice" && editable()) {
           draft.choice = target.value === "" ? null : Number(target.value);
+          if (room) submitDraft("joker");
           save();
           render();
           return;
@@ -1793,20 +1894,6 @@ WorkTimeApp.games.register({
           return;
         }
         if (!editable()) return;
-        if (action === "hint" && room) {
-          const hint = ai.fallback(state);
-          if (hint.type === "play") {
-            makeDraft(grid.arrange(hint.board, committedCells));
-            draft.choice = plays().findIndex(({ faces }) =>
-              Object.entries(hint.faces).every(
-                ([id, face]) => faces[id] === face,
-              ),
-            );
-            if (draft.choice < 0) draft.choice = null;
-          } else draft.notice = hint.type;
-          render(undefined, { type: "position" });
-          return;
-        }
         if (action === "play") {
           const options = plays();
           const choice =
@@ -1830,6 +1917,7 @@ WorkTimeApp.games.register({
           makeDraft();
           save();
           render(undefined, { type: "reset" });
+          if (room) submitDraft("reset");
         }
       },
       { signal },
@@ -1843,6 +1931,8 @@ WorkTimeApp.games.register({
       boardColumn = 0;
       boardRow = 0;
       boardZoom = 1;
+      boardGeometry = null;
+      boardView = null;
       committedCells = new Map();
       rackLayout = null;
       rackSortPending = false;
@@ -1862,7 +1952,7 @@ WorkTimeApp.games.register({
       { signal },
     );
 
-    if (state) makeDraft(savedDraft, savedChoice);
+    if (state) makeDraft(room ? new Map(state.draft) : savedDraft, savedChoice);
     window.addEventListener("pagehide", suspend, { signal });
     window.addEventListener(
       "pageshow",
@@ -1881,30 +1971,42 @@ WorkTimeApp.games.register({
         receive(next) {
           const seat = state.turn;
           const drawn = next.deckCount < state.deckCount;
-          const played = !grid.matches(next.board, committedCells);
-          if (played) {
-            committedCells = grid.matches(next.board, draft.cells)
-              ? new Map(draft.cells)
-              : grid.arrange(next.board, committedCells);
-          }
+          const played =
+            next.operation === "play" ||
+            (next.operation === "bot" &&
+              !grid.matches(next.board, committedCells));
+          committedCells = new Map(next.layout);
           if (next.hand.length !== state.hand.length) rackLayout = null;
           state = next;
-          makeDraft();
+          makeDraft(new Map(next.draft));
+          if (next.draftFaces) {
+            const choice = plays().findIndex(
+              ({ faces }) =>
+                JSON.stringify(faces) === JSON.stringify(next.draftFaces),
+            );
+            if (choice >= 0) draft.choice = choice;
+          }
           render(undefined, {
-            type: drawn ? "draw" : played ? "play" : "pass",
+            type: drawn
+              ? "draw"
+              : played
+                ? "play"
+                : next.operation === "pass"
+                  ? "pass"
+                  : "position",
             seat,
           });
         },
       }),
       resize({ height }) {
+        rememberBoard();
+        const move = { type: "resize" };
+        const before = flights.size ? captureTiles(move) : null;
         clearBoardInteraction();
         if (height > 0)
           root.style.setProperty("--tm-play-height", `${height}px`);
-        if (computerPlay) render();
-        else {
-          clearFlights();
-          fitBoard();
-        }
+        fitBoard();
+        if (before) flyTiles(before, move);
       },
       pause() {
         shellPaused = true;

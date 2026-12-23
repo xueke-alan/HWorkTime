@@ -109,6 +109,8 @@ function diskDirectory(folder, controls) {
                 throw new Error("Simulated disconnect");
               }
               await fs.writeFile(file, content);
+              if (eventFolder)
+                controls.eventWrites = (controls.eventWrites ?? 0) + 1;
               if (controls.fileTime)
                 await fs.utimes(
                   file,

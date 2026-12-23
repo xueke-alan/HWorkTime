@@ -1279,7 +1279,7 @@ async function verifyInterface(runtime, remote, fleet, controls) {
     await until(
       () =>
         status() === "onlineStatusWaitingPlayer" &&
-        !action("online-enter").hidden,
+        action("online-enter").hidden,
     );
     const { lastRoom: savedRoom, lastRoomCode: savedCode } = ownFolder();
     assert.match(savedCode, /^[2-9A-HJ-NP-Z]{3}$/);
@@ -1292,35 +1292,8 @@ async function verifyInterface(runtime, remote, fleet, controls) {
     );
     assert.equal(container.querySelector(".sea-room-join input").maxLength, 3);
     assert.equal(container.querySelector(".sea-play").hidden, true);
-    action("online-enter").click();
-    assert.equal(setupPage().hidden, true);
-    assert.equal(status(), "onlineStatusWaitingPlayer");
-    assert.equal(waterColor("deploy"), "blue");
-    assert.equal(
-      container.querySelectorAll(".sea-deploy [data-cell]").length,
-      100,
-    );
-    action("ready").click();
-    await until(
-      () => !action("ready") && !!container.querySelector(".sea-target"),
-    );
-    assert.equal(waterColor("own"), "blue");
-    assert.equal(waterColor("target"), "green");
-    assert.deepEqual(scoreNames(), ["Captain", "onlineOpponent"]);
-    assert.equal(
-      container.querySelectorAll(".sea-target [data-cell]").length,
-      0,
-    );
-    action("setup").click();
-    assert.equal(setupPage().hidden, false);
-    assert.equal(container.querySelector(".sea-play").hidden, true);
-    assert.equal(
-      container.querySelector(".sea-online output").textContent,
-      "onlineCode" + savedCode,
-    );
-    action("resume").click();
-    assert.equal(setupPage().hidden, true);
-    action("setup").click();
+    assert.equal(action("online-start").disabled, true);
+    assert.equal(action("online-enter").hidden, true);
     action("online-leave").click();
     assert.equal(document.activeElement, ownRadio);
     await until(() => !action("online-resume").hidden);
@@ -1363,19 +1336,38 @@ async function verifyInterface(runtime, remote, fleet, controls) {
     await settings.setOwnPaused(false);
     await until(() => guestSnapshot.status === "Connected");
     assert.ok(!guestSnapshot.view.state.ready[1]);
-    await guest.submit({ type: "ready", fleet });
-    await until(() => status() === "onlineStatusBothPresent");
+    hidden = false;
+    game.resume();
+    document.dispatchEvent(new dom.window.Event("visibilitychange"));
+    await until(() => !action("online-start").disabled);
     assert.match(
       container.querySelector(".sea-online-players").textContent,
       /Captain.*Sailor/,
     );
-    hidden = false;
-    game.resume();
-    document.dispatchEvent(new dom.window.Event("visibilitychange"));
-    await until(() => !action("online-enter").disabled);
+    assert.ok(container.querySelector('[data-action="online-kick"]'));
+    action("online-start").click();
+    await until(
+      () =>
+        guestSnapshot.view.locked &&
+        !action("online-enter").hidden &&
+        !action("online-enter").disabled,
+    );
     action("online-enter").click();
     assert.equal(setupPage().hidden, true);
+    assert.equal(waterColor("deploy"), "blue");
+    assert.equal(
+      container.querySelectorAll(".sea-deploy [data-cell]").length,
+      100,
+    );
+    action("ready").click();
+    await until(
+      () => !action("ready") && !!container.querySelector(".sea-target"),
+    );
+    assert.equal(waterColor("own"), "blue");
+    assert.equal(waterColor("target"), "green");
     assert.deepEqual(scoreNames(), ["Captain", "Sailor"]);
+    await guest.submit({ type: "ready", fleet });
+    await until(() => status() === "onlineStatusYourTurn");
     assert.equal(
       container.querySelectorAll(".sea-own .sea-ship-slot").length,
       5,
@@ -1395,14 +1387,6 @@ async function verifyInterface(runtime, remote, fleet, controls) {
     assert.equal(shotStatus.textContent, "onlineStatusSendingShot");
     assert.equal(other.getAttribute("aria-disabled"), "true");
     other.click();
-    await until(() => status() === "onlineStatusWaitingResult");
-    assert.ok(target.hasAttribute("data-pending-shot"));
-    assert.equal(shotStatus.textContent, "onlineStatusWaitingResult");
-    await settings.setOwnPaused(true);
-    await guest.syncNow();
-    assert.equal(guestSnapshot.status, "Paused");
-    assert.equal(target.dataset.mark, "water");
-    await settings.setOwnPaused(false);
     await until(() => status() === "onlineStatusTheirTurn");
     assert.equal(target.dataset.mark, "hit");
     assert.equal(target.hasAttribute("data-pending-shot"), false);
@@ -1477,19 +1461,6 @@ async function verifyInterface(runtime, remote, fleet, controls) {
     assert.equal(expandedRoom.roomId, otherFolder().lastRoom);
     assert.deepEqual({ ...expandedRoom.config }, { size: 12, rule: "streak" });
     assert.equal(ownFolder().lastRoom, savedRoom);
-    action("online-enter").click();
-    assert.equal(
-      container.querySelectorAll(".sea-deploy [data-cell]").length,
-      144,
-    );
-    assert.equal(
-      container.querySelectorAll(".sea-deploy .sea-ship-slot").length,
-      7,
-    );
-    action("ready").click();
-    await until(() => !!container.querySelector(".sea-target"));
-    const opponentLabel = container.querySelectorAll(".sea-scores strong")[1];
-    assert.equal(opponentLabel.textContent, "onlineOpponent");
     guest.dispose();
     guest = openSession({
       transport: shared,
@@ -1503,7 +1474,25 @@ async function verifyInterface(runtime, remote, fleet, controls) {
       },
     });
     await guest.start();
-    await until(() => opponentLabel.textContent === "Sailor");
+    await until(() => !action("online-start").disabled);
+    action("online-start").click();
+    await until(
+      () =>
+        guestSnapshot.view.locked &&
+        !action("online-enter").hidden &&
+        !action("online-enter").disabled,
+    );
+    action("online-enter").click();
+    assert.equal(
+      container.querySelectorAll(".sea-deploy [data-cell]").length,
+      144,
+    );
+    assert.equal(
+      container.querySelectorAll(".sea-deploy .sea-ship-slot").length,
+      7,
+    );
+    action("ready").click();
+    await until(() => !!container.querySelector(".sea-target"));
     const expandedFleet = [
       [139, 140, 141, 142, 143],
       [0, 1, 2, 3],
@@ -2066,27 +2055,40 @@ async function main() {
       await guest.submit({ type: "ready", fleet });
       assert.equal(nextPoll, 175, "Waiting for the opponent's first shot");
       await host.sync();
+      await guest.sync();
+      await host.sync();
       assert.equal(nextPoll, 1000, "Waiting for this player's own shot");
       controls.eventReads = controls.eventStats = controls.eventScans = 0;
       await poll();
-      assert.equal(controls.eventScans, 1);
-      assert.equal(controls.eventStats, 0, "A warm poll only lists filenames");
+      assert.equal(controls.eventScans, 0);
+      assert.equal(controls.eventStats, 0, "A warm poll targets the next shot");
       assert.equal(controls.eventReads, 0);
 
       await fire(host, 0);
-      assert.equal(nextPoll, 175, "Waiting for a shot result");
+      assert.equal(nextPoll, 175, "Waiting for the opponent's next shot");
       const resultPoll = poll;
-      observers[1].emit("appeared", host.match.pending.eventId);
+      controls.eventReads = controls.eventScans = 0;
+      observers[1].emit("appeared", host.match.head);
       await until(
         () => guest.match.charts[0].marks[0] === "hit",
-        "A shot notification should trigger the automatic reply",
+        "The receiver calculates the attack from the exchanged fleet",
+      );
+      assert.equal(
+        controls.eventReads,
+        1,
+        "Receiver reads exactly one attack event",
+      );
+      assert.equal(
+        controls.eventScans,
+        0,
+        "Receiver directly locates the attack",
       );
       observers[0].emit("errored");
       assert.equal(observers[0].disconnected, true);
       controls.eventStats = 0;
       await resultPoll();
       assert.equal(host.match.charts[0].marks[0], "hit");
-      assert.equal(controls.eventStats, 1, "Only the new result needs a read");
+      assert.equal(controls.eventStats, 0, "No result file is needed");
       assert.equal(nextPoll, 175, "Waiting for the opponent's next shot");
       guest.stop();
       assert.equal(observers[1].disconnected, true);
@@ -2200,6 +2202,8 @@ async function main() {
     await b.submit({ type: "ready", fleet });
     assert.equal(nextPoll, 175, "Waiting for the opponent's first shot");
     await a.sync();
+    await b.sync();
+    await a.sync();
     const preBattle = await transport.listRecords(roomId);
     controls.eventReads = controls.eventScans = 0;
     await a.start();
@@ -2239,7 +2243,7 @@ async function main() {
     );
     assert.deepEqual(
       Array.from(preBattle.records, (record) => record.value.type).sort(),
-      ["join", "ready", "ready"],
+      ["fleet", "fleet", "join", "ready", "ready"],
     );
     assert.ok(
       preBattle.records
@@ -2277,7 +2281,8 @@ async function main() {
     a = client("resume", roomId, saved);
     await a.start();
     assert.equal(a.status, "Connected");
-    assert.equal(a.match.pending.eventId, pending);
+    assert.equal(a.match.head, pending);
+    assert.equal(a.match.charts[0].marks[0], "hit");
     a.stop();
     await b.sync();
     assert.equal(b.match.charts[0].marks[0], "hit");
@@ -2286,17 +2291,17 @@ async function main() {
     await fire(b, 90);
     assert.equal(
       controls.eventScans,
-      1,
-      "Opening fire only scans the event directory before writing",
+      0,
+      "Opening fire directly checks the expected event",
     );
     assert.equal(
       controls.eventReads,
-      1,
-      "The only event body read during this shot is its readback",
+      0,
+      "Normal shot does not read its own event back",
     );
-    assert.equal(b.match.pending.payload, 90);
+    assert.equal(b.match.history.at(-1).cell, 90);
     assert.equal(
-      a.match.pending.eventId,
+      a.match.head,
       pending,
       "Paused player has not processed the next shot",
     );
@@ -2331,17 +2336,55 @@ async function main() {
       JSON.stringify(b.match.history),
     );
     assert.equal(await game.verify(a.data.room, a.match), "Verified");
+    const shotRecords = (await transport.listRecords(roomId)).records.filter(
+      ({ value }) => value.type === "shot",
+    );
+    assert.equal(shotRecords.length, a.match.history.length);
+    assert.ok(
+      shotRecords.every(
+        ({ value }) => value.eventId === game.eventId(a.data.room, value),
+      ),
+    );
+    assert.equal(
+      (await transport.listRecords(roomId)).records.some(
+        ({ value }) => value.type === "shot-result",
+      ),
+      false,
+    );
+    const badFleet = structuredClone(a.data.view);
+    badFleet.state.revealed[0].payload.salt = transfer.newId();
+    await assert.rejects(game.validateView(a.data.room, badFleet), {
+      code: "Conflict",
+    });
+    const obsolete = transfer.newId();
+    const obsoleteCode = await transport.reserveRoomCode(obsolete);
+    await transport.createRoom(obsolete, {
+      ...a.data.room,
+      roomId: obsolete,
+      code: obsoleteCode,
+      rules: 1,
+    });
+    const retained = transfer.newId();
+    const retainedCode = await transport.reserveRoomCode(retained);
+    await transport.createRoom(retained, {
+      ...a.data.room,
+      roomId: retained,
+      code: retainedCode,
+      game: "gomoku",
+      rules: 1,
+    });
+    while (await sessions.cleanupRooms(transport, game)) {}
+    await assert.rejects(fs.access(path.join(folder, "rooms", obsolete)), {
+      code: "ENOENT",
+    });
+    await assert.rejects(transport.resolveRoomCode(obsoleteCode), {
+      code: "RoomMissing",
+    });
+    assert.equal((await transport.readRoom(retained)).game, "gomoku");
     await verifyCleanup(folder, transfer, sessions, game, roomId);
     await verifyLiveSync();
     const unrevealed = structuredClone(a.data.view);
     unrevealed.state.revealed[0] = null;
-    assert.equal(
-      await game.automatic(a.data.room, unrevealed, {
-        seat: 0,
-        privateState: null,
-      }),
-      null,
-    );
     assert.equal(
       await game.verify(a.data.room, unrevealed.state),
       "PendingVerification",

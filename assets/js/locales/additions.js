@@ -8378,3 +8378,120 @@ for (const [key, cn, tw, en, ja, ko] of [
   }))
     WorkTimeApp.data.locales[language]["agenda." + key] = label;
 }
+
+for (const [key, [cn, tw, en, ja, ko]] of Object.entries({
+  rooms: ["房间列表", "房間清單", "Rooms", "ルーム一覧", "방 목록"],
+  refresh: ["刷新", "重新整理", "Refresh", "更新", "새로고침"],
+  empty: [
+    "暂无等待或进行中的房间",
+    "暫無等候或進行中的房間",
+    "No waiting or active rooms",
+    "待機中・対戦中のルームはありません",
+    "대기 중이거나 진행 중인 방이 없습니다",
+  ],
+  roomHost: [
+    "房主 {host} · {count}/{total} 人",
+    "房主 {host} · {count}/{total} 人",
+    "Host {host} · {count}/{total} players",
+    "ホスト {host} · {count}/{total} 人",
+    "방장 {host} · {count}/{total}명",
+  ],
+  unavailable: ["不可加入", "無法加入", "Unavailable", "参加不可", "참가 불가"],
+  players: [
+    "玩家 · {count}/{total}",
+    "玩家 · {count}/{total}",
+    "Players · {count}/{total}",
+    "プレイヤー · {count}/{total}",
+    "플레이어 · {count}/{total}",
+  ],
+  emptySeat: [
+    "等待加入",
+    "等待加入",
+    "Waiting for player",
+    "参加待ち",
+    "참가 대기",
+  ],
+  host: ["房主", "房主", "Host", "ホスト", "방장"],
+  guest: ["玩家", "玩家", "Player", "プレイヤー", "플레이어"],
+  kick: ["移出", "移出", "Remove", "退出させる", "내보내기"],
+  kickPlayer: [
+    "移出玩家 {name}",
+    "移出玩家 {name}",
+    "Remove player {name}",
+    "{name} を退出させる",
+    "{name} 내보내기",
+  ],
+  kicked: [
+    "你已被房主移出房间。",
+    "你已被房主移出房間。",
+    "The host removed you from the room.",
+    "ホストにより退出させられました。",
+    "방장이 내보냈습니다.",
+  ],
+  start: ["开始游戏", "開始遊戲", "Start game", "ゲーム開始", "게임 시작"],
+  waitingHost: [
+    "等待房主开始游戏。",
+    "等待房主開始遊戲。",
+    "Waiting for the host to start.",
+    "ホストの開始を待っています。",
+    "방장이 시작하기를 기다리는 중입니다.",
+  ],
+  waitingHostAction: [
+    "玩家到齐后即可开始游戏。",
+    "玩家到齊後即可開始遊戲。",
+    "Start when all players have joined.",
+    "全員が参加すると開始できます。",
+    "모든 플레이어가 참가하면 시작하세요.",
+  ],
+})) {
+  for (const [language, text] of Object.entries({
+    "zh-CN": cn,
+    "zh-TW": tw,
+    "zh-HK": tw,
+    en,
+    ja,
+    ko,
+  }))
+    WorkTimeApp.data.locales[language]["games.onlineLobby." + key] = text;
+}
+
+for (const [locale, text] of Object.entries({
+  "zh-CN": "可在拉密联机历史对局中单独导出历史。",
+  en: "Export Rummikub history separately from the online match history screen.",
+  "zh-TW": "可在拉密連線歷史對局中單獨匯出歷史。",
+  "zh-HK": "可在拉密連線歷史對局中單獨匯出歷史。",
+  ko: "라미 온라인 대전 기록 화면에서 기록을 별도로 내보낼 수 있습니다.",
+  ja: "ラミーのオンライン対戦履歴画面から履歴のみをエクスポートできます。",
+}))
+  WorkTimeApp.data.locales[locale]["backup.rummikubHistoryTooLarge"] = text;
+
+for (const [locale, [included, preserved]] of Object.entries({
+  "zh-CN": [
+    "包含 {count} 场拉密历史对局，将与现有历史合并。",
+    "此备份不含拉密历史对局，现有历史将保留。",
+  ],
+  en: [
+    "Includes {count} Rummikub matches to merge into existing history.",
+    "This backup has no Rummikub match history. Existing history will be preserved.",
+  ],
+  "zh-TW": [
+    "包含 {count} 場拉密歷史對局，將與現有歷史合併。",
+    "此備份不含拉密歷史對局，現有歷史將保留。",
+  ],
+  "zh-HK": [
+    "包含 {count} 場拉密歷史對局，將與現有歷史合併。",
+    "此備份不含拉密歷史對局，現有歷史將保留。",
+  ],
+  ko: [
+    "기존 기록에 병합할 라미 대전 {count}개가 포함되어 있습니다.",
+    "이 백업에는 라미 대전 기록이 없습니다. 기존 기록은 유지됩니다.",
+  ],
+  ja: [
+    "既存の履歴に統合するラミーの対戦 {count} 件が含まれます。",
+    "このバックアップにはラミーの対戦履歴がありません。既存の履歴は保持されます。",
+  ],
+})) {
+  WorkTimeApp.data.locales[locale]["backup.rummikubHistoryIncluded"] = included;
+  WorkTimeApp.data.locales[locale]["backup.rummikubHistoryPreserved"] =
+    preserved;
+}

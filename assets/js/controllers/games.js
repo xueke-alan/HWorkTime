@@ -679,8 +679,10 @@ WorkTimeApp.ui.createGamesController = function ({
             const mount = await prepareGame(id, nameKey, !table);
             mount?.();
           };
-          toolbarView.show(nameKey, { table, toggle });
+          if (id !== "game-rummikub")
+            toolbarView.show(nameKey, { table, toggle });
           if (!table) options.openOnline = toggle;
+          else if (id === "game-rummikub") options.openLocal = toggle;
         }
         instance = table
           ? WorkTimeApp.games.createTableRoom(id.slice(5), options)

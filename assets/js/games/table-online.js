@@ -178,37 +178,57 @@ WorkTimeApp.games.createTableProtocol = function (id, rules) {
             true,
           ));
     if (!!pos.winners !== frame.payload.ended) fail();
+    if (
+      frame.payload.ended &&
+      rules.history &&
+      !view.conflict &&
+      !view.waiting &&
+      state.historyStatus !== "saved"
+    ) {
+      const replayKey = seat === 0 ? privateState.replayKey : pos.replayKey;
+      state.historyStatus = await rules.history.complete(
+        room,
+        view,
+        replayKey,
+        pos,
+        seat,
+      );
+    }
+    if (rules.history && frame.payload.ended)
+      pos.historyStatus = state.historyStatus ?? "waiting";
     state.position = pos;
     const requested = state.requests.some((r) => r.seat === seat);
     state.turn =
       !requested && (pos.turn === seat || pos.turn === -1) ? seat : -1;
   }
-  async function publish(room, view, local, deal) {
+  async function publish(room, view, local, deal, move) {
     const index = view.state.path.length;
     const slot = frameSlot(index),
       parentId = view.state.head;
+    const ended = !!rules.view(deal, 0).winners;
+    const history =
+      rules.history &&
+      (await rules.history.seal(room, view, local, deal, move));
     const boxes = await Promise.all(
-      view.actors
-        .slice(1)
-        .map((_, i) =>
-          crypt(
-            room,
-            view,
-            local,
-            i + 1,
-            slot,
-            parentId,
-            rules.view(deal, i + 1),
-          ),
-        ),
+      view.actors.slice(1).map((_, i) =>
+        crypt(room, view, local, i + 1, slot, parentId, {
+          ...rules.view(deal, i + 1),
+          ...(ended && history && { replayKey: history.key }),
+        }),
+      ),
     );
     return {
-      privateState: { ...local.privateState, deal, index },
+      privateState: {
+        ...local.privateState,
+        deal,
+        index,
+        ...(history && { replayKey: history.key, replayAt: history.at }),
+      },
       event: {
         slot,
         parentId,
         type: "frame",
-        payload: { ended: !!rules.view(deal, 0).winners, boxes },
+        payload: { ended, boxes, ...(history && { history: history.box }) },
       },
     };
   }
@@ -216,7 +236,7 @@ WorkTimeApp.games.createTableProtocol = function (id, rules) {
     const { state } = view;
     const { turn } = state.position;
     const deal = local.privateState.deal;
-    let next;
+    let next, acceptedMove;
     for (const request of state.requests) {
       if (turn !== -1 && request.seat !== turn) continue;
       const move = await crypt(
@@ -230,18 +250,24 @@ WorkTimeApp.games.createTableProtocol = function (id, rules) {
         true,
       );
       next = await rules.play(structuredClone(deal), move, request.seat);
-      if (next) break;
+      if (next) {
+        acceptedMove = move;
+        break;
+      }
     }
-    if (!next && action && (turn === 0 || turn === -1))
+    if (!next && action && (turn === 0 || turn === -1)) {
       next = await rules.play(structuredClone(deal), action.move, 0);
+      if (next) acceptedMove = action.move;
+    }
     if (!next && turn >= room.config.players) {
       const copy = structuredClone(deal);
-      next = await rules.play(copy, rules.bot(copy), turn);
+      acceptedMove = rules.bot(copy);
+      next = await rules.play(copy, acceptedMove, turn);
       if (!next) fail();
     }
     // A rejected guest action must also release its one-use request slot.
     if (!next && !state.requests.length) return null;
-    return publish(room, view, local, next || deal);
+    return publish(room, view, local, next || deal, acceptedMove);
   }
   function readyToDeal(view) {
     return (
@@ -268,7 +294,7 @@ WorkTimeApp.games.createTableProtocol = function (id, rules) {
       (!rules.fixed || c.seats === rules.max) &&
       (rules.bots || c.players === c.seats),
     validSlot: (slot) =>
-      /^(?:key:[0-7]|frame:\d{1,4}|request:\d{1,4}:[1-7])$/.test(slot),
+      /^(?:key:[0-7]|frame:\d{1,8}|request:\d{1,8}:[1-7])$/.test(slot),
     replay,
     incremental(state, events) {
       if (!state.frame || state.winner !== null) return false;
@@ -369,3 +395,4 @@ WorkTimeApp.games.createTableProtocol = function (id, rules) {
     },
   };
 };
+("use strict");

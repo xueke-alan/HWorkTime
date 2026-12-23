@@ -1,8 +1,14 @@
 "use strict";
-WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
+WorkTimeApp.games.createTableRoom = function (
+  id,
+  { container, signal, openLocal },
+) {
   const G = WorkTimeApp.games;
   const rules = G.tableRules(id);
-  const game = G.createTableProtocol(id, rules);
+  const game =
+    id === "rummikub"
+      ? G.createPrivateRummikubProtocol(rules)
+      : G.createTableProtocol(id, rules);
   const tr = (key, args) => WorkTimeApp.i18n.t("games." + key, args);
   const text = (key, args) => tr("table." + key, args);
   const node = (parent, tag, cls, value) => {
@@ -21,7 +27,7 @@ WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
   });
   const table = node(root, "section", "table-game");
   table.dataset.table = id;
-  let board, boardAbort, size;
+  let board, boardAbort, size, historyView;
   function disposeBoard() {
     boardAbort?.abort();
     board?.dispose();
@@ -70,7 +76,7 @@ WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
     catalog,
     signal,
     render,
-    active: () => !paused,
+    active: () => !paused && !historyView,
     sideName: (i) =>
       id === "rummikub" && !i ? tr("rummikub.host") : "#" + (i + 1),
     labels: {
@@ -198,16 +204,18 @@ WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
     return row(parent, "table-rack");
   }
   function render() {
-    if (signal.aborted) return;
+    if (signal.aborted || historyView) return;
     if (board) return board.refresh();
+    if (historyEntry) historyEntry.textContent = tr("rummikub.history");
     catalog.setVisible(!position);
     table.hidden = !position;
     if (!position) {
-      online.setup({
-        title: tr("reversi.setup"),
-        categories: [],
-        sections: [],
-      });
+      online.setup(
+        { title: tr("reversi.setup"), categories: [], sections: [] },
+        openLocal
+          ? [{ id: "local", label: text("local"), run: openLocal }]
+          : [],
+      );
       return;
     }
     const focus = Array.from(table.querySelectorAll("button")).indexOf(
@@ -581,6 +589,26 @@ WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
         ),
     );
   }
+  const historyEntry =
+    id === "rummikub"
+      ? button(catalog.historyHost, tr("rummikub.history"), () => {
+          if (paused || signal.aborted || historyView) return;
+          catalog.setVisible(false);
+          historyView = G.createRummikubHistoryView({
+            parent: root,
+            signal,
+            botName: bot,
+            onClose() {
+              historyView = null;
+              render();
+              online.refresh();
+              historyEntry.focus({ preventScroll: true });
+            },
+          });
+          online.stop();
+        })
+      : null;
+  if (historyEntry) historyEntry.dataset.action = "rummikub-history";
   document.addEventListener("worktime:languagechange", render, { signal });
   online.open();
   return {
@@ -590,6 +618,7 @@ WorkTimeApp.games.createTableRoom = function (id, { container, signal }) {
     },
     pause() {
       paused = true;
+      historyView?.pause();
       online.stop();
       board?.pause();
     },
