@@ -1945,6 +1945,7 @@ async function main() {
     WorkTimeApp,
     crypto,
     TextEncoder,
+    structuredClone,
     performance: { now: () => presenceTime },
     setTimeout(callback, delay) {
       nextPoll = delay;
@@ -2367,6 +2368,7 @@ async function main() {
       "rooms",
       roomId,
       "events",
+      ...(a.data.room.protocol === 4 ? [first.eventId[0]] : []),
       first.eventId + ".json",
     );
     const bytes = await fs.readFile(firstFile);

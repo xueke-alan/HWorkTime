@@ -75,6 +75,15 @@ WorkTimeApp.games.register({
             .moves({ verbose: true })
             .some((candidate) => candidate.lan === move),
         play: (position, move) => (R.play(position, move, 1) ? position : null),
+        copyPosition(position) {
+          const copy = structuredClone(position);
+          // Preserve the engine prototype and its full repetition history.
+          Object.setPrototypeOf(
+            copy.game,
+            Object.getPrototypeOf(position.game),
+          );
+          return copy;
+        },
       }),
       signal,
       catalog: page,

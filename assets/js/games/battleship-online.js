@@ -12,22 +12,24 @@ WorkTimeApp.games.battleshipOnline = (() => {
     return { slot, type, payload, parentId };
   }
 
-  function replay(settings, actors, take) {
+  function replay(settings, actors, take, _modified, previous) {
     const { size, rule } = settings;
     const charts = [R.createChart(size), R.createChart(size)];
     const sunk = [[], []];
     const history = [];
-    const match = {
-      charts,
-      sunk,
-      history,
-      turn: 0,
-      pending: null,
-      winner: null,
-      head: null,
-      ready: [],
-      revealed: [],
-    };
+    const match = previous
+      ? structuredClone(previous)
+      : {
+          charts,
+          sunk,
+          history,
+          turn: 0,
+          pending: null,
+          winner: null,
+          head: null,
+          ready: [],
+          revealed: [],
+        };
     function accepts(record, seat, type, parentId = null) {
       return (
         !!actors[seat] &&
@@ -37,28 +39,35 @@ WorkTimeApp.games.battleshipOnline = (() => {
         record.parentId === parentId
       );
     }
-    match.ready = [0, 1].map((seat) =>
-      actors[seat]
-        ? take(
-            "ready:" + seat,
-            (record) =>
-              accepts(record, seat, "ready") &&
-              typeof record.payload === "string" &&
-              /^[a-f0-9]{64}$/.test(record.payload),
-          )
-        : null,
-    );
-    if (!match.ready.every(Boolean)) return match;
-    for (let number = 1; number <= 2 * size * size; number++) {
-      const shooter = match.turn;
-      const chart = charts[shooter];
-      const shot = take(
-        "shot:" + number,
-        (record) =>
-          accepts(record, shooter, "shot", match.head) &&
-          Number.isInteger(record.payload) &&
-          chart.marks[record.payload] === "water",
+    if (!previous)
+      match.ready = [0, 1].map((seat) =>
+        actors[seat]
+          ? take(
+              "ready:" + seat,
+              (record) =>
+                accepts(record, seat, "ready") &&
+                typeof record.payload === "string" &&
+                /^[a-f0-9]{64}$/.test(record.payload),
+            )
+          : null,
       );
+    if (!match.ready.every(Boolean)) return match;
+    for (
+      let number = match.history.length + 1;
+      number <= 2 * size * size;
+      number++
+    ) {
+      const shooter = match.turn;
+      const chart = match.charts[shooter];
+      const shot =
+        match.pending ??
+        take(
+          "shot:" + number,
+          (record) =>
+            accepts(record, shooter, "shot", match.head) &&
+            Number.isInteger(record.payload) &&
+            chart.marks[record.payload] === "water",
+        );
       if (!shot) break;
       const cell = shot.payload;
       match.pending = shot;
@@ -71,10 +80,10 @@ WorkTimeApp.games.battleshipOnline = (() => {
       if (!result) break;
       R.applyShot(chart, size, cell, result.payload);
       if (result.payload.result === "sunk")
-        sunk[shooter][result.payload.index] = result.payload.cells;
+        match.sunk[shooter][result.payload.index] = result.payload.cells;
       match.pending = null;
       match.head = result.eventId;
-      history.push({ shooter, cell, result: result.payload });
+      match.history.push({ shooter, cell, result: result.payload });
       if (chart.sunk.every(Boolean)) {
         match.winner = shooter;
         match.revealed = [0, 1].map((seat) =>
@@ -225,6 +234,7 @@ WorkTimeApp.games.battleshipOnline = (() => {
     id: game,
     config,
     rules,
+    incremental: (state) => state.ready.every(Boolean) && state.winner === null,
     replay,
     command,
     automatic,

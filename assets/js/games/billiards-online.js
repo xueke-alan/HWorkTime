@@ -117,11 +117,11 @@ WorkTimeApp.games.billiardsOnline = (() => {
     return sim.done && validResult(position, result) ? result : null;
   }
 
-  function replay(config, actors, take) {
-    let position = R.create(config.variant, "duel");
-    let head = null;
-    let shots = 0;
-    let latest = null;
+  function replay(config, actors, take, _modified, previous) {
+    let position = previous?.position ?? R.create(config.variant, "duel");
+    let head = previous?.head ?? null;
+    let shots = previous?.shots ?? 0;
+    let latest = previous?.latest ?? null;
     while (actors[1] && position.winner === null && shots < maxShots) {
       let next;
       const event = take(slot(shots), (record) => {
@@ -185,6 +185,7 @@ WorkTimeApp.games.billiardsOnline = (() => {
 
   return {
     id: "billiards",
+    incremental: true,
     rules: 1,
     replay,
     command,

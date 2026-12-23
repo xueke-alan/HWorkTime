@@ -394,6 +394,8 @@ WorkTimeApp.games.createOnlineLobby = function ({
             await WorkTimeApp.services.gameOnlineSession.cleanupRooms(
               transport,
               game,
+              undefined,
+              () => current() && !onlineBusy,
             );
         else if (entry.address) await transport.checkAvailable();
       } catch (failure) {
@@ -771,7 +773,6 @@ WorkTimeApp.games.createOnlineLobby = function ({
             );
           }
         } else if (mode === "create") {
-          void sessions.cleanupRooms(transport, game).catch(() => {});
           roomId = transfer.newId();
           code = await transport.reserveRoomCode(roomId);
         } else if (mode === "join") {

@@ -4,9 +4,11 @@ WorkTimeApp.games.gomokuOnline = (() => {
   const R = WorkTimeApp.games.gomokuRules;
   const slot = (position) => "move:" + (position.path.length + 1);
 
-  function replay(config, actors, take) {
-    const position = R.createDuel();
-    let head = null;
+  function replay(config, actors, take, _modified, previous) {
+    const position = previous
+      ? structuredClone(previous.position)
+      : R.createDuel();
+    let head = previous?.head ?? null;
     while (actors[1] && position.status === "playing") {
       const turn = position.path.length % 2;
       const move = take(
@@ -53,6 +55,7 @@ WorkTimeApp.games.gomokuOnline = (() => {
   return {
     id: "gomoku",
     rules: 1,
+    incremental: true,
     replay,
     command,
     automatic: () => null,

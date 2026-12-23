@@ -71,31 +71,61 @@ WorkTimeApp.games.createTableProtocol = function (id, rules) {
   const keySlot = (i) => "key:" + i;
   const requestSlot = (n, i) => "request:" + n + ":" + i;
   const frameSlot = (n) => "frame:" + n;
-  function replay(config, actors, take, modified) {
-    const state = {
-      head: null,
-      turn: -1,
-      winner: null,
-      path: [],
-      keys: [],
-      requests: [],
-    };
+  function replay(config, actors, take, modified, previous) {
+    const state = previous
+      ? {
+          ...previous,
+          path: previous.path.slice(),
+          requests: previous.requests.slice(),
+          turn: -1,
+        }
+      : {
+          head: null,
+          turn: -1,
+          winner: null,
+          path: [],
+          keys: [],
+          requests: [],
+        };
     if (actors.length !== config.players) return state;
     const seats = range(actors.length);
-    state.keys = seats.map(
-      (i) =>
-        take(
-          keySlot(i),
-          (e) =>
-            e.type === "key" &&
-            e.seat === i &&
-            e.actorId === actors[i] &&
-            e.parentId === null &&
-            typeof e.payload === "string" &&
-            e.payload.length === 88,
-        )?.payload,
-    );
+    if (!previous)
+      state.keys = seats.map(
+        (i) =>
+          take(
+            keySlot(i),
+            (e) =>
+              e.type === "key" &&
+              e.seat === i &&
+              e.actorId === actors[i] &&
+              e.parentId === null &&
+              typeof e.payload === "string" &&
+              e.payload.length === 88,
+          )?.payload,
+      );
     if (!state.keys.every(Boolean)) return state;
+    function requests(n, existing = []) {
+      const taken = seats
+        .slice(1)
+        .map((i) =>
+          take(
+            requestSlot(n, i),
+            (e) =>
+              e.type === "request" &&
+              e.seat === i &&
+              e.actorId === actors[i] &&
+              e.parentId === state.head &&
+              validBox(e.payload),
+          ),
+        )
+        .filter(Boolean);
+      return [...existing, ...taken].sort(
+        (a, b) =>
+          modified(a) - modified(b) || a.eventId.localeCompare(b.eventId),
+      );
+    }
+    if (previous)
+      state.requests = requests(state.path.length - 1, state.requests);
     while (true) {
       const n = state.path.length;
       const frame = take(
@@ -113,6 +143,7 @@ WorkTimeApp.games.createTableProtocol = function (id, rules) {
       if (!frame) break;
       state.path.push(frame.eventId);
       state.frame = frame;
+      state.position = undefined;
       state.head = frame.eventId;
       if (frame.payload.ended) {
         state.winner = "finished";
@@ -120,24 +151,7 @@ WorkTimeApp.games.createTableProtocol = function (id, rules) {
       }
       // Late answers to an already-settled question are consumed here and
       // cannot become answers to the next question.
-      state.requests = seats
-        .slice(1)
-        .map((i) =>
-          take(
-            requestSlot(n, i),
-            (e) =>
-              e.type === "request" &&
-              e.seat === i &&
-              e.actorId === actors[i] &&
-              e.parentId === state.head &&
-              validBox(e.payload),
-          ),
-        )
-        .filter(Boolean);
-      state.requests.sort(
-        (a, b) =>
-          modified(a) - modified(b) || a.eventId.localeCompare(b.eventId),
-      );
+      state.requests = requests(n);
     }
     return state;
   }
@@ -146,11 +160,12 @@ WorkTimeApp.games.createTableProtocol = function (id, rules) {
       { seat, privateState } = local;
     if (state.keys[seat] && privateState?.publicKey !== state.keys[seat])
       fail();
-    if (!state.frame || state.position) return;
+    if (!state.frame) return;
     const frame = state.frame;
     if (seat === 0 && privateState?.index !== state.path.length - 1) fail();
     const pos =
-      seat === 0
+      state.position ??
+      (seat === 0
         ? rules.view(privateState.deal, 0)
         : await crypt(
             room,
@@ -161,7 +176,7 @@ WorkTimeApp.games.createTableProtocol = function (id, rules) {
             frame.parentId,
             frame.payload.boxes[seat - 1],
             true,
-          );
+          ));
     if (!!pos.winners !== frame.payload.ended) fail();
     state.position = pos;
     const requested = state.requests.some((r) => r.seat === seat);
@@ -255,6 +270,19 @@ WorkTimeApp.games.createTableProtocol = function (id, rules) {
     validSlot: (slot) =>
       /^(?:key:[0-7]|frame:\d{1,4}|request:\d{1,4}:[1-7])$/.test(slot),
     replay,
+    incremental(state, events) {
+      if (!state.frame || state.winner !== null) return false;
+      const current = state.path.length - 1;
+      // A late answer to an older frame needs replay at its original position.
+      const lastSeat = Math.max(0, ...state.requests.map(({ seat }) => seat));
+      return events.every(
+        ({ slot, type, seat }) =>
+          (type === "frame" && Number(slot.split(":")[1]) > current) ||
+          (type === "request" &&
+            (Number(slot.split(":")[1]) > current ||
+              (Number(slot.split(":")[1]) === current && seat > lastSeat))),
+      );
+    },
     project,
     canResume(_, state, local) {
       const published = state.keys[local.seat];

@@ -8,6 +8,9 @@ const unavailable = () =>
   Object.assign(new Error("Unavailable"), { name: "NotFoundError" });
 
 function diskDirectory(folder, controls) {
+  const eventFolder =
+    path.basename(folder) === "events" ||
+    path.basename(path.dirname(folder)) === "events";
   return {
     name: path.basename(folder),
     kind: "directory",
@@ -36,9 +39,14 @@ function diskDirectory(folder, controls) {
       return diskDirectory(next, controls);
     },
     async *keys() {
-      if (folder.endsWith("events"))
+      if (path.basename(folder) === "events")
         controls.eventScans = (controls.eventScans ?? 0) + 1;
-      yield* await fs.readdir(folder);
+      else if (eventFolder)
+        controls.eventShardScans = (controls.eventShardScans ?? 0) + 1;
+      const names = await fs.readdir(folder);
+      if (eventFolder)
+        controls.eventNames = (controls.eventNames ?? 0) + names.length;
+      yield* names;
     },
     async *entries() {
       for (const entry of await fs.readdir(folder, { withFileTypes: true }))
@@ -70,8 +78,11 @@ function diskDirectory(folder, controls) {
       }
       return {
         async getFile() {
-          if (folder.endsWith("events"))
-            controls.eventStats = (controls.eventStats ?? 0) + 1;
+          if (eventFolder && controls.eventDelayMs)
+            await new Promise((resolve) =>
+              setTimeout(resolve, controls.eventDelayMs),
+            );
+          if (eventFolder) controls.eventStats = (controls.eventStats ?? 0) + 1;
           const info = await fs.stat(file).catch(() => {
             throw unavailable();
           });
@@ -79,7 +90,7 @@ function diskDirectory(folder, controls) {
             size: info.size,
             lastModified: info.mtimeMs,
             text: async () => {
-              if (folder.endsWith("events"))
+              if (eventFolder)
                 controls.eventReads = (controls.eventReads ?? 0) + 1;
               return fs.readFile(file, "utf8");
             },
@@ -92,7 +103,7 @@ function diskDirectory(folder, controls) {
               content = text;
             },
             async close() {
-              if (controls.failNext && folder.endsWith("events")) {
+              if (controls.failNext && eventFolder) {
                 controls.failNext = false;
                 await fs.writeFile(file, content.slice(0, 10));
                 throw new Error("Simulated disconnect");
@@ -125,4 +136,60 @@ function memoryStore() {
   };
 }
 
-module.exports = { diskDirectory, memoryStore, unavailable };
+function memoryDirectory(controls, clock = Date.now) {
+  function directory(name) {
+    const entries = new Map();
+    return {
+      name,
+      kind: "directory",
+      async queryPermission() {
+        return controls.permission ? "granted" : "denied";
+      },
+      async *keys() {
+        yield* entries.keys();
+      },
+      async getDirectoryHandle(child, { create = false } = {}) {
+        if (create && !entries.has(child)) entries.set(child, directory(child));
+        const handle = entries.get(child);
+        if (handle?.kind !== "directory") throw unavailable();
+        return handle;
+      },
+      async getFileHandle(child, { create = false } = {}) {
+        if (create && !entries.has(child)) {
+          let content = "",
+            modified = clock();
+          entries.set(child, {
+            kind: "file",
+            async getFile() {
+              const text = content;
+              return {
+                size: Buffer.byteLength(text),
+                lastModified: modified,
+                text: async () => text,
+              };
+            },
+            async createWritable() {
+              let next;
+              return {
+                async write(text) {
+                  next = text;
+                },
+                async close() {
+                  content = next;
+                  modified = clock();
+                },
+                async abort() {},
+              };
+            },
+          });
+        }
+        const handle = entries.get(child);
+        if (handle?.kind !== "file") throw unavailable();
+        return handle;
+      },
+    };
+  }
+  return directory("memory");
+}
+
+module.exports = { diskDirectory, memoryStore, memoryDirectory, unavailable };

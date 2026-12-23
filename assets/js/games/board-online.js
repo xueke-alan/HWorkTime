@@ -21,6 +21,7 @@ WorkTimeApp.games.createBoardProtocol = function ({
   turn = (position) => sides.indexOf(position.turn),
   finished = (position) => position.status !== "playing",
   legal = play,
+  copyPosition = (position) => structuredClone(position),
   second = 2,
   validConfig = (config) => Object.keys(config).length === 0,
 }) {
@@ -39,10 +40,13 @@ WorkTimeApp.games.createBoardProtocol = function ({
     validSlot: (name) =>
       name === "join" ||
       (/^move:[1-9]\d*$/.test(name) && Number(name.slice(5)) <= maxMoves),
-    replay(config, actors, take) {
-      let position = create(config);
-      let head = null;
-      const path = [];
+    incremental: true,
+    replay(config, actors, take, _modified, previous) {
+      let position = previous
+        ? copyPosition(previous.position)
+        : create(config);
+      let head = previous?.head ?? null;
+      const path = previous ? previous.path.slice() : [];
       while (actors[1] && !finished(position) && path.length < maxMoves) {
         const seat = turn(position, config);
         let next;

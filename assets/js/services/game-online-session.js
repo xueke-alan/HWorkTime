@@ -3,9 +3,11 @@
 WorkTimeApp.services.gameOnlineSession = (() => {
   const { id, newId, error, normalizeNickname } =
     WorkTimeApp.services.sharedFolderTransport;
-  const protocol = 3;
+  const protocol = 4;
   const idlePollMs = 1000;
   const waitingPollMs = 175;
+  const discoveryMs = 1000;
+  const auditMs = 30000;
   const validName = (name) => !!name && normalizeNickname(name) === name;
   const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
 
@@ -22,7 +24,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
     if (!room || room.roomId !== roomId || !id(room.creator))
       throw error("Damaged");
     if (
-      ![1, 2, protocol].includes(room.protocol) ||
+      ![1, 2, 3, protocol].includes(room.protocol) ||
       room.game !== game.id ||
       room.rules !== game.rules ||
       !game.validConfig(room.config)
@@ -30,7 +32,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       throw error("Version");
     if (room.protocol >= 2 && !validName(room.hostName)) throw error("Damaged");
     if (
-      room.protocol === protocol &&
+      room.protocol >= 3 &&
       (!WorkTimeApp.services.sharedFolderTransport.roomCode(room.code) ||
         room.code !== room.code.toUpperCase())
     )
@@ -38,7 +40,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
     return room;
   }
 
-  function replay(room, entries, game) {
+  function replay(room, entries, game, previous, modifiedAt) {
     const capacity = game.capacity?.(room.config) ?? 2;
     const slots = new Map();
     const times = game.project ? new Map() : null;
@@ -71,7 +73,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       slots.get(event.slot).push(event);
       times?.set(event, modified);
     }
-    const accepted = [];
+    const accepted = previous ? previous.accepted.slice() : [];
     let stopped = false;
     function take(slot, valid) {
       if (stopped) return null;
@@ -94,7 +96,9 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         ? event.payload === null
         : validName(event.payload) && !sameName(room.hostName, event.payload));
     let actors, names, locked;
-    if (game.capacity) {
+    if (previous) {
+      ({ actors, names, locked } = previous);
+    } else if (game.capacity) {
       // Concurrent guests write independent claims. Only the host commits the
       // final seating order, so later arrivals cannot renumber a running game.
       const claims = new Map();
@@ -147,7 +151,8 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       room.config,
       locked === false ? [room.creator] : actors,
       take,
-      (event) => times?.get(event) ?? 0,
+      (event) => times?.get(event) ?? modifiedAt?.(event.eventId) ?? 0,
+      previous?.state,
     );
     return {
       actors,
@@ -252,7 +257,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
     return typeof result === "string" ? { status: result } : result;
   }
 
-  function cleanupRooms(transport, game, now) {
+  function cleanupRooms(transport, game, now, keepGoing) {
     return transport.cleanupRooms(
       (room, records) => {
         validateRoom(room.roomId, room, game);
@@ -263,6 +268,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       },
       now,
       game.id,
+      keepGoing,
     );
   }
 
@@ -288,6 +294,8 @@ WorkTimeApp.services.gameOnlineSession = (() => {
     let timer;
     let stopWatching;
     let pendingNotice = false;
+    const noticedIds = new Set();
+    let fullNotice = false;
     let failures = 0;
     let lastError;
     let lastPulseAt = -Infinity;
@@ -296,15 +304,34 @@ WorkTimeApp.services.gameOnlineSession = (() => {
     let peerSeenAt = -Infinity;
     const now = () => globalThis.performance?.now() ?? Date.now();
     const recordsCache = new Map();
+    let confirmedRecords = new Map();
+    let confirmedBaseline;
     let lastAudit = -Infinity;
+    let lastListing = -Infinity;
+    let auditQueue = [];
+    let auditOffset = 0;
     let incomplete = [];
     let lifecyclePhase;
+    let recentDirty = false;
+    let localRevision;
+    let lastPublished;
+    let observedPresence;
+    const metrics = {
+      syncs: 0,
+      listingScans: 0,
+      directScans: 0,
+      auditReads: 0,
+      fullReplays: 0,
+      incrementalReplays: 0,
+      lastSyncMs: 0,
+      longestSyncMs: 0,
+    };
     const isPeerActive = () =>
       running && !disposed && now() - peerSeenAt < 5000;
 
     function publish(status) {
-      if (running && !disposed)
-        onChange({
+      if (running && !disposed) {
+        const snapshot = {
           status,
           room,
           local,
@@ -314,32 +341,77 @@ WorkTimeApp.services.gameOnlineSession = (() => {
             view?.state.winner != null
               ? Math.trunc(recordsCache.get(view.state.head)?.modified)
               : undefined,
-        });
+        };
+        if (
+          lastPublished?.status === status &&
+          lastPublished.view === view &&
+          lastPublished.peerActive === snapshot.peerActive &&
+          lastPublished.local?.seat === local?.seat &&
+          lastPublished.local?.actorId === local?.actorId &&
+          lastPublished.local?.pending?.eventId === local?.pending?.eventId &&
+          Object.is(lastPublished.finishedAt, snapshot.finishedAt)
+        )
+          return;
+        lastPublished = snapshot;
+        onChange(snapshot);
+      }
     }
 
     async function updatePresence(force = false) {
       if (
         view.actors[local.seat] !== local.actorId ||
-        view.state.winner !== null
+        (view.state.winner !== null && !recentDirty)
       ) {
         peerSeenAt = -Infinity;
         return;
       }
       const timestamp = now();
-      if (!force && timestamp - lastPresenceCheckAt < idlePollMs) return;
-      lastPresenceCheckAt = timestamp;
+      const checkPeers = force || timestamp - lastPresenceCheckAt >= idlePollMs;
+      const pulseDue = recentDirty || timestamp - lastPulseAt >= idlePollMs;
+      if (!checkPeers && !pulseDue) return;
       try {
-        if (timestamp - lastPulseAt >= idlePollMs) {
-          await transport.writePresence(roomId, local.actorId);
+        if (pulseDue) {
+          const recentEvents = [];
+          for (
+            let index = view.accepted.length - 1;
+            index >= Math.max(0, view.accepted.length - 256) &&
+            recentEvents.length < 32;
+            index--
+          ) {
+            const event = view.accepted[index];
+            if (event.actorId === local.actorId)
+              recentEvents.push(event.eventId);
+          }
+          recentEvents.reverse();
+          await transport.writePresence(roomId, local.actorId, recentEvents);
+          recentDirty = false;
           lastPulseAt = timestamp;
         }
+        if (view.state.winner !== null) {
+          peerSeenAt = -Infinity;
+          return;
+        }
+        if (!checkPeers) return;
+        lastPresenceCheckAt = timestamp;
 
         const others = view.actors.filter(
           (actor) => actor && actor !== local.actorId,
         );
-        const pulses = await Promise.all(
-          others.map((actor) => transport.readPresence(roomId, actor)),
-        );
+        const samePeers =
+          observedPresence &&
+          others.length === observedPresence.actors.length &&
+          others.every(
+            (actor, index) => actor === observedPresence.actors[index],
+          );
+        const pulses = samePeers
+          ? observedPresence.records.map((record) => record?.pulse)
+          : transport.readPresenceRecords
+            ? (await transport.readPresenceRecords(roomId, others)).map(
+                (record) => record?.pulse,
+              )
+            : await Promise.all(
+                others.map((actor) => transport.readPresence(roomId, actor)),
+              );
         if (!running || disposed) return;
         peerSeenAt = others.length ? timestamp : -Infinity;
         for (const [index, actor] of others.entries()) {
@@ -365,14 +437,37 @@ WorkTimeApp.services.gameOnlineSession = (() => {
     }
 
     async function save(record) {
-      await store.save(key, record);
+      localRevision = await store.save(key, record);
       local = record;
     }
 
-    async function scan({ repairPending, forceAudit, light } = {}) {
-      const audit = forceAudit || now() - lastAudit >= 30000;
+    function hasConfirmedBaseline() {
+      return (
+        view &&
+        !view.waiting &&
+        !view.conflict &&
+        local.baseline?.length === confirmedRecords.size &&
+        local.baseline.length === view.accepted.length &&
+        (local.baseline === confirmedBaseline ||
+          local.baseline.every(
+            ([eventId, checksum]) =>
+              confirmedRecords.get(eventId)?.checksum === checksum,
+          ))
+      );
+    }
+
+    async function scan({
+      repairPending,
+      forceAudit,
+      light,
+      targets,
+      verifyRoom,
+    } = {}) {
+      const audit = forceAudit || !view;
       const namesOnly = light && !audit;
-      if (!namesOnly) {
+      const startAudit =
+        !audit && !auditQueue.length && now() - lastAudit >= auditMs;
+      if (!namesOnly || startAudit || verifyRoom) {
         const nextRoom = validateRoom(
           roomId,
           await transport.readRoom(roomId),
@@ -382,20 +477,69 @@ WorkTimeApp.services.gameOnlineSession = (() => {
           throw error("Conflict");
         room = nextRoom;
       }
+      if (startAudit) {
+        auditQueue = [...recordsCache.keys()];
+        auditOffset = 0;
+        lastAudit = now();
+      }
+      const direct =
+        namesOnly &&
+        Array.isArray(targets) &&
+        !incomplete.length &&
+        now() - lastListing < discoveryMs;
       const found = await transport.listRecords(
         roomId,
         recordsCache,
-        audit,
-        namesOnly,
+        audit || direct,
+        namesOnly && !direct,
+        direct ? targets : null,
       );
-      if (audit) lastAudit = now();
+      if (!direct) {
+        lastListing = now();
+        metrics.listingScans++;
+      } else metrics.directScans++;
+      if (audit) {
+        lastAudit = now();
+        auditQueue = [];
+        auditOffset = 0;
+      }
       incomplete = found.incomplete;
-      if (namesOnly && !found.changed && !incomplete.length) return null;
+      let changed = found.changed;
+      let replaced = found.replaced;
+      if (auditQueue.length && !incomplete.length && !verifyRoom) {
+        // A small independent audit batch keeps historical file reads out of the
+        // foreground path. Explicit sync and final results still audit all files.
+        const size = Math.min(
+          64,
+          Math.max(8, Math.ceil((auditQueue.length * idlePollMs) / auditMs)),
+        );
+        const batch = auditQueue.slice(auditOffset, auditOffset + size);
+        const verified = await transport.listRecords(
+          roomId,
+          recordsCache,
+          true,
+          false,
+          batch,
+          { maxDuration: 40 },
+        );
+        changed ||= verified.changed;
+        replaced ||= verified.replaced;
+        incomplete = verified.incomplete;
+        const processed = verified.processed ?? batch.length;
+        metrics.auditReads += processed;
+        auditOffset += processed;
+        if (auditOffset >= auditQueue.length) {
+          auditQueue = [];
+          auditOffset = 0;
+        }
+      }
+      if (namesOnly && !changed && !incomplete.length) return null;
       const previousWinner = view?.state.winner;
       const issue = await applyRecords(
-        found.records,
+        [...recordsCache.values()],
         JSON.stringify(room),
         repairPending,
+        replaced,
       );
       if (
         !issue &&
@@ -407,7 +551,13 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       return issue;
     }
 
-    async function applyRecords(records, source, repairPending = false) {
+    async function applyRecords(
+      records,
+      source,
+      repairPending = false,
+      replaced = false,
+      finalizePending = false,
+    ) {
       const current = new Map(
         records.map((entry) => [entry.value.eventId, entry.checksum]),
       );
@@ -418,11 +568,59 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         if (!current.has(eventId)) missing = true;
         else if (current.get(eventId) !== checksum) changed.add(eventId);
       }
-      const next = replay(
-        room,
-        records.filter(({ value }) => !changed.has(value.eventId)),
-        game,
+      const usable = records.filter(({ value }) => !changed.has(value.eventId));
+      const additions = usable.filter(
+        ({ value }) => !baseline.has(value.eventId),
       );
+      const priorValid =
+        !replaced &&
+        !missing &&
+        !changed.size &&
+        hasConfirmedBaseline() &&
+        source === local.roomSource &&
+        (!game.project ||
+          view.accepted.every(
+            ({ eventId }) =>
+              recordsCache.get(eventId)?.modified ===
+              confirmedRecords.get(eventId)?.modified,
+          ));
+      let next;
+      if (priorValid && !additions.length) next = view;
+      else if (
+        priorValid &&
+        view.actors[1] &&
+        view.locked !== false &&
+        game.incremental &&
+        (typeof game.incremental !== "function" ||
+          game.incremental(
+            view.state,
+            additions.map(({ value }) => value),
+          ))
+      ) {
+        const acceptedSlots = new Set(view.accepted.map(({ slot }) => slot));
+        if (
+          additions.every(
+            ({ value }) =>
+              !acceptedSlots.has(value.slot) &&
+              value.type !== "join" &&
+              value.type !== "roster",
+          )
+        ) {
+          next = replay(
+            room,
+            additions,
+            game,
+            view,
+            (eventId) => recordsCache.get(eventId)?.modified,
+          );
+          if (next.conflict || next.waiting) next = null;
+          else metrics.incrementalReplays++;
+        }
+      }
+      if (!next) {
+        next = replay(room, usable, game);
+        metrics.fullReplays++;
+      }
       const conflict =
         next.conflict ||
         changed.size ||
@@ -433,6 +631,8 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       if (missing && !changed.size) return "Sync";
       if (conflict) {
         view = next;
+        confirmedRecords = new Map();
+        confirmedBaseline = undefined;
         return "Conflict";
       }
       const partial = incomplete.some((id) => id !== local.pending?.eventId);
@@ -449,13 +649,24 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       const seat = game.capacity
         ? next.actors.indexOf(local.actorId)
         : local.seat;
+      const settled =
+        finalizePending &&
+        next.state.winner === null &&
+        local.pending &&
+        next.accepted.some(
+          (event) =>
+            event.eventId === local.pending.eventId &&
+            JSON.stringify(event) === JSON.stringify(local.pending),
+        );
       if (
+        settled ||
         (seat >= 0 && local.seat !== seat) ||
         source !== local.roomSource ||
         next.accepted.length !== baseline.size
       ) {
         await save({
           ...local,
+          ...(settled ? { pending: null } : {}),
           seat: seat < 0 ? local.seat : seat,
           roomSource: source,
           baseline: next.accepted.map((event) => [
@@ -464,6 +675,20 @@ WorkTimeApp.services.gameOnlineSession = (() => {
           ]),
         });
       }
+      if (!priorValid) {
+        confirmedRecords = new Map(
+          next.accepted.map(({ eventId }) => [
+            eventId,
+            recordsCache.get(eventId),
+          ]),
+        );
+      } else {
+        for (const {
+          value: { eventId },
+        } of additions)
+          confirmedRecords.set(eventId, recordsCache.get(eventId));
+      }
+      confirmedBaseline = local.baseline;
       return null;
     }
 
@@ -495,12 +720,16 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         const previousWinner = view.state.winner;
         const record = await transport.writeRecord(roomId, pending, fresh);
         recordsCache.set(pending.eventId, record);
+        recentDirty = true;
         incomplete = incomplete.filter(
           (eventId) => eventId !== pending.eventId,
         );
         const issue = await applyRecords(
           [...recordsCache.values()],
           JSON.stringify(room),
+          false,
+          false,
+          true,
         );
         if (issue) throw error(issue);
         if (previousWinner === null && view.state.winner !== null) {
@@ -512,7 +741,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       if (!confirmed) throw error("Sync");
       if (JSON.stringify(confirmed) !== JSON.stringify(pending))
         throw error("Conflict");
-      await save({ ...local, pending: null });
+      if (local.pending) await save({ ...local, pending: null });
     }
 
     async function initialize() {
@@ -532,10 +761,44 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       }
     }
 
-    async function sync(action, audit, light) {
+    async function peerTargets() {
+      if (
+        !view ||
+        room.protocol < 3 ||
+        !transport.readPresenceRecords ||
+        view.locked === false ||
+        !view.actors[1] ||
+        now() - lastListing >= discoveryMs
+      )
+        return null;
+      const actors = view.actors.filter(
+        (actor) => actor && actor !== local.actorId,
+      );
+      try {
+        const records = await transport.readPresenceRecords(roomId, actors);
+        observedPresence = { actors, records };
+        if (records.some((record) => !record?.recent)) return null;
+        return records
+          .flatMap(({ recent }) => recent)
+          .filter((eventId) => !recordsCache.has(eventId));
+      } catch (failure) {
+        if (failure.code === "Paused") throw failure;
+        return null;
+      }
+    }
+
+    async function sync(action, audit, light, notice) {
+      observedPresence = undefined;
       if (!(await transport.checkPermission())) throw error("Permission");
       await transport.checkAvailable?.();
-      local = await store.read(key);
+      if (room?.protocol === 4 && local && store.readCurrent) {
+        const result = await store.readCurrent(key, localRevision);
+        localRevision = result.revision;
+        if (Object.hasOwn(result, "record")) local = result.record;
+      } else {
+        local = await store.read(key);
+        localRevision = undefined;
+      }
       if (!local) {
         if (mode === "resume") throw error("MissingLocal");
         if (!name) throw error("NicknameRequired");
@@ -554,15 +817,22 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         });
       }
       await initialize();
+      const warm =
+        !local.pending &&
+        hasConfirmedBaseline() &&
+        local.roomSource === JSON.stringify(room);
+      const targets =
+        light && warm && !action
+          ? notice !== undefined
+            ? notice
+            : await peerTargets()
+          : null;
       const issue = await scan({
         repairPending: true,
         forceAudit: audit,
-        light:
-          light &&
-          view &&
-          !local.pending &&
-          local.baseline?.length === view.accepted.length &&
-          local.roomSource === JSON.stringify(room),
+        light: (light || !!action) && warm,
+        targets,
+        verifyRoom: !!action,
       });
       if (issue) throw error(issue);
       if (local.pending) {
@@ -605,7 +875,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         await write(command.event, command.privateState);
         if (view.locked) await game.project?.(room, view, local);
       }
-      if (room.protocol === protocol) {
+      if (room.protocol >= 3) {
         const phase =
           view.state.winner !== null
             ? "finished"
@@ -622,19 +892,23 @@ WorkTimeApp.services.gameOnlineSession = (() => {
           }
         }
       }
-      await updatePresence(!light);
+      await updatePresence(!light && !action);
     }
 
     function stopNotifications() {
       stopWatching?.();
       stopWatching = undefined;
       pendingNotice = false;
+      noticedIds.clear();
+      fullNotice = false;
     }
 
-    function wake() {
+    function wake(ids) {
       if (!running || disposed || (lastError && lastError !== "Sync")) return;
-      if (busy) pendingNotice = true;
-      else void run({ light: true });
+      if (ids === null || ids === undefined) fullNotice = true;
+      else for (const eventId of ids) noticedIds.add(eventId);
+      pendingNotice = true;
+      if (!busy) void run({ light: true });
     }
 
     function nextPoll() {
@@ -657,7 +931,25 @@ WorkTimeApp.services.gameOnlineSession = (() => {
       if (action) publish("Busy");
       const execute = async () => {
         ensureOpen();
-        await sync(action, audit, light && !lastError);
+        const started = now();
+        const notice = pendingNotice
+          ? fullNotice
+            ? null
+            : [...noticedIds]
+          : undefined;
+        pendingNotice = false;
+        fullNotice = false;
+        noticedIds.clear();
+        try {
+          await sync(action, audit, light && !lastError, notice);
+        } finally {
+          metrics.syncs++;
+          metrics.lastSyncMs = now() - started;
+          metrics.longestSyncMs = Math.max(
+            metrics.longestSyncMs,
+            metrics.lastSyncMs,
+          );
+        }
       };
       const operation = globalThis.navigator?.locks
         ? navigator.locks.request("hworktime-online:" + roomId, execute)
@@ -673,6 +965,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
           },
           (failure) => {
             failures++;
+            transport.invalidateRoom?.(roomId);
             lastError =
               failure.name === "NotAllowedError" ||
               failure.name === "SecurityError"
@@ -706,10 +999,11 @@ WorkTimeApp.services.gameOnlineSession = (() => {
             ].includes(lastError)
           ) {
             if (pendingNotice && (!lastError || lastError === "Sync")) {
-              pendingNotice = false;
-              wake();
+              void run({ light: true });
             } else {
               pendingNotice = false;
+              noticedIds.clear();
+              fullNotice = false;
               timer = setTimeout(() => run({ light: true }), nextPoll());
             }
           } else stopNotifications();
@@ -719,7 +1013,16 @@ WorkTimeApp.services.gameOnlineSession = (() => {
 
     return {
       isPeerActive,
+      diagnostics: () => ({
+        ...metrics,
+        eventCount: recordsCache.size,
+        auditRemaining: auditQueue.length - auditOffset,
+      }),
       start(audit = false) {
+        if (!running && view) {
+          transport.invalidateRoom?.(roomId);
+          audit ||= now() - lastAudit >= auditMs;
+        }
         running = true;
         return run({ audit });
       },
@@ -728,6 +1031,7 @@ WorkTimeApp.services.gameOnlineSession = (() => {
         peers.clear();
         peerSeenAt = -Infinity;
         lastPresenceCheckAt = -Infinity;
+        lastPublished = undefined;
         clearTimeout(timer);
         stopNotifications();
       },

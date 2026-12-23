@@ -4,6 +4,7 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
   const id = (value) =>
     typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
   const eventFileName = /^[a-f0-9]{32}\.json$/;
+  const eventShard = /^[a-f0-9]$/;
   const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
   const roomCode = (value) =>
     typeof value === "string" &&
@@ -165,6 +166,8 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
   }
 
   function open(directory, { guest = false } = {}) {
+    const roomProtocols = new Map();
+    const roomHandles = new Map();
     async function checkAvailable() {
       if (guest && (await isPaused(directory))) throw error("Paused");
     }
@@ -322,8 +325,16 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
     async function roomDirectory(roomId, create = false) {
       if (!id(roomId)) throw error("RoomCode");
       if (create) await checkAvailable();
+      else if (roomHandles.has(roomId)) return roomHandles.get(roomId);
       const rooms = await directory.getDirectoryHandle("rooms", { create });
-      return rooms.getDirectoryHandle(roomId, { create });
+      const parent = await rooms.getDirectoryHandle(roomId, { create });
+      if (roomHandles.size >= 32) {
+        const oldest = roomHandles.keys().next().value;
+        roomHandles.delete(oldest);
+        roomProtocols.delete(oldest);
+      }
+      roomHandles.set(roomId, parent);
+      return parent;
     }
 
     async function activeClaims(claims) {
@@ -388,6 +399,38 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
         throw error("RoomRetired");
     }
 
+    async function eventLayout(parent, roomId) {
+      if (!roomProtocols.has(roomId)) {
+        const room = (await read(parent, "room.json")).value;
+        if (room.roomId !== roomId) throw error("Damaged");
+        roomProtocols.set(roomId, room.protocol);
+      }
+      return {
+        events: await parent.getDirectoryHandle("events"),
+        sharded: roomProtocols.get(roomId) === 4,
+      };
+    }
+
+    async function eventDirectory(layout, eventId, create = false) {
+      return layout.sharded
+        ? layout.events.getDirectoryHandle(eventId[0], { create })
+        : layout.events;
+    }
+
+    async function* eventNames(layout) {
+      for await (const name of layout.events.keys()) {
+        if (!layout.sharded && eventFileName.test(name)) {
+          yield [layout.events, name];
+        } else if (layout.sharded && eventShard.test(name)) {
+          const shard = await layout.events.getDirectoryHandle(name);
+          for await (const entry of shard.keys()) {
+            if (eventFileName.test(entry) && entry[0] === name)
+              yield [shard, entry];
+          }
+        }
+      }
+    }
+
     function watchRecords(roomId, onChange) {
       const Observer = globalThis.FileSystemObserver;
       if (typeof Observer !== "function") return;
@@ -399,21 +442,36 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
       };
       async function start() {
         const parent = await roomDirectory(roomId);
-        const events = await parent.getDirectoryHandle("events");
+        const layout = await eventLayout(parent, roomId);
         if (stopped) return;
         observer = new Observer((changes) => {
           if (stopped) return;
           if (changes.some(({ type }) => type === "errored")) stop();
-          else if (
-            changes.some(
-              ({ type, relativePathComponents: path }) =>
+          else {
+            const ids = new Set();
+            for (const { type, relativePathComponents: path } of changes) {
+              if (
                 type === "unknown" ||
-                (path?.length === 1 && eventFileName.test(path[0])),
-            )
-          )
-            onChange();
+                type === "moved" ||
+                (layout.sharded &&
+                  path?.length === 1 &&
+                  eventShard.test(path[0]))
+              ) {
+                onChange(null);
+                return;
+              }
+              const name = path?.at(-1);
+              if (
+                path?.length === (layout.sharded ? 2 : 1) &&
+                eventFileName.test(name) &&
+                (!layout.sharded || path[0] === name[0])
+              )
+                ids.add(name.slice(0, -5));
+            }
+            if (ids.size) onChange([...ids]);
+          }
         });
-        await observer.observe(events);
+        await observer.observe(layout.events, { recursive: layout.sharded });
         if (stopped) observer.disconnect();
       }
       void start().catch(stop);
@@ -425,25 +483,38 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
       cache,
       audit = false,
       namesOnly = false,
+      targets = null,
+      { maxDuration = Infinity, keepGoing = () => true } = {},
     ) {
       const parent = await roomDirectory(roomId);
       await ensureRoomOpen(parent);
-      const events = await parent.getDirectoryHandle("events");
+      if (targets?.length === 0 && cache)
+        return {
+          get records() {
+            return [...cache.values()];
+          },
+          incomplete: [],
+          changed: false,
+          replaced: false,
+          processed: 0,
+        };
+      const layout = await eventLayout(parent, roomId);
       const records = [];
       const incomplete = [];
       const seen = new Set();
       let changed = false;
-      for await (const name of events.keys()) {
-        if (!eventFileName.test(name)) continue;
-        // A private table records each guest request and its dealer response.
-        if (seen.size >= 2048) throw error("Damaged");
+      let replaced = false;
+      const limit = layout.sharded ? 65536 : 2048;
+      async function inspect(events, name) {
+        if (!keepGoing()) throw error("Inactive");
+        if (seen.size >= limit) throw error("Damaged");
         const eventId = name.slice(0, -5);
         seen.add(eventId);
         const previous = cache?.get(eventId);
         // Committed records are immutable. Full scans still check existing files.
         if (namesOnly && previous) {
           records.push(previous);
-          continue;
+          return;
         }
         try {
           const file = await fileAt(events, name);
@@ -455,23 +526,103 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
               ? previous
               : await decode(file);
           if (record.value?.eventId !== eventId) throw error("Conflict");
-          if (record !== previous) changed = true;
+          const differs =
+            !previous ||
+            record.checksum !== previous.checksum ||
+            record.modified !== previous.modified;
+          if (differs) changed = true;
+          if (previous && differs) replaced = true;
           cache?.set(eventId, record);
           records.push(record);
         } catch (failure) {
           if (failure.code !== "Damaged" && failure.name !== "NotFoundError")
             throw failure;
+          if (previous) changed = replaced = true;
           cache?.delete(eventId);
           incomplete.push(eventId);
         }
       }
-      for (const eventId of cache?.keys() ?? []) {
-        if (!seen.has(eventId)) {
-          cache.delete(eventId);
-          changed = true;
+      if (targets) {
+        if (!cache) throw error("Damaged");
+        async function readTarget(eventId) {
+          try {
+            await inspect(
+              await eventDirectory(layout, eventId),
+              eventId + ".json",
+            );
+          } catch (failure) {
+            if (failure.name !== "NotFoundError") throw failure;
+            if (cache.delete(eventId)) changed = replaced = true;
+            incomplete.push(eventId);
+          }
+        }
+        const pending = [...new Set(targets)].filter(id);
+        const now = () => globalThis.performance?.now() ?? Date.now();
+        const started = now();
+        let processed = 0;
+        do {
+          const batch = pending.slice(processed, processed + 4);
+          const results = await Promise.allSettled(batch.map(readTarget));
+          const failed = results.find(({ status }) => status === "rejected");
+          if (failed) throw failed.reason;
+          processed += batch.length;
+        } while (processed < pending.length && now() - started < maxDuration);
+        if (cache.size > limit) throw error("Damaged");
+        return {
+          get records() {
+            return [...cache.values()];
+          },
+          incomplete,
+          changed,
+          replaced,
+          processed,
+        };
+      } else {
+        for await (const [folder, name] of eventNames(layout))
+          await inspect(folder, name);
+        for (const eventId of cache?.keys() ?? []) {
+          if (!seen.has(eventId)) {
+            cache.delete(eventId);
+            changed = replaced = true;
+          }
         }
       }
-      return { records, incomplete, changed };
+      return { records, incomplete, changed, replaced };
+    }
+
+    async function readPresenceRecords(roomId, actors) {
+      try {
+        const parent = await roomDirectory(roomId);
+        const presence = await parent.getDirectoryHandle("presence");
+        return await Promise.all(
+          actors.map(async (actorId) => {
+            if (!id(actorId)) return null;
+            try {
+              const value = (await read(presence, actorId + ".json")).value;
+              return id(value?.pulse)
+                ? {
+                    pulse: value.pulse,
+                    ...(Array.isArray(value.recent) &&
+                    value.recent.length <= 32 &&
+                    value.recent.every(id)
+                      ? { recent: value.recent }
+                      : {}),
+                  }
+                : null;
+            } catch (failure) {
+              if (
+                failure.name === "NotFoundError" ||
+                failure.code === "Damaged"
+              )
+                return null;
+              throw failure;
+            }
+          }),
+        );
+      } catch (failure) {
+        if (failure.name === "NotFoundError") return actors.map(() => null);
+        throw failure;
+      }
     }
 
     const day = 86400000;
@@ -495,7 +646,13 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
         );
     }
 
-    async function newestActivity(parent, group, current) {
+    async function newestActivity(
+      parent,
+      group,
+      current,
+      roomId,
+      keepGoing = () => true,
+    ) {
       let folder;
       try {
         folder = await parent.getDirectoryHandle(group);
@@ -503,9 +660,16 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
         if (failure.name === "NotFoundError") return current;
         throw failure;
       }
-      for await (const name of folder.keys()) {
-        if (!/^[a-f0-9]{32}\.json$/.test(name)) continue;
-        const modified = (await fileAt(folder, name)).lastModified;
+      const entries =
+        group === "events"
+          ? eventNames(await eventLayout(parent, roomId))
+          : (async function* () {
+              for await (const name of folder.keys())
+                if (eventFileName.test(name)) yield [folder, name];
+            })();
+      for await (const [entry, name] of entries) {
+        if (!keepGoing()) throw error("Inactive");
+        const modified = (await fileAt(entry, name)).lastModified;
         if (!Number.isFinite(modified) || modified <= 0) throw error("Damaged");
         current = Math.max(current, modified);
       }
@@ -519,7 +683,7 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
       return claims;
     }
 
-    async function cleanRoom(rooms, roomId, inspect, now, gameId) {
+    async function cleanRoom(rooms, roomId, inspect, now, gameId, keepGoing) {
       const parent = await rooms.getDirectoryHandle(roomId);
       const lifecycle = await optionalRecord(parent, "lifecycle.json");
       if (!lifecycle) return;
@@ -536,7 +700,7 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
         const room = (await read(parent, "room.json")).value;
         if (
           (gameId && room.game !== gameId) ||
-          room.protocol !== 3 ||
+          ![3, 4].includes(room.protocol) ||
           room.roomId !== roomId ||
           room.code !== code
         )
@@ -549,13 +713,22 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
           retired.modified > now
         )
           return;
+        if (!keepGoing()) return;
         const claims = await releaseCode(roomId, code);
         if (now - retired.modified < 30 * day) return;
-        const lastEvent = await newestActivity(parent, "events", 0);
+        const lastEvent = await newestActivity(
+          parent,
+          "events",
+          0,
+          roomId,
+          keepGoing,
+        );
         const lastActivity = await newestActivity(
           parent,
           "presence",
           lastEvent,
+          roomId,
+          keepGoing,
         );
         // A write which was already in flight when the room retired prevents purging it.
         if (lastActivity >= retired.modified) return;
@@ -576,13 +749,22 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
           try {
             const folder = await parent.getDirectoryHandle(group);
             for await (const name of folder.keys()) {
-              if (!/^[a-f0-9]{32}\.json$/.test(name)) return;
+              if (!keepGoing()) return;
+              if (group === "events" && room.protocol === 4) {
+                if (!eventShard.test(name)) return;
+                const shard = await folder.getDirectoryHandle(name);
+                for await (const entry of shard.keys()) {
+                  if (!keepGoing()) return;
+                  if (!eventFileName.test(entry) || entry[0] !== name) return;
+                }
+              } else if (!eventFileName.test(name)) return;
             }
           } catch (failure) {
             if (failure.name !== "NotFoundError") throw failure;
           }
         }
         try {
+          if (!keepGoing()) return;
           await checkAvailable();
           await claims.removeEntry(roomId + ".json");
         } catch (failure) {
@@ -590,6 +772,8 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
         }
         await checkAvailable();
         await rooms.removeEntry(roomId, { recursive: true });
+        roomHandles.delete(roomId);
+        roomProtocols.delete(roomId);
         return;
       }
       if (
@@ -602,23 +786,32 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
         parent,
         "presence",
         lifecycle.modified,
+        roomId,
+        keepGoing,
       );
       if (now - present < retention[phase]) return;
       const room = (await read(parent, "room.json")).value;
       if (
         (gameId && room.game !== gameId) ||
-        room.protocol !== 3 ||
+        ![3, 4].includes(room.protocol) ||
         room.roomId !== roomId ||
         room.code !== code
       )
         return;
-      const { records, incomplete } = await listRecords(roomId);
+      const { records, incomplete } = await listRecords(
+        roomId,
+        undefined,
+        false,
+        false,
+        null,
+        { keepGoing },
+      );
       if (incomplete.length) return;
       const actual = inspect(room, records);
       if (!Object.hasOwn(retention, actual)) return;
-      const activity = Math.max(
+      const activity = records.reduce(
+        (latest, { modified }) => Math.max(latest, modified),
         present,
-        ...records.map(({ modified }) => modified),
       );
       if (!Number.isFinite(activity) || now - activity < retention[actual])
         return;
@@ -631,6 +824,7 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
         candidate.value.activity !== activity ||
         candidate.value.phase !== actual
       ) {
+        if (!keepGoing()) return;
         await write(
           parent,
           "retirement-candidate.json",
@@ -648,7 +842,15 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
       const newActivity = await newestActivity(
         parent,
         "presence",
-        await newestActivity(parent, "events", lifecycle.modified),
+        await newestActivity(
+          parent,
+          "events",
+          lifecycle.modified,
+          roomId,
+          keepGoing,
+        ),
+        roomId,
+        keepGoing,
       );
       if (newActivity !== activity) return;
       const current = await read(parent, "lifecycle.json");
@@ -657,11 +859,17 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
         current.modified !== lifecycle.modified
       )
         return;
+      if (!keepGoing()) return;
       await write(parent, "retired.json", { roomId, code, activity });
       await releaseCode(roomId, code);
     }
 
-    async function cleanupRooms(inspect, now = Date.now(), gameId) {
+    async function cleanupRooms(
+      inspect,
+      now = Date.now(),
+      gameId,
+      keepGoing = () => true,
+    ) {
       await checkAvailable();
       let cursors = cleanupCursors.get(directory);
       if (!cursors) cleanupCursors.set(directory, (cursors = new Map()));
@@ -686,6 +894,7 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
       walk.busy = true;
       try {
         for (let count = 0; count < 10; count++) {
+          if (!keepGoing()) return true;
           const { value, done } = await walk.names.next();
           if (done) {
             cursors.delete(gameId);
@@ -693,7 +902,14 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
           }
           if (id(value)) {
             try {
-              await cleanRoom(walk.rooms, value, inspect, now, gameId);
+              await cleanRoom(
+                walk.rooms,
+                value,
+                inspect,
+                now,
+                gameId,
+                keepGoing,
+              );
             } catch (failure) {
               if (failure.code === "Paused") throw failure;
               // Unreadable or concurrently changing rooms are left intact.
@@ -709,6 +925,10 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
     return {
       checkPermission,
       checkAvailable,
+      invalidateRoom(roomId) {
+        roomHandles.delete(roomId);
+        roomProtocols.delete(roomId);
+      },
       reserveRoomCode,
       resolveRoomCode,
       setLifecycle,
@@ -717,8 +937,9 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
         const parent = await roomDirectory(roomId, true);
         await parent.getDirectoryHandle("events", { create: true });
         await write(parent, "room.json", room);
+        roomProtocols.set(roomId, room.protocol);
         if (
-          room.protocol === 3 &&
+          [3, 4].includes(room.protocol) &&
           roomCode(room.code) &&
           !(await optionalFile(parent, "lifecycle.json"))
         )
@@ -731,7 +952,9 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
       async readRoom(roomId) {
         const parent = await roomDirectory(roomId);
         await ensureRoomOpen(parent);
-        return (await read(parent, "room.json")).value;
+        const room = (await read(parent, "room.json")).value;
+        roomProtocols.set(roomId, room.protocol);
+        return room;
       },
       listRecords,
       watchRecords,
@@ -740,10 +963,19 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
         if (!id(record.eventId)) throw error("Damaged");
         const parent = await roomDirectory(roomId);
         await ensureRoomOpen(parent);
-        const events = await parent.getDirectoryHandle("events");
+        const layout = await eventLayout(parent, roomId);
+        let events;
+        try {
+          events = await eventDirectory(layout, record.eventId);
+        } catch (failure) {
+          if (!layout.sharded || failure.name !== "NotFoundError")
+            throw failure;
+          await checkAvailable();
+          events = await eventDirectory(layout, record.eventId, true);
+        }
         return write(events, record.eventId + ".json", record, { fresh });
       },
-      async writePresence(roomId, actorId) {
+      async writePresence(roomId, actorId, recent = []) {
         if (!id(actorId)) throw error("Damaged");
         const parent = await roomDirectory(roomId);
         await ensureRoomOpen(parent);
@@ -760,22 +992,16 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
         await write(
           presence,
           actorId + ".json",
-          { pulse: newId() },
+          { pulse: newId(), recent: recent.filter(id).slice(-32) },
           { replace: true },
         );
       },
       async readPresence(roomId, actorId) {
         if (!id(actorId)) return null;
-        try {
-          const parent = await roomDirectory(roomId);
-          const presence = await parent.getDirectoryHandle("presence");
-          return (await read(presence, actorId + ".json")).value?.pulse ?? null;
-        } catch (failure) {
-          if (failure.name === "NotFoundError" || failure.code === "Damaged")
-            return null;
-          throw failure;
-        }
+        const [record] = await readPresenceRecords(roomId, [actorId]);
+        return record?.pulse ?? null;
       },
+      readPresenceRecords,
       async writeProbe(probeId) {
         if (!id(probeId)) throw error("ProbeCode");
         await checkAvailable();
@@ -821,7 +1047,32 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
     }
     return {
       read: (key) => access("readonly", (db) => db.get(key)),
-      save: (key, value) => access("readwrite", (db) => db.put(value, key)),
+      readCurrent(key, previousRevision) {
+        return access("readonly", (db) => {
+          const result = {};
+          const request = db.get("revision:" + key);
+          request.onsuccess = () => {
+            const revision = request.result;
+            if (revision && revision === previousRevision)
+              result.result = { revision };
+            else {
+              const record = db.get(key);
+              record.onsuccess = () => {
+                result.result = { revision, record: record.result };
+              };
+            }
+          };
+          return result;
+        });
+      },
+      async save(key, value) {
+        const revision = newId();
+        await access("readwrite", (db) => {
+          if (key.startsWith("room:")) db.put(revision, "revision:" + key);
+          return db.put(value, key);
+        });
+        return revision;
+      },
     };
   }
 

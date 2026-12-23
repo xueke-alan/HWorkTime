@@ -533,6 +533,14 @@ async function verify(id, spec, directory, controls) {
       if (id === "dots-and-boxes" && i === 4) peer.instance.resume();
       await peer.sync();
       assert.deepEqual(copy(player.state()), copy(peer.state()));
+      const full = player.replay(
+        player.snapshot().view.accepted.map((value) => ({ value })),
+      );
+      assert.deepEqual(
+        copy(player.state()),
+        copy(full.state),
+        id + " incremental / full replay",
+      );
       assert.deepEqual(copy(player.state().path), moves.slice(0, i + 1));
 
       for (const p of both) {
@@ -576,7 +584,8 @@ async function verify(id, spec, directory, controls) {
       assert.equal(guest.select(".jungle-result").dataset.outcome, "draw");
     }
     if (id === "xiangqi") assert.equal(host.state().winner, "draw");
-    if (id === "chess" || id === "go") assert.equal(host.state().winner, 1);
+    if (id === "chess" || id === "go")
+      assert.equal(host.state().winner, spec.winner ?? 1);
     guest.select(spec.back).click();
     assert(!guest.picker.page.hidden);
     guest.control("leave").click();
@@ -740,6 +749,16 @@ async function main() {
     for (const count of [2, 3, 4]) await verifyPlanes(count, directory);
     for (const [id, spec] of Object.entries(games))
       await verify(id, spec, directory, controls);
+    await verify(
+      "chess",
+      {
+        ...games.chess,
+        moves: ["g1f3", "g8f6", "f3g1", "f6g8", "g1f3", "g8f6", "f3g1", "f6g8"],
+        winner: "draw",
+      },
+      directory,
+      controls,
+    );
   } finally {
     fs.rmSync(folder, { recursive: true, force: true, maxRetries: 3 });
   }
