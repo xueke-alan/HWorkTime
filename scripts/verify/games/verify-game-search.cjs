@@ -151,8 +151,26 @@ for (const query of ["24点", "二十四點", "Make 24", "ershisidian"])
   assert.equal(ids(query)[0], "game-twenty-four");
 for (const query of ["数方", "數方", "四角切割", "Shikaku", "shufang"])
   assert.equal(ids(query)[0], "game-shikaku");
-for (const query of ["点灯", "點燈", "Akari", "Light Up", "diandeng"])
+for (const query of [
+  "点灯",
+  "點燈",
+  "电灯",
+  "電燈",
+  "Akari",
+  "Light Up",
+  "diandeng",
+])
   assert.equal(ids(query)[0], "game-akari");
+for (const query of [
+  "皇后",
+  "皇后解谜",
+  "皇后解謎",
+  "皇后谜题",
+  "皇后謎題",
+  "Queens",
+  "huanghou",
+])
+  assert.equal(ids(query)[0], "game-queens");
 for (const query of ["一笔画", "數字一筆畫", "Number Path", "yibihua"])
   assert.equal(ids(query)[0], "game-number-path");
 assert.deepEqual(ids("完全不存在的游戏"), []);

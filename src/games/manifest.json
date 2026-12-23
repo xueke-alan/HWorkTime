@@ -1532,7 +1532,16 @@
     "icon": "bulb",
     "menuNeighbor": "game-sudoku",
     "search": {
-      "names": ["点灯", "點燈", "Akari", "Light Up", "美術館", "아카리"],
+      "names": [
+        "点灯",
+        "點燈",
+        "电灯",
+        "電燈",
+        "Akari",
+        "Light Up",
+        "美術館",
+        "아카리"
+      ],
       "readings": ["dian deng"],
       "categories": ["puzzle"]
     },
@@ -1600,8 +1609,16 @@
     "menuNeighbor": "game-sudoku",
     "menuOrder": "game-sudoku-queens",
     "search": {
-      "names": ["皇后解谜", "皇后解謎", "Queens", "Star Battle"],
-      "readings": ["huang hou jie mi"],
+      "names": [
+        "皇后",
+        "皇后解谜",
+        "皇后解謎",
+        "皇后谜题",
+        "皇后謎題",
+        "Queens",
+        "Star Battle"
+      ],
+      "readings": ["huang hou", "huang hou jie mi", "huang hou mi ti"],
       "categories": ["puzzle"]
     },
     "source": "assets/js/games/queens.js",
