@@ -102,6 +102,7 @@ function bundleSite(root) {
         "assets/js/services/runtime-import.js",
         "assets/js/services/game-prefetch.js",
         "assets/js/services/game-online-session.js",
+        "assets/js/services/rummikub-history.js",
         "assets/js/services/shared-folder-transport.js",
         "assets/js/services/runtime-migration.js",
         "assets/js/services/runtime-repair.js",
