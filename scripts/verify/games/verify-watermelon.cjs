@@ -415,7 +415,7 @@ assert.equal(r.pose(high.fruits.at(-1)).x, 252);
 // Every boundary uses real overflow tallying, including the final fruit point.
 const copy = (value) => JSON.parse(JSON.stringify(value));
 const tiers = ["bronze", "silver", "gold"];
-const thresholds = [1000, 2000, 4000];
+const thresholds = [800, 1200, 1700];
 const key = archive.keys[id];
 assert.deepEqual(
   copy(owner.achievements(id).map(({ target }) => target)),
@@ -468,17 +468,17 @@ for (const [index, target] of thresholds.entries()) {
   );
   assert.equal(archive.validate(owner.snapshot()).games[id], target);
 }
-assert.deepEqual(copy(owner.session().setItem(key, "1000")), []);
+assert.deepEqual(copy(owner.session().setItem(key, "800")), []);
 assert.equal(
   Number(saved.get(key)),
-  4000,
+  1700,
   "A stale writer cannot erase trophies",
 );
 // A failed gold write retries from the retained best, even after restarting.
-saved.set(key, "3999");
+saved.set(key, "1699");
 const retry = r.create();
 place(retry, 0, 360);
-retry.score = 4000;
+retry.score = 1700;
 retry.phase = "ending";
 retry.endAt = retry.tick - 108;
 r.create = () => retry;
@@ -486,11 +486,11 @@ rejectWrite = true;
 options.onConfirm();
 r.create = createState;
 clock(20);
-assert.equal(saved.get(key), "3999");
+assert.equal(saved.get(key), "1699");
 assert.equal(find("watermelon-achievement").textContent, "");
 rejectWrite = false;
 options.onConfirm();
-assert.equal(Number(saved.get(key)), 4001);
+assert.equal(Number(saved.get(key)), 1701);
 assert.ok(owner.achievements(id).every(({ unlocked }) => unlocked));
 session.dispose();
 assert.equal(frame, null);
@@ -501,9 +501,9 @@ async function verifyTrophyBackup() {
   saved.clear();
   assert.ok(owner.achievements(id).every(({ unlocked }) => !unlocked));
   await owner.replace(backup, async () => ({ persisted: true }));
-  assert.equal(Number(saved.get(key)), 4001);
+  assert.equal(Number(saved.get(key)), 1701);
   assert.ok(owner.achievements(id).every(({ unlocked }) => unlocked));
-  assert.deepEqual(copy(owner.session().setItem(key, "4001")), []);
+  assert.deepEqual(copy(owner.session().setItem(key, "1701")), []);
   for (const lang of ["zh-CN", "zh-TW", "zh-HK", "en", "ja", "ko"]) {
     const label = app.data.locales[lang]["games.watermelon.trophy"];
     assert.ok(

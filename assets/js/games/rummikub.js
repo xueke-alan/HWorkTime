@@ -387,6 +387,14 @@ WorkTimeApp.games.register({
       );
     }
 
+    function placementDuration(count) {
+      return count > 10 ? 250 : 400;
+    }
+
+    function placementInterval(duration) {
+      return duration + 70;
+    }
+
     function playComputerStep() {
       timer = null;
       if (blocked() || !computerPlay) return;
@@ -407,7 +415,7 @@ WorkTimeApp.games.register({
         faces[id] = state.faces[id];
       computerPlay.index++;
 
-      const duration = steps.length > 10 ? 250 : 400;
+      const duration = placementDuration(steps.length);
       const move = { type: "computer-step", seat, id, duration };
       if (boardView?.geometry) {
         const before = captureTiles(move);
@@ -426,7 +434,7 @@ WorkTimeApp.games.register({
         ).textContent = t("tileCount", { count: computerPlay.handCount });
         if (typeof flightLayer.animate === "function") flyTiles(before, move);
       } else render(undefined, move);
-      timer = setTimeout(playComputerStep, duration + 70);
+      timer = setTimeout(playComputerStep, placementInterval(duration));
     }
 
     function schedule() {
@@ -666,16 +674,28 @@ WorkTimeApp.games.register({
       for (const tile of body.querySelectorAll("[data-tile-id]")) {
         const id = tile.dataset.tileId;
         if (move?.type === "computer-step" && Number(id) !== move.id) continue;
-        const flying = flights.get(id)?.ghost;
+        const flight = flights.get(id);
+        const waiting = flight?.delay > (flight?.animation.currentTime ?? 0);
+        const preview = move?.preview?.get(id);
         const rect =
-          flying?.getBoundingClientRect() ??
+          (preview && visibleRect(preview)) ??
+          (waiting ? flight.from : flight?.ghost.getBoundingClientRect()) ??
           visibleRect(tile, move?.type === "computer-step");
         tiles.set(id, {
+          face: tile,
           rect,
           slot: tile.dataset.boardSlot,
           pressed: tile.getAttribute("aria-pressed") === "true",
-          flying: Boolean(flying),
+          flying: Boolean(flight),
+          waiting,
         });
+      }
+      // A tile can be played again before it has reached the player's seat.
+      for (const tile of move?.fromSeat ?? []) {
+        const id = String(tile);
+        const flight = flights.get(id);
+        if (flight && !flight.destination)
+          tiles.set(id, { rect: flight.ghost.getBoundingClientRect() });
       }
       const stock = body.querySelector(".tm-stock-back");
       return {
@@ -690,7 +710,9 @@ WorkTimeApp.games.register({
 
     function flyTiles(before, move) {
       const surface = root.getBoundingClientRect();
-      const duration = move?.duration ?? (move?.seat > 0 ? 480 : 255);
+      const opponent =
+        move?.seat !== undefined && move.seat !== (room?.online.seat ?? 0);
+      const duration = move?.duration ?? (opponent ? 480 : 255);
       const atSeat = (seat, tile) =>
         seat && {
           left: seat.left + (seat.width - tile.width * 0.55) / 2,
@@ -709,7 +731,7 @@ WorkTimeApp.games.register({
           Math.abs(a.height - b.height),
         ) < 0.5;
 
-      function fly(id, face, destination, from, to) {
+      function fly(id, face, destination, from, to, delay = 0) {
         const previousFlight = flights.get(id);
         const appearance = [
           face.tagName,
@@ -724,13 +746,27 @@ WorkTimeApp.games.register({
           previousFlight.surface.left === surface.left &&
           previousFlight.surface.top === surface.top &&
           sameRect(previousFlight.to, to) &&
-          previousFlight.appearance === appearance
+          (previousFlight.placement || previousFlight.appearance === appearance)
         ) {
           previousFlight.destination?.classList.remove("tm-in-flight");
           previousFlight.destination = destination;
           destination.classList.add("tm-in-flight");
           return;
         }
+        // Confirmation and layout changes can arrive before the batch finishes.
+        const placement = Boolean(
+          destination &&
+          (previousFlight?.placement || move?.fromSeat?.includes(Number(id))),
+        );
+        const flightDuration =
+          placement && previousFlight?.placement
+            ? previousFlight.duration
+            : duration;
+        if (placement && previousFlight?.delay)
+          delay = Math.max(
+            0,
+            previousFlight.delay - (previousFlight.animation.currentTime ?? 0),
+          );
         removeFlight(id);
         if (!from || !to || sameRect(from, to)) return;
         const ghost = face.cloneNode(true);
@@ -755,6 +791,9 @@ WorkTimeApp.games.register({
         });
         flightLayer.append(ghost);
         destination?.classList.add("tm-in-flight");
+        // During the delay both the table tile and its flying copy stay hidden.
+        const waiting = placement && delay > 0;
+        if (waiting) ghost.style.opacity = "0";
         const transform = `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`;
         const animation = ghost.animate(
           [
@@ -762,15 +801,20 @@ WorkTimeApp.games.register({
             { transform: "none", opacity: destination ? 1 : 0 },
           ],
           {
-            duration,
+            duration: flightDuration,
+            delay,
             easing: "cubic-bezier(.22,.7,.2,1)",
-            fill: "both",
+            fill: waiting ? "forwards" : "both",
           },
         );
         const flight = {
           animation,
           ghost,
           destination,
+          placement,
+          from,
+          delay: waiting ? delay : 0,
+          duration: flightDuration,
           to,
           surface,
           appearance,
@@ -800,19 +844,36 @@ WorkTimeApp.games.register({
           !previous.flying
         )
           continue;
+        const index = move?.fromSeat?.indexOf(Number(id)) ?? -1;
         const from = previous
           ? previous.rect
-          : move?.type === "play" || move?.type === "computer-step"
+          : index >= 0 ||
+              move?.type === "play" ||
+              move?.type === "computer-step"
             ? atSeat(before.seats[move.seat], to)
             : move?.type === "draw"
               ? before.stockRect
               : null;
-        fly(id, tile, tile, from, to);
+        const delay = index > 0 ? index * placementInterval(duration) : 0;
+        fly(id, tile, tile, from, to, delay);
       }
       if (move?.type !== "computer-step")
-        for (const id of flights.keys())
-          if (id !== "stock" && !rendered.has(id)) removeFlight(id);
-      if (move?.type === "draw" && move.seat > 0 && before.stockRect) {
+        for (const [id, flight] of flights)
+          if (flight.destination && !rendered.has(id)) removeFlight(id);
+      move?.toSeat?.forEach((tile, index) => {
+        const id = String(tile);
+        const previous = before.tiles.get(id);
+        if (!previous?.rect || previous.waiting || rendered.has(id)) return;
+        fly(
+          id,
+          previous.face,
+          null,
+          previous.rect,
+          atSeat(before.seats[move.seat], previous.rect),
+          index * 70,
+        );
+      });
+      if (move?.type === "draw" && opponent && before.stockRect) {
         fly(
           "stock",
           before.stock,
@@ -1550,7 +1611,12 @@ WorkTimeApp.games.register({
       const focusTile = selected.values().next().value;
       selected.clear();
       save();
-      render(focusTile, { type: "position" });
+      // Continue from the confirmed preview instead of replaying the rack move.
+      const preview = boardView?.preview;
+      const move = { type: "position" };
+      if (preview && Number(preview.cell.dataset.slot) === target)
+        move.preview = preview.tiles;
+      render(focusTile, move);
       if (room) submitDraft();
       return true;
     }
@@ -1559,7 +1625,7 @@ WorkTimeApp.games.register({
       const preview = boardView?.preview;
       if (!preview) return;
       preview.cell.removeAttribute("data-preview");
-      for (const ghost of preview.tiles) ghost.remove();
+      for (const ghost of preview.tiles.values()) ghost.remove();
       boardView.preview = null;
     }
 
@@ -1570,7 +1636,7 @@ WorkTimeApp.games.register({
       if (!cell || !boardView?.canvas?.contains(cell) || !editable()) return;
 
       const allowed = cell.dataset.allowed === "true";
-      const tiles = [];
+      const tiles = new Map();
       cell.dataset.preview = allowed ? "valid" : "blocked";
       boardView.preview = { cell, tiles };
       if (allowed) {
@@ -1584,7 +1650,7 @@ WorkTimeApp.games.register({
           ghost.classList.add("tm-placement-preview");
           ghost.setAttribute("aria-hidden", "true");
           ghost.style.gridArea = row + " / " + column++;
-          tiles.push(ghost);
+          tiles.set(String(id), ghost);
         }
       }
     }
@@ -1923,6 +1989,33 @@ WorkTimeApp.games.register({
       { signal },
     );
 
+    function onlineMove(next) {
+      const seat = state.turn;
+      const drawn = next.deckCount < state.deckCount;
+      if (
+        next.operation === "play" ||
+        (next.operation === "bot" &&
+          !drawn &&
+          !grid.matches(next.board, committedCells))
+      )
+        return { type: "play", seat };
+      const move = {
+        type: drawn ? "draw" : next.operation === "pass" ? "pass" : "position",
+        seat,
+      };
+      if (seat === room.online.seat) return move;
+      // Drawing or passing also returns any uncommitted tiles to the rack.
+      const fromSeat = next.staged.filter((id) => !state.staged.includes(id));
+      const toSeat = state.staged.filter((id) => !next.staged.includes(id));
+      if (!fromSeat.length && !toSeat.length) return move;
+      return {
+        ...move,
+        fromSeat,
+        toSeat,
+        duration: placementDuration(fromSeat.length + toSeat.length),
+      };
+    }
+
     function startGame() {
       degraded = false;
       knownPlays = [];
@@ -1969,12 +2062,7 @@ WorkTimeApp.games.register({
       ...(room && {
         refresh: () => render(),
         receive(next) {
-          const seat = state.turn;
-          const drawn = next.deckCount < state.deckCount;
-          const played =
-            next.operation === "play" ||
-            (next.operation === "bot" &&
-              !grid.matches(next.board, committedCells));
+          const move = onlineMove(next);
           committedCells = new Map(next.layout);
           if (next.hand.length !== state.hand.length) rackLayout = null;
           state = next;
@@ -1986,16 +2074,7 @@ WorkTimeApp.games.register({
             );
             if (choice >= 0) draft.choice = choice;
           }
-          render(undefined, {
-            type: drawn
-              ? "draw"
-              : played
-                ? "play"
-                : next.operation === "pass"
-                  ? "pass"
-                  : "position",
-            seat,
-          });
+          render(undefined, move);
         },
       }),
       resize({ height }) {

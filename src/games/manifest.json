@@ -266,17 +266,17 @@
       "trophies": [
         {
           "tier": "bronze",
-          "target": 1000,
+          "target": 800,
           "requirementKey": "games.watermelon.trophy"
         },
         {
           "tier": "silver",
-          "target": 2000,
+          "target": 1200,
           "requirementKey": "games.watermelon.trophy"
         },
         {
           "tier": "gold",
-          "target": 4000,
+          "target": 1700,
           "requirementKey": "games.watermelon.trophy"
         }
       ],

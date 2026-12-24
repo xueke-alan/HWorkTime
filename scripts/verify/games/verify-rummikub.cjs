@@ -697,6 +697,56 @@ test("the rack keeps staged positions and re-sorts on confirmed plays and draws"
     };
   }
 
+  // Confirming a preview starts each tile at its displayed slot, even when
+  // the meld order differs from the order in which the tiles were selected.
+  const placement = controller("runs");
+  const { game } = placement;
+  loadControllerFunctions(game, ["captureTiles"]);
+  const rack = played.map((id) => ({
+    dataset: { tileId: String(id) },
+    getAttribute: () => "true",
+  }));
+  game.body = {
+    querySelectorAll: (selector) => (selector === "[data-tile-id]" ? rack : []),
+    querySelector: () => null,
+  };
+  game.flights = new Map();
+  game.visibleRect = (tile) => tile.rect ?? { top: 300 };
+  const origins = (target, slot) => {
+    game.makeDraft();
+    game.render();
+    for (const id of played.toReversed()) placement.select(id);
+    if (slot !== undefined) {
+      game.previewPlacement(placement.cellAt(slot));
+      const preview = [...game.boardView.preview.tiles.values()];
+      preview.forEach((tile, index) => {
+        tile.rect = { left: 50 * (index + 1), top: 10 };
+      });
+    }
+    const render = game.render;
+    let before;
+    game.render = (focus, move) => {
+      before = game.captureTiles(move);
+      render(focus, move);
+    };
+    assert.equal(placement.emit("click", placement.cellAt(target)), true);
+    game.render = render;
+    return played.map((id) => before.tiles.get(String(id)).rect);
+  };
+  assert.deepEqual(origins(4, 4), [
+    { left: 50, top: 10 },
+    { left: 100, top: 10 },
+    { left: 150, top: 10 },
+  ]);
+  assert.deepEqual(
+    origins(4),
+    played.map(() => ({ top: 300 })),
+  );
+  assert.deepEqual(
+    origins(4, 5),
+    played.map(() => ({ top: 300 })),
+  );
+
   for (const mode of ["runs", "sets"]) {
     const play = controller(mode);
     play.select(existing[0]);
@@ -715,13 +765,13 @@ test("the rack keeps staged positions and re-sorts on confirmed plays and draws"
     play.emit("pointermove", start, pointer);
     assert.equal(avoid.dataset.preview, undefined);
     assert.equal(start.dataset.preview, "valid");
-    const preview = play.game.boardView.preview.tiles;
+    const preview = [...play.game.boardView.preview.tiles.values()];
     assert.deepEqual(
-      Array.from(preview, ({ id }) => id),
+      preview.map(({ id }) => id),
       played,
     );
     assert.deepEqual(
-      Array.from(preview, ({ style }) => style.gridArea),
+      preview.map(({ style }) => style.gridArea),
       [4, 5, 6].map((slot) => play.cellAt(slot).style.gridArea),
     );
     assert.ok(
@@ -1758,6 +1808,8 @@ test("computer plays move one board tile at a time before starting the next turn
   });
   loadControllerFunctions(game, [
     "commit",
+    "placementDuration",
+    "placementInterval",
     "playComputerStep",
     "schedule",
     "stop",
@@ -1861,6 +1913,8 @@ test("computer placement preserves the viewport and stationary tile elements", (
     setTimeout() {},
   });
   loadControllerFunctions(game, [
+    "placementDuration",
+    "placementInterval",
     "playComputerStep",
     "positionBoardTile",
     "invalidBoardTiles",
@@ -1873,7 +1927,7 @@ test("computer placement preserves the viewport and stationary tile elements", (
   assert.equal(count.textContent, "1");
 });
 
-test("tile flights keep rack styling and animate only the current computer placement", () => {
+test("tile flights preserve rack styling and follow placements and returns at the acting player's seat", () => {
   const css = read("assets/css/rummikub.css");
   assert.doesNotMatch(
     css,
@@ -1933,11 +1987,24 @@ test("tile flights keep rack styling and animate only the current computer place
   const game = vm.createContext({
     flights: new Map(),
     root: { getBoundingClientRect: () => rect(0) },
-    body: { querySelectorAll: () => tiles.toReversed() },
+    body: {
+      querySelector: () => null,
+      querySelectorAll: (selector) =>
+        selector === ".tm-seat-icon"
+          ? [450, 600].map((x) => ({ getBoundingClientRect: () => rect(x) }))
+          : tiles.toReversed(),
+    },
     flightLayer: { append() {} },
     visibleRect: (tile) => tile.rect,
   });
-  loadControllerFunctions(game, ["flyTiles", "removeFlight"]);
+  loadControllerFunctions(game, [
+    "captureTiles",
+    "flyTiles",
+    "removeFlight",
+    "onlineMove",
+    "placementDuration",
+    "placementInterval",
+  ]);
   game.flyTiles(
     {
       tiles: new Map([[String(old), { rect: rect(100) }]]),
@@ -2030,6 +2097,7 @@ test("tile flights keep rack styling and animate only the current computer place
     played.map(({ id }) => id),
     [left[0]],
   );
+  const computerOrigin = played[0].keyframes[0].transform;
   played[0].animation.onfinish();
 
   const rackTile = tiles[0];
@@ -2043,6 +2111,222 @@ test("tile flights keep rack styling and animate only the current computer place
     [...played[0].classes],
     ["tm-flying-tile", "tm-rack-flight"],
   );
+  played[0].animation.onfinish();
+
+  // Remote edits reveal rack tiles before the player confirms the turn.
+  game.room = { online: { seat: 1 } };
+  game.state = { turn: 0, deckCount: 50, staged: [old] };
+  const next = { ...game.state, operation: "edit", staged: [old, ...left] };
+  const before = {
+    tiles: new Map([[String(old), { rect: rect(100) }]]),
+    seats: [rect(450), rect(600)],
+  };
+  for (const tile of tiles) {
+    if (left.includes(Number(tile.dataset.tileId)))
+      tile.dataset.staged = "true";
+  }
+  played.length = 0;
+  game.flyTiles(before, game.onlineMove(next));
+  const arrivals = played.filter(({ id }) => left.includes(id));
+  assert.equal(arrivals.length, left.length);
+  assert.equal(
+    arrivals.find(({ id }) => id === left[0]).keyframes[0].transform,
+    computerOrigin,
+  );
+  assert.deepEqual(
+    left.map((id) => arrivals.find((flight) => flight.id === id).options.delay),
+    [0, 470, 940],
+  );
+  assert.ok(arrivals.every(({ options }) => options.duration === 400));
+  for (const arrival of arrivals.filter(({ options }) => options.delay > 0)) {
+    assert.equal(arrival.options.fill, "forwards");
+    assert.equal(arrival.style.opacity, "0");
+  }
+  assert.ok(left.every((id) => hidden.has(id)));
+  assert.equal(
+    played.find(({ id }) => id === old).keyframes[0].transform,
+    "translate(100px, 0px) scale(1, 1)",
+  );
+  // Confirming the turn while the second and third tiles wait must not
+  // expose the finished meld or restart all its flights at once.
+  for (const flight of game.flights.values())
+    flight.ghost.getBoundingClientRect = () => rect(300);
+  game.state = next;
+  const confirmed = game.onlineMove({ ...next, operation: "play", staged: [] });
+  const pending = game.captureTiles(confirmed);
+  for (const tile of tiles) delete tile.dataset.staged;
+  game.flyTiles(pending, confirmed);
+  assert.equal(played.length, left.length + 1);
+  for (const { animation } of played) animation.onfinish();
+  assert.equal(hidden.size, 0);
+  const settled = {
+    ...before,
+    tiles: new Map(
+      tiles.map((tile) => [tile.dataset.tileId, { rect: tile.rect }]),
+    ),
+  };
+  played.length = 0;
+  game.flyTiles(
+    settled,
+    game.onlineMove({ ...next, operation: "play", staged: [] }),
+  );
+  assert.equal(played.length, 0);
+  assert.equal(game.onlineMove(next).fromSeat, undefined);
+
+  // Withdrawing a queued tile cancels it before either animation is visible.
+  const last = left.at(-1);
+  const pendingId = String(last);
+  const withoutLast = { ...next, staged: next.staged.slice(0, -1) };
+  game.state = { ...next, staged: [old] };
+  const batch = game.onlineMove(next);
+  const fewer = new Map(settled.tiles);
+  fewer.delete(pendingId);
+  game.flyTiles({ ...before, tiles: fewer }, batch);
+  assert.equal(played.length, 1);
+  assert.equal(played[0].options.delay, 940);
+  game.state = next;
+  const undo = game.onlineMove(withoutLast);
+  const waiting = game.captureTiles(undo);
+  const [queued] = tiles.splice(
+    tiles.findIndex((tile) => tile.dataset.tileId === pendingId),
+    1,
+  );
+  game.flyTiles(waiting, undo);
+  assert.equal(played.length, 1);
+  assert.equal(played[0].animation.cancelled, true);
+  assert.equal(game.flights.size, 0);
+  tiles.push(queued);
+  played.length = 0;
+
+  // A remote return reverses the flight, including a tile still in transit.
+  const returning = String(left[0]);
+  const partial = { ...next, staged: [old, ...left.slice(1)] };
+  const move = game.onlineMove(partial);
+  const snapshot = game.captureTiles(move);
+  const [removed] = tiles.splice(
+    tiles.findIndex((tile) => tile.dataset.tileId === returning),
+    1,
+  );
+  game.flyTiles(snapshot, move);
+  assert.equal(played.length, 1);
+  assert.equal(played[0].id, left[0]);
+  assert.equal(played[0].keyframes[1].opacity, 0);
+  assert.equal(played[0].options.duration, 400);
+  const seatCenter = before.seats[0].left + before.seats[0].width / 2;
+  assert.equal(
+    parseFloat(played[0].style.left) + parseFloat(played[0].style.width) / 2,
+    seatCenter,
+  );
+  const returningFlight = game.flights.get(returning);
+  returningFlight.ghost.getBoundingClientRect = () => rect(225);
+  game.state = partial;
+  const replay = game.onlineMove(next);
+  const midair = game.captureTiles(replay);
+  game.flyTiles(midair);
+  assert.equal(game.flights.get(returning), returningFlight);
+  tiles.push(removed);
+  game.flyTiles(midair, replay);
+  assert.equal(played[0].animation.cancelled, true);
+  assert.equal(
+    played[1].keyframes[0].transform,
+    "translate(175px, 0px) scale(1, 1)",
+  );
+  game.flights.get(returning).ghost.getBoundingClientRect = () => rect(150);
+  game.state = next;
+  const reset = game.onlineMove({ ...next, operation: "reset", staged: [] });
+  const interrupted = game.captureTiles(reset);
+  tiles.length = 0;
+  played.length = 0;
+  game.flyTiles(interrupted, reset);
+  assert.equal(played.length, next.staged.length);
+  const reversed = played.find(({ id }) => id === left[0]);
+  const offset = 150 - parseFloat(reversed.style.left);
+  assert.ok(
+    reversed.keyframes[0].transform.startsWith(`translate(${offset}px,`),
+  );
+  assert.deepEqual(
+    next.staged.map(
+      (id) => played.find((flight) => flight.id === id).options.delay,
+    ),
+    [0, 70, 140, 210],
+  );
+  for (const { animation } of played) animation.onfinish();
+  assert.equal(game.flights.size, 0);
+  const draw = game.onlineMove({
+    ...next,
+    turn: 1,
+    operation: "draw",
+    deckCount: 49,
+    staged: [],
+  });
+  assert.equal(draw.type, "draw");
+  assert.deepEqual(draw.toSeat, next.staged);
+  assert.equal(draw.seat, 0);
+  game.state = { ...game.state, turn: 1, staged: [] };
+  assert.equal(game.onlineMove({ ...next, turn: 1 }).fromSeat, undefined);
+  game.state = { ...next, turn: 1 };
+  assert.equal(game.onlineMove({ ...partial, turn: 1 }).toSeat, undefined);
+});
+
+test("remote draws fly from the stock to the previous turn's seat, including seat zero", () => {
+  const rect = (left) => ({ left, top: 0, width: 40, height: 60 });
+  const seats = [0, 1, 2, 3].map((seat) => rect(100 + seat * 100));
+  const stockRect = rect(550);
+  const played = [];
+  const stock = {
+    dataset: {},
+    getAttribute: () => null,
+    closest: () => null,
+    cloneNode: () => ({
+      classList: { add() {}, remove() {} },
+      style: {},
+      remove() {},
+      animate(keyframes, options) {
+        played.push({ style: this.style, keyframes, options });
+        return { cancel() {} };
+      },
+    }),
+  };
+  const game = vm.createContext({
+    room: { online: { seat: 2 } },
+    flights: new Map(),
+    root: { getBoundingClientRect: () => rect(0) },
+    body: { querySelectorAll: () => [] },
+    flightLayer: { append() {} },
+  });
+  loadControllerFunctions(game, ["onlineMove", "flyTiles", "removeFlight"]);
+  const before = { stock, stockRect, seats };
+  for (const turn of [0, 1, 2, 3]) {
+    game.state = { turn, deckCount: 50, staged: [] };
+    const next = {
+      turn: (turn + 1) % seats.length,
+      operation: "draw",
+      deckCount: 49,
+      staged: [],
+    };
+    played.length = 0;
+    game.flyTiles(before, game.onlineMove(next));
+    if (turn === game.room.online.seat) {
+      assert.equal(played.length, 0);
+      continue;
+    }
+    assert.equal(played.length, 1);
+    const { style, keyframes, options } = played[0];
+    const left = parseFloat(style.left);
+    assert.equal(left + parseFloat(style.width) / 2, seats[turn].left + 20);
+    assert.ok(
+      keyframes[0].transform.startsWith(
+        `translate(${stockRect.left - left}px,`,
+      ),
+    );
+    assert.equal(keyframes[1].opacity, 0);
+    assert.equal(options.duration, 480);
+    game.flights.get("stock").animation.onfinish();
+    assert.equal(game.flights.size, 0);
+    game.state = next;
+    game.flyTiles(before, game.onlineMove(next));
+    assert.equal(played.length, 1);
+  }
 });
 
 test("the solver proves a blocked rack and finds plays on a crowded table", async () => {

@@ -73,7 +73,7 @@ function memory() {
 async function verifyScoreDateBackups(S) {
   const source = memory();
   const destination = memory();
-  const games = { "game-jump": 150, "game-watermelon": 2500 };
+  const games = { "game-jump": 150, "game-watermelon": 1500 };
   const dates = {
     "game-jump": { bronze: 1000 },
     "game-watermelon": { bronze: 2000, silver: 3000 },
