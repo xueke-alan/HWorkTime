@@ -8,6 +8,7 @@ function historyDatabase() {
     opened = false,
     quota = false;
   const db = {
+    close() {},
     createObjectStore(name) {
       data.set(name, new Map());
       return { createIndex() {} };
@@ -52,11 +53,11 @@ function historyDatabase() {
         });
         return req;
       }
-      function write(name, value) {
+      function write(name, value, key = value.id) {
         if (quota && name === "matches")
           throw Object.assign(Error("Full"), { name: "QuotaExceededError" });
-        snapshot.get(name).set(value.id, structuredClone(value));
-        return value.id;
+        snapshot.get(name).set(key, structuredClone(value));
+        return key;
       }
       const tx = {
         objectStore(name) {
@@ -64,7 +65,7 @@ function historyDatabase() {
             get: (key) => request(() => snapshot.get(name).get(key)),
             getAll: () => request(() => [...snapshot.get(name).values()]),
             getAllKeys: () => request(() => [...snapshot.get(name).keys()]),
-            put: (value) => request(() => write(name, value)),
+            put: (value, key) => request(() => write(name, value, key)),
             add: (value) =>
               request(() => {
                 assert(!snapshot.get(name).has(value.id));

@@ -484,6 +484,7 @@ const metrics = Array.from({ length: 9 }, (_, i) => ({
   },
   parts: i === 2 ? { days: "17", hours: "6.5" } : undefined,
 }));
+metrics[0].value = 5 / 3;
 const summaryView = exportsObject.mountSummary(new Node());
 const summaryViewProps = {
   metrics,
@@ -527,8 +528,22 @@ assert.deepEqual(dividerRows, [
   ["3", "before"],
   ["4", "after"],
 ]);
-assert.equal(paints.length, 15);
+assert.equal(paints.length, 16);
 assert.ok(paints.every(({ value }) => value !== null));
+const averagePaints = paints.filter(({ value }) => value === metrics[0].value);
+for (const [value, expected] of [
+  [metrics[0].value, ["1.67", "1.6667"]],
+  [0, ["0.00", "0.0000"]],
+  [-1 / 60, ["-0.02", "-0.0167"]],
+]) {
+  const displayed = averagePaints.map((options) => {
+    assert.equal(options.unit, "h");
+    const field = new Node();
+    numbers.set(field, value, options);
+    return field.querySelector(".summary-number-accessible").textContent;
+  });
+  assert.deepEqual(displayed, expected);
+}
 const dailyTarget = paints.find(({ value }) => value === 1.5);
 assert.equal(dailyTarget.reserveSign, false);
 assert.equal(dailyTarget.retainIntegerWidth, false);

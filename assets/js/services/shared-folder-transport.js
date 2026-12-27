@@ -12,6 +12,8 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
   const codeAt = (index) =>
     [10, 5, 0].map((shift) => alphabet[(index >> shift) & 31]).join("");
   const cleanupCursors = new WeakMap();
+  const localHistoryLimit = 3;
+  const localCleanupBatch = 10;
   const hex = (bytes) =>
     Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
   const newId = () => hex(crypto.getRandomValues(new Uint8Array(16)));
@@ -1120,6 +1122,63 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
     }
     return {
       read: (key) => access("readonly", (db) => db.get(key)),
+      pruneRoomHistory(activeRooms) {
+        return access("readwrite", (db) => {
+          const saved = db.get(lobbyKey);
+          const keys = db.getAllKeys();
+          const result = {};
+          keys.onsuccess = () => {
+            const lobby = saved.result;
+            const protectedRooms = new Set(activeRooms);
+            for (const entry of lobby?.directories ?? []) {
+              protectedRooms.add(entry.lastRoom);
+              for (const game of Object.values(entry.gameRooms ?? {}))
+                protectedRooms.add(game.lastRoom);
+            }
+            const roomIds = new Set();
+            const savedRooms = new Set();
+            for (const key of keys.result) {
+              const match =
+                /^(?:revision:)?room:([a-f0-9]{32})(?::operations)?$/.exec(key);
+              if (!match) continue;
+              roomIds.add(match[1]);
+              if (key === "room:" + match[1]) savedRooms.add(match[1]);
+            }
+            // Older installations have no visit order. Their keys break ties.
+            const ordered = new Set([
+              ...(lobby?.recentRooms ?? []),
+              ...roomIds,
+            ]);
+            const history = [...ordered].filter(
+              (roomId) => roomIds.has(roomId) && !protectedRooms.has(roomId),
+            );
+            const recent = history
+              .filter((roomId) => savedRooms.has(roomId))
+              .slice(0, localHistoryLimit);
+            const obsolete = history.filter(
+              (roomId) => !recent.includes(roomId),
+            );
+            const expired = obsolete.slice(0, localCleanupBatch);
+            for (const roomId of expired) {
+              const key = "room:" + roomId;
+              for (const part of [key, key + ":operations"]) {
+                db.delete(part);
+                db.delete("revision:" + part);
+              }
+              roomIds.delete(roomId);
+            }
+            if (lobby?.recentRooms) {
+              const recentRooms = lobby.recentRooms.filter(
+                (roomId) => roomIds.has(roomId) || protectedRooms.has(roomId),
+              );
+              if (recentRooms.length !== lobby.recentRooms.length)
+                db.put({ ...lobby, recentRooms }, lobbyKey);
+            }
+            result.result = obsolete.length > expired.length;
+          };
+          return result;
+        });
+      },
       readCurrent(key, previousRevision) {
         return access("readonly", (db) => {
           const result = {};
@@ -1183,20 +1242,23 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
     };
   }
 
+  function withLobbyLock(action) {
+    if (globalThis.navigator?.locks)
+      return navigator.locks.request("hworktime-online-folder", action);
+    const task = lobbyWrite.then(action);
+    lobbyWrite = task.catch(() => {});
+    return task;
+  }
+
   function updateLobby(action, afterSave) {
-    const save = async () => {
+    return withLobbyLock(async () => {
       const lobby = await readSavedLobby();
       await action(lobby);
       await WorkTimeApp.services.sharedFolderTransport
         .store()
         .save(lobbyKey, lobby);
       return afterSave ? afterSave(lobby) : lobby;
-    };
-    if (globalThis.navigator?.locks)
-      return navigator.locks.request("hworktime-online-folder", save);
-    const task = lobbyWrite.then(save);
-    lobbyWrite = task.catch(() => {});
-    return task;
+    });
   }
 
   async function readServerNickname(directory) {
@@ -1395,6 +1457,13 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
     );
   }
 
+  function markRoomUsed(lobby, roomId) {
+    lobby.recentRooms = [
+      roomId,
+      ...(lobby.recentRooms ?? []).filter((previous) => previous !== roomId),
+    ];
+  }
+
   function rememberRoom(
     directoryId,
     lastRoom,
@@ -1404,12 +1473,58 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
     return updateLobby((lobby) => {
       const entry = lobby.directories.find(({ id }) => id === directoryId);
       if (!entry) return;
+      markRoomUsed(lobby, lastRoom);
       if (gameId === "battleship")
         Object.assign(entry, { lastRoom, lastRoomCode });
       else {
         entry.gameRooms ||= {};
         entry.gameRooms[gameId] = { lastRoom, lastRoomCode };
       }
+    });
+  }
+
+  const roomUseLock = "hworktime-room-in-use:";
+
+  async function enterRoom(directoryId, roomId, code, gameId) {
+    // A shared lock survives a suspended tab and is released if the tab closes.
+    let release;
+    const lifetime = new Promise((resolve) => {
+      release = resolve;
+    });
+    if (globalThis.navigator?.locks) {
+      await new Promise((acquired, reject) => {
+        navigator.locks
+          .request(roomUseLock + roomId, { mode: "shared" }, () => {
+            acquired();
+            return lifetime;
+          })
+          .catch(reject);
+      });
+    }
+    try {
+      await rememberRoom(directoryId, roomId, code, gameId);
+    } catch (failure) {
+      release();
+      throw failure;
+    }
+    let closing;
+    return () => {
+      closing ??= updateLobby((lobby) => markRoomUsed(lobby, roomId))
+        .catch(() => {})
+        .finally(release);
+      return closing;
+    };
+  }
+
+  async function cleanupLocalRooms() {
+    // Without cross-tab coordination we cannot safely evict another tab's room.
+    if (!globalThis.navigator?.locks?.query) return false;
+    return withLobbyLock(async () => {
+      const { held, pending } = await navigator.locks.query();
+      const activeRooms = [...held, ...pending]
+        .filter(({ name }) => name.startsWith(roomUseLock))
+        .map(({ name }) => name.slice(roomUseLock.length));
+      return store().pruneRoomHistory(activeRooms);
     });
   }
 
@@ -1438,5 +1553,7 @@ WorkTimeApp.services.sharedFolderTransport = (() => {
     renameDirectory,
     removeDirectory,
     rememberRoom,
+    enterRoom,
+    cleanupLocalRooms,
   };
 })();

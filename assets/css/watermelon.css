@@ -2,25 +2,46 @@
   container: watermelon-shell / inline-size;
 }
 .game-watermelon {
+  --watermelon-gap: clamp(12px, 3cqw, 38px);
+  --watermelon-tools-width: 10.75rem;
+  /* Reserve a quarter of the playfield width for the transparent preview. */
+  --watermelon-play-width: min(
+    calc(
+      (
+          100cqw - var(--watermelon-tools-width) - 2 * var(--watermelon-gap) -
+            2px
+        ) /
+        1.25
+    ),
+    calc((100cqh - 2px) * 9 / 16)
+  );
   height: 100%;
   min-height: 0;
   container-type: size;
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  gap: clamp(12px, 3vw, 38px);
+  gap: var(--watermelon-gap);
 }
 .game-watermelon [hidden] {
   display: none !important;
 }
+.watermelon-next {
+  flex: none;
+  width: calc(var(--watermelon-play-width) / 4);
+  height: auto;
+}
+.watermelon-next[aria-hidden="true"] {
+  visibility: hidden;
+}
 .watermelon-board {
   position: relative;
   isolation: isolate;
-  width: min(calc(100cqw - 13rem), 56.25cqh);
+  width: var(--watermelon-play-width);
   flex: none;
   aspect-ratio: 9 / 16;
   container-type: inline-size;
-  box-sizing: border-box;
+  box-sizing: content-box;
   border: 1px solid #cdbb93;
   background: #fffdf6;
   overflow: hidden;
@@ -40,7 +61,7 @@
 .watermelon-tools {
   display: grid;
   gap: 1.1rem;
-  width: 10.75rem;
+  width: var(--watermelon-tools-width);
   align-content: start;
 }
 .watermelon-tools p {
@@ -111,12 +132,17 @@
 }
 @container watermelon-shell (max-width: 520px) {
   .game-watermelon {
+    --watermelon-play-width: min(
+      calc(100cqw - 2px),
+      calc((100cqh - 7rem - 2px) / (16 / 9 + 0.25))
+    );
     flex-direction: column;
     align-items: center;
     gap: 0.5rem;
   }
-  .watermelon-board {
-    width: min(100cqw, calc(56.25cqh - 3.75rem));
+  .watermelon-next {
+    align-self: flex-start;
+    margin-inline-start: calc((100cqw - var(--watermelon-play-width)) / 2);
   }
   .game-watermelon > .watermelon-tools {
     width: 100%;

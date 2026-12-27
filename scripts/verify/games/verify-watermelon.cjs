@@ -46,18 +46,24 @@ function place(s, tier, x) {
   assert.ok(r.drop(s));
   return s.fruits.at(-1);
 }
-const first = r.create(() => 0.999);
+const rolls = [0.999, 0.21, 0.6, 0];
+const first = r.create(() => rolls.shift());
 assert.equal(r.drop(first), false);
 const sequence = [];
 for (let i = 0; i < 9; i++) {
   advance(first, i === 0 ? 30 : 60);
   sequence.push(first.tier);
+  const expected = first.nextTier;
   r.aim(first, -10);
   assert.equal(first.aim, r.diameters[first.tier] / 2);
   assert.ok(r.drop(first));
+  assert.equal(first.tier, expected);
+  const queued = first.nextTier;
   assert.ok(!r.drop(first));
+  assert.equal(first.nextTier, queued);
 }
-assert.deepEqual(sequence, [0, 0, 0, 1, 2, 2, 3, 4, 4]);
+assert.deepEqual(sequence, [0, 0, 0, 1, 2, 2, 3, 4, 1]);
+assert.equal(first.nextTier, 0);
 
 // Normal drops against the floor, including a merge at each distinct radius.
 for (let tier = 0; tier <= 10; tier++) {
@@ -245,6 +251,29 @@ const board = find("watermelon-board"),
   canvas = board.children[0],
   score = find("watermelon-score");
 const controls = find("watermelon-controls").children;
+const nextFruit = find("watermelon-next");
+assert.equal(nextFruit.tag, "canvas");
+assert.equal(nextFruit.width, r.width / 4);
+assert.equal(nextFruit.height, nextFruit.width);
+const sprites = find("watermelon-sequence").children;
+function checkNextFruit(tier, name) {
+  assert.equal(nextFruit.attrs["aria-hidden"], "false");
+  assert.equal(
+    nextFruit.attrs["aria-label"],
+    app.i18n.t("games.watermelon.next") + " · " + name,
+  );
+  const size = nextFruit.width;
+  const expected = createCanvas(size, size);
+  const diameter = r.diameters[tier] + 2;
+  const offset = (size - diameter) / 2;
+  expected
+    .getContext("2d")
+    .drawImage(sprites[tier], offset, offset, diameter, diameter);
+  assert.deepEqual(
+    nextFruit.toBuffer("image/png"),
+    expected.toBuffer("image/png"),
+  );
+}
 const clock = (n, fps = 60) => {
   for (let i = 0; i < n; i++) {
     time += 1000 / fps;
@@ -267,6 +296,7 @@ const pixel = (x, y) =>
   Array.from(canvas.getContext("2d").getImageData(x, y, 1, 1).data);
 clock(90);
 assert.equal(frame, null);
+checkNextFruit(0, "葡萄");
 canvas.events.pointerdown(touch);
 canvas.events.pointercancel(touch);
 canvas.events.pointerup(touch);
@@ -335,11 +365,13 @@ canvas.events.pointermove(offset);
 board.events.keydown({ code: "Space", target: board, preventDefault: noop });
 clock(180);
 assert.equal(Number(score.textContent), 1);
+checkNextFruit(1, "樱桃");
 assert.equal(owner.progressSummary(id).value, 1);
 session.pause();
 assert.equal(frame, null);
 session.resume();
 assert.ok(!find("watermelon-pause").hidden);
+checkNextFruit(1, "樱桃");
 controls[0].events.click();
 assert.ok(find("watermelon-pause").hidden);
 controls[1].events.click();
@@ -353,6 +385,7 @@ dialog = false;
 options.onConfirm();
 clock(45);
 assert.equal(Number(score.textContent), 0);
+checkNextFruit(0, "葡萄");
 assert.equal(owner.progressSummary(id).value, 1);
 language = "en";
 env.document.events["worktime:languagechange"]();
@@ -361,7 +394,7 @@ assert.deepEqual(
   ["Score", "Best score"],
 );
 assert.ok(board.attrs["aria-label"].includes("Watermelon Merge"));
-const sprites = find("watermelon-sequence").children;
+checkNextFruit(0, "Grape");
 assert.equal(sprites.length, 11);
 for (const sprite of sprites) {
   const pen = sprite.getContext("2d");
@@ -400,6 +433,17 @@ perched.body.setPosition(env.planck.Vec2(360 / 32, (r.line + 145) / 32));
 perched.touched = true;
 high.previewAt = -30;
 const createState = r.create;
+for (const [tier, name] of [
+  "Grape",
+  "Cherry",
+  "Orange",
+  "Lemon",
+  "Kiwi",
+].entries()) {
+  r.create = () => ({ ...createState(), nextTier: tier });
+  options.onConfirm();
+  checkNextFruit(tier, name);
+}
 r.create = () => high;
 options.onConfirm();
 r.create = createState;
@@ -439,6 +483,7 @@ for (const [index, target] of thresholds.entries()) {
   tally.endAt = tally.tick - 108;
   r.create = () => tally;
   options.onConfirm();
+  assert.equal(nextFruit.attrs["aria-hidden"], "true");
   r.create = createState;
   assert.equal(find("watermelon-achievement").textContent, "");
   clock(20);

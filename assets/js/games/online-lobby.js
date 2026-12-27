@@ -28,6 +28,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
     probeWatch,
     probeId;
   let disposed = false;
+  let releaseRoom, historyTimer;
   const phase = () => {
     const { view, local } = onlineSnapshot ?? {};
     return view?.locked === false ||
@@ -355,6 +356,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
     };
     updateOnline();
     const lobby = online;
+    scheduleHistoryCleanup();
     panel.addEventListener(
       "click",
       (event) => {
@@ -392,6 +394,23 @@ WorkTimeApp.games.createOnlineLobby = function ({
           onLobbyChange();
         }
       });
+  }
+
+  function scheduleHistoryCleanup() {
+    clearTimeout(historyTimer);
+    if (disposed || onlineSession) return;
+    historyTimer = setTimeout(async () => {
+      if (disposed || onlineSession) return;
+      try {
+        if (
+          onlineBusy ||
+          (await WorkTimeApp.services.sharedFolderTransport.cleanupLocalRooms())
+        )
+          scheduleHistoryCleanup();
+      } catch {
+        // The next lobby visit can retry if local storage is unavailable.
+      }
+    }, 1000);
   }
 
   function scheduleCleanup() {
@@ -854,10 +873,12 @@ WorkTimeApp.games.createOnlineLobby = function ({
   function leaveRoom(message = "DirectoryReady") {
     if (!onlineSession) return;
     onlineSession.dispose();
+    releaseRoom();
     online.autoEnter = false;
     online.entered = false;
     online.rejoining = false;
     onlineSession = onlineSnapshot = onlineCode = null;
+    scheduleHistoryCleanup();
     online.message = message;
     online.joinPreview = null;
     online.roomScan = null;
@@ -926,6 +947,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
       action === "online-send-probe" ||
       action === "online-watch-probe";
     const inputProbeId = online.probeInput.value.trim().toLowerCase();
+    let releaseJoiningRoom;
     onlineBusy = true;
     if (probing) online.probeMessage = "Busy";
     updateOnline();
@@ -1041,7 +1063,12 @@ WorkTimeApp.games.createOnlineLobby = function ({
         }
         if (!transfer.id(roomId)) throw transfer.error("RoomCode");
         if (online !== lobby) return;
-        await transfer.rememberRoom(onlineDirectory.id, roomId, code, game.id);
+        releaseJoiningRoom = await transfer.enterRoom(
+          onlineDirectory.id,
+          roomId,
+          code,
+          game.id,
+        );
         if (online !== lobby) return;
         onlineDirectory.lastRoom = roomId;
         onlineDirectory.lastRoomCode = onlineCode = code;
@@ -1075,6 +1102,8 @@ WorkTimeApp.games.createOnlineLobby = function ({
             }
           },
         });
+        releaseRoom = releaseJoiningRoom;
+        releaseJoiningRoom = null;
         if (isLobbyVisible()) onLobbyChange();
         if (active()) await onlineSession.start();
       }
@@ -1095,6 +1124,7 @@ WorkTimeApp.games.createOnlineLobby = function ({
       else online.message = message;
       if (message === "Paused") online.message = message;
     } finally {
+      releaseJoiningRoom?.();
       if (online === lobby) {
         onlineBusy = false;
         if (!syncOnlineFolderSelection()) updateOnline();
@@ -1114,6 +1144,8 @@ WorkTimeApp.games.createOnlineLobby = function ({
     disposed = true;
     stopProbeWatch();
     onlineSession?.dispose();
+    releaseRoom?.();
+    clearTimeout(historyTimer);
     clearTimeout(online.cleanupTimer);
     clearTimeout(online.folderTimer);
     online.panel.remove();

@@ -32,7 +32,8 @@ WorkTimeApp.games.watermelonRules = (() => {
       phase: "play",
       score: 0,
       drops: 0,
-      tier: 0,
+      tier: opening[0],
+      nextTier: opening[1],
       aim: width / 2,
       previewAt: 0,
       warning: false,
@@ -105,7 +106,8 @@ WorkTimeApp.games.watermelonRules = (() => {
     if (!ready(state)) return false;
     spawn(state, state.tier, state.aim, spawnY, 800, false);
     state.drops++;
-    state.tier = opening[state.drops] ?? Math.floor(state.random() * 5);
+    state.tier = state.nextTier;
+    state.nextTier = opening[state.drops + 1] ?? Math.floor(state.random() * 5);
     state.previewAt = state.tick + 30;
     state.aim = limitX(state.aim, state.tier);
     return true;

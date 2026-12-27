@@ -31,6 +31,11 @@ WorkTimeApp.games.register({
       return el;
     }
     const root = node(container, "section", "game-session game-watermelon");
+    const nextFruit = node(root, "canvas", "watermelon-next");
+    // A fixed quarter-board square keeps the layout stable even for the kiwi.
+    nextFruit.width = nextFruit.height = width / 4;
+    nextFruit.setAttribute("role", "img");
+    const nextCtx = nextFruit.getContext("2d");
     const board = node(root, "div", "watermelon-board");
     board.tabIndex = 0;
     WorkTimeApp.ui.native.setGroup(board);
@@ -155,6 +160,20 @@ WorkTimeApp.games.register({
       bestLabel.textContent = scoreText("best");
       bestValue.textContent = best;
       const names = t("fruits").split(/[,、]/);
+      nextFruit.setAttribute("aria-hidden", String(state.phase !== "play"));
+      nextFruit.setAttribute(
+        "aria-label",
+        t("next") + " · " + names[state.nextTier],
+      );
+      nextCtx.clearRect(0, 0, nextFruit.width, nextFruit.height);
+      drawFruit(
+        state.nextTier,
+        nextFruit.width / 2,
+        nextFruit.height / 2,
+        0,
+        1,
+        nextCtx,
+      );
       sequence.setAttribute(
         "aria-label",
         t("sequence") + " · " + names.join(" → "),
@@ -185,14 +204,14 @@ WorkTimeApp.games.register({
       total.textContent = common("score") + " · " + state.score;
       again.textContent = common("again");
     }
-    function drawFruit(tier, x, y, angle = 0, scale = 1) {
+    function drawFruit(tier, x, y, angle = 0, scale = 1, target = ctx) {
       if (scale <= 0) return;
       const d = (diameters[tier] + 2) * scale;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(angle);
-      ctx.drawImage(images[tier], -d / 2, -d / 2, d, d);
-      ctx.restore();
+      target.save();
+      target.translate(x, y);
+      target.rotate(angle);
+      target.drawImage(images[tier], -d / 2, -d / 2, d, d);
+      target.restore();
     }
     function draw() {
       ctx.fillStyle = "#fffdf6";

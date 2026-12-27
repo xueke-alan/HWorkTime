@@ -307,6 +307,14 @@ function Summary({ metrics, target, negative, paint }: SummaryProps) {
                 </div>
                 <div data-stat-description="" data-hint-text={metric.hint}>
                   {metric.description}
+                  {kind === "average" && (
+                    <NumberValue
+                      paint={paint}
+                      value={metric.value}
+                      {...metric.options}
+                      decimals={4}
+                    />
+                  )}
                 </div>
               </>
             )}

@@ -6,6 +6,9 @@ const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
 const { JSDOM } = require("jsdom");
+const {
+  historyDatabase,
+} = require("../../lib/rummikub-history-test-store.cjs");
 const { setupDouble } = require("../../lib/level-picker-view-double.cjs");
 const {
   diskDirectory,
@@ -1778,7 +1781,89 @@ async function verifyCleanup(base, transfer, sessions, game, finishedRoomId) {
   });
 }
 
+async function verifyLocalRoomCleanup() {
+  const source = await fs.readFile(path.join(root, files[1]), "utf8");
+  const { indexedDB } = historyDatabase();
+  const held = new Set();
+  const locks = {
+    async request(name, options, work) {
+      const token = { name };
+      held.add(token);
+      try {
+        return await (work ?? options)();
+      } finally {
+        held.delete(token);
+      }
+    },
+    async query() {
+      return { held: [...held], pending: [] };
+    },
+  };
+  function tab() {
+    const WorkTimeApp = { services: {} };
+    vm.runInNewContext(source, {
+      WorkTimeApp,
+      indexedDB,
+      crypto,
+      navigator: { locks: globalThis.navigator?.locks ?? locks },
+    });
+    return WorkTimeApp.services.sharedFolderTransport;
+  }
+  const host = tab(),
+    guest = tab(),
+    store = host.store();
+  const room = (i) => i.toString(16).padStart(32, "0");
+  const lobbyKey = "battleship:lobby:v2";
+  await store.save(lobbyKey, {
+    directories: [
+      {
+        id: "own",
+        lastRoom: room(0),
+        gameRooms: { chess: { lastRoom: room(1) } },
+      },
+      { id: "remote", address: "10.0.0.1" },
+    ],
+  });
+  for (let i = 0; i < 24; i++) {
+    await store.save("room:" + room(i), { seat: 0 });
+    await store.save("room:" + room(i) + ":operations", { items: [] });
+  }
+  const first = await host.enterRoom("remote", room(2), "222", "go");
+  const second = await guest.enterRoom("remote", room(2), "222", "go");
+  await first();
+  for (const i of [20, 23, 18, 22, 23, 21])
+    await guest.rememberRoom("remote", room(i), "333", "go");
+  await store.save("untouched", { value: 42 });
+  const orphan = "room:" + room(25) + ":operations";
+  await store.save(orphan, { items: [] });
+  assert.equal(await guest.cleanupLocalRooms(), true);
+  assert.equal(await guest.cleanupLocalRooms(), false);
+  const keep = new Set([0, 1, 2, 21, 23, 22, 18]);
+  for (let i = 0; i < 24; i++) {
+    const key = "room:" + room(i);
+    for (const part of [
+      key,
+      key + ":operations",
+      "revision:" + key,
+      "revision:" + key + ":operations",
+    ])
+      assert.equal(!!(await store.read(part)), keep.has(i), part);
+  }
+  assert.equal(await store.read(orphan), undefined);
+  assert.equal(await store.read("revision:" + orphan), undefined);
+  assert.deepEqual(await store.read("untouched"), { value: 42 });
+  await second();
+  await guest.cleanupLocalRooms();
+  assert.ok(await store.read("room:" + room(2)));
+  assert.equal(await store.read("room:" + room(18)), undefined);
+  assert.deepEqual(
+    (await store.read(lobbyKey)).recentRooms,
+    [2, 21, 23, 22].map(room),
+  );
+}
+
 async function main() {
+  await verifyLocalRoomCleanup();
   if (published) {
     const read = async (file) => fs.readFile(path.join(root, file), "utf8");
     let definition;

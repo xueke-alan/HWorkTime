@@ -92,6 +92,13 @@
 .overview-metric-card [data-stat-description] {
   margin-top: 4px;
 }
+[data-summary-card="average"] [data-stat-description] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: baseline;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
 .overview-target-details {
   display: grid;
   gap: var(--overview-detail-gap, 8px);
