@@ -173,15 +173,16 @@ function Collection({ save, language }: { save: RanchSave; language: string }) {
 
   // Keep the first currently raised animal when grades tie.
   for (const { type, color } of save.animals) considerCover(type, color);
-  let totalCoats = 0;
-  let collectedCoats = 0;
+  let totalGold = 0;
+  let collectedGold = 0;
   for (const { type } of ranchSpecies) {
-    const colors = catalog[type].colors;
-    totalCoats += colors.length;
-    for (const coat of colors) {
-      if (!hasCollectedAppearance(save, type, coat)) continue;
-      collectedCoats++;
-      considerCover(type, coat);
+    for (const coat of catalog[type].colors) {
+      const collected = hasCollectedAppearance(save, type, coat);
+      if (appearanceGrade(type, coat) === "gold") {
+        totalGold++;
+        if (collected) collectedGold++;
+      }
+      if (collected) considerCover(type, coat);
     }
   }
   const animal = detail && owned.get(detail.type);
@@ -260,9 +261,9 @@ function Collection({ save, language }: { save: RanchSave; language: string }) {
           total={ranchSpecies.length}
         />
         <CatalogProgress
-          label={t("catalogTotalProgress")}
-          value={collectedCoats}
-          total={totalCoats}
+          label={t("catalogGoldProgress")}
+          value={collectedGold}
+          total={totalGold}
         />
       </div>
       <div
@@ -666,7 +667,7 @@ function RosterDetails({
   coinsProduced: number;
   balance: number;
   samples: number;
-  salePrice: number | undefined;
+  salePrice: number;
   canAffordReplacement: boolean;
   onClose(): void;
   onChangeMode(): void;
@@ -701,19 +702,12 @@ function RosterDetails({
             }).format(crownChance),
           }),
         };
-  const canSell =
-    salePrice !== undefined && !trip && !busy && canAffordReplacement;
+  const canSell = !trip && !busy && canAffordReplacement;
   const name = animalLabel(pet, language);
 
   useLayoutEffect(() => {
-    if (!sale) return;
-    if (salePrice === undefined) {
-      setSale(undefined);
-      closeButton.current?.focus({ preventScroll: true });
-      return;
-    }
-    confirmSale.current?.focus({ preventScroll: true });
-  }, [sale, salePrice]);
+    if (sale) confirmSale.current?.focus({ preventScroll: true });
+  }, [sale]);
 
   function cancelSale() {
     setSale(undefined);
@@ -729,12 +723,7 @@ function RosterDetails({
     const result = await onSell(sale.price);
     if (result === "ok") return;
     setSelling(false);
-    if (
-      result === "priceChanged" ||
-      result === "unavailable" ||
-      result === "goldSaleBlocked"
-    )
-      cancelSale();
+    if (result === "priceChanged" || result === "unavailable") cancelSale();
   }
 
   useLayoutEffect(() => {
@@ -880,23 +869,21 @@ function RosterDetails({
                 {t("study.open")}
               </Button>
             )}
-            {salePrice !== undefined && (
-              <Button
-                ref={saleButton}
-                className="zoo-ranch-roster-sale"
-                aria-label={t("sellQuote", { animal: name, price: salePrice })}
-                disabled={!canSell || selling}
-                onClick={() =>
-                  setSale({
-                    price: salePrice,
-                    stage: t(growthStageBySize[pet.size]),
-                  })
-                }
-              >
-                <span>{t("sell")}</span>
-                <UpgradePrice price={salePrice} />
-              </Button>
-            )}
+            <Button
+              ref={saleButton}
+              className="zoo-ranch-roster-sale"
+              aria-label={t("sellQuote", { animal: name, price: salePrice })}
+              disabled={!canSell || selling}
+              onClick={() =>
+                setSale({
+                  price: salePrice,
+                  stage: t(growthStageBySize[pet.size]),
+                })
+              }
+            >
+              <span>{t("sell")}</span>
+              <UpgradePrice price={salePrice} />
+            </Button>
             {!trip && canChangeMode && (
               <Button
                 onClick={() => {
@@ -909,12 +896,8 @@ function RosterDetails({
             )}
           </div>
           {!trip && !canChangeMode && <p>{t("full")}</p>}
-          {salePrice === undefined ? (
-            <p>{t("goldSaleBlocked")}</p>
-          ) : (
-            !canAffordReplacement && <p>{t("keepAnimal")}</p>
-          )}
-          {sale && salePrice !== undefined && (
+          {!canAffordReplacement && <p>{t("keepAnimal")}</p>}
+          {sale && (
             <div
               className="zoo-ranch-sale-confirm"
               role="group"
@@ -1310,7 +1293,7 @@ function AnimalRoster({
           );
         })}
       </ul>
-      {detailOpen && target && (
+      {detailOpen && target && salePrice !== undefined && (
         <RosterDetails
           pet={target}
           language={language}
@@ -1321,7 +1304,6 @@ function AnimalRoster({
           samples={save.coatSamples?.[target.type] ?? 0}
           salePrice={salePrice}
           canAffordReplacement={
-            salePrice === undefined ||
             save.animals.length > 1 ||
             !!save.breeding.length ||
             !!affordableOffer(save, save.balance + salePrice)
@@ -1849,7 +1831,6 @@ function Ranch({ onReturn }: { onReturn: () => void }) {
         unavailable: "animalUnavailable",
         notReady: "birthNotReady",
         priceChanged: "salePriceChanged",
-        goldSaleBlocked: "goldSaleBlocked",
         breedingLimit: "breedingQuotaReached",
         keepAnimal: "keepAnimal",
       };

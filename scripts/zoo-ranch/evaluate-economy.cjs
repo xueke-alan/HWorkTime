@@ -49,9 +49,9 @@ const proposed = {
   breedingStartsPerDay: 2,
   baseMargin: { juvenile: 8, subadult: 16, adult: 28 },
   gradeMargin: {
-    juvenile: { standard: 0, creative: 3 },
-    subadult: { standard: 0, creative: 4 },
-    adult: { standard: 0, creative: 6 },
+    juvenile: { standard: 0, creative: 3, gold: 6 },
+    subadult: { standard: 0, creative: 4, gold: 8 },
+    adult: { standard: 0, creative: 6, gold: 12 },
   },
   study: [
     { price: 20, hours: 6, chance: 0.1, perAnimal: 2 },
@@ -101,7 +101,7 @@ function salePrice(pet, candidate) {
 }
 
 function checkSales() {
-  const grades = ["standard", "creative"];
+  const grades = ["standard", "creative", "gold"];
   const sizes = ["small", "medium", "large"];
   const founder = fresh().animals[0];
   const result = { examples: [], bounds: {} };
@@ -123,12 +123,6 @@ function checkSales() {
         const candidate = salePrice(pet, true);
         const purchasePrice = rules.ranchShopPrice(pet);
         const bought = { ...pet, origin: "shop", purchasePrice };
-        if (grade === "gold") {
-          assert.equal(standard, undefined);
-          assert.equal(candidate, undefined);
-          assert.equal(salePrice(bought, true), undefined);
-          continue;
-        }
         assert(candidate >= fee && candidate <= standard);
         assert(salePrice({ ...pet, origin: "shop" }, true) < price);
         const stage = growth.growthStageBySize[size];

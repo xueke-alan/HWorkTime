@@ -714,7 +714,6 @@ export type RanchResult =
   | "unavailable"
   | "notReady"
   | "priceChanged"
-  | "goldSaleBlocked"
   | "breedingLimit"
   | "keepAnimal";
 
@@ -828,16 +827,15 @@ const saleRates = {
   ordinary: { juvenile: 45, subadult: 60, adult: 75 },
   bred: { juvenile: 75, subadult: 100, adult: 125 },
 };
-const coatPremium = { standard: 0, creative: 20 };
+const coatPremium = { standard: 0, creative: 20, gold: 40 };
 const bredSaleMargins = {
-  juvenile: { base: 8, standard: 0, creative: 3 },
-  subadult: { base: 16, standard: 0, creative: 4 },
-  adult: { base: 28, standard: 0, creative: 6 },
+  juvenile: { base: 8, standard: 0, creative: 3, gold: 6 },
+  subadult: { base: 16, standard: 0, creative: 4, gold: 8 },
+  adult: { base: 28, standard: 0, creative: 6, gold: 12 },
 };
 
 export function ranchSalePrice(pet: RanchAnimal) {
   const grade = appearanceGrade(pet.type, pet.color);
-  if (grade === "gold") return undefined;
 
   const stage = growthStageBySize[pet.size];
   if (
@@ -1577,7 +1575,6 @@ export function applyRanchAction(
       if (index < 0) return "unchanged";
       const pet = state.animals[index];
       const price = ranchSalePrice(pet);
-      if (price === undefined) return "goldSaleBlocked";
       if (pet.studyTrip || breedingBusy(state, pet.id, now))
         return "unavailable";
       if (price !== action.price) return "priceChanged";
